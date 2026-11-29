@@ -159,6 +159,26 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(actions.onOpenTerminal).toHaveBeenCalledOnce();
   });
 
+  // Invariant (#1606): in a project with ready worktrees, New offers the project root
+  // and each worktree, and opens the next tab where the operator chose.
+  it("Should let New start the next terminal in the project root or a worktree", async () => {
+    const actions = stubWindowActions({
+      onOpenTerminalTab: vi.fn(),
+      onOpenTerminalTabIn: vi.fn(),
+      newTerminalWorktrees: [{ id: "wt-feature", label: "feature-login" }],
+    });
+    renderWindow({ actions });
+
+    await userEvent.click(screen.getByTestId("terminal-new"));
+    await userEvent.click(await screen.findByTestId("terminal-new-worktree-wt-feature"));
+    expect(actions.onOpenTerminalTabIn).toHaveBeenCalledExactlyOnceWith("wt-feature");
+
+    await userEvent.click(screen.getByTestId("terminal-new"));
+    await userEvent.click(await screen.findByTestId("terminal-new-root"));
+    expect(actions.onOpenTerminalTabIn).toHaveBeenLastCalledWith(null);
+    expect(actions.onOpenTerminalTab).not.toHaveBeenCalled();
+  });
+
   it("Should offer the way out of the project cap instead of a dead control", async () => {
     const actions = stubWindowActions();
     renderWindow({ actions, terminals: TERMINAL_FIXTURES_AT_CAP });

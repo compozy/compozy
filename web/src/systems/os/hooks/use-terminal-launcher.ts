@@ -13,18 +13,14 @@ import {
   type TerminalInfo,
   type TerminalViewerIdentity,
 } from "@/systems/terminal";
-import {
-  ownerDataScope,
-  useActiveWorkspace,
-  useDataScope,
-  useWorktreeAggregate,
-} from "@/systems/workspace";
+import { ownerDataScope, useActiveWorkspace, useWorktreeAggregate } from "@/systems/workspace";
 
 import {
   defaultTerminalLauncherDestination,
   runningTerminals,
   terminalLauncherCreateInput,
   terminalLauncherDestinations,
+  terminalLauncherProjectDestinations,
   type TerminalLauncherDestination,
 } from "../lib/terminal-launcher-model";
 import { useDesktop } from "./use-desktop";
@@ -42,9 +38,35 @@ function terminalOpenTarget(terminal: TerminalInfo) {
 }
 
 /**
- * The All projects Terminal launcher: every project (and User) a new terminal
- * can start in, the running terminals to go back to, and the opens that land
- * each one in its own window bound to its scope.
+ * One project's new-terminal destinations: its root, then its ready worktrees
+ * owned by the acting profile. Empty while disabled, without a project, or
+ * when the project is not in the live catalog.
+ */
+export function useTerminalProjectDestinations(
+  projectId: string | null,
+  { enabled = true }: { enabled?: boolean } = {}
+): TerminalLauncherDestination[] {
+  const workspace = useActiveWorkspace();
+  const profile = useProfileReadScope();
+  const reads = enabled && projectId !== null;
+  // The server narrows the read to this project; the catalog stream keeps it fresh.
+  const worktrees = useWorktreeAggregate(projectId === null ? [] : [projectId], {
+    enabled: reads,
+  });
+  const project = reads ? workspace.workspaces.find(item => item.id === projectId) : undefined;
+  if (!project) return [];
+  return terminalLauncherProjectDestinations(
+    project,
+    worktrees.data?.worktrees,
+    profile.destination
+  );
+}
+
+/**
+ * The Terminal launcher: every place a new terminal can start, the running
+ * terminals to go back to, and the opens that land each one in its own window
+ * bound to its scope. Under All projects that is every project and User. In a
+ * single project it is that project, its worktrees, and its running terminals.
  */
 export function useTerminalLauncher({
   enabled,
@@ -55,6 +77,8 @@ export function useTerminalLauncher({
 }) {
   const workspace = useActiveWorkspace();
   const profile = useProfileReadScope();
+  const dataScope = workspace.dataScope;
+  const projectId = dataScope?.kind === "project" ? dataScope.workspaceId : null;
   const openItem = useOpenTarget();
   const queryClient = useQueryClient();
   const viewerId = useDesktop(state => state.client?.clientId ?? null);
@@ -64,17 +88,26 @@ export function useTerminalLauncher({
     viewerId && viewerToken && viewerWorkspaceId
       ? { id: viewerId, attachmentToken: viewerToken, workspaceId: viewerWorkspaceId }
       : null;
-  // The same scope the dock's live mark reads, so the launcher opens on a warm cache.
-  const scope = terminalAggregateScope([], profile.destination, profile.aggregate);
+  // Under All projects, the same scope the dock's live mark reads, so the launcher opens on a
+  // warm cache. In a single project, the server lists only that project's terminals.
+  const scope = terminalAggregateScope(
+    projectId === null ? [] : [projectId],
+    profile.destination,
+    profile.aggregate
+  );
   const catalog = useQuery({ ...terminalAggregateQuery(scope), enabled });
   useTerminalAggregateStream({ scope, enabled });
   // Every project's worktrees in one store read; the catalog stream keeps it fresh.
-  const worktrees = useWorktreeAggregate([], { enabled });
-  const destinations = terminalLauncherDestinations(
-    workspace.workspaces,
-    worktrees.data?.worktrees,
-    profile.destination
-  );
+  const worktrees = useWorktreeAggregate([], { enabled: enabled && projectId === null });
+  const projectDestinations = useTerminalProjectDestinations(projectId, { enabled });
+  const destinations =
+    projectId === null
+      ? terminalLauncherDestinations(
+          workspace.workspaces,
+          worktrees.data?.worktrees,
+          profile.destination
+        )
+      : projectDestinations;
   const create = useMutation({
     mutationFn: ({
       destination,
@@ -113,7 +146,7 @@ export function useTerminalLauncher({
     destinations,
     defaultDestination: defaultTerminalLauncherDestination(
       destinations,
-      workspace.rememberedWorkspace?.id
+      projectId ?? workspace.rememberedWorkspace?.id
     ),
     running: runningTerminals(catalog.data ?? []),
     projectNames: new Map(workspace.workspaces.map(item => [item.id, item.name])),
@@ -132,21 +165,28 @@ export function useTerminalLauncher({
 }
 
 /**
- * Whether the rail's Terminal item opens the launcher: only under All projects,
- * where a terminal needs a project first. Elsewhere the rail opens one directly.
+ * Whether the rail's Terminal item opens the launcher: under All projects, where
+ * a terminal needs a project first, and in a project with a ready worktree,
+ * where it needs a checkout first. Elsewhere the rail opens one directly.
  */
 export function useTerminalLauncherEntry() {
   const [open, setOpen] = useState(false);
-  const allProjects = useDataScope()?.kind === "all";
-  // Leaving All projects closes the launcher for good, so returning never reopens it.
-  const [wasAllProjects, setWasAllProjects] = useState(allProjects);
-  if (wasAllProjects !== allProjects) {
-    setWasAllProjects(allProjects);
+  const dataScope = useActiveWorkspace().dataScope;
+  const projectId = dataScope?.kind === "project" ? dataScope.workspaceId : null;
+  const projectDestinations = useTerminalProjectDestinations(projectId);
+  const launches =
+    dataScope?.kind === "all" ||
+    projectDestinations.some(destination => destination.worktreeId !== null);
+  // Leaving the scope closes the launcher for good, so returning never reopens it.
+  const scopeKey = dataScope?.kind === "all" ? "all" : projectId;
+  const [openedScope, setOpenedScope] = useState(scopeKey);
+  if (openedScope !== scopeKey) {
+    setOpenedScope(scopeKey);
     setOpen(false);
   }
   return {
-    open: open && allProjects,
+    open: open && launches,
     setOpen,
-    onOpen: allProjects ? () => setOpen(true) : undefined,
+    onOpen: launches ? () => setOpen(true) : undefined,
   };
 }

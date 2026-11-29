@@ -1,10 +1,11 @@
-import { CircleStop, Ellipsis, Plus, ScrollText } from "@compozy/ui/icons";
+import { CircleStop, Ellipsis, FolderGit2, GitBranch, Plus, ScrollText } from "@compozy/ui/icons";
 
 import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Separator,
   Tooltip,
@@ -83,13 +84,20 @@ export function TerminalHeaderActions({
 export function TerminalWindowVerbs({
   leadingRule,
   onNewTerminal,
+  onNewTerminalIn,
+  newTerminalWorktrees = [],
   onViewJournal,
-}: Pick<TerminalHeaderProps, "onNewTerminal" | "onViewJournal"> & { leadingRule: boolean }) {
+}: Pick<
+  TerminalHeaderProps,
+  "onNewTerminal" | "onNewTerminalIn" | "newTerminalWorktrees" | "onViewJournal"
+> & { leadingRule: boolean }) {
   if (!onNewTerminal && !onViewJournal) return null;
   return (
     <>
       {leadingRule ? <TerminalHeaderRule /> : null}
-      {onNewTerminal ? (
+      {onNewTerminal && onNewTerminalIn && newTerminalWorktrees.length > 0 ? (
+        <TerminalNewPlaceMenu onNewTerminalIn={onNewTerminalIn} worktrees={newTerminalWorktrees} />
+      ) : onNewTerminal ? (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -128,6 +136,60 @@ export function TerminalWindowVerbs({
         </Tooltip>
       ) : null}
     </>
+  );
+}
+
+/**
+ * New in a project with worktrees: a menu of start places, the project root
+ * first, the same choice the Files root picker offers.
+ */
+function TerminalNewPlaceMenu({
+  onNewTerminalIn,
+  worktrees,
+}: {
+  onNewTerminalIn: (worktreeId: string | null) => void;
+  worktrees: NonNullable<TerminalHeaderProps["newTerminalWorktrees"]>;
+}) {
+  return (
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  aria-label="New terminal"
+                  data-testid="terminal-new"
+                  size="icon-sm"
+                  type="button"
+                  variant="quiet"
+                />
+              }
+            />
+          }
+        >
+          <Plus aria-hidden="true" className="size-3.5" />
+        </TooltipTrigger>
+        <TooltipContent side="bottom">New terminal</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="min-w-56">
+        <DropdownMenuItem data-testid="terminal-new-root" onClick={() => onNewTerminalIn(null)}>
+          <FolderGit2 aria-hidden="true" />
+          <span className="truncate">Project root</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {worktrees.map(worktree => (
+          <DropdownMenuItem
+            data-testid={`terminal-new-worktree-${worktree.id}`}
+            key={worktree.id}
+            onClick={() => onNewTerminalIn(worktree.id)}
+          >
+            <GitBranch aria-hidden="true" />
+            <span className="truncate">{worktree.label}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

@@ -2,6 +2,12 @@ import type { TerminalSelectionRange } from "@compozy/ui";
 
 import type { TerminalInputRequest } from "../types";
 
+/** A worktree New can start a terminal in, beside the project root. */
+export interface TerminalNewWorktree {
+  id: string;
+  label: string;
+}
+
 /**
  * What the window asks its host to do.
  *
@@ -26,6 +32,13 @@ export interface TerminalWindowActions {
    * which retargets the current window.
    */
   onOpenTerminalTab?: () => void;
+  /**
+   * Opens another terminal tab in a worktree of the window's project, or in
+   * the project root for `null`. New offers it only with `newTerminalWorktrees`.
+   */
+  onOpenTerminalTabIn?: (worktreeId: string | null) => void;
+  /** The project's ready worktrees. With none, New opens in the project root at once. */
+  newTerminalWorktrees?: readonly TerminalNewWorktree[];
   /**
    * Closes a terminal from the limit dialog. Resolves `true` once the daemon
    * closed it and `false` when it refused, so a window waiting on that slot

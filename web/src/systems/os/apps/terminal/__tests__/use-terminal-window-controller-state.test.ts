@@ -266,6 +266,43 @@ describe("terminal creation scope", () => {
   );
 });
 
+// Invariant (#1606): a window New opened for a worktree creates its terminal in that worktree.
+it("Should create the terminal in the worktree New chose", async () => {
+  const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  const scope = terminalScope("ws-atlas", "work");
+  vi.mocked(createTerminal).mockResolvedValue(DEV_SERVER_TERMINAL);
+  const { result, unmount } = renderHook(
+    () =>
+      useTerminalWindowCreation({
+        windowId: "w-worktree-terminal",
+        workspaceId: "ws-atlas",
+        catalogScope: scope,
+        destinationScope: scope,
+        coordinator: { userRetarget: vi.fn() } as unknown as RoutingCoordinator,
+        worktree: "wt-feature",
+      }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children),
+    }
+  );
+  try {
+    const identity = { id: "client:web", attachmentToken: "viewer-token" };
+    await act(async () => {
+      await result.current.mutateAsync(identity);
+    });
+    expect(createTerminal).toHaveBeenCalledExactlyOnceWith(
+      "ws-atlas",
+      { worktree: "wt-feature" },
+      { profile: "work" },
+      identity
+    );
+  } finally {
+    unmount();
+    client.clear();
+  }
+});
+
 import { terminalJournalQueryEnabled } from "../lib/terminal-window-journal";
 import { terminalJournalUnlockLogic } from "@/systems/terminal/stores/terminal-journal-unlock-store";
 

@@ -78,6 +78,21 @@ export function terminalLauncherDestinations(
   return destinations;
 }
 
+/**
+ * One project's rows: the project, then its ready worktrees owned by `profile`.
+ * No other project and no User row: a single project scope starts terminals
+ * only in its own checkouts.
+ */
+export function terminalLauncherProjectDestinations(
+  project: { id: string; name: string; root_missing?: boolean },
+  worktrees: readonly TerminalLauncherWorktree[] = [],
+  profile: string | null = null
+): TerminalLauncherDestination[] {
+  return terminalLauncherDestinations([project], worktrees, profile).filter(
+    destination => destination.workspaceId === project.id
+  );
+}
+
 /** The remembered project when a terminal can start there, else the first that can (User always can). */
 export function defaultTerminalLauncherDestination(
   destinations: readonly TerminalLauncherDestination[],

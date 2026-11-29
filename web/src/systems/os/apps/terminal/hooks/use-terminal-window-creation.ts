@@ -30,6 +30,8 @@ interface TerminalWindowCreationScope {
   coordinator: RoutingCoordinator;
   /** The window's binding, kept on the terminal route it retargets to. */
   retargetSearch?: Record<string, unknown>;
+  /** The managed worktree a new local terminal starts in; omitted or `null` for the project root. */
+  worktree?: string | null;
 }
 
 interface TerminalWindowCreation extends TerminalWindowCreationScope {
@@ -73,7 +75,12 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
             undefined,
             input.computerId
           )
-        : createTerminal(input.workspaceId, {}, input.destinationScope.params, input.identity),
+        : createTerminal(
+            input.workspaceId,
+            input.worktree ? { worktree: input.worktree } : {},
+            input.destinationScope.params,
+            input.identity
+          ),
     onSuccess: async (terminal, input) => {
       const keys = terminalKeys.forComputer(input.computerId);
       await Promise.all([

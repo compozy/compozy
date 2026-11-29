@@ -3,6 +3,7 @@ import { Eye, FileText, TerminalSquare } from "@compozy/ui/icons";
 import { Pill, StateGlyph, type StateGlyphState, useTopbarSlot } from "@compozy/ui";
 
 import { terminalDisplayTitle } from "../lib/terminal-copy";
+import type { TerminalNewWorktree } from "../lib/terminal-window-actions";
 import type { TerminalInfo } from "../types";
 import { TerminalHeaderActions, TerminalWindowVerbs } from "./terminal-header-actions";
 
@@ -24,6 +25,10 @@ export interface TerminalHeaderProps {
   onStopRecording?: () => void;
   /** Opens another terminal. */
   onNewTerminal?: () => void;
+  /** Opens another terminal in a worktree, or in the project root for `null`. */
+  onNewTerminalIn?: (worktreeId: string | null) => void;
+  /** The project's ready worktrees. With one or more, New opens a menu of start places. */
+  newTerminalWorktrees?: readonly TerminalNewWorktree[];
   /** Reveals the journal overlay. */
   onViewJournal?: () => void;
   /** Optional provenance chip (e.g. remote `ComputerChip`) placed in the status zone. */
@@ -146,6 +151,8 @@ export function TerminalHeader({
   onWait,
   onStopRecording,
   onNewTerminal,
+  onNewTerminalIn,
+  newTerminalWorktrees,
   onViewJournal,
   statusExtra,
   hostChrome = false,
@@ -177,7 +184,9 @@ export function TerminalHeader({
       />
       <TerminalWindowVerbs
         leadingRule={hasTerminalActions || chipsLeadActions}
+        newTerminalWorktrees={newTerminalWorktrees}
         onNewTerminal={onNewTerminal}
+        onNewTerminalIn={onNewTerminalIn}
         onViewJournal={onViewJournal}
       />
     </>

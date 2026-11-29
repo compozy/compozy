@@ -19,6 +19,9 @@ export interface TerminalWindowHostActionInput {
   openTerminalRefusal: number | null;
   retargetTerminal: (terminalId: string) => void;
   openTerminalTab: () => void;
+  /** Opens another terminal tab in a worktree, or in the project root for `null`. */
+  openTerminalTabIn: (worktreeId: string | null) => void;
+  newTerminalWorktrees: TerminalWindowActions["newTerminalWorktrees"];
   /** Resolves whether the daemon closed the terminal. */
   close: (terminalId: string) => Promise<boolean>;
   closePending: boolean;
@@ -55,6 +58,8 @@ export function useTerminalWindowHostActions(
     openTerminalRefusal: input.openTerminalRefusal,
     retargetTerminal: input.retargetTerminal,
     onOpenTerminalTab: input.openTerminalTab,
+    onOpenTerminalTabIn: input.openTerminalTabIn,
+    newTerminalWorktrees: input.newTerminalWorktrees,
     onCloseTerminal: input.close,
     closePending: input.closePending,
     onStop: input.stop,

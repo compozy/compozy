@@ -18,6 +18,7 @@ import {
 import type { OsDesktopRuntimeStore } from "../../lib/os-types";
 import { useDesktop } from "../../hooks/use-desktop";
 import { useTerminalHostShortcut } from "../../hooks/use-terminal-host-shortcut";
+import { useTerminalProjectDestinations } from "../../hooks/use-terminal-launcher";
 import { matchTerminalInstance } from "../../lib/app-catalog";
 import { useTerminalWindowControllerState } from "./hooks/use-terminal-window-controller-state";
 import { TerminalAggregateLocation } from "./terminal-aggregate-location";
@@ -151,6 +152,32 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
     : viewer
       ? () => create.mutate(viewer)
       : undefined;
+  // New offers the project's ready worktrees; a remote computer or an all-profiles read has none.
+  const newTerminalWorktrees = useTerminalProjectDestinations(isRemote ? null : workspaceId, {
+    enabled: !profile.aggregate,
+  }).flatMap(destination =>
+    destination.worktreeId === null
+      ? []
+      : [{ id: destination.worktreeId, label: destination.label }]
+  );
+  // Another terminal beside this one: a fresh window opens as the tab right after this one.
+  // `new` marks deliberate creation, so the resolver there opens a fresh terminal instead of
+  // adopting a windowless running one. `worktree` names where that terminal starts.
+  const openTerminalTabIn = (worktreeId: string | null) => {
+    void coordinator.userOpen({
+      app: "terminal",
+      forceNewInstance: true,
+      afterWindowId: windowId,
+      route: {
+        pathname: "/terminal",
+        search: {
+          ...retargetSearch,
+          new: "1",
+          ...(worktreeId === null ? {} : { worktree: worktreeId }),
+        },
+      },
+    });
+  };
   const retargetTerminal = (terminalId: string) => {
     void coordinator.userRetarget(windowId, {
       app: "terminal",
@@ -169,17 +196,9 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
     openTerminal,
     openTerminalRefusal: create.refusal,
     retargetTerminal,
-    // Another terminal beside this one: a fresh window opens as the tab right
-    // after this one. `new` marks deliberate creation, so the resolver there opens a
-    // fresh terminal instead of adopting a windowless running one.
-    openTerminalTab: () => {
-      void coordinator.userOpen({
-        app: "terminal",
-        forceNewInstance: true,
-        afterWindowId: windowId,
-        route: { pathname: "/terminal", search: { ...retargetSearch, new: "1" } },
-      });
-    },
+    openTerminalTab: () => openTerminalTabIn(null),
+    openTerminalTabIn,
+    newTerminalWorktrees,
     // The mutation's own onError still toasts the refusal; the window only needs the outcome.
     close: terminalId =>
       close.mutateAsync(terminalId).then(
