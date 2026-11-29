@@ -5,6 +5,7 @@ import type { SessionPayload, WorkspaceFolderPayload } from "../types";
 import type { SessionFolderDialogState } from "./use-session-list-folder-layout";
 import type { SessionListViewModel } from "./use-session-list-view";
 import { useSubagentContextSessions } from "./use-subagent-context-sessions";
+import { useSessionAgentLabelOf } from "./use-session-display-title";
 
 /**
  * A session list's own UI state: the local filter of a list without a remote search, and the
@@ -40,7 +41,12 @@ export function useSessionListSearch(
     revealedSession,
     remoteSearch && normalizedFilter !== ""
   );
-  const threads = buildSessionListThreads(listed, remoteSearch ? "" : normalizedFilter);
+  const agentLabelOf = useSessionAgentLabelOf();
+  const threads = buildSessionListThreads(
+    listed,
+    remoteSearch ? "" : normalizedFilter,
+    agentLabelOf
+  );
 
   return { ...local, activeSearch, normalizedFilter, listed, threads };
 }

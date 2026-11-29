@@ -21,7 +21,7 @@ import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 
 import type { SessionFolderPayload, SessionPayload } from "../types";
 import type { SessionCopyKind } from "./session-copy";
-import { getSessionDisplayTitle } from "./session-display-title";
+import { getSessionDisplayTitle, type SessionAgentLabelOf } from "./session-display-title";
 import { isSubagentSession, sessionTreeParentId } from "./session-hierarchy";
 import { sessionIsInLater } from "./session-later";
 import {
@@ -95,6 +95,8 @@ export interface SessionMenuInput {
   layout?: SessionRowLayoutMenu;
   linkedWork?: SessionMenuLinkedWork | null;
   onCopy: (text: string, kind: SessionCopyKind) => void;
+  /** The agent catalog's display labels, so Copy title matches the row's title. */
+  agentLabelOf?: SessionAgentLabelOf;
 }
 
 type ItemNode = Extract<MenuTreeNode, { kind: "item" }>;
@@ -143,7 +145,7 @@ function copyNode(input: SessionMenuInput): MenuTreeNode {
     testId: testIdOf(input, "copy"),
     children: [
       copy("copy-id", session.id, "Session ID"),
-      copy("copy-title", getSessionDisplayTitle(session), "Title"),
+      copy("copy-title", getSessionDisplayTitle(session, input.agentLabelOf), "Title"),
       separator("copy-work"),
       ...(branch
         ? [

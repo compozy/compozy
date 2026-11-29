@@ -8,7 +8,7 @@ import {
 } from "@compozy/ui";
 
 import { sessionRowKeyFor } from "../lib/session-row-ref";
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionDisplayTitle } from "../hooks/use-session-display-title";
 import { SessionRowMenuItems, type SessionRowMenuProps } from "./session-row-menu-items";
 
 export type SessionRowActionsProps = SessionRowMenuProps;
@@ -20,7 +20,7 @@ export function SessionRowActions(props: SessionRowActionsProps) {
     ? actions.pendingAction
     : null;
   const disabled = actions.pendingAction !== null;
-  const title = getSessionDisplayTitle(session);
+  const title = useSessionDisplayTitle(session);
 
   return (
     <DropdownMenu>

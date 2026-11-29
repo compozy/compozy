@@ -10,7 +10,8 @@
 // leaves out items that cannot apply and the submenus they empty, and offers no retired control.
 // A session tab's tile shows its agent's face (an always-on main's instance avatar, else the
 // agent's configured appearance, from the list or the open window's detail read) and keeps the
-// generic mark for a session with no agent (#1709). The session lookup every tab takes keeps its
+// generic mark for a session with no agent (#1709). An untitled agent-started session tab names
+// the agent's catalog display label, not its id (#2066). The session lookup every tab takes keeps its
 // identity while the sessions it holds are unchanged, so a bar re-render keeps unchanged tabs (#1736).
 // Owning layer: OsTabBar + useOsTabBar over the shell projection. Width rules: lib/tab-width.
 // Boundary OUT: runtime command execution and daemon reducers.
@@ -890,6 +891,60 @@ describe("OsTabBar", () => {
     expect(markOf("tab:w-plain")).toBeNull();
     expect(markOf("tab:tasks")).toBeNull();
     expect(markOf("tab:split")).toBeNull();
+  });
+  it("Should title an untitled agent-started session tab by its agent's display label [#2066]", () => {
+    const sessionWindow = (id: string, sessionId: string): WindowManagerWindow => ({
+      ...win(id, "session", `tab:${id}`),
+      instanceKey: sessionId,
+      route: { pathname: `/sessions/${sessionId}`, search: {} },
+    });
+    const untitled = (
+      id: string,
+      agentName: string,
+      origin: Partial<SessionPayload>
+    ): SessionPayload => ({
+      ...primarySessionFixture,
+      id,
+      name: undefined,
+      agent_name: agentName,
+      workspace_id: "ws-compozy",
+      profile_name: "default",
+      instance_id: undefined,
+      ...origin,
+    });
+    sessionRows = [
+      untitled("sess-always-on", "my_orchestrator", { type: "user", instance_id: "ainst-1" }),
+      untitled("sess-spawned", "my_orchestrator", { type: "spawned" }),
+      untitled("sess-unknown", "ghost_agent", { type: "spawned" }),
+      untitled("sess-operator", "my_orchestrator", { type: "user" }),
+    ];
+    agentCatalog = [
+      {
+        name: "my_orchestrator",
+        label: "Alice",
+        resolved_appearance: { version: 1, avatar: "icon", icon: "crown", color: "#e0a030" },
+      },
+    ];
+    const sessionWindows = [
+      sessionWindow("w-always-on", "sess-always-on"),
+      sessionWindow("w-spawned", "sess-spawned"),
+      sessionWindow("w-unknown", "sess-unknown"),
+      sessionWindow("w-operator", "sess-operator"),
+    ];
+    renderBar({
+      tabs: [...TABS, ...sessionWindows.map(item => solo(`tab:${item.id}`, item.id))],
+      extraWindows: sessionWindows,
+    });
+
+    const tab = (id: string) => within(screen.getByTestId(`os-tab-tab:${id}`));
+    // The catalog's display label names the agent, never its id.
+    expect(tab("w-always-on").getByText("Alice")).toBeInTheDocument();
+    expect(tab("w-always-on").queryByText("my_orchestrator")).not.toBeInTheDocument();
+    expect(tab("w-spawned").getByText("Alice")).toBeInTheDocument();
+    // An agent the catalog does not hold keeps its recorded name.
+    expect(tab("w-unknown").getByText("ghost_agent")).toBeInTheDocument();
+    // An operator's untitled session still reads as new, whoever its agent is.
+    expect(tab("w-operator").getByText("New session")).toBeInTheDocument();
   });
   it("Should keep the tab session lookup while its sessions are unchanged [#1736]", () => {
     const session = (id: string, name: string): SessionPayload => ({

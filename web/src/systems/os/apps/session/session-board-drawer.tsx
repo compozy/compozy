@@ -33,7 +33,7 @@ import {
   SESSION_BOARD_DRAWER_MAX_WIDTH,
   SESSION_BOARD_DRAWER_MIN_WIDTH,
   SessionRowActions,
-  getSessionDisplayTitle,
+  useSessionTitleOf,
   sessionScopedDetailOptions,
   sessionListParentId,
   SessionWindowPresentationContext,
@@ -281,8 +281,9 @@ function SessionBoardDrawerParentCrumb({
   const session = useQuery(boardDrawerSessionOptions(sessionId, computerId, params)).data;
   const parentId = session ? sessionListParentId(session) : "";
   const parent = useQuery(boardDrawerSessionOptions(parentId, computerId, params)).data;
+  const titleOf = useSessionTitleOf();
   if (!parent) return null;
-  const title = getSessionDisplayTitle(parent);
+  const title = titleOf(parent);
   return (
     <span className="flex min-w-0 items-center gap-1" data-testid="session-board-drawer-parent">
       <button

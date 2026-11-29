@@ -51,7 +51,8 @@ import {
   type SessionBoardPrShape,
 } from "../../lib/session-board-card";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
-import { getSessionDisplayTitle, UNTITLED_SESSION_TITLE } from "../../lib/session-display-title";
+import { UNTITLED_SESSION_TITLE } from "../../lib/session-display-title";
+import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { sessionLaterDetails, sessionLaterSpoken } from "../../lib/session-later";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListProviderMark } from "../session-list/session-list-provider-mark";
@@ -176,7 +177,7 @@ export function SessionBoardCardView({
     session.id,
     effectiveComputerId
   );
-  const title = getSessionDisplayTitle(session);
+  const title = useSessionDisplayTitle(session);
   const untitled = title === UNTITLED_SESSION_TITLE;
   const status = sessionBoardCardStatus(session);
   const attention =

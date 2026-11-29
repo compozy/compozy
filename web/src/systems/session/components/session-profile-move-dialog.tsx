@@ -2,7 +2,7 @@ import { toast } from "@compozy/ui";
 
 import type { SessionProfileMoveTarget } from "../contexts/session-profile-move-context-value";
 import { useMoveSessionToProfile } from "../hooks/use-move-session-to-profile";
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionTitleOf } from "../hooks/use-session-display-title";
 import { sessionProfileMoveRefusal } from "../lib/session-profile-move";
 import type { SessionPayload } from "../types";
 import { SessionProfileMoveDialogView } from "./session-profile-move-dialog-view";
@@ -26,6 +26,7 @@ export function SessionProfileMoveDialog({
   open,
   onOpenChange,
 }: SessionProfileMoveDialogProps) {
+  const titleOf = useSessionTitleOf();
   const move = useMoveSessionToProfile();
   const submit = () =>
     move.mutate(
@@ -56,7 +57,7 @@ export function SessionProfileMoveDialog({
       profileName={source.profile_name}
       refusal={sessionProfileMoveRefusal(source)}
       targetName={target.name}
-      title={getSessionDisplayTitle(source)}
+      title={titleOf(source)}
     />
   );
 }

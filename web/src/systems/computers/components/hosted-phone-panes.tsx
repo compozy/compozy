@@ -12,7 +12,7 @@ import {
 import { Button, cn, Empty, Pill, Spinner, StatusDot } from "@compozy/ui";
 
 import {
-  getSessionDisplayTitle,
+  useSessionTitleOf,
   pendingInteractionReason,
   toSessionBadge,
   type SessionPayload,
@@ -93,6 +93,7 @@ export function HostedPhoneSessionList({
   onRetry,
   onOpenSession,
 }: HostedPhoneSessionListProps) {
+  const titleOf = useSessionTitleOf();
   if (loading && sessions.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-small-body text-muted-foreground">
@@ -138,7 +139,7 @@ export function HostedPhoneSessionList({
       data-testid="phone-sessions-list"
     >
       {sessions.map(session => {
-        const title = getSessionDisplayTitle(session);
+        const title = titleOf(session);
         const projectName = session.workspace_id
           ? (workspaceNameById.get(session.workspace_id) ?? session.workspace_path ?? "Project")
           : "User";

@@ -19,7 +19,7 @@ import { sessionsRunningProcesses } from "../lib/session-processes";
 import type { SessionBatchResult } from "../lib/session-batch";
 import type { SessionChildrenChoice } from "../lib/session-tree";
 import { sessionSelectionCounts } from "../hooks/use-session-selection";
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionDisplayTitle, useSessionTitleOf } from "../hooks/use-session-display-title";
 import { sessionBadgeSignal } from "../lib/session-badge";
 import { sessionBadgeWordClass } from "../lib/session-badge-classes";
 import { SessionBadgeMark } from "./session-badge-mark";
@@ -270,6 +270,7 @@ function SessionDeleteResultRow({
   session: SessionPayload;
   result?: SessionBatchResult;
 } & React.ComponentProps<"li">) {
+  const title = useSessionDisplayTitle(session);
   return (
     <li
       data-testid={`delete-dialog-row-${session.id}`}
@@ -280,7 +281,7 @@ function SessionDeleteResultRow({
       {...props}
     >
       <SessionBadgeMark badge={session.badge} waitingOn={sessionWaitingOn(session)} />
-      <span className="truncate">{getSessionDisplayTitle(session)}</span>
+      <span className="truncate">{title}</span>
       <span
         className={`text-micro ${sessionBadgeWordClass(session.badge, sessionWaitingOn(session))}`}
       >
@@ -319,13 +320,14 @@ function SessionDeleteOverflowErrors({
   sessions: readonly SessionPayload[];
   resultsById: ReadonlyMap<string, SessionBatchResult>;
 }) {
+  const titleOf = useSessionTitleOf();
   return sessions.map(session => {
     const key = sessionRowKeyFor(session);
     const result = resultsById.get(key);
     if (result?.status !== "failed") return null;
     return (
       <p key={key} role="alert" className="text-small-body wrap-anywhere text-destructive">
-        {getSessionDisplayTitle(session)}: Couldn't delete: {result.error}
+        {titleOf(session)}: Couldn't delete: {result.error}
       </p>
     );
   });

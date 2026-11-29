@@ -22,7 +22,7 @@ import type { SessionLaterConfirmation } from "../hooks/use-session-later-action
 import type { MoveSessionToLaterRequest } from "../adapters/session-later-api";
 import { markdownLineToPlainText } from "../lib/markdown-plain-text";
 import { laterReasonError, laterReturnAtFromDate, laterReturnPresets } from "../lib/session-later";
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionTitleOf } from "../hooks/use-session-display-title";
 
 export type SessionLaterDialogProps = SessionLaterConfirmation;
 
@@ -174,6 +174,7 @@ export function SessionLaterDialog({
   onConfirm,
 }: SessionLaterDialogProps) {
   const only = sessions.length === 1 ? sessions[0] : undefined;
+  const titleOf = useSessionTitleOf();
   return (
     <Dialog
       open={open}
@@ -193,7 +194,7 @@ export function SessionLaterDialog({
           key={open ? "open" : "closed"}
           onCancel={() => onOpenChange(false)}
           onConfirm={onConfirm}
-          title={only ? getSessionDisplayTitle(only) : null}
+          title={only ? titleOf(only) : null}
         />
       </DialogContent>
     </Dialog>

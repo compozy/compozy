@@ -14,7 +14,7 @@ import {
 import type { SessionForkPoint } from "../contexts/session-fork-context-value";
 import type { SessionDerivePlacementHandlers } from "../hooks/use-session-derive";
 import { useSessionForkDialog } from "../hooks/use-session-fork-dialog";
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionTitleOf } from "../hooks/use-session-display-title";
 import type { SessionPayload } from "../types";
 import { SessionDeriveSubmitOutcome } from "./session-derive-committed-child";
 import { SessionDerivePreviewLine } from "./session-derive-preview";
@@ -46,6 +46,7 @@ export function SessionForkDialog({
   onOpenChange,
   placement,
 }: SessionForkDialogProps) {
+  const titleOf = useSessionTitleOf();
   const model = useSessionForkDialog({
     source,
     workspaceId,
@@ -119,7 +120,7 @@ export function SessionForkDialog({
             cancelLabel={model.fenceConflict ? "Close" : "Cancel"}
             hint={
               <span className="truncate" data-testid="session-fork-source-note">
-                From <b className="font-medium text-fg">{getSessionDisplayTitle(source)}</b>
+                From <b className="font-medium text-fg">{titleOf(source)}</b>
               </span>
             }
             isSaving={model.isSubmitting}

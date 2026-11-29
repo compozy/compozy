@@ -5,7 +5,7 @@ import { toast } from "@compozy/ui";
 
 import {
   approveSession,
-  getSessionDisplayTitle,
+  useSessionTitleOf,
   pendingInteractions,
   sessionKeys,
   sessionsListOptions,
@@ -33,12 +33,13 @@ function initialInstallHintVisible(): boolean {
 
 function collectPhoneApprovals(
   sessions: readonly SessionPayload[],
-  workspaceNameById: ReadonlyMap<string, string>
+  workspaceNameById: ReadonlyMap<string, string>,
+  titleOf: (session: SessionPayload) => string
 ): HostedPhoneApprovalItem[] {
   const items: HostedPhoneApprovalItem[] = [];
   for (const session of sessions) {
     const workspaceId = session.workspace_id?.trim() ?? "";
-    const sessionTitle = getSessionDisplayTitle(session);
+    const sessionTitle = titleOf(session);
     const projectName = workspaceId
       ? (workspaceNameById.get(workspaceId) ?? session.workspace_path ?? "Project")
       : "User";
@@ -103,7 +104,8 @@ export function useHostedPhoneApp() {
   const selectedSession = selectedSessionId
     ? (sessions.find(item => item.id === selectedSessionId) ?? null)
     : null;
-  const approvals = collectPhoneApprovals(sessions, workspaceNameById);
+  const titleOf = useSessionTitleOf();
+  const approvals = collectPhoneApprovals(sessions, workspaceNameById, titleOf);
 
   const canOperateTerminal = hosted?.canOperateTerminal ?? false;
   const resolvedTab: HostedPhoneTab =

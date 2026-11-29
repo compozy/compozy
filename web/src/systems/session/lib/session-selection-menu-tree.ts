@@ -16,7 +16,6 @@ import {
 
 import { tidyMenuTree, type MenuTreeHost, type MenuTreeNode } from "@compozy/ui";
 
-import { getSessionDisplayTitle } from "./session-display-title";
 import { sessionCountLabel } from "./session-folders";
 import { sessionBatchAction, type SessionBatchMenuActionId } from "./session-menu-actions";
 import type { SessionBulkFolderMenu, SessionSelectionVerbs } from "./session-selection-verbs";
@@ -185,7 +184,7 @@ export function selectionMenuTree(
                 children: moveUnder.parents.map<MenuTreeNode>(parent => ({
                   kind: "item",
                   id: `move-under-${parent.id}`,
-                  label: getSessionDisplayTitle(parent),
+                  label: moveUnder.titleOf(parent),
                   testId: `${testId}-move-under-${parent.id}`,
                   onSelect: () => moveUnder.onMoveUnder(parent),
                 })),

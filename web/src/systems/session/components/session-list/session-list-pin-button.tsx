@@ -3,7 +3,7 @@ import { Pin, PinOff } from "@compozy/ui/icons";
 import { Button, Icon, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
-import { getSessionDisplayTitle } from "../../lib/session-display-title";
+import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { isSubagentSession } from "../../lib/session-hierarchy";
 import { sessionIsInLater } from "../../lib/session-later";
 import { SESSION_MENU_ACTIONS } from "../../lib/session-menu-actions";
@@ -21,6 +21,7 @@ export function SessionListPinButton({
   session: SessionPayload;
   actions: Pick<SessionLifecycleActionHandlers, "onPin" | "onUnpin" | "pendingAction">;
 }) {
+  const title = useSessionDisplayTitle(session);
   const pinned = Boolean(session.pinned_at);
   const verb = pinned ? actions.onUnpin : actions.onPin;
   if (!verb || isSubagentSession(session)) return null;
@@ -34,7 +35,7 @@ export function SessionListPinButton({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={`${label}: ${getSessionDisplayTitle(session)}`}
+            aria-label={`${label}: ${title}`}
             data-testid={`session-row-pin-${session.id}`}
             disabled={actions.pendingAction !== null}
             onClick={() => verb(session)}

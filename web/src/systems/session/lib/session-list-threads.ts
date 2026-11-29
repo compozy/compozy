@@ -1,5 +1,5 @@
 import type { SessionPayload } from "../types";
-import { getSessionDisplayTitle } from "./session-display-title";
+import { getSessionDisplayTitle, type SessionAgentLabelOf } from "./session-display-title";
 import {
   activeChildSessionsFirst,
   buildSessionTree,
@@ -16,11 +16,15 @@ export interface SessionThreadModel {
   childSessions: SessionPayload[];
 }
 
-/** A session matches a normalized (trimmed, lowercased) filter by title or agent name. */
-function sessionMatchesFilter(session: SessionPayload, normalizedFilter: string): boolean {
+/** A session matches a normalized (trimmed, lowercased) filter by its shown title or agent name. */
+function sessionMatchesFilter(
+  session: SessionPayload,
+  normalizedFilter: string,
+  agentLabelOf: SessionAgentLabelOf | undefined
+): boolean {
   if (normalizedFilter === "") return true;
   return (
-    getSessionDisplayTitle(session).toLocaleLowerCase().includes(normalizedFilter) ||
+    getSessionDisplayTitle(session, agentLabelOf).toLocaleLowerCase().includes(normalizedFilter) ||
     session.agent_name.toLocaleLowerCase().includes(normalizedFilter)
   );
 }
@@ -30,35 +34,39 @@ function sessionMatchesFilter(session: SessionPayload, normalizedFilter: string)
 // row's props stay identical and memoized threads skip the render.
 const threadCache = new WeakMap<
   readonly SessionPayload[],
-  { filter: string; threads: SessionThreadModel[] }
+  { filter: string; agentLabelOf?: SessionAgentLabelOf; threads: SessionThreadModel[] }
 >();
 
 /**
  * Groups the catalog into provenance threads that survive the filter. A
  * matching descendant keeps its root's thread, so it never renders detached;
  * each thread lists its active children first.
- * The same catalog array and filter return the same threads.
+ * The same catalog array and filter return the same threads. A filter matches the title the row
+ * shows, so `agentLabelOf` names an untitled agent-started session as its row does.
  */
 export function buildSessionListThreads(
   sessions: readonly SessionPayload[],
-  normalizedFilter: string
+  normalizedFilter: string,
+  agentLabelOf?: SessionAgentLabelOf
 ): SessionThreadModel[] {
+  const labels = normalizedFilter === "" ? undefined : agentLabelOf;
   const cached = threadCache.get(sessions);
-  if (cached?.filter === normalizedFilter) return cached.threads;
-  const threads = groupSessionThreads(sessions, normalizedFilter);
-  threadCache.set(sessions, { filter: normalizedFilter, threads });
+  if (cached?.filter === normalizedFilter && cached.agentLabelOf === labels) return cached.threads;
+  const threads = groupSessionThreads(sessions, normalizedFilter, labels);
+  threadCache.set(sessions, { filter: normalizedFilter, agentLabelOf: labels, threads });
   return threads;
 }
 
 function groupSessionThreads(
   sessions: readonly SessionPayload[],
-  normalizedFilter: string
+  normalizedFilter: string,
+  agentLabelOf: SessionAgentLabelOf | undefined
 ): SessionThreadModel[] {
   const tree = buildSessionTree(sessions);
   const threads: SessionThreadModel[] = [];
   for (const root of tree.roots) {
     const childSessions = filterThreadSessions(root, tree.childrenByParent, session =>
-      sessionMatchesFilter(session, normalizedFilter)
+      sessionMatchesFilter(session, normalizedFilter, agentLabelOf)
     );
     if (childSessions === null) continue;
     // Rows, keyboard cycles and selection ranges all walk this one order.

@@ -10,7 +10,12 @@ import {
   type AttentionNotification,
 } from "@/systems/notifications";
 import { useProfileReadScope } from "@/systems/profiles";
-import { getSessionDisplayTitle, toSessionBadge } from "@/systems/session";
+import {
+  getSessionDisplayTitle,
+  toSessionBadge,
+  useSessionAgentLabelOf,
+  type SessionAgentLabelOf,
+} from "@/systems/session";
 import type { OsAttentionRow, OsAttentionSections } from "../lib/attention-model";
 
 const BELL_REFETCH_INTERVAL_MS = 5_000;
@@ -44,10 +49,11 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
         queryClient.invalidateQueries({ queryKey: dashboardKeys.overviewRoot() }),
       ]),
   });
+  const agentLabelOf = useSessionAgentLabelOf();
   const sections: OsAttentionSections = { needsYou: [], finished: [] };
   const stale = query.isError || query.data === undefined;
   for (const item of query.data?.items ?? []) {
-    const row = notificationRow(item, mutedWorkspaceIds, stale);
+    const row = notificationRow(item, mutedWorkspaceIds, stale, agentLabelOf);
     // The daemon marks what asks nothing of the operator finished; only those kinds go there.
     if (item.finished && (row.kind === "session" || row.kind === "layout-upgrade")) {
       sections.finished.push(row);
@@ -73,7 +79,8 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
 function notificationRow(
   item: AttentionNotification,
   muted: ReadonlySet<string>,
-  stale: boolean
+  stale: boolean,
+  agentLabelOf: SessionAgentLabelOf
 ): OsAttentionRow {
   const common = {
     id: item.source_id,
@@ -111,13 +118,16 @@ function notificationRow(
         kind: "session",
         // The daemon titles an untitled session by its id; show it as its window does, naming
         // an automation or always-on origin rather than "New session".
-        title: getSessionDisplayTitle({
-          id: item.source_id,
-          name: item.title,
-          agent_name: item.agent_name,
-          type: item.session_type,
-          instance_id: item.instance_id,
-        }),
+        title: getSessionDisplayTitle(
+          {
+            id: item.source_id,
+            name: item.title,
+            agent_name: item.agent_name,
+            type: item.session_type,
+            instance_id: item.instance_id,
+          },
+          agentLabelOf
+        ),
         badge: toSessionBadge(item.badge),
         agentName: item.agent_name ?? "",
         reason: item.detail,

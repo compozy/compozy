@@ -6,7 +6,7 @@ import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 import { clearSessionParent, setSessionParent } from "../adapters/session-api";
 import { sessionKeys } from "../lib/query-keys";
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionTitleOf } from "./use-session-display-title";
 import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
@@ -42,6 +42,7 @@ export function useSessionReparent({
   blocked?: () => boolean;
   computerOf?: (session: SessionPayload) => ComputerId | undefined;
 } = {}) {
+  const titleOf = useSessionTitleOf();
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: (variables: ReparentVariables) => {
@@ -101,8 +102,8 @@ export function useSessionReparent({
         onSuccess: () =>
           toast.success(
             session.type === "spawned"
-              ? `You took over “${getSessionDisplayTitle(session)}”`
-              : `“${getSessionDisplayTitle(session)}” is top-level again`
+              ? `You took over “${titleOf(session)}”`
+              : `“${titleOf(session)}” is top-level again`
           ),
       }
     );
@@ -135,10 +136,9 @@ export function useSessionReparent({
         {
           onError: failed,
           onSuccess: moved =>
-            toast.success(
-              `Moved “${getSessionDisplayTitle(session)}” under “${getSessionDisplayTitle(parent)}”`,
-              { action: { label: "Undo", onClick: () => detach(moved, resolvedComputer) } }
-            ),
+            toast.success(`Moved “${titleOf(session)}” under “${titleOf(parent)}”`, {
+              action: { label: "Undo", onClick: () => detach(moved, resolvedComputer) },
+            }),
         }
       );
     },
