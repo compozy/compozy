@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.1 - 2026-11-29
+
+### Bug Fixes
+
+- Accept workspaces on a different Windows drive (#2074)
+- Preserve deleted subagent state and clarify PR selectors (#2082)
+- Title untitled agent sessions by the agent display label (#2077)
+- Reap verified orphaned ACP processes (#2081)
+- Reuse hosted MCP projection inputs under load (#2080)
+- Ask natively before a desktop close or reload drops unsaved edits (#2084)
+- Honor workspace additional dirs in ACP worktree sessions (#2076)
+- Reconnect remote computers with a single route (#2099)
+- Preserve daemon service supervision across restarts (#2078)
+- Renew expired MCP OAuth tokens without sign-in (#2093)
+- Collect OpenCode Go provider usage (#2079)
+- Verify SSH daemon service ownership (#2101)
+- Restart the daemon from the installed runtime (#2102)
+
+### Features
+
+- Choose the worktree when opening a terminal in a single project (#2083)
+- Start a new session with the same setup (#2094)
+
+### Testing
+
+- Repair OTLP privacy and ACP stop CI regressions (#2096)
+
 ## 0.8.0 - 2026-11-28
 
 ### Bug Fixes
@@ -1920,6 +1947,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.1]: https://github.com/compozy/compozy/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/compozy/compozy/compare/v0.7.8...v0.8.0
 [0.7.8]: https://github.com/compozy/compozy/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/compozy/compozy/compare/v0.7.6...v0.7.7

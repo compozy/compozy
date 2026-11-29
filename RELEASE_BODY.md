@@ -1,198 +1,141 @@
-## 0.8.0 - 2026-11-28
+## 0.8.1 - 2026-11-29
 
 ### Bug Fixes
 
-- Accept workspace_id matcher for subagent hooks (#1950)
-- Coerce --input by declared Loop input type
-- Show needs-you on collapsed session folders (#1997)
-- Pass cloud environment secrets to the staging deploy (#1998)
-- Run cloud migrations as a non-superuser role (#1999)
-- Copy every cloud dependency into the cloud image (#2000)
-- Isolate tool provider failures from unrelated CompozyOS tools (#2003)
-- Accept boolean JSON subschemas and tuples in MCP tool schemas (#2001)
-- Launch the GitHub MCP server with its stdio subcommand (#2005)
-- Request resource-advertised offline_access and accept narrower MCP OAuth grants (#2008)
-- Route managed delegation through CompozyOS subagents (#2014)
-- Balance daemon integration shards using CI timings
-- Give daemon integration shards more headroom
-- Accept ACP speed options in the "speed" category (#2028)
-- Honor the target agent runtime in subagent delegation (#2038)
-- Reopen persisted vault keys on Windows (#2034)
-- Report malformed extension manifest errors (#2037)
-- Settle child turns watched by their creator (#2035)
-- Keep cloud deploy tags out of release version bumps (#2050)
-- Let the cloud sign-in form run Turnstile with a deferred api.js (#2047)
-- Keep starved task runs with their owner session (#2041)
-- Stabilize the session delete confirmation (#2031)
-- Honor authored Loop iteration caps (#1949)
-- Resume sessions after late clarification answers (#2039)
-- Refresh the session MCP catalog after a settings check (#2040)
-- Keep Sessions open after deleting a session (#2049)
-- Reuse workspace inputs when re-enabling extensions (#2045)
-- Show one chevron in the session environment picker (#2053)
-- Show only live session work on the dashboard (#2048)
-- Address Remote Computers launch findings (#2052)
-- **BREAKING:** Official CompozyOS builds require signing in with a Compozy Cloud account, and the legacy Remote Gateway with its gateway, connect, pair and device commands is removed. See MIGRATION_GUIDE.md.
-- Harden cloud sign-in and Stripe billing (#2051)
-- Preserve unbounded ACP clarification waits (#2026)
-- Wait for ACP reasoning config_option_update before failing (#2016)
-- Classify session rebind load timeouts and repair the replay fallback (#2030)
-- Resume always-on mains after a restart when their last turn was a peer reply (#2033)
-- Guard nil worktree service and order worktree boot before task recovery (#2054)
-- Verify public TLS before marking hosted routes ready
-- Handle hosted edge propagation and test certificates
-- Verify hosted route readiness after renewal
-- Recover hosted readiness from cached negative DNS
-- Authorize hosted browsers with the route's Cloud
-- Restore sessions by computer on main
-- Stabilize session folder moves and board preferences
-- Bind computer scope picker to its session window
-- Isolate native windows update and teardown
-- Preserve Windows bootstrap home resolution
-- Format Windows desktop release changes
-- Preserve historical desktop publication retries
-- Shut down the Windows daemon gracefully on restart
-- Include Windows desktop in the E2E gate
-- Authenticate the Windows desktop release smoke
+- Accept workspaces on a different Windows drive (#2074)
+- Preserve deleted subagent state and clarify PR selectors (#2082)
+- Title untitled agent sessions by the agent display label (#2077)
+- Reap verified orphaned ACP processes (#2081)
+- Reuse hosted MCP projection inputs under load (#2080)
+- Ask natively before a desktop close or reload drops unsaved edits (#2084)
+- Honor workspace additional dirs in ACP worktree sessions (#2076)
+- Reconnect remote computers with a single route (#2099)
+- Preserve daemon service supervision across restarts (#2078)
+- Renew expired MCP OAuth tokens without sign-in (#2093)
+- Collect OpenCode Go provider usage (#2079)
+- Verify SSH daemon service ownership (#2101)
+- Restart the daemon from the installed runtime (#2102)
 
 ### Features
 
-- Let extensions declare min_compozy_version (#1952)
-- Offer spec_conductor delivery when cy-create-spec closes (#1937)
-- Allow fallback_chain in CompozyOS agent overrides (#1941)
-- Mark the open always-on agent on its row, seat and +N crew (#1938)
-- Support structured handoff and prior subagent linkage on delegation
-- Resolve loop inputs at fire time
-- Authored terminal status for gates and contract
-- Put running activity in the sidebar's leading column
-- Archive stopped session threads in one action
-- Let extension inputs reach the extension process and add setup
-- Require evidence-backed lessons on CompozyOS skill proposals
-- Let extensions declare and install experimental dependencies
-- Add Remote Computers, cloud hosting, and required sign-in (#1994)
-- Install CompozyOS skills through a crash-safe transaction (#1966)
-- Complete CLI identifier values from the daemon (#2029)
-- Show Antigravity (agy) provider usage on macOS (#2042)
-- Propose edits to CompozyOS skills and revert approvals (#2044)
-- Opt in to automatic approvals for evidence-backed skill lessons (#2060)
-- Show sessions by computer in the List and Kanban (#2065)
-- Add Windows desktop distribution for CompozyOS (#1279)
+- Choose the worktree when opening a terminal in a single project (#2083)
+- Start a new session with the same setup (#2094)
 
 ### Testing
 
-- Align computer error assertions with product copy
+- Repair OTLP privacy and ACP stop CI regressions (#2096)
 
 ### Release Notes
 
-#### Breaking Changes
-
-##### Remote Computers, one-time sign-in, and Compozy Pro
-
-CompozyOS 0.8.0 introduces **Remote Computers**, **Compozy Pro**, and one-time account sign-in for
-official release builds, and removes the legacy Remote Gateway.
-
-Read the launch post: [CompozyOS 0.8: your agents on all your computers](https://compozy.com/blog/compozy-0-8-remote-computers).
-
-## Highlights
-
-- **Remote Computers:** add Linux or macOS machines over OpenSSH with verified release installs and
-  managed user services (`systemd --user` / `launchd`), pick where each session runs with
-  **Run on**, merge sessions across computers in the sidebar, Kanban, and Search, and use remote
-  terminals, files, Changes, worktrees, tasks, and provider sign-in.
-- **Auto load balancing:** score connected computers with the repository by live free CPU and
-  memory, or disable local agent execution on thin controllers.
-- **Hosted routes and phone access (Pro):** turn on a hosted route (`compozy.run`) on up to 10
-  computers at once with no router or VPN setup, open your computers from a phone browser PWA, and
-  route hosted webhooks to your existing trigger paths.
-- **Compozy Pro:** Free includes every local feature and 1 remote computer over LAN or SSH; Pro
-  adds unlimited remote computers, hosted routes, phone/browser access, and hosted webhooks at
-  USD 9.99/month or USD 79.99/year (save 33%, plus applicable taxes calculated at checkout). See
-  [compozy.com/pricing](https://compozy.com/pricing).
-
-## Migration notes
-
-### Mandatory sign-in on release builds
-
-Official CompozyOS 0.8.0 release builds ask you to sign in once with Google or GitHub on first run
-(`compozy account login` or the desktop app's sign-in screen).
-
-- **Existing installations keep all data:** sessions, workspaces, agents, Loops, settings, and
-  scheduled jobs remain intact after updating and signing in.
-- **First sign-in needs the internet; later local use works offline.** Temporary cloud outages
-  never sign an enrolled installation out.
-- **What stays on your computers:** prompts, transcripts, source code, files, and model API keys
-  never leave your machines. See [Why CompozyOS asks you to sign in](https://compozy.com/docs/account/sign-in).
-- **CI and headless environments:** create a local-only account token with
-  `compozy account token create --name ci` and pass it in `COMPOZY_ACCOUNT_TOKEN`. See
-  [Account tokens](https://compozy.com/docs/account/tokens).
-
-Sign in on unattended machines before relying on scheduled work. Running turns and claimed leases
-finish during sign-out. Recurring jobs skip occurrences until sign-in, and each held one-shot job
-runs once when work resumes. Webhooks ask the sender to retry. For SSH provisioning, the controller
-can link the host with a setup token before its first sign-in.
-
-### Remote Gateway removed
-
-The legacy Remote Gateway (`internal/gateway`, the bundled Tailscale provider, pairing codes, and
-`[gateway]` in `config.toml`) has been removed and replaced by Remote Computers.
-
-| Removed command   | Replacement                                             |
-| ----------------- | ------------------------------------------------------- |
-| `compozy connect` | `compozy computer`                                      |
-| `compozy gateway` | `compozy remote`                                        |
-| `compozy pair`    | `compozy remote link` / `compozy account login`         |
-| `compozy device`  | `compozy remote devices` / Settings → Account → Devices |
-
-- Removed commands and `--confirm-gateway-requirement` print a migration pointer and exit 2 in 0.8.x.
-  The pointers expire in 0.9.0.
-- Paired devices, CLI connection profiles and their credentials, and connectivity providers and
-  their scaffolds are removed. Add your computers again from **Settings → Computers** or with
-  `compozy computer`.
-- App tokens (with allowed origins) and webhook triggers are preserved automatically. Webhook
-  triggers whose public base address changed show **Needs confirmation**. Confirm them and update the
-  sender's URL. Update scripts to use `/api/ingress/bindings` and remove references to other Gateway
-  routes and `compozy__gateway`. For public webhook delivery, use a hosted route or set
-  `remote.ingress.public_url` for your HTTPS tunnel. [Remote Computers setup](https://compozy.com/docs/computers)
-- Former Gateway users see a promotion code in the one-time notice in Settings → Computers. Enter
-  it at Pro checkout by January 27, 2027 for **3 months of Compozy Pro free** on your first purchase.
-
-### Official install methods
-
-`go install` is no longer an official install method. Use the desktop app, the verified installer
-(`curl -fsSL https://compozy.com/install.sh | sh`), Homebrew, npm, or Linux release packages from
-[compozy.com/download](https://compozy.com/download). Source builds have optional sign-in. Run
-`compozy account login` to use Compozy Cloud features. See the [contributor guide](https://github.com/compozy/compozy/blob/main/.github/CONTRIBUTING.md#building-from-source)
-for source build instructions and how to connect to staging.
-
 #### Features
 
-##### View sessions by computer
+##### New session with same setup
 
-List now shows a section for each computer by default. Kanban shows a band for each computer.
-Use **View options → Computers → Together** to combine computers in one view.
-Use the picker beside **List | Kanban** to limit a window to one computer.
-Each window remembers its choices.
+Start a clean session for the same work in one step. **New session with same setup** creates a new,
+empty session with this session's project, worktree, agent, folder, and profile. It also keeps the
+model, reasoning effort, and speed that the composer shows. No conversation carries over, and the
+new session has no parent.
 
-Set `shell.sessions.computers` to `together` or `separate` to choose the default for windows
-without a layout choice.
+- Open a session's `…` menu or right-click it, then choose **New from this → New session with same
+  setup**.
+- In the command palette, with a session window focused, search for "same setup", "new", "clean", or
+  "fresh" in the **This session** group.
+
+From a session window, the new session opens in that window. From a list outside a session window,
+it opens in its own window. The action is available on live local sessions. Archived, subagent, system, and remote sessions do
+not offer it. If
+CompozyOS cannot keep the model, the new session starts with the agent's default model and a message
+tells you.
+
+##### Choose a worktree when you open a terminal
+
+In a single project, you can now choose where a new terminal starts. Before, the Terminal app always
+started in the project root, unless you switched to **All projects**.
+
+- **Dock.** When the project has a ready worktree, the Terminal item opens the terminal launcher for
+  that project. It lists the project root, its worktrees, and the project's running terminals. The
+  root is selected, so Enter still opens a terminal there.
+- **New in a Terminal window.** When the project has ready worktrees, **New** opens a menu with
+  **Project root** and each worktree. If a worktree is no longer available, the next terminal from
+  that window starts in the project root.
+- **Worktree label.** A terminal that runs in a worktree shows the worktree name in its head, so you
+  can tell terminals apart.
+
+Projects without worktrees work as before.
 
 #### Fixes
 
-##### Loops honor authored iteration caps
+##### The daemon service survives restarts, SSH setup finds a second daemon, and Restart daemon after an update
 
-New Loop runs use a positive `contract.iteration_cap` from their definition ahead of the
-delivery or watch defaults. A run that needs another generation after reaching its cap
-ends as `exhausted`. An omitted or zero contract cap uses the configured fallback.
+- **Restarts keep the service in charge.** A restart from Settings or a runtime update now hands the
+  new daemon to `systemd --user` or `launchd`. Before, the new daemon could run outside the service,
+  so the service manager no longer supervised it. `compozy service install` now replaces an existing
+  service file in place and names the file when it cannot write it. If the service stopped during an
+  update from an earlier release, run `compozy service install` with the updated binary.
+- **One daemon per computer over SSH.** On a host where the desktop app already runs a daemon, the
+  user service used to restart again and again while it tried to start a second one. The service now
+  stops on that conflict. SSH setup checks that the service owns the running daemon. If it does not,
+  setup stops at the service step with `service_daemon_conflict` and recovery steps. Quit the desktop
+  app on the host, or run `compozy daemon stop` there, and add the computer again.
+- **The desktop app uses the user service.** When the user service is on for the same CompozyOS home,
+  the desktop app starts it or attaches to its daemon instead of starting its own. Desktop upgrades
+  restart the service daemon and keep active turns. After a runtime-only upgrade on macOS, run
+  `compozy service install` to refresh an older LaunchAgent.
+- **Restart daemon after an update.** An update can replace the installed runtime while the old
+  daemon keeps running. The app then kept offering the same update, and a prompt could fail with a
+  generic server error. The desktop now shows a notice with **Restart daemon**, warns you about active
+  sessions, and reconnects when the new daemon is ready. When the requested version is already
+  installed, **Update** restarts the daemon instead of downloading it again. A failed prompt shows
+  restart guidance while the restart is pending.
 
-## Migration notes
+##### Expired MCP sign-ins renew in the background
 
-Review existing definitions with a positive cap if they relied on a higher delivery limit or
-on an unbounded watch run. Set a different cap with
-`compozy loop configure --name <name> --set iteration_cap=<n>` or set `n` to `0` to make
-the Loop unbounded. Previously admitted runs keep the cap pinned at admission.
+An MCP server whose OAuth access token expired could show **Sign in** in the composer, even when
+CompozyOS could renew the token itself. The composer now uses the same rule as Settings. A server
+with callable tools stays ready while renewal is possible.
 
-#### Highlights
+The daemon checks stored sign-ins once after startup and renews expired tokens in the background.
+Reading a server's sign-in status can also start a renewal. If the daemon shuts down during a
+renewal, it waits for that renewal to save the new token first.
 
-##### Windows desktop app
+You still need to sign in again when the server has no usable refresh token or rejects the renewal.
 
-CompozyOS v0.8.0 adds a signed desktop installer for Windows x64. The installer includes the runtime and installs the app for your user account. Download it from the release assets.
+##### Remote computers reconnect on their only route, Windows projects on other drives, and Additional Dirs in worktrees
+
+- **Reconnect with a single route.** Two connection drops within ten minutes could hold a remote
+  computer's only working route for five minutes. CompozyOS still prefers other routes. When none
+  connects, it now retries the held route five seconds after the last drop. When a second route
+  works, the five-minute hold still protects against switching back and forth. The controller log
+  now records why an active route dropped.
+- **Projects on another Windows drive.** On Windows, adding a project on a different drive from the
+  CompozyOS home failed with a server error. Desktop onboarding, **Add project**, and
+  `compozy workspace add` now accept it.
+- **Additional Dirs in worktree sessions.** A session bound to a worktree ignored the project's
+  Additional Dirs, so the agent could not read files there, even with `approve-all`. Worktree
+  sessions now get the same Additional Dirs as sessions in the main checkout. This applies when you
+  create or resume a session and to the first prompt of a fork or continuation. The session's
+  permission mode applies to every directory.
+
+##### OpenCode Go usage, agent names in session titles, unsaved edit prompts, and more fixes
+
+- **OpenCode Go usage.** Provider usage now shows the rolling, weekly, and monthly OpenCode Go limits,
+  with reset times and the Console workspace name. Install OpenCode 2.4.2 or later, use
+  `opencode acp` as the provider command, and sign in to a Console workspace with OpenCode Go. For an
+  alias, set `runtime_provider = "opencode"` and give each alias its own absolute `XDG_DATA_HOME` (or
+  `OPENCODE_DB`) in its command. See the provider usage guide.
+- **Agent display names in session titles.** An untitled session that an agent, an always-on agent,
+  or an automation started now shows the agent's display name in its tab, head, list row, card,
+  palette, and dialogs, instead of the agent's ID. Sessions that you started still read "New session".
+- **Ask before losing unsaved edits.** When a page has unsaved edits, closing the desktop window or
+  reloading with Cmd+R used to do nothing, without a word. The desktop app now asks "Leave with
+  unsaved changes?". **Stay** is the default, so Escape keeps your edits. Only **Leave** closes or
+  reloads.
+- **Orphaned agent processes are stopped.** On Linux and macOS, agent processes could keep running
+  after their launcher exited. When CompozyOS stops or recovers such a session, it now checks that
+  those processes belong to the session and stops them.
+- **Deleted subagents stay settled.** A late activity update could count a deleted subagent as
+  resumed and rank it above settled work. Activity updates now apply only to linked subagents.
+- **Clearer pull request selector errors.** An invalid fork selector for a pull request monitor now
+  explains the `owner:branch` format, the account name rule, and that spaces are not allowed.
+- **MCP tools under load.** On a busy daemon, MCP tool lists for sessions are rebuilt less often, which
+  reduces work while many sessions run.
