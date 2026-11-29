@@ -563,7 +563,7 @@ func openCodeTestTarget(t *testing.T, signedIn bool, fixtureStatements ...string
 		ProviderID:   openCodeID,
 		ProviderName: openCodeLabel,
 		Route: ResolvedRoute{
-			NativeCommand: filepath.Join(home, "opencode"),
+			NativeCommand: filepath.Join(t.TempDir(), "opencode"),
 			Env:           []string{openCodeDataHome + "=" + home},
 		},
 	}
