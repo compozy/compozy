@@ -3,6 +3,7 @@ package providerusage
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -104,6 +105,61 @@ func TestUsageService(t *testing.T) {
 		requireEqual(t, "Test workspace", row.Account.Label)
 		requireEqual(t, 3, len(row.Windows))
 	})
+	for _, tc := range []struct {
+		name, statement string
+	}{
+		{"Should clear OpenCode usage when the active credential changes in WAL",
+			`UPDATE credential SET active = CASE id WHEN 'other' THEN 1 ELSE 0 END`},
+		{"Should clear OpenCode usage when the credentials are removed in WAL",
+			`DELETE FROM credential WHERE integration_id = 'opencode'`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			target := openCodeTestTarget(t, true)
+			writer, err := sql.Open("sqlite", openCodeDatabase(target))
+			requireNoError(t, err)
+			t.Cleanup(func() {
+				if err := writer.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			var journalMode string
+			requireNoError(t, writer.QueryRowContext(t.Context(), "PRAGMA journal_mode = WAL").Scan(&journalMode))
+			requireEqual(t, "wal", journalMode)
+			clock := fixtureClock(t)
+			collector := newOpenCodeCollector(clock.Now)
+			collector.query = func(context.Context, Target) ([]byte, error) {
+				return []byte(openCodeLimitsFixture), nil
+			}
+			catalog := &TargetCatalog{}
+			catalog.Replace(target.ProfileID, []Target{target})
+			service := NewService(Options{Resolver: catalog, Clock: clock, Collectors: Registry{openCodeID: collector}})
+			t.Cleanup(func() {
+				if err := service.Shutdown(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			before, err := service.Refresh(ctx, RefreshRequest{
+				ProfileID: target.ProfileID, Wait: 5 * time.Second, Intent: IntentBackground,
+			})
+			requireNoError(t, err)
+			requireEqual(t, 1, len(before.Targets))
+			requireEqual(t, StatusOK, before.Targets[0].Status)
+			requireEqual(t, 3, len(before.Targets[0].Windows))
+
+			_, err = writer.ExecContext(ctx, tc.statement)
+			requireNoError(t, err)
+			after, err := service.Envelope(ctx, target.ProfileID)
+			requireNoError(t, err)
+			requireEqual(t, 1, len(after.Targets))
+			row := after.Targets[0]
+			requireEqual(t, 0, len(row.Windows))
+			requireEqual(t, (*Account)(nil), row.Account)
+			requireEqual(t, (*time.Time)(nil), row.MeasuredAt)
+		})
+	}
 
 	for _, success := range []bool{true, false} {
 		name := "Should notify authentication recovery after a verified successful collection"
