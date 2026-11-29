@@ -82,3 +82,9 @@ list, "Use this folder") is replaced by the directory picker input described abo
 and onboarding step 2. The desktop app adds a validated `dialog.pick_directory` shell bridge method
 for Browse…; plain web has no Browse button. Targeted walk:
 [Directory picker report](../reports/2026-10-30-issue-1063-directory-picker.md).
+
+Windows cross-drive registration ([#2071](https://github.com/compozy/compozy/issues/2071))
+
+1. Start the daemon with its home on `C:`. Create two empty project folders on `D:`.
+2. Add one folder with the onboarding directory picker. Confirm that `POST /api/workspaces` succeeds and registers that folder once.
+3. Register the other folder with `compozy workspace add`. Confirm that `compozy workspace list` includes both folders on `D:`.
