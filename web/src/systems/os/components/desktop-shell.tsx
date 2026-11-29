@@ -63,7 +63,11 @@ import {
   SessionCreateProvider,
   useSessionCreateActions,
 } from "@/systems/session";
-import { useProductUpdate, useReloadOnProductVersionChange } from "@/systems/settings";
+import {
+  RuntimeRestartNoticeHost,
+  useProductUpdate,
+  useReloadOnProductVersionChange,
+} from "@/systems/settings";
 import { DaemonRecoveryNoticeHost, useRuntimeReconnectRefresh } from "@/systems/status";
 import { selectWorktreeForScope, type WorkspaceSetupDefaultsModel } from "@/systems/workspace";
 
@@ -347,6 +351,7 @@ function DesktopShellScopedBody({
       >
         <GateGraceBanner />
         <OsUpgradeNotice />
+        <RuntimeRestartNoticeHost />
         <div data-slot="os-desk-content" className="relative min-h-0 flex-1">
           <OsWallpaper wallpaper={desktop.wallpaper} />
           <DaemonRecoveryNoticeHost className="absolute top-3 left-1/2 z-30 w-[min(42rem,calc(100%-1.5rem))] -translate-x-1/2 shadow-pop" />

@@ -374,11 +374,12 @@ type SettingsUpdateResponse struct {
 }
 
 type SettingsUpdateApplyResponse struct {
-	Targets     []SettingsUpdateTarget       `json:"targets"`
-	Status      SettingsUpdateApplyStatus    `json:"status"`
-	OperationID string                       `json:"operation_id,omitempty"`
-	Message     string                       `json:"message"`
-	Holder      *SettingsUpdateHolderPayload `json:"holder,omitzero"`
+	Targets            []SettingsUpdateTarget       `json:"targets"`
+	Status             SettingsUpdateApplyStatus    `json:"status"`
+	OperationID        string                       `json:"operation_id,omitempty"`
+	RestartOperationID string                       `json:"restart_operation_id,omitempty"`
+	Message            string                       `json:"message"`
+	Holder             *SettingsUpdateHolderPayload `json:"holder,omitzero"`
 }
 
 type SettingsUpdateCancelResponse struct {

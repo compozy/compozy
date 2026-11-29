@@ -88,6 +88,12 @@ type RuntimePolicy struct {
 	Mode RuntimeMode `json:"mode"`
 }
 
+// RuntimeRestartPayload is a daemon API value.
+type RuntimeRestartPayload struct {
+	InstalledVersion     string `json:"installed_version,omitempty"`
+	ReplacementAvailable bool   `json:"replacement_available"`
+}
+
 // RuntimeRule is a daemon API value.
 type RuntimeRule struct {
 	Match   RuntimeMatch `json:"match"`
@@ -436,12 +442,4 @@ type SessionAttentionEventPayload struct {
 	To          Badge          `json:"to"`
 	Class       AttentionClass `json:"class"`
 	At          time.Time      `json:"at"`
-}
-
-// SessionAttentionSummaryPayload is a daemon API value.
-type SessionAttentionSummaryPayload struct {
-	TerminalApprovals []TerminalApprovalCountPayload     `json:"terminal_approvals,omitempty"`
-	NeedsYou          int                                `json:"needs_you"`
-	Finished          int                                `json:"finished"`
-	ByWorkspace       []WorkspaceAttentionSummaryPayload `json:"by_workspace"`
 }

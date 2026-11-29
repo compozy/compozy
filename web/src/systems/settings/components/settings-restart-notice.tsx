@@ -1,20 +1,28 @@
 import { AlertTriangle, CheckCircle2 } from "@compozy/ui/icons";
 
-import { RestartBanner } from "@compozy/ui";
+import { RestartBanner, cn } from "@compozy/ui";
 
 import {
   settingsRestartPresentation,
+  type RuntimeRestartNoticeContext,
   type SettingsRestartViewState,
 } from "../lib/restart-presentation";
 
 type RestartState = SettingsRestartViewState;
 
-/**
- * Inline restart notice (design system §04): states what happens if you don't
- * act, and offers Restart / Not now without leaving the current page.
- */
-export function SettingsRestartNotice({ restart, slug }: { restart: RestartState; slug: string }) {
-  const presentation = settingsRestartPresentation(restart);
+/** Renders pending changes, runtime replacement, and restart progress. */
+export function SettingsRestartNotice({
+  className,
+  restart,
+  runtime,
+  slug,
+}: {
+  className?: string;
+  restart: RestartState;
+  runtime?: RuntimeRestartNoticeContext;
+  slug: string;
+}) {
+  const presentation = settingsRestartPresentation(restart, runtime);
   if (!presentation) return null;
 
   const description = presentation.sessionLabel ? (
@@ -34,7 +42,7 @@ export function SettingsRestartNotice({ restart, slug }: { restart: RestartState
         variant: "neutral",
       }}
       busy={presentation.phase === "polling"}
-      className="rounded-md border-0 px-3.5 py-3 text-form-label md:px-3.5"
+      className={cn("rounded-md border-0 px-3.5 py-3 text-form-label md:px-3.5", className)}
       data-testid={`settings-page-${slug}-restart-notice`}
       description={description}
       dismissLabel={presentation.dismissLabel}

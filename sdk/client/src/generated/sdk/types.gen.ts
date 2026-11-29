@@ -2541,6 +2541,7 @@ export type DaemonStatusPayload = {
   min_app_version: string;
   pid: number;
   readiness?: DaemonReadinessPayload | null;
+  runtime_restart?: RuntimeRestartPayload | null;
   schema_streams: Array<SchemaStreamStatus>;
   socket: string;
   started_at: string;
@@ -7770,6 +7771,11 @@ export type RuntimePolicy = {
   mode: "default" | "evidence";
 };
 
+export type RuntimeRestartPayload = {
+  installed_version?: string;
+  replacement_available: boolean;
+};
+
 export type RuntimeRule = {
   match: RuntimeMatch;
   runtime: RuntimeSpec;
@@ -10720,6 +10726,7 @@ export type SettingsUpdateApplyResponse = {
   holder?: SettingsUpdateHolderPayload | null;
   message: string;
   operation_id?: string;
+  restart_operation_id?: string;
   status: "accepted" | "blocked" | "failed";
   targets: ["runtime"] | ["app"] | ["runtime", "app"];
 };

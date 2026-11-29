@@ -1672,6 +1672,83 @@ func TestRestartExecutableSurvivesBinarySwap(t *testing.T) {
 			t.Fatalf("binary swap probe: %v\n%s", err, output)
 		}
 	})
+
+	t.Run("Should report and relaunch the installed version when the backup is gone", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("the version probe fixture uses a POSIX shell")
+		}
+		installPath := filepath.Join(t.TempDir(), "compozy")
+		backupPath := filepath.Join(filepath.Dir(installPath), ".compozy.compozy-backup-123")
+		if err := os.WriteFile(installPath, []byte("#!/bin/sh\nprintf 'compozy 1.2.3\\n'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		homePaths := testHomePaths(t)
+		d := newTestDaemon(t, homePaths, testConfigPtr(t, homePaths))
+		d.executable = func() (string, error) { return backupPath, nil }
+		d.runtimeInstall = newRuntimeInstall(backupPath, backupPath, nil)
+		d.startedAt = time.Now().UTC()
+		d.pid = func() int { return 4242 }
+		d.signalProcess = func(int, syscall.Signal) error { return nil }
+		d.preflightReplacement = func(_ context.Context, req restartPreflightRequest) restartPreflightOutcome {
+			if req.binary != installPath {
+				t.Fatalf("preflight binary = %q, want %q", req.binary, installPath)
+			}
+			return restartPreflightOutcome{status: restartPreflightPassed}
+		}
+		d.startDetached = func(_ context.Context, req detachedStartRequest) (restartProcess, error) {
+			if req.binary != installPath {
+				t.Fatalf("relaunch binary = %q, want %q", req.binary, installPath)
+			}
+			return restartProcessStub{pid: 9001}, nil
+		}
+
+		status := d.RuntimeRestartStatus(t.Context())
+		if status == nil || !status.ReplacementAvailable || status.InstalledVersion != "1.2.3" {
+			t.Fatalf("restart status = %#v, want installed version 1.2.3", status)
+		}
+		if _, err := d.RequestRestart(t.Context()); err != nil {
+			t.Fatalf("RequestRestart() error = %v", err)
+		}
+	})
+
+	t.Run("Should detect a replacement at the same path and clear after a fresh launch", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("the version probe fixture uses a POSIX shell")
+		}
+		path := filepath.Join(t.TempDir(), "compozy")
+		if err := os.WriteFile(path, []byte("running executable"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		running, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		install := newRuntimeInstall(path, path, running)
+		if got := install.restartStatus(t.Context()); got != nil {
+			t.Fatalf("initial restart status = %#v, want nil", got)
+		}
+		if err := os.Rename(path, path+".old"); err != nil {
+			t.Fatal(err)
+		}
+		if got := install.restartStatus(t.Context()); got == nil || got.ReplacementAvailable {
+			t.Fatalf("missing replacement status = %#v, want pending with no replacement", got)
+		}
+		if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf 'compozy 1.2.3\\n'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got := install.restartStatus(t.Context()); got == nil || got.InstalledVersion != "1.2.3" {
+			t.Fatalf("replacement restart status = %#v, want installed version 1.2.3", got)
+		}
+		replacement, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := newRuntimeInstall(path, path, replacement).restartStatus(t.Context()); got != nil {
+			t.Fatalf("fresh daemon restart status = %#v, want nil", got)
+		}
+	})
 }
 
 // stubRestartPreflight keeps restart tests from executing a replacement binary.

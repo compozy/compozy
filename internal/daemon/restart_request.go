@@ -195,7 +195,6 @@ func (d *Daemon) restartRequestRuntime() (restartRequestRuntime, error) {
 	cfg := d.config
 	sessions := d.sessions
 	pidFn := d.pid
-	executable := d.executable
 	startDetached := d.startDetached
 	signalProcess := d.signalProcess
 	preflight := d.preflightReplacement
@@ -204,7 +203,7 @@ func (d *Daemon) restartRequestRuntime() (restartRequestRuntime, error) {
 	if startedAt.IsZero() || pidFn == nil {
 		return restartRequestRuntime{}, errRestartNotRunning
 	}
-	if executable == nil {
+	if d.executable == nil {
 		return restartRequestRuntime{}, errors.New("daemon: executable resolver is required")
 	}
 	if startDetached == nil {
@@ -230,7 +229,7 @@ func (d *Daemon) restartRequestRuntime() (restartRequestRuntime, error) {
 		socketPath:    socketPath,
 		activeSession: activeSessions,
 		pid:           pidFn(),
-		executable:    executable,
+		executable:    d.installedExecutable,
 		startDetached: startDetached,
 		signalProcess: signalProcess,
 		preflight:     preflight,

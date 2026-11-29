@@ -74,6 +74,10 @@ var ErrRequestBodyTooLarge = errors.New("request body too large")
 
 // RespondError writes a transport error response, optionally masking internal error details.
 func RespondError(c *gin.Context, status int, err error, maskInternalErrors bool) {
+	respondErrorWithGuidance(c, status, err, maskInternalErrors, "")
+}
+
+func respondErrorWithGuidance(c *gin.Context, status int, err error, maskInternalErrors bool, guidance string) {
 	if c.Request != nil {
 		ctx := c.Request.Context()
 		if _, ok := remotehost.PrincipalFromContext(ctx); ok {
@@ -96,14 +100,11 @@ func RespondError(c *gin.Context, status int, err error, maskInternalErrors bool
 		return
 	}
 	normalized := normalizeErrorStatus(status, err, maskInternalErrors)
-	c.JSON(
-		normalized.status,
-		errorPayloadForNormalizedStatus(
-			normalized.status,
-			normalized.err,
-			normalized.maskInternalErrors,
-		),
-	)
+	payload := errorPayloadForNormalizedStatus(normalized.status, normalized.err, normalized.maskInternalErrors)
+	if guidance != "" && normalized.status != statusClientClosedRequest {
+		payload.Error = guidance
+	}
+	c.JSON(normalized.status, payload)
 }
 
 func requestErrorStatus(c *gin.Context, status int, err error) (int, error) {

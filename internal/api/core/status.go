@@ -109,6 +109,7 @@ func (h *BaseHandlers) statusPayloadWithAggregate(
 		SchemaVersion: contract.StatusSchemaVersion,
 		GeneratedAt:   h.nowUTC(),
 		Daemon: h.daemonStatusPayload(
+			ctx,
 			&health,
 			sessionSummary.Total,
 			schemaStreams,

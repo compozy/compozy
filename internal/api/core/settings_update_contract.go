@@ -8,11 +8,12 @@ import (
 
 // SettingsUpdateApply describes an accepted update operation.
 type SettingsUpdateApply struct {
-	Targets     []compozyupdate.Target
-	Status      compozyupdate.ApplyStatus
-	OperationID string
-	Message     string
-	Holder      *compozyupdate.Holder
+	Targets            []compozyupdate.Target
+	Status             compozyupdate.ApplyStatus
+	OperationID        string
+	RestartOperationID string
+	Message            string
+	Holder             *compozyupdate.Holder
 }
 
 // SettingsUpdateCancel describes a canceled update operation.

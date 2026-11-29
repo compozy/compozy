@@ -36,6 +36,14 @@ Branches to walk:
   opens, the app quits and relaunches by itself, and About / Settings show the new version;
 - click Update in a plain browser with no desktop app: the pill shows "Updating…" while the daemon
   restarts, and the tab reloads by itself onto the new version;
+- replace the runtime executable while the previous daemon is still running. Check that
+  GET /api/status reports `daemon.runtime_restart` and the desktop shows both versions;
+- leave an active session before you select **Restart daemon**. Confirm that the notice warns
+  about the session and that the tab reconnects to the installed version;
+- repeat with **Update** when the target version is already installed. Confirm that
+  the response contains a restart operation ID and that the update journal records no new download;
+- if a prompt fails before the restart, confirm that the failure gives restart guidance.
+  Confirm that the notice clears after the replacement daemon starts;
 - staged (the app is closed while a browser applies): the pill disappears; Settings explains that
   the update finishes on next launch;
 - failed app with an eligible release and no active operation: the pill reads "Retry update" in

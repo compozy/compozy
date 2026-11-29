@@ -27,6 +27,38 @@ describe("SettingsRestartNotice", () => {
     expect(trigger).toHaveTextContent("Starting…");
     expect(screen.queryByTestId("settings-page-general-restart-dismiss")).toBeNull();
   });
+
+  it("Should show the installed and running versions and warn before restart", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const user = userEvent.setup();
+    const trigger = vi.fn();
+    render(
+      <SettingsRestartNotice
+        restart={{
+          activeSessionCount: 2,
+          dismiss: vi.fn(),
+          isRestartRequired: true,
+          isTriggerPending: false,
+          isVisible: true,
+          operationId: null,
+          status: null,
+          trigger,
+        }}
+        runtime={{
+          installed_version: "1.2.3",
+          runningVersion: "1.2.2",
+          replacement_available: true,
+        }}
+        slug="runtime"
+      />
+    );
+
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent("CompozyOS 1.2.3 is installed. The daemon is running 1.2.2.");
+    expect(notice).toHaveTextContent("Restart may interrupt 2 active sessions.");
+    await user.click(screen.getByRole("button", { name: "Restart daemon" }));
+    expect(trigger).toHaveBeenCalledOnce();
+  });
 });
 
 // Invariant: a failed restart shows the daemon reason and active-session warning

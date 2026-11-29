@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// SessionFilesResponse is a daemon API value.
+type SessionFilesResponse struct {
+	Entries   []SessionFileEntryPayload `json:"entries"`
+	Truncated bool                      `json:"truncated"`
+}
+
 // SessionFolderPayload is a daemon API value.
 type SessionFolderPayload struct {
 	ID           string    `json:"id"`
@@ -442,6 +448,3 @@ type SessionPresenceRequest struct {
 type SessionPresenceResponse struct {
 	LeaseID string `json:"lease_id"`
 }
-
-// SessionProcessAttribution is a daemon API value.
-type SessionProcessAttribution string

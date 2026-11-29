@@ -1,3 +1,5 @@
+import type { DaemonStatusPayload } from "@/systems/status";
+
 import type { SettingsRestartStatusName } from "../types";
 import { isFailedRestart, isSuccessfulRestart, isTerminalRestartStatus } from "./restart-status";
 
@@ -7,6 +9,7 @@ export interface SettingsRestartViewState {
   operationId: string | null;
   status: SettingsRestartStatusName | null;
   failureReason?: string;
+  triggerError?: Error | null;
   activeSessionCount: number;
   isTriggerPending: boolean;
   /** The restarting daemon has been unreachable for longer than a normal restart takes. */
@@ -14,6 +17,10 @@ export interface SettingsRestartViewState {
   trigger: () => void;
   dismiss: () => void;
 }
+
+export type RuntimeRestartNoticeContext = NonNullable<DaemonStatusPayload["runtime_restart"]> & {
+  runningVersion?: string;
+};
 
 export type SettingsRestartPhase = "required" | "polling" | "successful" | "failed";
 export type SettingsRestartTone = "warning" | "info" | "success" | "destructive";
@@ -40,22 +47,24 @@ function sessionLabelFor(state: SettingsRestartViewState): string | null {
 }
 
 export function settingsRestartPresentation(
-  state: SettingsRestartViewState
+  state: SettingsRestartViewState,
+  runtime?: RuntimeRestartNoticeContext
 ): SettingsRestartPresentation | null {
   if (!state.isVisible) return null;
 
   const sessionLabel = sessionLabelFor(state);
-  if (isFailedRestart(state.status)) {
+  if (isFailedRestart(state.status) || (runtime && state.triggerError && !state.isTriggerPending)) {
     return {
       phase: "failed",
       tone: "destructive",
       title: "Restart failed",
       body:
         state.failureReason?.trim() ||
+        (runtime ? state.triggerError?.message : null) ||
         "CompozyOS did not come back. Check its logs, then try again.",
       role: "alert",
       sessionLabel,
-      dismissLabel: "Dismiss",
+      dismissLabel: runtime ? null : "Dismiss",
       triggerLabel: state.isTriggerPending ? "Retrying…" : "Try again",
       triggerPending: state.isTriggerPending,
     };
@@ -88,6 +97,22 @@ export function settingsRestartPresentation(
       triggerPending: false,
     };
   }
+  if (runtime) {
+    const count = state.activeSessionCount;
+    const session = count === 1 ? "session" : "sessions";
+    const action = state.isTriggerPending ? "Starting…" : "Restart daemon";
+    return {
+      phase: "required",
+      tone: "warning",
+      title: "Daemon restart needed",
+      body: runtimeRestartDescription(runtime),
+      role: "status",
+      sessionLabel: count > 0 ? `Restart may interrupt ${count} active ${session}.` : null,
+      dismissLabel: null,
+      triggerLabel: runtime.replacement_available ? action : null,
+      triggerPending: state.isTriggerPending,
+    };
+  }
   return {
     phase: "required",
     tone: "warning",
@@ -99,4 +124,13 @@ export function settingsRestartPresentation(
     triggerLabel: state.isTriggerPending ? "Starting…" : "Restart CompozyOS",
     triggerPending: state.isTriggerPending,
   };
+}
+
+function runtimeRestartDescription(runtime: RuntimeRestartNoticeContext): string {
+  if (!runtime.replacement_available) return "Reinstall CompozyOS, then restart the daemon.";
+  const { installed_version: installedVersion, runningVersion } = runtime;
+  if (installedVersion && runningVersion && installedVersion !== runningVersion) {
+    return `CompozyOS ${installedVersion} is installed. The daemon is running ${runningVersion}.`;
+  }
+  return "Restart the daemon to use the installed CompozyOS executable.";
 }

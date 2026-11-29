@@ -53,6 +53,13 @@ type DaemonStatusPayload struct {
 	SchemaStreams  []SchemaStreamStatus `json:"schema_streams"`
 	// Readiness is absent from daemons that predate lifecycle phases.
 	Readiness *DaemonReadinessPayload `json:"readiness,omitzero"`
+	// RuntimeRestart is present when the daemon no longer runs the installed executable.
+	RuntimeRestart *RuntimeRestartPayload `json:"runtime_restart,omitzero"`
+}
+
+type RuntimeRestartPayload struct {
+	InstalledVersion     string `json:"installed_version,omitempty"`
+	ReplacementAvailable bool   `json:"replacement_available"`
 }
 
 // StatusPayload is the hard-cut runtime status surface shared by HTTP, UDS, and CLI JSON.

@@ -43,6 +43,7 @@ import {
   cancelSettingsUpdate,
   checkSettingsUpdate,
   getSettingsGeneral,
+  getSettingsRestartStatus,
   listSettingsApplyRecords,
   getSettingsUpdate,
   reloadSettings,
@@ -54,7 +55,10 @@ import {
   settingsUpdateStagedFixture,
   settingsUpdateStatusFixture,
 } from "@/systems/settings/mocks/settings-update-fixture";
-import { settingsRestartRequiredMutationFixture } from "@/systems/settings/mocks/fixtures";
+import {
+  settingsRestartRequiredMutationFixture,
+  settingsRestartStatusFixture,
+} from "@/systems/settings/mocks/fixtures";
 
 import { useSettingsGeneralPage } from "../use-settings-general-page";
 import type { SettingsGeneralSection, SettingsMutationResult } from "@/systems/settings";
@@ -306,6 +310,31 @@ describe("useSettingsGeneralPage", () => {
         status: "accepted",
         operation_id: "op-7f3a2c",
       });
+    });
+  });
+
+  it("Should observe restart progress when the update target is already installed", async () => {
+    vi.mocked(applySettingsUpdate).mockResolvedValue({
+      targets: ["runtime"],
+      status: "accepted",
+      restart_operation_id: "restart-installed",
+      message: "Restart accepted.",
+      holder: null,
+    });
+    vi.mocked(getSettingsRestartStatus).mockResolvedValue({
+      ...settingsRestartStatusFixture,
+      operation_id: "restart-installed",
+      status: "stopping",
+    });
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsGeneralPage(), { wrapper });
+    await waitFor(() => expect(result.current.update.data).toBeTruthy());
+
+    act(() => result.current.updateActions.apply());
+
+    await waitFor(() => {
+      expect(getSettingsRestartStatus).toHaveBeenCalledWith("restart-installed", expect.anything());
+      expect(result.current.updateActions.isApplying).toBe(true);
     });
   });
 

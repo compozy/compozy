@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/procutil"
+	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
 // RelaunchHelperConfig configures one internal `compozy daemon relaunch` execution.
@@ -43,7 +45,12 @@ func RunRelaunchHelper(ctx context.Context, cfg *RelaunchHelperConfig) error {
 func newRelaunchHelper(cfg *RelaunchHelperConfig) *relaunchHelper {
 	normalized := *cfg
 	if normalized.Executable == nil {
-		normalized.Executable = os.Executable
+		// Keep the launch path if an update moves the helper's executable during shutdown.
+		path, err := os.Executable()
+		if filepath.IsAbs(os.Args[0]) {
+			path, err = os.Args[0], nil
+		}
+		normalized.Executable = func() (string, error) { return compozyupdate.RuntimeInstallPath(path), err }
 	}
 	if len(normalized.Sandbox) == 0 {
 		normalized.Sandbox = os.Environ()

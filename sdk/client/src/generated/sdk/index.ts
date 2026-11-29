@@ -3555,6 +3555,7 @@ export type {
   RuntimeMCPRow,
   RuntimeMode,
   RuntimePolicy,
+  RuntimeRestartPayload,
   RuntimeRule,
   RuntimeSelectionPayload,
   RuntimeSpec,
