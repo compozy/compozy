@@ -4,6 +4,7 @@ package session
 
 import (
 	"context"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +37,106 @@ import (
 )
 
 func TestManagerIntegrationWorktreeBindingLifecycle(t *testing.T) {
+	// Invariant: ACP authorizes the bound checkout and configured additional roots only.
+	t.Run("Should honor workspace Additional Dirs in ACP permission requests from a worktree", func(t *testing.T) {
+		ctx := testutil.Context(t)
+		worktreeRoot := t.TempDir()
+		additionalDir := t.TempDir()
+		fixturePath := filepath.Join(t.TempDir(), "permissions.json")
+		const worktreeID = "wt-additional-dirs"
+		command := acpmock.BuildCommand(acpmock.RequireDriver(t), fixturePath, "coder", "")
+		h := newRealACPIntegrationHarness(t, command, WithWorktreeResolver(&fakeSessionWorktreeResolver{
+			id: worktreeID, root: worktreeRoot,
+		}))
+		cleanupTestManager(t, h.manager)
+		workspace, err := h.resolver.Resolve(ctx, h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		registeredSubdirectory := filepath.Join(h.workspace, "shared")
+		if err := os.Mkdir(registeredSubdirectory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		workspace.AdditionalDirs = []string{additionalDir, registeredSubdirectory}
+		workspace.Agents[0].Permissions = string(compozyconfig.PermissionModeApproveAll)
+		h.resolver.upsert(&workspace)
+
+		const prompt = "Check read permissions"
+		const complete = "Read permission checks passed"
+		var steps []acpmock.Step
+		for _, read := range []struct{ id, dir, decision string }{
+			{"worktree", worktreeRoot, "allow-once"},
+			{"additional", additionalDir, "allow-once"},
+			{"registered-subdirectory", registeredSubdirectory, "allow-once"},
+			{"primary", h.workspace, "reject-once"},
+			{"unregistered", t.TempDir(), "reject-once"},
+		} {
+			path := filepath.Join(read.dir, "sample.txt")
+			if err := os.WriteFile(path, []byte("sample"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			steps = append(steps, acpmock.Step{
+				Kind: acpmock.StepKindPermission, ToolCallID: read.id, Title: "Read " + read.id,
+				ToolKind: "read", Path: path, ExpectDecision: read.decision,
+			})
+		}
+		steps = append(steps, acpmock.Step{Kind: acpmock.StepKindAssistant, Text: complete})
+		fixture, err := jsonv2.Marshal(acpmock.Fixture{
+			Version: acpmock.FixtureVersion,
+			Agents: []acpmock.AgentFixture{
+				{
+					Name:     "coder",
+					Provider: acpmock.ProviderName,
+					Turns: []acpmock.TurnFixture{
+						{Name: "permissions", Match: acpmock.TurnMatch{UserText: prompt}, Steps: steps},
+					},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fixturePath, fixture, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		opts := CreateOpts{AgentName: "coder", Workspace: h.workspaceID}
+		origin, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{Session: opts}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts.Worktree = worktreeID
+		session, err := h.manager.Create(ctx, &opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkPermissions := func(launch, sessionID string) {
+			t.Helper()
+			stream, err := h.manager.Prompt(ctx, sessionID, prompt)
+			if err != nil {
+				t.Fatalf("Prompt after %s: %v", launch, err)
+			}
+			events := collectEvents(t, stream)
+			if !slices.ContainsFunc(events, func(event acp.AgentEvent) bool {
+				return event.Type == acp.EventTypeAgentMessage && event.Text == complete
+			}) {
+				t.Fatalf("ACP read permissions after %s: %v", launch, events)
+			}
+		}
+		checkPermissions("create", session.ID)
+		if err := h.manager.Stop(ctx, session.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.Resume(ctx, session.ID); err != nil {
+			t.Fatal(err)
+		}
+		checkPermissions("resume", session.ID)
+		fork, err := h.manager.CreateWorktreeForkAccepted(ctx, origin.ID, new(CreateAcceptedOpts{Session: opts}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkPermissions("worktree fork", fork.ID)
+	})
 
 	// Invariant: after admission, request cancellation cannot strand the durable
 	// location journal. Owner: session lifecycle; this integration suite.

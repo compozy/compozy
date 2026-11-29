@@ -18,9 +18,15 @@ overlaps: RT-worktree-api-surface-parity; RT-worktree-cli-lifecycle
 
 QA impact: Task 03 adds structural worktree binding to session creation, containment, persistence,
 spawn, and list filtering. The Phase C walk must compare the same bound session over
-every structured surface and prove that sibling and parent checkout files stay outside its tool root.
+every structured surface and prove that unregistered sibling and parent checkout files stay outside its tool roots.
 It must also prove a hook cannot rewrite the resolved cwd and a child cannot select or fall back to
 another checkout.
+
+Issue #1978 regression: Register an additional directory outside both checkouts. Register a second
+additional directory inside the primary checkout. Create, resume, and fork a worktree session with
+`approve-all`. Check that ACP approves file reads in the worktree and both registered directories.
+Check that ACP rejects reads outside those roots, including elsewhere in the primary checkout.
+`TestManagerIntegrationWorktreeBindingLifecycle` owns the ACP coverage.
 
 QA 2026-09-10: The existing daemon worktree integration passed real local commands after terminal authorization received the resolved worktree roots. The owning containment assertions remain enabled. See [release integration recovery](../reports/2026-09-10-release-integration-repair.md).
 

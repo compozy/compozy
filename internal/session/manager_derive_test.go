@@ -2717,18 +2717,36 @@ func (h *deriveHarness) childNative(t *testing.T, childID string) store.SessionN
 func TestForkNativeSeed(t *testing.T) {
 	t.Parallel()
 
+	// The native clone loads in its bound checkout with the workspace roots resolved at launch.
 	t.Run("Should clone natively, keep the carried context, and load the clone at the first bind",
 		func(t *testing.T) {
 			t.Parallel()
-			h, source := newNativeForkHarness(t)
-			preview, err := h.manager.DerivePreview(testutil.Context(t), h.workspaceID, source.ID, "")
+			h := newDeriveHarness(t)
+			ctx := testutil.Context(t)
+			h.driver.mu.Lock()
+			h.driver.advertiseFork = true
+			h.driver.mu.Unlock()
+			worktrees := newFakeProfileMoveWorktrees(t, h.db, h.workspaceID)
+			WithWorktreeResolver(worktrees)(h.manager)
+			worktreeID := worktrees.add(t, store.DefaultProfileID)
+			source, err := h.manager.Create(ctx, new(CreateOpts{
+				AgentName: "coder", Workspace: h.workspaceID, Worktree: worktreeID,
+			}))
+			if err != nil {
+				t.Fatalf("Create(source) error = %v", err)
+			}
+			h.promptSource(t, source.ID, "Start the migration", "Now run the tests")
+			preview, err := h.manager.DerivePreview(ctx, h.workspaceID, source.ID, "")
 			if err != nil || !preview.NativeForkPossible {
 				t.Fatalf("DerivePreview() = %+v, %v, want native_fork_possible", preview, err)
 			}
 			sourceEvents := len(readStoredEvents(t, source))
-			result, err := h.manager.ForkSession(testutil.Context(t), h.forkOpts(source, "idem_native"))
+			result, err := h.manager.ForkSession(ctx, h.forkOpts(source, "idem_native"))
 			if err != nil {
 				t.Fatalf("ForkSession() error = %v", err)
+			}
+			if result.Child == nil || result.Child.WorktreeID != worktreeID {
+				t.Fatalf("fork child = %+v, want worktree %q", result.Child, worktreeID)
 			}
 			clone := source.Info().ACPSessionID + "-fork"
 			if result.Seed != DeriveSeedNativeFork || result.NativeState != store.SessionNativeStatePending ||
@@ -2747,12 +2765,23 @@ func TestForkNativeSeed(t *testing.T) {
 			if got := len(readStoredEvents(t, source)); got != sourceEvents {
 				t.Fatalf("source events = %d, want %d unchanged", got, sourceEvents)
 			}
+			workspace, err := h.resolver.Resolve(ctx, h.workspaceID)
+			if err != nil {
+				t.Fatalf("Resolve(workspace) error = %v", err)
+			}
+			additionalDir := t.TempDir()
+			workspace.AdditionalDirs = []string{additionalDir}
+			h.resolver.upsert(&workspace)
 
 			before := len(h.promptMessages())
 			sendDeriveChildPrompt(t, h, result.Child.ID, "child ask", "msg_native_child", "idem_native_child")
 			starts := h.startCallsSnapshot()
-			if last := starts[len(starts)-1]; last.ResumeSessionID != clone {
-				t.Fatalf("child bind resume id = %q, want the clone %q", last.ResumeSessionID, clone)
+			childStart := starts[len(starts)-1]
+			if childStart.ResumeSessionID != clone {
+				t.Fatalf("child bind resume id = %q, want the clone %q", childStart.ResumeSessionID, clone)
+			}
+			if got := childStart.AdditionalDirs; !slices.Equal(got, []string{additionalDir}) {
+				t.Fatalf("child bind additional dirs = %q, want [%q]", got, additionalDir)
 			}
 			if prompts := h.promptMessages(); len(prompts) != before+1 || prompts[before] != "child ask" {
 				t.Fatalf("child prompts = %q, want the bare message without a replay block", prompts[before:])

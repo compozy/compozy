@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -69,8 +70,8 @@ func (s *sessionStartSpec) executionRoot() string {
 }
 
 func (s *sessionStartSpec) executionAdditionalDirs() []string {
-	if s == nil || strings.TrimSpace(s.worktreeID) != "" {
+	if s == nil {
 		return nil
 	}
-	return append([]string(nil), s.workspace.AdditionalDirs...)
+	return slices.Clone(s.workspace.AdditionalDirs)
 }
