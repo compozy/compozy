@@ -2320,6 +2320,15 @@ func TestSessionDetailFolder(t *testing.T) {
 					response.Body.String(),
 				)
 			}
+			// The fixture does not mask internal errors: the cause names this session's placement read.
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("json.Unmarshal(placement error) error = %v", err)
+			}
+			want := `api: read folder for session "sess-unknown": session: read placement: database is locked`
+			if payload.Error != want {
+				t.Fatalf("placement error = %q, want %q", payload.Error, want)
+			}
 		})
 	}
 }
