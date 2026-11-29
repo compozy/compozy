@@ -46,7 +46,8 @@ export interface UseDesktopDockOptions {
   terminalLive?: boolean;
   /**
    * Opens the Terminal launcher instead of a window when no Terminal window is
-   * open (All projects: the operator picks the project first).
+   * open: under All projects the operator picks the project first, and in a
+   * project with a ready worktree the operator picks the checkout first.
    */
   onOpenTerminalLauncher?: () => void;
 }

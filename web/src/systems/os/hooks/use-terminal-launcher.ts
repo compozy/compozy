@@ -13,7 +13,12 @@ import {
   type TerminalInfo,
   type TerminalViewerIdentity,
 } from "@/systems/terminal";
-import { ownerDataScope, useActiveWorkspace, useWorktreeAggregate } from "@/systems/workspace";
+import {
+  ownerDataScope,
+  useActiveWorkspace,
+  useWorktreeAggregate,
+  useWorktrees,
+} from "@/systems/workspace";
 
 import {
   defaultTerminalLauncherDestination,
@@ -49,10 +54,8 @@ export function useTerminalProjectDestinations(
   const workspace = useActiveWorkspace();
   const profile = useProfileReadScope();
   const reads = enabled && projectId !== null;
-  // The server narrows the read to this project; the catalog stream keeps it fresh.
-  const worktrees = useWorktreeAggregate(projectId === null ? [] : [projectId], {
-    enabled: reads,
-  });
+  // The project's own listing: the cache the Files root picker reads, kept fresh by the catalog stream.
+  const worktrees = useWorktrees(projectId, { enabled: reads });
   const project = reads ? workspace.workspaces.find(item => item.id === projectId) : undefined;
   if (!project) return [];
   return terminalLauncherProjectDestinations(
@@ -172,8 +175,10 @@ export function useTerminalLauncher({
 export function useTerminalLauncherEntry() {
   const [open, setOpen] = useState(false);
   const dataScope = useActiveWorkspace().dataScope;
+  const profile = useProfileReadScope();
   const projectId = dataScope?.kind === "project" ? dataScope.workspaceId : null;
-  const projectDestinations = useTerminalProjectDestinations(projectId);
+  // An all-profiles read starts nothing, so a project keeps opening its read-only window.
+  const projectDestinations = useTerminalProjectDestinations(profile.aggregate ? null : projectId);
   const launches =
     dataScope?.kind === "all" ||
     projectDestinations.some(destination => destination.worktreeId !== null);
@@ -184,6 +189,8 @@ export function useTerminalLauncherEntry() {
     setOpenedScope(scopeKey);
     setOpen(false);
   }
+  // A project whose last worktree went away closes the launcher, so a new one never reopens it.
+  if (open && !launches) setOpen(false);
   return {
     open: open && launches,
     setOpen,

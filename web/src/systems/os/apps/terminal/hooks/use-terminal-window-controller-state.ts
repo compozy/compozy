@@ -48,6 +48,7 @@ import { useDesktop } from "../../../hooks/use-desktop";
 import { useOsShell } from "../../../hooks/use-os-shell";
 import { matchTerminalInstance } from "../../../lib/app-catalog";
 import { terminalJournalQueryEnabled } from "../lib/terminal-window-journal";
+import { terminalCreateWorktree } from "../lib/terminal-new-tab";
 import { useTerminalWindowCreation } from "./use-terminal-window-creation";
 
 const DEFAULT_ROUTE = "/terminal";
@@ -99,10 +100,9 @@ function useTerminalWindowBinding(windowId: string) {
     state => state.windows[windowId]?.route.search.new !== undefined
   );
   // New's chosen start place rides beside the mark; the retarget after creation drops both.
-  const createWorktree = useDesktop(state => {
-    const value = state.windows[windowId]?.route.search.worktree;
-    return typeof value === "string" && value !== "" ? value : null;
-  });
+  const createWorktree = useDesktop(state =>
+    terminalCreateWorktree(state.windows[windowId]?.route.search)
+  );
   const windowedKeys = useDesktop(state => windowedTerminalKeys(state, windowId));
   const viewerId = useDesktop(state => state.client?.clientId ?? null);
   const viewerWorkspaceId = useDesktop(state => state.client?.workspaceId ?? null);

@@ -1,5 +1,6 @@
 import { useTerminalProjectDestinations } from "../../../hooks/use-terminal-launcher";
 import type { RoutingCoordinator } from "../../../lib/routing-coordinator";
+import { terminalNewTabSearch } from "../lib/terminal-new-tab";
 
 /**
  * The window head's New: the project's ready worktrees it offers, and the open
@@ -25,21 +26,12 @@ export function useTerminalWindowNewTab({
       ? []
       : [{ id: destination.worktreeId, label: destination.label }]
   );
-  // `new` marks deliberate creation, so the resolver in the new window opens a fresh terminal
-  // instead of adopting a windowless running one. `worktree` names where that terminal starts.
   const openTab = (worktreeId: string | null) => {
     void coordinator.userOpen({
       app: "terminal",
       forceNewInstance: true,
       afterWindowId: windowId,
-      route: {
-        pathname: "/terminal",
-        search: {
-          ...retargetSearch,
-          new: "1",
-          ...(worktreeId === null ? {} : { worktree: worktreeId }),
-        },
-      },
+      route: { pathname: "/terminal", search: terminalNewTabSearch(retargetSearch, worktreeId) },
     });
   };
   return { worktrees, openTab };

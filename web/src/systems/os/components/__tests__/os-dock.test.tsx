@@ -77,7 +77,7 @@ const catalogInputs = vi.hoisted(() => ({
 vi.mock("@/systems/workspace", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/workspace")>()),
   useActiveWorkspace: () => catalogInputs.workspace,
-  useWorktreeAggregate: (_ids: readonly string[], options: { enabled?: boolean } = {}) => ({
+  useWorktrees: (_id: string | null, options: { enabled?: boolean } = {}) => ({
     data: options.enabled === false ? undefined : { worktrees: catalogInputs.worktrees },
   }),
 }));

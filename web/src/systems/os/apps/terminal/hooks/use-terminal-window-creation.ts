@@ -20,6 +20,7 @@ import {
 import type { RoutingCoordinator } from "../../../lib/routing-coordinator";
 import { terminalWindowCreateKey } from "../../../lib/terminal-window-close";
 import { windowManagerStore } from "../../../stores/window-manager-store";
+import { isTerminalWorktreeRefusal } from "../lib/terminal-new-tab";
 
 interface TerminalWindowCreationScope {
   windowId: string;
@@ -123,8 +124,14 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
       toast.error(message);
     },
   });
+  // A worktree the daemon refused (removed, not ready, checkout gone) stays on the window's
+  // route; the next create from this window falls back to the project root instead.
+  const refusedWorktree = isTerminalWorktreeRefusal(mutation.error)
+    ? (mutation.variables?.worktree ?? null)
+    : null;
   const capture = (identity: TerminalViewerIdentity | null): TerminalWindowCreation => ({
     ...scope,
+    worktree: scope.worktree === refusedWorktree ? null : scope.worktree,
     identity,
     binding: windowManagerStore.getSnapshot().context.binding,
   });
