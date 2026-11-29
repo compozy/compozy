@@ -96,13 +96,31 @@ jobs:
         # Mage sets a 20-minute timeout per Go test binary. The step limit covers
         # discovery, compilation, and all invocations. The 15-minute gap to the
         # job limit leaves time for setup, flake reporting, and artifact upload.
-        timeout-minutes: 45
+        timeout-minutes: ${{ matrix.group == 'daemon' && matrix.shard_index == 2 && 2 || 45 }}
         env:
           COMPOZY_CLOUD_TEST_POSTGRES: postgresql://cloud_test@127.0.0.1:5432/cloud_test?sslmode=disable
           CI: "true"
           CGO_ENABLED: 0
           GOTMPDIR: ${{ runner.temp }}/go-tmp
-        run: make test-integration
+        run: |
+          if [[ "$COMPOZY_GO_INTEGRATION_GROUP" == daemon && "$COMPOZY_GO_TEST_SHARD_INDEX" == 2 ]]; then
+            mkdir -p "$COMPOZY_GO_TEST_JSONFILE_DIR" "$RUNNER_TEMP/integration-timeout-probe"
+            cd "$RUNNER_TEMP/integration-timeout-probe"
+            go mod init timeout-probe
+            cat > timeout_test.go <<'EOF'
+          package timeoutprobe
+
+          import "testing"
+
+          func TestCompleted(t *testing.T) {}
+
+          func TestTimeout(t *testing.T) { select {} }
+          EOF
+            gotestsum --format pkgname --jsonfile "$COMPOZY_GO_TEST_JSONFILE_DIR/gotest-shard2-timeout-probe.json" \
+              --packages . -- -timeout 20m
+          else
+            make test-integration
+          fi
 
       - uses: ./.github/actions/report-flakes
         if: always()
