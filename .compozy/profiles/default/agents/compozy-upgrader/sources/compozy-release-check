@@ -5,9 +5,10 @@ Deterministic 0-token probe:
 - Runs `compozy update --check -o json`.
 - Returns {"items": []} when already up to date (0 LLM calls / 0 tokens).
 - When a newer release is available, inspects GitHub release notes for BREAKING
-  or migration signals, checks for SQL migration file changes, and checks
-  whether open tasks / PRs / worktrees are idle before emitting one item keyed
-  `compozy-release:<current>-><latest>`.
+  or migration signals, checks for SQL migration file changes, and verifies
+  host idle state across ALL workspaces and profiles (paginated open tasks,
+  busy sessions, and optional PRs/worktrees) before emitting one item keyed
+  `compozy-release:<current>..<latest>`.
 """
 
 import json
@@ -17,6 +18,27 @@ import subprocess
 import sys
 
 BREAKING_RE = re.compile(r"\b(BREAKING|MIGRATION_GUIDE|sign[- ]in|account login|removed)\b", re.I)
+TERMINAL_TASK_STATUSES = {"completed", "cancelled", "canceled"}
+BUSY_SESSION_STATES = {"starting", "stopping"}
+BUSY_BADGES = {
+    "running",
+    "working",
+    "thinking",
+    "starting",
+    "stopping",
+    "waiting-for-permission",
+    "waiting-for-input",
+}
+BUSY_SIGNALS = {
+    "tool_running",
+    "task_lease",
+    "active_child",
+    "active_monitor",
+    "loop_run",
+    "awaiting_reply",
+    "held_permission",
+    "scheduled_wait",
+}
 
 
 def run_cmd(cmd, timeout=25):
@@ -27,49 +49,111 @@ def norm_ver(version):
     return (version or "").strip().lstrip("v")
 
 
-def check_host_idle(workspace, repo_path, github_repo):
-    open_tasks = 0
-    open_prs = 0
-    extra_worktrees = 0
+def extract_workspace_id(raw_ws):
+    if isinstance(raw_ws, dict):
+        return str(raw_ws.get("id") or "").strip()
+    return str(raw_ws or "").strip()
 
+
+def extract_workspace_root(raw_ws):
+    if isinstance(raw_ws, dict):
+        return str(raw_ws.get("root_dir") or "").strip()
+    return ""
+
+
+def count_open_tasks_all_scopes():
+    open_tasks = 0
+    cursor = ""
+    seen_cursors = set()
+    while True:
+        cmd = ["compozy", "task", "list", "--all-workspaces", "--all-profiles", "--limit", "100", "-o", "json"]
+        if cursor:
+            cmd += ["--cursor", cursor]
+        proc = run_cmd(cmd, timeout=20)
+        if proc.returncode != 0:
+            return -1
+        data = json.loads(proc.stdout or "{}")
+        tasks = data.get("tasks") if isinstance(data, dict) else data
+        for task in tasks or []:
+            if (task.get("status") or "").lower() not in TERMINAL_TASK_STATUSES:
+                open_tasks += 1
+        page = data.get("page") if isinstance(data, dict) else {}
+        next_cursor = (page or {}).get("next_cursor") or ""
+        if not (page or {}).get("has_more") or not next_cursor or next_cursor in seen_cursors:
+            return open_tasks
+        seen_cursors.add(next_cursor)
+        cursor = next_cursor
+
+
+def count_busy_sessions_all_scopes():
+    busy = 0
+    cursor = ""
+    seen_cursors = set()
+    while True:
+        cmd = [
+            "compozy", "session", "list", "--all-workspaces", "--all-profiles",
+            "--all", "--include-health", "--limit", "100", "-o", "json",
+        ]
+        if cursor:
+            cmd += ["--cursor", cursor]
+        proc = run_cmd(cmd, timeout=20)
+        if proc.returncode != 0:
+            return -1
+        data = json.loads(proc.stdout or "{}")
+        sessions = data.get("sessions") if isinstance(data, dict) else data
+        for sess in sessions or []:
+            state = (sess.get("state") or "").lower()
+            if state == "stopped":
+                continue
+            badge = (sess.get("badge") or "").lower()
+            sources = (sess.get("supervision") or {}).get("sources") or []
+            signals = {src.get("kind") for src in sources if src.get("state") == "present"}
+            if state in BUSY_SESSION_STATES or badge in BUSY_BADGES or (signals & BUSY_SIGNALS):
+                busy += 1
+        page = data.get("page") if isinstance(data, dict) else {}
+        next_cursor = (page or {}).get("next_cursor") or ""
+        if not (page or {}).get("has_more") or not next_cursor or next_cursor in seen_cursors:
+            return busy
+        seen_cursors.add(next_cursor)
+        cursor = next_cursor
+
+
+def check_host_idle(repo_path, github_repo):
     try:
-        cmd = ["compozy", "task", "list", "-o", "json"]
-        if workspace:
-            cmd += ["--workspace", workspace]
-        proc = run_cmd(cmd, timeout=15)
-        if proc.returncode == 0 and proc.stdout.strip():
-            data = json.loads(proc.stdout)
-            tasks = data.get("tasks") if isinstance(data, dict) else data
-            open_tasks = sum(
-                1
-                for task in (tasks or [])
-                if (task.get("status") or "") not in ("completed", "cancelled", "canceled")
-            )
+        open_tasks = count_open_tasks_all_scopes()
     except Exception:
         open_tasks = -1
 
+    try:
+        busy_sessions = count_busy_sessions_all_scopes()
+    except Exception:
+        busy_sessions = -1
+
+    open_prs = 0
     if github_repo:
         try:
             proc = run_cmd(
                 ["gh", "pr", "list", "--repo", github_repo, "--state", "open", "--json", "number"],
                 timeout=15,
             )
-            if proc.returncode == 0 and proc.stdout.strip():
-                open_prs = len(json.loads(proc.stdout))
+            open_prs = len(json.loads(proc.stdout)) if proc.returncode == 0 and proc.stdout.strip() else -1
         except Exception:
             open_prs = -1
 
+    extra_worktrees = 0
     if repo_path:
         try:
             proc = run_cmd(["git", "-C", repo_path, "worktree", "list", "--porcelain"], timeout=10)
             if proc.returncode == 0:
                 wt_count = sum(1 for line in proc.stdout.splitlines() if line.startswith("worktree "))
                 extra_worktrees = max(0, wt_count - 1)
+            else:
+                extra_worktrees = -1
         except Exception:
             extra_worktrees = -1
 
-    idle = open_tasks == 0 and open_prs == 0 and extra_worktrees == 0
-    return idle, open_tasks, open_prs, extra_worktrees
+    idle = open_tasks == 0 and busy_sessions == 0 and open_prs == 0 and extra_worktrees == 0
+    return idle, open_tasks, busy_sessions, open_prs, extra_worktrees
 
 
 def inspect_release(current_v, latest_tag):
@@ -119,9 +203,9 @@ def main():
     request = json.loads(raw) if raw.strip() else {}
     params = request.get("params") or {}
     state = request.get("state") or {}
-    workspace = params.get("workspace") or request.get("workspace") or ""
-    repo_path = params.get("repo_path") or ""
-    github_repo = params.get("github_repo") or ""
+    _workspace = extract_workspace_id(params.get("workspace")) or extract_workspace_id(request.get("workspace"))
+    repo_path = str(params.get("repo_path") or "").strip() or extract_workspace_root(request.get("workspace"))
+    github_repo = str(params.get("github_repo") or "").strip()
 
     home = os.environ.get("HOME", "")
     extra = [f"{home}/.local/bin", f"{home}/.compozy/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
@@ -143,19 +227,19 @@ def main():
         sys.stdout.write("\n")
         return
 
-    key = f"compozy-release:{norm_ver(current_v)}->{norm_ver(latest_v)}"
+    key = f"compozy-release:{norm_ver(current_v)}..{norm_ver(latest_v)}"
     if not params.get("key") and state.get("notified_key") == key:
         json.dump({"items": [], "state": state}, sys.stdout)
         sys.stdout.write("\n")
         return
 
     published_at, has_breaking, breaking_lines, sql_files = inspect_release(current_v, latest_v)
-    idle, open_tasks, open_prs, extra_wts = check_host_idle(workspace, repo_path, github_repo)
+    idle, open_tasks, busy_sessions, open_prs, extra_wts = check_host_idle(repo_path, github_repo)
     tag = "BREAKING" if has_breaking else ("SQL_DIFF" if sql_files else "NON_BREAKING")
 
     summary_parts = [
         f"CompozyOS {latest_v} available (current: {current_v}, published: {published_at or 'unknown'}).",
-        f"Classification: {tag}. Host idle: {idle} (open_tasks={open_tasks}, open_prs={open_prs}, worktrees={extra_wts}).",
+        f"Classification: {tag}. Host idle: {idle} (open_tasks={open_tasks}, busy_sessions={busy_sessions}, open_prs={open_prs}, worktrees={extra_wts}).",
         f"Release: {release_url}",
     ]
     if breaking_lines:
@@ -177,6 +261,7 @@ def main():
             "sql_files_count": len(sql_files),
             "host_idle": idle,
             "open_tasks": open_tasks,
+            "busy_sessions": busy_sessions,
             "open_prs": open_prs,
             "extra_worktrees": extra_wts,
         },

@@ -30,21 +30,23 @@ You watch for new official CompozyOS releases, evaluate breaking changes and use
 ### 1. `analyze-release` (automatic when a new release appears)
 
 1. Read the release notes (`gh api repos/compozy/compozy/releases/tags/<latest>`), relevant file diffs (`gh api repos/compozy/compozy/compare/v<current>...<latest>`), and `MIGRATION_GUIDE.md` if referenced.
-2. Summarize three concrete points:
+2. Summarize four concrete points:
    - **Breaking changes / manual actions** (required sign-in, removed CLI verbs or config keys, migration steps).
    - **Schema / storage impact** (any SQL migration files touching daemon tables read by local tooling).
    - **Beneficial improvements** (fixes for known daemon bugs, new config options worth adopting, or local workarounds that can be retired).
-   - **Host readiness** (open tasks, active sessions, or extra worktrees).
+   - **Host readiness** (open tasks across all workspaces/profiles, busy sessions, or extra worktrees).
 3. Send a short, actionable summary to the operator via `compozy__notify`. Do not run `compozy update` during `analyze-release`.
 
 ### 2. `run-safe-upgrade` (only after explicit operator approval or direct prompt)
 
-1. Confirm no tasks are `in_progress` or `queued` and no agent worktrees are active. If work is in flight, abort and notify the operator via `compozy__notify`.
+1. Confirm no tasks are open and no other sessions are busy across all workspaces and profiles. If work is in flight, abort and notify the operator via `compozy__notify`.
 2. **Never** run `compozy update` or `systemctl --user restart` directly inside this session's process tree: restarting the daemon terminates the agent turn before post-upgrade smoke tests or rollback can run.
-3. Launch `scripts/safe-upgrade.sh` outside the daemon cgroup as a transient user unit:
+3. Resolve the absolute path to the installed `scripts/safe-upgrade.sh` (checking `<workspace>/.compozy/agents/compozy-upgrader/scripts/safe-upgrade.sh`, then `${COMPOZY_HOME:-$HOME/.compozy}/agents/compozy-upgrader/scripts/safe-upgrade.sh`, then `${COMPOZY_HOME:-$HOME/.compozy}/profiles/default/agents/compozy-upgrader/scripts/safe-upgrade.sh`), verify it is executable, and launch it outside the daemon cgroup as a transient user unit:
    ```bash
+   SCRIPT="${COMPOZY_HOME:-$HOME/.compozy}/agents/compozy-upgrader/scripts/safe-upgrade.sh"
+   test -x "$SCRIPT"
    systemd-run --user --unit=compozy-safe-upgrade --collect \
-     "$(dirname "$0")/scripts/safe-upgrade.sh"
+     "$SCRIPT" ${COMPOZY_SESSION_ID:+--caller-session "$COMPOZY_SESSION_ID"}
    ```
    Pass `--allow-auth-pending` only if the operator already approved a release that requires interactive sign-in (`compozy account login`) after upgrading.
 4. Once the unit completes (or on the next wake), read `${COMPOZY_HOME:-$HOME/.compozy}/logs/last-upgrade-report.txt`, verify `compozy config validate`, check whether any newly introduced config options benefit this host, and report the outcome via `compozy__notify`.

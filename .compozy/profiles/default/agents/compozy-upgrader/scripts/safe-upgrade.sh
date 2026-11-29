@@ -5,7 +5,7 @@ set -euo pipefail
 # Run via systemd-run so restarting the CompozyOS daemon unit does not kill this script:
 #
 #   systemd-run --user --unit=compozy-safe-upgrade --collect \
-#     /path/to/safe-upgrade.sh [--workspace <id>] [--healthcheck-url <url>] [--allow-auth-pending]
+#     /path/to/safe-upgrade.sh [--workspace <id>] [--healthcheck-url <url>] [--caller-session <id>] [--allow-auth-pending]
 
 ALLOW_AUTH_PENDING=0
 WORKSPACE="${COMPOZY_WORKSPACE:-}"
@@ -13,6 +13,7 @@ HEALTHCHECK_URL="${COMPOZY_UPGRADE_HEALTHCHECK_URL:-}"
 REPO_PATH="${COMPOZY_UPGRADE_REPO_PATH:-}"
 GITHUB_REPO="${COMPOZY_UPGRADE_GITHUB_REPO:-}"
 UNIT="${COMPOZY_SERVICE_UNIT:-}"
+CALLER_SESSION="${COMPOZY_SESSION_ID:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -22,6 +23,7 @@ while [[ $# -gt 0 ]]; do
     --repo-path) REPO_PATH="${2:?missing value for --repo-path}"; shift 2 ;;
     --github-repo) GITHUB_REPO="${2:?missing value for --github-repo}"; shift 2 ;;
     --unit) UNIT="${2:?missing value for --unit}"; shift 2 ;;
+    --caller-session) CALLER_SESSION="${2:?missing value for --caller-session}"; shift 2 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -58,10 +60,69 @@ mkdir -p "$(dirname "$REPORT_PATH")"
 
 log "=== START COMPOZY SAFE UPGRADE RITUAL (unit=$UNIT) ==="
 
-# 1. Pre-flight: confirm host is idle
-TASK_CMD=(compozy task list -o json)
-[[ -n "$WORKSPACE" ]] && TASK_CMD+=(--workspace "$WORKSPACE")
-OPEN_TASKS=$("${TASK_CMD[@]}" | jq '[.tasks[] | select(.status != "completed" and .status != "cancelled" and .status != "canceled")] | length')
+# 1. Pre-flight: confirm host is idle across ALL workspaces and profiles (paginated tasks + busy sessions)
+read -r OPEN_TASKS BUSY_SESSIONS < <(python3 - "$CALLER_SESSION" <<'PY'
+import json, subprocess, sys
+
+caller_sid = sys.argv[1].strip() if len(sys.argv) > 1 else ""
+terminal = {"completed", "cancelled", "canceled"}
+busy_states = {"starting", "stopping"}
+busy_badges = {"running", "working", "thinking", "starting", "stopping", "waiting-for-permission", "waiting-for-input"}
+busy_signals = {"tool_running", "task_lease", "active_child", "active_monitor", "loop_run", "awaiting_reply", "held_permission", "scheduled_wait"}
+
+def run_json(cmd):
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+    if proc.returncode != 0:
+        raise SystemExit(f"cmd failed: {' '.join(cmd[:5])}: {proc.stderr.strip()[:200]}")
+    return json.loads(proc.stdout or "{}")
+
+open_tasks = 0
+cursor, seen = "", set()
+while True:
+    cmd = ["compozy", "task", "list", "--all-workspaces", "--all-profiles", "--limit", "100", "-o", "json"]
+    if cursor:
+        cmd += ["--cursor", cursor]
+    data = run_json(cmd)
+    for task in data.get("tasks") or []:
+        if (task.get("status") or "").lower() not in terminal:
+            open_tasks += 1
+    page = data.get("page") or {}
+    nxt = page.get("next_cursor") or ""
+    if not page.get("has_more") or not nxt or nxt in seen:
+        break
+    seen.add(nxt)
+    cursor = nxt
+
+busy_sessions = 0
+cursor, seen = "", set()
+while True:
+    cmd = ["compozy", "session", "list", "--all-workspaces", "--all-profiles", "--all", "--include-health", "--limit", "100", "-o", "json"]
+    if cursor:
+        cmd += ["--cursor", cursor]
+    data = run_json(cmd)
+    for sess in data.get("sessions") or []:
+        sid = sess.get("id") or ""
+        if caller_sid and sid == caller_sid:
+            continue
+        if not caller_sid and sess.get("agent_name") == "compozy-upgrader":
+            continue
+        st = (sess.get("state") or "").lower()
+        if st == "stopped":
+            continue
+        badge = (sess.get("badge") or "").lower()
+        sigs = {src.get("kind") for src in ((sess.get("supervision") or {}).get("sources") or []) if src.get("state") == "present"}
+        if st in busy_states or badge in busy_badges or (sigs & busy_signals):
+            busy_sessions += 1
+    page = data.get("page") or {}
+    nxt = page.get("next_cursor") or ""
+    if not page.get("has_more") or not nxt or nxt in seen:
+        break
+    seen.add(nxt)
+    cursor = nxt
+
+print(open_tasks, busy_sessions)
+PY
+)
 
 OPEN_PRS=0
 if [[ -n "$GITHUB_REPO" ]]; then
@@ -73,9 +134,9 @@ if [[ -n "$REPO_PATH" ]]; then
   EXTRA_WTS=$(git -C "$REPO_PATH" worktree list --porcelain | grep -c '^worktree ' | awk '{print ($1 > 1 ? $1 - 1 : 0)}')
 fi
 
-log "Pre-flight: open_tasks=$OPEN_TASKS open_prs=$OPEN_PRS extra_worktrees=$EXTRA_WTS"
-if [[ "$OPEN_TASKS" -ne 0 || "$OPEN_PRS" -ne 0 || "$EXTRA_WTS" -ne 0 ]]; then
-  log "ABORTED: host is not idle; finish open tasks/PRs/worktrees before upgrading."
+log "Pre-flight: open_tasks=$OPEN_TASKS busy_sessions=$BUSY_SESSIONS open_prs=$OPEN_PRS extra_worktrees=$EXTRA_WTS"
+if [[ "$OPEN_TASKS" -ne 0 || "$BUSY_SESSIONS" -ne 0 || "$OPEN_PRS" -ne 0 || "$EXTRA_WTS" -ne 0 ]]; then
+  log "ABORTED: host is not idle; finish open tasks/sessions/PRs/worktrees before upgrading."
   exit 10
 fi
 
@@ -117,7 +178,8 @@ rollback() {
   [[ -f "$SNAP/config.toml" ]] && cp -a "$SNAP/config.toml" "$CFG_PATH"
   rm -f "${DB_PATH}-wal" "${DB_PATH}-shm"
   cp -a "$SNAP/compozy.db" "$DB_PATH"
-  systemctl --user start "$UNIT"
+  systemctl --user reset-failed "$UNIT" || true
+  systemctl --user start "$UNIT" || true
   sleep 4
   log "Rollback complete. Restored version: $(compozy --version 2>&1 || true)"
   exit 20
@@ -144,7 +206,9 @@ if [[ -f "$COMPOZY_HOME/update-operation.json" ]] && grep -q '"phase":"restartin
 fi
 
 log "Restarting $UNIT..."
-systemctl --user restart "$UNIT"
+if ! systemctl --user restart "$UNIT"; then
+  rollback "$UNIT failed to restart"
+fi
 
 READY=0
 for _ in $(seq 1 20); do
