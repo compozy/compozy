@@ -17,12 +17,16 @@ import {
 import { terminalInstanceKey } from "../lib/terminal-scope-key";
 import type { TerminalInfo, TerminalInputRequest, TerminalResolvedInputRequest } from "../types";
 import { TerminalExpiredState, TerminalNotFoundState } from "./terminal-empty-states";
-import { TerminalHeader, type TerminalRecordingState } from "./terminal-header";
+import {
+  TerminalHeader,
+  type TerminalHeaderProps,
+  type TerminalRecordingState,
+} from "./terminal-header";
 import { TerminalInputRequestStack } from "./terminal-input-request-stack";
 import { TerminalPane, type TerminalPaneSelectionActions } from "./terminal-pane";
 import { TerminalPipeLogPane } from "./terminal-pipe-log-pane";
 import { TerminalPipeLogSkeleton } from "./terminal-skeletons";
-import type { TerminalWindowActions } from "../lib/terminal-window-actions";
+import { terminalWorktreeLabel, type TerminalWindowActions } from "../lib/terminal-window-actions";
 
 const EMPTY_RESOLVED: readonly TerminalResolvedInputRequest[] = [];
 
@@ -116,7 +120,7 @@ function TerminalInteractiveWindowBody({
   });
   const { connection } = controller;
   const { pane, attachment, handleRef } = connection;
-  const newTerminal = readOnly ? undefined : (actions.onOpenTerminalTab ?? actions.onOpenTerminal);
+  const newTerminal = terminalNewTerminalProps(actions, readOnly);
   const goneCode = pane?.errorCode;
   if (goneCode === "terminal_expired" || goneCode === "terminal_not_found") {
     return (
@@ -124,7 +128,8 @@ function TerminalInteractiveWindowBody({
         <TerminalHeader
           hostChrome={hostChrome}
           limit={limit}
-          onNewTerminal={newTerminal}
+          {...newTerminal}
+          worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
           onViewJournal={onViewJournal}
           recording={recording}
           statusExtra={headerStatusExtra}
@@ -134,11 +139,14 @@ function TerminalInteractiveWindowBody({
         {goneCode === "terminal_expired" ? (
           <TerminalExpiredState
             idleFor={detachedTtl}
-            onOpenTerminal={newTerminal}
+            onOpenTerminal={newTerminal.onNewTerminal}
             onViewJournal={onViewJournal}
           />
         ) : (
-          <TerminalNotFoundState onOpenTerminal={newTerminal} onViewJournal={onViewJournal} />
+          <TerminalNotFoundState
+            onOpenTerminal={newTerminal.onNewTerminal}
+            onViewJournal={onViewJournal}
+          />
         )}
       </>
     );
@@ -149,7 +157,8 @@ function TerminalInteractiveWindowBody({
       <TerminalHeader
         hostChrome={hostChrome}
         limit={limit}
-        onNewTerminal={newTerminal}
+        {...newTerminal}
+        worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
         onStop={controller.stop}
         onStopRecording={controller.stopRecording}
         onViewJournal={onViewJournal}
@@ -209,13 +218,14 @@ function TerminalPipeWindowBody({
   limit,
 }: TerminalWindowBodyProps) {
   const scope = terminalScope(workspaceId, profile, false, computerId);
-  const newTerminal = readOnly ? undefined : (actions.onOpenTerminalTab ?? actions.onOpenTerminal);
+  const newTerminal = terminalNewTerminalProps(actions, readOnly);
   return (
     <>
       <TerminalHeader
         hostChrome={hostChrome}
         limit={limit}
-        onNewTerminal={newTerminal}
+        {...newTerminal}
+        worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
         onSignal={
           readOnly || terminal.state !== "running" ? undefined : () => actions.onStop(terminal.id)
         }
@@ -287,6 +297,19 @@ function TerminalPipeFetchedOutput({
       terminal={terminal}
     />
   );
+}
+
+/** The head's New: another tab, offering the project's worktrees when it has any. */
+function terminalNewTerminalProps(
+  actions: TerminalWindowActions,
+  readOnly: boolean
+): Pick<TerminalHeaderProps, "onNewTerminal" | "onNewTerminalIn" | "newTerminalWorktrees"> {
+  if (readOnly) return {};
+  return {
+    onNewTerminal: actions.onOpenTerminalTab ?? actions.onOpenTerminal,
+    onNewTerminalIn: actions.onOpenTerminalTabIn,
+    newTerminalWorktrees: actions.newTerminalWorktrees,
+  };
 }
 
 function terminalSelectionActions(

@@ -1,8 +1,9 @@
-import { Eye, FileText, TerminalSquare } from "@compozy/ui/icons";
+import { Eye, FileText, GitBranch, TerminalSquare } from "@compozy/ui/icons";
 
 import { Pill, StateGlyph, type StateGlyphState, useTopbarSlot } from "@compozy/ui";
 
 import { terminalDisplayTitle } from "../lib/terminal-copy";
+import type { TerminalNewWorktree } from "../lib/terminal-window-actions";
 import type { TerminalInfo } from "../types";
 import { TerminalHeaderActions, TerminalWindowVerbs } from "./terminal-header-actions";
 
@@ -22,8 +23,14 @@ export interface TerminalHeaderProps {
   onSignal?: () => void;
   onWait?: () => void;
   onStopRecording?: () => void;
+  /** The worktree this terminal runs in, by name; omitted for the project root. */
+  worktree?: string;
   /** Opens another terminal. */
   onNewTerminal?: () => void;
+  /** Opens another terminal in a worktree, or in the project root for `null`. */
+  onNewTerminalIn?: (worktreeId: string | null) => void;
+  /** The project's ready worktrees. With one or more, New opens a menu of start places. */
+  newTerminalWorktrees?: readonly TerminalNewWorktree[];
   /** Reveals the journal overlay. */
   onViewJournal?: () => void;
   /** Optional provenance chip (e.g. remote `ComputerChip`) placed in the status zone. */
@@ -64,6 +71,7 @@ function terminalStateGlyph(terminal: TerminalInfo): StateGlyphState | null {
 /** Which status chips and action groups the head has for this terminal. */
 function terminalHeaderFlags({
   terminal,
+  worktree,
   recording,
   onStop,
   onSignal,
@@ -71,24 +79,26 @@ function terminalHeaderFlags({
   onStopRecording,
 }: Pick<
   TerminalHeaderProps,
-  "terminal" | "recording" | "onStop" | "onSignal" | "onWait" | "onStopRecording"
+  "terminal" | "worktree" | "recording" | "onStop" | "onSignal" | "onWait" | "onStopRecording"
 >) {
   const isPipe = terminal.mode === "pipe";
   const showViewers = !isPipe && terminal.viewers > 1;
-  const hasStatus = Boolean(recording) || isPipe || showViewers;
+  const hasStatus = Boolean(recording) || isPipe || showViewers || Boolean(worktree);
   const hasTerminalActions = isPipe
     ? Boolean(onWait || onSignal)
     : Boolean((recording && onStopRecording) || onStop);
   return { isPipe, showViewers, hasStatus, hasTerminalActions };
 }
 
-/** The head's status chips: recording, read-only log, and shared viewers. */
+/** The head's status chips: worktree, recording, read-only log, and shared viewers. */
 function TerminalHeaderStatus({
+  worktree,
   isPipe,
   recording,
   showViewers,
   viewers,
 }: {
+  worktree: string | undefined;
   isPipe: boolean;
   recording: TerminalRecordingState | null | undefined;
   showViewers: boolean;
@@ -96,6 +106,18 @@ function TerminalHeaderStatus({
 }) {
   return (
     <>
+      {worktree ? (
+        <Pill
+          aria-label={`Worktree ${worktree}`}
+          data-testid="terminal-worktree-chip"
+          form="plain"
+          size="sm"
+          tone="neutral"
+        >
+          <GitBranch aria-hidden="true" className="size-3" />
+          <span className="max-w-40 truncate">{worktree}</span>
+        </Pill>
+      ) : null}
       {recording ? (
         <Pill data-testid="terminal-recording-chip" form="plain" size="sm" tone="neutral">
           <Pill.Dot pulse tone="destructive" />
@@ -145,13 +167,17 @@ export function TerminalHeader({
   onSignal,
   onWait,
   onStopRecording,
+  worktree,
   onNewTerminal,
+  onNewTerminalIn,
+  newTerminalWorktrees,
   onViewJournal,
   statusExtra,
   hostChrome = false,
 }: TerminalHeaderProps) {
   const { isPipe, showViewers, hasStatus, hasTerminalActions } = terminalHeaderFlags({
     terminal,
+    worktree,
     recording,
     onStop,
     onSignal,
@@ -177,7 +203,9 @@ export function TerminalHeader({
       />
       <TerminalWindowVerbs
         leadingRule={hasTerminalActions || chipsLeadActions}
+        newTerminalWorktrees={newTerminalWorktrees}
         onNewTerminal={onNewTerminal}
+        onNewTerminalIn={onNewTerminalIn}
         onViewJournal={onViewJournal}
       />
     </>
@@ -188,6 +216,7 @@ export function TerminalHeader({
       {hasStatus ? (
         <TerminalHeaderStatus
           isPipe={isPipe}
+          worktree={worktree}
           recording={recording}
           showViewers={showViewers}
           viewers={terminal.viewers}

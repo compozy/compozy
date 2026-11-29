@@ -48,6 +48,7 @@ import { settingsWindowManagerSectionFixture } from "@/systems/settings/mocks/wi
 import { WindowManagerRuntime } from "../../../runtime/window-manager-runtime";
 import { useTerminalWindowCreation } from "../hooks/use-terminal-window-creation";
 import { TerminalAggregateLocation } from "../terminal-aggregate-location";
+import { terminalCreateWorktree, terminalNewTabSearch } from "../lib/terminal-new-tab";
 
 vi.mock("@/systems/terminal/adapters/terminal-api", async importOriginal => {
   const actual = await importOriginal<typeof import("@/systems/terminal/adapters/terminal-api")>();
@@ -264,6 +265,63 @@ describe("terminal creation scope", () => {
       }
     }
   );
+
+  // Invariant (#1606): the tab New opens for a worktree creates its terminal in that worktree,
+  // and a worktree the daemon refused falls back to the project root on the next create.
+  it("Should create the terminal in the worktree New chose, then the root after a refusal", async () => {
+    const search = terminalNewTabSearch({ workspace: "ws-atlas" }, "wt-feature");
+    expect(search).toMatchObject({ workspace: "ws-atlas", new: "1" });
+    expect(terminalCreateWorktree(search)).toBe("wt-feature");
+    expect(terminalCreateWorktree(terminalNewTabSearch({}, null))).toBeNull();
+
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const scope = terminalScope("ws-atlas", "work");
+    vi.mocked(createTerminal).mockRejectedValueOnce(
+      new TerminalApiError("worktree gone", 404, "worktree_not_found")
+    );
+    vi.mocked(createTerminal).mockResolvedValue(DEV_SERVER_TERMINAL);
+    const { result, unmount } = renderHook(
+      () =>
+        useTerminalWindowCreation({
+          windowId: "w-worktree-terminal",
+          workspaceId: "ws-atlas",
+          catalogScope: scope,
+          destinationScope: scope,
+          coordinator: { userRetarget: vi.fn() } as unknown as RoutingCoordinator,
+          worktree: terminalCreateWorktree(search),
+        }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children),
+      }
+    );
+    try {
+      const identity = { id: "client:web", attachmentToken: "viewer-token" };
+      await act(async () => {
+        await result.current.mutateAsync(identity).catch(() => undefined);
+      });
+      // The refusal reaches the window before the operator tries again.
+      await waitFor(() => expect(result.current.refusal).not.toBeNull());
+      expect(createTerminal).toHaveBeenLastCalledWith(
+        "ws-atlas",
+        { worktree: "wt-feature" },
+        { profile: "work" },
+        identity
+      );
+      await act(async () => {
+        await result.current.mutateAsync(identity);
+      });
+      expect(createTerminal).toHaveBeenLastCalledWith(
+        "ws-atlas",
+        {},
+        { profile: "work" },
+        identity
+      );
+    } finally {
+      unmount();
+      client.clear();
+    }
+  });
 });
 
 import { terminalJournalQueryEnabled } from "../lib/terminal-window-journal";

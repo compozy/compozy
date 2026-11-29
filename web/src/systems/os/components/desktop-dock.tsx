@@ -116,7 +116,8 @@ export function DesktopDock({
 
 /**
  * Production dock: Terminal's live mark reads the catalog, not window-open,
- * and under All projects the Terminal item opens the launcher dialog.
+ * and under All projects, or in a project with a ready worktree, the Terminal
+ * item opens the launcher dialog.
  * Isolated dock tests keep rendering `DesktopDock` without these reads.
  */
 export function ShellDesktopDock(

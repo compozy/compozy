@@ -169,3 +169,16 @@ window while the terminal is still being created; confirm the close waits ("The 
 opening") instead of leaving a terminal without its window. Under All profiles the same state offers
 no **Open a new terminal**. Status stays untested; the PR waived local UI evidence under the
 shared-machine no-local-runs rule.
+
+2026-11-29 qa-impact (#1606): a single project offers the same start places as the Files root
+picker. Walk: open one project that has a ready managed worktree owned by the acting profile, close
+every Terminal window, and click the Terminal dock item; confirm the Terminal launcher opens with
+only that project (preselected, so Enter opens it at the root) and its worktrees folded under it,
+with no other project, no User row, and only that project's running terminals. Unfold the project,
+choose the worktree, and run `pwd`; confirm it prints the worktree checkout path. In that terminal
+window, click **New terminal**; confirm a menu lists **Project root** and each ready worktree, and
+that choosing the worktree opens the next tab with a shell whose `pwd` is the worktree path, and that its head shows a worktree chip with the worktree name (a root terminal shows none). Choose
+**Project root**; confirm `pwd` is the project root. Then open a project with no ready worktree (or
+only a pending one, or one owned by another profile); confirm the dock Terminal item opens a
+terminal directly and **New terminal** opens the next tab at once, with no launcher or menu. Status
+stays untested.

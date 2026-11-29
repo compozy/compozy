@@ -169,16 +169,14 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
     openTerminal,
     openTerminalRefusal: create.refusal,
     retargetTerminal,
-    // Another terminal beside this one: a fresh window opens as the tab right
-    // after this one. `new` marks deliberate creation, so the resolver there opens a
-    // fresh terminal instead of adopting a windowless running one.
-    openTerminalTab: () => {
-      void coordinator.userOpen({
-        app: "terminal",
-        forceNewInstance: true,
-        afterWindowId: windowId,
-        route: { pathname: "/terminal", search: { ...retargetSearch, new: "1" } },
-      });
+    // Another terminal beside this one, in the project root or a worktree New offers.
+    newTab: {
+      windowId,
+      workspaceId,
+      coordinator,
+      retargetSearch,
+      readsWorktrees: !isRemote,
+      offersWorktrees: !profile.aggregate,
     },
     // The mutation's own onError still toasts the refusal; the window only needs the outcome.
     close: terminalId =>

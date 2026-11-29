@@ -8,6 +8,7 @@ import {
   defaultTerminalLauncherDestination,
   runningTerminals,
   terminalLauncherDestinations,
+  terminalLauncherProjectDestinations,
 } from "../../lib/terminal-launcher-model";
 import { TerminalLauncher } from "../terminal-launcher";
 
@@ -93,6 +94,29 @@ export const SearchExpanded: Story = {
     const canvas = within(canvasElement);
     await userEvent.type(canvas.getByPlaceholderText("Open a terminal in…"), "login");
     await expect(canvas.getByTestId("terminal-launcher-new-ws-beacon")).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+  },
+};
+
+const ATLAS_DESTINATIONS = terminalLauncherProjectDestinations(WORKSPACES[0], WORKTREES, "work");
+
+/** One project (#1606): the dock opens the launcher on that project's root and its ready worktrees only; unfolded, a worktree is selected to start in. */
+export const SingleProject: Story = {
+  args: {
+    destinations: ATLAS_DESTINATIONS,
+    defaultDestination: defaultTerminalLauncherDestination(ATLAS_DESTINATIONS, "ws-atlas"),
+    running: runningTerminals(TERMINAL_FIXTURES).filter(
+      terminal => terminal.workspace_id === "ws-atlas"
+    ),
+  },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByTestId("terminal-launcher-fold-ws-atlas"));
+    await userEvent.hover(await canvas.findByTestId("terminal-launcher-new-ws-atlas/wt-login"));
+    await expect(canvas.getByTestId("terminal-launcher-new-ws-atlas")).toHaveAttribute(
       "aria-expanded",
       "true"
     );

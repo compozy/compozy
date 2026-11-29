@@ -20,6 +20,7 @@ import {
 import type { RoutingCoordinator } from "../../../lib/routing-coordinator";
 import { terminalWindowCreateKey } from "../../../lib/terminal-window-close";
 import { windowManagerStore } from "../../../stores/window-manager-store";
+import { isTerminalWorktreeRefusal } from "../lib/terminal-new-tab";
 
 interface TerminalWindowCreationScope {
   windowId: string;
@@ -30,6 +31,8 @@ interface TerminalWindowCreationScope {
   coordinator: RoutingCoordinator;
   /** The window's binding, kept on the terminal route it retargets to. */
   retargetSearch?: Record<string, unknown>;
+  /** The managed worktree a new local terminal starts in; omitted or `null` for the project root. */
+  worktree?: string | null;
 }
 
 interface TerminalWindowCreation extends TerminalWindowCreationScope {
@@ -73,7 +76,12 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
             undefined,
             input.computerId
           )
-        : createTerminal(input.workspaceId, {}, input.destinationScope.params, input.identity),
+        : createTerminal(
+            input.workspaceId,
+            input.worktree ? { worktree: input.worktree } : {},
+            input.destinationScope.params,
+            input.identity
+          ),
     onSuccess: async (terminal, input) => {
       const keys = terminalKeys.forComputer(input.computerId);
       await Promise.all([
@@ -116,8 +124,14 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
       toast.error(message);
     },
   });
+  // A worktree the daemon refused (removed, not ready, checkout gone) stays on the window's
+  // route; the next create from this window falls back to the project root instead.
+  const refusedWorktree = isTerminalWorktreeRefusal(mutation.error)
+    ? (mutation.variables?.worktree ?? null)
+    : null;
   const capture = (identity: TerminalViewerIdentity | null): TerminalWindowCreation => ({
     ...scope,
+    worktree: scope.worktree === refusedWorktree ? null : scope.worktree,
     identity,
     binding: windowManagerStore.getSnapshot().context.binding,
   });

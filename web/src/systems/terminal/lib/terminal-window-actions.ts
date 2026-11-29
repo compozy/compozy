@@ -1,6 +1,42 @@
 import type { TerminalSelectionRange } from "@compozy/ui";
 
-import type { TerminalInputRequest } from "../types";
+import type { TerminalInfo, TerminalInputRequest } from "../types";
+
+/** A ready worktree of the window's project: New can start a terminal in it. */
+export interface TerminalNewWorktree {
+  id: string;
+  label: string;
+}
+
+/** A ready worktree checkout of the window's project. The head names the one a terminal runs in. */
+export interface TerminalWorktreeCheckout {
+  label: string;
+  path: string;
+  /** The profile that owns the worktree. */
+  profile: string;
+}
+
+/**
+ * The worktree whose checkout holds the terminal's `cwd`, by name. Only a
+ * worktree of the terminal's own profile matches. `undefined` for the project root.
+ */
+export function terminalWorktreeLabel(
+  terminal: Pick<TerminalInfo, "cwd" | "profile_name">,
+  checkouts: readonly TerminalWorktreeCheckout[] | undefined
+): string | undefined {
+  const cwd = normalizeTerminalPath(terminal.cwd);
+  const match = checkouts?.find(checkout => {
+    if (checkout.profile !== terminal.profile_name) return false;
+    const root = normalizeTerminalPath(checkout.path);
+    return root !== "" && (cwd === root || cwd.startsWith(`${root}/`));
+  });
+  return match?.label;
+}
+
+/** One separator for POSIX and Windows paths, with no trailing separator. */
+function normalizeTerminalPath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/\/+$/, "");
+}
 
 /**
  * What the window asks its host to do.
@@ -26,6 +62,21 @@ export interface TerminalWindowActions {
    * which retargets the current window.
    */
   onOpenTerminalTab?: () => void;
+  /**
+   * Opens another terminal tab in a worktree of the window's project, or in
+   * the project root for `null`. New offers it only with `newTerminalWorktrees`.
+   */
+  onOpenTerminalTabIn?: (worktreeId: string | null) => void;
+  /**
+   * The project's ready worktrees that New offers. With none, New opens in the
+   * project root at once.
+   */
+  newTerminalWorktrees?: readonly TerminalNewWorktree[];
+  /**
+   * The project's ready worktree checkouts of every readable profile. The head
+   * names the one a terminal runs in, also when New offers no worktree.
+   */
+  terminalWorktrees?: readonly TerminalWorktreeCheckout[];
   /**
    * Closes a terminal from the limit dialog. Resolves `true` once the daemon
    * closed it and `false` when it refused, so a window waiting on that slot

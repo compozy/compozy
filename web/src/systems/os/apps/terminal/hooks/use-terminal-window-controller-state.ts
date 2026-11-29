@@ -48,6 +48,7 @@ import { useDesktop } from "../../../hooks/use-desktop";
 import { useOsShell } from "../../../hooks/use-os-shell";
 import { matchTerminalInstance } from "../../../lib/app-catalog";
 import { terminalJournalQueryEnabled } from "../lib/terminal-window-journal";
+import { terminalCreateWorktree } from "../lib/terminal-new-tab";
 import { useTerminalWindowCreation } from "./use-terminal-window-creation";
 
 const DEFAULT_ROUTE = "/terminal";
@@ -98,6 +99,10 @@ function useTerminalWindowBinding(windowId: string) {
   const createRequested = useDesktop(
     state => state.windows[windowId]?.route.search.new !== undefined
   );
+  // New's chosen start place rides beside the mark; the retarget after creation drops both.
+  const createWorktree = useDesktop(state =>
+    terminalCreateWorktree(state.windows[windowId]?.route.search)
+  );
   const windowedKeys = useDesktop(state => windowedTerminalKeys(state, windowId));
   const viewerId = useDesktop(state => state.client?.clientId ?? null);
   const viewerWorkspaceId = useDesktop(state => state.client?.workspaceId ?? null);
@@ -127,6 +132,7 @@ function useTerminalWindowBinding(windowId: string) {
     aggregateMode: !isRemote && windowScope?.kind === "all",
     computerId,
     createRequested,
+    createWorktree,
     isRemote,
     pathname,
     projectLabel,
@@ -150,6 +156,7 @@ function useTerminalWindowMutations(input: {
   destinationScope: TerminalProfileQueryScope;
   coordinator: ReturnType<typeof useOsShell>["coordinator"];
   retargetSearch: Record<string, unknown>;
+  createWorktree: string | null;
   terminalSelector: (terminalId: string) => { profile: string };
   invalidateTerminalReads: () => Promise<void>;
 }) {
@@ -161,6 +168,7 @@ function useTerminalWindowMutations(input: {
     destinationScope,
     coordinator,
     retargetSearch,
+    createWorktree,
     terminalSelector,
     invalidateTerminalReads,
   } = input;
@@ -176,6 +184,7 @@ function useTerminalWindowMutations(input: {
     destinationScope,
     coordinator,
     retargetSearch,
+    worktree: createWorktree,
   });
   const close = useMutation({
     mutationFn: (terminalId: string) =>
@@ -385,6 +394,7 @@ export function useTerminalWindowControllerState(windowId: string) {
     destinationScope,
     coordinator,
     retargetSearch: bound.retargetSearch,
+    createWorktree: bound.createWorktree,
     terminalSelector,
     invalidateTerminalReads,
   });

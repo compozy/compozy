@@ -24,6 +24,7 @@ export interface TerminalLauncherWorktree {
   branch: string;
   state: string;
   profile_name: string;
+  path?: string;
 }
 
 /** A launcher row's cmdk value for a new-terminal destination. */
@@ -76,6 +77,36 @@ export function terminalLauncherDestinations(
     unavailableReason: null,
   });
   return destinations;
+}
+
+/**
+ * One project's rows: the project, then its ready worktrees owned by `profile`.
+ * No other project and no User row: a single project scope starts terminals
+ * only in its own checkouts.
+ */
+export function terminalLauncherProjectDestinations(
+  project: { id: string; name: string; root_missing?: boolean },
+  worktrees: readonly TerminalLauncherWorktree[] = [],
+  profile: string | null = null
+): TerminalLauncherDestination[] {
+  return terminalLauncherDestinations([project], worktrees, profile).filter(
+    destination => destination.workspaceId === project.id
+  );
+}
+
+/**
+ * One project's ready worktree checkouts of every profile in the listing. The
+ * terminal head matches a terminal's `cwd` and profile against them.
+ */
+export function terminalWorktreeCheckouts(
+  projectId: string,
+  worktrees: readonly TerminalLauncherWorktree[] = []
+): { label: string; path: string; profile: string }[] {
+  return worktrees.flatMap(worktree =>
+    worktree.workspace_id === projectId && worktree.state === "ready" && worktree.path
+      ? [{ label: worktree.name, path: worktree.path, profile: worktree.profile_name }]
+      : []
+  );
 }
 
 /** The remembered project when a terminal can start there, else the first that can (User always can). */

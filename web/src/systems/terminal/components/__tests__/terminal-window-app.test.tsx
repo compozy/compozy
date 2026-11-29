@@ -159,6 +159,92 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(actions.onOpenTerminal).toHaveBeenCalledOnce();
   });
 
+  // Invariant (#1606): in a project with ready worktrees, New offers the project root
+  // and each worktree, and opens the next tab where the operator chose.
+  it("Should let New start the next terminal in the project root or a worktree", async () => {
+    const actions = stubWindowActions({
+      onOpenTerminalTab: vi.fn(),
+      onOpenTerminalTabIn: vi.fn(),
+      newTerminalWorktrees: [{ id: "wt-feature", label: "feature-login" }],
+    });
+    renderWindow({ actions });
+
+    await userEvent.click(screen.getByTestId("terminal-new"));
+    await userEvent.click(await screen.findByTestId("terminal-new-worktree-wt-feature"));
+    expect(actions.onOpenTerminalTabIn).toHaveBeenCalledExactlyOnceWith("wt-feature");
+
+    await userEvent.click(screen.getByTestId("terminal-new"));
+    await userEvent.click(await screen.findByTestId("terminal-new-root"));
+    expect(actions.onOpenTerminalTabIn).toHaveBeenLastCalledWith(null);
+    expect(actions.onOpenTerminalTab).not.toHaveBeenCalled();
+  });
+
+  // Invariant (#1606): a terminal whose cwd sits in a worktree checkout of its own profile names
+  // that worktree in its head, also when New offers no worktree (All profiles). A project-root
+  // terminal shows no worktree.
+  it("Should name the worktree a terminal runs in", async () => {
+    const checkouts = [
+      { label: "other-login", path: "/work/atlas-api/feature-login", profile: "personal" },
+      {
+        label: "feature-login",
+        path: "/work/atlas-api/feature-login",
+        profile: DEV_SERVER_TERMINAL.profile_name,
+      },
+    ];
+    const inWorktree = { ...DEV_SERVER_TERMINAL, cwd: "/work/atlas-api/feature-login/src" };
+    const { rerender, actions } = renderWindow({
+      actions: stubWindowActions({ newTerminalWorktrees: [], terminalWorktrees: checkouts }),
+      terminals: [inWorktree],
+    });
+
+    expect(await screen.findByTestId("terminal-worktree-chip")).toHaveAccessibleName(
+      "Worktree feature-login"
+    );
+
+    rerender(
+      <TerminalWindowApp
+        actions={actions}
+        engineLoader={stubEngineLoader}
+        inputRequests={[]}
+        journal={<div data-testid="journal-slot">journal</div>}
+        limit={TERMINAL_LIMIT}
+        profile={TERMINAL_FIXTURE_PROFILE}
+        socketFactory={silentSocketFactory}
+        terminals={[{ ...inWorktree, cwd: "/work/atlas-api/feature-login-old" }]}
+        viewerId={TERMINAL_FIXTURE_VIEWER}
+        workspaceId="ws-atlas"
+      />
+    );
+    expect(screen.queryByTestId("terminal-worktree-chip")).not.toBeInTheDocument();
+
+    // A Windows daemon reports native paths: a subfolder of the checkout still names it.
+    rerender(
+      <TerminalWindowApp
+        actions={stubWindowActions({
+          terminalWorktrees: [
+            {
+              label: "feature-login",
+              path: "C:\\work\\atlas-api\\feature-login",
+              profile: DEV_SERVER_TERMINAL.profile_name,
+            },
+          ],
+        })}
+        engineLoader={stubEngineLoader}
+        inputRequests={[]}
+        journal={<div data-testid="journal-slot">journal</div>}
+        limit={TERMINAL_LIMIT}
+        profile={TERMINAL_FIXTURE_PROFILE}
+        socketFactory={silentSocketFactory}
+        terminals={[{ ...inWorktree, cwd: "C:\\work\\atlas-api\\feature-login\\src" }]}
+        viewerId={TERMINAL_FIXTURE_VIEWER}
+        workspaceId="ws-atlas"
+      />
+    );
+    expect(await screen.findByTestId("terminal-worktree-chip")).toHaveAccessibleName(
+      "Worktree feature-login"
+    );
+  });
+
   it("Should offer the way out of the project cap instead of a dead control", async () => {
     const actions = stubWindowActions();
     renderWindow({ actions, terminals: TERMINAL_FIXTURES_AT_CAP });

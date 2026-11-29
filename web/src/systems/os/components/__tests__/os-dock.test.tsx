@@ -23,6 +23,10 @@ import { OsDock, type OsDockItemData } from "../os-dock";
 import { OsDockTabBar } from "../os-dock-tab-bar";
 import { OsDockAppMenu } from "../os-dock-app-menu";
 import { useDesktopDock } from "../../hooks/use-desktop-dock";
+import {
+  useTerminalLauncherEntry,
+  useTerminalProjectDestinations,
+} from "../../hooks/use-terminal-launcher";
 import { pickLastCreatedSession } from "../../lib/last-created-session";
 import { sessionKeys, type SessionListFilters, type SessionPayload } from "@/systems/session";
 
@@ -55,6 +59,15 @@ vi.mock("@/systems/computers", () => ({ useHostedBrowserContext: () => null }));
 
 const catalogInputs = vi.hoisted(() => ({
   workspace: { runtimeWorkspaceId: null as string | null, pending: false },
+  worktreesLoading: false,
+  worktrees: [] as {
+    id: string;
+    workspace_id: string;
+    name: string;
+    branch: string;
+    state: string;
+    profile_name: string;
+  }[],
   catalog: {
     sessions: [] as SessionPayload[],
     filters: [] as SessionListFilters[],
@@ -65,6 +78,10 @@ const catalogInputs = vi.hoisted(() => ({
 vi.mock("@/systems/workspace", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/workspace")>()),
   useActiveWorkspace: () => catalogInputs.workspace,
+  useWorktrees: (_id: string | null, options: { enabled?: boolean } = {}) => ({
+    data: options.enabled === false ? undefined : { worktrees: catalogInputs.worktrees },
+    isLoading: options.enabled !== false && catalogInputs.worktreesLoading,
+  }),
 }));
 
 vi.mock("@/systems/session", async importOriginal => {
@@ -86,7 +103,7 @@ vi.mock("@/systems/session", async importOriginal => {
 
 vi.mock("@/systems/profiles", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/profiles")>()),
-  useProfileReadScope: () => ({ params: {} }),
+  useProfileReadScope: () => ({ params: {}, destination: "default", aggregate: false }),
 }));
 
 const SNAPSHOT: WindowManagerSnapshot = {
@@ -1001,6 +1018,62 @@ describe("OsDock", () => {
     act(() => result.current.handleSelect("terminal"));
     expect(onOpenTerminalLauncher).toHaveBeenCalledTimes(1);
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenCalledWith(open.id);
+  });
+
+  // Invariant (#1606): in a single project the Terminal item opens the launcher only while the
+  // project has a ready worktree of the acting profile, and the launcher offers that project's
+  // root and worktrees only. A project without one keeps opening a terminal directly.
+  it("Should open the Terminal launcher in a project only while it has a ready worktree", () => {
+    const previous = catalogInputs.workspace;
+    onTestFinished(() => {
+      catalogInputs.workspace = previous;
+      catalogInputs.worktrees = [];
+      catalogInputs.worktreesLoading = false;
+    });
+    const atlas = { id: "ws-atlas", name: "atlas" };
+    catalogInputs.workspace = {
+      ...catalogInputs.workspace,
+      dataScope: { kind: "project", workspaceId: atlas.id },
+      workspaces: [atlas, { id: "ws-beacon", name: "beacon" }],
+    } as typeof catalogInputs.workspace;
+    const worktree = {
+      id: "wt-feature",
+      workspace_id: atlas.id,
+      name: "feature-login",
+      branch: "feat/login",
+      state: "ready",
+      profile_name: "default",
+    };
+    catalogInputs.worktrees = [
+      { ...worktree, id: "wt-pending", state: "creating" },
+      { ...worktree, id: "wt-personal", profile_name: "personal" },
+    ];
+    // The first worktree read is still in flight: the launcher opens and fills in as rows arrive.
+    catalogInputs.worktreesLoading = true;
+    const { result, rerender } = renderHook(() => ({
+      entry: useTerminalLauncherEntry(),
+      destinations: useTerminalProjectDestinations(atlas.id).destinations,
+    }));
+    expect(result.current.entry.onOpen).toBeDefined();
+
+    catalogInputs.worktreesLoading = false;
+    rerender();
+    expect(result.current.entry.onOpen).toBeUndefined();
+
+    catalogInputs.worktrees = [...catalogInputs.worktrees, worktree];
+    rerender();
+    expect(result.current.destinations.map(destination => destination.value)).toEqual([
+      atlas.id,
+      `${atlas.id}/${worktree.id}`,
+    ]);
+    act(() => result.current.entry.onOpen?.());
+    expect(result.current.entry.open).toBe(true);
+
+    // The worktree goes away while the launcher is open: it stays open, so the click is not lost.
+    catalogInputs.worktrees = [];
+    rerender();
+    expect(result.current.entry.onOpen).toBeUndefined();
+    expect(result.current.entry.open).toBe(true);
   });
 
   it("Should report each explicit launch destination from an open app menu (UT-083)", async () => {
