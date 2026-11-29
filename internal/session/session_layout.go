@@ -165,6 +165,19 @@ func (m *Manager) ReorderPinnedSessions(
 	return nil
 }
 
+// SessionFolderID returns the folder that holds a session, or "" for the workspace root.
+func (m *Manager) SessionFolderID(ctx context.Context, sessionID string) (string, error) {
+	layout, err := m.sessionLayoutStore()
+	if err != nil {
+		return "", err
+	}
+	placements, err := layout.SessionPlacements(ctx, []string{sessionID})
+	if err != nil {
+		return "", fmt.Errorf("session: read placement for %q: %w", sessionID, err)
+	}
+	return placements[sessionID].FolderID, nil
+}
+
 func (m *Manager) sessionLayoutStore() (store.SessionLayoutStore, error) {
 	if m == nil {
 		return nil, errors.New("session: manager is required")

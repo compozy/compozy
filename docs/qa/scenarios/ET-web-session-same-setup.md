@@ -29,11 +29,14 @@ worktree, one session folder and two agents.
    `parent_session_id`; `runtime.selected` matches the runtime the source composer showed.
 4. Focus the source window, open the palette and type "same setup": "New session with same setup"
    shows under "This session". Select it: the palette closes and the window opens a second new session.
+   Move the source to another folder from the list, focus its window again and repeat from the palette:
+   the new session lands in the folder the source is in now.
    Focus an archived session, a subagent session or a remote session: the palette offers no entry.
 5. Archive a session and open its row menu: the entry is absent. Open a subagent row: absent.
 6. Remove the worktree from the CLI, then run the action on a session that used it: no session opens
    and the daemon's error shows in a toast.
 
-Automated evidence at authoring time: `use-session-actions.test.tsx` (create request, runtime save,
-landing, failures), `sessions-modal.test.tsx` (menu placement and handoff), `use-os-palette-root.test.tsx`
+Automated evidence at authoring time: `use-session-actions.test.tsx` (create request, current folder,
+runtime save, landing, one session per request, failures), `handlers_test.go` (`TestSessionDetailFolder`:
+both detail reads carry `folder_id`), `sessions-modal.test.tsx` (menu placement and handoff), `use-os-palette-root.test.tsx`
 (palette entry and request).

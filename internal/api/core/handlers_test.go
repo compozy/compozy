@@ -2250,6 +2250,68 @@ func TestRenameSessionHandler(t *testing.T) {
 	})
 }
 
+// Invariant (#1769): both single-session detail reads carry the folder that holds the session,
+// like catalog rows, and a placement read failure omits folder_id without failing the read.
+// Owner: BaseHandlers session detail decoration.
+func TestSessionDetailFolder(t *testing.T) {
+	t.Parallel()
+
+	placed := testutil.NewSessionInfo("sess-placed")
+	placed.ProfileID = store.DefaultProfileID
+	placed.WorkspaceID = "ws-folder"
+	placed.Type = session.SessionTypeUser
+	broken := testutil.NewSessionInfo("sess-unplaced")
+	broken.ProfileID = store.DefaultProfileID
+	broken.WorkspaceID = "ws-folder"
+	broken.Type = session.SessionTypeUser
+	manager := &testutil.StubSessionManager{
+		ListAllFn: func(context.Context) ([]*session.Info, error) {
+			return []*session.Info{placed, broken}, nil
+		},
+		SessionFolderFn: func(_ context.Context, id string) (string, error) {
+			if id == placed.ID {
+				return "folder-reviews", nil
+			}
+			return "", errors.New("session: read placement: database is locked")
+		},
+	}
+	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+
+	folderField := func(t *testing.T, path string) (json.RawMessage, bool) {
+		t.Helper()
+		response := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusOK, response.Body.String())
+		}
+		var envelope struct {
+			Session map[string]json.RawMessage `json:"session"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+			t.Fatalf("json.Unmarshal() error = %v", err)
+		}
+		raw, ok := envelope.Session["folder_id"]
+		return raw, ok
+	}
+
+	for _, path := range []string{"/sessions/sess-placed", "/workspaces/ws-folder/sessions/sess-placed"} {
+		t.Run("Should return the session folder on GET "+path, func(t *testing.T) {
+			t.Parallel()
+			if raw, _ := folderField(t, path); string(raw) != `"folder-reviews"` {
+				t.Fatalf("folder_id = %s, want \"folder-reviews\"", raw)
+			}
+		})
+	}
+
+	for _, path := range []string{"/sessions/sess-unplaced", "/workspaces/ws-folder/sessions/sess-unplaced"} {
+		t.Run("Should omit folder_id and keep 200 when the placement read fails on GET "+path, func(t *testing.T) {
+			t.Parallel()
+			if raw, ok := folderField(t, path); ok {
+				t.Fatalf("folder_id = %s, want omitted", raw)
+			}
+		})
+	}
+}
+
 // IT-002 invariant: only the two single-session detail reads carry the daemon-resolved
 // working_dir; lists and PATCH responses omit it, and a resolution failure omits the
 // field without failing the read. Owner: BaseHandlers session detail decoration.

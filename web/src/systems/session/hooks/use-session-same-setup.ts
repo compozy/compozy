@@ -2,8 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { toast } from "@compozy/ui";
 
-import { setSessionRuntime } from "../adapters/session-api";
+import { fetchSession, setSessionRuntime } from "../adapters/session-api";
 import { sessionKeys } from "../lib/query-keys";
+import { sessionFolderId } from "../lib/session-folders";
 import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
 import { sessionSameSetupCreateRequest, sessionSameSetupRuntime } from "../lib/session-same-setup";
 import type { SessionPayload } from "../types";
@@ -18,6 +19,20 @@ export const SESSION_SAME_SETUP_RUNTIME_FAILED =
   "The new session started, but it uses the agent's default model.";
 
 /**
+ * The folder holding the source now. A window's cached detail can be older than a folder move, so
+ * the action reads the session again. A failed read keeps the folder the payload carries.
+ */
+async function currentFolderId(source: SessionPayload): Promise<string | null> {
+  try {
+    return sessionFolderId(
+      await fetchSession(requireWorkspace(source.workspace_id ?? ""), source.id)
+    );
+  } catch {
+    return sessionFolderId(source);
+  }
+}
+
+/**
  * "New session with same setup": creates a new, empty session through the regular create path,
  * saves the source's runtime as its next-prompt runtime, then hands it to `land`. The runtime save
  * is the existing follow-up call: the create request has no runtime fields. A failed runtime save
@@ -29,7 +44,8 @@ export function useSessionSameSetup() {
   const createAsync = createSession.mutateAsync;
   const mutation = useMutation({
     mutationFn: async (source: SessionPayload): Promise<SessionPayload> => {
-      const created = await createAsync(sessionSameSetupCreateRequest(source));
+      const folderId = await currentFolderId(source);
+      const created = await createAsync(sessionSameSetupCreateRequest(source, folderId));
       const runtime = sessionSameSetupRuntime(source, created.runtime.selection_revision);
       if (!runtime) return created;
       const workspaceId = requireWorkspace(created.workspace_id ?? "");
@@ -58,7 +74,8 @@ export function useSessionSameSetup() {
       if (inFlight.current) return;
       inFlight.current = true;
       run(source)
-        .then(land, (error: unknown) => {
+        .then(land)
+        .catch((error: unknown) => {
           toast.error(error instanceof Error ? error.message : SESSION_SAME_SETUP_FAILED);
         })
         .finally(() => {

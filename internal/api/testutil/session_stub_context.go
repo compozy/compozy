@@ -34,3 +34,10 @@ func (s *StubSessionManager) WorkingDir(ctx context.Context, id string) (string,
 	}
 	return "", session.ErrSessionNotFound
 }
+
+func (s *StubSessionManager) SessionFolderID(ctx context.Context, id string) (string, error) {
+	if s.SessionFolderFn != nil {
+		return s.SessionFolderFn(ctx, id)
+	}
+	return "", nil
+}

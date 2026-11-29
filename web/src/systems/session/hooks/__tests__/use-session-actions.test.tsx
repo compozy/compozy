@@ -382,6 +382,11 @@ describe("session actions", () => {
       return renderHook(() => useSessionSameSetup(), { wrapper: createWrapper(queryClient) });
     }
 
+    beforeEach(() => {
+      // The action reads the source again for its current folder; by default nothing moved.
+      vi.mocked(fetchSession).mockResolvedValue(source);
+    });
+
     it("Should create an empty session with the source's setup and land it", async () => {
       const created = { ...createdSession, id: "sess-fresh" };
       const withRuntime = { ...created, name: "Runtime saved" };
@@ -451,6 +456,46 @@ describe("session actions", () => {
       expect(toast.error).toHaveBeenCalledWith(SESSION_SAME_SETUP_RUNTIME_FAILED, {
         description: "model unavailable",
       });
+    });
+
+    // A window's cached detail can predate a folder move, so the folder comes from a fresh read.
+    it("Should place the session in the folder that holds the source now", async () => {
+      vi.mocked(fetchSession).mockResolvedValue({ ...source, folder_id: "folder-moved" });
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+      const { folder_id: _cachedWithoutFolder, ...windowDetail } = source;
+
+      act(() => result.current.start(windowDetail, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledOnce());
+      expect(fetchSession).toHaveBeenCalledExactlyOnceWith(WORKSPACE_ID, source.id);
+      expect(createSession).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ folder_id: "folder-moved" }),
+        "marketing"
+      );
+    });
+
+    it("Should start one session when asked twice before the first finishes", async () => {
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => {
+        result.current.start(source, land);
+        result.current.start(source, land);
+      });
+
+      await waitFor(() => expect(land).toHaveBeenCalledOnce());
+      expect(createSession).toHaveBeenCalledOnce();
     });
 
     it("Should land nothing and say why when the session can't be created", async () => {

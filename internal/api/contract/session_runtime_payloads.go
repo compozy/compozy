@@ -148,8 +148,8 @@ type SessionPayload struct {
 	Activity          *RuntimeActivityPayload      `json:"activity,omitzero"`
 	Lineage           *SessionLineagePayload       `json:"lineage,omitzero"`
 	Derivation        *SessionDerivationPayload    `json:"derivation,omitzero"`
-	// FolderID is the session folder holding this session in catalog list
-	// responses; it is omitted for sessions in the workspace root.
+	// FolderID is the session folder holding this session in catalog list and
+	// single-session detail responses; it is omitted for sessions in the workspace root.
 	FolderID  string                `json:"folder_id,omitempty"`
 	Health    *SessionHealthPayload `json:"health,omitzero"`
 	CreatedAt time.Time             `json:"created_at"`

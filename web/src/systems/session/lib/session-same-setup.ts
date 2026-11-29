@@ -7,13 +7,16 @@ import type { CreateSessionParams, SessionPayload, SetSessionRuntimeRequest } fr
 import { sessionFolderId } from "./session-folders";
 import { isUserControllableSession } from "./session-running";
 
-/** The create request for a source's setup, with the profile that owns the source. */
+/**
+ * The create request for a source's setup, with the profile that owns the source. `folderId` is
+ * the folder holding the source now; it defaults to the folder the payload carries.
+ */
 export function sessionSameSetupCreateRequest(
-  source: SessionPayload
+  source: SessionPayload,
+  folderId: string | null = sessionFolderId(source)
 ): CreateSessionParams & { profile?: string } {
   const workspace = source.workspace_id?.trim() ?? "";
   const worktree = source.worktree_id?.trim() ?? "";
-  const folderId = sessionFolderId(source);
   const profile = source.profile_name?.trim() ?? "";
   return {
     agent_name: source.agent_name,

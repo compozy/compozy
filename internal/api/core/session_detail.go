@@ -45,6 +45,7 @@ func (h *BaseHandlers) GetSessionByID(c *gin.Context) {
 		return
 	}
 	h.withSessionWorkingDir(c.Request.Context(), &payload)
+	h.withSessionFolder(c.Request.Context(), &payload)
 	if err := h.withSessionMCPSummary(c.Request.Context(), &payload); err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
@@ -65,4 +66,24 @@ func (h *BaseHandlers) withSessionWorkingDir(ctx context.Context, payload *contr
 		return
 	}
 	payload.WorkingDir = dir
+}
+
+// sessionFolderReader reads the folder that holds one session.
+type sessionFolderReader interface {
+	SessionFolderID(ctx context.Context, sessionID string) (string, error)
+}
+
+// withSessionFolder decorates a single-session detail read with the folder that holds the
+// session, like catalog rows. A read failure omits the field and never fails the read.
+func (h *BaseHandlers) withSessionFolder(ctx context.Context, payload *contract.SessionPayload) {
+	reader, ok := h.Sessions.(sessionFolderReader)
+	if !ok || payload == nil || payload.ID == "" {
+		return
+	}
+	folderID, err := reader.SessionFolderID(ctx, payload.ID)
+	if err != nil {
+		h.Logger.Debug("api: session folder unavailable", "session_id", payload.ID, "error", err)
+		return
+	}
+	payload.FolderID = folderID
 }
