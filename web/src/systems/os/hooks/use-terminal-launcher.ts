@@ -45,24 +45,28 @@ function terminalOpenTarget(terminal: TerminalInfo) {
 /**
  * One project's new-terminal destinations: its root, then its ready worktrees
  * owned by the acting profile. Empty while disabled, without a project, or
- * when the project is not in the live catalog.
+ * when the project is not in the live catalog. `loading` holds while the first
+ * worktree read is in flight, so a caller can tell it from a project without any.
  */
 export function useTerminalProjectDestinations(
   projectId: string | null,
   { enabled = true }: { enabled?: boolean } = {}
-): TerminalLauncherDestination[] {
+): { destinations: TerminalLauncherDestination[]; loading: boolean } {
   const workspace = useActiveWorkspace();
   const profile = useProfileReadScope();
   const reads = enabled && projectId !== null;
   // The project's own listing: the cache the Files root picker reads, kept fresh by the catalog stream.
   const worktrees = useWorktrees(projectId, { enabled: reads });
   const project = reads ? workspace.workspaces.find(item => item.id === projectId) : undefined;
-  if (!project) return [];
-  return terminalLauncherProjectDestinations(
-    project,
-    worktrees.data?.worktrees,
-    profile.destination
-  );
+  if (!project) return { destinations: [], loading: false };
+  return {
+    destinations: terminalLauncherProjectDestinations(
+      project,
+      worktrees.data?.worktrees,
+      profile.destination
+    ),
+    loading: worktrees.isLoading === true,
+  };
 }
 
 /**
@@ -102,7 +106,7 @@ export function useTerminalLauncher({
   useTerminalAggregateStream({ scope, enabled });
   // Every project's worktrees in one store read; the catalog stream keeps it fresh.
   const worktrees = useWorktreeAggregate([], { enabled: enabled && projectId === null });
-  const projectDestinations = useTerminalProjectDestinations(projectId, { enabled });
+  const projectDestinations = useTerminalProjectDestinations(projectId, { enabled }).destinations;
   const destinations =
     projectId === null
       ? terminalLauncherDestinations(
@@ -178,10 +182,13 @@ export function useTerminalLauncherEntry() {
   const profile = useProfileReadScope();
   const projectId = dataScope?.kind === "project" ? dataScope.workspaceId : null;
   // An all-profiles read starts nothing, so a project keeps opening its read-only window.
-  const projectDestinations = useTerminalProjectDestinations(profile.aggregate ? null : projectId);
+  const project = useTerminalProjectDestinations(profile.aggregate ? null : projectId);
+  // While the first worktree read is in flight the launcher opens, and its rows fill in as they
+  // arrive; only a settled project without a ready worktree opens a terminal directly.
   const launches =
     dataScope?.kind === "all" ||
-    projectDestinations.some(destination => destination.worktreeId !== null);
+    project.loading ||
+    project.destinations.some(destination => destination.worktreeId !== null);
   // Leaving the scope closes the launcher for good, so returning never reopens it.
   const scopeKey = dataScope?.kind === "all" ? "all" : projectId;
   const [openedScope, setOpenedScope] = useState(scopeKey);

@@ -20,7 +20,9 @@ export function useTerminalWindowNewTab({
   retargetSearch: Record<string, unknown>;
   offersWorktrees: boolean;
 }) {
-  const destinations = useTerminalProjectDestinations(offersWorktrees ? workspaceId : null);
+  const destinations = useTerminalProjectDestinations(
+    offersWorktrees ? workspaceId : null
+  ).destinations;
   const worktrees = destinations.flatMap(destination =>
     destination.worktreeId === null
       ? []

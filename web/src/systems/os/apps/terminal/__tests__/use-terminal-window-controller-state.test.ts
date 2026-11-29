@@ -300,6 +300,8 @@ describe("terminal creation scope", () => {
       await act(async () => {
         await result.current.mutateAsync(identity).catch(() => undefined);
       });
+      // The refusal reaches the window before the operator tries again.
+      await waitFor(() => expect(result.current.refusal).not.toBeNull());
       expect(createTerminal).toHaveBeenLastCalledWith(
         "ws-atlas",
         { worktree: "wt-feature" },

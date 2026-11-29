@@ -59,6 +59,7 @@ vi.mock("@/systems/computers", () => ({ useHostedBrowserContext: () => null }));
 
 const catalogInputs = vi.hoisted(() => ({
   workspace: { runtimeWorkspaceId: null as string | null, pending: false },
+  worktreesLoading: false,
   worktrees: [] as {
     id: string;
     workspace_id: string;
@@ -79,6 +80,7 @@ vi.mock("@/systems/workspace", async importOriginal => ({
   useActiveWorkspace: () => catalogInputs.workspace,
   useWorktrees: (_id: string | null, options: { enabled?: boolean } = {}) => ({
     data: options.enabled === false ? undefined : { worktrees: catalogInputs.worktrees },
+    isLoading: options.enabled !== false && catalogInputs.worktreesLoading,
   }),
 }));
 
@@ -1026,6 +1028,7 @@ describe("OsDock", () => {
     onTestFinished(() => {
       catalogInputs.workspace = previous;
       catalogInputs.worktrees = [];
+      catalogInputs.worktreesLoading = false;
     });
     const atlas = { id: "ws-atlas", name: "atlas" };
     catalogInputs.workspace = {
@@ -1045,10 +1048,16 @@ describe("OsDock", () => {
       { ...worktree, id: "wt-pending", state: "creating" },
       { ...worktree, id: "wt-personal", profile_name: "personal" },
     ];
+    // The first worktree read is still in flight: the launcher opens and fills in as rows arrive.
+    catalogInputs.worktreesLoading = true;
     const { result, rerender } = renderHook(() => ({
       entry: useTerminalLauncherEntry(),
-      destinations: useTerminalProjectDestinations(atlas.id),
+      destinations: useTerminalProjectDestinations(atlas.id).destinations,
     }));
+    expect(result.current.entry.onOpen).toBeDefined();
+
+    catalogInputs.worktreesLoading = false;
+    rerender();
     expect(result.current.entry.onOpen).toBeUndefined();
 
     catalogInputs.worktrees = [...catalogInputs.worktrees, worktree];
