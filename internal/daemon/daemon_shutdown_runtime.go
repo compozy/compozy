@@ -21,7 +21,7 @@ func (d *Daemon) shutdownRuntimeWorkers(ctx context.Context, targets *shutdownTa
 	var teardown sync.WaitGroup
 	if renewal := targets.runtimeWorkers.mcpAuthRenewal; renewal != nil {
 		teardown.Go(func() {
-			d.timeConcurrentShutdownStep(ctx, "finish_mcp_oauth_renewal", func() {
+			d.timeConcurrentShutdownStep(ctx, "finish_mcp_renewal", func() {
 				renewalCtx, cancel := context.WithTimeout(ctx, shutdownMCPAuthRenewalBudget)
 				defer cancel()
 				renewalErr = stopOwnedWorker(renewalCtx, mcpAuthRenewalLabel, renewal)
