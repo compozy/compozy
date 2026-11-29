@@ -1,6 +1,8 @@
 package providerusage
 
 import (
+	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -8,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +155,7 @@ func TestCollectors(t *testing.T) {
 			"cursor",
 			"gemini",
 			"agy",
+			openCodeID,
 		}
 		requireEqual(t, len(ids), len(registry))
 		for _, id := range ids {
@@ -160,6 +164,35 @@ func TestCollectors(t *testing.T) {
 				t.Fatalf("missing collector %s", id)
 			}
 			requireEqual(t, id, collector.ProviderID())
+		}
+	})
+
+	t.Run("Should map all OpenCode Go windows with their reset timestamps", func(t *testing.T) {
+		t.Parallel()
+		collector := newOpenCodeCollector(fixtureClock(t).Now)
+		collector.query = func(context.Context, Target) ([]byte, error) {
+			return []byte(openCodeLimitsFixture), nil
+		}
+		snapshot, err := collectorRun(t, collector, openCodeTestTarget(t, true))
+		requireNoError(t, err)
+		requireEqual(t, "Test workspace", snapshot.Account.Label)
+		requireEqual(t, ConfidencePercentOnly, snapshot.Confidence)
+		requireEqual(t, 3, len(snapshot.Windows))
+		for index, want := range []struct {
+			id      string
+			kind    WindowKind
+			percent float64
+			reset   int64
+		}{
+			{"rolling", WindowKindSession, 0, 1795906800123},
+			{"weekly", WindowKindWeekly, 100, 1795993200222},
+			{"monthly", WindowKindMonthly, 25, 1796083200333},
+		} {
+			window := snapshot.Windows[index]
+			requireEqual(t, want.id, window.ID)
+			requireEqual(t, want.kind, window.Kind)
+			requireEqual(t, want.percent, *window.UsedPercent)
+			requireEqual(t, want.reset, window.ResetsAt.UnixMilli())
 		}
 	})
 
@@ -343,6 +376,90 @@ func TestCollectorCredentials(t *testing.T) {
 }
 func TestCollectorBoundaries(t *testing.T) {
 	for _, tc := range []struct {
+		name, limits string
+		signedIn     bool
+		code         ErrorCode
+	}{
+		{"Should report OpenCode sign-out", "", false, ErrorCodeAuthMissing},
+		{"Should report an OpenCode workspace without a Go plan",
+			`{"data":{"workspace":{"id":"ws-test"}}}`, true, ErrorCodeNoPlan},
+		{"Should report a signed-out OpenCode usage response", `{"data":null}`, true, ErrorCodeAuthMissing},
+		{"Should reject incomplete OpenCode Go windows",
+			`{"data":{"workspace":{"id":"ws-test"},"go":{}}}`, true, ErrorCodeParseError},
+		{"Should reject a changed OpenCode usage envelope", `{}`, true, ErrorCodeParseError},
+		{"Should reject an OpenCode response for a different workspace",
+			`{"data":{"workspace":{"id":"ws-other"}}}`, true, ErrorCodeAuthMissing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			collector := newOpenCodeCollector(fixtureClock(t).Now)
+			collector.query = func(context.Context, Target) ([]byte, error) {
+				return []byte(tc.limits), nil
+			}
+			snapshot, err := collectorRun(t, collector, openCodeTestTarget(t, tc.signedIn))
+			requireEqual(t, tc.code, AsUsageError(err, openCodeID).Code)
+			requireEqual(t, 0, len(snapshot.Windows))
+		})
+	}
+
+	t.Run("Should report OpenCode unavailable when the binary is missing", func(t *testing.T) {
+		t.Parallel()
+		target := openCodeTestTarget(t, false)
+		target.Route.NativeCommand = ""
+		collector := newOpenCodeCollector(fixtureClock(t).Now)
+		_, err := collectorRun(t, collector, target)
+		requireEqual(t, ErrorCodeProviderUnavailable, AsUsageError(err, openCodeID).Code)
+	})
+
+	t.Run("Should report OpenCode sign-out without creating a missing database", func(t *testing.T) {
+		t.Parallel()
+		target := openCodeTestTarget(t, false)
+		target.Route.Env = []string{openCodeDataHome + "=" + t.TempDir()}
+		collector := newOpenCodeCollector(fixtureClock(t).Now)
+		_, err := collectorRun(t, collector, target)
+		requireEqual(t, ErrorCodeAuthMissing, AsUsageError(err, openCodeID).Code)
+		if _, err := os.Stat(openCodeDatabase(target)); !os.IsNotExist(err) {
+			t.Fatalf("expected an absent OpenCode database, got %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, automationState string
+	}{
+		{"Should skip OpenCode standalone collection with an active automation",
+			`INSERT INTO automation VALUES ('active', NULL)`},
+		{"Should skip OpenCode standalone collection with a pending automation prompt",
+			`INSERT INTO automation VALUES ('done', 'queued'); INSERT INTO session_inbox VALUES ('queued')`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			target := openCodeTestTarget(t, true, tc.automationState)
+			collector := newOpenCodeCollector(fixtureClock(t).Now)
+			collector.query = func(context.Context, Target) ([]byte, error) {
+				t.Fatal("collection must leave OpenCode automation state unchanged")
+				return nil, nil
+			}
+			_, err := collectorRun(t, collector, target)
+			requireEqual(t, ErrorCodeProviderUnavailable, AsUsageError(err, openCodeID).Code)
+		})
+	}
+
+	for _, tc := range []struct {
+		name, command string
+		code          ErrorCode
+	}{
+		{"Should report an OpenCode CLI failure", "exit 4", ErrorCodeProviderUnavailable},
+		{"Should reject oversized OpenCode CLI output", "printf '%1048577s' ''", ErrorCodeParseError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			target := openCodeTestTarget(t, true)
+			writeOpenCodeCommand(t, target, tc.command)
+			_, err := collectorRun(t, newOpenCodeCollector(fixtureClock(t).Now), target)
+			requireEqual(t, tc.code, AsUsageError(err, openCodeID).Code)
+		})
+	}
+	for _, tc := range []struct {
 		name, id, path, body string
 		code                 ErrorCode
 		check                func(*testing.T, Snapshot)
@@ -431,6 +548,64 @@ func TestCollectorBoundaries(t *testing.T) {
 			fmt.Sprint(NewCredentialIdentity(SourceKindAPIKeyHTTP, []byte("secret"), "")),
 		)
 	})
+}
+
+const openCodeLimitsFixture = `{"data":{"workspace":{"id":"ws-test","name":"Test workspace"},"go":{` +
+	`"rolling":{"percent":0,"limited":false,"resetsAt":1795906800123},` +
+	`"weekly":{"percent":100,"limited":true,"resetsAt":1795993200222},` +
+	`"monthly":{"percent":25,"limited":false,"resetsAt":1796083200333}}}}`
+
+func openCodeTestTarget(t *testing.T, signedIn bool, fixtureStatements ...string) Target {
+	t.Helper()
+	home := t.TempDir()
+	target := Target{
+		ProfileID:    "personal",
+		ProviderID:   openCodeID,
+		ProviderName: openCodeLabel,
+		Route: ResolvedRoute{
+			NativeCommand: filepath.Join(t.TempDir(), "opencode"),
+			Env:           []string{openCodeDataHome + "=" + home},
+		},
+	}
+	path := openCodeDatabase(target)
+	requireNoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	db, err := sql.Open("sqlite", path)
+	requireNoError(t, err)
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	_, err = db.ExecContext(t.Context(), `CREATE TABLE credential (
+		id TEXT PRIMARY KEY, integration_id TEXT, active INTEGER, time_created INTEGER, value TEXT);
+		CREATE TABLE automation (status TEXT, last_message_id TEXT);
+		CREATE TABLE session_inbox (id TEXT PRIMARY KEY)`)
+	requireNoError(t, err)
+	if signedIn {
+		_, err := db.ExecContext(t.Context(), `INSERT INTO credential VALUES
+			('other', 'opencode', 0, 2, '{"metadata":{"orgID":"ws-other"}}'),
+			('active', 'opencode', 1, 1, '{"metadata":{"orgID":"ws-test"}}')`)
+		requireNoError(t, err)
+	}
+	for _, statement := range fixtureStatements {
+		_, err := db.ExecContext(t.Context(), statement)
+		requireNoError(t, err)
+	}
+	return target
+}
+
+func writeOpenCodeCommand(t *testing.T, target Target, body string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture requires a POSIX shell")
+	}
+	script := `#!/bin/sh
+[ "$PWD" -ef "${OPENCODE_DB%/*}" ] || exit 2
+[ "$*" = 'api --standalone get /api/experimental/usage/limits' ] || exit 3
+[ "$OPENCODE_CONFIG_CONTENT" = '{"automations":false}' ] || exit 5
+[ "$OPENCODE_CONFIG_PROJECT_DISABLE" = '1' ] || exit 6
+` + body + "\n"
+	requireNoError(t, os.WriteFile(target.Route.NativeCommand, []byte(script), 0o700))
 }
 
 func TestAccountSelector(t *testing.T) {

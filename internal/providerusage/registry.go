@@ -47,6 +47,7 @@ func DefaultRegistry(options RegistryOptions) Registry {
 		NewCursorCollector(collectorOptions("cursor")...),
 		NewGeminiCollector(collectorOptions("gemini")...),
 		NewAgyCollector(collectorOptions(agyProviderID), WithAgyKeychain(options.Keychain)),
+		newOpenCodeCollector(now),
 	}
 	registry := make(Registry, len(collectors))
 	for _, collector := range collectors {

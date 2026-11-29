@@ -157,8 +157,15 @@ func (p *cursorPlan) window(end string) (Window, error) {
 	if percent == nil && p.Used == "" && p.Limit == "" && p.Auto == nil && p.API == nil {
 		return Window{}, NewUsageError(ErrorCodeParseError, "Cursor")
 	}
-	return Window{ID: string(WindowKindMonthly), Label: "Monthly", Kind: WindowKindMonthly, UsedPercent: percent,
-		Used: collectorCents(p.Used), Limit: collectorCents(p.Limit), ResetsAt: collectorReset(end)}, nil
+	return Window{
+		ID:          string(WindowKindMonthly),
+		Label:       monthlyWindowLabel,
+		Kind:        WindowKindMonthly,
+		UsedPercent: percent,
+		Used:        collectorCents(p.Used),
+		Limit:       collectorCents(p.Limit),
+		ResetsAt:    collectorReset(end),
+	}, nil
 }
 
 func (p *cursorPlan) spendCap(end string) (SpendCap, error) {

@@ -16,12 +16,14 @@ import (
 	"github.com/compozy/compozy/internal/session"
 )
 
+const daemonWindowsGOOS = "windows"
+
 // Run boots the daemon, blocks until signal or context cancellation, then performs graceful shutdown.
 func (d *Daemon) Run(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("daemon: run context is required")
 	}
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == daemonWindowsGOOS {
 		restartCtx, stopRun := context.WithCancel(ctx)
 		defer stopRun()
 		d.mu.Lock()

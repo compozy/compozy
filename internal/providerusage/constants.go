@@ -93,6 +93,7 @@ const (
 	collectorJSONType   = "application/json"
 	sessionWindowLabel  = "Session"
 	weeklyWindowLabel   = "Weekly"
+	monthlyWindowLabel  = "Monthly"
 	jsonNull            = "null"
 	creditsUnit         = "credits"
 )

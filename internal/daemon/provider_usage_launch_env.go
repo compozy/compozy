@@ -3,15 +3,29 @@ package daemon
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kballard/go-shellquote"
 
 	config "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/subprocess"
 )
 
 const envUtility = "env"
+
+func openCodeWindowsUsageEnv(env, daemonEnv []string, homePolicy config.ProviderHomePolicy) []string {
+	const userProfile = "USERPROFILE"
+	if homePolicy == config.ProviderHomePolicyIsolated {
+		// If the command unsets XDG_DATA_HOME, do not discover usage in the operator's home.
+		return subprocess.SetEnvValue(env, userProfile, "")
+	}
+	if home, ok := subprocess.LookupEnv(daemonEnv, userProfile); ok {
+		return subprocess.SetEnvValue(env, userProfile, home)
+	}
+	return env
+}
 
 // applyLaunchEnvironment applies a launch command's environment to env the way the provider
 // process sees it: leading NAME=value assignments, then an `env` utility prefix
@@ -19,9 +33,27 @@ const envUtility = "env"
 // to point at its own CLAUDE_CONFIG_DIR. Usage collection must read that account's files.
 // It also reports the keys the command itself assigned a non-empty value that no later `-u`/`-i`
 // removed; inherited daemon values are never owned.
-func applyLaunchEnvironment(env []string, parsed config.LaunchCommand) ([]string, map[string]bool, error) {
+func applyLaunchEnvironment(
+	env []string, parsed config.LaunchCommand, foldEnvKeys bool,
+) ([]string, map[string]bool, config.LaunchCommand, error) {
+	keyName := func(key string) string {
+		if foldEnvKeys {
+			return strings.ToUpper(key)
+		}
+		return key
+	}
+	if foldEnvKeys {
+		// Use the same spelling for routed environment lookups and command ownership.
+		env = slices.Clone(env)
+		for i, entry := range env {
+			if key, value, ok := strings.Cut(entry, "="); ok {
+				env[i] = keyName(key) + "=" + value
+			}
+		}
+	}
 	owned := map[string]bool{}
 	assign := func(key, value string) {
+		key = keyName(key)
 		env = providerenv.SetEnvValue(env, key, value)
 		if value == "" {
 			delete(owned, key)
@@ -34,43 +66,54 @@ func applyLaunchEnvironment(env []string, parsed config.LaunchCommand) ([]string
 		assign(key, value)
 	}
 	if filepath.Base(parsed.Executable) != envUtility {
-		return env, owned, nil
+		return env, owned, parsed, nil
 	}
 	args := parsed.Args
 	for i := 0; i < len(args); i++ {
 		if split, ok, rest := envSplitString(args, i); ok {
 			// GNU env escape semantics differ from shell quoting; ambiguous routes must not collect.
 			if strings.ContainsAny(split, `\$`) {
-				return nil, nil, errors.New(
+				return nil, nil, config.LaunchCommand{}, errors.New(
 					"usage collection does not support escapes or expansion in env split strings",
 				)
 			}
 			words, err := shellquote.Split(split)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, config.LaunchCommand{}, err
 			}
 			args = append(words, args[rest:]...)
 			i = -1
 			continue
 		}
 		if strings.HasPrefix(args[i], "-") {
-			env, i = applyEnvOption(env, owned, args, i)
+			env, i = applyEnvOption(env, owned, args, i, keyName)
 			continue
 		}
 		key, value, ok := strings.Cut(args[i], "=")
 		if !ok || key == "" {
-			return env, owned, nil // the command starts here
+			command := config.LaunchCommand{Executable: args[i], Args: args[i+1:]}
+			return env, owned, command, nil
 		}
 		assign(key, value)
 	}
-	return env, owned, nil
+	return env, owned, config.LaunchCommand{}, nil
 }
 
 // applyEnvOption applies one `env` option at index i, dropping removed keys from owned, and
 // returns the index of its last argument.
-func applyEnvOption(env []string, owned map[string]bool, args []string, i int) ([]string, int) {
+func applyEnvOption(
+	env []string,
+	owned map[string]bool,
+	args []string,
+	i int,
+	keyName func(string) string,
+) ([]string, int) {
 	arg := args[i]
-	unset := func(key string) []string { delete(owned, key); return unsetEnvValue(env, key) }
+	unset := func(key string) []string {
+		key = keyName(key)
+		delete(owned, key)
+		return unsetEnvValue(env, key)
+	}
 	switch {
 	case arg == "-i" || arg == "-" || arg == "--ignore-environment":
 		clear(owned)

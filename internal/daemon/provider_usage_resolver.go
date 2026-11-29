@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -15,11 +16,15 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/providerusage"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/vault"
 )
+
+const openCodeUsageProvider = "opencode"
 
 // Resolve on each domain reconciliation so replaced bound secrets are fenced by
 // the collector's credential identity, including changes without a config edit.
@@ -134,15 +139,20 @@ func (r *providerUsageResolver) route(
 			id,
 		)
 	}
-	env, err = providerenv.ResolveHomeEnv(r.home, id, provider.EffectiveHomePolicy(), env)
+	homePolicy := provider.EffectiveHomePolicy()
+	env, err = providerenv.ResolveHomeEnv(r.home, id, homePolicy, env)
 	if err != nil {
 		return providerusage.ResolvedRoute{}, "", providerusage.NewUsageError(
 			providerusage.ErrorCodeProviderUnavailable,
 			id,
 		)
 	}
+	windowsOpenCode := runtime.GOOS == daemonWindowsGOOS && collectorID == openCodeUsageProvider
+	if windowsOpenCode && id == openCodeUsageProvider {
+		env = openCodeWindowsUsageEnv(env, r.baseEnv, homePolicy)
+	}
 	// Session startup applies the home policy first and the launch command's environment last.
-	env, owned, err := applyLaunchEnvironment(env, parsed)
+	env, owned, command, err := applyLaunchEnvironment(env, parsed, windowsOpenCode)
 	if err != nil {
 		usageErr := providerusage.NewUsageError(providerusage.ErrorCodeProviderUnavailable, id)
 		usageErr.Message = err.Error()
@@ -153,7 +163,11 @@ func (r *providerUsageResolver) route(
 	}
 	// Declared credentials never remain in the general child environment.
 	for _, slot := range provider.EffectiveCredentialSlots() {
-		env = slices.DeleteFunc(env, func(entry string) bool { return strings.HasPrefix(entry, slot.TargetEnv+"=") })
+		key := slot.TargetEnv
+		if windowsOpenCode {
+			key = strings.ToUpper(key)
+		}
+		env = slices.DeleteFunc(env, func(entry string) bool { return strings.HasPrefix(entry, key+"=") })
 	}
 	route := providerusage.ResolvedRoute{
 		Env:            env,
@@ -164,15 +178,9 @@ func (r *providerUsageResolver) route(
 		return route, "", err
 	}
 
-	if provider.EffectiveAuthMode() == config.ProviderAuthModeNativeCLI {
-		native, err := providers.NativeCLIStatus(
-			ctx,
-			provider,
-			&providers.ProbeEnv{ProviderName: id, HomePaths: r.home, CommandEnv: env},
-		)
-		if err == nil && native != nil && native.Present {
-			route.NativeCommand = native.Path
-		}
+	route.NativeCommand, err = r.resolveUsageCommand(ctx, id, collectorID, provider, command, env)
+	if err != nil {
+		return route, "", err
 	}
 	// Reuse the catalog's execution fingerprint, plus the resolved environment and
 	// native binary identity. Secret values are fenced separately by collectors.
@@ -194,6 +202,37 @@ func (r *providerUsageResolver) route(
 		route.NativeCommand,
 		fmt.Sprint(route.KeychainAccess),
 	), nil
+}
+
+func (r *providerUsageResolver) resolveUsageCommand(
+	ctx context.Context,
+	id, collectorID string,
+	provider config.ProviderConfig,
+	command config.LaunchCommand,
+	env []string,
+) (string, error) {
+	if collectorID == openCodeUsageProvider {
+		base, err := providerexec.DeriveOpenCodeDiscoveryBase(command)
+		if err != nil || len(base.Args) != 0 {
+			usage := providerusage.NewUsageError(providerusage.ErrorCodeProviderUnavailable, id)
+			usage.Message = "Set the provider command to an installed OpenCode 2 CLI followed by acp"
+			return "", usage
+		}
+		if executable, err := subprocess.ResolveExecutable(base.Executable, env, ""); err == nil {
+			return executable, nil
+		}
+		return "", nil
+	}
+	if provider.EffectiveAuthMode() != config.ProviderAuthModeNativeCLI {
+		return "", nil
+	}
+	native, err := providers.NativeCLIStatus(
+		ctx, provider, &providers.ProbeEnv{ProviderName: id, HomePaths: r.home, CommandEnv: env},
+	)
+	if err == nil && native != nil && native.Present {
+		return native.Path, nil
+	}
+	return "", nil
 }
 
 // aliasSelectorError fails closed for a native-CLI alias whose effective account variable was not

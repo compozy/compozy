@@ -72,7 +72,7 @@ const ProviderUsageAPIKeySlot = "api_key"
 // ProviderUsageAuthSupported reports whether a usage collector family reads credentials for mode.
 func ProviderUsageAuthSupported(family string, mode ProviderAuthMode) bool {
 	switch family {
-	case "codex", providerClaudeKey, "cursor", "gemini", "kimi-cli", providerAgyKey:
+	case "codex", providerClaudeKey, "cursor", "gemini", "kimi-cli", providerAgyKey, providerOpencodeKey:
 		return mode == ProviderAuthModeNativeCLI
 	case "openrouter", "vercel-ai-gateway", "zai", "moonshot":
 		return mode == ProviderAuthModeBoundSecret
