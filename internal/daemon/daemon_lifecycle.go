@@ -119,7 +119,9 @@ func (d *Daemon) cancelBootBeforeReady(cancel context.CancelFunc) {
 func (d *Daemon) shutdownAfterRunTrigger(ctx context.Context) error {
 	disarm := d.armShutdownWatchdog(shutdownWatchdogBudget(d.gracefulShutdownTimeout()))
 	defer disarm()
-	return d.shutdownWithOperation(context.WithoutCancel(ctx), true)
+	shutdownCtx := context.WithoutCancel(ctx)
+	err := d.shutdownWithOperation(shutdownCtx, true)
+	return d.finishServiceRestart(shutdownCtx, err)
 }
 
 // Shutdown gracefully tears down the daemon in the required order.

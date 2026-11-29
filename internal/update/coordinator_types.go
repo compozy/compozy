@@ -33,6 +33,7 @@ type MutationLock interface {
 type CoordinatorRuntime interface {
 	AcquireMutationLock(context.Context) (MutationLock, error)
 	RestartDaemon(context.Context) error
+	ReplacementRunning(context.Context, string) bool
 	HealthCheck(context.Context) error
 	InstalledApp(context.Context) (InstalledApp, error)
 }

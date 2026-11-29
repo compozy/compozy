@@ -160,12 +160,17 @@ compozy daemon stop
 The CLI reads `$COMPOZY_HOME/daemon.json`, verifies that the PID is alive, sends `SIGTERM`, and waits up
 to 15 seconds for the daemon to disappear.
 
-Restart by stopping and starting:
+Restart the daemon and wait for the replacement to become ready:
 
 ```bash
-compozy daemon stop
-compozy daemon start
+compozy daemon restart
 ```
+
+For a daemon that you installed with `compozy service install`, systemd or launchd starts and
+supervises the replacement. Use `compozy service status` to check the user service.
+
+Running `compozy service install` again replaces the existing unit or LaunchAgent file with
+the generated file, including files with modes `0644` or `0664`.
 
 During daemon shutdown, CompozyOS first closes new-work admission, then stops runtime workers, extensions, automation, active sessions, HTTP,
 UDS, hooks, and then closes persistent resources. The default daemon

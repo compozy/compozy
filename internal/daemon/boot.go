@@ -195,6 +195,7 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	}
 	ctx = d.admission.BeginBoot(ctx)
 	defer d.finishBoot(&err)
+	defer func() { d.restartBootID = "" }()
 	bootStarted := time.Now()
 
 	token, err := account.TakeLauncherToken(procutil.InternalAccountTokenEnv)
@@ -213,6 +214,7 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	}
 	cleanup := &bootCleanup{}
 	defer cleanup.run(ctx, &err)
+	defer func() { d.finishServiceRestartBoot(ctx, err) }()
 
 	if err := d.bootComponents(ctx, state, cleanup); err != nil {
 		return err

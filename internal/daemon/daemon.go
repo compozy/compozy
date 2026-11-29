@@ -251,6 +251,8 @@ type Daemon struct {
 	stopRun          context.CancelFunc
 	shutdown         *daemonShutdownOperation
 	restartRequested bool
+	serviceRestart   serviceRestartRequest
+	restartBootID    string
 	config           compozyconfig.Config
 	admission        admission.Gate
 	localComputers   atomic.Pointer[compozyconfig.ComputersConfig]

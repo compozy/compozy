@@ -15,6 +15,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/service"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
@@ -174,6 +175,21 @@ func restartProgressRecord(progress *compozydaemon.RestartProgress) *contract.Re
 		Total:     progress.Total,
 		UpdatedAt: progress.UpdatedAt,
 	}
+}
+
+// ReplacementRunning checks whether a service manager already started the requested runtime.
+func (r *cliUpdateRuntime) ReplacementRunning(ctx context.Context, targetVersion string) bool {
+	client, err := clientFromDeps(r.deps)
+	if err != nil {
+		return false
+	}
+	status, err := client.DaemonStatus(ctx)
+	if err != nil || !daemonReadyAs(status, status.PID) ||
+		status.Readiness == nil || status.Readiness.Phase != contract.DaemonReadinessReady {
+		return false
+	}
+	return strings.TrimPrefix(status.Version, "v") == strings.TrimPrefix(targetVersion, "v") &&
+		service.DetectSupervisor(ctx, status.PID) != ""
 }
 
 func (r *cliUpdateRuntime) HealthCheck(ctx context.Context) error {

@@ -35,7 +35,7 @@ func (d *Daemon) bootRuntimeFoundation(ctx context.Context, state *bootState, cl
 	if state.mcpRuntimeHealth == nil {
 		state.mcpRuntimeHealth = mcppkg.NewRuntimeHealthRegistry()
 	}
-	if err := d.bootLockAndSocket(state, cleanup); err != nil {
+	if err := d.bootLockAndSocket(ctx, state, cleanup); err != nil {
 		return err
 	}
 	if err := d.bootMCPStdioPool(state, cleanup); err != nil {
@@ -48,6 +48,7 @@ func (d *Daemon) bootRuntimeFoundation(ctx context.Context, state *bootState, cl
 }
 
 func (d *Daemon) bootLockAndSocket(
+	ctx context.Context,
 	state *bootState,
 	cleanup *bootCleanup,
 ) error {
@@ -66,6 +67,7 @@ func (d *Daemon) bootLockAndSocket(
 		return lock.Release()
 	})
 	state.lock = lock
+	d.loadServiceRestart(ctx, Info{PID: pid, StartedAt: state.startedAt})
 
 	if err := removeStaleSocket(state.cfg.Daemon.Socket); err != nil {
 		return err

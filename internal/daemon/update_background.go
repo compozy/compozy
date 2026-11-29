@@ -143,7 +143,12 @@ func (d *Daemon) startBackgroundUpdates(
 		state.cfg.App,
 		state.logger,
 		func(recoveryCtx context.Context) error {
-			return recoverDaemonUpdateOperation(recoveryCtx, d, manager)
+			select {
+			case <-d.readyCh:
+				return recoverDaemonUpdateOperation(recoveryCtx, d, manager)
+			case <-recoveryCtx.Done():
+				return nil
+			}
 		},
 	)
 	if err != nil {

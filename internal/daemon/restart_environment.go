@@ -48,7 +48,7 @@ func withTimeoutCap(ctx context.Context, timeout time.Duration) (context.Context
 }
 
 func (d *Daemon) markRestartReadyIfRequested(info Info) error {
-	operationID := strings.TrimSpace(restartOperationIDFromEnv(d.getenv))
+	operationID := d.bootRestartOperationID()
 	if operationID == "" {
 		return nil
 	}
@@ -80,7 +80,7 @@ func (d *Daemon) reconcileSupersededRestarts() error {
 	if err != nil {
 		return fmt.Errorf("daemon: list restart operations for recovery: %w", err)
 	}
-	currentID := restartOperationIDFromEnv(d.getenv)
+	currentID := d.bootRestartOperationID()
 	store := newRestartStore(d.homePaths, d.now)
 	var failures []error
 	for _, entry := range entries {
@@ -107,6 +107,13 @@ func (d *Daemon) reconcileSupersededRestarts() error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+func (d *Daemon) bootRestartOperationID() string {
+	if d.restartBootID != "" {
+		return d.restartBootID
+	}
+	return restartOperationIDFromEnv(d.getenv)
 }
 
 func restartOperationIDFromEnv(getenv func(string) string) string {

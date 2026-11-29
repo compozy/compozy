@@ -139,6 +139,7 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 			name          string
 			phase         OperationPhase
 			backupPresent bool
+			replacement   bool
 			wantRestore   int
 			wantRestart   int
 			wantHealth    int
@@ -148,6 +149,7 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 			{name: "swap with backup", phase: PhaseSwapping, backupPresent: true, wantRetained: true},
 			{name: "swap without backup", phase: PhaseSwapping, wantRestart: 1, wantHealth: 1, wantFinalized: true},
 			{name: "daemon restart", phase: PhaseRestarting, backupPresent: true, wantRestart: 1, wantHealth: 1, wantFinalized: true},
+			{name: "managed daemon replacement", phase: PhaseRestarting, backupPresent: true, replacement: true, wantHealth: 1, wantFinalized: true},
 			{name: "health check", phase: PhaseHealthChecking, backupPresent: true, wantHealth: 1, wantFinalized: true},
 		} {
 			t.Run("Should recover "+test.name, func(t *testing.T) {
@@ -169,7 +171,7 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 				}
 				operation = advanceRuntimeForRecovery(t, store, operation, test.phase, backupPath)
 				manager := &coordinatorManagerStub{}
-				runtime := &coordinatorRuntimeStub{}
+				runtime := &coordinatorRuntimeStub{replacementRunning: test.replacement}
 				coordinator := newCoordinatorForTest(t, store, manager, runtime)
 				runErr := coordinator.Run(t.Context(), operation.ID, "generation-1")
 				if test.wantRetained {
@@ -250,13 +252,14 @@ func (s *coordinatorManagerStub) Finalize(AppliedBinary) error {
 }
 
 type coordinatorRuntimeStub struct {
-	lock             coordinatorMutationLockStub
-	lockAcquireCalls int
-	restartCalls     int
-	healthCalls      int
-	restartErr       error
-	healthErr        error
-	installedApp     InstalledApp
+	lock               coordinatorMutationLockStub
+	lockAcquireCalls   int
+	restartCalls       int
+	healthCalls        int
+	restartErr         error
+	healthErr          error
+	installedApp       InstalledApp
+	replacementRunning bool
 }
 
 func (s *coordinatorRuntimeStub) AcquireMutationLock(context.Context) (MutationLock, error) {
@@ -267,6 +270,10 @@ func (s *coordinatorRuntimeStub) AcquireMutationLock(context.Context) (MutationL
 func (s *coordinatorRuntimeStub) RestartDaemon(context.Context) error {
 	s.restartCalls++
 	return s.restartErr
+}
+
+func (s *coordinatorRuntimeStub) ReplacementRunning(context.Context, string) bool {
+	return s.replacementRunning
 }
 
 func (s *coordinatorRuntimeStub) HealthCheck(context.Context) error {

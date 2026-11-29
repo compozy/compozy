@@ -88,8 +88,11 @@ func (c *Coordinator) restartAndVerify(
 	if err := state.fence(ctx); err != nil {
 		return err
 	}
-	if err := c.runtime.RestartDaemon(ctx); err != nil {
-		return c.retainRuntime(ctx, state, err)
+	// The service manager can stop the previous coordinator with the old daemon.
+	if operation.Runtime.Phase != PhaseRestarting || !c.runtime.ReplacementRunning(ctx, operation.Runtime.ToVersion) {
+		if err := c.runtime.RestartDaemon(ctx); err != nil {
+			return c.retainRuntime(ctx, state, err)
+		}
 	}
 	if _, err := state.transition(ctx, Transition{
 		Kind: TransitionPhase, Actor: updated.Holder.Surface, Target: TargetRuntime,

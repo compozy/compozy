@@ -30,11 +30,6 @@ func (m *Manager) installMac(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	target := domain + "/" + launchLabel
-	if _, err := run(ctx, "launchctl", "print", target); err == nil {
-		if _, err := run(ctx, "launchctl", "bootout", target); err != nil {
-			return Result{}, err
-		}
-	}
 	plist, err := m.plist()
 	if err != nil {
 		return Result{}, err
@@ -42,6 +37,11 @@ func (m *Manager) installMac(ctx context.Context) (Result, error) {
 	path := m.plistPath()
 	if err := writeService(path, plist); err != nil {
 		return Result{}, err
+	}
+	if _, err := run(ctx, "launchctl", "print", target); err == nil {
+		if _, err := run(ctx, "launchctl", "bootout", target); err != nil {
+			return Result{}, err
+		}
 	}
 	if _, err := run(ctx, "launchctl", "bootstrap", domain, path); err != nil {
 		return Result{}, err
