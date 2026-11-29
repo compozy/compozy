@@ -1345,6 +1345,7 @@ The OpenCode collector uses the native `opencode acp` command from the configure
 OpenCode 2.4.2 supports the local limits endpoint in standalone mode. It reports rolling, weekly,
 and monthly OpenCode Go limits. Sign in to OpenCode with the same `XDG_DATA_HOME` as the alias.
 An alias that sets `OPENCODE_DB` must assign its own absolute database path.
+The collector skips databases with active automations or pending automation prompts.
 An OpenCode Console account without a Go subscription reports `unsupported` (`no_plan`).
 
 Refresh intent is `background` (scheduler, popover open, agents, remote devices, app tokens) or

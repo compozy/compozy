@@ -239,6 +239,7 @@ and forbids QA daemons and real credentials.
 4. Sign in to a second account with a separate `XDG_DATA_HOME`. Refresh its OpenCode alias.
 5. Check the alias's workspace label and limits. Remove its `XDG_DATA_HOME` assignment and refresh.
 6. Check that the alias reports `signed_out` and displays no usage windows.
+7. Refresh a signed-in test account with an active automation. Check that it reports `provider_unavailable`.
 
 `TestCollectors`, `TestCollectorBoundaries`, `TestUsageService`, and `TestProviderUsageAliasSelector`
 cover the collector, publication, and routing in CI. The live account walkthrough is pending.

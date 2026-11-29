@@ -424,6 +424,27 @@ func TestCollectorBoundaries(t *testing.T) {
 	})
 
 	for _, tc := range []struct {
+		name, automationState string
+	}{
+		{"Should skip OpenCode standalone collection with an active automation",
+			`INSERT INTO automation VALUES ('active', NULL)`},
+		{"Should skip OpenCode standalone collection with a pending automation prompt",
+			`INSERT INTO automation VALUES ('done', 'queued'); INSERT INTO session_inbox VALUES ('queued')`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			target := openCodeTestTarget(t, true, tc.automationState)
+			collector := newOpenCodeCollector(fixtureClock(t).Now)
+			collector.query = func(context.Context, Target) ([]byte, error) {
+				t.Fatal("collection must leave OpenCode automation state unchanged")
+				return nil, nil
+			}
+			_, err := collectorRun(t, collector, target)
+			requireEqual(t, ErrorCodeProviderUnavailable, AsUsageError(err, openCodeID).Code)
+		})
+	}
+
+	for _, tc := range []struct {
 		name, command string
 		code          ErrorCode
 	}{
@@ -534,7 +555,7 @@ const openCodeLimitsFixture = `{"data":{"workspace":{"id":"ws-test","name":"Test
 	`"weekly":{"percent":100,"limited":true,"resetsAt":1795993200222},` +
 	`"monthly":{"percent":25,"limited":false,"resetsAt":1796083200333}}}}`
 
-func openCodeTestTarget(t *testing.T, signedIn bool) Target {
+func openCodeTestTarget(t *testing.T, signedIn bool, fixtureStatements ...string) Target {
 	t.Helper()
 	home := t.TempDir()
 	target := Target{
@@ -556,12 +577,18 @@ func openCodeTestTarget(t *testing.T, signedIn bool) Target {
 		}
 	})
 	_, err = db.ExecContext(t.Context(), `CREATE TABLE credential (
-		id TEXT PRIMARY KEY, integration_id TEXT, active INTEGER, time_created INTEGER, value TEXT)`)
+		id TEXT PRIMARY KEY, integration_id TEXT, active INTEGER, time_created INTEGER, value TEXT);
+		CREATE TABLE automation (status TEXT, last_message_id TEXT);
+		CREATE TABLE session_inbox (id TEXT PRIMARY KEY)`)
 	requireNoError(t, err)
 	if signedIn {
 		_, err := db.ExecContext(t.Context(), `INSERT INTO credential VALUES
 			('other', 'opencode', 0, 2, '{"metadata":{"orgID":"ws-other"}}'),
 			('active', 'opencode', 1, 1, '{"metadata":{"orgID":"ws-test"}}')`)
+		requireNoError(t, err)
+	}
+	for _, statement := range fixtureStatements {
+		_, err := db.ExecContext(t.Context(), statement)
 		requireNoError(t, err)
 	}
 	return target
@@ -576,6 +603,7 @@ func writeOpenCodeCommand(t *testing.T, target Target, body string) {
 [ "$PWD" -ef "${OPENCODE_DB%/*}" ] || exit 2
 [ "$*" = 'api --standalone get /api/experimental/usage/limits' ] || exit 3
 [ "$OPENCODE_CONFIG_CONTENT" = '{"automations":false}' ] || exit 5
+[ "$OPENCODE_CONFIG_PROJECT_DISABLE" = '1' ] || exit 6
 ` + body + "\n"
 	requireNoError(t, os.WriteFile(target.Route.NativeCommand, []byte(script), 0o700))
 }

@@ -282,6 +282,7 @@ Sign in to a Console workspace with OpenCode Go. Refresh the `opencode` row to s
 For an alias, set `runtime_provider = "opencode"` and assign an absolute `XDG_DATA_HOME` in its
 command. Sign in to OpenCode with that same data directory. Each alias needs its own directory.
 If the alias sets `OPENCODE_DB`, use an absolute path to its OpenCode database.
+The collector skips databases with active automations or pending automation prompts.
 
 ### Antigravity Keychain consent
 

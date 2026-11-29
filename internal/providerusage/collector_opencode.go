@@ -58,8 +58,9 @@ func (*openCodeCollector) Identity(ctx context.Context, t Target, _ Intent) (Cre
 }
 
 type openCodeAccount struct {
-	identity  CredentialIdentity
-	workspace string
+	identity        CredentialIdentity
+	workspace       string
+	automationInUse bool
 }
 
 func readOpenCodeAccount(ctx context.Context, t Target) (openCodeAccount, error) {
@@ -86,10 +87,13 @@ func readOpenCodeAccount(ctx context.Context, t Target) (openCodeAccount, error)
 	}
 	defer db.Close()
 	var id, workspace string
+	var automationInUse bool
 	// Match OpenCode's active connection order and read only account metadata.
-	err = db.QueryRowContext(ctx, `SELECT id, coalesce(json_extract(value, '$.metadata.orgID'), '')
+	err = db.QueryRowContext(ctx, `SELECT id, coalesce(json_extract(value, '$.metadata.orgID'), ''),
+		EXISTS (SELECT 1 FROM automation WHERE status = 'active') OR
+		EXISTS (SELECT 1 FROM automation AS a JOIN session_inbox AS s ON s.id = a.last_message_id)
 		FROM credential WHERE integration_id = 'opencode'
-		ORDER BY active DESC, time_created DESC, id DESC LIMIT 1`).Scan(&id, &workspace)
+		ORDER BY active DESC, time_created DESC, id DESC LIMIT 1`).Scan(&id, &workspace, &automationInUse)
 	if errors.Is(err, sql.ErrNoRows) {
 		return openCodeAccount{}, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
 	}
@@ -97,7 +101,7 @@ func readOpenCodeAccount(ctx context.Context, t Target) (openCodeAccount, error)
 		return openCodeAccount{}, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
 	}
 	identity := NewCredentialIdentity(SourceKindCLIRPC, []byte(path+"\x00"+id+"\x00"+workspace), "")
-	return openCodeAccount{identity: identity, workspace: workspace}, nil
+	return openCodeAccount{identity: identity, workspace: workspace, automationInUse: automationInUse}, nil
 }
 
 func (c *openCodeCollector) Collect(
@@ -112,6 +116,12 @@ func (c *openCodeCollector) Collect(
 	}
 	if !current.identity.Same(cred) {
 		return Snapshot{}, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
+	}
+	if current.automationInUse {
+		// The standalone server can claim pending automation work even with automations disabled.
+		usage := NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
+		usage.Message = "OpenCode usage is unavailable while the database has active or pending automations"
+		return Snapshot{}, usage
 	}
 	var limits *struct {
 		Workspace struct {
@@ -205,6 +215,7 @@ func queryOpenCode(ctx context.Context, target Target) (_ []byte, err error) {
 	}
 	env = providerenv.SetEnvValue(env, openCodeDatabaseKey, path)
 	env = providerenv.SetEnvValue(env, "OPENCODE_CONFIG_CONTENT", `{"automations":false}`)
+	env = providerenv.SetEnvValue(env, "OPENCODE_CONFIG_PROJECT_DISABLE", "1")
 	env = providerenv.SetEnvValue(env, "OPENCODE_DISABLE_MODELS_FETCH", "1")
 	proc, err := subprocess.Launch(ctx, subprocess.LaunchConfig{
 		Command:          target.Route.NativeCommand,
