@@ -168,6 +168,11 @@ func localRefreshRepairStatus(status Status) Status {
 	return status
 }
 
+// RefreshIfDue renews only a stored credential that needs renewal now.
+func (m *Manager) RefreshIfDue(ctx context.Context, cfg ServerConfig) (Status, error) {
+	return m.service.refreshWithPolicy(ctx, cfg, true)
+}
+
 // Refresh serializes renewals across services sharing the credential mutation coordinator.
 func (s *Service) Refresh(ctx context.Context, cfg ServerConfig) (Status, error) {
 	return s.refreshWithPolicy(ctx, cfg, false)
