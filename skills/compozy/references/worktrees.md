@@ -7,6 +7,9 @@ HTTP, UDS, and CLI reads. Resolve it by id, name, or contained path. A ready wor
 session through `compozy session new --worktree <ref>`; create and bind one atomically with
 `--new-worktree [name]`. These selectors are mutually exclusive with `--cwd`.
 
+ACP file requests use the bound checkout and the workspace's registered additional directories.
+The session permission level applies to both. Agent terminal working directories stay inside the bound checkout.
+
 A governed child gets the same binding: `compozy spawn --worktree <ref>` or
 `--new-worktree[=name] [--base <ref>] [--branch <name>]`, native `compozy__session_spawn`
 `worktree`/`new_worktree`, and HTTP/UDS `POST /api/agent/spawn` with the same fields. The child

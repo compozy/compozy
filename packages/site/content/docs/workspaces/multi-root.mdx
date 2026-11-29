@@ -6,13 +6,11 @@ description: How to attach additional directories to one CompozyOS workspace for
 A multi-root workspace has one primary root and zero or more additional roots. The primary root owns
 the workspace config. All roots can contribute agents and skills.
 
-Use multi-root when one session should operate from a main repository while also seeing reusable
-project-local agents or skills from nearby directories. CompozyOS starts the agent in the primary root and
-sends the additional roots to ACP as `additional_dirs`.
+Use multi-root when a session needs files, agents, or skills from nearby directories.
+CompozyOS sends the registered additional roots to ACP as `additional_dirs`.
 
 <OperatorNote>
-  Keep `.compozy/config.toml` in the primary root. Additional roots are for resource discovery, not
-  another config merge layer.
+  Keep `.compozy/config.toml` in the primary root. CompozyOS loads workspace config from that root.
 </OperatorNote>
 
 ## Register Additional Roots
@@ -56,8 +54,10 @@ cwd = <workspace root>
 additional_dirs = [<additional root 1>, <additional root 2>, ...]
 ```
 
-That means provider support for `additional_dirs` depends on the ACP-compatible agent. CompozyOS still
-uses the additional roots for its own agent and skill discovery before the subprocess starts.
+Provider support for `additional_dirs` depends on the ACP agent. CompozyOS includes those roots in
+its ACP file permission policy. The session's permission level still applies. A bound session uses
+the selected worktree as its execution root. The policy rejects paths outside that root and the
+registered additional roots.
 
 ## Precedence
 
