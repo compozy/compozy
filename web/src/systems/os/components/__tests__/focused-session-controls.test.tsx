@@ -75,10 +75,19 @@ describe("FocusedSessionControlsHost", () => {
     act(() => controlsRef.current?.sidebar.toggle());
 
     const byScope = sessionSidebarStore.getSnapshot().context.byScope;
-    // The window's rail and last-used preference flip; the shell's worktree pick stays.
+    // The window's rail flips; the shell's worktree pick stays.
     expect(byScope[SESSION_WINDOW]?.open).toBe(!windowOpen);
-    expect(resolveSessionSidebarScope(byScope, SHELL_WORKTREE_SCOPE).open).toBe(!windowOpen);
     expect(activeWorkspaceStore.getSnapshot().context.worktreeByScope).toEqual(worktreeSelections);
     expect(controlsRef.current?.sidebar.open).toBe(!windowOpen);
+
+    // The shell entry started closed, so the first toggle cannot show that it was written. The
+    // reverse toggle opens the rail again, and the last-used preference follows it.
+    act(() => controlsRef.current?.sidebar.toggle());
+
+    const reopened = sessionSidebarStore.getSnapshot().context.byScope;
+    expect(reopened[SESSION_WINDOW]?.open).toBe(windowOpen);
+    expect(resolveSessionSidebarScope(reopened, SHELL_WORKTREE_SCOPE).open).toBe(windowOpen);
+    expect(activeWorkspaceStore.getSnapshot().context.worktreeByScope).toEqual(worktreeSelections);
+    expect(controlsRef.current?.sidebar.open).toBe(windowOpen);
   });
 });

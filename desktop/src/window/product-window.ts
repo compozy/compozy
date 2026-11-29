@@ -11,6 +11,7 @@ import { MINIMUM_WINDOW_SIZE, restoreWindowBounds } from "./window-state-policy"
 import { nextZoomLevel, zoomDirectionForInput, type ZoomDirection } from "./zoom-policy";
 
 import { productContextMenu, type SpellcheckSettings } from "./context-menu";
+import { resolveBlockedUnload } from "./unload-prompt";
 
 const REVEAL_DEADLINE_MS = 10_000;
 const SAVE_DEBOUNCE_MS = 250;
@@ -51,6 +52,9 @@ export class ProductWindow {
   #zoomLevel = 0;
   #spellcheck: SpellcheckSettings | undefined;
   #saveTimer: NodeJS.Timeout | null = null;
+  /** The operator chose Stay on the unload prompt while a shell load was in flight. */
+  #unloadDeclined = false;
+  #shellLoadsInFlight = 0;
 
   constructor(options: {
     origin: string;
@@ -193,7 +197,7 @@ export class ProductWindow {
   async reload(): Promise<void> {
     const window = this.#window;
     if (!window || window.isDestroyed()) return;
-    await window.loadURL(window.webContents.getURL() || this.#origin, SHELL_LOAD_OPTIONS);
+    await this.#loadOver(window, window.webContents.getURL() || this.#origin);
   }
 
   async flushState(): Promise<void> {
@@ -281,6 +285,16 @@ export class ProductWindow {
       event.preventDefault();
       this.adjustZoom(direction);
     });
+    window.webContents.on("will-prevent-unload", event => {
+      // A reconnect reload can ask while the window is hidden or minimized. The prompt blocks
+      // the main process until it is answered, so the operator must be able to see it.
+      if (window.isMinimized()) window.restore();
+      if (!window.isVisible() || !window.isFocused()) presentWindow(window, this.#presentation);
+      const leave = resolveBlockedUnload(event, options =>
+        dialog.showMessageBoxSync(window, options)
+      );
+      if (!leave) this.#unloadDeclined = true;
+    });
     window.on("move", () => this.#scheduleSave());
     window.on("resize", () => this.#scheduleSave());
     window.on("maximize", () => this.#scheduleSave());
@@ -313,6 +327,26 @@ export class ProductWindow {
     if (!window.isDestroyed()) window.destroy();
   }
 
+  /**
+   * Loads `url` over the page the window shows. A load the operator cancels with Stay on the
+   * unload prompt resolves: the page keeps its edits, and a caller such as the runtime reconnect
+   * must not retry it and ask again. Any other load failure still rejects. A declined unload
+   * never commits a navigation, so a main-frame `did-fail-load` marks a real failure even when
+   * a prompt for another close or reload was declined during this load.
+   */
+  async #loadOver(window: BrowserWindow, url: string): Promise<void> {
+    if (this.#shellLoadsInFlight === 0) this.#unloadDeclined = false;
+    this.#shellLoadsInFlight += 1;
+    try {
+      await window.loadURL(url, SHELL_LOAD_OPTIONS);
+    } catch (error) {
+      if (!this.#unloadDeclined || this.#loadFailed) throw error;
+    } finally {
+      this.#shellLoadsInFlight -= 1;
+      if (this.#shellLoadsInFlight === 0) this.#unloadDeclined = false;
+    }
+  }
+
   #navigatePending(): void {
     const window = this.#window;
     if (!window || window.isDestroyed() || !this.#ready || this.#navigating) return;
@@ -321,8 +355,7 @@ export class ProductWindow {
     const target = productNavigationURL(this.#origin, path);
     if (window.webContents.getURL() === target) return;
     this.#navigating = true;
-    void window
-      .loadURL(target, SHELL_LOAD_OPTIONS)
+    void this.#loadOver(window, target)
       .catch(this.#onError)
       .finally(() => {
         this.#navigating = false;
