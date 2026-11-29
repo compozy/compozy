@@ -18,7 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/providerenv"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 const (
@@ -83,10 +83,11 @@ func readOpenCodeAccount(ctx context.Context, t Target) (openCodeAccount, error)
 	uri := url.URL{Scheme: "file", Path: store.SqliteFilePath(path)}
 	// A standalone server can still hold the WAL checkpoint when the publication fence reads.
 	uri.RawQuery = url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(500)"}}.Encode()
-	db, err := sql.Open("sqlite", uri.String())
+	connector, err := sqlite.NewConnector(uri.String())
 	if err != nil {
 		return openCodeAccount{}, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
 	}
+	db := sql.OpenDB(connector)
 	defer db.Close()
 	var id, workspace string
 	var automationInUse bool
