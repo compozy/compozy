@@ -182,7 +182,7 @@ func (d *memorySubagents) UpdateSubagentChildActivity(
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	row := d.rows[id]
-	changed := row.Origin == store.SubagentOriginDelegated && row.ChildActivity != activity
+	changed := row.Origin == store.SubagentOriginDelegated && row.ChildSessionID != nil && row.ChildActivity != activity
 	if changed {
 		row.ChildActivity = activity
 		row.UpdatedAt = at

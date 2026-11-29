@@ -343,7 +343,7 @@ type SubagentStore interface {
 	UpdateSubagentState(ctx context.Context, id, status, workState string, at time.Time) (SessionSubagent, bool, error)
 	ResumeNativeSubagent(ctx context.Context, id, turn, runID string, at time.Time) (SessionSubagent, bool, error)
 	FinalizeSubagent(ctx context.Context, in SubagentFinalize) (SessionSubagent, bool, error)
-	// UpdateSubagentChildActivity records a delegated child's liveness; it never changes status.
+	// UpdateSubagentChildActivity records liveness for a linked delegated child without changing status.
 	UpdateSubagentChildActivity(
 		ctx context.Context, id string, activity SubagentChildActivity, at time.Time,
 	) (SessionSubagent, bool, error)

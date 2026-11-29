@@ -3127,8 +3127,8 @@ func TestServicePullRequestMonitorSpec(t *testing.T) {
 				t.Fatalf("err = %v", err)
 			}
 			if strings.Contains(spec.Branch, ":") && (!strings.Contains(err.Error(), "owner:branch") ||
-				!strings.Contains(err.Error(), "owner cannot contain a repository path") ||
-				!strings.Contains(err.Error(), "owner and branch cannot contain whitespace")) {
+				!strings.Contains(err.Error(), "GitHub account name (no repository path)") ||
+				!strings.Contains(err.Error(), "no whitespace in either component")) {
 				t.Fatalf("err = %v, want the owner and branch rules", err)
 			}
 			if listed := service.List(spec.SessionID); len(listed) != 0 {

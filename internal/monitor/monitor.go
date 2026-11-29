@@ -243,8 +243,8 @@ func normalizePullRequestSpec(spec Spec) (Spec, error) {
 	if owner, branch, qualified := strings.Cut(spec.Branch, ":"); qualified {
 		if hasWhitespace || !validPullRequestOwner(owner) || branch == "" || strings.Contains(branch, ":") {
 			return Spec{}, invalid(
-				"Use owner:branch with a GitHub account name and a non-empty branch. " +
-					"The owner cannot contain a repository path. The owner and branch cannot contain whitespace.",
+				"qualified pull_request branch must use owner:branch with a GitHub account name (no repository path), " +
+					"a non-empty branch, and no whitespace in either component",
 			)
 		}
 	} else if hasWhitespace {
