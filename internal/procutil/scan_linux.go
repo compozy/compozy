@@ -23,7 +23,7 @@ func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedPr
 	if err != nil {
 		return nil, true, err
 	}
-	rows, err := readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
+	rows, _, err := readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
 	return rows, true, err
 }
 
@@ -42,60 +42,33 @@ func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, er
 	if err != nil {
 		return nil, false, err
 	}
-	return readLinuxProcessGroup(ctx, os.DirFS(linuxProcRoot), clock, pgid)
-}
-
-func readLinuxProcessGroup(
-	ctx context.Context, proc fs.FS, clock linuxClock, pgid int,
-) ([]ScannedProcess, bool, error) {
-	before, err := readLinuxForkCount(proc)
-	if err != nil {
-		return nil, false, err
-	}
-	rows, err := readLinuxProcesses(ctx, proc, clock, true, pgid)
-	if err != nil {
-		return nil, false, err
-	}
-	// A fork can replace a listed PID with a descendant that enumeration missed.
-	after, err := readLinuxForkCount(proc)
-	return rows, err == nil && before == after, err
-}
-
-func readLinuxForkCount(proc fs.FS) (uint64, error) {
-	data, err := fs.ReadFile(proc, "stat")
-	if err != nil {
-		return 0, fmt.Errorf("read process fork count: %w", err)
-	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if value, ok := strings.CutPrefix(line, "processes "); ok {
-			count, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64)
-			if err != nil {
-				return 0, fmt.Errorf("parse process fork count: %w", err)
-			}
-			return count, nil
-		}
-	}
-	return 0, errors.New("process fork count unavailable")
+	return readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, true, pgid)
 }
 
 func readLinuxProcesses(
 	ctx context.Context, proc fs.FS, clock linuxClock, environment bool, pgid int,
-) ([]ScannedProcess, error) {
+) ([]ScannedProcess, bool, error) {
 	entries, err := fs.ReadDir(proc, ".")
 	if err != nil {
-		return nil, fmt.Errorf("read process directory: %w", err)
+		return nil, false, fmt.Errorf("read process directory: %w", err)
 	}
+	complete := true
 	rows := make([]ScannedProcess, 0, len(entries))
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil {
 			continue
 		}
 		p, err := readLinuxProcess(ctx, proc, pid, clock)
-		if err != nil || (pgid > 0 && p.PGID != pgid) {
+		if err != nil {
+			// A PID can fork and exit before the scan reads its group membership.
+			complete = false
+			continue
+		}
+		if pgid > 0 && p.PGID != pgid {
 			continue
 		}
 		if environment {
@@ -107,14 +80,14 @@ func readLinuxProcesses(
 						p.ConnectorExecutable = executable
 					}
 				}
-			} else if pgid > 0 && !errors.Is(e, fs.ErrNotExist) && !errors.Is(e, syscall.ESRCH) {
+			} else if pgid > 0 {
 				p.AttributionUnreadable = true
 			}
 		}
 
 		rows = append(rows, p)
 	}
-	return rows, ctx.Err()
+	return rows, complete, ctx.Err()
 }
 
 type linuxClock struct {

@@ -96,46 +96,70 @@ func TestLinuxProcessGroup(t *testing.T) {
 	t.Parallel()
 	t.Run("Should reject empty scans across consecutive fork replacements", func(t *testing.T) {
 		t.Parallel()
-		proc := &forkReplacingProcFS{
-			MapFS: fstest.MapFS{
-				"stat":     {Data: []byte("btime 100\nprocesses 101\n")},
-				"101/stat": linuxGroupStat(101),
+		pid := 101
+		proc := &changingProcessDirectory{
+			MapFS: fstest.MapFS{"101/stat": linuxGroupStat(pid, 100)},
+			afterList: func(files fstest.MapFS) {
+				if pid < 103 {
+					delete(files, fmt.Sprintf("%d/stat", pid))
+					pid++
+					files[fmt.Sprintf("%d/stat", pid)] = linuxGroupStat(pid, 100)
+				}
 			},
-			pid: 101,
 		}
 		clock := linuxClock{boot: 100, ticks: 100}
 		for range 2 {
-			rows, valid, err := readLinuxProcessGroup(t.Context(), proc, clock, 100)
+			rows, valid, err := readLinuxProcesses(t.Context(), proc, clock, true, 100)
 			if err != nil || valid || len(rows) != 0 {
 				t.Fatalf("scan during fork = %v, valid = %v, error = %v", scannedPIDs(rows), valid, err)
 			}
 		}
-		rows, valid, err := readLinuxProcessGroup(t.Context(), proc, clock, 100)
+		rows, valid, err := readLinuxProcesses(t.Context(), proc, clock, true, 100)
 		if err != nil || !valid || !slices.Equal(scannedPIDs(rows), []int{103}) {
 			t.Fatalf("scan after forks = %v, valid = %v, error = %v", scannedPIDs(rows), valid, err)
 		}
 	})
+	t.Run("Should classify the group while unrelated processes fork", func(t *testing.T) {
+		t.Parallel()
+		next := 202
+		proc := &changingProcessDirectory{
+			MapFS: fstest.MapFS{
+				"stat":        {Data: []byte("processes 201\n")},
+				"101/stat":    linuxGroupStat(101, 100),
+				"101/environ": {Data: []byte("COMPOZY_PROFILE_ID=foreign\x00")},
+				"201/stat":    linuxGroupStat(201, 200),
+			},
+			afterList: func(files fstest.MapFS) {
+				files[fmt.Sprintf("%d/stat", next)] = linuxGroupStat(next, 200)
+				files["stat"] = &fstest.MapFile{Data: fmt.Appendf(nil, "processes %d\n", next)}
+				next++
+			},
+		}
+		clock := linuxClock{boot: 100, ticks: 100}
+		for range 2 {
+			rows, valid, err := readLinuxProcesses(t.Context(), proc, clock, true, 100)
+			if err != nil || !valid || len(rows) != 1 || rows[0].PID != 101 || rows[0].Profile != "foreign" {
+				t.Fatalf("group scan = %+v, valid = %v, error = %v", rows, valid, err)
+			}
+		}
+	})
 }
 
-type forkReplacingProcFS struct {
+type changingProcessDirectory struct {
 	fstest.MapFS
-	pid int
+	afterList func(fstest.MapFS)
 }
 
-func (p *forkReplacingProcFS) ReadDir(name string) ([]fs.DirEntry, error) {
+func (p *changingProcessDirectory) ReadDir(name string) ([]fs.DirEntry, error) {
 	entries, err := p.MapFS.ReadDir(name)
-	if err != nil || p.pid >= 103 {
-		return entries, err
+	if err == nil {
+		p.afterList(p.MapFS)
 	}
-	delete(p.MapFS, fmt.Sprintf("%d/stat", p.pid))
-	p.pid++
-	p.MapFS["stat"] = &fstest.MapFile{Data: fmt.Appendf(nil, "btime 100\nprocesses %d\n", p.pid)}
-	p.MapFS[fmt.Sprintf("%d/stat", p.pid)] = linuxGroupStat(p.pid)
-	return entries, nil
+	return entries, err
 }
 
-func linuxGroupStat(pid int) *fstest.MapFile {
-	return &fstest.MapFile{Data: fmt.Appendf(nil, "%d (task) S 1 100 %s100", pid, strings.Repeat("0 ", 16))}
+func linuxGroupStat(pid, pgid int) *fstest.MapFile {
+	return &fstest.MapFile{Data: fmt.Appendf(nil, "%d (task) S 1 %d %s100", pid, pgid, strings.Repeat("0 ", 16))}
 }
 
 type recordedProcFS struct {

@@ -95,8 +95,9 @@ Verify the next reconciliation settles the session. `TestReconciliationReadsOnly
 owns this case.
 
 On Linux, a group member can fork and exit during process enumeration.
-Verify that recovery requires another observation when the kernel reports a fork during the scan.
-`TestLinuxProcessGroup` covers a descendant that survives two such scans.
+Verify that recovery requires another observation when an enumerated PID disappears before attribution.
+Verify that forks in other groups do not prevent settlement when the scan classifies all listed PIDs.
+`TestLinuxProcessGroup` covers both cases.
 
 For a bulk archive, make one selected session detail unavailable and keep another readable.
 Only the unreadable target fails, with its error in the batch report; readable targets still run.
