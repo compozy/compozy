@@ -173,6 +173,10 @@ Running `compozy service install` again replaces the existing unit or LaunchAgen
 the generated file, including files with modes `0644` or `0664`.
 The command also replaces a symbolic link at the service path with the generated file.
 
+The desktop app uses the user service when it is enabled for the same home.
+If a standalone daemon owns the home during service installation, the command reports a conflict.
+Quit the desktop app. If its daemon still runs, run `compozy daemon stop`. Then run `compozy service install` again.
+
 If the service stops during the first update from an affected release, run
 `compozy service install` with the updated binary.
 

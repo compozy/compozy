@@ -27,6 +27,22 @@ The controller needs the signed release assets for the version under test. Befor
 10. Repeat on a computer with SSH and an unavailable hosted route. Check that SSH reconnects within seconds.
     Enable the hosted route and repeat. Check that the controller selects the hosted route after the second interruption.
 
+### Desktop daemon and user service
+
+1. Open the desktop app on a Linux host with no user service. Confirm its daemon runs as an internal child.
+2. Start SSH setup from the controller. Check that step `service` reports `service_daemon_conflict` with recovery instructions.
+3. Check `systemctl --user show compozy.service -p MainPID -p NRestarts` twice, at least five seconds apart.
+   Check that the restart count stays constant. Check that `compozy service status --json` reports `running: false`.
+4. Quit the desktop app on the host. If its daemon still runs, run `compozy daemon stop` there.
+   Repeat the SSH add command.
+5. Check that the computer connects. Compare the PID from `compozy daemon status --json` with the systemd `MainPID`.
+6. Reopen the desktop app. Check that the PID stays the same and no internal child starts.
+7. Quit the desktop app and stop the unit with `systemctl --user stop compozy.service`.
+   Reopen the app. Check that systemd starts the daemon and that the app attaches to the new `MainPID`.
+8. Run `compozy computer update <name>` from the controller. Check that the new service PID owns the home.
+9. Repeat the conflict, resume, and attach checks on macOS. Read the PID with
+   `launchctl print "gui/$(id -u)/com.compozy.daemon"`.
+
 E2E-002 trusts the SSH host key, starts a session on the new computer through Run on, and verifies the reply to `echo` and the computer name in the sidebar. E2E-003 adds an account-linked computer and finds one of its sessions in the project-grouped sidebar and Search, including when the controller has no local projects.
 
 Walk this scenario after the Remote Computers slices are integrated.

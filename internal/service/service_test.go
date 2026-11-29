@@ -1,13 +1,124 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestUserServiceStatus(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name     string
+		platform string
+		output   string
+		wantPID  int
+	}{
+		{name: "Should report the active systemd main PID", platform: linuxPlatform,
+			output: "MainPID=42\nActiveState=active\n", wantPID: 42},
+		{name: "Should refuse a systemd unit between restarts", platform: linuxPlatform,
+			output: "MainPID=42\nActiveState=activating\n"},
+		{name: "Should report the running LaunchAgent PID", platform: darwinPlatform,
+			output: "gui/501/com.compozy.daemon = {\n\tpid = 42\n}\n", wantPID: 42},
+		{name: "Should refuse a loaded LaunchAgent without a process", platform: darwinPlatform,
+			output: "gui/501/com.compozy.daemon = {\n\tstate = waiting\n}\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			manager := Manager{operatorHome: t.TempDir(), platform: test.platform}
+			manager.command = func(_ context.Context, program string, args ...string) (string, error) {
+				if program == "loginctl" {
+					return "Linger=yes", nil
+				}
+				if !slices.Contains(args, "show") && !slices.Contains(args, "print") {
+					t.Fatalf("unexpected service query %s %v", program, args)
+				}
+				return test.output, nil
+			}
+			path := manager.unitPath()
+			if test.platform == darwinPlatform {
+				path = manager.plistPath()
+			}
+			if err := writeService(path, []byte("test service")); err != nil {
+				t.Fatal(err)
+			}
+			status, err := manager.Status(t.Context())
+			if err != nil || !status.Installed || status.MainPID != test.wantPID ||
+				status.Running != (test.wantPID > 0) {
+				t.Fatalf("service status = %+v, %v, want main PID %d", status, err, test.wantPID)
+			}
+		})
+	}
+}
+
+func TestUserServiceInstall(t *testing.T) {
+	t.Parallel()
+	t.Run("Should replace an installed systemd unit with conflict handling", func(t *testing.T) {
+		t.Parallel()
+		manager := Manager{
+			operatorHome: t.TempDir(),
+			home:         "/test home",
+			binary:       "/bin/compozy",
+			platform:     linuxPlatform,
+		}
+		if err := writeService(manager.unitPath(), []byte("old unit")); err != nil {
+			t.Fatal(err)
+		}
+		manager.command = func(_ context.Context, _ string, args ...string) (string, error) {
+			switch {
+			case slices.Contains(args, "restart"):
+				data, err := os.ReadFile(manager.unitPath())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(data), "daemon start --foreground --internal-service\n") ||
+					!strings.Contains(string(data), "Restart=on-failure\n") {
+					t.Fatalf("systemd unit does not stop restarting on a clean exit: %s", data)
+				}
+			case slices.Contains(args, "--property=UnitFileState"):
+				return "enabled\n", nil
+			case slices.Contains(args, "--property=MainPID,ActiveState"):
+				return "MainPID=0\nActiveState=inactive\n", nil
+			}
+			return "", nil
+		}
+		status, err := manager.Install(t.Context())
+		if err != nil || !status.Installed || status.Running {
+			t.Fatalf("service install status = %+v, %v, want installed and stopped", status, err)
+		}
+		enabled, err := manager.Enabled(t.Context())
+		if err != nil || !enabled {
+			t.Fatalf("service enabled for its home = %t, %v", enabled, err)
+		}
+		manager.home = "/another home"
+		enabled, err = manager.Enabled(t.Context())
+		if err != nil || enabled {
+			t.Fatalf("service enabled for another home = %t, %v", enabled, err)
+		}
+	})
+
+	t.Run("Should configure launchd to stop restarting after a clean exit", func(t *testing.T) {
+		t.Parallel()
+		manager := Manager{home: "/test home", binary: "/bin/compozy"}
+		data, err := manager.plist()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>",
+			"<string>--internal-service</string>",
+		} {
+			if !strings.Contains(string(data), want) {
+				t.Fatalf("LaunchAgent missing %q: %s", want, data)
+			}
+		}
+	})
+}
 
 func TestInSystemdUserUnit(t *testing.T) {
 	t.Parallel()

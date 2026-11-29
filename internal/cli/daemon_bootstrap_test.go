@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
+	"github.com/compozy/compozy/internal/service"
 	"github.com/compozy/compozy/internal/testutil"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/spf13/cobra"
@@ -866,6 +867,100 @@ func TestDaemonBootstrapEmitsAttachJSONL(t *testing.T) {
 			t.Fatal("ready daemon owned = true, want external attach ownership")
 		}
 	})
+}
+
+func TestDaemonBootstrapUserService(t *testing.T) {
+	t.Parallel()
+	const daemonPID = 4242
+	for _, test := range []struct {
+		name       string
+		mainPID    int
+		daemonPID  int
+		wantStarts int
+		wantErr    error
+	}{
+		{name: "Should attach to the service daemon", mainPID: daemonPID, daemonPID: daemonPID},
+		{name: "Should start the enabled service", wantStarts: 1},
+		{name: "Should diagnose a standalone daemon", mainPID: 4243, daemonPID: daemonPID,
+			wantErr: service.ErrDaemonConflict},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			startedAt := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
+			runningPID := test.daemonPID
+			status := DaemonStatus{Status: daemonRunningStatus, PID: daemonPID, Version: "v1.2.0",
+				HTTPHost: "127.0.0.1", HTTPPort: 2123, StartedAt: startedAt}
+			deps := newTestDeps(t, &stubClient{daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+				return status, nil
+			}}).withDefaults()
+			home, err := deps.resolveHome()
+			if err != nil {
+				t.Fatal(err)
+			}
+			status.Socket = home.DaemonSocket
+			deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+				if runningPID == 0 {
+					return compozydaemon.Info{}, os.ErrNotExist
+				}
+				return compozydaemon.Info{PID: runningPID, Port: status.HTTPPort, StartedAt: startedAt}, nil
+			}
+			deps.processAlive = func(pid int) bool { return pid == runningPID }
+			deps.pollInterval = time.Millisecond
+			deps.spawnBootstrapRuntime = func(context.Context, compozyconfig.HomePaths, string) (daemonProcess, error) {
+				t.Fatal("bootstrap must not launch a child for an enabled service")
+				return nil, nil
+			}
+			manager := &testUserService{mainPID: test.mainPID, enabled: true}
+			manager.onStart = func() {
+				runningPID, manager.mainPID = daemonPID, daemonPID
+			}
+			deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) {
+				return manager, nil
+			}
+			var output bytes.Buffer
+			cmd := &cobra.Command{}
+			cmd.SetContext(t.Context())
+			cmd.SetOut(&output)
+			cmd.Flags().String(outputFlagName, string(OutputJSONL), "")
+			execution := bootstrapExecution{cmd: cmd, deps: deps, homePaths: home,
+				options: bootstrapOptions{minimumRuntime: ">=0.0.0"}}
+			err = execution.resolveAndStart()
+			if !errors.Is(err, test.wantErr) || manager.starts != test.wantStarts {
+				t.Fatalf("bootstrap error = %v, service starts = %d", err, manager.starts)
+			}
+			events := decodeBootstrapEvents(t, output.String())
+			final := events[len(events)-1]
+			if test.wantErr != nil {
+				if final.Status != bootstrapStatusFailed || !strings.Contains(final.Message, service.ConflictMessage) {
+					t.Fatalf("bootstrap failure = %+v", final)
+				}
+				return
+			}
+			if final.Phase != bootstrapPhaseReady || final.Resolution != bootstrapResolutionAttach ||
+				final.Daemon == nil || final.Daemon.Owned || final.Daemon.PID != daemonPID {
+				t.Fatalf("service attach event = %+v", final)
+			}
+		})
+	}
+}
+
+type testUserService struct {
+	userService
+	result  service.Result
+	enabled bool
+	mainPID int
+	starts  int
+	onStart func()
+}
+
+func (s *testUserService) Install(context.Context) (service.Result, error) { return s.result, nil }
+func (s *testUserService) Status(context.Context) (service.Result, error)  { return s.result, nil }
+func (s *testUserService) Enabled(context.Context) (bool, error)           { return s.enabled, nil }
+func (s *testUserService) MainPID(context.Context) (int, error)            { return s.mainPID, nil }
+func (s *testUserService) Start(context.Context) error {
+	s.starts++
+	s.onStart()
+	return nil
 }
 
 func TestBootstrapRemovesOnlyStaleDaemonRecords(t *testing.T) {

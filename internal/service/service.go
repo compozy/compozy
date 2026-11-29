@@ -23,17 +23,25 @@ const (
 	macManager     = "launchd"
 	LingerOff      = "linger_off"
 	NoManager      = "no_service_manager"
+
+	InstallOwnerFlag = "require-owner"
+	ConflictExitCode = 75
+	ConflictMessage  = "Quit the desktop app on the host. If its daemon still runs, run 'compozy daemon stop'. Then retry."
 )
+
+var ErrDaemonConflict = errors.New("cli: a daemon outside the user service owns this home. " + ConflictMessage)
 
 type Result struct {
 	Manager   string `json:"manager"`
 	Installed bool   `json:"installed"`
 	Running   bool   `json:"running"`
 	Warning   string `json:"warning,omitempty"`
+	MainPID   int    `json:"-"`
 }
 
 type Manager struct {
 	home, operatorHome, binary, platform, cloudURL string
+	command                                        func(context.Context, string, ...string) (string, error)
 }
 
 func New(paths config.HomePaths, executable string) (*Manager, error) {
@@ -46,7 +54,7 @@ func New(paths config.HomePaths, executable string) (*Manager, error) {
 		return nil, err
 	}
 	return &Manager{home: paths.HomeDir, operatorHome: home, binary: binary,
-		platform: runtime.GOOS, cloudURL: os.Getenv("COMPOZY_CLOUD_URL")}, nil
+		platform: runtime.GOOS, cloudURL: os.Getenv("COMPOZY_CLOUD_URL"), command: run}, nil
 }
 
 func executablePath(executable string) (string, error) {
@@ -89,6 +97,40 @@ func (m *Manager) Status(ctx context.Context) (Result, error) {
 		return m.statusMac(ctx)
 	default:
 		return Result{Warning: NoManager}, nil
+	}
+}
+
+func (m *Manager) Enabled(ctx context.Context) (bool, error) {
+	switch m.platform {
+	case linuxPlatform:
+		return m.enabledLinux(ctx)
+	case darwinPlatform:
+		return m.enabledMac(ctx)
+	default:
+		return false, nil
+	}
+}
+
+func (m *Manager) MainPID(ctx context.Context) (int, error) {
+	switch m.platform {
+	case linuxPlatform:
+		return m.mainPIDLinux(ctx)
+	case darwinPlatform:
+		return m.mainPIDMac(ctx)
+	default:
+		return 0, nil
+	}
+}
+
+func (m *Manager) Start(ctx context.Context) error {
+	switch m.platform {
+	case linuxPlatform:
+		_, err := m.systemctl(ctx, "start", unitName)
+		return err
+	case darwinPlatform:
+		return m.startMac(ctx)
+	default:
+		return errors.New("service: no supported user service manager")
 	}
 }
 

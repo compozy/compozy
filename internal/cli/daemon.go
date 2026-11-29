@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -153,6 +154,7 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
 	var (
 		foreground       bool
 		internalChild    bool
+		internalService  bool
 		exitWhenOrphaned bool
 	)
 
@@ -165,6 +167,9 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
   # Keep logs attached to the current terminal
   compozy daemon start --foreground`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if internalService {
+				return runServiceDaemon(cmd, deps, runtime.GOOS)
+			}
 			if internalChild {
 				return runDaemonForegroundChild(cmd.Context(), deps, exitWhenOrphaned)
 			}
@@ -181,6 +186,8 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&foreground, "foreground", false, "Run the daemon in the foreground")
 	cmd.Flags().BoolVar(&internalChild, internalChildFlagName, false, "Internal detached child mode")
 	mustMarkFlagHidden(cmd, internalChildFlagName)
+	cmd.Flags().BoolVar(&internalService, "internal-service", false, "Internal user service mode")
+	mustMarkFlagHidden(cmd, "internal-service")
 	cmd.Flags().BoolVar(
 		&exitWhenOrphaned,
 		exitWhenOrphanedFlagName,
@@ -306,7 +313,7 @@ func runDaemonForegroundMode(
 	if _, running, err := daemonInfo(runtime.HomePaths, deps); err != nil {
 		return err
 	} else if running {
-		return errors.New("cli: daemon already running")
+		return errLocalDaemonAlreadyRunning
 	}
 
 	runner, err := deps.newDaemon()

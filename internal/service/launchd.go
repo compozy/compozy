@@ -6,8 +6,11 @@ import (
 	"encoding/xml"
 	"errors"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 const launchLabel = "com.compozy.daemon"
@@ -38,12 +41,15 @@ func (m *Manager) installMac(ctx context.Context) (Result, error) {
 	if err := writeService(path, plist); err != nil {
 		return Result{}, err
 	}
-	if _, err := run(ctx, "launchctl", "print", target); err == nil {
-		if _, err := run(ctx, "launchctl", "bootout", target); err != nil {
+	if _, err := m.command(ctx, "launchctl", "print", target); err == nil {
+		if _, err := m.command(ctx, "launchctl", "bootout", target); err != nil {
 			return Result{}, err
 		}
 	}
-	if _, err := run(ctx, "launchctl", "bootstrap", domain, path); err != nil {
+	if _, err := m.command(ctx, "launchctl", "enable", target); err != nil {
+		return Result{}, err
+	}
+	if _, err := m.command(ctx, "launchctl", "bootstrap", domain, path); err != nil {
 		return Result{}, err
 	}
 	return m.statusMac(ctx)
@@ -53,12 +59,13 @@ func (m *Manager) plist() ([]byte, error) {
 	var b bytes.Buffer
 	b.WriteString(xml.Header)
 	b.WriteString("<plist version=\"1.0\"><dict><key>Label</key><string>" + launchLabel + "</string>")
-	b.WriteString("<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>")
+	b.WriteString("<key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>")
 	b.WriteString("<key>ProgramArguments</key><array><string>")
 	if err := xml.EscapeText(&b, []byte(m.binary)); err != nil {
 		return nil, err
 	}
-	b.WriteString("</string><string>daemon</string><string>start</string><string>--foreground</string></array>")
+	b.WriteString("</string><string>daemon</string><string>start</string>")
+	b.WriteString("<string>--foreground</string><string>--internal-service</string></array>")
 	b.WriteString("<key>EnvironmentVariables</key><dict><key>COMPOZY_HOME</key><string>")
 	if err := xml.EscapeText(&b, []byte(m.home)); err != nil {
 		return nil, err
@@ -76,16 +83,18 @@ func (m *Manager) plist() ([]byte, error) {
 }
 
 func (m *Manager) uninstallMac(ctx context.Context) (Result, error) {
-	result, err := m.statusMac(ctx)
-	if err != nil || !result.Installed {
+	present, err := installed(m.plistPath())
+	result := Result{Manager: macManager, Installed: present}
+	if err != nil || !present {
 		return result, err
 	}
-	if result.Running {
-		domain, err := launchDomain()
-		if err != nil {
-			return result, err
-		}
-		if _, err := run(ctx, "launchctl", "bootout", domain+"/"+launchLabel); err != nil {
+	domain, err := launchDomain()
+	if err != nil {
+		return result, err
+	}
+	target := domain + "/" + launchLabel
+	if _, err := m.command(ctx, "launchctl", "print", target); err == nil {
+		if _, err := m.command(ctx, "launchctl", "bootout", target); err != nil {
 			return result, err
 		}
 	}
@@ -102,11 +111,89 @@ func (m *Manager) statusMac(ctx context.Context) (Result, error) {
 	if err != nil || !present {
 		return result, err
 	}
+	result.MainPID, _ = m.mainPIDMac(ctx)
+	result.Running = result.MainPID > 0
+	return result, nil
+}
+
+func (m *Manager) enabledMac(ctx context.Context) (bool, error) {
+	path := m.plistPath()
+	present, err := installed(path)
+	if err != nil || !present {
+		return false, err
+	}
+	home, err := m.command(
+		ctx,
+		"/usr/bin/plutil",
+		"-extract",
+		"EnvironmentVariables.COMPOZY_HOME",
+		"raw",
+		"-o",
+		"-",
+		path,
+	)
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSuffix(home, "\n") != m.home {
+		return false, nil
+	}
 	domain, err := launchDomain()
 	if err != nil {
-		return result, err
+		return false, err
 	}
-	_, err = run(ctx, "launchctl", "print", domain+"/"+launchLabel)
-	result.Running = err == nil
-	return result, nil
+	output, err := m.command(ctx, "launchctl", "print-disabled", domain)
+	if err != nil {
+		return false, err
+	}
+	for line := range strings.Lines(output) {
+		key, value, _ := strings.Cut(line, "=>")
+		if strings.Trim(strings.TrimSpace(key), `"`) == launchLabel {
+			state := strings.TrimSuffix(strings.TrimSpace(value), ";")
+			return state != "disabled" && state != "true", nil
+		}
+	}
+	return true, nil
+}
+
+func (m *Manager) mainPIDMac(ctx context.Context) (int, error) {
+	domain, err := launchDomain()
+	if err != nil {
+		return 0, err
+	}
+	output, loaded, err := m.launchdJob(ctx, domain)
+	if err != nil || !loaded {
+		return 0, err
+	}
+	for line := range strings.Lines(output) {
+		if value, ok := strings.CutPrefix(line, "\tpid = "); ok {
+			return strconv.Atoi(strings.TrimSpace(value))
+		}
+	}
+	return 0, nil
+}
+
+func (m *Manager) startMac(ctx context.Context) error {
+	domain, err := launchDomain()
+	if err != nil {
+		return err
+	}
+	_, loaded, err := m.launchdJob(ctx, domain)
+	if err != nil {
+		return err
+	}
+	if loaded {
+		_, err = m.command(ctx, "launchctl", "kickstart", domain+"/"+launchLabel)
+	} else {
+		_, err = m.command(ctx, "launchctl", "bootstrap", domain, m.plistPath())
+	}
+	return err
+}
+
+func (m *Manager) launchdJob(ctx context.Context, domain string) (string, bool, error) {
+	output, err := m.command(ctx, "launchctl", "print", domain+"/"+launchLabel)
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 113 {
+		return "", false, nil
+	}
+	return output, err == nil, err
 }

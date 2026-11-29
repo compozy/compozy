@@ -76,6 +76,7 @@ type commandDeps struct {
 	runInstallWizard            installWizardRunner
 	newClient                   func(target ClientTarget) (DaemonClient, error)
 	newDaemon                   func() (daemonRunner, error)
+	newUserService              func(compozyconfig.HomePaths, string) (userService, error)
 	runRelaunchHelper           func(context.Context, *compozydaemon.RelaunchHelperConfig) error
 	readDaemonInfo              func(path string) (compozydaemon.Info, error)
 	signalProcess               func(pid int, sig syscall.Signal) error
@@ -202,6 +203,9 @@ func ExecuteContext(ctx context.Context, args []string, stdout io.Writer, stderr
 
 func writeExecutionError(stderr io.Writer, args []string, err error) int {
 	exitCode := cliExitCodeForError(err)
+	if errors.Is(err, errLaunchdKeepAlive) {
+		return exitCode
+	}
 	if payload, ok := marshalStructuredExecutionError(args, err); ok {
 		if _, writeErr := stderr.Write(payload); writeErr == nil {
 			if len(payload) == 0 || payload[len(payload)-1] != '\n' {

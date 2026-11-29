@@ -179,6 +179,9 @@ type bootstrapExecution struct {
 // resolveAndStart attaches to a compatible daemon or provisions and starts the selected runtime.
 func (e *bootstrapExecution) resolveAndStart() error {
 	probe := bootstrapDaemonProbe{deps: e.deps, homePaths: e.homePaths, readyPhase: e.options.readyPhase}
+	if handled, err := e.attachUserService(&probe); handled || err != nil {
+		return err
+	}
 	status, running, err := probe.status(e.cmd.Context())
 	if err == nil && running {
 		return e.attachRunning(status)
