@@ -11,7 +11,7 @@ import (
 )
 
 // replaceOutdatedDesktopRuntime replaces an older desktop runtime while preserving compatible newer versions.
-func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus) (bool, error) {
+func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus, serviceManaged bool) (bool, error) {
 	newer := bootstrapRuntimeIsNewer(status.Version, e.provenance().RuntimeVersion)
 	acceptsApp := bootstrapRuntimeAcceptsApp(status.MinAppVersion, e.options.appVersion)
 	if newer && acceptsApp {
@@ -48,6 +48,9 @@ func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus) 
 					e.cmd.PrintErrf("cli: report runtime data upgrade progress: %v\n", err)
 				}
 			}
+			if serviceManaged {
+				return runtime.restartRunningDaemon(e.cmd.Context())
+			}
 			return runtime.RestartDaemon(e.cmd.Context())
 		},
 	}); err != nil {
@@ -57,6 +60,15 @@ func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus) 
 	// shell on version skew, so the bundled runtime must replace it.
 	e.bundleRequired = newer
 	return true, nil
+}
+
+func (e *bootstrapExecution) stoppedDesktopRuntimeNeedsProvision(path string) (bool, error) {
+	matches, err := compozyupdate.DesktopRuntimeMatchesBundle(e.homePaths, path, e.bundlePath, e.provenance())
+	if err != nil || matches {
+		return false, err
+	}
+	newer, err := compozyupdate.DesktopRuntimeNewerThanBundle(e.homePaths, path, e.provenance().RuntimeVersion)
+	return !newer || e.bundleRequired, err
 }
 
 // restartRejectingDesktopRuntime re-resolves once when a started desktop-owned runtime rejects this app.

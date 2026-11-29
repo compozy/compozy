@@ -17,6 +17,7 @@ import (
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/service"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 
 	"github.com/spf13/cobra"
@@ -174,7 +175,14 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
 				return runDaemonForegroundChild(cmd.Context(), deps, exitWhenOrphaned)
 			}
 			if foreground {
-				return runDaemonForeground(cmd.Context(), deps, exitWhenOrphaned)
+				err := runDaemonForeground(cmd.Context(), deps, exitWhenOrphaned)
+				if runtime.GOOS == "linux" && serviceDaemonConflict(err) {
+					supervisor, detectErr := service.DetectSupervisor(cmd.Context(), os.Getpid())
+					if detectErr == nil && supervisor != "" {
+						return serviceDaemonExit(cmd, err, false)
+					}
+				}
+				return err
 			}
 			status, err := runDaemonDetached(cmd.Context(), deps)
 			if err != nil {

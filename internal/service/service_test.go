@@ -91,20 +91,25 @@ func TestUserServiceInstall(t *testing.T) {
 		if err != nil || !status.Installed || status.Running {
 			t.Fatalf("service install status = %+v, %v, want installed and stopped", status, err)
 		}
-		enabled, err := manager.Enabled(t.Context())
-		if err != nil || !enabled {
-			t.Fatalf("service enabled for its home = %t, %v", enabled, err)
+		registration, err := manager.Registration(t.Context())
+		if err != nil || !registration.Enabled || !registration.UsesBinary {
+			t.Fatalf("service registration for its home = %+v, %v", registration, err)
 		}
 		manager.home = "/another home"
-		enabled, err = manager.Enabled(t.Context())
-		if err != nil || enabled {
-			t.Fatalf("service enabled for another home = %t, %v", enabled, err)
+		registration, err = manager.Registration(t.Context())
+		if err != nil || registration.Enabled {
+			t.Fatalf("service registration for another home = %+v, %v", registration, err)
 		}
 	})
 
 	t.Run("Should configure launchd to stop restarting after a clean exit", func(t *testing.T) {
 		t.Parallel()
-		manager := Manager{home: "/test home", binary: "/bin/compozy"}
+		manager := Manager{
+			operatorHome: t.TempDir(),
+			home:         "/test & home",
+			binary:       "/bin/compozy",
+			platform:     darwinPlatform,
+		}
 		data, err := manager.plist()
 		if err != nil {
 			t.Fatal(err)
@@ -116,6 +121,19 @@ func TestUserServiceInstall(t *testing.T) {
 			if !strings.Contains(string(data), want) {
 				t.Fatalf("LaunchAgent missing %q: %s", want, data)
 			}
+		}
+		if err := writeService(manager.plistPath(), data); err != nil {
+			t.Fatal(err)
+		}
+		manager.command = func(_ context.Context, program string, args ...string) (string, error) {
+			if program != "launchctl" || args[0] != "print-disabled" {
+				t.Fatalf("unexpected service query %s %v", program, args)
+			}
+			return "\"com.compozy.daemon\" => enabled\n", nil
+		}
+		registration, err := manager.Registration(t.Context())
+		if err != nil || !registration.Enabled || !registration.UsesBinary {
+			t.Fatalf("LaunchAgent registration = %+v, %v", registration, err)
 		}
 	})
 }

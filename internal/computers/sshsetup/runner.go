@@ -205,13 +205,16 @@ func (m *Manager) installService(job *setupRun, t target, manifest releaseManife
 		switch {
 		case result.code == service.ConflictExitCode:
 			return failure(http.StatusConflict, "service_daemon_conflict", service.ConflictMessage)
+		case result.code == service.NotReadyExitCode:
+			return serviceNotReady()
 		case serviceOwnershipFlagUnsupported(result):
 			return failure(http.StatusUnprocessableEntity, "service_upgrade_required",
 				"Update CompozyOS on the controller. Cancel this setup and add the computer again.")
 		case result.code == 0 || result.code == 255:
 			return sshFailure(t, result, err)
 		default:
-			return serviceNotReady()
+			return failure(http.StatusUnprocessableEntity, "service_install_failed",
+				"The host could not install the user service. Run 'compozy service install' on the host for details.")
 		}
 	}
 	var status service.Result

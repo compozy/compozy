@@ -246,6 +246,28 @@ func TestSSHSetupLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should distinguish service installation errors from readiness failures", func(t *testing.T) {
+		t.Parallel()
+		for _, test := range []struct {
+			name string
+			code int
+			want string
+		}{
+			{name: "Should report a manager error", code: 1, want: "service_install_failed"},
+			{name: "Should report a daemon readiness timeout", code: service.NotReadyExitCode, want: "service_not_ready"},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				t.Parallel()
+				f := newSetupFixture(t, true)
+				f.seed(t, StepService, "")
+				f.ssh.runCommand = func(_ context.Context, _ []string, _ io.Reader) (commandResult, error) {
+					return commandResult{code: test.code}, errors.New("service install failed")
+				}
+				mustFailSetup(t, f.manager, f.start(t), test.want, StepService)
+			})
+		}
+	})
+
 	t.Run(
 		"Should install the verified release when a reused binary cannot verify service ownership",
 		func(t *testing.T) {

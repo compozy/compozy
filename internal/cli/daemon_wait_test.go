@@ -841,12 +841,14 @@ func TestServiceDaemonExit(t *testing.T) {
 		name     string
 		platform string
 		runErr   error
+		occupied bool
 		wantExit int
 	}{
 		{name: "Should stop restarting on a systemd lock conflict", platform: "linux",
 			runErr: compozydaemon.ErrAlreadyRunning},
 		{name: "Should stop restarting on a launchd lock conflict", platform: "darwin",
 			runErr: compozydaemon.ErrAlreadyRunning},
+		{name: "Should stop restarting when the desktop daemon already runs", platform: "linux", occupied: true},
 		{name: "Should preserve managed restart after launchd shutdown", platform: "darwin", wantExit: 1},
 		{name: "Should exit cleanly after systemd shutdown", platform: "linux"},
 	} {
@@ -854,9 +856,16 @@ func TestServiceDaemonExit(t *testing.T) {
 			t.Parallel()
 			deps := newTestDeps(t, &stubClient{}).withDefaults()
 			deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+				if test.occupied {
+					return compozydaemon.Info{PID: 4242}, nil
+				}
 				return compozydaemon.Info{}, os.ErrNotExist
 			}
+			deps.processAlive = func(pid int) bool { return test.occupied && pid == 4242 }
 			deps.newDaemon = func() (daemonRunner, error) {
+				if test.occupied {
+					t.Fatal("service must not create a daemon when the home has a live owner")
+				}
 				return &stubRunner{runFn: func(context.Context) error { return test.runErr }}, nil
 			}
 			var stderr bytes.Buffer
@@ -867,7 +876,7 @@ func TestServiceDaemonExit(t *testing.T) {
 			if code := cliExitCodeForError(err); code != test.wantExit {
 				t.Fatalf("service daemon exit code = %d, want %d (error %v)", code, test.wantExit, err)
 			}
-			if test.runErr != nil && !strings.Contains(stderr.String(), service.ConflictMessage) {
+			if (test.runErr != nil || test.occupied) && !strings.Contains(stderr.String(), service.ConflictMessage) {
 				t.Fatalf("service daemon stderr = %q, want conflict diagnosis", stderr.String())
 			}
 		})

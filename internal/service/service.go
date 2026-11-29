@@ -17,15 +17,17 @@ import (
 )
 
 const (
-	linuxPlatform  = "linux"
-	darwinPlatform = "darwin"
-	linuxManager   = "systemd --user"
-	macManager     = "launchd"
-	LingerOff      = "linger_off"
-	NoManager      = "no_service_manager"
+	linuxPlatform         = "linux"
+	darwinPlatform        = "darwin"
+	linuxManager          = "systemd --user"
+	macManager            = "launchd"
+	LingerOff             = "linger_off"
+	NoManager             = "no_service_manager"
+	serviceCommandTimeout = 20 * time.Second
 
 	InstallOwnerFlag = "require-owner"
 	ConflictExitCode = 75
+	NotReadyExitCode = 76
 	ConflictMessage  = "Quit the desktop app on the host. If its daemon still runs, run 'compozy daemon stop'. Then retry."
 )
 
@@ -37,6 +39,11 @@ type Result struct {
 	Running   bool   `json:"running"`
 	Warning   string `json:"warning,omitempty"`
 	MainPID   int    `json:"-"`
+}
+
+type Registration struct {
+	Enabled    bool
+	UsesBinary bool
 }
 
 type Manager struct {
@@ -100,14 +107,14 @@ func (m *Manager) Status(ctx context.Context) (Result, error) {
 	}
 }
 
-func (m *Manager) Enabled(ctx context.Context) (bool, error) {
+func (m *Manager) Registration(ctx context.Context) (Registration, error) {
 	switch m.platform {
 	case linuxPlatform:
-		return m.enabledLinux(ctx)
+		return m.registrationLinux(ctx)
 	case darwinPlatform:
-		return m.enabledMac(ctx)
+		return m.registrationMac(ctx)
 	default:
-		return false, nil
+		return Registration{}, nil
 	}
 }
 
@@ -153,7 +160,7 @@ func installed(path string) (bool, error) {
 }
 
 func run(ctx context.Context, program string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, serviceCommandTimeout)
 	defer cancel()
 	// #nosec G204 -- callers use fixed service-manager programs and structured arguments.
 	cmd := exec.CommandContext(ctx, program, args...)

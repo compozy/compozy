@@ -176,6 +176,7 @@ The command also replaces a symbolic link at the service path with the generated
 The desktop app uses the user service when it is enabled for the same home.
 If a standalone daemon owns the home during service installation, the command reports a conflict.
 Quit the desktop app. If its daemon still runs, run `compozy daemon stop`. Then run `compozy service install` again.
+After a runtime-only upgrade on macOS, run `compozy service install` to refresh an older LaunchAgent.
 
 If the service stops during the first update from an affected release, run
 `compozy service install` with the updated binary.

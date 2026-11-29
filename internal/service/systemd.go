@@ -82,27 +82,32 @@ func (m *Manager) statusLinux(ctx context.Context) (Result, error) {
 	return result, nil
 }
 
-func (m *Manager) enabledLinux(ctx context.Context) (bool, error) {
+func (m *Manager) registrationLinux(ctx context.Context) (Registration, error) {
 	data, err := os.ReadFile(m.unitPath())
 	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return Registration{}, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("service: read systemd unit: %w", err)
+		return Registration{}, fmt.Errorf("service: read systemd unit: %w", err)
 	}
 	environment := "Environment=" + systemdQuote("COMPOZY_HOME="+m.home)
+	executable := "ExecStart=" + systemdQuote(m.binary) + " "
+	var homeMatches, usesBinary bool
 	for line := range strings.Lines(string(data)) {
-		if strings.TrimSpace(line) == environment {
-			state, err := m.systemctl(ctx, "show", "--property=UnitFileState", "--value", unitName)
-			switch strings.TrimSpace(state) {
-			case "enabled", "enabled-runtime":
-				return true, err
-			default:
-				return false, err
-			}
-		}
+		line = strings.TrimSpace(line)
+		homeMatches = homeMatches || line == environment
+		usesBinary = usesBinary || strings.HasPrefix(line, executable)
 	}
-	return false, nil
+	if !homeMatches {
+		return Registration{}, nil
+	}
+	state, err := m.systemctl(ctx, "show", "--property=UnitFileState", "--value", unitName)
+	switch strings.TrimSpace(state) {
+	case "enabled", "enabled-runtime":
+		return Registration{Enabled: true, UsesBinary: usesBinary}, err
+	default:
+		return Registration{}, err
+	}
 }
 
 func (m *Manager) mainPIDLinux(ctx context.Context) (int, error) {

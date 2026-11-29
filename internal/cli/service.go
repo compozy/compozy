@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"runtime"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -13,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/service"
+	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
 const serviceInstallVerb = "install"
@@ -20,13 +20,16 @@ const serviceInstallVerb = "install"
 var (
 	errLocalDaemonAlreadyRunning = errors.New("cli: daemon already running")
 	errLaunchdKeepAlive          = errors.New("cli: launchd daemon exited after shutdown")
+	errServiceDidNotStart        = errors.New(
+		"cli: the user service did not start a daemon for this home. Check the service manager log",
+	)
 )
 
 type userService interface {
 	Install(context.Context) (service.Result, error)
 	Uninstall(context.Context) (service.Result, error)
 	Status(context.Context) (service.Result, error)
-	Enabled(context.Context) (bool, error)
+	Registration(context.Context) (service.Registration, error)
 	MainPID(context.Context) (int, error)
 	Start(context.Context) error
 }
@@ -71,9 +74,12 @@ func serviceVerb(
 			}
 			if name == serviceInstallVerb && result.Installed {
 				probe := bootstrapDaemonProbe{deps: deps, homePaths: paths}
-				if _, err := waitForServiceDaemon(cmd.Context(), &probe, manager, deps.startTimeout); err != nil {
+				if _, err := waitForServiceDaemon(cmd.Context(), &probe, manager, deps.startTimeout, nil); err != nil {
 					if errors.Is(err, service.ErrDaemonConflict) {
 						return withCommandExitCode(service.ConflictExitCode, err)
+					}
+					if errors.Is(err, context.DeadlineExceeded) {
+						return withCommandExitCode(service.NotReadyExitCode, err)
 					}
 					return err
 				}
@@ -102,81 +108,194 @@ func serviceVerb(
 
 func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (bool, error) {
 	ctx := e.cmd.Context()
-	manager, err := e.deps.openUserService(e.homePaths, e.bundlePath)
+	manager, err := e.deps.openUserService(e.homePaths, e.installedPath)
 	if err != nil {
 		return false, writeBootstrapFailure(e.cmd, bootstrapPhaseResolve, bootstrapProbeUnavailable, err)
 	}
-	enabled, err := manager.Enabled(ctx)
+	registration, err := manager.Registration(ctx)
 	if err != nil {
 		return false, writeBootstrapFailure(e.cmd, bootstrapPhaseResolve, bootstrapProbeUnavailable, err)
 	}
-	if !enabled {
+	if !registration.Enabled {
 		return false, nil
 	}
-	status, err := e.startOrWaitForService(ctx, probe, manager)
+	if err := writeBootstrapEvent(e.cmd, bootstrapEvent{
+		Type: bootstrapEventType, Phase: bootstrapPhaseAttach, Status: bootstrapStatusStarted,
+		Resolution: bootstrapResolutionAttach, Message: "Connecting to the CompozyOS user service.",
+	}); err != nil {
+		return true, err
+	}
+	status, err := e.startOrWaitForService(ctx, probe, manager, registration.UsesBinary)
 	if err != nil {
 		return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeUnavailable, err)
+	}
+	if registration.UsesBinary {
+		replaced, err := e.replaceOutdatedDesktopRuntime(status, true)
+		if err != nil {
+			return true, writeBootstrapFailure(e.cmd, bootstrapPhaseProvision, bootstrapProbeListeningUnhealthy, err)
+		}
+		if replaced {
+			status, err = e.waitForUserService(ctx, probe, manager)
+			if err != nil {
+				return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeUnavailable, err)
+			}
+		}
 	}
 	return true, writeAttachedBootstrap(e.cmd, e.options, status)
 }
 
 func (e *bootstrapExecution) startOrWaitForService(
-	ctx context.Context, probe *bootstrapDaemonProbe, manager userService,
+	ctx context.Context, probe *bootstrapDaemonProbe, manager userService, usesDesktopBinary bool,
 ) (DaemonStatus, error) {
-	pid, err := manager.MainPID(ctx)
+	pid, err := checkedServicePID(ctx, probe.deps, probe.homePaths, manager)
 	if err != nil {
 		return DaemonStatus{}, err
 	}
-	if err := checkServiceDaemonOwner(e.deps, e.homePaths, pid); err != nil {
-		return DaemonStatus{}, err
-	}
 	if pid == 0 {
+		if usesDesktopBinary {
+			if err := e.provisionStoppedServiceRuntime(); err != nil {
+				return DaemonStatus{}, err
+			}
+		}
 		if err := manager.Start(ctx); err != nil {
 			return DaemonStatus{}, err
 		}
 	}
-	return waitForServiceDaemon(ctx, probe, manager, e.deps.bootstrapAttachTimeout)
+	return e.waitForUserService(ctx, probe, manager)
+}
+
+func (e *bootstrapExecution) provisionStoppedServiceRuntime() error {
+	resolution := bootstrapResolutionStart
+	switch {
+	case compozyupdate.RuntimeOwnedByDesktopApp(e.homePaths, e.installedPath):
+		replace, err := e.stoppedDesktopRuntimeNeedsProvision(e.installedPath)
+		if err != nil {
+			return err
+		}
+		if replace {
+			resolution = bootstrapResolutionProvision
+		}
+	default:
+		if _, err := os.Lstat(e.installedPath); errors.Is(err, os.ErrNotExist) {
+			resolution = bootstrapResolutionProvision
+		}
+	}
+	return provisionBootstrapRuntime(e.cmd, &bootstrapProvisionRequest{
+		resolution: resolution, homePaths: e.homePaths, bundlePath: e.bundlePath,
+		installedPath: e.installedPath, provenance: e.provenance(),
+	})
+}
+
+func (e *bootstrapExecution) waitForUserService(
+	ctx context.Context, probe *bootstrapDaemonProbe, manager userService,
+) (DaemonStatus, error) {
+	serving := bootstrapServingProbe{execution: e}
+	return waitForServiceDaemon(ctx, probe, manager, e.deps.bootstrapAttachTimeout, &serving)
 }
 
 func waitForServiceDaemon(
 	ctx context.Context, probe *bootstrapDaemonProbe, manager userService, timeout time.Duration,
+	serving *bootstrapServingProbe,
 ) (DaemonStatus, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	boot := serviceBootWait{deadline: time.Now().Add(probe.deps.startTimeout)}
 	return pollUntil(ctx, timeout, probe.deps.pollInterval, nil,
 		"cli: the user service daemon did not become ready. Check 'compozy service status' and the service manager log",
 		func(ctx context.Context, _ pollEvent) (DaemonStatus, bool, error) {
-			pid, err := manager.MainPID(ctx)
+			pid, err := checkedServicePID(ctx, probe.deps, probe.homePaths, manager)
 			if err != nil {
-				return DaemonStatus{}, false, err
-			}
-			if err := checkServiceDaemonOwner(probe.deps, probe.homePaths, pid); err != nil {
 				return DaemonStatus{}, false, err
 			}
 			status, ready, err := probe.status(ctx)
 			if _, ok := errors.AsType[*bootstrapConfigFailure](err); ok {
 				return DaemonStatus{}, false, err
 			}
-			return status, ready && status.PID == pid, nil
+			if ready && status.PID == pid && ctx.Err() == nil {
+				return status, true, nil
+			}
+			if pid > 0 && serving != nil {
+				if status, ok := serving.status(ctx, pid); ok && ctx.Err() == nil {
+					return status, true, nil
+				}
+			}
+			if timeout > probe.deps.startTimeout {
+				return DaemonStatus{}, false, boot.observe(probe, pid)
+			}
+			return DaemonStatus{}, false, nil
 		})
 }
 
-func checkServiceDaemonOwner(deps commandDeps, paths config.HomePaths, servicePID int) error {
-	info, running, err := daemonInfo(paths, deps)
-	if err != nil {
-		return err
+type serviceBootWait struct {
+	deadline time.Time
+	pid      int
+}
+
+func (w *serviceBootWait) observe(probe *bootstrapDaemonProbe, pid int) error {
+	if w.pid > 0 {
+		if w.pid != pid {
+			return errors.New(
+				"cli: the user service daemon exited before it became ready. Check the service manager log",
+			)
+		}
+		return nil
 	}
-	if running && info.PID != servicePID {
-		return service.ErrDaemonConflict
+	if pid > 0 {
+		owner, err := probe.deps.inspectDaemonLock(probe.homePaths.DaemonLock)
+		if err != nil {
+			return err
+		}
+		if owner.Held && owner.PID == pid {
+			w.pid = pid
+			return nil
+		}
+	}
+	if time.Now().After(w.deadline) {
+		return errServiceDidNotStart
 	}
 	return nil
 }
 
+func checkedServicePID(
+	ctx context.Context,
+	deps commandDeps,
+	paths config.HomePaths,
+	manager userService,
+) (int, error) {
+	pid, err := manager.MainPID(ctx)
+	if err != nil {
+		return 0, err
+	}
+	info, running, err := daemonInfo(paths, deps)
+	if err != nil || !running || info.PID == pid {
+		return pid, err
+	}
+	// The manager can replace its process between the PID and discovery reads.
+	pid, err = manager.MainPID(ctx)
+	if err != nil {
+		return 0, err
+	}
+	info, running, err = daemonInfo(paths, deps)
+	if err == nil && running && info.PID != pid {
+		return 0, service.ErrDaemonConflict
+	}
+	return pid, err
+}
+
 func runServiceDaemon(cmd *cobra.Command, deps commandDeps, platform string) error {
-	err := runDaemonForeground(cmd.Context(), deps, false)
+	return serviceDaemonExit(cmd, runDaemonForeground(cmd.Context(), deps, false), platform == "darwin")
+}
+
+func serviceDaemonConflict(err error) bool {
+	return errors.Is(err, errLocalDaemonAlreadyRunning) || errors.Is(err, compozydaemon.ErrAlreadyRunning)
+}
+
+func serviceDaemonExit(cmd *cobra.Command, err error, launchd bool) error {
 	switch {
-	case errors.Is(err, errLocalDaemonAlreadyRunning), errors.Is(err, compozydaemon.ErrAlreadyRunning):
+	case serviceDaemonConflict(err):
 		cmd.PrintErrln(service.ErrDaemonConflict)
 		return nil
-	case err == nil && platform == "darwin":
+	case err == nil && launchd:
 		// launchd restarts after normal shutdown. A lock conflict is the only clean exit.
 		return withCommandExitCode(1, errLaunchdKeepAlive)
 	default:

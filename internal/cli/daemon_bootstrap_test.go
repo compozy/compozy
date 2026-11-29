@@ -314,7 +314,7 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 					restart, test.bundleRequired,
 				)
 			}
-			replaced, err := execution.replaceOutdatedDesktopRuntime(test.status)
+			replaced, err := execution.replaceOutdatedDesktopRuntime(test.status, false)
 			if test.missingBundle || test.restartError || test.migration == "stalled" {
 				if err == nil || replaced {
 					t.Fatalf("failed replacement = %t, %v", replaced, err)
@@ -873,14 +873,24 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 	t.Parallel()
 	const daemonPID = 4242
 	for _, test := range []struct {
-		name       string
-		mainPID    int
-		daemonPID  int
-		wantStarts int
-		wantErr    error
+		name        string
+		mainPID     int
+		daemonPID   int
+		previousPID int
+		upgrade     bool
+		startFails  bool
+		wantStarts  int
+		wantErr     error
 	}{
 		{name: "Should attach to the service daemon", mainPID: daemonPID, daemonPID: daemonPID},
 		{name: "Should start the enabled service", wantStarts: 1},
+		{name: "Should fail within the startup window when the service never starts",
+			startFails: true, wantStarts: 1, wantErr: errServiceDidNotStart},
+		{name: "Should attach after the service manager replaces its process",
+			mainPID: daemonPID, daemonPID: daemonPID, previousPID: 4243},
+		{name: "Should upgrade the desktop runtime before starting its service", upgrade: true, wantStarts: 1},
+		{name: "Should upgrade the desktop runtime through its running service",
+			mainPID: daemonPID, daemonPID: daemonPID, upgrade: true},
 		{name: "Should diagnose a standalone daemon", mainPID: 4243, daemonPID: daemonPID,
 			wantErr: service.ErrDaemonConflict},
 	} {
@@ -890,9 +900,10 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 			runningPID := test.daemonPID
 			status := DaemonStatus{Status: daemonRunningStatus, PID: daemonPID, Version: "v1.2.0",
 				HTTPHost: "127.0.0.1", HTTPPort: 2123, StartedAt: startedAt}
-			deps := newTestDeps(t, &stubClient{daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+			client := &stubClient{daemonStatusFn: func(context.Context) (DaemonStatus, error) {
 				return status, nil
-			}}).withDefaults()
+			}}
+			deps := newTestDeps(t, client).withDefaults()
 			home, err := deps.resolveHome()
 			if err != nil {
 				t.Fatal(err)
@@ -906,12 +917,36 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 			}
 			deps.processAlive = func(pid int) bool { return pid == runningPID }
 			deps.pollInterval = time.Millisecond
+			if test.startFails {
+				deps.startTimeout = 20 * time.Millisecond
+				deps.bootstrapAttachTimeout = time.Second
+			}
 			deps.spawnBootstrapRuntime = func(context.Context, compozyconfig.HomePaths, string) (daemonProcess, error) {
 				t.Fatal("bootstrap must not launch a child for an enabled service")
 				return nil, nil
 			}
-			manager := &testUserService{mainPID: test.mainPID, enabled: true}
+			deps.spawnDetached = func(context.Context, compozyconfig.HomePaths) (daemonProcess, error) {
+				t.Fatal("service restart must not launch a detached daemon")
+				return nil, nil
+			}
+			manager := &testUserService{
+				mainPID: test.mainPID, previousPID: test.previousPID, enabled: true, usesBinary: test.upgrade,
+			}
+			assertUpgrade := func() {
+				t.Helper()
+				data, err := os.ReadFile(bootstrapRuntimePath(home))
+				if err != nil || string(data) != "new-runtime" {
+					t.Fatalf("runtime before service start = %q, %v", data, err)
+				}
+			}
 			manager.onStart = func() {
+				if test.startFails {
+					return
+				}
+				if test.upgrade {
+					assertUpgrade()
+					status.Version = "1.2.0"
+				}
 				runningPID, manager.mainPID = daemonPID, daemonPID
 			}
 			deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) {
@@ -922,8 +957,32 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 			cmd.SetContext(t.Context())
 			cmd.SetOut(&output)
 			cmd.Flags().String(outputFlagName, string(OutputJSONL), "")
-			execution := bootstrapExecution{cmd: cmd, deps: deps, homePaths: home,
-				options: bootstrapOptions{minimumRuntime: ">=0.0.0"}}
+			execution := bootstrapExecution{
+				cmd: cmd, deps: deps, homePaths: home, installedPath: bootstrapRuntimePath(home),
+				bundlePath: filepath.Join(t.TempDir(), "bundle"), runtimeVersion: "1.2.0",
+				options: bootstrapOptions{minimumRuntime: ">=1.2.0", appVersion: "1.2.0", channel: "stable"},
+			}
+			var restartCalls int
+			if test.upgrade {
+				status.Version = "1.1.0"
+				writeFile(t, execution.installedPath, "old-runtime")
+				writeFile(t, execution.bundlePath, "new-runtime")
+				if err := compozyupdate.WriteDesktopProvenance(home, execution.installedPath,
+					compozyupdate.DesktopProvenanceMetadata{
+						AppVersion: "1.1.0", Channel: "stable", RuntimeVersion: "1.1.0",
+					}); err != nil {
+					t.Fatal(err)
+				}
+				client.triggerSettingsRestartFn = func(context.Context) (SettingsRestartActionRecord, error) {
+					assertUpgrade()
+					restartCalls++
+					status.Version = "1.2.0"
+					return SettingsRestartActionRecord{OperationID: "service-upgrade"}, nil
+				}
+				client.getSettingsRestartStatusFn = func(context.Context, string) (SettingsRestartStatusRecord, error) {
+					return SettingsRestartStatusRecord{Status: "ready"}, nil
+				}
+			}
 			err = execution.resolveAndStart()
 			if !errors.Is(err, test.wantErr) || manager.starts != test.wantStarts {
 				t.Fatalf("bootstrap error = %v, service starts = %d", err, manager.starts)
@@ -931,7 +990,7 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 			events := decodeBootstrapEvents(t, output.String())
 			final := events[len(events)-1]
 			if test.wantErr != nil {
-				if final.Status != bootstrapStatusFailed || !strings.Contains(final.Message, service.ConflictMessage) {
+				if final.Status != bootstrapStatusFailed || !strings.Contains(final.Message, test.wantErr.Error()) {
 					t.Fatalf("bootstrap failure = %+v", final)
 				}
 				return
@@ -940,23 +999,41 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 				final.Daemon == nil || final.Daemon.Owned || final.Daemon.PID != daemonPID {
 				t.Fatalf("service attach event = %+v", final)
 			}
+			wantRestarts := 0
+			if test.upgrade && test.mainPID > 0 {
+				wantRestarts = 1
+			}
+			if restartCalls != wantRestarts {
+				t.Fatalf("service restart calls = %d, want %d", restartCalls, wantRestarts)
+			}
 		})
 	}
 }
 
 type testUserService struct {
 	userService
-	result  service.Result
-	enabled bool
-	mainPID int
-	starts  int
-	onStart func()
+	result      service.Result
+	enabled     bool
+	usesBinary  bool
+	mainPID     int
+	previousPID int
+	starts      int
+	onStart     func()
 }
 
 func (s *testUserService) Install(context.Context) (service.Result, error) { return s.result, nil }
 func (s *testUserService) Status(context.Context) (service.Result, error)  { return s.result, nil }
-func (s *testUserService) Enabled(context.Context) (bool, error)           { return s.enabled, nil }
-func (s *testUserService) MainPID(context.Context) (int, error)            { return s.mainPID, nil }
+func (s *testUserService) Registration(context.Context) (service.Registration, error) {
+	return service.Registration{Enabled: s.enabled, UsesBinary: s.usesBinary}, nil
+}
+func (s *testUserService) MainPID(context.Context) (int, error) {
+	if s.previousPID > 0 {
+		pid := s.previousPID
+		s.previousPID = 0
+		return pid, nil
+	}
+	return s.mainPID, nil
+}
 func (s *testUserService) Start(context.Context) error {
 	s.starts++
 	s.onStart()
