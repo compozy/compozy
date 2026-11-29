@@ -53,7 +53,8 @@ export function reportBatch(
   results: readonly SessionBatchResult[],
   sessions: readonly SessionPayload[],
   skipped: ReadonlyMap<string, number>,
-  computerNameOf?: (computerId: ComputerId) => string | undefined
+  computerNameOf?: (computerId: ComputerId) => string | undefined,
+  titleOf: (session: SessionPayload) => string = getSessionDisplayTitle
 ): void {
   const verb = batchVerbPast(action);
   const done = results.filter(result => result.status === "done").length;
@@ -78,9 +79,7 @@ export function reportBatch(
       const session = byId.get(result.id);
       const computer =
         result.computerId ?? (session ? sessionComputerOf(session) : LOCAL_COMPUTER_ID);
-      const title = session
-        ? getSessionDisplayTitle(session)
-        : parseSessionRowKey(result.id).sessionId;
+      const title = session ? titleOf(session) : parseSessionRowKey(result.id).sessionId;
       const entry = `${title}: ${result.error ?? sessionBatchFailureMessage(action)}`;
       const bucket = grouped.get(computer) ?? [];
       bucket.push(entry);
@@ -98,9 +97,7 @@ export function reportBatch(
     failureDetails = failures
       .map(result => {
         const session = byId.get(result.id);
-        const title = session
-          ? getSessionDisplayTitle(session)
-          : parseSessionRowKey(result.id).sessionId;
+        const title = session ? titleOf(session) : parseSessionRowKey(result.id).sessionId;
         return `${title}: ${result.error ?? sessionBatchFailureMessage(action)}`;
       })
       .join("; ");

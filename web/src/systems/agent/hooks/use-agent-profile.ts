@@ -63,11 +63,11 @@ import { useUpdateAgent } from "./use-agents";
 const ACTIVITY_DAYS = 30;
 const WORK_SHOWN = 5;
 
-function workItem(session: SessionPayload): AgentWorkItem {
+function workItem(session: SessionPayload, agentLabel: string): AgentWorkItem {
   const failed = isAgentSessionFailure(session);
   return {
     id: session.id,
-    title: getSessionDisplayTitle(session),
+    title: getSessionDisplayTitle(session, () => agentLabel),
     detail: failed ? "Didn't finish" : session.state === "active" ? "Still going" : "Finished",
     when: formatRelativeClock(session.updated_at) ?? "",
     tone: failed ? "destructive" : session.state === "active" ? "neutral" : "success",
@@ -182,7 +182,7 @@ export function useAgentProfile(input: {
   const activity = activityQuery.isSuccess ? activityQuery.data : undefined;
   const { sessions } = useAgentSessions(workspace, agent.name);
   const findings = useFindings(alwaysOn ? places : []);
-  const work = sessions.slice(0, WORK_SHOWN).map(workItem);
+  const work = sessions.slice(0, WORK_SHOWN).map(session => workItem(session, agent.label));
   const packageOwned = isAgentReadOnly(agent);
   const readOnly = packageOwned || isOrphanAgent(agent);
   const identity: AgentHeroIdentity = {

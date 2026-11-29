@@ -17,6 +17,7 @@
  */
 import {
   getSessionDisplayTitle,
+  type SessionAgentLabelOf,
   isFinishedBadge,
   isNeedsYouBadge,
   pendingInteractionReason,
@@ -247,6 +248,8 @@ export interface DeriveAttentionSectionsInput {
   terminalRequests?: readonly OsTerminalInputAttentionSource[];
   terminalRowsStale?: boolean;
   terminalWorkspaceId?: string;
+  /** The agent catalog's display labels, for agent-started sessions without a name. */
+  agentLabelOf?: SessionAgentLabelOf;
 }
 
 /**
@@ -270,7 +273,7 @@ function toSessionRow(
   return {
     kind: "session",
     id: session.id,
-    title: getSessionDisplayTitle(session),
+    title: getSessionDisplayTitle(session, input.agentLabelOf),
     agentName: session.agent_name,
     workspaceId,
     workspaceLabel: input.workspaceLabels.get(workspaceId) ?? workspaceId,

@@ -56,6 +56,7 @@ export type {
   SessionRenameConfirmation,
   UseSessionLifecycleActionsResult,
 } from "./session-lifecycle-types";
+import { useSessionTitleOf } from "./use-session-display-title";
 
 /**
  * Owns the mutation and confirmation state behind session-list lifecycle menus.
@@ -76,6 +77,7 @@ export function useSessionLifecycleActions(
   } = {}
 ): UseSessionLifecycleActionsResult {
   const queryClient = useQueryClient();
+  const titleOf = useSessionTitleOf();
   const windowComputerId = useCurrentComputerId();
   const {
     archiveRequestOwnerId,
@@ -243,7 +245,7 @@ export function useSessionLifecycleActions(
       trees?: SessionTrees
     ) => {
       void runBatch(action, eligible, [], processes, readErrors, trees).then(results => {
-        if (results) reportBatch(action, results, eligible, skipped, computerNameOf);
+        if (results) reportBatch(action, results, eligible, skipped, computerNameOf, titleOf);
       });
     };
     if (action === "unarchive") run();

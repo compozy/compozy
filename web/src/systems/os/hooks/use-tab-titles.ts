@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import type { SessionPayload } from "@/systems/session";
+import { useSessionAgentLabelOf, type SessionPayload } from "@/systems/session";
 
 import type { OsWindow } from "../lib/os-types";
 import { subscribeWindowSlotRegistry, windowSlotSnapshot } from "../lib/window-slot-registry";
@@ -12,12 +12,13 @@ export function useTabTitles(
   models: readonly OsTabModel[],
   sessionOf: (win: OsWindow) => SessionPayload | undefined
 ): readonly string[] {
+  const agentLabelOf = useSessionAgentLabelOf();
   // One string snapshot keeps the read stable between publications; NUL never occurs in a title.
   const joined = useSyncExternalStore(subscribeWindowSlotRegistry, () =>
     models
       .map(model => {
         const lead = model.members[0]!;
-        return osWindowTitle(lead, sessionOf(lead), windowSlotSnapshot(lead.id));
+        return osWindowTitle(lead, sessionOf(lead), windowSlotSnapshot(lead.id), agentLabelOf);
       })
       .join("\0")
   );

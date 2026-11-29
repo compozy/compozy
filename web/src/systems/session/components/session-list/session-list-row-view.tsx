@@ -13,7 +13,7 @@ import type { SessionDragHandlers, SessionRowDropEdge } from "../../hooks/use-se
 import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { sessionBadgeSignal } from "../../lib/session-badge";
-import { getSessionDisplayTitle } from "../../lib/session-display-title";
+import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import {
   lookupSessionComputer,
   SessionListComputerContext,
@@ -195,7 +195,7 @@ function SessionListRowBody({
   rowActions,
   descendantsRunning,
 }: SessionListRowBodyProps) {
-  const title = getSessionDisplayTitle(session);
+  const title = useSessionDisplayTitle(session);
   const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;

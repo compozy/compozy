@@ -12,7 +12,7 @@ import {
   SkeletonText,
 } from "@compozy/ui";
 
-import { getSessionDisplayTitle } from "@/systems/session";
+import { useSessionTitleOf } from "@/systems/session";
 
 import { useLoopSessionCatalog } from "../../hooks/use-loop-session-catalog";
 import { placeholderSlots } from "../../lib/placeholder-slots";
@@ -58,6 +58,7 @@ export function LoopSessionValueSelect({
   onChange,
 }: LoopSessionValueSelectProps) {
   const [open, setOpen] = useState(false);
+  const titleOf = useSessionTitleOf();
   const catalog = useLoopSessionCatalog(workspaceId, value);
   return (
     <CommandSelect open={open} onOpenChange={setOpen}>
@@ -71,7 +72,7 @@ export function LoopSessionValueSelect({
         selected={value !== ""}
       >
         <span className="min-w-0 flex-1 truncate text-left text-small-body">
-          {catalog.selected ? getSessionDisplayTitle(catalog.selected) : value || "Select session"}
+          {catalog.selected ? titleOf(catalog.selected) : value || "Select session"}
         </span>
       </CommandSelectTrigger>
       <CommandSelectShell
@@ -105,9 +106,7 @@ export function LoopSessionValueSelect({
                   setOpen(false);
                 }}
               >
-                <span className="min-w-0 flex-1 truncate text-small-body">
-                  {getSessionDisplayTitle(session)}
-                </span>
+                <span className="min-w-0 flex-1 truncate text-small-body">{titleOf(session)}</span>
                 <AgentIdentityChip
                   agentScope={{ workspace: session.workspace_id }}
                   className="text-mono-id text-subtle"

@@ -1,4 +1,4 @@
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionTitleOf } from "./use-session-display-title";
 import { sessionBatchAction } from "../lib/session-menu-actions";
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 
@@ -45,7 +45,8 @@ function selectionMoveUnder(
   handler: SessionLifecycleActionHandlers["onMoveUnderMany"],
   sessions: readonly SessionPayload[],
   selected: readonly SessionPayload[],
-  selectedIds: ReadonlySet<string>
+  selectedIds: ReadonlySet<string>,
+  titleOf: (session: SessionPayload) => string
 ): SessionSelectionMoveUnder | undefined {
   if (
     !handler ||
@@ -73,7 +74,7 @@ function selectionMoveUnder(
         sessionAdoptRefusal(session, parent) === null
     )
   ).length;
-  return { parents, movable, onMoveUnder: parent => handler(selected, parent) };
+  return { parents, movable, onMoveUnder: parent => handler(selected, parent), titleOf };
 }
 
 /** Binds an optional bulk verb to the current selection; absent verbs stay absent. */
@@ -97,6 +98,7 @@ export function useSessionListBulkSelection({
   folders,
   holdMissing,
 }: SessionListBulkSelectionInput) {
+  const titleOf = useSessionTitleOf();
   const selection = useSessionSelection(selectionKey, shelf, sessions, holdMissing);
   // Ranges read the order on screen when the operator clicks. Holding it outside
   // the row contract keeps a fold, which reorders nothing a row shows, from
@@ -166,8 +168,7 @@ export function useSessionListBulkSelection({
     onBackFromLater: bindToSelection(sessionActions.onBackFromLaterMany, selectedSessions),
     onMarkSeen: bindToSelection(sessionActions.onMarkSeenMany, selectedSessions),
     onMakeTopLevel: bindToSelection(sessionActions.onMakeTopLevelMany, selectedSessions),
-    onCopyTitles: () =>
-      void copySessionText(selectedSessions.map(getSessionDisplayTitle).join("\n"), "Titles"),
+    onCopyTitles: () => void copySessionText(selectedSessions.map(titleOf).join("\n"), "Titles"),
     onCopyIds: () =>
       void copySessionText(selectedSessions.map(session => session.id).join("\n"), "Session IDs"),
     branches: selectedSessions.filter(session => session.branch).length,
@@ -180,7 +181,8 @@ export function useSessionListBulkSelection({
       sessionActions.onMoveUnderMany,
       sessions,
       selectedSessions,
-      selectedIdSet
+      selectedIdSet,
+      titleOf
     ),
     folders: folderMove?.menu,
   };

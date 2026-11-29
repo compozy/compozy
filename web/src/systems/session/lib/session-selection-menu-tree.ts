@@ -185,7 +185,7 @@ export function selectionMenuTree(
                 children: moveUnder.parents.map<MenuTreeNode>(parent => ({
                   kind: "item",
                   id: `move-under-${parent.id}`,
-                  label: getSessionDisplayTitle(parent),
+                  label: moveUnder.titleOf?.(parent) ?? getSessionDisplayTitle(parent),
                   testId: `${testId}-move-under-${parent.id}`,
                   onSelect: () => moveUnder.onMoveUnder(parent),
                 })),

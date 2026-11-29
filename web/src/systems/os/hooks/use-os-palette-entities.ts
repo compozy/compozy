@@ -4,6 +4,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
 import {
   getSessionDisplayTitle,
+  useSessionAgentLabelOf,
+  type SessionAgentLabelOf,
   linkNumber,
   useRemoteSessionsFanout,
   useSessionCatalog,
@@ -257,8 +259,9 @@ export function useOsPaletteEntities({
     enabled: sessionSearch.remote,
     filters: { q: remoteQuery, search_fields: "title_agent" },
   });
+  const agentLabelOf = useSessionAgentLabelOf({ enabled: open });
   const sessionRows = mergeRemotePaletteSessions(
-    projectPaletteSessions(sessions.sessions, profile, {
+    projectPaletteSessions(sessions.sessions, profile, agentLabelOf, {
       dataScope,
       workspaces,
       query: remoteQuery,
@@ -372,6 +375,7 @@ function namedPullRequest(session: SessionPayload, query: string): string | unde
 function projectPaletteSessions(
   sessions: readonly SessionPayload[],
   profile: ReturnType<typeof useProfileReadScope>,
+  agentLabelOf: SessionAgentLabelOf,
   {
     dataScope,
     workspaces,
@@ -390,7 +394,7 @@ function projectPaletteSessions(
     if (agentName === "") continue;
     sessionRows.push({
       sessionId: session.id,
-      title: getSessionDisplayTitle(session),
+      title: getSessionDisplayTitle(session, agentLabelOf),
       agentName,
       workspaceId,
       workspaceLabel:
@@ -436,13 +440,14 @@ export function usePaletteTabs(
     if (open) pruneWindowSlotStores(new Set(liveWindowIds.split("\0")));
   }, [open, liveWindowIds]);
 
+  const agentLabelOf = useSessionAgentLabelOf({ enabled: open });
   const slots =
     desktopData !== null
       ? new Map(Object.values(desktopData.windows).map(win => [win.id, windowSlotSnapshot(win.id)]))
       : new Map<string, ReturnType<typeof windowSlotSnapshot>>();
   return desktopData === null
     ? []
-    : projectPaletteTabs(open, destinationWindowId, sessions, desktopData, slots);
+    : projectPaletteTabs(open, destinationWindowId, sessions, desktopData, slots, agentLabelOf);
 }
 
 function projectPaletteTabs(
@@ -450,7 +455,8 @@ function projectPaletteTabs(
   destinationWindowId: string | null,
   sessions: readonly SessionPayload[],
   desktopData: Pick<OsDesktopRuntimeStore, "desktops" | "windows">,
-  slots: ReadonlyMap<string, ReturnType<typeof windowSlotSnapshot>>
+  slots: ReadonlyMap<string, ReturnType<typeof windowSlotSnapshot>>,
+  agentLabelOf: SessionAgentLabelOf
 ): OsPaletteTabResult[] {
   const tabs: OsPaletteTabResult[] = [];
   if (open) {
@@ -464,7 +470,7 @@ function projectPaletteTabs(
       const slot = slots.get(win.id);
       const label =
         app === "session" && session
-          ? getSessionDisplayTitle(session)
+          ? getSessionDisplayTitle(session, agentLabelOf)
           : (slot?.tabLabel ??
             (typeof slot?.crumb === "string" ? slot.crumb : getOsAppDescriptor(app).title));
       tabs.push({

@@ -15,6 +15,7 @@ import { sessionMenuTree, type SessionRowLayoutMenu } from "../lib/session-menu-
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./session-lifecycle-types";
+import { useSessionAgentLabelOf } from "./use-session-display-title";
 import { requestSessionLinkDialog } from "./use-session-link-dialog";
 import { requestSessionParentPicker } from "./use-session-parent-picker";
 
@@ -89,8 +90,14 @@ export function useSessionRowMenuTree(
   const openSession = use(SessionMenuOpenContext);
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
+  const agentLabelOf = useSessionAgentLabelOf({
+    enabled: !remote,
+    workspace: session.workspace_id,
+    profile: session.profile_name,
+  });
   return sessionMenuTree({
     session,
+    agentLabelOf,
     actions,
     testIdPrefix: options.testIdPrefix,
     ...(!remote && requestContinue

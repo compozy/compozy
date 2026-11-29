@@ -13,7 +13,7 @@ import {
 
 import type { SessionDerivePlacementHandlers } from "../hooks/use-session-derive";
 import { useSessionContinueDialog } from "../hooks/use-session-continue-dialog";
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionTitleOf } from "../hooks/use-session-display-title";
 import type { SessionPayload } from "../types";
 import { SessionContinueFields } from "./session-continue-fields";
 import { SessionDerivePlacementField } from "./session-derive-placement";
@@ -42,6 +42,7 @@ export function SessionContinueDialog({
   onOpenChange,
   placement,
 }: SessionContinueDialogProps) {
+  const titleOf = useSessionTitleOf();
   const model = useSessionContinueDialog({
     source,
     workspaceId,
@@ -114,7 +115,7 @@ export function SessionContinueDialog({
           <EntityDialogFooter
             hint={
               <span className="truncate" data-testid="session-continue-source-note">
-                From <b className="font-medium text-fg">{getSessionDisplayTitle(source)}</b> ·{" "}
+                From <b className="font-medium text-fg">{titleOf(source)}</b> ·{" "}
                 <AgentIdentityLabel name={source.agent_name} />
               </span>
             }

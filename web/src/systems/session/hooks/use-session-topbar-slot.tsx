@@ -44,7 +44,7 @@ import { AlwaysOnAgentMenu } from "../components/always-on/always-on-agent-menu"
 
 import type { WorktreePayload } from "@/systems/workspace";
 
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionDisplayTitle } from "./use-session-display-title";
 import { sessionBadgeOf, sessionBadgeSignal } from "../lib/session-badge";
 import type { SessionOriginView } from "../lib/session-origin";
 import type { PullRequestExitPlanView } from "../lib/pull-request-actions";
@@ -414,6 +414,7 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
   const workspaceNames = new Map(registeredWorkspaces.map(row => [row.id, row.name]));
   const linkedList = useLinkedWorkList(input, actions.lifecycleControllable, workspaceNames);
   const remote = useRemoteSessionTopbar(session);
+  const title = useSessionDisplayTitle(session);
 
   useTopbarSlot({
     // The sessions list toggle leads every session head, open or closed (#1487); the board drawer
@@ -444,7 +445,7 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
       <StateGlyph size="sm" state={glyphState} />
     ),
     glyphPresentation: "state",
-    crumb: instance?.label ?? getSessionDisplayTitle(session),
+    crumb: instance?.label ?? title,
     status: sessionTopbarStatus({
       input,
       instance,

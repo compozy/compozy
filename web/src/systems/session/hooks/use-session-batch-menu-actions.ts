@@ -14,6 +14,7 @@ import type { SessionPayload } from "@/systems/session/types";
 import { useMarkSessionSeen } from "@/systems/session/hooks/use-mark-session-seen";
 import { useSessionReparent } from "@/systems/session/hooks/use-session-reparent";
 import type { SessionBatchAdmission } from "@/systems/session/hooks/use-session-batch-admission";
+import { useSessionTitleOf } from "./use-session-display-title";
 
 type MenuBatchAction = "mark-seen" | "make-top-level" | "move-under";
 
@@ -43,6 +44,7 @@ export function useSessionBatchMenuActions(
     return isRemoteComputerId(resolved) ? resolved : undefined;
   };
   const markSeen = useMarkSessionSeen();
+  const titleOf = useSessionTitleOf();
   const detaching = useRef(false);
   const reparent = useSessionReparent({
     blocked: () => detaching.current,
@@ -94,7 +96,7 @@ export function useSessionBatchMenuActions(
             : reparent.detachAsync(session, targetComputer);
         },
       });
-      reportBatch(action, results, sessions, skipped, computerNameOf);
+      reportBatch(action, results, sessions, skipped, computerNameOf, titleOf);
     } finally {
       running.release();
       detaching.current = false;

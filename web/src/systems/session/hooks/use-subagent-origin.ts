@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import type { SubagentOriginParent } from "../components/subagents/subagent-origin-divider";
 import { sessionDetailOptions } from "../lib/query-options";
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionTitleOf } from "./use-session-display-title";
 import { subagentParentSessionId } from "../lib/session-origin";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
@@ -21,6 +21,7 @@ export function useSubagentOrigin(
   session: SessionPayload,
   workspaceId: string
 ): SubagentOriginView | null {
+  const titleOf = useSessionTitleOf();
   const parentId = subagentParentSessionId(session) ?? "";
   const parentQuery = useQuery({
     ...sessionDetailOptions(workspaceId, parentId, sessionComputerOf(session)),
@@ -33,7 +34,7 @@ export function useSubagentOrigin(
     return {
       parent: {
         id: parentId,
-        title: getSessionDisplayTitle(parentQuery.data),
+        title: titleOf(parentQuery.data),
         agentName: parentQuery.data.agent_name,
       },
     };

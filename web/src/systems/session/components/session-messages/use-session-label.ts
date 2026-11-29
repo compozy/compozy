@@ -2,7 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "@/systems/session/adapters/session-api-errors";
 import { sessionDetailOptions, sessionOwnerOptions } from "@/systems/session/lib/query-options";
-import { getSessionDisplayTitle } from "@/systems/session/lib/session-display-title";
+import {
+  getSessionDisplayTitle,
+  type SessionAgentLabelOf,
+} from "@/systems/session/lib/session-display-title";
+import { useSessionAgentLabelOf } from "@/systems/session/hooks/use-session-display-title";
 import { useAgentInstances } from "@/systems/agent";
 import { useWorkspace } from "@/systems/workspace";
 
@@ -51,12 +55,18 @@ export function useSessionLabel({
   const workspace = useWorkspace(resolvedWorkspaceId, {
     enabled: crossWorkspace && !userDestination,
   });
+  const agentLabelOf = useSessionAgentLabelOf({
+    enabled: detail.data !== undefined,
+    workspace: detail.data?.workspace_id,
+    profile: detail.data?.profile_name,
+  });
   const alwaysOn = useAlwaysOnIdentity(sessionId);
   const labelRead = workspaceId === "" && !owner.data ? owner : detail;
   const { title, pending } = sessionLabelTitle(
     { data: detail.data, error: labelRead.error, isError: labelRead.isError },
     sessionId,
-    titleAtSend || null
+    titleAtSend || null,
+    agentLabelOf
   );
   return {
     sessionId,
@@ -110,10 +120,12 @@ interface SessionDetailRead {
 function sessionLabelTitle(
   detail: SessionDetailRead,
   sessionId: string,
-  recorded: string | null
+  recorded: string | null,
+  agentLabelOf: SessionAgentLabelOf
 ): { title: string | null; pending: boolean } {
   if (detail.error instanceof SessionNotFoundError) return { title: null, pending: false };
-  if (detail.data) return { title: getSessionDisplayTitle(detail.data), pending: false };
+  if (detail.data)
+    return { title: getSessionDisplayTitle(detail.data, agentLabelOf), pending: false };
   if (detail.isError) return { title: recorded ?? sessionId, pending: false };
   return { title: recorded, pending: recorded === null };
 }
