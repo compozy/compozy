@@ -2,6 +2,7 @@ import type { TopbarSlotValue } from "@compozy/ui";
 
 import {
   getSessionDisplayTitle,
+  sessionTitleNamesAgent,
   useSessionAgentLabelOf,
   type SessionAgentLabelOf,
   type SessionPayload,
@@ -36,7 +37,7 @@ export function useOsWindowTitle(win: OsWindow, session: SessionPayload | undefi
     useSessionAgentLabelOf({
       workspace: session?.workspace_id,
       profile: session?.profile_name,
-      enabled: win.app === "session" && session !== undefined,
+      enabled: win.app === "session" && session !== undefined && sessionTitleNamesAgent(session),
     })
   );
 }

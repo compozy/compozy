@@ -4,6 +4,7 @@ import { SessionNotFoundError } from "@/systems/session/adapters/session-api-err
 import { sessionDetailOptions, sessionOwnerOptions } from "@/systems/session/lib/query-options";
 import {
   getSessionDisplayTitle,
+  sessionTitleNamesAgent,
   type SessionAgentLabelOf,
 } from "@/systems/session/lib/session-display-title";
 import { useSessionAgentLabelOf } from "@/systems/session/hooks/use-session-display-title";
@@ -56,7 +57,7 @@ export function useSessionLabel({
     enabled: crossWorkspace && !userDestination,
   });
   const agentLabelOf = useSessionAgentLabelOf({
-    enabled: detail.data !== undefined,
+    enabled: detail.data !== undefined && sessionTitleNamesAgent(detail.data),
     workspace: detail.data?.workspace_id,
     profile: detail.data?.profile_name,
   });

@@ -145,16 +145,8 @@ export { formatMessageTimestamp, formatMessageTimestampFull } from "./lib/format
 export { derivePendingClarifyRequestIds, isClarifyEventData } from "./lib/clarify-event";
 export { isAgentEventPayload, isCompactionItemData, resolveToolResult } from "./lib/message-parts";
 export { isProviderErrorEvent } from "./lib/provider-error";
-export {
-  getSessionDisplayTitle,
-  UNTITLED_SESSION_TITLE,
-  type SessionAgentLabelOf,
-} from "./lib/session-display-title";
-export {
-  useSessionAgentLabelOf,
-  useSessionDisplayTitle,
-  useSessionTitleOf,
-} from "./hooks/use-session-display-title";
+export * from "./lib/session-display-title";
+export * from "./hooks/use-session-display-title";
 // Attention surface — badges, pending-interaction reads, list preferences, presence (./attention).
 export {
   acquireSessionPresence,
