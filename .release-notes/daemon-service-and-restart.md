@@ -13,7 +13,7 @@ type: fix
   stops on that conflict. SSH setup checks that the service owns the running daemon. If it does not,
   setup stops at the service step with `service_daemon_conflict` and recovery steps. Quit the desktop
   app on the host, or run `compozy daemon stop` there, and add the computer again.
-- **The desktop app uses the user service.** When the user service is on for the same Compozy home,
+- **The desktop app uses the user service.** When the user service is on for the same CompozyOS home,
   the desktop app starts it or attaches to its daemon instead of starting its own. Desktop upgrades
   restart the service daemon and keep active turns. After a runtime-only upgrade on macOS, run
   `compozy service install` to refresh an older LaunchAgent.
