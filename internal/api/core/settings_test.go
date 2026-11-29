@@ -4218,7 +4218,12 @@ func TestTriggerSettingsRestartUsesActionHandlerInsteadOfSettingsMutation(t *tes
 				},
 			}
 			fixture := newSettingsHandlerFixture(t, tc.transport, nil, controller)
-			request := httptest.NewRequest(http.MethodPost, "/api/settings/actions/restart", http.NoBody)
+			request := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/settings/actions/restart",
+				http.NoBody,
+			)
 			request.Header.Set(compozyupdate.RestartExecutorHeader, "update-executor")
 			response := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(response, request)
