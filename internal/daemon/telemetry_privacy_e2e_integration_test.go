@@ -346,6 +346,13 @@ func newExportPolicy(agents []e2etest.MockAgentSpec) exportPolicy {
 			telemetry.OutcomeOK, telemetry.OutcomeError, telemetry.OutcomeCancelled, telemetry.OutcomeApproved,
 			telemetry.OutcomeDenied, telemetry.OutcomeUnbound, telemetry.OutcomeAfterRun,
 			telemetry.OutcomeSetupFailed,
+			telemetry.OutcomeProjectionReused, telemetry.OutcomeProjectionRebuilt,
+			telemetry.OutcomeProjectionDeclinedBudget, telemetry.OutcomeProjectionDeclinedBusy,
+			telemetry.OutcomeProjectionDeclinedMissing, telemetry.OutcomeProjectionDeclinedNotLive,
+			telemetry.OutcomeProjectionDeclinedUnstable, telemetry.OutcomeProjectionDeclinedError,
+		),
+		key(telemetry.AttrMCPProjectionLoop): oneOf(
+			telemetry.MCPProjectionHostedStream, telemetry.MCPProjectionSessionSummary,
 		),
 		key(telemetry.AttrTokenType): oneOf(
 			telemetry.TokenInput, telemetry.TokenOutput, telemetry.TokenCacheRead, telemetry.TokenCacheWrite,
@@ -391,6 +398,7 @@ var (
 		telemetry.MetricDBWriteAdmissionWait, telemetry.MetricTokens, telemetry.MetricCost,
 		telemetry.MetricToolCalls, telemetry.MetricPermissionRequests, telemetry.MetricAgentErrors,
 		telemetry.MetricSessionActive, telemetry.MetricAgentActive, telemetry.MetricUptime,
+		telemetry.MetricMCPProjectionObservations,
 	}
 )
 

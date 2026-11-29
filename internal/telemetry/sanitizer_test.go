@@ -38,6 +38,7 @@ func validAttributes() []attribute.KeyValue {
 		telemetry.AttrTool.String(testTool),
 		telemetry.AttrToolRisk.String("read"),
 		telemetry.AttrOutcome.String(telemetry.OutcomeOK),
+		telemetry.AttrMCPProjectionLoop.String(telemetry.MCPProjectionHostedStream),
 		telemetry.AttrTokenType.String(telemetry.TokenInput),
 		telemetry.AttrCostStatus.String(telemetry.CostActual),
 		telemetry.AttrDBOperation.String("sessiondb.flush"),
@@ -251,6 +252,13 @@ var catalogInstruments = []struct {
 		kind: typeGauge, unit: "{agent}",
 	},
 	{name: "Should keep no uptime gauge dimensions", instrument: telemetry.MetricUptime, kind: typeGauge, unit: "s"},
+	{
+		name:       "Should keep only the MCP projection observation dimensions",
+		instrument: telemetry.MetricMCPProjectionObservations,
+		kind:       typeCounter,
+		unit:       "{observation}",
+		want:       []attribute.Key{telemetry.AttrMCPProjectionLoop, attrOutcome},
+	},
 }
 
 // pointOfType builds a hand-made aggregation of one _dx.md metric type holding one point with attrs.
@@ -591,6 +599,14 @@ func TestSanitizingMetricExporterAppliesValuePolicyToMetricOnlyKeys(t *testing.T
 		{
 			name: "Should omit an unknown cost status", instrument: telemetry.MetricCost,
 			key: telemetry.AttrCostStatus, value: "unknown", omitted: true,
+		},
+		{
+			name: "Should omit a free-text projection loop", instrument: telemetry.MetricMCPProjectionObservations,
+			key: telemetry.AttrMCPProjectionLoop, value: "custom workflow", omitted: true,
+		},
+		{
+			name: "Should omit a path used as a projection loop", instrument: telemetry.MetricMCPProjectionObservations,
+			key: telemetry.AttrMCPProjectionLoop, value: "workspace/private", omitted: true,
 		},
 	}
 	for _, tc := range cases {
