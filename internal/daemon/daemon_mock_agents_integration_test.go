@@ -932,7 +932,8 @@ func testMCPRenewalDuringShutdown(t *testing.T) {
 	defer authority.Close()
 	mux.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if _, err := fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q}`,
+		if _, err := fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,`+
+			`"code_challenge_methods_supported":["S256"]}`,
 			authority.URL, authority.URL+"/authorize", authority.URL+"/token"); err != nil {
 			t.Error(err)
 		}
