@@ -21,7 +21,6 @@ type mcpAuthRefreshTargets interface {
 type mcpAuthRenewalKey struct {
 	target mcpauth.Target
 	scope  mcpauth.ConsentScope
-	digest string
 }
 
 type mcpAuthRenewalQueue struct {
@@ -41,7 +40,7 @@ func (q *mcpAuthRenewalQueue) schedule(cfg mcpauth.ServerConfig) {
 	if q == nil {
 		return
 	}
-	key := mcpAuthRenewalKey{target: cfg.Target.Normalize(), scope: cfg.ConsentScope, digest: cfg.DefinitionDigest}
+	key := mcpAuthRenewalKey{target: cfg.Target.Normalize(), scope: cfg.ConsentScope}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if _, exists := q.pending[key]; exists {
@@ -124,8 +123,10 @@ func (s *settingsRuntimeSurface) renewMCPAuth(ctx context.Context, key mcpAuthRe
 		!mcpauth.OAuthCapable(resolved.Server) {
 		return
 	}
-	cfg, err := s.mcpAuthServerConfig(mcpauth.WithConsentScope(ctx, key.scope), target, resolved.Server)
-	if err != nil || (key.digest != "" && key.digest != cfg.DefinitionDigest) {
+	lens := key.scope
+	lens.ResourceID = resolved.ConsentScope.ResourceID
+	cfg, err := s.mcpAuthServerConfig(mcpauth.WithConsentScope(ctx, lens), target, resolved.Server)
+	if err != nil {
 		return
 	}
 	status, err := s.mcpAuthManager.Status(ctx, cfg)

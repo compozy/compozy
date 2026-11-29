@@ -1774,6 +1774,37 @@ func TestAuthorizationTokenRequiresBaselineScopes(t *testing.T) {
 			t.Fatalf("old credential became sendable: %v", err)
 		}
 	})
+	// Invariant: status preserves the sign-in requirement when a matching OAuth grant is removed.
+	// Owner: OAuth token binding and status. Canonical suite: passive SDK auth status.
+	t.Run("Should report sign-in for an implicit remote with a matching registration and no grant", func(t *testing.T) {
+		t.Parallel()
+		cfg := ServerConfig{
+			Implicit: true, Target: Target{Scope: ScopeUser, ServerName: "fixture"},
+			Type: authTypeOAuth, Transport: "http", RemoteURL: "https://fixture.example/mcp",
+			Registration: RegistrationAuto,
+		}
+		fingerprint, err := ServerDefinitionFingerprint(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store := &adapterTestStore{registration: ClientRegistration{
+			Target: cfg.Target, DefinitionFingerprint: fingerprint, ResourceURL: cfg.RemoteURL,
+			ClientID: "fixture-client", Issuer: "https://fixture.example",
+		}}
+		service, err := NewService(store, WithRegistrationStore(store))
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, err := service.Status(t.Context(), cfg)
+		if err != nil || status.Status != StatusNeedsLogin || status.RefreshDue() {
+			t.Fatalf("implicit auth after grant removal = %+v, %v", status, err)
+		}
+		cfg.RemoteURL = "https://different.example/mcp"
+		status, err = service.Status(t.Context(), cfg)
+		if err != nil || status.Status != StatusUnconfigured {
+			t.Fatalf("implicit auth after definition change = %+v, %v", status, err)
+		}
+	})
 
 	// Invariant: a configured client with missing grants still reports needs_login and cannot send the bearer.
 	// Owner: OAuth token binding and status; canonical suite: TestAuthorizationTokenRequiresBaselineScopes.
@@ -2362,13 +2393,25 @@ func TestOAuthFailuresPreserveTokensAndRedactSecrets(t *testing.T) {
 			if err != nil || before.Status != StatusExpired || !before.Refreshable || !before.TokenPresent {
 				t.Fatalf("expired refreshable status = %+v, %v", before, err)
 			}
-			status, refreshErr := service.Refresh(t.Context(), cfg)
+			refresh := service.Refresh
+			if test.code == "invalid_grant" {
+				manager, err := NewManager(service)
+				if err != nil {
+					t.Fatal(err)
+				}
+				refresh = manager.RefreshIfDue
+			}
+			status, refreshErr := refresh(t.Context(), cfg)
 			if test.definitive {
 				if refreshErr != nil || status.Status != StatusNeedsLogin || status.Refreshable || status.TokenPresent {
 					t.Fatalf("definitive rejection status = %+v, %v", status, refreshErr)
 				}
 				if _, err := store.GetMCPAuthToken(t.Context(), cfg.Target); !errors.Is(err, ErrTokenNotFound) {
 					t.Fatalf("rejected token remains: %v", err)
+				}
+				status, err := refresh(t.Context(), cfg)
+				if err != nil || status.Status != StatusNeedsLogin || requests.Load() != 1 {
+					t.Fatalf("retry after rejection = %+v, %v, requests = %d", status, err, requests.Load())
 				}
 			} else {
 				assertRejection := func(err error) {
@@ -2387,21 +2430,21 @@ func TestOAuthFailuresPreserveTokensAndRedactSecrets(t *testing.T) {
 				}
 				assertRejection(refreshErr)
 				assertAdapterTokenUnchanged(t, store, token)
-				if _, err := service.Refresh(t.Context(), cfg); !errors.Is(err, ErrRefreshBackoff) {
+				if _, err := refresh(t.Context(), cfg); !errors.Is(err, ErrRefreshBackoff) {
 					t.Fatalf("retry before backoff = %v", err)
 				}
 				if requests.Load() != 1 {
 					t.Fatal("retry contacted token endpoint during backoff")
 				}
 				now = now.Add(2 * time.Second)
-				_, retryErr := service.Refresh(t.Context(), cfg)
+				_, retryErr := refresh(t.Context(), cfg)
 				assertRejection(retryErr)
 				if !strings.Contains(logs.String(), `"attempt":2`) {
 					t.Fatal("retry attempt count missing")
 				}
 				recovered.Store(true)
 				now = now.Add(time.Minute)
-				status, err = service.Refresh(t.Context(), cfg)
+				status, err = refresh(t.Context(), cfg)
 				if err != nil || status.Status != StatusAuthenticated {
 					t.Fatalf("recovery = %+v, %v", status, err)
 				}
@@ -2447,7 +2490,9 @@ func TestOAuthFailuresPreserveTokensAndRedactSecrets(t *testing.T) {
 			t.Fatalf("retry after timeout = %v, want backoff", err)
 		}
 	})
-	t.Run("Should share one refresh across concurrent services and cancel a waiter", func(t *testing.T) {
+	// Invariant: a started renewal commits the rotated grant if its owner is canceled.
+	// Owner: OAuth grant lifecycle. Canonical suite: concurrent SDK refresh.
+	t.Run("Should share one renewal and persist a rotated grant after owner cancellation", func(t *testing.T) {
 		t.Parallel()
 		started, release := make(chan struct{}), make(chan struct{})
 		unblock := sync.OnceFunc(func() { close(release) })
@@ -2465,15 +2510,21 @@ func TestOAuthFailuresPreserveTokensAndRedactSecrets(t *testing.T) {
 			case <-r.Context().Done():
 				return
 			}
-			writeManagerTestResponse(t, w, `{"access_token":"renewed","expires_in":3600,"token_type":"Bearer"}`)
+			writeManagerTestResponse(t, w,
+				`{"access_token":"renewed","refresh_token":"rotated","expires_in":3600,"token_type":"Bearer"}`)
 		}))
 		t.Cleanup(func() { unblock(); server.Close() })
 		store := &observedRefreshStore{TokenStore: &adapterTestStore{}, reads: make(chan struct{}, 32)}
 		generation := NewMutationGeneration()
 		first, cfg := newPreRegisteredTestService(t, store, server, WithMutationGeneration(generation))
 		second, _ := newPreRegisteredTestService(t, store, server, WithMutationGeneration(generation))
+		background, err := NewManager(first)
+		if err != nil {
+			t.Fatal(err)
+		}
 		token := managerBoundToken(t, cfg, "expired")
 		token.RefreshToken = "refresh"
+		token.ExpiresAt = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 		if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
 			t.Fatal(err)
 		}
@@ -2482,7 +2533,7 @@ func TestOAuthFailuresPreserveTokensAndRedactSecrets(t *testing.T) {
 		owner, cancelOwner := context.WithCancel(ctx)
 		defer cancelOwner()
 		results := make(chan error, 8)
-		go func() { _, err := first.Refresh(owner, cfg); results <- err }()
+		go func() { _, err := background.RefreshIfDue(owner, cfg); results <- err }()
 		select {
 		case <-started:
 		case <-ctx.Done():
@@ -2520,6 +2571,34 @@ func TestOAuthFailuresPreserveTokensAndRedactSecrets(t *testing.T) {
 		}
 		if requests.Load() != 1 {
 			t.Fatalf("refresh requests = %d, want 1", requests.Load())
+		}
+		saved, err := store.GetMCPAuthToken(t.Context(), cfg.Target)
+		if err != nil || saved.AccessToken != "renewed" || saved.RefreshToken != "rotated" {
+			t.Fatalf("rotated refresh grant did not persist: %v", err)
+		}
+	})
+	t.Run("Should leave a grant with no expiry alone during background renewal", func(t *testing.T) {
+		t.Parallel()
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			requests.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(server.Close)
+		store := &adapterTestStore{}
+		service, cfg := newPreRegisteredTestService(t, store, server)
+		manager, err := NewManager(service)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token := managerBoundToken(t, cfg, "valid")
+		token.RefreshToken = "refresh"
+		if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		status, err := manager.RefreshIfDue(t.Context(), cfg)
+		if err != nil || status.Status != StatusAuthenticated || requests.Load() != 0 {
+			t.Fatalf("background renewal = %+v, %v, requests = %d", status, err, requests.Load())
 		}
 	})
 	t.Run("Should preserve the existing token without returning OAuth secrets", func(t *testing.T) {

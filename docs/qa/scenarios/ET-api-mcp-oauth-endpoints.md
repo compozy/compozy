@@ -137,8 +137,11 @@ The OAuth adapter and executor suites cover these fixture walks.
 5. Release the grant response. Confirm status reports `authenticated` and the issuer received one grant.
 6. Repeat with a transient issuer error. Confirm consecutive status reads honor the refresh backoff.
 7. Repeat with `invalid_grant`. Confirm status reports `needs_login` and subsequent reads send no grant.
+8. Repeat with a project server that waits for consent or is off. Confirm that it sends no grant.
 
-`TestSettingsRuntimeSurfaceMCPAuthAllowsOperatorLoopback` covers both triggers with real SQLite and HTTP.
+`TestSettingsRuntimeSurfaceMCPAuthAllowsOperatorLoopback` covers the triggers and consent with
+SQLite and HTTP. `TestOAuthFailuresPreserveTokensAndRedactSecrets` covers backoff, grant rejection,
+and persistence of a rotated token after cancellation.
 
 QA impact 2026-11-26 (#2007), using only local OAuth and MCP fixtures:
 

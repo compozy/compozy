@@ -218,12 +218,8 @@ func (s *Service) serializedRefresh(
 	if err := ctx.Err(); err != nil {
 		return Status{}, false, err
 	}
-	// Foreground discovery can time out while a started renewal still owns a rotating grant.
-	refreshParent := ctx
-	if !dueOnly {
-		refreshParent = context.WithoutCancel(ctx)
-	}
-	refreshCtx, cancel := context.WithTimeout(refreshParent, s.refreshTimeout)
+	// Persist the rotating grant even if its caller stops waiting after renewal starts.
+	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.refreshTimeout)
 	defer cancel()
 	generation, err := s.generation.Snapshot(cfg.Target)
 	if err != nil {

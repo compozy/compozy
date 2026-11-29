@@ -214,10 +214,7 @@ func (s *Service) readStoredStatus(ctx context.Context, cfg ServerConfig) (Statu
 			return s.unresolvedTokenStatus(cfg, err)
 		}
 		if errors.Is(err, ErrTokenNotFound) {
-			if cfg.Implicit {
-				cfg.Type = ""
-			}
-			return statusFromToken(cfg, nil, s.now()), nil
+			return s.statusWithoutToken(ctx, cfg)
 		}
 		return Status{}, err
 	}
@@ -237,6 +234,31 @@ func (s *Service) readStoredStatus(ctx context.Context, cfg ServerConfig) (Statu
 		return s.invalidTokenStatus(cfg, diagnostic), nil
 	}
 	return s.statusWithRemoteRejection(cfg, s.storedTokenStatus(ctx, cfg, token, registration))
+}
+
+func (s *Service) statusWithoutToken(ctx context.Context, cfg ServerConfig) (Status, error) {
+	if !cfg.Implicit {
+		return statusFromToken(cfg, nil, s.now()), nil
+	}
+	if s.registrations != nil {
+		registration, err := s.loadTokenRegistration(ctx, cfg.Target)
+		if err != nil && !errors.Is(err, ErrRegistrationNotFound) {
+			return s.unresolvedTokenStatus(cfg, err)
+		}
+		if err == nil {
+			fingerprint, err := ServerDefinitionFingerprint(cfg)
+			if err != nil {
+				return Status{}, err
+			}
+			// A matching registration identifies an OAuth remote after the issuer rejects its grant.
+			if registration.DefinitionFingerprint == fingerprint &&
+				registration.ResourceURL == firstNonEmpty(cfg.ResourceURL, cfg.RemoteURL) {
+				return statusFromToken(cfg, nil, s.now()), nil
+			}
+		}
+	}
+	cfg.Type = ""
+	return statusFromToken(cfg, nil, s.now()), nil
 }
 
 func (s *Service) statusWithRemoteRejection(cfg ServerConfig, status Status) (Status, error) {
