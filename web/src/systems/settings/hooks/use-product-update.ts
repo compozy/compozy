@@ -2,7 +2,7 @@ import { useIsMutating, useMutationState, useQuery, type Mutation } from "@tanst
 import { useEffect, useState } from "react";
 
 import { settingsKeys } from "../lib/query-keys";
-import { isRestartStatusUnreachable, settingsRestartStatusOptions } from "../lib/query-options";
+import { isTerminalRestartError, settingsRestartStatusOptions } from "../lib/query-options";
 import { isTerminalRestartStatus } from "../lib/restart-status";
 import {
   settingsProductUpdate,
@@ -44,7 +44,7 @@ export function useProductUpdate() {
   const restarting =
     restartOperationId !== null &&
     !isTerminalRestartStatus(restart.data?.status ?? null) &&
-    (!restart.isError || isRestartStatusUnreachable(restart.error));
+    !isTerminalRestartError(restart.error);
   const applying = requesting || restarting;
   const product = query.data ? settingsProductUpdate(query.data) : null;
   const applyError = applying ? null : (latest?.error ?? null);

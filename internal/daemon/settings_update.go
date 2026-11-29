@@ -150,6 +150,13 @@ func (c settingsUpdateController) restartInstalledTarget(ctx context.Context) (c
 	targets := []compozyupdate.Target{compozyupdate.TargetRuntime}
 	operation, err := c.restart(ctx)
 	if err != nil {
+		if blocked, ok := errors.AsType[*compozyupdate.BlockedError](err); ok {
+			return core.SettingsUpdateApply{
+				Targets: targets, Status: compozyupdate.ApplyStatusBlocked,
+				OperationID: blocked.Operation.ID, Message: "An update operation is already active.",
+				Holder: blocked.Operation.Holder,
+			}, nil
+		}
 		return core.SettingsUpdateApply{
 			Targets: targets, Status: compozyupdate.ApplyStatusFailed, Message: err.Error(),
 		}, err

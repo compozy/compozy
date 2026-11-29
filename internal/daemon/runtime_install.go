@@ -16,6 +16,13 @@ import (
 	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
+const (
+	installedVersionProbeTimeout   = 2 * time.Second
+	installedVersionProbeWaitDelay = time.Second
+	installedVersionProbeRetry     = 30 * time.Second
+	installedVersionProbeLimit     = 256
+)
+
 // runtimeInstall keeps the launch path and file identity from before any update.
 type runtimeInstall struct {
 	runningPath string
@@ -30,12 +37,41 @@ type runtimeInstall struct {
 
 func newRuntimeInstall(runningPath, launchPath string, runningFile os.FileInfo) *runtimeInstall {
 	installPath := compozyupdate.RuntimeInstallPath(runningPath)
-	if installPath == runningPath && filepath.IsAbs(launchPath) && runningFile != nil {
-		if info, err := os.Stat(launchPath); err == nil && os.SameFile(info, runningFile) {
-			installPath = compozyupdate.RuntimeInstallPath(launchPath)
+	if installPath == runningPath && runningFile != nil {
+		if launch := matchingLaunchPath(launchPath, runningFile); launch != "" {
+			installPath = compozyupdate.RuntimeInstallPath(launch)
 		}
 	}
 	return &runtimeInstall{runningPath: runningPath, runningFile: runningFile, installPath: installPath}
+}
+
+func matchingLaunchPath(launchPath string, runningFile os.FileInfo) string {
+	path, err := exec.LookPath(launchPath)
+	if err != nil && !errors.Is(err, exec.ErrDot) {
+		return ""
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return ""
+	}
+	info, err := statResolvedExecutable(absolute)
+	if err != nil || !os.SameFile(info, runningFile) {
+		return ""
+	}
+	return absolute
+}
+
+func statResolvedExecutable(path string) (os.FileInfo, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(filepath.Dir(target))
+	if err != nil {
+		return nil, err
+	}
+	info, statErr := root.Stat(filepath.Base(target))
+	return info, errors.Join(statErr, root.Close())
 }
 
 func currentExecutableFile(path string) os.FileInfo {
@@ -106,18 +142,18 @@ func (r *runtimeInstall) installedVersion(ctx context.Context, installed os.File
 	}
 	r.probedFile = installed
 	r.probedVersion = probeInstalledVersion(ctx, r.installPath)
-	r.probeRetryAt = time.Now().Add(30 * time.Second)
+	r.probeRetryAt = time.Now().Add(installedVersionProbeRetry)
 	return r.probedVersion
 }
 
 func probeInstalledVersion(ctx context.Context, path string) string {
-	probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), installedVersionProbeTimeout)
 	defer cancel()
 	// #nosec G204 -- the binary is this daemon's install path and the argument is fixed.
 	command := exec.CommandContext(probeCtx, path, "--version")
 	command.Env = procutil.FilteredDaemonEnv(nil)
-	command.WaitDelay = time.Second
-	output := &restartPreflightOutput{limit: 256}
+	command.WaitDelay = installedVersionProbeWaitDelay
+	output := &restartPreflightOutput{limit: installedVersionProbeLimit}
 	command.Stdout = output
 	if err := command.Run(); err != nil || output.truncated {
 		return ""

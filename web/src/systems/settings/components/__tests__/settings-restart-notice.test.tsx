@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { statusKeys } from "@/systems/status";
 import { statusFixture } from "@/systems/status/mocks";
 
+import { getSettingsUpdate } from "../../adapters/settings-api";
 import { settingsKeys } from "../../lib/query-keys";
 import {
   settingsUpdateApplyingFixture,
@@ -12,6 +13,11 @@ import {
 } from "../../mocks/settings-update-fixture";
 import { RuntimeRestartNoticeHost } from "../runtime-restart-notice-host";
 import { SettingsRestartNotice } from "../settings-restart-notice";
+
+vi.mock("../../adapters/settings-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../../adapters/settings-api")>()),
+  getSettingsUpdate: vi.fn(),
+}));
 
 describe("SettingsRestartNotice", () => {
   it("Should expose restart-request progress through the action contract", () => {
@@ -94,9 +100,9 @@ describe("SettingsRestartNotice", () => {
   });
 
   it("Should offer a restart only for a displaced executable outside an active update", async () => {
-    const queryClient = new QueryClient();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    vi.mocked(getSettingsUpdate).mockImplementation(() => new Promise(() => {}));
     queryClient.setQueryData(statusKeys.current(), statusFixture);
-    queryClient.setQueryData(settingsKeys.updateStatus(), settingsUpdateStatusFixture);
     queryClient.setQueryData(settingsKeys.applyRecords({ limit: 1 }), { entries: [] });
     render(
       <QueryClientProvider client={queryClient}>
@@ -111,6 +117,11 @@ describe("SettingsRestartNotice", () => {
         daemon: { ...statusFixture.daemon, runtime_restart: { replacement_available: true } },
       });
     });
+    expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
+
+    act(() => {
+      queryClient.setQueryData(settingsKeys.updateStatus(), settingsUpdateStatusFixture);
+    });
     expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
 
     act(() => {
@@ -119,6 +130,16 @@ describe("SettingsRestartNotice", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull()
     );
+
+    act(() => {
+      queryClient.setQueryData(settingsKeys.updateStatus(), settingsUpdateStatusFixture);
+    });
+    expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
+    vi.mocked(getSettingsUpdate).mockRejectedValue(new Error("Update status unavailable"));
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: settingsKeys.updateStatus() });
+    });
+    expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
   });
 });
 

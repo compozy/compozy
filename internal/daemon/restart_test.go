@@ -1776,12 +1776,23 @@ func TestRestartExecutableSurvivesBinarySwap(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		install := newRuntimeInstall(oldPath, launchPath, running)
+		cwd, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		relative, err := filepath.Rel(cwd, launchPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		install := newRuntimeInstall(oldPath, relative, running)
 		if err := os.Remove(launchPath); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(replacement, launchPath); err != nil {
 			t.Fatal(err)
+		}
+		if got := newRuntimeInstall(oldPath, relative, running).installPath; got != oldPath {
+			t.Fatalf("unrelated launch path selected %q, want %q", got, oldPath)
 		}
 		if got := install.restartStatus(t.Context()); got == nil || got.InstalledVersion != "1.2.3" {
 			t.Fatalf("replacement restart status = %#v, want installed version 1.2.3", got)

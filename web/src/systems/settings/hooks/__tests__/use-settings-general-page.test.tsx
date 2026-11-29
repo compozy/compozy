@@ -50,6 +50,7 @@ import {
   updateSettingsGeneral,
 } from "@/systems/settings/adapters/settings-api";
 import { resetSettingsRestartStore } from "@/systems/settings/stores/use-settings-restart-store";
+import { settingsKeys } from "@/systems/settings/lib/query-keys";
 import {
   settingsUpdateBothAvailableFixture,
   settingsUpdateStagedFixture,
@@ -313,7 +314,7 @@ describe("useSettingsGeneralPage", () => {
     });
   });
 
-  it("Should observe restart progress when the update target is already installed", async () => {
+  it("Should keep the installed-target update pending until restart completes", async () => {
     vi.mocked(applySettingsUpdate).mockResolvedValue({
       targets: ["runtime"],
       status: "accepted",
@@ -326,7 +327,9 @@ describe("useSettingsGeneralPage", () => {
       operation_id: "restart-installed",
       status: "stopping",
     });
-    const { wrapper } = createWrapper();
+    const { wrapper, queryClient } = createWrapper();
+    const queryKey = settingsKeys.restartStatus("restart-installed");
+    queryClient.setQueryDefaults(queryKey, { retryDelay: 0 });
     const { result } = renderHook(() => useSettingsGeneralPage(), { wrapper });
     await waitFor(() => expect(result.current.update.data).toBeTruthy());
 
@@ -336,6 +339,25 @@ describe("useSettingsGeneralPage", () => {
       expect(getSettingsRestartStatus).toHaveBeenCalledWith("restart-installed", expect.anything());
       expect(result.current.updateActions.isApplying).toBe(true);
     });
+
+    vi.mocked(getSettingsRestartStatus).mockRejectedValue(
+      Object.assign(new Error("Daemon temporarily unavailable"), { status: 503 })
+    );
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey });
+    });
+    expect(queryClient.getQueryState(queryKey)?.status).toBe("error");
+    expect(result.current.updateActions.isApplying).toBe(true);
+
+    vi.mocked(getSettingsRestartStatus).mockResolvedValue({
+      ...settingsRestartStatusFixture,
+      operation_id: "restart-installed",
+      status: "ready",
+    });
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey });
+    });
+    await waitFor(() => expect(result.current.updateActions.isApplying).toBe(false));
   });
 
   it("Should keep a blocked apply answer verbatim instead of reporting success", async () => {

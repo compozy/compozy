@@ -4030,6 +4030,7 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	addRuntimeRestartSchemas(baseline)
 	artifactRead := baseline["paths"].(map[string]any)["/api/workspaces/{workspace_id}/tool-artifacts/{artifact_id}"].(map[string]any)["get"].(map[string]any)
 	parameters := artifactRead["parameters"].([]any)
 	artifactRead["parameters"] = append(parameters, map[string]any{
@@ -4454,6 +4455,26 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	if addWindowOpenInsertEdge(baseline) == 0 {
 		t.Fatal("approved insert_edge addition: no historical window spec schemas found")
 	}
+}
+
+// Daemon status and update apply expose optional restart fields while a replacement is pending.
+func addRuntimeRestartSchemas(baseline map[string]any) {
+	paths := baseline["paths"].(map[string]any)
+	status := paths["/api/status"].(map[string]any)["get"].(map[string]any)
+	apply := paths["/api/settings/update/apply"].(map[string]any)["post"].(map[string]any)
+	for _, key := range []string{"responses", "200", "content", "application/json", "schema", "properties"} {
+		status = status[key].(map[string]any)
+		apply = apply[key].(map[string]any)
+	}
+	daemon := status["daemon"].(map[string]any)["properties"].(map[string]any)
+	daemon["runtime_restart"] = map[string]any{
+		"type": "object", "nullable": true, "required": []any{"replacement_available"},
+		"properties": map[string]any{
+			"installed_version":     map[string]any{"type": "string"},
+			"replacement_available": map[string]any{"type": "boolean"},
+		},
+	}
+	apply["restart_operation_id"] = map[string]any{"type": "string"}
 }
 
 func addWindowOpenInsertEdge(value any) int {

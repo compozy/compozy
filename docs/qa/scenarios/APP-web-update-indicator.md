@@ -42,6 +42,10 @@ Branches to walk:
   about the session and that the tab reconnects to the installed version;
 - repeat with **Update** when the target version is already installed. Confirm that
   the response contains a restart operation ID and that the update journal records no new download;
+- keep an update active while the daemon needs a restart. Confirm that the notice hides its restart
+  action. Confirm that a direct restart request reports a conflict and that the update completes.
+- return a temporary 503 from the restart status route. Confirm that the browser keeps showing
+  progress until the restart reaches its final status.
 - if a prompt fails before the restart, confirm that the failure gives restart guidance.
   Confirm that the notice clears after the replacement daemon starts;
 - staged (the app is closed while a browser applies): the pill disappears; Settings explains that

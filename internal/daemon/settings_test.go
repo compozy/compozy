@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1972,6 +1973,127 @@ func TestSettingsUpdateControllerGetUpdate(t *testing.T) {
 }
 
 func TestSettingsUpdateControllerMutations(t *testing.T) {
+	// A journal owner excludes manual restart until the owning coordinator requests it.
+	t.Run("Should reserve an active update restart for its executor", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		d := newTestDaemon(t, homePaths, testConfigPtr(t, homePaths))
+		d.startedAt = time.Now().UTC()
+		d.pid = func() int { return 4242 }
+		d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
+			return restartProcessStub{pid: 9001}, nil
+		}
+		signals := 0
+		d.signalProcess = func(int, syscall.Signal) error {
+			signals++
+			return nil
+		}
+		store, err := compozyupdate.NewOperationStore(homePaths, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		targets := []compozyupdate.Target{compozyupdate.TargetRuntime}
+		holder := daemonSettingsHolder(t)
+		operation, err := store.Acquire(ctx, daemonSettingsOperationRequest(holder, targets))
+		if err != nil {
+			t.Fatal(err)
+		}
+		controller := newSettingsUpdateController(d, stubSettingsUpdateManager{
+			store: store,
+			snapshotFn: func(context.Context) (compozyupdate.MultiState, error) {
+				return compozyupdate.MultiState{Runtime: compozyupdate.RuntimeTrackState{LatestVersion: "1.2.3"}}, nil
+			},
+		})
+		controller.restartStatus = func(context.Context) *contract.RuntimeRestartPayload {
+			return &contract.RuntimeRestartPayload{ReplacementAvailable: true, InstalledVersion: "1.2.3"}
+		}
+		// Model an update acquisition after the shortcut's snapshot.
+		result, err := controller.ApplyUpdate(ctx, targets)
+		if err != nil || result.Status != compozyupdate.ApplyStatusBlocked || result.OperationID != operation.ID {
+			t.Fatalf("ApplyUpdate() = %#v, %v, want blocked by %q", result, err, operation.ID)
+		}
+		restart := settingsRestartController{daemon: d}
+		if _, err := restart.RequestRestart(ctx); core.StatusForSettingsError(err) != http.StatusConflict ||
+			!strings.Contains(err.Error(), "update is already active") {
+			t.Fatalf("manual restart error = %v, want actionable conflict", err)
+		}
+		coordinatorCtx := compozyupdate.WithRestartExecutor(ctx, holder.ExecutorGeneration)
+		if _, err := d.RequestRestart(coordinatorCtx); !errors.Is(err, compozyupdate.ErrExecutorFenced) {
+			t.Fatalf("premature coordinator restart error = %v, want executor fenced", err)
+		}
+		for _, phase := range []compozyupdate.OperationPhase{
+			compozyupdate.PhaseDownloading, compozyupdate.PhaseVerifying,
+			compozyupdate.PhaseSwapping, compozyupdate.PhaseRestarting,
+		} {
+			transition := compozyupdate.Transition{
+				Kind: compozyupdate.TransitionPhase, Actor: holder.Surface, Target: compozyupdate.TargetRuntime,
+				Phase: phase, Percent: -1,
+			}
+			if phase == compozyupdate.PhaseSwapping {
+				transition.BackupPath = filepath.Join(homePaths.HomeDir, "runtime-backup")
+			}
+			if phase == compozyupdate.PhaseRestarting {
+				transition.RestartFrom = compozyupdate.DaemonIdentity{PID: d.pid(), StartedAt: d.startedAt}
+			}
+			operation, err = store.Transition(
+				ctx,
+				operation.ID,
+				holder.ExecutorGeneration,
+				operation.Revision,
+				transition,
+			)
+			if err != nil {
+				t.Fatalf("Transition(%s): %v", phase, err)
+			}
+		}
+		if _, err := d.RequestRestart(
+			compozyupdate.WithRestartExecutor(ctx, "replaced-executor"),
+		); !errors.Is(
+			err,
+			compozyupdate.ErrExecutorFenced,
+		) {
+			t.Fatalf("stale coordinator restart error = %v, want executor fenced", err)
+		}
+		if op, err := restart.RequestRestart(coordinatorCtx); err != nil || op.Status != "stopping" || signals != 1 {
+			t.Fatalf("coordinator restart = %#v, %v, signals=%d, want stopping and one signal", op, err, signals)
+		}
+	})
+
+	// An accepted manual restart excludes journal acquisition until it signals shutdown.
+	t.Run("Should hold off update acquisition through the shutdown signal", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		d := newTestDaemon(t, homePaths, testConfigPtr(t, homePaths))
+		d.startedAt = time.Now().UTC()
+		d.pid = func() int { return 4242 }
+		d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
+			return restartProcessStub{pid: 9001}, nil
+		}
+		store, err := compozyupdate.NewOperationStore(homePaths, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := daemonSettingsOperationRequest(
+			daemonSettingsHolder(t),
+			[]compozyupdate.Target{compozyupdate.TargetRuntime},
+		)
+		d.signalProcess = func(int, syscall.Signal) error {
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			if op, acquireErr := store.Acquire(ctx, request); acquireErr == nil || op != nil {
+				t.Fatalf("Acquire() during restart signal = %#v, %v, want no acquisition", op, acquireErr)
+			}
+			return nil
+		}
+		if op, err := d.RequestRestart(t.Context()); err != nil || op.Status != RestartStatusStopping {
+			t.Fatalf("RequestRestart() = %#v, %v, want stopping", op, err)
+		}
+		if _, err := store.Acquire(t.Context(), request); err != nil {
+			t.Fatalf("Acquire() after the signal: %v", err)
+		}
+	})
+
 	t.Run("Should defer recovery guidance while an update owns the restart", func(t *testing.T) {
 		t.Parallel()
 		store := newDaemonSettingsOperationStore(t)
@@ -2043,9 +2165,11 @@ func TestSettingsUpdateControllerMutations(t *testing.T) {
 		t.Parallel()
 		installPath := filepath.Join(t.TempDir(), "compozy")
 		backupPath := filepath.Join(filepath.Dir(installPath), ".compozy.compozy-backup-123")
+		launches := 0
 		d := &Daemon{
 			executable: func() (string, error) { return backupPath, nil },
 			startDetached: func(_ context.Context, req detachedStartRequest) (restartProcess, error) {
+				launches++
 				if req.binary != installPath || !slices.Contains(req.args, "update-coordinator") {
 					t.Fatalf("detached launch = %#v, want coordinator from %q", req, installPath)
 				}
@@ -2056,6 +2180,9 @@ func TestSettingsUpdateControllerMutations(t *testing.T) {
 			ID: "op-update", Holder: &compozyupdate.Holder{ExecutorGeneration: "gen-update"},
 		}); err != nil {
 			t.Fatal(err)
+		}
+		if launches != 1 {
+			t.Fatalf("coordinator launches = %d, want 1", launches)
 		}
 	})
 

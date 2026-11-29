@@ -60,6 +60,9 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 			manager.finalizeCalls != 1 || manager.restoreCalls != 0 {
 			t.Fatalf("runtime/manager calls = %#v/%#v, want one successful lifecycle", runtime, manager)
 		}
+		if got := runtime.restartGeneration; got != operation.Holder.ExecutorGeneration {
+			t.Fatalf("restart generation = %q, want current update executor", got)
+		}
 		assertEventOrder(t, events.snapshot(), []OperationEventName{
 			EventOperationAcquired,
 			EventDownloadProgress,
@@ -273,15 +276,16 @@ func (s *coordinatorManagerStub) Finalize(AppliedBinary) error {
 }
 
 type coordinatorRuntimeStub struct {
-	lock             coordinatorMutationLockStub
-	lockAcquireCalls int
-	restartCalls     int
-	healthCalls      int
-	restartErr       error
-	healthErr        error
-	installedApp     InstalledApp
-	identity         DaemonIdentity
-	healthVersion    string
+	lock              coordinatorMutationLockStub
+	lockAcquireCalls  int
+	restartCalls      int
+	restartGeneration string
+	healthCalls       int
+	restartErr        error
+	healthErr         error
+	installedApp      InstalledApp
+	identity          DaemonIdentity
+	healthVersion     string
 }
 
 func (s *coordinatorRuntimeStub) AcquireMutationLock(context.Context) (MutationLock, error) {
@@ -289,8 +293,9 @@ func (s *coordinatorRuntimeStub) AcquireMutationLock(context.Context) (MutationL
 	return &s.lock, nil
 }
 
-func (s *coordinatorRuntimeStub) RestartDaemon(context.Context) error {
+func (s *coordinatorRuntimeStub) RestartDaemon(ctx context.Context) error {
 	s.restartCalls++
+	s.restartGeneration = RestartExecutor(ctx)
 	return s.restartErr
 }
 

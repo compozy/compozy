@@ -48,7 +48,7 @@ func newRelaunchHelper(cfg *RelaunchHelperConfig) *relaunchHelper {
 	// The executable can move while the helper waits for the old daemon to stop.
 	path, err := normalized.Executable()
 	if err == nil {
-		info, statErr := os.Stat(path)
+		info, statErr := statResolvedExecutable(path)
 		if statErr != nil {
 			info = nil
 		}

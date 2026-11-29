@@ -7,6 +7,7 @@ import { triggerSettingsRestart } from "../adapters/settings-api";
 import { settingsKeys } from "../lib/query-keys";
 import {
   isRestartStatusUnreachable,
+  isTerminalRestartError,
   settingsApplyRecordsOptions,
   settingsRestartStatusOptions,
 } from "../lib/query-options";
@@ -50,10 +51,9 @@ export function useSettingsRestart() {
   const statusQuery = useQuery(settingsRestartStatusOptions(operationId));
   const daemonStatusQuery = useQuery({ ...statusOptions(), select: selectRestartReadiness });
   const applyRecordsQuery = useQuery(settingsApplyRecordsOptions({ limit: 1 }));
-  // The daemon is unreachable while it restarts: transport failures keep polling on "Restarting…".
-  // An HTTP error ends the operation and falls back to "Restart needed" and its Restart action.
+  // A temporary daemon outage keeps polling until the operation ends or becomes inaccessible.
   const isStatusUnreachable = isRestartStatusUnreachable(statusQuery.error);
-  const resolvedOperationId = statusQuery.isError && !isStatusUnreachable ? null : operationId;
+  const resolvedOperationId = isTerminalRestartError(statusQuery.error) ? null : operationId;
   // Polling continues through a slow restart; past a normal restart's length the notice adds
   // guidance. The outage counts from the restart's start, which survives a page refresh, or else
   // from the last successful read for an operation this tab did not start.

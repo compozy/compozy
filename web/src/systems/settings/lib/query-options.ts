@@ -332,7 +332,7 @@ export function isRestartStatusUnreachable(error: Error | null): boolean {
   return error !== null && getErrorStatus(error) === null;
 }
 
-function isTerminalRestartError(error: Error | null): boolean {
+export function isTerminalRestartError(error: Error | null): boolean {
   const status = getErrorStatus(error);
   return status === 403 || status === 404;
 }

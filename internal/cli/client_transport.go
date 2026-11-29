@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 
 	"net/http"
 	"net/url"
@@ -244,6 +245,7 @@ type clientReaderRequest struct {
 	Path           string
 	Query          url.Values
 	Body           io.Reader
+	Headers        http.Header
 	Accept         string
 	ContentType    string
 	ContentLength  int64
@@ -275,6 +277,7 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 		return nil, fmt.Errorf("cli: build %s %s request: %w", options.Method, options.Path, err)
 	}
 	req.Header.Set("User-Agent", defaultUserAgentName)
+	maps.Copy(req.Header, options.Headers)
 	if options.ContentLength > 0 {
 		req.ContentLength = options.ContentLength
 	}
