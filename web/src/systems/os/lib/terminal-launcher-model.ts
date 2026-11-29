@@ -14,8 +14,6 @@ export interface TerminalLauncherDestination {
   label: string;
   /** Why a terminal cannot start here (the project folder is gone); `null` when it can. */
   unavailableReason: string | null;
-  /** A worktree row's checkout path, when the listing carries it. */
-  path?: string;
 }
 
 /** The slice of a worktree row the launcher reads. */
@@ -68,7 +66,6 @@ export function terminalLauncherDestinations(
         worktreeId: worktree.id,
         label: worktree.name,
         unavailableReason: null,
-        ...(worktree.path ? { path: worktree.path } : {}),
       });
     }
   }
@@ -94,6 +91,21 @@ export function terminalLauncherProjectDestinations(
 ): TerminalLauncherDestination[] {
   return terminalLauncherDestinations([project], worktrees, profile).filter(
     destination => destination.workspaceId === project.id
+  );
+}
+
+/**
+ * One project's ready worktree checkouts of every profile in the listing. The
+ * terminal head matches a terminal's `cwd` and profile against them.
+ */
+export function terminalWorktreeCheckouts(
+  projectId: string,
+  worktrees: readonly TerminalLauncherWorktree[] = []
+): { label: string; path: string; profile: string }[] {
+  return worktrees.flatMap(worktree =>
+    worktree.workspace_id === projectId && worktree.state === "ready" && worktree.path
+      ? [{ label: worktree.name, path: worktree.path, profile: worktree.profile_name }]
+      : []
   );
 }
 

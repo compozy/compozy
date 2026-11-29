@@ -175,7 +175,8 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
       workspaceId,
       coordinator,
       retargetSearch,
-      offersWorktrees: !isRemote && !profile.aggregate,
+      readsWorktrees: !isRemote,
+      offersWorktrees: !profile.aggregate,
     },
     // The mutation's own onError still toasts the refusal; the window only needs the outcome.
     close: terminalId =>

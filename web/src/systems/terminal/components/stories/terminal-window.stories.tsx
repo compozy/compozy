@@ -152,15 +152,19 @@ const WORKTREE_ACTIONS: TerminalWindowAppProps["actions"] = {
   onOpenTerminalTab: fn(),
   onOpenTerminalTabIn: fn(),
   newTerminalWorktrees: [
+    { id: "wt-login", label: "feature-login" },
+    { id: "wt-retry", label: "fix-retry-backoff" },
+  ],
+  terminalWorktrees: [
     {
-      id: "wt-login",
       label: "feature-login",
       path: "~/.compozy/worktrees/atlas-api/feature-login",
+      profile: TERMINAL_FIXTURE_PROFILE,
     },
     {
-      id: "wt-retry",
       label: "fix-retry-backoff",
       path: "~/.compozy/worktrees/atlas-api/fix-retry-backoff",
+      profile: TERMINAL_FIXTURE_PROFILE,
     },
   ],
 };

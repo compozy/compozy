@@ -129,7 +129,7 @@ function TerminalInteractiveWindowBody({
           hostChrome={hostChrome}
           limit={limit}
           {...newTerminal}
-          worktree={terminalWorktreeLabel(terminal.cwd, actions.newTerminalWorktrees)}
+          worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
           onViewJournal={onViewJournal}
           recording={recording}
           statusExtra={headerStatusExtra}
@@ -158,7 +158,7 @@ function TerminalInteractiveWindowBody({
         hostChrome={hostChrome}
         limit={limit}
         {...newTerminal}
-        worktree={terminalWorktreeLabel(terminal.cwd, actions.newTerminalWorktrees)}
+        worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
         onStop={controller.stop}
         onStopRecording={controller.stopRecording}
         onViewJournal={onViewJournal}
@@ -225,7 +225,7 @@ function TerminalPipeWindowBody({
         hostChrome={hostChrome}
         limit={limit}
         {...newTerminal}
-        worktree={terminalWorktreeLabel(terminal.cwd, actions.newTerminalWorktrees)}
+        worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
         onSignal={
           readOnly || terminal.state !== "running" ? undefined : () => actions.onStop(terminal.id)
         }

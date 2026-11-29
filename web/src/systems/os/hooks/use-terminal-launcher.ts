@@ -26,6 +26,7 @@ import {
   terminalLauncherCreateInput,
   terminalLauncherDestinations,
   terminalLauncherProjectDestinations,
+  terminalWorktreeCheckouts,
   type TerminalLauncherDestination,
 } from "../lib/terminal-launcher-model";
 import { useDesktop } from "./use-desktop";
@@ -51,20 +52,25 @@ function terminalOpenTarget(terminal: TerminalInfo) {
 export function useTerminalProjectDestinations(
   projectId: string | null,
   { enabled = true }: { enabled?: boolean } = {}
-): { destinations: TerminalLauncherDestination[]; loading: boolean } {
+): {
+  destinations: TerminalLauncherDestination[];
+  checkouts: ReturnType<typeof terminalWorktreeCheckouts>;
+  loading: boolean;
+} {
   const workspace = useActiveWorkspace();
   const profile = useProfileReadScope();
   const reads = enabled && projectId !== null;
   // The project's own listing: the cache the Files root picker reads, kept fresh by the catalog stream.
   const worktrees = useWorktrees(projectId, { enabled: reads });
   const project = reads ? workspace.workspaces.find(item => item.id === projectId) : undefined;
-  if (!project) return { destinations: [], loading: false };
+  if (!project) return { destinations: [], checkouts: [], loading: false };
   return {
     destinations: terminalLauncherProjectDestinations(
       project,
       worktrees.data?.worktrees,
       profile.destination
     ),
+    checkouts: terminalWorktreeCheckouts(project.id, worktrees.data?.worktrees),
     loading: worktrees.isLoading === true,
   };
 }

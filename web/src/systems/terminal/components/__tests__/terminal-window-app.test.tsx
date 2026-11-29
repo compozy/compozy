@@ -179,15 +179,21 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(actions.onOpenTerminalTab).not.toHaveBeenCalled();
   });
 
-  // Invariant (#1606): a terminal whose cwd sits in a worktree checkout names that worktree in
-  // its head; a project-root terminal shows no worktree.
+  // Invariant (#1606): a terminal whose cwd sits in a worktree checkout of its own profile names
+  // that worktree in its head, also when New offers no worktree (All profiles). A project-root
+  // terminal shows no worktree.
   it("Should name the worktree a terminal runs in", async () => {
-    const worktrees = [
-      { id: "wt-feature", label: "feature-login", path: "/work/atlas-api/feature-login" },
+    const checkouts = [
+      { label: "other-login", path: "/work/atlas-api/feature-login", profile: "personal" },
+      {
+        label: "feature-login",
+        path: "/work/atlas-api/feature-login",
+        profile: DEV_SERVER_TERMINAL.profile_name,
+      },
     ];
     const inWorktree = { ...DEV_SERVER_TERMINAL, cwd: "/work/atlas-api/feature-login/src" };
     const { rerender, actions } = renderWindow({
-      actions: stubWindowActions({ newTerminalWorktrees: worktrees }),
+      actions: stubWindowActions({ newTerminalWorktrees: [], terminalWorktrees: checkouts }),
       terminals: [inWorktree],
     });
 

@@ -60,6 +60,7 @@ export function useTerminalWindowHostActions(
     onOpenTerminalTab: () => newTab.openTab(null),
     onOpenTerminalTabIn: newTab.openTab,
     newTerminalWorktrees: newTab.worktrees,
+    terminalWorktrees: newTab.checkouts,
     onCloseTerminal: input.close,
     closePending: input.closePending,
     onStop: input.stop,
