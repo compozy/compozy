@@ -216,6 +216,33 @@ describe("TerminalWindowApp — S1 states", () => {
       />
     );
     expect(screen.queryByTestId("terminal-worktree-chip")).not.toBeInTheDocument();
+
+    // A Windows daemon reports native paths: a subfolder of the checkout still names it.
+    rerender(
+      <TerminalWindowApp
+        actions={stubWindowActions({
+          terminalWorktrees: [
+            {
+              label: "feature-login",
+              path: "C:\\work\\atlas-api\\feature-login",
+              profile: DEV_SERVER_TERMINAL.profile_name,
+            },
+          ],
+        })}
+        engineLoader={stubEngineLoader}
+        inputRequests={[]}
+        journal={<div data-testid="journal-slot">journal</div>}
+        limit={TERMINAL_LIMIT}
+        profile={TERMINAL_FIXTURE_PROFILE}
+        socketFactory={silentSocketFactory}
+        terminals={[{ ...inWorktree, cwd: "C:\\work\\atlas-api\\feature-login\\src" }]}
+        viewerId={TERMINAL_FIXTURE_VIEWER}
+        workspaceId="ws-atlas"
+      />
+    );
+    expect(await screen.findByTestId("terminal-worktree-chip")).toHaveAccessibleName(
+      "Worktree feature-login"
+    );
   });
 
   it("Should offer the way out of the project cap instead of a dead control", async () => {

@@ -24,12 +24,18 @@ export function terminalWorktreeLabel(
   terminal: Pick<TerminalInfo, "cwd" | "profile_name">,
   checkouts: readonly TerminalWorktreeCheckout[] | undefined
 ): string | undefined {
+  const cwd = normalizeTerminalPath(terminal.cwd);
   const match = checkouts?.find(checkout => {
     if (checkout.profile !== terminal.profile_name) return false;
-    const root = checkout.path.replace(/\/+$/, "");
-    return root !== "" && (terminal.cwd === root || terminal.cwd.startsWith(`${root}/`));
+    const root = normalizeTerminalPath(checkout.path);
+    return root !== "" && (cwd === root || cwd.startsWith(`${root}/`));
   });
   return match?.label;
+}
+
+/** One separator for POSIX and Windows paths, with no trailing separator. */
+function normalizeTerminalPath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/\/+$/, "");
 }
 
 /**
