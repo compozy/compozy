@@ -96,7 +96,7 @@ jobs:
         # Mage limits each Go test binary to 20 minutes. This limit also covers
         # discovery, compilation, and multiple invocations. The 15-minute gap
         # to the job limit covers setup, flake reporting, and artifact upload.
-        timeout-minutes: ${{ matrix.group == 'daemon' && matrix.shard_index == 2 && 15 || 45 }}
+        timeout-minutes: 45
         env:
           COMPOZY_CLOUD_TEST_POSTGRES: postgresql://cloud_test@127.0.0.1:5432/cloud_test?sslmode=disable
           CI: "true"
