@@ -132,8 +132,13 @@ describe("SettingsRestartNotice", () => {
       expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull()
     );
 
+    const active = settingsUpdateApplyingFixture.operation;
+    if (!active) throw new Error("The applying fixture needs an active update operation");
     act(() => {
-      queryClient.setQueryData(updateKey, settingsUpdateStatusFixture);
+      queryClient.setQueryData(updateKey, {
+        ...settingsUpdateApplyingFixture,
+        operation: { ...active, phase: "restarting", holder: null },
+      });
     });
     expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
     const updateError = new Error("Update status unavailable");

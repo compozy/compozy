@@ -2081,8 +2081,12 @@ func TestSettingsUpdateControllerMutations(t *testing.T) {
 		d.signalProcess = func(int, syscall.Signal) error {
 			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 			defer cancel()
-			if op, acquireErr := store.Acquire(ctx, request); acquireErr == nil || op != nil {
-				t.Fatalf("Acquire() during restart signal = %#v, %v, want no acquisition", op, acquireErr)
+			if op, acquireErr := store.Acquire(
+				ctx,
+				request,
+			); !errors.Is(acquireErr, context.DeadlineExceeded) ||
+				op != nil {
+				t.Fatalf("Acquire() during restart signal = %#v, %v, want lock wait deadline", op, acquireErr)
 			}
 			return nil
 		}

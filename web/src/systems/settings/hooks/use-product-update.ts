@@ -9,6 +9,7 @@ import {
   settingsUpdateIndicatorState,
   type ProductUpdateIndicatorState,
 } from "../lib/update-product";
+import { useSettingsRestartState } from "../stores/use-settings-restart-store";
 import type {
   SettingsUpdateApplyRequest,
   SettingsUpdateApplyResult,
@@ -39,7 +40,7 @@ export function useProductUpdate() {
       error: mutation.state.error?.message ?? null,
     }),
   }).at(-1);
-  const restartOperationId = latest?.result?.restart_operation_id ?? null;
+  const restartOperationId = useSettingsRestartState(state => state.operationId);
   const restart = useQuery(settingsRestartStatusOptions(restartOperationId));
   const restarting =
     restartOperationId !== null &&

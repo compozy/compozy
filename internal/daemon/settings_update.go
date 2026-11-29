@@ -61,8 +61,13 @@ func (c settingsUpdateController) RuntimeRestartStatus(ctx context.Context) *con
 	if restart == nil {
 		return nil
 	}
-	operation, err := c.manager.OperationStore().Read(ctx)
-	if err != nil || (operation != nil && operation.Holder != nil) {
+	store := c.manager.OperationStore()
+	operation, err := store.Read(ctx)
+	if err != nil {
+		return nil
+	}
+	blocked, err := store.BlocksManualDaemonRestart(operation)
+	if err != nil || blocked {
 		return nil
 	}
 	return restart

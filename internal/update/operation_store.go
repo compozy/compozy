@@ -123,6 +123,18 @@ func (s *OperationStore) Read(ctx context.Context) (*Operation, error) {
 	return operation, err
 }
 
+// BlocksManualDaemonRestart keeps an unfinished swap protected and permits restart recovery after the swap.
+func (s *OperationStore) BlocksManualDaemonRestart(operation *Operation) (bool, error) {
+	if operation == nil || operation.Holder == nil {
+		return false, nil
+	}
+	if operation.ActiveTarget != TargetRuntime || operation.Runtime == nil ||
+		operation.Runtime.Phase != PhaseRestarting {
+		return true, nil
+	}
+	return s.HolderLive(operation.Holder)
+}
+
 // WithDaemonRestart excludes journal acquisition through the daemon shutdown signal.
 func (s *OperationStore) WithDaemonRestart(ctx context.Context, running DaemonIdentity, restart func() error) error {
 	return s.withLock(ctx, func() error {
@@ -132,7 +144,11 @@ func (s *OperationStore) WithDaemonRestart(ctx context.Context, running DaemonId
 		}
 		generation := RestartExecutor(ctx)
 		if generation == "" {
-			if operation != nil && operation.Holder != nil {
+			blocked, err := s.BlocksManualDaemonRestart(operation)
+			if err != nil {
+				return err
+			}
+			if blocked {
 				return &BlockedError{Operation: *operation}
 			}
 			return restart()

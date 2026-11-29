@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { rehydrateStore } from "@xstate/store/persist";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,6 +51,10 @@ import {
   updateSettingsGeneral,
 } from "@/systems/settings/adapters/settings-api";
 import { resetSettingsRestartStore } from "@/systems/settings/stores/use-settings-restart-store";
+import {
+  settingsRestartStorageKey,
+  settingsRestartStore,
+} from "@/systems/settings/stores/settings-restart-store";
 import { settingsKeys } from "@/systems/settings/lib/query-keys";
 import {
   settingsUpdateBothAvailableFixture,
@@ -356,6 +361,43 @@ describe("useSettingsGeneralPage", () => {
     });
     await act(async () => {
       await queryClient.refetchQueries({ queryKey });
+    });
+    await waitFor(() => expect(result.current.updateActions.isApplying).toBe(false));
+  });
+
+  it("Should block another update after reload until the saved restart is ready", async () => {
+    const operationId = "restart-before-reload";
+    sessionStorage.setItem(
+      settingsRestartStorageKey,
+      JSON.stringify({
+        version: 2,
+        context: { ...settingsRestartStore.getSnapshot().context, operationId },
+      })
+    );
+    await act(async () => {
+      await rehydrateStore(settingsRestartStore);
+    });
+
+    const stopping = {
+      ...settingsRestartStatusFixture,
+      operation_id: operationId,
+      status: "stopping" as const,
+    };
+    vi.mocked(getSettingsRestartStatus).mockResolvedValue(stopping);
+    const { wrapper, queryClient } = createWrapper();
+    const { result } = renderHook(() => useSettingsGeneralPage(), { wrapper });
+    await waitFor(() => {
+      expect(result.current.update.data).toBeTruthy();
+      expect(getSettingsRestartStatus).toHaveBeenCalledWith(operationId, expect.anything());
+      expect(result.current.updateActions.isApplying).toBe(true);
+    });
+
+    act(() => result.current.updateActions.apply());
+    expect(applySettingsUpdate).not.toHaveBeenCalled();
+
+    vi.mocked(getSettingsRestartStatus).mockResolvedValue({ ...stopping, status: "ready" });
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: settingsKeys.restartStatus(operationId) });
     });
     await waitFor(() => expect(result.current.updateActions.isApplying).toBe(false));
   });

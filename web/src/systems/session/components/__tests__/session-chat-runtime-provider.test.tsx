@@ -2416,6 +2416,7 @@ describe("SessionChatRuntimeProvider", () => {
   it.each([
     { reason: "session is archived", sentence: "session is archived." },
     { reason: 'The agent replied "Stop!"', sentence: 'The agent replied "Stop!"' },
+    { reason: "请稍后重试。", sentence: "请稍后重试。" },
   ])(
     "Should format the daemon's refusal reason $reason as a sentence",
     async ({ reason, sentence }) => {

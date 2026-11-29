@@ -12,9 +12,13 @@ export function RuntimeRestartNoticeHost() {
   const update = useSettingsUpdate();
   const daemon = data?.daemon;
   if (!daemon?.runtime_restart) return null;
+  const operation = update.data?.operation;
+  const dormantRestart = operation?.phase === "restarting" && operation.holder === null;
   return (
     <RuntimeRestartNotice
-      canRestart={update.isSuccess && !settingsProductUpdate(update.data).updating}
+      canRestart={
+        update.isSuccess && (dormantRestart || !settingsProductUpdate(update.data).updating)
+      }
       runtime={{ ...daemon.runtime_restart, runningVersion: daemon.version }}
     />
   );

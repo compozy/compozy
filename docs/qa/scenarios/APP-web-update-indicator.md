@@ -44,6 +44,10 @@ Branches to walk:
   the response contains a restart operation ID and that the update journal records no new download;
 - keep an update active while the daemon needs a restart. Confirm that the notice hides its restart
   action. Confirm that a direct restart request reports a conflict and that the update completes.
+- stop the update coordinator after it records the runtime restart phase. Confirm that **Restart
+  daemon** can start the replacement and that the update journal stays available for recovery.
+- reload the browser after Update accepts a restart. Confirm that Update stays disabled until the
+  restart reaches its final status.
 - return a temporary 503 from the restart status route. Confirm that the browser keeps showing
   progress until the restart reaches its final status.
 - if a prompt fails before the restart, confirm that the failure gives restart guidance.

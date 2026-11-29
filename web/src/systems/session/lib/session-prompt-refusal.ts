@@ -42,7 +42,8 @@ export function parseSessionPromptRefusal(
 
 /** Tells the operator a prompt never became a turn; the draft itself is restored separately. */
 export function notifySessionPromptNotSent(reason: string | null, sessionId: string): void {
-  const sentence = reason && !/[.!?…]["'”’]*$/.test(reason) ? `${reason}.` : reason;
+  const sentence =
+    reason && !/[\p{Sentence_Terminal}…]\p{Quotation_Mark}*$/u.test(reason) ? `${reason}.` : reason;
   toast.error(
     sentence
       ? `Message not sent: ${sentence} Your draft was kept.`
