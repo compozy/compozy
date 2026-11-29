@@ -93,9 +93,9 @@ jobs:
         run: bun run turbo run build --filter=./web
 
       - name: Run full integration suite
-        # Mage limits each Go test binary to 20 minutes. This limit also covers
-        # discovery, compilation, and multiple invocations. The 15-minute gap
-        # to the job limit covers setup, flake reporting, and artifact upload.
+        # Mage sets a 20-minute timeout per Go test binary. The step limit covers
+        # discovery, compilation, and all invocations. The 15-minute gap to the
+        # job limit leaves time for setup, flake reporting, and artifact upload.
         timeout-minutes: 45
         env:
           COMPOZY_CLOUD_TEST_POSTGRES: postgresql://cloud_test@127.0.0.1:5432/cloud_test?sslmode=disable
