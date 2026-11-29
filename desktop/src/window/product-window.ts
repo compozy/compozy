@@ -11,6 +11,7 @@ import { MINIMUM_WINDOW_SIZE, restoreWindowBounds } from "./window-state-policy"
 import { nextZoomLevel, zoomDirectionForInput, type ZoomDirection } from "./zoom-policy";
 
 import { productContextMenu, type SpellcheckSettings } from "./context-menu";
+import { resolveBlockedUnload } from "./unload-prompt";
 
 const REVEAL_DEADLINE_MS = 10_000;
 const SAVE_DEBOUNCE_MS = 250;
@@ -281,6 +282,9 @@ export class ProductWindow {
       event.preventDefault();
       this.adjustZoom(direction);
     });
+    window.webContents.on("will-prevent-unload", event =>
+      resolveBlockedUnload(event, options => dialog.showMessageBoxSync(window, options))
+    );
     window.on("move", () => this.#scheduleSave());
     window.on("resize", () => this.#scheduleSave());
     window.on("maximize", () => this.#scheduleSave());
