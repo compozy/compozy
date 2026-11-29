@@ -136,6 +136,7 @@ func TestPathWithinRoot(t *testing.T) {
 		root      string
 		candidate string
 		want      bool
+		wantErr   bool
 	}
 	cases := []containmentCase{
 		{name: "Should accept the root", root: root, candidate: root, want: true},
@@ -165,14 +166,38 @@ func TestPathWithinRoot(t *testing.T) {
 				candidate: `C:\Projects\app`,
 				want:      true,
 			},
+			containmentCase{
+				name:      "Should report an error for an extended drive path",
+				root:      `C:\Projects`,
+				candidate: `\\?\C:\Projects\app`,
+				wantErr:   true,
+			},
+			containmentCase{
+				name:      "Should report an error for an extended UNC path",
+				root:      `\\server\share\projects`,
+				candidate: `\\?\UNC\server\share\projects\app`,
+				wantErr:   true,
+			},
+			containmentCase{
+				name:      "Should report an error for a local device path",
+				root:      `\\.\C:\Projects`,
+				candidate: `C:\Projects\app`,
+				wantErr:   true,
+			},
+			containmentCase{
+				name:      "Should report an error for an NT device path",
+				root:      `\??\C:\Projects`,
+				candidate: `C:\Projects\app`,
+				wantErr:   true,
+			},
 		)
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := PathWithinRoot(testCase.root, testCase.candidate)
-			if err != nil {
-				t.Fatalf("PathWithinRoot() error = %v", err)
+			if (err != nil) != testCase.wantErr {
+				t.Fatalf("PathWithinRoot() error = %v, want error = %t", err, testCase.wantErr)
 			}
 			if got != testCase.want {
 				t.Fatalf("PathWithinRoot() = %t, want %t", got, testCase.want)
