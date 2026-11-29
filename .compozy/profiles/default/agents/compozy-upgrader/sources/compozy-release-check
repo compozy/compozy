@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""CompozyOS release monitor check-in source (check-in source v1).
+
+Deterministic 0-token probe:
+- Runs `compozy update --check -o json`.
+- Returns {"items": []} when already up to date (0 LLM calls / 0 tokens).
+- When a newer release is available, inspects GitHub release notes for BREAKING
+  or migration signals, checks for SQL migration file changes, and checks
+  whether open tasks / PRs / worktrees are idle before emitting one item keyed
+  `compozy-release:<current>-><latest>`.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+BREAKING_RE = re.compile(r"\b(BREAKING|MIGRATION_GUIDE|sign[- ]in|account login|removed)\b", re.I)
+
+
+def run_cmd(cmd, timeout=25):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+def norm_ver(version):
+    return (version or "").strip().lstrip("v")
+
+
+def check_host_idle(workspace, repo_path, github_repo):
+    open_tasks = 0
+    open_prs = 0
+    extra_worktrees = 0
+
+    try:
+        cmd = ["compozy", "task", "list", "-o", "json"]
+        if workspace:
+            cmd += ["--workspace", workspace]
+        proc = run_cmd(cmd, timeout=15)
+        if proc.returncode == 0 and proc.stdout.strip():
+            data = json.loads(proc.stdout)
+            tasks = data.get("tasks") if isinstance(data, dict) else data
+            open_tasks = sum(
+                1
+                for task in (tasks or [])
+                if (task.get("status") or "") not in ("completed", "cancelled", "canceled")
+            )
+    except Exception:
+        open_tasks = -1
+
+    if github_repo:
+        try:
+            proc = run_cmd(
+                ["gh", "pr", "list", "--repo", github_repo, "--state", "open", "--json", "number"],
+                timeout=15,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                open_prs = len(json.loads(proc.stdout))
+        except Exception:
+            open_prs = -1
+
+    if repo_path:
+        try:
+            proc = run_cmd(["git", "-C", repo_path, "worktree", "list", "--porcelain"], timeout=10)
+            if proc.returncode == 0:
+                wt_count = sum(1 for line in proc.stdout.splitlines() if line.startswith("worktree "))
+                extra_worktrees = max(0, wt_count - 1)
+        except Exception:
+            extra_worktrees = -1
+
+    idle = open_tasks == 0 and open_prs == 0 and extra_worktrees == 0
+    return idle, open_tasks, open_prs, extra_worktrees
+
+
+def inspect_release(current_v, latest_tag):
+    published_at = ""
+    has_breaking = False
+    breaking_lines = []
+    sql_files = []
+
+    try:
+        proc = run_cmd(["gh", "api", f"repos/compozy/compozy/releases/tags/{latest_tag}"], timeout=15)
+        if proc.returncode == 0 and proc.stdout.strip():
+            rel = json.loads(proc.stdout)
+            published_at = rel.get("published_at") or ""
+            body = rel.get("body") or ""
+            for line in body.splitlines():
+                if BREAKING_RE.search(line):
+                    clean = line.strip()[:180]
+                    if clean and clean not in breaking_lines:
+                        breaking_lines.append(clean)
+            has_breaking = any("breaking" in line.lower() for line in breaking_lines)
+    except Exception:
+        pass
+
+    try:
+        cur_tag = f"v{norm_ver(current_v)}"
+        proc = run_cmd(
+            [
+                "gh",
+                "api",
+                f"repos/compozy/compozy/compare/{cur_tag}...{latest_tag}",
+                "--jq",
+                "[.files[].filename]",
+            ],
+            timeout=15,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            files = json.loads(proc.stdout)
+            sql_files = [path for path in files if path.endswith(".sql") or "migration" in path.lower()][:10]
+    except Exception:
+        pass
+
+    return published_at, has_breaking, breaking_lines[:4], sql_files
+
+
+def main():
+    raw = sys.stdin.read()
+    request = json.loads(raw) if raw.strip() else {}
+    params = request.get("params") or {}
+    state = request.get("state") or {}
+    workspace = params.get("workspace") or request.get("workspace") or ""
+    repo_path = params.get("repo_path") or ""
+    github_repo = params.get("github_repo") or ""
+
+    home = os.environ.get("HOME", "")
+    extra = [f"{home}/.local/bin", f"{home}/.compozy/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+    os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH", "")] + [p for p in extra if p])
+
+    proc = run_cmd(["compozy", "update", "--check", "-o", "json"], timeout=25)
+    if proc.returncode != 0:
+        raise RuntimeError(f"compozy update --check failed: {(proc.stderr or proc.stdout).strip()[:400]}")
+
+    payload = json.loads(proc.stdout or "{}")
+    rt = payload.get("runtime") or {}
+    status = rt.get("status") or payload.get("status") or ""
+    current_v = rt.get("current_version") or ""
+    latest_v = rt.get("latest_version") or ""
+    release_url = rt.get("release_url") or ""
+
+    if status != "available" or not latest_v or norm_ver(current_v) == norm_ver(latest_v):
+        json.dump({"items": [], "state": {"last_seen_version": norm_ver(current_v)}}, sys.stdout)
+        sys.stdout.write("\n")
+        return
+
+    key = f"compozy-release:{norm_ver(current_v)}->{norm_ver(latest_v)}"
+    if not params.get("key") and state.get("notified_key") == key:
+        json.dump({"items": [], "state": state}, sys.stdout)
+        sys.stdout.write("\n")
+        return
+
+    published_at, has_breaking, breaking_lines, sql_files = inspect_release(current_v, latest_v)
+    idle, open_tasks, open_prs, extra_wts = check_host_idle(workspace, repo_path, github_repo)
+    tag = "BREAKING" if has_breaking else ("SQL_DIFF" if sql_files else "NON_BREAKING")
+
+    summary_parts = [
+        f"CompozyOS {latest_v} available (current: {current_v}, published: {published_at or 'unknown'}).",
+        f"Classification: {tag}. Host idle: {idle} (open_tasks={open_tasks}, open_prs={open_prs}, worktrees={extra_wts}).",
+        f"Release: {release_url}",
+    ]
+    if breaking_lines:
+        summary_parts.append("Signals: " + " | ".join(breaking_lines[:2]))
+    if sql_files:
+        summary_parts.append("SQL/migration files: " + ", ".join(sql_files[:5]))
+
+    item = {
+        "key": key,
+        "title": f"CompozyOS {latest_v} available ({tag}, current {current_v})"[:200],
+        "summary": " ".join(summary_parts)[:1000],
+        "attributes": {
+            "kind": "compozy_release",
+            "current_version": norm_ver(current_v),
+            "latest_version": latest_v,
+            "published_at": published_at,
+            "release_url": release_url,
+            "has_breaking": has_breaking,
+            "sql_files_count": len(sql_files),
+            "host_idle": idle,
+            "open_tasks": open_tasks,
+            "open_prs": open_prs,
+            "extra_worktrees": extra_wts,
+        },
+    }
+    json.dump({"items": [item], "state": {"notified_key": key, "last_seen_version": norm_ver(latest_v)}}, sys.stdout)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"compozy-release-check: {exc}", file=sys.stderr)
+        sys.exit(1)
