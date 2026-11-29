@@ -67,6 +67,7 @@ func (m *Manager) repairInactiveMeta(
 		err := m.persistRecoveryCatalog(ctx, &meta)
 		return meta, err
 	}
+	m.retainUnverifiedACPStop(ctx, &meta, &classified)
 	if err := m.prepareClassifiedExitSettlement(&meta, &classified); err != nil {
 		return meta, err
 	}

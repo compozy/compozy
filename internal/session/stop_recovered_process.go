@@ -14,10 +14,7 @@ import (
 
 const recoveredStopPollInterval = 100 * time.Millisecond
 
-func (m *Manager) recoveredTerminationTarget(
-	meta *store.SessionMeta,
-	orphanOnly bool,
-) (*AgentProcess, terminationTarget) {
+func (m *Manager) recoveredTerminationTarget(meta *store.SessionMeta) (*AgentProcess, terminationTarget) {
 	proc := NewAgentProcess(AgentProcessOptions{Done: make(chan struct{})})
 	if meta.Liveness != nil {
 		proc.PID = meta.Liveness.SubprocessPID
@@ -27,24 +24,23 @@ func (m *Manager) recoveredTerminationTarget(
 	}
 	group := recoveredACPGroup{meta: meta, home: m.homePaths.HomeDir}
 	verify := func(ctx context.Context, proc *AgentProcess) (bool, error) {
-		if !orphanOnly {
-			exited, err := recoveredLauncherExited(proc)
-			if !exited || err != nil {
-				return exited, err
-			}
+		_, exited, err := inspectRecoveredLauncher(proc)
+		if !exited || err != nil {
+			return exited, err
 		}
 		members, err := group.orphans(ctx)
 		return err == nil && len(members) == 0, err
 	}
 	signal := func(ctx context.Context, proc *AgentProcess, sig syscall.Signal) error {
-		if !orphanOnly {
-			exited, err := recoveredLauncherExited(proc)
-			if err != nil {
-				return err
+		launcher, exited, err := inspectRecoveredLauncher(proc)
+		if err != nil {
+			return err
+		}
+		if !exited {
+			if launcher.PID > 0 && launcher.PGID != proc.PID {
+				return procutil.SignalScannedGroupMembers(ctx, []procutil.ScannedProcess{launcher}, sig)
 			}
-			if !exited {
-				return procutil.SignalProcessGroupID(proc.PID, sig)
-			}
+			return procutil.SignalProcessGroupID(proc.PID, sig)
 		}
 		members, err := group.orphans(ctx)
 		if err != nil || len(members) == 0 {
@@ -60,19 +56,19 @@ func (m *Manager) recoveredTerminationTarget(
 	}
 }
 
-func recoveredLauncherExited(proc *AgentProcess) (bool, error) {
+func inspectRecoveredLauncher(proc *AgentProcess) (procutil.ScannedProcess, bool, error) {
 	if !scansRecoveredACPGroup() || proc.PID <= 1 || proc.StartedAt.IsZero() {
-		return procutil.VerifyProcessExit(proc.PID, proc.StartedAt)
+		exited, err := procutil.VerifyProcessExit(proc.PID, proc.StartedAt)
+		return procutil.ScannedProcess{}, exited, err
 	}
 	current, err := procutil.InspectProcess(proc.PID)
 	if errors.Is(err, procutil.ErrProcessIdentityGone) {
-		return true, nil
+		return current, true, nil
 	}
 	if err != nil {
-		return false, err
+		return current, false, err
 	}
-	return current.Zombie || current.PGID != proc.PID ||
-		!procutil.MatchesObservedStartTime(current.StartedAt, proc.StartedAt), nil
+	return current, current.Zombie || !procutil.MatchesObservedStartTime(current.StartedAt, proc.StartedAt), nil
 }
 
 func scansRecoveredACPGroup() bool {
@@ -84,27 +80,15 @@ type recoveredACPGroup struct {
 	home string
 }
 
-func (m *Manager) reapRecoveredOrphans(ctx context.Context, meta *store.SessionMeta) error {
-	if !scansRecoveredACPGroup() || !canReapRecoveredOrphans(meta) {
-		return nil
+func (m *Manager) retainUnverifiedACPStop(ctx context.Context, before, after *store.SessionMeta) {
+	if after.State != string(StateStopped) || before.State == string(StateStopped) {
+		return
 	}
-	proc, target := m.recoveredTerminationTarget(meta, true)
-	_, err := m.runTerminationLadder(ctx, proc, target)
-	return err
-}
-
-func canReapRecoveredOrphans(meta *store.SessionMeta) bool {
-	if meta.Liveness == nil || meta.Liveness.SubprocessPID <= 1 ||
-		meta.Liveness.SubprocessStartedAt == nil || meta.Liveness.SubprocessStartedAt.IsZero() {
-		return false
-	}
-	switch State(meta.State) {
-	case StateActive, StateStarting, StateStopping:
-		return true
-	case StateStopped:
-		return sessionMetaStopReason(meta) == store.StopAgentCrashed
-	default:
-		return false
+	group := recoveredACPGroup{meta: before, home: m.homePaths.HomeDir}
+	members, err := group.orphans(ctx)
+	if err != nil || len(members) > 0 {
+		after.State = string(StateStopping)
+		after.StopVerificationFailed = true
 	}
 }
 
@@ -124,10 +108,12 @@ func (g recoveredACPGroup) owns(p procutil.ScannedProcess) bool {
 }
 
 func (g recoveredACPGroup) orphans(ctx context.Context) ([]procutil.ScannedProcess, error) {
-	if !scansRecoveredACPGroup() || g.meta.Liveness == nil || g.meta.Liveness.SubprocessPID <= 1 {
+	liveness := g.meta.Liveness
+	if !scansRecoveredACPGroup() || liveness == nil || liveness.SubprocessPID <= 1 ||
+		liveness.SubprocessStartedAt == nil || liveness.SubprocessStartedAt.IsZero() {
 		return nil, nil
 	}
-	pgid := g.meta.Liveness.SubprocessPID
+	pgid := liveness.SubprocessPID
 	current, err := procutil.InspectProcess(pgid)
 	if err == nil && !current.Zombie {
 		return nil, nil
@@ -135,12 +121,12 @@ func (g recoveredACPGroup) orphans(ctx context.Context) ([]procutil.ScannedProce
 	if err != nil && !errors.Is(err, procutil.ErrProcessIdentityGone) {
 		return nil, err
 	}
-	snapshot, err := procutil.ScanProcesses(ctx)
+	rows, err := procutil.ScanProcessGroup(ctx, pgid)
 	if err != nil {
 		return nil, err
 	}
 	var members []procutil.ScannedProcess
-	for _, p := range snapshot.Processes {
+	for _, p := range rows {
 		if p.PID == pgid && !p.Zombie {
 			return nil, nil
 		}

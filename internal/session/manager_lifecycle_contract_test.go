@@ -3172,6 +3172,66 @@ func TestSharedSessionStopOperation(t *testing.T) {
 		})
 	}
 
+	for _, name := range []string{"workspace differs", "process predates launcher"} {
+		t.Run("Should reject recovered ACP ownership when the "+name, func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 8, 11, 12, 0, 0, 0, time.UTC)
+			group := recoveredACPGroup{home: "/compozy", meta: &store.SessionMeta{
+				ID: "sess-owned", WorkspaceID: "ws-owned", ProfileID: "profile-owned",
+				Liveness: &store.SessionLivenessMeta{SubprocessPID: 1001, SubprocessStartedAt: &start},
+			}}
+			observed := procutil.ScannedProcess{
+				PID: os.Getpid() + 1, PGID: 1001, StartedAt: start, Home: group.home,
+				SessionID: group.meta.ID, Workspace: group.meta.WorkspaceID, Profile: group.meta.ProfileID,
+			}
+			if observed.PID == observed.PGID {
+				observed.PID++
+			}
+			if !group.owns(observed) {
+				t.Fatal("fixture does not have ACP ownership")
+			}
+			if name == "workspace differs" {
+				observed.Workspace = "ws-foreign"
+			} else {
+				observed.StartedAt = start.Add(-time.Minute)
+			}
+			if group.owns(observed) {
+				t.Fatalf("accepted invalid ACP ownership: %+v", observed)
+			}
+		})
+	}
+
+	t.Run("Should keep a live launcher pending in a different process group", func(t *testing.T) {
+		t.Parallel()
+		if !scansRecoveredACPGroup() {
+			t.Skip("requires Unix process attribution")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "sleep", "30")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := cmd.Wait(); err != nil {
+				if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+					t.Errorf("wait for launcher fixture: %v", err)
+				}
+			}
+		})
+		launcher, err := procutil.InspectProcess(cmd.Process.Pid)
+		if err != nil || launcher.PGID == launcher.PID {
+			t.Fatalf("fixture requires a live launcher in a different group: %+v, %v", launcher, err)
+		}
+		m := newHarness(t).manager
+		proc, target := m.recoveredTerminationTarget(&store.SessionMeta{Liveness: &store.SessionLivenessMeta{
+			SubprocessPID: launcher.PID, SubprocessStartedAt: &launcher.StartedAt,
+		}})
+		if exited, err := target.verifyExitContext(t.Context(), proc); err != nil || exited {
+			t.Fatalf("launcher exit verified = %v, error = %v", exited, err)
+		}
+	})
+
 	for _, tc := range []struct {
 		previousState State
 		restart       bool

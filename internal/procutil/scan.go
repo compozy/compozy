@@ -3,6 +3,7 @@ package procutil
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"time"
 )
@@ -29,13 +30,22 @@ type ProcessSnapshot struct {
 
 func ScanProcesses(ctx context.Context) (ProcessSnapshot, error) {
 	start := time.Now()
-	processes, supported, err := scanProcesses(ctx, true)
+	processes, supported, err := scanProcesses(ctx, true, 0)
 	return ProcessSnapshot{
 		Supported: supported,
 		ScannedAt: start.UTC(),
 		Duration:  time.Since(start),
 		Processes: processes,
 	}, err
+}
+
+// ScanProcessGroup reads attribution markers only for processes in the specified group.
+func ScanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, error) {
+	if pgid <= 1 {
+		return nil, errors.New("process group ID must exceed 1")
+	}
+	rows, _, err := scanProcesses(ctx, true, pgid)
+	return rows, err
 }
 
 func processMarkers(p *ScannedProcess, env []byte) {
@@ -62,7 +72,7 @@ func processMarkers(p *ScannedProcess, env []byte) {
 // ScanProcessTree reads host-wide lineage without loading process environments.
 func ScanProcessTree(ctx context.Context) (ProcessSnapshot, error) {
 	start := time.Now()
-	rows, supported, err := scanProcesses(ctx, false)
+	rows, supported, err := scanProcesses(ctx, false, 0)
 	return ProcessSnapshot{
 		Supported: supported,
 		ScannedAt: start.UTC(),

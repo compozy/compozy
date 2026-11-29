@@ -16,16 +16,18 @@ import (
 	"time"
 )
 
-func scanProcesses(ctx context.Context, environment bool) ([]ScannedProcess, bool, error) {
+func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedProcess, bool, error) {
 	clock, err := linuxProcessClock()
 	if err != nil {
 		return nil, true, err
 	}
-	rows, err := readLinuxProcesses(ctx, os.DirFS("/proc"), clock, environment)
+	rows, err := readLinuxProcesses(ctx, os.DirFS("/proc"), clock, environment, pgid)
 	return rows, true, err
 }
 
-func readLinuxProcesses(ctx context.Context, proc fs.FS, clock linuxClock, environment bool) ([]ScannedProcess, error) {
+func readLinuxProcesses(
+	ctx context.Context, proc fs.FS, clock linuxClock, environment bool, pgid int,
+) ([]ScannedProcess, error) {
 	entries, err := fs.ReadDir(proc, ".")
 	if err != nil {
 		return nil, fmt.Errorf("read process directory: %w", err)
@@ -40,7 +42,7 @@ func readLinuxProcesses(ctx context.Context, proc fs.FS, clock linuxClock, envir
 			continue
 		}
 		p, err := readLinuxProcess(ctx, proc, pid, clock)
-		if err != nil {
+		if err != nil || (pgid > 0 && p.PGID != pgid) {
 			continue
 		}
 		if environment {

@@ -27,7 +27,7 @@ func readLinuxProcessTree(
 		return rows, err
 	}
 	// A disappearing child can cause the kernel to omit its surviving siblings from the children file.
-	return readLinuxProcesses(ctx, proc, clock, false)
+	return readLinuxProcesses(ctx, proc, clock, false, 0)
 }
 
 type linuxChild struct{ pid, parent int }

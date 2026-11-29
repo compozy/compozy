@@ -168,7 +168,7 @@ func signalScannedMembersInGroup(
 	return nil
 }
 
-func signalScannedMember(p ScannedProcess, signal syscall.Signal, requireGroup bool) error {
+func signalScannedMember(p ScannedProcess, signal syscall.Signal, requireGroup bool) (err error) {
 	if p.PID <= 1 || p.PID == os.Getpid() {
 		return errors.New("protected process")
 	}
@@ -180,7 +180,7 @@ func signalScannedMember(p ScannedProcess, signal syscall.Signal, requireGroup b
 	if err != nil {
 		return err
 	}
-	defer process.Release()
+	defer func() { err = errors.Join(err, process.Release()) }()
 	current, err := scanProcessIdentity(p.PID)
 	if errors.Is(err, ErrProcessIdentityGone) {
 		return nil
