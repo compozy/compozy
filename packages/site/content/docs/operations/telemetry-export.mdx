@@ -326,6 +326,25 @@ Prometheus renames dots to underscores and adds the unit, so `compozy.session.tu
 | `compozy.agent.active`            | gauge     | `{agent}`   | none                                                                                                                                                                                                                              |
 | `compozy.uptime`                  | gauge     | s           | none                                                                                                                                                                                                                              |
 
+#### MCP projection observations
+
+`compozy.mcp.projection.observations` is a counter with unit `{observation}`. It records one cache decision per refresh read. The `compozy.mcp.projection.loop` attribute identifies `hosted_stream` or `session_summary`.
+
+| `compozy.outcome` | Decision |
+| --- | --- |
+| `reused` | The existing observation still matches. |
+| `rebuilt_changed` | The cache had no entry for the current inputs. The daemon admitted the new projection. |
+| `declined_budget` | An observation read exceeded its deadline. |
+| `declined_busy` | SQLite reported a busy or locked observation read. |
+| `declined_capability_absent` | An input source lacks the observation capability. |
+| `declined_not_live` | The session is absent from both the live manager and its stored metadata. |
+| `declined_unstable` | The inputs or revision changed during the build. |
+| `declined_error` | Another error prevented observation or admission. |
+
+The session policy observation budget is 100 ms. SQLite lock waits are disabled on the dedicated observation connection. A declined observation can still produce a fresh response.
+
+To measure the declined share, calculate the counter increase for each loop over the same time range. Divide the sum of `declined_*` increases by the sum of all increases for that loop.
+
 ### Value rules
 
 - Agent, provider, model, and tool values not known to their registries export as `other`.

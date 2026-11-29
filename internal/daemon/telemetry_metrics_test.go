@@ -77,6 +77,37 @@ func TestEventMetricsExportUsageAndActivity(t *testing.T) {
 		})
 	})
 
+	// Invariant: each refresh loop exports one counter point per cache decision.
+	// Owner: daemon telemetry; canonical suite: exported usage and activity metrics.
+	t.Run("Should export MCP observation outcomes for each refresh loop", func(t *testing.T) {
+		fixture := newInstanceMCPProjectionFixture(t, 1, 0, 1, false)
+		fixture.warmProjections(t)
+		collector := otlptest.NewCollector(t)
+		collector.ExportWithMetrics(t, 1, metricTestRegistries())
+
+		refresh := func() {
+			t.Helper()
+			if err := fixture.model.refresh(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			fixture.now = fixture.now.Add(fixture.hosted.StreamRefreshInterval())
+			if _, err := fixture.hosted.StreamSnapshot(t.Context(), fixture.binds[0], fixture.peer); err != nil {
+				t.Fatal(err)
+			}
+		}
+		refresh()
+		fixture.policy.instanceCallers = fixture.db.Instances().WithMCPProjectionTimeout(time.Nanosecond)
+		refresh()
+		requireMetricSeries(t, collector.FlushMetrics(t), telemetry.MetricMCPProjectionObservations,
+			"{observation}", map[string]float64{
+				"compozy.mcp.projection.loop=hosted_stream compozy.outcome=reused":            1,
+				"compozy.mcp.projection.loop=hosted_stream compozy.outcome=declined_budget":   1,
+				"compozy.mcp.projection.loop=session_summary compozy.outcome=reused":          1,
+				"compozy.mcp.projection.loop=session_summary compozy.outcome=declined_budget": 1,
+			},
+		)
+	})
+
 	t.Run("Should report activity gauges from the cheap activity source", func(t *testing.T) {
 		collector := otlptest.NewCollector(t)
 		collector.ExportWithMetrics(t, 1, metricTestRegistries())

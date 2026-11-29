@@ -1366,6 +1366,98 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 	})
 
 	t.Parallel()
+	// Invariant: a declined observation shares descriptors across matching binds while current policy and health decide visibility.
+	// Owner: hosted projection cache; canonical suite: hosted projection generations.
+	t.Run("Should share fallback descriptors and read current policy and health", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		upstream := newTestMCPHTTPServer(newFakeSDKServer(nil))
+		t.Cleanup(upstream.Close)
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{
+			Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: upstream.URL,
+		})
+		source := tools.SourceRef{Kind: tools.SourceMCP, Owner: "fixture", RawServerName: "fixture", Scope: "user"}
+		var sourceReads int
+		provider, err := tools.NewMCPProvider(
+			tools.MCPSourceListerFunc(func(context.Context) ([]tools.SourceRef, error) {
+				sourceReads++
+				return []tools.SourceRef{source}, nil
+			}),
+			executor, nil, tools.WithMCPBackgroundDiscovery(nil, nil),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed, err := provider.List(ctx, tools.Scope{})
+		if err != nil || len(listed) != 1 {
+			t.Fatalf("initial external catalog = %d, %v", len(listed), err)
+		}
+
+		const nativeID tools.ToolID = "compozy__fallback_native"
+		nativeAvailable := true
+		nativeTool := hostedRuntimeNativeTool(nativeID, tools.RiskRead, true)
+		nativeTool.Availability = &tools.NativeAvailabilityGroup{
+			Shared: true,
+			Check: func(context.Context, tools.Scope) tools.Availability {
+				if nativeAvailable {
+					return tools.Available()
+				}
+				return tools.Unavailable(tools.ReasonDependencyMissing)
+			},
+		}
+		native, err := tools.NewNativeProvider(tools.BuiltinSource(), nativeTool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		allowExternal := true
+		resolver := hostedObservationPolicyResolver{
+			observationUnavailable: true,
+			resolve: func(context.Context, tools.Scope) (tools.PolicyInputs, error) {
+				inputs := tools.DefaultPolicyInputs()
+				inputs.SystemPermissionMode = tools.PermissionModeApproveAll
+				if allowExternal {
+					inputs.ExternalDefault = tools.ExternalDefaultEnabled
+				}
+				return inputs, nil
+			},
+		}
+		registry, err := tools.NewRegistry(
+			tools.WithProviders(native, provider), tools.WithPolicyInputResolver(resolver, tools.ToolsetCatalog{}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		executable := hostedTestExecutable(t, "compozy")
+		now := time.Now()
+		service := newHostedTestService(t, executable, registry, func() time.Time { return now })
+		epoch := NewProjectionEpoch()
+		service.projectionEpoch = epoch.Current
+		peer := hostedTestPeer(executable)
+		first := hostedTestBind(t, service, "sess-fallback-first", peer)
+		second := hostedTestBind(t, service, "sess-fallback-second", peer)
+		now = now.Add(service.StreamRefreshInterval())
+		sourceReads = 0
+		check := func(bindID string, wantTools, wantLists int) {
+			t.Helper()
+			response, err := service.StreamSnapshot(ctx, bindID, peer)
+			if err != nil || len(response.Tools) != wantTools || sourceReads != wantLists {
+				t.Fatalf(
+					"fallback tools = %v, catalog reads = %d, error = %v",
+					hostedToolIDs(response.Tools),
+					sourceReads,
+					err,
+				)
+			}
+		}
+		check(first.BindID, 2, 1)
+		allowExternal = false
+		check(second.BindID, 1, 1)
+		nativeAvailable = false
+		check(first.BindID, 0, 1)
+		epoch.Advance()
+		check(second.BindID, 0, 2)
+	})
+
 	// Invariant: an idle fallback does not resolve policy, and local changes only rebuild their bind.
 	// Owner: hosted projection cache; canonical suite: hosted projection generations.
 	t.Run("Should compare bounded observations before resolving stream policy", func(t *testing.T) {
@@ -3781,14 +3873,14 @@ func (r hostedObservationPolicyResolver) Resolve(ctx context.Context, scope tool
 	return r.resolve(ctx, scope)
 }
 
-func (r hostedObservationPolicyResolver) ProjectionPolicyIdentity(_ context.Context, scope tools.Scope) (any, bool) {
+func (r hostedObservationPolicyResolver) ProjectionPolicyIdentity(_ context.Context, scope tools.Scope) (any, error) {
 	if r.observationUnavailable {
-		return nil, false
+		return nil, tools.ErrProjectionObservationUnavailable
 	}
 	if r.identity == nil {
-		return nil, true
+		return nil, nil
 	}
-	return r.identity(scope), true
+	return r.identity(scope), nil
 }
 
 type hostedPolicyResolver func(context.Context, tools.Scope) (tools.PolicyInputs, error)

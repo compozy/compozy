@@ -953,7 +953,8 @@ func TestHostedMCPProjectionConvergence(t *testing.T) {
 					done <- nil
 					return
 				case now := <-ticker.C:
-					_, err := fixture.db.Instances().MarkSeen(ctx, fixture.instanceIDs[0], agentinstance.LocalOperator, now)
+					_, err := fixture.db.Instances().
+						MarkSeen(ctx, fixture.instanceIDs[0], agentinstance.LocalOperator, now)
 					if err != nil {
 						if ctx.Err() != nil {
 							done <- nil

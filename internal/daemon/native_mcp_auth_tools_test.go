@@ -1603,9 +1603,9 @@ func TestSessionMCPReadModel(t *testing.T) {
 		refresh(4)
 	})
 
-	// Invariant: persisted check-ins honor config changes and publish only changed summaries.
+	// Invariant: persisted check-ins reuse stable policy and publish summaries only when values change.
 	// Owner: daemon MCP read model; canonical suite: session MCP reads.
-	t.Run("Should publish a changed summary for a persisted check-in", func(t *testing.T) {
+	t.Run("Should reuse a persisted check-in summary and publish changes", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		fixture, approve, _ := newCheckInProjectionAuthorityFixture(t)
@@ -1642,11 +1642,16 @@ func TestSessionMCPReadModel(t *testing.T) {
 		reader := &persistedMCPSummaryReader{Manager: manager, id: triage}
 		fixture.model.state.sessions = reader
 		fixture.policy.sessions = manager
-		_, local, err := fixture.model.summaryIdentity(ctx, triage, fixture.model.state.sessionMCPReadFence())
+		_, local, observationErr, err := fixture.model.summaryIdentity(
+			ctx, triage, fixture.model.state.sessionMCPReadFence(),
+		)
 		identity, known := local.(boundMCPSummaryIdentity)
-		if err != nil || !known || identity.policy.session.Kind != "" ||
+		if err != nil || observationErr != nil || !known || identity.policy.session.Kind != session.SessionTypeTriage ||
 			identity.policy.instance.SessionType != string(session.SessionTypeTriage) {
-			t.Fatalf("expected a persisted check-in identity, got %v, %v", local, err)
+			t.Fatalf("persisted check-in observation = %v, %v, %v", local, observationErr, err)
+		}
+		if _, live := manager.Get(triage); live {
+			t.Fatal("the check-in is live in the reader")
 		}
 		refresh := func(wantEvents, wantUsable int) {
 			t.Helper()
@@ -1661,7 +1666,11 @@ func TestSessionMCPReadModel(t *testing.T) {
 			}
 		}
 		refresh(1, 1)
+		clear(fixture.policyReads)
 		refresh(1, 1)
+		if len(fixture.policyReads) != 0 {
+			t.Fatalf("the persisted refresh rebuilt policy: %v", fixture.policyReads)
+		}
 		fixture.config.Agents.AlwaysOn.CheckInTools = "disabled"
 		fixture.model.state.workspaceResolver.Invalidate("ws-instance-perf")
 		refresh(2, 0)
@@ -2114,22 +2123,27 @@ func TestSessionMCPReadModel(t *testing.T) {
 						&sessionMCPSummaryBatch{id: 1, fence: fence},
 					)
 				}
-				first, err := fixture.model.summaryScopeInputs(ctx, scope, fence, now)
-				if err != nil || first.fingerprint == "" {
-					t.Fatalf("authenticated scope = %v, %v", first.fingerprint, err)
+				first, observationErr, err := fixture.model.summaryScopeInputs(ctx, scope, fence, now)
+				if err != nil || observationErr != nil || first.fingerprint == "" {
+					t.Fatalf("authenticated scope = %v, %v, %v", first.fingerprint, observationErr, err)
 				}
 				fixture.settings.servers[0].AuthStatus = &mcpauth.Status{Status: mcpauth.StatusExpired}
-				cached, err := fixture.model.summaryScopeInputs(ctx, scope, fence, expires.Add(-time.Nanosecond))
-				if err != nil || cached.fingerprint != first.fingerprint ||
+				cached, observationErr, err := fixture.model.summaryScopeInputs(
+					ctx,
+					scope,
+					fence,
+					expires.Add(-time.Nanosecond),
+				)
+				if err != nil || observationErr != nil || cached.fingerprint != first.fingerprint ||
 					len(cached.collection.MCPServers) != 1 || cached.collection.MCPServers[0].AuthStatus == nil ||
 					cached.collection.MCPServers[0].AuthStatus.Status != mcpauth.StatusAuthenticated {
-					t.Fatalf("scope before expiry = %v, %v", cached.collection.MCPServers, err)
+					t.Fatalf("scope before expiry = %v, %v, %v", cached.collection.MCPServers, observationErr, err)
 				}
-				next, err := fixture.model.summaryScopeInputs(ctx, scope, fence, expires)
-				if err != nil || next.fingerprint == first.fingerprint ||
+				next, observationErr, err := fixture.model.summaryScopeInputs(ctx, scope, fence, expires)
+				if err != nil || observationErr != nil || next.fingerprint == first.fingerprint ||
 					len(next.collection.MCPServers) != 1 || next.collection.MCPServers[0].AuthStatus == nil ||
 					next.collection.MCPServers[0].AuthStatus.Status != mcpauth.StatusExpired {
-					t.Fatalf("scope at expiry = %v, %v", next.collection.MCPServers, err)
+					t.Fatalf("scope at expiry = %v, %v, %v", next.collection.MCPServers, observationErr, err)
 				}
 			})
 		}

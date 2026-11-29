@@ -1,10 +1,12 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"time"
 
+	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -115,22 +117,34 @@ func (s *HostedService) streamProjection(
 	}
 	runtime, ok := registry.(*tools.RuntimeRegistry)
 	if !ok || s.projectionEpoch == nil {
+		RecordProjectionObservation(
+			ctx,
+			telemetry.MCPProjectionHostedStream,
+			"",
+			tools.ErrProjectionObservationUnavailable,
+		)
 		return s.streamProjectionForGeneration(ctx, record, registry)
 	}
 	projectionCtx, _ := runtime.HostedProjectionContext(ctx)
 	listingCtx, builtAt := s.withProjectionListings(projectionCtx, fence.epoch)
-	observation, known := runtime.ObserveProjection(listingCtx, record.scope())
-	if !known {
-		response, err := s.streamProjectionWithoutObservation(ctx, projectionCtx, runtime, record)
+	observation, observationErr := runtime.ObserveProjection(listingCtx, record.scope())
+	if observationErr != nil {
+		RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, "", observationErr)
+		response, err := s.streamProjectionWithoutObservation(projectionCtx, listingCtx, runtime, record, fence)
 		return s.checkStreamProjectionResult(ctx, record, response, err)
 	}
 	cached := s.projectionCache.unversionedEntry(record.bindID)
 	response := cached.response
 	reused := cached.fence == fence && cached.observation != nil && *cached.observation == observation &&
 		!now.Before(cached.builtAt) && s.projectionFence() == fence
+	outcome := telemetry.OutcomeProjectionReused
 	if !reused {
-		built, stable, err := s.buildObservedStreamProjection(projectionCtx, listingCtx, runtime, record, observation)
-		if err != nil || !stable {
+		outcome = telemetry.OutcomeProjectionRebuilt
+		built, admissionErr, err := s.buildObservedStreamProjection(
+			projectionCtx, listingCtx, runtime, record, observation, fence,
+		)
+		if err != nil || admissionErr != nil {
+			RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, "", cmp.Or(admissionErr, err))
 			return s.checkStreamProjectionResult(ctx, record, built, err)
 		}
 		response = built
@@ -143,6 +157,16 @@ func (s *HostedService) streamProjection(
 	})
 	if !owned {
 		return HostedProjectionResponse{}, ErrHostedBindNotFound
+	}
+	if !current {
+		RecordProjectionObservation(
+			ctx,
+			telemetry.MCPProjectionHostedStream,
+			"",
+			tools.ErrProjectionObservationUnstable,
+		)
+	} else {
+		RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, outcome, nil)
 	}
 	if reused && !current {
 		// Redaction or the epoch moved while the cached snapshot was being reused.
@@ -157,40 +181,66 @@ func (s *HostedService) streamProjection(
 
 func (s *HostedService) buildObservedStreamProjection(
 	ctx, listingCtx context.Context, runtime *tools.RuntimeRegistry, record *hostedBindRecord,
-	observation tools.ProjectionObservation,
-) (HostedProjectionResponse, bool, error) {
+	observation tools.ProjectionObservation, fence hostedProjectionFence,
+) (HostedProjectionResponse, error, error) {
 	scope := record.scope()
 	buildCtx, stable := runtime.BeginProjectionBuild(ctx, scope, observation)
 	buildCtx = runtime.FreshReadContext(buildCtx)
 	buildCtx, complete, err := runtime.PinProjectionInputs(buildCtx, listingCtx, scope)
 	if err != nil {
-		response, err := s.streamProjectionWithoutObservation(ctx, ctx, runtime, record)
-		return response, false, err
+		response, fallbackErr := s.streamProjectionWithoutObservation(ctx, listingCtx, runtime, record, fence)
+		return response, err, fallbackErr
 	}
 	// A bounded response or flight may have been built without observing these inputs.
 	response, err := catalogProjectionWithRedactionCheck(buildCtx, runtime, record, buildHostedProjection)
-	if err != nil || !complete {
-		return response, false, err
+	if err != nil {
+		return response, nil, err
+	}
+	if !complete {
+		return response, tools.ErrProjectionObservationUnavailable, nil
 	}
 	external, err := runtime.ExternalProjectionFingerprint(buildCtx, scope)
-	if err != nil || !observation.MatchesExternal(external) {
-		return response, false, nil
+	if err != nil {
+		return response, err, nil
 	}
-	after, known := runtime.ObserveProjection(listingCtx, scope)
-	return response, known && after == observation && stable(), nil
+	after, err := runtime.ObserveProjection(listingCtx, scope)
+	if err != nil {
+		return response, err, nil
+	}
+	if !observation.MatchesExternal(external) || after != observation || !stable() {
+		return response, tools.ErrProjectionObservationUnstable, nil
+	}
+	return response, nil, nil
 }
 
 func (s *HostedService) streamProjectionWithoutObservation(
-	ctx, projectionCtx context.Context, registry *tools.RuntimeRegistry, record *hostedBindRecord,
+	ctx, listingCtx context.Context, runtime *tools.RuntimeRegistry, record *hostedBindRecord,
+	fence hostedProjectionFence,
 ) (HostedProjectionResponse, error) {
-	if !registry.HasProjectionPolicyObserver() {
-		return s.projectionForGeneration(ctx, record, registry, s.boundedUnversionedProjection)
+	if !runtime.HasProjectionPolicyObserver() {
+		return s.projectionForGeneration(ctx, record, runtime, s.boundedUnversionedProjection)
 	}
-	buildCtx := registry.FreshReadContext(projectionCtx)
-	if tools.IsHostedCatalogRead(buildCtx) {
-		return catalogProjectionWithRedactionCheck(buildCtx, registry, record, buildHostedProjection)
+	build := func(ctx context.Context, registry tools.Registry, record *hostedBindRecord) (HostedProjectionResponse, error) {
+		return buildHostedProjection(runtime.FreshReadContext(ctx), registry, record)
 	}
-	return projectionWithRedactionCheck(buildCtx, registry, record, buildHostedProjection)
+	if !tools.IsHostedCatalogRead(ctx) {
+		return projectionWithRedactionCheck(ctx, runtime, record, build)
+	}
+	if s.projectionFence() == fence {
+		response, err := catalogProjectionWithRedactionCheck(
+			ctx,
+			runtime,
+			record,
+			func(ctx context.Context, _ tools.Registry, record *hostedBindRecord) (HostedProjectionResponse, error) {
+				buildCtx := tools.WithSharedProjectionDescriptors(runtime.FreshReadContext(ctx), listingCtx)
+				return buildHostedProjection(buildCtx, runtime, record)
+			},
+		)
+		if err != nil || s.projectionFence() == fence {
+			return response, err
+		}
+	}
+	return catalogProjectionWithRedactionCheck(ctx, runtime, record, build)
 }
 
 func (s *HostedService) streamProjectionForGeneration(
