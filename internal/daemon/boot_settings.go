@@ -10,7 +10,7 @@ import (
 	settingspkg "github.com/compozy/compozy/internal/settings"
 )
 
-func (d *Daemon) bootSettings(ctx context.Context, state *bootState) error {
+func (d *Daemon) bootSettings(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
 	if state == nil {
 		return errors.New("daemon: boot settings state is required")
 	}
@@ -87,5 +87,6 @@ func (d *Daemon) bootSettings(ctx context.Context, state *bootState) error {
 	state.deps.SettingsRestart = settingsRestartController{daemon: d}
 	state.deps.SettingsUpdate = newSettingsUpdateController(d, updateManager)
 	state.updateManager = updateManager
+	surface.startMCPAuthRenewal(ctx, d.readyCh, cleanup)
 	return nil
 }

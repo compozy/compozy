@@ -69,6 +69,9 @@ func (s *settingsRuntimeSurface) MCPAuthStatus(
 		}
 		return mcpauth.Status{}, fmt.Errorf("daemon: load MCP auth status: %w", err)
 	}
+	if s.state != nil && !server.IsDisabled() && status.RefreshDue() {
+		s.state.mcpAuthRenewal.schedule(cfg)
+	}
 	return status, nil
 }
 

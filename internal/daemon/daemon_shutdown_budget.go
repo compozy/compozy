@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 )
 
 const (
@@ -15,6 +16,8 @@ const (
 	restartDrainCap = 5 * time.Second
 	// shutdownWorkersBudget bounds background worker teardown, which runs beside the session stop.
 	shutdownWorkersBudget = defaultShutdownTimeout / 2
+	// Allow one started MCP grant to settle before storage closes, with time to join the worker.
+	shutdownMCPAuthRenewalBudget = mcpauth.DefaultRefreshTimeout + time.Second
 	// shutdownSessionDependenciesBudget bounds closing what stopping sessions were still using.
 	shutdownSessionDependenciesBudget = 3 * time.Second
 	// shutdownPersistBudget bounds the final persistence phase, including the checkpointed database

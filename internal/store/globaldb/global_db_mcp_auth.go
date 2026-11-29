@@ -152,6 +152,31 @@ func (g *VaultRepo) ListMCPAuthTokens(ctx context.Context) ([]mcpauth.TokenRecor
 	return tokens, nil
 }
 
+// ListMCPAuthRefreshTargets lists stored grants with expiry and a refresh reference.
+func (g *VaultRepo) ListMCPAuthRefreshTargets(ctx context.Context) ([]mcpauth.Target, error) {
+	if err := g.checkReady(ctx, "list MCP auth refresh targets"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListMCPAuthTokens(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: list MCP auth refresh targets: %w", err)
+	}
+	var targets []mcpauth.Target
+	for _, row := range rows {
+		if row.RefreshTokenRef != "" && row.ExpiresAt.Valid {
+			targets = append(targets, mcpauth.Target{
+				Scope: mcpauth.Scope(
+					row.Scope,
+				),
+				WorkspaceID: row.WorkspaceID,
+				Owner:       row.Owner,
+				ServerName:  row.ServerName,
+			})
+		}
+	}
+	return targets, nil
+}
+
 // DeleteMCPAuthToken removes persisted token state for one server.
 func (g *VaultRepo) DeleteMCPAuthToken(ctx context.Context, target mcpauth.Target) error {
 	if err := g.checkReady(ctx, "delete MCP auth token"); err != nil {

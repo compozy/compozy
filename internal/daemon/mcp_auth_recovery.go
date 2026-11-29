@@ -26,7 +26,7 @@ func (s *settingsRuntimeSurface) suppressedMCPAuthRuntimeStatus(
 	if authErr != nil || !authStatus.TokenPresent {
 		return status, authErr
 	}
-	if authStatus.Status == mcpauth.StatusExpired && authStatus.Refreshable {
+	if authStatus.CanRenewExpired() {
 		return nil, nil
 	}
 	if authStatus.Status == mcpauth.StatusAuthenticated {

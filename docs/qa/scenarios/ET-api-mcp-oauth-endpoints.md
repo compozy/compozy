@@ -128,6 +128,25 @@ QA impact 2026-11-18 (#1829, #1830, #1831), using only local OAuth and MCP fixtu
 
 The OAuth adapter and executor suites cover these fixture walks.
 
+### Background renewal (#2092)
+
+1. Start the daemon with an expired refreshable token for an enabled fixture server.
+2. Confirm the issuer receives a refresh grant before any status read or tool call.
+3. Expire the token again while the daemon runs. Hold the response to the next refresh grant.
+4. Read auth status twice. Both responses report `expired` and `refreshable: true` while renewal runs.
+5. Release the grant response. Confirm status reports `authenticated` and the issuer received one grant.
+6. Repeat with a transient issuer error. Confirm consecutive status reads honor the refresh backoff.
+7. Repeat with `invalid_grant`. Confirm status reports `needs_login` and subsequent reads send no grant.
+8. Repeat with a project server that waits for consent or is off. Confirm that it sends no grant.
+9. Hold an admitted refresh response. Start a graceful shutdown.
+10. Return a rotated refresh token after the ordinary worker timeout. Confirm shutdown finishes.
+11. Reopen the database. Confirm it contains the rotated refresh token.
+
+`TestSettingsRuntimeSurfaceMCPAuthAllowsOperatorLoopback` covers the triggers and consent with
+SQLite and HTTP. `TestOAuthFailuresPreserveTokensAndRedactSecrets` covers backoff, grant rejection,
+and persistence of a rotated token after cancellation. `TestDaemonHostedMCPLiveAuthRefresh`
+covers persistence of a rotated refresh token through daemon shutdown.
+
 QA impact 2026-11-26 (#2007), using only local OAuth and MCP fixtures:
 
 - Advertise `offline_access` only in protected-resource `scopes_supported` and omit the issuer's

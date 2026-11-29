@@ -126,15 +126,18 @@ RUNTIME SERVERS (Claude Code)
 ```
 
 Agents read it with the `compozy__session_mcp_list` native tool, and apps with
-`GET /api/workspaces/{workspace_id}/sessions/{session_id}/mcp`. None of them start or contact a
-server; they report what CompozyOS already knows.
+`GET /api/workspaces/{workspace_id}/sessions/{session_id}/mcp`. These reads use the existing tool
+catalog. If an OAuth token is due for renewal, the read can schedule renewal in the background.
 
 ## States and fixes
 
-OAuth access tokens renew when CompozyOS next discovers or calls the server. An expired access
-token with a usable refresh token keeps the server's tools in open sessions, so routine expiry
-does not require signing in again. Passive status reads may still report `expired` together with
-`token_present: true` and `refreshable: true` until the next use.
+CompozyOS checks for OAuth tokens due for renewal once after daemon startup. An MCP auth status read
+can also schedule renewal, without waiting for the OAuth server. Discovery and tool calls still
+renew tokens when needed.
+
+An expired access token with a usable refresh token keeps the server's tools in open sessions.
+Status may report `expired` with `token_present: true` and `refreshable: true` while renewal runs.
+The composer offers **Sign in** when the server needs a new OAuth grant.
 
 If the OAuth server is temporarily unavailable, the call can fail while the tools stay listed.
 Retries use a shared backoff with jitter, from about one second up to one minute. Try the call

@@ -14,45 +14,10 @@ import (
 
 func authorizeMCPAuthNetwork(ctx context.Context, state *bootState, cfg mcpauth.ServerConfig) error {
 	target := cfg.Target.Normalize()
-	source := toolspkg.SourceRef{
-		Kind:          toolspkg.SourceMCP,
-		Owner:         target.ServerName,
-		RawServerName: target.ServerName,
-		ProfileID:     store.DefaultProfileID,
+	source, err := mcpAuthNetworkSource(ctx, state, target, cfg.ConsentScope)
+	if err != nil {
+		return err
 	}
-	switch target.Scope {
-	case mcpauth.ScopeWorkspace:
-		source.WorkspaceID = target.WorkspaceID
-	case mcpauth.ScopeWorkspaceProfile:
-		workspace, profile, _ := strings.Cut(target.WorkspaceID, "@pf:")
-		source.WorkspaceID = workspace
-		id, err := (settingsMCPConsent{state: state}).profileID(ctx, profile)
-		if err != nil {
-			return err
-		}
-		source.ProfileID = id
-	case mcpauth.ScopeProfile:
-		id, err := (settingsMCPConsent{state: state}).profileID(ctx, target.WorkspaceID)
-		if err != nil {
-			return err
-		}
-		source.ProfileID = id
-	}
-	lens := cfg.ConsentScope
-	if lens.ProfileID != "" {
-		source.ProfileID = lens.ProfileID
-	}
-	if lens.ProfileName != "" {
-		id, err := (settingsMCPConsent{state: state}).profileID(ctx, lens.ProfileName)
-		if err != nil {
-			return err
-		}
-		source.ProfileID = id
-	}
-	if lens.WorkspaceID != "" {
-		source.WorkspaceID = lens.WorkspaceID
-	}
-	source.ResourceID = lens.ResourceID
 	resolved, err := resolveDaemonMCPServer(ctx, state, source, target.Owner)
 	if err != nil {
 		return err
@@ -90,6 +55,50 @@ func authorizeMCPAuthNetwork(ctx context.Context, state *bootState, cfg mcpauth.
 		}
 	}
 	return nil
+}
+
+func mcpAuthNetworkSource(
+	ctx context.Context, state *bootState, target mcpauth.Target, lens mcpauth.ConsentScope,
+) (toolspkg.SourceRef, error) {
+	source := toolspkg.SourceRef{
+		Kind:          toolspkg.SourceMCP,
+		Owner:         target.ServerName,
+		RawServerName: target.ServerName,
+		ProfileID:     store.DefaultProfileID,
+	}
+	switch target.Scope {
+	case mcpauth.ScopeWorkspace:
+		source.WorkspaceID = target.WorkspaceID
+	case mcpauth.ScopeWorkspaceProfile:
+		workspace, profile, _ := strings.Cut(target.WorkspaceID, "@pf:")
+		source.WorkspaceID = workspace
+		id, err := (settingsMCPConsent{state: state}).profileID(ctx, profile)
+		if err != nil {
+			return toolspkg.SourceRef{}, err
+		}
+		source.ProfileID = id
+	case mcpauth.ScopeProfile:
+		id, err := (settingsMCPConsent{state: state}).profileID(ctx, target.WorkspaceID)
+		if err != nil {
+			return toolspkg.SourceRef{}, err
+		}
+		source.ProfileID = id
+	}
+	if lens.ProfileID != "" {
+		source.ProfileID = lens.ProfileID
+	}
+	if lens.ProfileName != "" {
+		id, err := (settingsMCPConsent{state: state}).profileID(ctx, lens.ProfileName)
+		if err != nil {
+			return toolspkg.SourceRef{}, err
+		}
+		source.ProfileID = id
+	}
+	if lens.WorkspaceID != "" {
+		source.WorkspaceID = lens.WorkspaceID
+	}
+	source.ResourceID = lens.ResourceID
+	return source, nil
 }
 
 func requireResolvedMCPConsent(

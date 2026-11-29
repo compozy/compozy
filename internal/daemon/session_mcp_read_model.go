@@ -266,14 +266,17 @@ func sessionMCPRow(
 	}
 	row.ToolCount = sessionMCPToolCount(diagnostics, name)
 	row.CallableCount = sessionMCPToolCount(callable, name)
+	authBlocked := false
+	if item.AuthStatus != nil && item.AuthStatus.Status != "" {
+		_, authBlocked = runtimeStateFromMCPAuthStatus(*item.AuthStatus)
+	}
 	switch {
 	case item.Approval.State == mcpApprovalWaiting:
 		row.State, row.Reason = mcpWaitingApproval, "Project server waiting for approval"
 		setSessionMCPPreview(&row, item)
 	case !slices.Contains(allowed, item.Name):
 		row.State, row.Reason = "not_available", "Limited by the parent session"
-	case item.AuthStatus != nil && item.AuthStatus.Status != "" &&
-		item.AuthStatus.Status != "authenticated" && item.AuthStatus.Status != "unconfigured":
+	case authBlocked:
 		row.State, row.Reason = mcpNeedsSignIn, "Sign in to "+item.Name+" in CompozyOS"
 	case row.CallableCount == 0:
 		row.State, row.Reason = hookAgentEventsFailedKey, "No callable tools available"

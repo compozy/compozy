@@ -144,6 +144,7 @@ type bootState struct {
 	extensionMCP          extensionmcp.Store
 	mcpApprovals          mcpApprovalCache
 	mcpAuthGeneration     *mcpauth.MutationGeneration
+	mcpAuthRenewal        *mcpAuthRenewalQueue
 	mcpAuthStatus         toolspkg.MCPAuthStatusProvider
 	mcpRuntimeHealth      *mcppkg.RuntimeHealthRegistry
 	mcpStdioPool          *mcppkg.StdioSessionPool
@@ -200,6 +201,7 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	state := &bootState{
 		mcpDigestKeys:       vault.NewMCPDigestKeyProvider(d.homePaths.HomeDir),
 		mcpAuthGeneration:   mcpauth.NewMutationGeneration(),
+		mcpAuthRenewal:      newMCPAuthRenewalQueue(),
 		toolProjectionEpoch: mcppkg.NewProjectionEpoch(),
 	}
 	cleanup := &bootCleanup{}

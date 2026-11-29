@@ -73,6 +73,10 @@ func (d *Daemon) runShutdownOperation(
 	defer cancel()
 
 	started := time.Now()
+	// Stop admitting renewals before the drain. An admitted refresh can still finish using storage.
+	if worker := targets.runtimeWorkers.mcpAuthRenewal; worker != nil {
+		worker.Stop()
+	}
 	// Before anything drains: from here on no provider is spawned and no automatic recovery starts.
 	d.beginSessionShutdown(targets.sessions)
 	drainErr := d.timeShutdownPhase(shutdownCtx, "close_admission", func() error {

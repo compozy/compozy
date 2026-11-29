@@ -35,6 +35,7 @@ type daemonRuntimeWorkers struct {
 	managedDeliveries     *ownedWorkerGroup
 	providerAuthStartup   *ownedWorkerGroup
 	mcpDeclarations       *ownedWorkerGroup
+	mcpAuthRenewal        *ownedWorkerGroup
 	terminalWindows       *ownedWorkerGroup
 }
 
