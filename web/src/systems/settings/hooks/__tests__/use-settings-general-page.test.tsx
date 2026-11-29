@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { rehydrateStore } from "@xstate/store/persist";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,6 +44,7 @@ import {
   cancelSettingsUpdate,
   checkSettingsUpdate,
   getSettingsGeneral,
+  getSettingsRestartStatus,
   listSettingsApplyRecords,
   getSettingsUpdate,
   reloadSettings,
@@ -50,11 +52,19 @@ import {
 } from "@/systems/settings/adapters/settings-api";
 import { resetSettingsRestartStore } from "@/systems/settings/stores/use-settings-restart-store";
 import {
+  settingsRestartStorageKey,
+  settingsRestartStore,
+} from "@/systems/settings/stores/settings-restart-store";
+import { settingsKeys } from "@/systems/settings/lib/query-keys";
+import {
   settingsUpdateBothAvailableFixture,
   settingsUpdateStagedFixture,
   settingsUpdateStatusFixture,
 } from "@/systems/settings/mocks/settings-update-fixture";
-import { settingsRestartRequiredMutationFixture } from "@/systems/settings/mocks/fixtures";
+import {
+  settingsRestartRequiredMutationFixture,
+  settingsRestartStatusFixture,
+} from "@/systems/settings/mocks/fixtures";
 
 import { useSettingsGeneralPage } from "../use-settings-general-page";
 import type { SettingsGeneralSection, SettingsMutationResult } from "@/systems/settings";
@@ -307,6 +317,89 @@ describe("useSettingsGeneralPage", () => {
         operation_id: "op-7f3a2c",
       });
     });
+  });
+
+  it("Should keep the installed-target update pending until restart completes", async () => {
+    vi.mocked(applySettingsUpdate).mockResolvedValue({
+      targets: ["runtime"],
+      status: "accepted",
+      restart_operation_id: "restart-installed",
+      message: "Restart accepted.",
+      holder: null,
+    });
+    vi.mocked(getSettingsRestartStatus).mockResolvedValue({
+      ...settingsRestartStatusFixture,
+      operation_id: "restart-installed",
+      status: "stopping",
+    });
+    const { wrapper, queryClient } = createWrapper();
+    const queryKey = settingsKeys.restartStatus("restart-installed");
+    queryClient.setQueryDefaults(queryKey, { retryDelay: 0 });
+    const { result } = renderHook(() => useSettingsGeneralPage(), { wrapper });
+    await waitFor(() => expect(result.current.update.data).toBeTruthy());
+
+    act(() => result.current.updateActions.apply());
+
+    await waitFor(() => {
+      expect(getSettingsRestartStatus).toHaveBeenCalledWith("restart-installed", expect.anything());
+      expect(result.current.updateActions.isApplying).toBe(true);
+    });
+
+    vi.mocked(getSettingsRestartStatus).mockRejectedValue(
+      Object.assign(new Error("Daemon temporarily unavailable"), { status: 503 })
+    );
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey });
+    });
+    expect(queryClient.getQueryState(queryKey)?.status).toBe("error");
+    expect(result.current.updateActions.isApplying).toBe(true);
+
+    vi.mocked(getSettingsRestartStatus).mockResolvedValue({
+      ...settingsRestartStatusFixture,
+      operation_id: "restart-installed",
+      status: "ready",
+    });
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey });
+    });
+    await waitFor(() => expect(result.current.updateActions.isApplying).toBe(false));
+  });
+
+  it("Should block another update after reload until the saved restart is ready", async () => {
+    const operationId = "restart-before-reload";
+    sessionStorage.setItem(
+      settingsRestartStorageKey,
+      JSON.stringify({
+        version: 2,
+        context: { ...settingsRestartStore.getSnapshot().context, operationId },
+      })
+    );
+    await act(async () => {
+      await rehydrateStore(settingsRestartStore);
+    });
+
+    const stopping = {
+      ...settingsRestartStatusFixture,
+      operation_id: operationId,
+      status: "stopping" as const,
+    };
+    vi.mocked(getSettingsRestartStatus).mockResolvedValue(stopping);
+    const { wrapper, queryClient } = createWrapper();
+    const { result } = renderHook(() => useSettingsGeneralPage(), { wrapper });
+    await waitFor(() => {
+      expect(result.current.update.data).toBeTruthy();
+      expect(getSettingsRestartStatus).toHaveBeenCalledWith(operationId, expect.anything());
+      expect(result.current.updateActions.isApplying).toBe(true);
+    });
+
+    act(() => result.current.updateActions.apply());
+    expect(applySettingsUpdate).not.toHaveBeenCalled();
+
+    vi.mocked(getSettingsRestartStatus).mockResolvedValue({ ...stopping, status: "ready" });
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: settingsKeys.restartStatus(operationId) });
+    });
+    await waitFor(() => expect(result.current.updateActions.isApplying).toBe(false));
   });
 
   it("Should keep a blocked apply answer verbatim instead of reporting success", async () => {

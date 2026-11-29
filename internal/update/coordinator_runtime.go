@@ -6,6 +6,24 @@ import (
 	"fmt"
 )
 
+// RestartExecutorHeader carries the coordinator's generation over the local restart request.
+const RestartExecutorHeader = "X-Compozy-Update-Restart-Executor"
+
+type restartExecutorKey struct{}
+
+// WithRestartExecutor binds a restart to one update executor generation.
+func WithRestartExecutor(ctx context.Context, generation string) context.Context {
+	return context.WithValue(ctx, restartExecutorKey{}, generation)
+}
+
+// RestartExecutor returns the generation on a coordinator restart request.
+func RestartExecutor(ctx context.Context) string {
+	if generation, ok := ctx.Value(restartExecutorKey{}).(string); ok {
+		return generation
+	}
+	return ""
+}
+
 func (c *Coordinator) applyRuntime(ctx context.Context, state *coordinatorState) (returnErr error) {
 	operation := state.snapshot()
 	release, err := c.releaseManager.ResolveReleaseByTag(ctx, operation.Runtime.ReleaseTag)
@@ -97,7 +115,7 @@ func (c *Coordinator) restartAndVerify(
 	replaced := previous.PID > 0 && identity.PID > 0 &&
 		(identity.PID != previous.PID || !identity.StartedAt.Equal(previous.StartedAt))
 	if !replaced {
-		if err := c.runtime.RestartDaemon(ctx); err != nil {
+		if err := c.runtime.RestartDaemon(WithRestartExecutor(ctx, state.generation)); err != nil {
 			return c.retainRuntime(ctx, state, err)
 		}
 	}

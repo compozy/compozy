@@ -4,6 +4,9 @@ package client
 
 import "time"
 
+// SessionProcessAttribution is a daemon API value.
+type SessionProcessAttribution string
+
 // SessionProcessGroupPayload is a daemon API value.
 type SessionProcessGroupPayload struct {
 	SessionID   string                      `json:"session_id"`

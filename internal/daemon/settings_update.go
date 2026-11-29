@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
+	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/procutil"
 	compozyupdate "github.com/compozy/compozy/internal/update"
@@ -16,9 +18,11 @@ import (
 )
 
 type settingsUpdateController struct {
-	manager settingsUpdateManager
-	spawn   func(context.Context, *compozyupdate.Operation) error
-	holder  func(compozyupdate.Actor) (compozyupdate.Holder, error)
+	manager       settingsUpdateManager
+	spawn         func(context.Context, *compozyupdate.Operation) error
+	holder        func(compozyupdate.Actor) (compozyupdate.Holder, error)
+	restartStatus func(context.Context) *contract.RuntimeRestartPayload
+	restart       func(context.Context) (RestartOperation, error)
 }
 
 var _ core.SettingsUpdateController = settingsUpdateController{}
@@ -48,12 +52,38 @@ func (c settingsUpdateController) CheckUpdate(ctx context.Context) (compozyupdat
 	return c.manager.Refresh(ctx)
 }
 
+// RuntimeRestartStatus omits restart guidance while an update owns the runtime transition.
+func (c settingsUpdateController) RuntimeRestartStatus(ctx context.Context) *contract.RuntimeRestartPayload {
+	if c.restartStatus == nil {
+		return nil
+	}
+	restart := c.restartStatus(ctx)
+	if restart == nil {
+		return nil
+	}
+	store := c.manager.OperationStore()
+	operation, err := store.Read(ctx)
+	if err != nil {
+		return nil
+	}
+	blocked, err := store.BlocksManualDaemonRestart(operation)
+	if err != nil || blocked {
+		return nil
+	}
+	return restart
+}
+
 func (c settingsUpdateController) ApplyUpdate(
 	ctx context.Context,
 	targets []compozyupdate.Target,
 ) (core.SettingsUpdateApply, error) {
 	if c.manager == nil || c.spawn == nil || c.holder == nil {
 		return core.SettingsUpdateApply{}, errors.New("daemon: settings update apply is not configured")
+	}
+	if slices.Contains(targets, compozyupdate.TargetRuntime) && c.restartStatus != nil && c.restart != nil {
+		if result, err := c.restartInstalledTarget(ctx); err != nil || result.Status != "" {
+			return result, err
+		}
 	}
 	holder, err := c.holder(compozyupdate.ActorDaemon)
 	if err != nil {
@@ -101,6 +131,45 @@ func (c settingsUpdateController) ApplyUpdate(
 	return core.SettingsUpdateApply{
 		Targets: requestedTargets, Status: compozyupdate.ApplyStatusAccepted, OperationID: operation.ID,
 		Message: "Update accepted.",
+	}, nil
+}
+
+// restartInstalledTarget avoids downloading and replacing an already installed runtime.
+func (c settingsUpdateController) restartInstalledTarget(ctx context.Context) (core.SettingsUpdateApply, error) {
+	status := c.restartStatus(ctx)
+	if status == nil || status.InstalledVersion == "" {
+		return core.SettingsUpdateApply{}, nil
+	}
+	snapshot, err := c.manager.Snapshot(ctx)
+	if err != nil || snapshot.Operation != nil {
+		return core.SettingsUpdateApply{}, err
+	}
+	installed, err := semver.NewVersion(status.InstalledVersion)
+	if err != nil {
+		return core.SettingsUpdateApply{}, nil
+	}
+	target, err := semver.NewVersion(snapshot.Runtime.LatestVersion)
+	if err != nil || installed.LessThan(target) {
+		return core.SettingsUpdateApply{}, nil
+	}
+	targets := []compozyupdate.Target{compozyupdate.TargetRuntime}
+	operation, err := c.restart(ctx)
+	if err != nil {
+		if blocked, ok := errors.AsType[*compozyupdate.BlockedError](err); ok {
+			return core.SettingsUpdateApply{
+				Targets: targets, Status: compozyupdate.ApplyStatusBlocked,
+				OperationID: blocked.Operation.ID, Message: "An update operation is already active.",
+				Holder: blocked.Operation.Holder,
+			}, nil
+		}
+		return core.SettingsUpdateApply{
+			Targets: targets, Status: compozyupdate.ApplyStatusFailed, Message: err.Error(),
+		}, err
+	}
+	// An app update, if available, stays on offer after the daemon reconnects.
+	return core.SettingsUpdateApply{
+		Targets: targets, Status: compozyupdate.ApplyStatusAccepted,
+		RestartOperationID: operation.OperationID, Message: "Restart accepted.",
 	}, nil
 }
 
@@ -169,7 +238,7 @@ func newSettingsUpdateManager(d *Daemon, logger *slog.Logger) (*compozyupdate.Ma
 	return compozyupdate.NewManager(&compozyupdate.Config{
 		HomePaths:       d.homePaths,
 		CurrentVersion:  version.Current().Version,
-		ExecutablePath:  d.executable,
+		ExecutablePath:  d.installedExecutable,
 		Getenv:          os.Getenv,
 		OperationEvents: compozyupdate.NewSlogOperationEventEmitter(logger),
 	})
@@ -177,7 +246,9 @@ func newSettingsUpdateManager(d *Daemon, logger *slog.Logger) (*compozyupdate.Ma
 
 func newSettingsUpdateController(d *Daemon, manager settingsUpdateManager) settingsUpdateController {
 	return settingsUpdateController{
-		manager: manager,
+		manager:       manager,
+		restartStatus: d.RuntimeRestartStatus,
+		restart:       d.RequestRestart,
 		holder: func(surface compozyupdate.Actor) (compozyupdate.Holder, error) {
 			return newDaemonUpdateHolder(d, surface)
 		},
@@ -218,7 +289,7 @@ func spawnDetachedUpdateCoordinator(
 	if d == nil || operation == nil || operation.Holder == nil {
 		return errors.New("daemon: update coordinator operation is required")
 	}
-	binary, err := d.executable()
+	binary, err := d.installedExecutable()
 	if err != nil {
 		return fmt.Errorf("daemon: resolve update coordinator executable: %w", err)
 	}

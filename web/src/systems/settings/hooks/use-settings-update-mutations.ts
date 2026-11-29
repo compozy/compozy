@@ -6,6 +6,7 @@ import {
   checkSettingsUpdate,
 } from "../adapters/settings-api";
 import { settingsKeys } from "../lib/query-keys";
+import { settingsRestartStore } from "../stores/settings-restart-store";
 import type { SettingsUpdateApplyRequest, SettingsUpdateStatus } from "../types";
 
 /**
@@ -26,6 +27,13 @@ export function useApplySettingsUpdate() {
   return useMutation({
     mutationKey: settingsKeys.updateApply(),
     mutationFn: (body: SettingsUpdateApplyRequest) => applySettingsUpdate(body),
+    onSuccess: result => {
+      if (!result.restart_operation_id) return;
+      settingsRestartStore.trigger.restartOperationStarted({
+        operationId: result.restart_operation_id,
+        startedAt: Date.now(),
+      });
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: settingsKeys.updateStatus() }),
   });
 }

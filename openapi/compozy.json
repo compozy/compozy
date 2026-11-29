@@ -9524,6 +9524,19 @@
               }
             ]
           },
+          "runtime_restart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeRestartPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "schema_streams": {
             "items": {
               "$ref": "#/components/schemas/SchemaStreamStatus"
@@ -27823,6 +27836,20 @@
         ],
         "type": "object"
       },
+      "RuntimeRestartPayload": {
+        "properties": {
+          "installed_version": {
+            "type": "string"
+          },
+          "replacement_available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "replacement_available"
+        ],
+        "type": "object"
+      },
       "RuntimeRule": {
         "properties": {
           "match": {
@@ -38482,6 +38509,9 @@
             "type": "string"
           },
           "operation_id": {
+            "type": "string"
+          },
+          "restart_operation_id": {
             "type": "string"
           },
           "status": {

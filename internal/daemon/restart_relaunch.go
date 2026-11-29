@@ -45,6 +45,16 @@ func newRelaunchHelper(cfg *RelaunchHelperConfig) *relaunchHelper {
 	if normalized.Executable == nil {
 		normalized.Executable = os.Executable
 	}
+	// The executable can move while the helper waits for the old daemon to stop.
+	path, err := normalized.Executable()
+	if err == nil {
+		info, statErr := statResolvedExecutable(path)
+		if statErr != nil {
+			info = nil
+		}
+		path = newRuntimeInstall(path, os.Args[0], info).installPath
+	}
+	normalized.Executable = func() (string, error) { return path, err }
 	if len(normalized.Sandbox) == 0 {
 		normalized.Sandbox = os.Environ()
 	}

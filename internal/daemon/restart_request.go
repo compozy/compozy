@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"strings"
 	"syscall"
@@ -16,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/service"
+	compozyupdate "github.com/compozy/compozy/internal/update"
 
 	"uuid"
 )
@@ -111,17 +111,30 @@ func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 	if err != nil {
 		return RestartOperation{}, err
 	}
-	if !d.claimRestart() {
+	if d.restartInProgress() {
 		return RestartOperation{}, ErrRestartInProgress
 	}
-	// The claim outlives a signaled restart: the shutdown it started ends this process.
-	signaled := false
-	defer func() {
-		if !signaled {
+	journal, err := compozyupdate.NewOperationStore(d.homePaths, nil)
+	if err != nil {
+		return RestartOperation{}, err
+	}
+	var operation RestartOperation
+	running := compozyupdate.DaemonIdentity{PID: runtime.pid, StartedAt: runtime.startedAt}
+	err = journal.WithDaemonRestart(ctx, running, func() error {
+		if !d.claimRestart() {
+			return ErrRestartInProgress
+		}
+		var signalErr error
+		operation, signalErr = d.prepareAndSignalRestart(ctx, runtime)
+		if signalErr != nil {
 			d.releaseRestart()
 		}
-	}()
+		return signalErr
+	})
+	return operation, err
+}
 
+func (d *Daemon) prepareAndSignalRestart(ctx context.Context, runtime restartRequestRuntime) (RestartOperation, error) {
 	store := newRestartStore(d.homePaths, runtime.now)
 	operation, err := store.Create(runtime.newOperation())
 	if err != nil {
@@ -131,11 +144,6 @@ func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 	supervisor, err := service.DetectSupervisor(ctx, operation.OldPID)
 	if err != nil {
 		return failRestartOperation(store, operation, "check daemon service", err)
-	}
-	if supervisor != "" && filepath.IsAbs(os.Args[0]) {
-		// The generated service uses the launch path, which can itself be a symlink.
-		launchPath := os.Args[0]
-		runtime.executable = func() (string, error) { return launchPath, nil }
 	}
 	if err := runtime.preflightReplacement(ctx, operation.OperationID, supervisor != ""); err != nil {
 		return failRestartOperation(store, operation, restartPreflightFailureAction, err)
@@ -163,8 +171,6 @@ func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 	if err := runtime.signalProcess(operation.OldPID, syscall.SIGTERM); err != nil {
 		return failRestartOperation(store, operation, "signal daemon shutdown", err)
 	}
-	signaled = true
-
 	return operation, nil
 }
 
@@ -195,7 +201,6 @@ func (d *Daemon) restartRequestRuntime() (restartRequestRuntime, error) {
 	cfg := d.config
 	sessions := d.sessions
 	pidFn := d.pid
-	executable := d.executable
 	startDetached := d.startDetached
 	signalProcess := d.signalProcess
 	preflight := d.preflightReplacement
@@ -204,7 +209,7 @@ func (d *Daemon) restartRequestRuntime() (restartRequestRuntime, error) {
 	if startedAt.IsZero() || pidFn == nil {
 		return restartRequestRuntime{}, errRestartNotRunning
 	}
-	if executable == nil {
+	if d.executable == nil {
 		return restartRequestRuntime{}, errors.New("daemon: executable resolver is required")
 	}
 	if startDetached == nil {
@@ -230,7 +235,7 @@ func (d *Daemon) restartRequestRuntime() (restartRequestRuntime, error) {
 		socketPath:    socketPath,
 		activeSession: activeSessions,
 		pid:           pidFn(),
-		executable:    executable,
+		executable:    d.installedExecutable,
 		startDetached: startDetached,
 		signalProcess: signalProcess,
 		preflight:     preflight,

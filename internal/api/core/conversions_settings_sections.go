@@ -461,11 +461,12 @@ func SettingsUpdateApplyResponseFromResult(result SettingsUpdateApply) contract.
 		targets = append(targets, contract.SettingsUpdateTarget(target))
 	}
 	return contract.SettingsUpdateApplyResponse{
-		Targets:     targets,
-		Status:      contract.SettingsUpdateApplyStatus(result.Status),
-		OperationID: strings.TrimSpace(result.OperationID),
-		Message:     strings.TrimSpace(result.Message),
-		Holder:      settingsUpdateHolderPayload(result.Holder),
+		Targets:            targets,
+		Status:             contract.SettingsUpdateApplyStatus(result.Status),
+		OperationID:        strings.TrimSpace(result.OperationID),
+		RestartOperationID: strings.TrimSpace(result.RestartOperationID),
+		Message:            strings.TrimSpace(result.Message),
+		Holder:             settingsUpdateHolderPayload(result.Holder),
 	}
 }
 

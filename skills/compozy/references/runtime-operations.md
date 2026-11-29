@@ -32,6 +32,11 @@ operation. The HTTP/UDS apply body is `{"targets":["runtime","app"]}` with runti
 unavailable or managed tracks. Read or control the same host-global operation through `GET /api/settings/update`,
 `POST /api/settings/update/apply`, and `POST /api/settings/update/cancel` over HTTP or UDS.
 
+After an update, `GET /api/status` can report `daemon.runtime_restart` when the daemon still
+runs the previous executable. The Web app offers **Restart daemon** if a replacement is available.
+If the requested runtime version is already installed, the apply response has
+`restart_operation_id`. Read `GET /api/settings/actions/restart/{operation_id}` to track this restart.
+
 When an artifact-policy failure prevents an in-place update, follow the command's release-specific
 manual replacement recommendation. The same release cannot succeed through another immediate
 `compozy update` attempt.

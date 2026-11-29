@@ -349,7 +349,11 @@ describe("useSettingsRestart", () => {
 
   // Invariant: the daemon is unreachable while it restarts; that outage keeps the operation
   // polling as "Restarting…" until the replacement reports a terminal status.
-  it("Should keep the restart operation while the restarting daemon is unreachable", async () => {
+  it.each([
+    new TypeError("Failed to fetch"),
+    new SettingsApiError("Failed to load restart status", 500),
+    new SettingsApiError("Service unavailable", 503),
+  ])("Should keep the restart operation after %s", async error => {
     settingsRestartStore.trigger.restartOperationStarted({ operationId: "op_outage" });
     const stopping = {
       operation_id: "op_outage",
@@ -363,10 +367,11 @@ describe("useSettingsRestart", () => {
     };
     vi.mocked(getSettingsRestartStatus).mockResolvedValue(stopping);
     const { wrapper, queryClient } = createWrapper();
+    queryClient.setQueryDefaults(settingsKeys.restartStatus("op_outage"), { retryDelay: 0 });
     const { result } = renderHook(() => useSettingsRestart(), { wrapper });
     await waitFor(() => expect(result.current.status).toBe("stopping"));
 
-    vi.mocked(getSettingsRestartStatus).mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.mocked(getSettingsRestartStatus).mockRejectedValue(error);
     await act(async () => {
       await queryClient.refetchQueries({ queryKey: settingsKeys.restartStatus("op_outage") });
     });
@@ -439,7 +444,7 @@ describe("useSettingsRestart", () => {
     expect(result.current.operationId).toBe("op_upgraded");
   });
 
-  it("Should fall back to the restart action when the status endpoint returns an HTTP error", async () => {
+  it("Should fall back to the restart action when the status endpoint refuses access", async () => {
     settingsRestartStore.trigger.settingsMutationRecorded({
       mutation: {
         section: "general",
@@ -450,7 +455,7 @@ describe("useSettingsRestart", () => {
     });
     settingsRestartStore.trigger.restartOperationStarted({ operationId: "op_broken" });
     vi.mocked(getSettingsRestartStatus).mockRejectedValue(
-      new SettingsApiError("Failed to load restart status", 500)
+      new SettingsApiError("Restart status is forbidden", 403)
     );
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRestart(), { wrapper });

@@ -14,6 +14,7 @@ import (
 
 	"path/filepath"
 
+	"strconv"
 	"strings"
 	"time"
 )
@@ -227,10 +228,22 @@ func copyArchiveEntry(target io.Writer, reader io.Reader, size int64) error {
 	return nil
 }
 
+const binaryBackupMarker = ".compozy-backup-"
+
 func siblingBackupPath(targetPath string, now time.Time) string {
 	filename := filepath.Base(targetPath)
 	return filepath.Join(
 		filepath.Dir(targetPath),
-		fmt.Sprintf(".%s.compozy-backup-%d", filename, now.UnixNano()),
+		fmt.Sprintf(".%s%s%d", filename, binaryBackupMarker, now.UnixNano()),
 	)
+}
+
+// RuntimeInstallPath returns the install path for a running executable or its update backup.
+func RuntimeInstallPath(path string) string {
+	name, timestamp, found := strings.CutLast(filepath.Base(path), binaryBackupMarker)
+	name, hidden := strings.CutPrefix(name, ".")
+	if _, err := strconv.ParseInt(timestamp, 10, 64); !found || !hidden || name == "" || err != nil {
+		return path
+	}
+	return filepath.Join(filepath.Dir(path), name)
 }

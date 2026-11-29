@@ -2413,22 +2413,27 @@ describe("SessionChatRuntimeProvider", () => {
     }
   );
 
-  it("Should name the daemon's reason when it refuses a prompt", async () => {
-    promptResponsePromise = Promise.resolve(
-      jsonResponse({ error: "session is archived" }, { status: 409 })
-    );
-    const user = userEvent.setup();
-    renderSessionThread({ includeToaster: true });
+  it.each([
+    { reason: "session is archived", sentence: "session is archived." },
+    { reason: 'The agent replied "Stop!"', sentence: 'The agent replied "Stop!"' },
+    { reason: "请稍后重试。", sentence: "请稍后重试。" },
+  ])(
+    "Should format the daemon's refusal reason $reason as a sentence",
+    async ({ reason, sentence }) => {
+      promptResponsePromise = Promise.resolve(jsonResponse({ error: reason }, { status: 409 }));
+      const user = userEvent.setup();
+      renderSessionThread({ includeToaster: true });
 
-    await screen.findByTestId("composer-input");
-    await setComposerText("Refused in place");
-    await user.click(screen.getByTestId("composer-send-button"));
+      await screen.findByTestId("composer-input");
+      await setComposerText("Refused in place");
+      await user.click(screen.getByTestId("composer-send-button"));
 
-    expect(
-      await screen.findByText("Message not sent: session is archived. Your draft was kept.")
-    ).toBeInTheDocument();
-    await waitFor(() => expect(composerText()).toBe("Refused in place"));
-  });
+      expect(
+        await screen.findByText(`Message not sent: ${sentence} Your draft was kept.`)
+      ).toBeInTheDocument();
+      await waitFor(() => expect(composerText()).toBe("Refused in place"));
+    }
+  );
 
   // Invariant (UT-105, US-019.EC-1 / US-009.EC-4): cancelling a prompt never
   // changes the runtime identity — no remount — so the transport settles while

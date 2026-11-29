@@ -2081,6 +2081,15 @@ func TestListWorkspacesHandlerReturnsRegisteredRows(t *testing.T) {
 	}
 }
 
+type stubRuntimeRestartStatus struct {
+	core.SettingsUpdateController
+	status *contract.RuntimeRestartPayload
+}
+
+func (s stubRuntimeRestartStatus) RuntimeRestartStatus(context.Context) *contract.RuntimeRestartPayload {
+	return s.status
+}
+
 func TestDaemonStatusHandlerReturnsUserHomeDir(t *testing.T) {
 	t.Run("ShouldReturnResolvedUserHomeDir", func(t *testing.T) {
 		t.Parallel()
@@ -3367,6 +3376,67 @@ func TestPromptSessionHandlerPreservesRuntimeFailureDiagnostics(t *testing.T) {
 					payload.Diagnostic.SuggestedCommand,
 					testCase.wantSuggestedCmd,
 				)
+			}
+		})
+	}
+}
+
+func TestPromptSessionHandlerReportsPendingRuntimeRestart(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		failure    error
+		wantStatus int
+		wantCode   string
+	}{
+		{
+			name:       "Should replace the generic prompt error with restart guidance",
+			failure:    errors.New("internal bind failure"),
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
+			name: "Should preserve the retryable hosted MCP refusal code",
+			failure: &session.MCPReloadError{
+				Provider: "claude", ClientMessageID: "msg-restart",
+				Cause: &session.HostedMCPReadinessError{Cause: errors.New("hosted MCP bind unavailable")},
+			},
+			wantStatus: http.StatusConflict,
+			wantCode:   session.MCPReloadFailedCode,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			homePaths := newTestHomePaths(t)
+			manager := &stubSessionManager{
+				SendPromptFn: func(context.Context, string, session.SendPromptOpts) (session.SendPromptResult, error) {
+					return session.SendPromptResult{}, tc.failure
+				},
+			}
+			observer := stubObserver{HealthFn: func(context.Context) (observe.Health, error) {
+				return observe.Health{Status: "ok", Version: "1.2.2"}, nil
+			}}
+			handlers := newTestHandlers(t, manager, observer, homePaths)
+			handlers.SettingsUpdate = stubRuntimeRestartStatus{
+				status: &contract.RuntimeRestartPayload{ReplacementAvailable: true, InstalledVersion: "1.2.3"},
+			}
+			engine := newTestRouter(t, handlers)
+			recorder := performRequest(
+				t, engine, http.MethodPost, "/api/workspaces/ws-workspace/sessions/sess-123/prompt",
+				[]byte(`{"message":"hello","message_id":"msg-restart","idempotency_key":"idem-restart"}`),
+			)
+			var refusal contract.ErrorPayload
+			decodeJSONResponse(t, recorder, &refusal)
+			if recorder.Code != tc.wantStatus || refusal.Code != tc.wantCode ||
+				!strings.Contains(refusal.Error, "Restart the daemon") {
+				t.Fatalf(
+					"prompt status = %d, payload = %#v, want %d with restart guidance",
+					recorder.Code,
+					refusal,
+					tc.wantStatus,
+				)
+			}
+			if tc.wantCode != "" && (!refusal.Retryable || refusal.ClientMessageID != "msg-restart") {
+				t.Fatalf("retryable refusal = %#v, want original prompt identity", refusal)
 			}
 		})
 	}

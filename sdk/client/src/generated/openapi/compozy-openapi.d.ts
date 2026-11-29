@@ -11507,6 +11507,7 @@ export interface components {
       min_app_version: string;
       pid: number;
       readiness?: components["schemas"]["DaemonReadinessPayload"] | null;
+      runtime_restart?: components["schemas"]["RuntimeRestartPayload"] | null;
       schema_streams: components["schemas"]["SchemaStreamStatus"][];
       socket: string;
       /** Format: date-time */
@@ -16819,6 +16820,10 @@ export interface components {
       /** @enum {string} */
       mode: "default" | "evidence";
     };
+    RuntimeRestartPayload: {
+      installed_version?: string;
+      replacement_available: boolean;
+    };
     RuntimeRule: {
       match: components["schemas"]["RuntimeMatch"];
       runtime: components["schemas"]["RuntimeSpec"];
@@ -19849,6 +19854,7 @@ export interface components {
       holder?: components["schemas"]["SettingsUpdateHolderPayload"] | null;
       message: string;
       operation_id?: string;
+      restart_operation_id?: string;
       /** @enum {string} */
       status: "accepted" | "blocked" | "failed";
       /** @enum {array} */

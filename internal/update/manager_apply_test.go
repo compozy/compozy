@@ -12,10 +12,34 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	goselfupdate "github.com/creativeprojects/go-selfupdate/update"
 )
+
+func TestRuntimeInstallPath(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		base     string
+		original string
+	}{
+		{"Should recover the Unix install path", siblingBackupPath("compozy", time.Unix(1, 0)), "compozy"},
+		{"Should recover the Windows executable name", siblingBackupPath("compozy.exe", time.Unix(1, 0)), "compozy.exe"},
+		{"Should leave a visible filename intact", "compozy.compozy-backup-123", "compozy.compozy-backup-123"},
+		{"Should leave a non-timestamp filename intact", ".compozy.compozy-backup-label", ".compozy.compozy-backup-label"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.base)
+			if got, want := RuntimeInstallPath(path), filepath.Join(dir, tc.original); got != want {
+				t.Fatalf("RuntimeInstallPath(%q) = %q, want %q", path, got, want)
+			}
+		})
+	}
+}
 
 func TestManagerApplyRelease(t *testing.T) {
 	t.Run("Should rewrite desktop provenance to the replacement binary identity", func(t *testing.T) {

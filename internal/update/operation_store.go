@@ -123,6 +123,56 @@ func (s *OperationStore) Read(ctx context.Context) (*Operation, error) {
 	return operation, err
 }
 
+// BlocksManualDaemonRestart keeps an unfinished swap protected and permits restart recovery after the swap.
+func (s *OperationStore) BlocksManualDaemonRestart(operation *Operation) (bool, error) {
+	if operation == nil || operation.Holder == nil {
+		return false, nil
+	}
+	if operation.ActiveTarget != TargetRuntime || operation.Runtime == nil ||
+		operation.Runtime.Phase != PhaseRestarting {
+		return true, nil
+	}
+	return s.HolderLive(operation.Holder)
+}
+
+// WithDaemonRestart excludes journal acquisition through the daemon shutdown signal.
+func (s *OperationStore) WithDaemonRestart(ctx context.Context, running DaemonIdentity, restart func() error) error {
+	return s.withLock(ctx, func() error {
+		operation, err := s.readUnlocked()
+		if err != nil {
+			return err
+		}
+		generation := RestartExecutor(ctx)
+		if generation == "" {
+			blocked, err := s.BlocksManualDaemonRestart(operation)
+			if err != nil {
+				return err
+			}
+			if blocked {
+				return &BlockedError{Operation: *operation}
+			}
+			return restart()
+		}
+		if operation == nil || operation.ActiveTarget != TargetRuntime || operation.Runtime == nil ||
+			operation.Runtime.Phase != PhaseRestarting || operation.Holder == nil ||
+			operation.Holder.ExecutorGeneration != generation {
+			return ErrExecutorFenced
+		}
+		source := operation.Runtime.RestartFrom
+		if source.PID != running.PID || !source.StartedAt.Equal(running.StartedAt) {
+			return ErrExecutorFenced
+		}
+		live, err := s.HolderLive(operation.Holder)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return ErrExecutorFenced
+		}
+		return restart()
+	})
+}
+
 // Acquire creates the sole operation or resumes an eligible dormant operation.
 func (s *OperationStore) Acquire(ctx context.Context, request OperationRequest) (*Operation, error) {
 	if err := validateOperationRequest(request); err != nil {

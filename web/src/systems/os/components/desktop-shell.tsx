@@ -26,6 +26,7 @@ import { createWindowNavigationGuard } from "../lib/window-navigation-guard";
 import type { WindowManagerRegisteredClientView } from "../lib/window-manager-types";
 import { presentAttentionToast } from "./attention-toast-presenter";
 import { DesktopGate } from "./desktop-gate";
+import { DesktopNotices } from "./desktop-notices";
 import { DesktopWorktreeDialogs } from "./desktop-worktree-dialogs";
 import { DesktopMenubar } from "./desktop-menubar";
 import type { MenubarUpdateModel } from "./menubar/menubar-update-indicator";
@@ -48,8 +49,6 @@ import { OsWallpaper } from "./os-wallpaper";
 import { TerminalCloseDialog } from "./terminal-close-dialog";
 import { LiveOsDeskLayer } from "./os-desk-layer";
 import { OsTabBar } from "./os-tab-bar";
-import { OsUpgradeNotice } from "./os-upgrade-notice";
-import { GateGraceBanner } from "@/systems/account";
 import { AgentCreateHostProvider, AgentCreateScreen } from "@/systems/agent";
 import { useOnboardingStatus } from "@/systems/onboarding";
 import {
@@ -345,8 +344,7 @@ function DesktopShellScopedBody({
             : "col-span-full"
         )}
       >
-        <GateGraceBanner />
-        <OsUpgradeNotice />
+        <DesktopNotices />
         <div data-slot="os-desk-content" className="relative min-h-0 flex-1">
           <OsWallpaper wallpaper={desktop.wallpaper} />
           <DaemonRecoveryNoticeHost className="absolute top-3 left-1/2 z-30 w-[min(42rem,calc(100%-1.5rem))] -translate-x-1/2 shadow-pop" />

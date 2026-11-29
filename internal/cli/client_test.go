@@ -34,6 +34,7 @@ import (
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
@@ -1074,6 +1075,40 @@ func TestUnixSocketClientAgentNotifySendsIdentityAndDecodesOutcome(t *testing.T)
 	}
 	if result.Outcome != "rate-limited" || result.RetryAfterMS != 875 {
 		t.Fatalf("AgentNotify() = %#v, want rate-limited/875ms", result)
+	}
+}
+
+// The coordinator's generation reaches the restart route. Ordinary CLI restarts omit it.
+func TestUnixSocketClientRequestsSettingsRestart(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, generation string }{
+		{"Should omit the restart generation for an ordinary request", ""},
+		{"Should pass the update executor generation", "update-executor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					if req.Method != http.MethodPost || req.URL.Path != "/api/settings/actions/restart" ||
+						req.Header.Get(compozyupdate.RestartExecutorHeader) != tc.generation {
+						t.Fatalf("unexpected restart request: %s %s", req.Method, req.URL.Path)
+					}
+					return newHTTPResponse(
+						http.StatusAccepted,
+						`{"operation_id":"restart-id","status":"stopping"}`,
+					), nil
+				})},
+			}
+			ctx := t.Context()
+			if tc.generation != "" {
+				ctx = compozyupdate.WithRestartExecutor(ctx, tc.generation)
+			}
+			got, err := client.TriggerSettingsRestart(ctx)
+			if err != nil || got.OperationID != "restart-id" {
+				t.Fatalf("TriggerSettingsRestart() = %#v, %v, want accepted restart", got, err)
+			}
+		})
 	}
 }
 

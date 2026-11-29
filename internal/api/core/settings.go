@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	settingspkg "github.com/compozy/compozy/internal/settings"
+	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/gin-gonic/gin"
 )
@@ -338,7 +339,13 @@ func (h *BaseHandlers) TriggerSettingsRestart(c *gin.Context) {
 		return
 	}
 
-	operation, err := h.SettingsRestart.RequestRestart(c.Request.Context())
+	ctx := c.Request.Context()
+	if h.transportName() == transportNameUDSAPI {
+		if generation := strings.TrimSpace(c.GetHeader(compozyupdate.RestartExecutorHeader)); generation != "" {
+			ctx = compozyupdate.WithRestartExecutor(ctx, generation)
+		}
+	}
+	operation, err := h.SettingsRestart.RequestRestart(ctx)
 	if err != nil {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return

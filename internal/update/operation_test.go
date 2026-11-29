@@ -21,6 +21,68 @@ import (
 )
 
 func TestOperationAcquisitionAndFencing(t *testing.T) {
+	// A runtime restart can recover a dead executor after the swap and preserve the journal.
+	t.Run("Should permit manual restart recovery after a restarting executor loses its lease", func(t *testing.T) {
+		t.Parallel()
+		store, paths, _ := newOperationTestStore(t)
+		ctx := t.Context()
+		request := operationTestRequest(testOperationNow)
+		request.Holder.LeaseExpiresAt = testOperationNow.Add(time.Minute)
+		operation, err := store.Acquire(ctx, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		running := DaemonIdentity{PID: 42, StartedAt: testOperationNow.Add(-time.Hour)}
+		for _, phase := range []OperationPhase{PhaseDownloading, PhaseVerifying, PhaseSwapping, PhaseRestarting} {
+			transition := Transition{
+				Kind:    TransitionPhase,
+				Actor:   ActorCLI,
+				Target:  TargetRuntime,
+				Phase:   phase,
+				Percent: -1,
+			}
+			if phase == PhaseSwapping {
+				transition.BackupPath = filepath.Join(paths.HomeDir, "runtime-backup")
+			}
+			if phase == PhaseRestarting {
+				transition.RestartFrom = running
+			}
+			operation, err = store.Transition(
+				ctx,
+				operation.ID,
+				request.Holder.ExecutorGeneration,
+				operation.Revision,
+				transition,
+			)
+			if err != nil {
+				t.Fatalf("Transition(%s) error = %v", phase, err)
+			}
+		}
+		signals := 0
+		signal := func() error { signals++; return nil }
+		if err := store.WithDaemonRestart(ctx, running, signal); !errors.Is(err, ErrOperationBlocked) || signals != 0 {
+			t.Fatalf("manual restart with a live holder = %v, signals=%d, want blocked", err, signals)
+		}
+		store.now = func() time.Time { return request.Holder.LeaseExpiresAt }
+		authorized := WithRestartExecutor(ctx, request.Holder.ExecutorGeneration)
+		if err := store.WithDaemonRestart(
+			authorized,
+			running,
+			signal,
+		); !errors.Is(err, ErrExecutorFenced) ||
+			signals != 0 {
+			t.Fatalf("coordinator restart with an expired holder = %v, signals=%d, want fenced", err, signals)
+		}
+		if err := store.WithDaemonRestart(ctx, running, signal); err != nil || signals != 1 {
+			t.Fatalf("manual restart with an expired holder = %v, signals=%d, want one signal", err, signals)
+		}
+		live, err := store.Read(ctx)
+		if err != nil || live == nil || live.ID != operation.ID || live.Revision != operation.Revision ||
+			live.Holder == nil || live.Holder.ExecutorGeneration != request.Holder.ExecutorGeneration {
+			t.Fatalf("Read() after manual restart = %#v, %v, want unchanged recoverable operation", live, err)
+		}
+	})
+
 	t.Run("Should publish one complete operation and block a competing acquisition", func(t *testing.T) {
 		t.Parallel()
 

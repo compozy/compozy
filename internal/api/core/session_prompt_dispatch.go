@@ -91,10 +91,28 @@ func (h *BaseHandlers) DispatchSessionPrompt(c *gin.Context) (*PromptDispatch, b
 			h.respondDeriveError(c, StatusForSessionError(err), DeriveFailure(err, side.Result))
 			return nil, false
 		}
-		h.respondError(c, StatusForSessionError(err), err)
+		h.respondSessionPromptError(c, err)
 		return nil, false
 	}
 	return &PromptDispatch{sessionID: sessionID, result: result, cancelDelivery: cancelDelivery}, true
+}
+
+func (h *BaseHandlers) respondSessionPromptError(c *gin.Context, err error) {
+	status := StatusForSessionError(err)
+	normalized := normalizeErrorStatus(status, err, h.MaskInternalErrors)
+	_, hostedBindFailure := errors.AsType[*session.HostedMCPReadinessError](err)
+	if normalized.status == http.StatusInternalServerError || hostedBindFailure {
+		if restart := h.runtimeRestartStatus(c.Request.Context()); restart != nil {
+			h.logServerError(c, status, err)
+			guidance := "Restart the daemon before you send another message."
+			if !restart.ReplacementAvailable {
+				guidance = "Reinstall CompozyOS, then restart the daemon."
+			}
+			respondErrorWithGuidance(c, status, err, h.MaskInternalErrors, guidance)
+			return
+		}
+	}
+	h.respondError(c, status, err)
 }
 
 // RespondPromptV1 writes the AI SDK v1 stream or the prompt admission result.

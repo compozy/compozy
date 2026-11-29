@@ -238,6 +238,7 @@ type Daemon struct {
 	signalProcess        func(int, syscall.Signal) error
 	processAlive         func(int) bool
 	executable           func() (string, error)
+	runtimeInstall       *runtimeInstall
 	exitProcess          func(int)
 	startDetached        detachedStartFunc
 	preflightReplacement restartPreflightFunc

@@ -17,6 +17,7 @@ import (
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 
 	"github.com/compozy/compozy/internal/sse"
+	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
 var _ DaemonClient = (*daemonClient)(nil)
@@ -72,12 +73,25 @@ func newClientWithTimeout(target ClientTarget, requestTimeout time.Duration) (Da
 	}, nil
 }
 
-func (c *daemonClient) TriggerSettingsRestart(ctx context.Context) (SettingsRestartActionRecord, error) {
-	var response SettingsRestartActionRecord
-	if err := c.doJSON(ctx, http.MethodPost, "/api/settings/actions/restart", nil, nil, &response); err != nil {
+func (c *daemonClient) TriggerSettingsRestart(ctx context.Context) (record SettingsRestartActionRecord, err error) {
+	const path = "/api/settings/actions/restart"
+	options := clientReaderRequest{
+		Method: http.MethodPost, Path: path, Client: c.httpClient, Credentials: clientAgentCredentials(ctx),
+	}
+	if ctx != nil {
+		if generation := compozyupdate.RestartExecutor(ctx); generation != "" {
+			options.Headers = http.Header{compozyupdate.RestartExecutorHeader: {generation}}
+		}
+	}
+	response, err := c.doRequestWithReaderAndClient(ctx, options)
+	if err != nil {
 		return SettingsRestartActionRecord{}, err
 	}
-	return response, nil
+	defer mergeResponseBodyCloseError(&err, response, http.MethodPost, path)
+	if err := c.decodeJSONResponse(ctx, http.MethodPost, path, response, &record); err != nil {
+		return SettingsRestartActionRecord{}, err
+	}
+	return record, nil
 }
 
 func (c *daemonClient) GetSettingsRestartStatus(

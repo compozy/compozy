@@ -495,3 +495,4 @@ export {
 } from "./lib/provider-usage-settings";
 
 export type { SettingsMarketplaceSection, SettingsUpdateMarketplaceRequest } from "./types";
+export { RuntimeRestartNoticeHost } from "./components/runtime-restart-notice-host";

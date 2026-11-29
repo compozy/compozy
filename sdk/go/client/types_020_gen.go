@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// SessionAttentionSummaryPayload is a daemon API value.
+type SessionAttentionSummaryPayload struct {
+	TerminalApprovals []TerminalApprovalCountPayload     `json:"terminal_approvals,omitempty"`
+	NeedsYou          int                                `json:"needs_you"`
+	Finished          int                                `json:"finished"`
+	ByWorkspace       []WorkspaceAttentionSummaryPayload `json:"by_workspace"`
+}
+
 // SessionBoardCountsPayload is a daemon API value.
 type SessionBoardCountsPayload struct {
 	NeedsYou int `json:"needs_you"`
@@ -438,9 +446,3 @@ type SessionFileEntryPayload struct {
 
 // SessionFileKind is a daemon API value.
 type SessionFileKind string
-
-// SessionFilesResponse is a daemon API value.
-type SessionFilesResponse struct {
-	Entries   []SessionFileEntryPayload `json:"entries"`
-	Truncated bool                      `json:"truncated"`
-}

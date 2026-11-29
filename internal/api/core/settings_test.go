@@ -4202,6 +4202,44 @@ func TestGetSettingsGeneralUnsupportedScopeReturnsConflict(t *testing.T) {
 func TestTriggerSettingsRestartUsesActionHandlerInsteadOfSettingsMutation(t *testing.T) {
 	t.Parallel()
 
+	// Only the local coordinator transport can pass an update restart generation to the daemon.
+	for _, tc := range []struct{ name, transport, want string }{
+		{"Should pass the coordinator generation over UDS", "udsapi", "update-executor"},
+		{"Should ignore the coordinator header over HTTP", "httpapi", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			controller := &stubSettingsRestartController{
+				RequestFn: func(ctx context.Context) (core.SettingsRestartOperation, error) {
+					if got := compozyupdate.RestartExecutor(ctx); got != tc.want {
+						t.Errorf("restart executor = %q, want %q", got, tc.want)
+					}
+					return core.SettingsRestartOperation{OperationID: "op-123", Status: "stopping"}, nil
+				},
+			}
+			fixture := newSettingsHandlerFixture(t, tc.transport, nil, controller)
+			request := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/settings/actions/restart",
+				http.NoBody,
+			)
+			request.Header.Set(compozyupdate.RestartExecutorHeader, "update-executor")
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, request)
+			var payload contract.RestartActionResponse
+			decodeJSON(t, response.Body.Bytes(), &payload)
+			if response.Code != http.StatusAccepted || payload.OperationID != "op-123" || controller.RequestCalls != 1 {
+				t.Fatalf(
+					"reply = %d, %s, calls=%d; want restart acceptance",
+					response.Code,
+					response.Body,
+					controller.RequestCalls,
+				)
+			}
+		})
+	}
+
 	service := &stubSettingsService{}
 	restartController := &stubSettingsRestartController{
 		RequestFn: func(context.Context) (core.SettingsRestartOperation, error) {

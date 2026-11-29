@@ -1,12 +1,15 @@
-import { useIsMutating, useMutationState, type Mutation } from "@tanstack/react-query";
+import { useIsMutating, useMutationState, useQuery, type Mutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { settingsKeys } from "../lib/query-keys";
+import { isTerminalRestartError, settingsRestartStatusOptions } from "../lib/query-options";
+import { isTerminalRestartStatus } from "../lib/restart-status";
 import {
   settingsProductUpdate,
   settingsUpdateIndicatorState,
   type ProductUpdateIndicatorState,
 } from "../lib/update-product";
+import { useSettingsRestartState } from "../stores/use-settings-restart-store";
 import type {
   SettingsUpdateApplyRequest,
   SettingsUpdateApplyResult,
@@ -29,7 +32,7 @@ interface LatestApply {
 export function useProductUpdate() {
   const query = useSettingsUpdate();
   const apply = useApplySettingsUpdate();
-  const applying = useIsMutating({ mutationKey: settingsKeys.updateApply() }) > 0;
+  const requesting = useIsMutating({ mutationKey: settingsKeys.updateApply() }) > 0;
   const latest = useMutationState({
     filters: { mutationKey: settingsKeys.updateApply(), exact: true },
     select: (mutation: ApplyMutation): LatestApply => ({
@@ -37,6 +40,13 @@ export function useProductUpdate() {
       error: mutation.state.error?.message ?? null,
     }),
   }).at(-1);
+  const restartOperationId = useSettingsRestartState(state => state.operationId);
+  const restart = useQuery(settingsRestartStatusOptions(restartOperationId));
+  const restarting =
+    restartOperationId !== null &&
+    !isTerminalRestartStatus(restart.data?.status ?? null) &&
+    !isTerminalRestartError(restart.error);
+  const applying = requesting || restarting;
   const product = query.data ? settingsProductUpdate(query.data) : null;
   const applyError = applying ? null : (latest?.error ?? null);
   const offered = settingsUpdateIndicatorState(query.data, applying);

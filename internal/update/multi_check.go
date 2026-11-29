@@ -29,6 +29,14 @@ func (m *Manager) CheckAll(ctx context.Context, opts CheckOptions) (MultiState, 
 	if err != nil {
 		return MultiState{}, nil, err
 	}
+	blocked, err := m.operationStore.BlocksManualDaemonRestart(operation)
+	if err != nil {
+		return MultiState{}, nil, err
+	}
+	if operation != nil && !blocked {
+		// The durable holder stays available for recovery and executor fencing.
+		operation.Holder = nil
+	}
 	runtimeState, release, checkErr := m.Check(ctx, opts)
 	if checkErr != nil && strings.TrimSpace(runtimeState.Message) == "" &&
 		strings.TrimSpace(runtimeState.LastError) == "" {

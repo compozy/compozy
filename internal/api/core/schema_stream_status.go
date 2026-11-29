@@ -37,6 +37,7 @@ func (h *BaseHandlers) schemaStreamStatusPayloads(ctx context.Context) ([]contra
 }
 
 func (h *BaseHandlers) daemonStatusPayload(
+	ctx context.Context,
 	health *observe.Health,
 	totalSessions int,
 	schemaStreams []contract.SchemaStreamStatus,
@@ -73,5 +74,15 @@ func (h *BaseHandlers) daemonStatusPayload(
 		Version:        version,
 		MinAppVersion:  versionpkg.Current().MinAppVersion,
 		SchemaStreams:  schemaStreams,
+		RuntimeRestart: h.runtimeRestartStatus(ctx),
 	}
+}
+
+func (h *BaseHandlers) runtimeRestartStatus(ctx context.Context) *contract.RuntimeRestartPayload {
+	if reporter, ok := h.SettingsUpdate.(interface {
+		RuntimeRestartStatus(context.Context) *contract.RuntimeRestartPayload
+	}); ok {
+		return reporter.RuntimeRestartStatus(ctx)
+	}
+	return nil
 }

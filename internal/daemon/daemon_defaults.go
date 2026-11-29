@@ -41,6 +41,9 @@ func (d *Daemon) applySystemDefaults() {
 		// Renaming an executing binary changes os.Executable on Linux; restart must use the install path.
 		binary, err := os.Executable()
 		d.executable = func() (string, error) { return binary, err }
+		if err == nil {
+			d.runtimeInstall = newRuntimeInstall(binary, os.Args[0], currentExecutableFile(binary))
+		}
 	}
 	if d.exitProcess == nil {
 		d.exitProcess = os.Exit

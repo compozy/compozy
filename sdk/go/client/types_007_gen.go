@@ -95,6 +95,7 @@ type DaemonStatusPayload struct {
 	MinAppVersion  string                  `json:"min_app_version"`
 	SchemaStreams  []SchemaStreamStatus    `json:"schema_streams"`
 	Readiness      *DaemonReadinessPayload `json:"readiness,omitzero"`
+	RuntimeRestart *RuntimeRestartPayload  `json:"runtime_restart,omitzero"`
 }
 
 // DeleteAgentResponse is a daemon API value.

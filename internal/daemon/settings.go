@@ -17,6 +17,7 @@ import (
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 
 	settingspkg "github.com/compozy/compozy/internal/settings"
+	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
 type settingsRuntimeSurface struct {
@@ -308,7 +309,13 @@ func (c settingsRestartController) RequestRestart(ctx context.Context) (core.Set
 
 	operation, err := c.daemon.RequestRestart(ctx)
 	if err != nil {
-		if errors.Is(err, ErrRestartPreflightFailed) || errors.Is(err, ErrRestartInProgress) {
+		if errors.Is(err, compozyupdate.ErrOperationBlocked) {
+			return core.SettingsRestartOperation{}, core.NewSettingsConflictError(
+				errors.New("wait for the active update to complete before restarting the daemon"),
+			)
+		}
+		if errors.Is(err, ErrRestartPreflightFailed) || errors.Is(err, ErrRestartInProgress) ||
+			errors.Is(err, compozyupdate.ErrExecutorFenced) {
 			// The request conflicts with the installed runtime's state, and the reason must reach the caller.
 			return core.SettingsRestartOperation{}, core.NewSettingsConflictError(err)
 		}
