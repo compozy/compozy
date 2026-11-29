@@ -1068,6 +1068,12 @@ describe("OsDock", () => {
     ]);
     act(() => result.current.entry.onOpen?.());
     expect(result.current.entry.open).toBe(true);
+
+    // The worktree goes away while the launcher is open: it stays open, so the click is not lost.
+    catalogInputs.worktrees = [];
+    rerender();
+    expect(result.current.entry.onOpen).toBeUndefined();
+    expect(result.current.entry.open).toBe(true);
   });
 
   it("Should report each explicit launch destination from an open app menu (UT-083)", async () => {

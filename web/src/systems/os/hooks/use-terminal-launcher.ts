@@ -196,10 +196,11 @@ export function useTerminalLauncherEntry() {
     setOpenedScope(scopeKey);
     setOpen(false);
   }
-  // A project whose last worktree went away closes the launcher, so a new one never reopens it.
-  if (open && !launches) setOpen(false);
+  // An open launcher stays open until the operator closes it, even when the first worktree read
+  // settles empty or the last worktree goes away: the click that opened it still opens a terminal
+  // there (the project row), and the launcher never vanishes or reopens on its own.
   return {
-    open: open && launches,
+    open,
     setOpen,
     onOpen: launches ? () => setOpen(true) : undefined,
   };
