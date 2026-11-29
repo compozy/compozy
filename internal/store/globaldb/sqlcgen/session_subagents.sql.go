@@ -2477,7 +2477,8 @@ func (q *Queries) UpdateNativeSubagentTitle(ctx context.Context, arg UpdateNativ
 
 const updateSubagentChildActivity = `-- name: UpdateSubagentChildActivity :execrows
 UPDATE session_subagents SET child_activity = ?1, updated_at = ?2
-WHERE id = ?3 AND origin = 'delegated' AND child_activity <> ?1
+WHERE id = ?3 AND origin = 'delegated' AND child_session_id IS NOT NULL
+ AND child_activity <> ?1
 `
 
 type UpdateSubagentChildActivityParams struct {
