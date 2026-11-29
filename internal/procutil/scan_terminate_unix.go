@@ -5,6 +5,7 @@ package procutil
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"syscall"
 	"time"
@@ -77,7 +78,7 @@ func terminateObservedProcess(
 	}
 	// A process can join a group after any snapshot. Signal the verified members
 	// individually so a late joiner never inherits this operation's authority.
-	if err := signalScannedMembers(members, syscall.SIGTERM); err != nil {
+	if err := signalScannedMembers(ctx, members, syscall.SIGTERM, false); err != nil {
 		return ProcessTermination{Outcome: terminationFailed, Err: err}
 	}
 	return awaitGracefulScannedExit(ctx, members, grace)
@@ -136,7 +137,7 @@ func awaitGracefulScannedExit(ctx context.Context, members []ScannedProcess, gra
 		case <-poll.C:
 			continue
 		case <-deadline.C:
-			if err := signalScannedMembers(members, syscall.SIGKILL); err != nil {
+			if err := signalScannedMembers(ctx, members, syscall.SIGKILL, false); err != nil {
 				return ProcessTermination{Outcome: terminationUnproven, Err: err}
 			}
 
@@ -145,24 +146,58 @@ func awaitGracefulScannedExit(ctx context.Context, members []ScannedProcess, gra
 	}
 }
 
-func signalScannedMembers(members []ScannedProcess, signal syscall.Signal) error {
+// SignalScannedGroupMembers signals individual identities that still belong to the scanned group.
+func SignalScannedGroupMembers(ctx context.Context, members []ScannedProcess, signal syscall.Signal) error {
+	return signalScannedMembers(ctx, members, signal, true)
+}
+
+func signalScannedMembers(
+	ctx context.Context, members []ScannedProcess, signal syscall.Signal, requireGroup bool,
+) error {
 	for _, p := range members {
-		current, e := scanProcessIdentity(p.PID)
-		if errors.Is(e, ErrProcessIdentityGone) {
-			continue
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if e != nil {
-			return e
+		if err := signalScannedMember(ctx, p, signal, requireGroup); err != nil {
+			return fmt.Errorf("signal process %d with %s: %w", p.PID, signal, err)
 		}
-		if !current.StartedAt.Equal(p.StartedAt) || current.Zombie {
-			continue
-		}
-		if p.PID <= 1 || p.PID == os.Getpid() || current.PGID == syscall.Getpgrp() {
-			return errors.New("process moved into protected group")
-		}
-		if e := syscall.Kill(p.PID, signal); e != nil && !errors.Is(e, syscall.ESRCH) {
-			return e
-		}
+	}
+	return nil
+}
+
+func signalScannedMember(ctx context.Context, p ScannedProcess, signal syscall.Signal, requireGroup bool) (err error) {
+	if p.PID <= 1 || p.PID == os.Getpid() {
+		return errors.New("protected process")
+	}
+	// Open the Linux pidfd before checking the identity that it will signal.
+	process, err := os.FindProcess(p.PID)
+	if errors.Is(err, os.ErrProcessDone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, process.Release()) }()
+	current, err := scanProcessIdentity(p.PID)
+	if errors.Is(err, ErrProcessIdentityGone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if current.Zombie || !current.StartedAt.Equal(p.StartedAt) ||
+		(p.KernelToken != "" && current.KernelToken != p.KernelToken) ||
+		(requireGroup && current.PGID != p.PGID) {
+		return nil
+	}
+	if current.PGID == syscall.Getpgrp() {
+		return errors.New("process moved into protected group")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := process.Signal(signal); err != nil && !errors.Is(err, os.ErrProcessDone) && !IsProcessMissingError(err) {
+		return err
 	}
 	return nil
 }

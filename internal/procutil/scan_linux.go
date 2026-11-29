@@ -16,24 +16,47 @@ import (
 	"time"
 )
 
-func scanProcesses(ctx context.Context, environment bool) ([]ScannedProcess, bool, error) {
+const linuxProcRoot = "/proc"
+
+func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedProcess, bool, error) {
 	clock, err := linuxProcessClock()
 	if err != nil {
 		return nil, true, err
 	}
-	rows, err := readLinuxProcesses(ctx, os.DirFS("/proc"), clock, environment)
+	rows, _, err := readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
 	return rows, true, err
 }
 
-func readLinuxProcesses(ctx context.Context, proc fs.FS, clock linuxClock, environment bool) ([]ScannedProcess, error) {
+func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	// Signal zero checks for existence without delivering a signal.
+	switch err := syscall.Kill(-pgid, 0); {
+	case errors.Is(err, syscall.ESRCH):
+		return nil, true, nil
+	case err != nil && !errors.Is(err, syscall.EPERM):
+		return nil, false, fmt.Errorf("check process group %d: %w", pgid, err)
+	}
+	clock, err := linuxProcessClock()
+	if err != nil {
+		return nil, false, err
+	}
+	return readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, true, pgid)
+}
+
+func readLinuxProcesses(
+	ctx context.Context, proc fs.FS, clock linuxClock, environment bool, pgid int,
+) ([]ScannedProcess, bool, error) {
 	entries, err := fs.ReadDir(proc, ".")
 	if err != nil {
-		return nil, fmt.Errorf("read process directory: %w", err)
+		return nil, false, fmt.Errorf("read process directory: %w", err)
 	}
+	complete := true
 	rows := make([]ScannedProcess, 0, len(entries))
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil {
@@ -41,6 +64,11 @@ func readLinuxProcesses(ctx context.Context, proc fs.FS, clock linuxClock, envir
 		}
 		p, err := readLinuxProcess(ctx, proc, pid, clock)
 		if err != nil {
+			// A PID can fork and exit before the scan reads its group membership.
+			complete = false
+			continue
+		}
+		if pgid > 0 && p.PGID != pgid {
 			continue
 		}
 		if environment {
@@ -52,12 +80,21 @@ func readLinuxProcesses(ctx context.Context, proc fs.FS, clock linuxClock, envir
 						p.ConnectorExecutable = executable
 					}
 				}
+			} else if pgid > 0 {
+				p.AttributionUnreadable = true
+			}
+		}
+		if pgid > 0 && !p.Zombie {
+			current, err := readLinuxProcess(ctx, proc, pid, clock)
+			if err != nil || current.Zombie || current.PGID != p.PGID || current.KernelToken != p.KernelToken {
+				complete = false
+				continue
 			}
 		}
 
 		rows = append(rows, p)
 	}
-	return rows, ctx.Err()
+	return rows, complete, ctx.Err()
 }
 
 type linuxClock struct {
@@ -197,7 +234,7 @@ func scanProcessIdentity(pid int) (ScannedProcess, error) {
 	if err != nil {
 		return ScannedProcess{}, err
 	}
-	return readLinuxProcessStat(os.DirFS("/proc"), pid, clock)
+	return readLinuxProcessStat(os.DirFS(linuxProcRoot), pid, clock)
 }
 
 func linuxListeners() map[string]int {

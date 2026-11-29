@@ -16,10 +16,14 @@ import (
 )
 
 func scanProcessDescendants(ctx context.Context, _, _ []int) ([]ScannedProcess, bool, error) {
-	return scanProcesses(ctx, false)
+	return scanProcesses(ctx, false, 0)
 }
 
-func scanProcesses(ctx context.Context, environment bool) ([]ScannedProcess, bool, error) {
+func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
+	return scanProcesses(ctx, true, pgid)
+}
+
+func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedProcess, bool, error) {
 	rows, err := unix.SysctlKinfoProcSlice("kern.proc.all")
 	if err != nil {
 		return nil, true, fmt.Errorf("scan process table: %w", err)
@@ -31,12 +35,19 @@ func scanProcesses(ctx context.Context, environment bool) ([]ScannedProcess, boo
 			return nil, true, err
 		}
 		p := darwinProcess(row)
+		if pgid > 0 && p.PGID != pgid {
+			continue
+		}
 		// Retain inaccessible members too: a group signal requires proven ownership of every member.
 		if environment && int(row.Eproc.Ucred.Uid) == os.Getuid() {
 			raw, readErr := unix.SysctlRaw("kern.procargs2", p.PID)
 			if readErr == nil {
 				darwinArguments(&p, raw)
+			} else if pgid > 0 && !errors.Is(readErr, unix.ESRCH) {
+				p.AttributionUnreadable = true
 			}
+		} else if environment && pgid > 0 {
+			p.AttributionUnreadable = true
 		}
 		result = append(result, p)
 	}

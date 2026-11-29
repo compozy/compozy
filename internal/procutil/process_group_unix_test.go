@@ -566,7 +566,7 @@ func TestScannedGroupMembershipFence(t *testing.T) {
 			t.Fatalf("members=%v valid=%t", members, valid)
 		}
 		late := startScannedGroupHelper(t, leader)
-		if err := signalScannedMembers(members, syscall.SIGTERM); err != nil {
+		if err := signalScannedMembers(t.Context(), members, syscall.SIGTERM, false); err != nil {
 			t.Fatal(err)
 		}
 		result := awaitGracefulScannedExit(t.Context(), members, time.Second)

@@ -5,6 +5,7 @@ package procutil
 import (
 	"context"
 	"errors"
+	"syscall"
 	"time"
 )
 
@@ -19,4 +20,8 @@ func TerminateScannedProcess(context.Context, ScannedProcess, time.Duration) Pro
 
 func TerminateObservedProcess(ctx context.Context, p ScannedProcess, grace time.Duration) ProcessTermination {
 	return TerminateScannedProcess(ctx, p, grace)
+}
+
+func SignalScannedGroupMembers(context.Context, []ScannedProcess, syscall.Signal) error {
+	return errors.New("process scanning unsupported")
 }

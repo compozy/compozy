@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -19,8 +20,27 @@ const (
 	resumeStopDetailAgentStalled    = "daemon exited while stalled session subprocess remained alive"
 )
 
-// ClassifyInactiveMetaForRecovery preserves stopping until recorded process death is proven.
-func ClassifyInactiveMetaForRecovery(now time.Time, meta *store.SessionMeta) (store.SessionMeta, bool) {
+// ClassifyInactiveMetaForRecovery preserves stopping until the recorded runtime exit is verified.
+func ClassifyInactiveMetaForRecovery(
+	ctx context.Context, now time.Time, home string, meta *store.SessionMeta,
+) (store.SessionMeta, bool) {
+	classified, changed := classifyInactiveMetaFromLauncher(now, meta)
+	if !changed || classified.State != string(StateStopped) || meta.State == string(StateStopped) {
+		return classified, changed
+	}
+	group := recoveredACPGroup{meta: meta, home: home}
+	if exited, err := verifyRecoveredGroupExit(ctx, group.orphans); err == nil && exited {
+		return classified, changed
+	}
+	if meta.State == string(StateStopping) && meta.StopVerificationFailed {
+		return *meta, false
+	}
+	classified.State = string(StateStopping)
+	classified.StopVerificationFailed = true
+	return recoveredMeta(meta, &classified)
+}
+
+func classifyInactiveMetaFromLauncher(now time.Time, meta *store.SessionMeta) (store.SessionMeta, bool) {
 	if meta == nil {
 		return store.SessionMeta{}, false
 	}
@@ -152,7 +172,7 @@ func interruptedStartupMeta(meta *store.SessionMeta) bool {
 }
 
 func classifyPreviousStop(meta *store.SessionMeta) (store.SessionMeta, bool) {
-	return ClassifyInactiveMetaForRecovery(time.Now().UTC(), meta)
+	return classifyInactiveMetaFromLauncher(time.Now().UTC(), meta)
 }
 
 func interruptedSessionFailure(
