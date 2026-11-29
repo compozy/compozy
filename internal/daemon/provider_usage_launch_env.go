@@ -9,9 +9,22 @@ import (
 
 	config "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/subprocess"
 )
 
 const envUtility = "env"
+
+func openCodeWindowsUsageEnv(env, daemonEnv []string, homePolicy config.ProviderHomePolicy) []string {
+	const userProfile = "USERPROFILE"
+	if homePolicy == config.ProviderHomePolicyIsolated {
+		// If the command unsets XDG_DATA_HOME, do not discover usage in the operator's home.
+		return providerenv.SetEnvValue(env, userProfile, "")
+	}
+	if home, ok := subprocess.LookupEnv(daemonEnv, userProfile); ok {
+		return providerenv.SetEnvValue(env, userProfile, home)
+	}
+	return env
+}
 
 // applyLaunchEnvironment applies a launch command's environment to env the way the provider
 // process sees it: leading NAME=value assignments, then an `env` utility prefix

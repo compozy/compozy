@@ -30,7 +30,7 @@ func (d *Daemon) applyServerFactoryDefaults() {
 func (d *Daemon) applySystemDefaults() {
 	if d.signalProcess == nil {
 		d.signalProcess = procutil.Signal
-		if runtime.GOOS == "windows" {
+		if runtime.GOOS == daemonWindowsGOOS {
 			d.signalProcess = d.signalWindowsRestart
 		}
 	}

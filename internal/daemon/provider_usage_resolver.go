@@ -145,10 +145,8 @@ func (r *providerUsageResolver) route(
 			id,
 		)
 	}
-	if runtime.GOOS == "windows" && id == "opencode" && homePolicy == config.ProviderHomePolicyOperator {
-		if home, ok := subprocess.LookupEnv(r.baseEnv, "USERPROFILE"); ok {
-			env = providerenv.SetEnvValue(env, "USERPROFILE", home)
-		}
+	if runtime.GOOS == daemonWindowsGOOS && id == "opencode" {
+		env = openCodeWindowsUsageEnv(env, r.baseEnv, homePolicy)
 	}
 	// Session startup applies the home policy first and the launch command's environment last.
 	env, owned, command, err := applyLaunchEnvironment(env, parsed)

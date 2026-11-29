@@ -6,7 +6,63 @@ import (
 	"testing"
 
 	config "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/subprocess"
 )
+
+func TestOpenCodeWindowsUsageEnv(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		homePolicy config.ProviderHomePolicy
+		command    string
+		profile    string
+	}{
+		{
+			name:       "Should reject the inherited home when an isolated route unsets XDG_DATA_HOME UT-001",
+			homePolicy: config.ProviderHomePolicyIsolated,
+			command:    "env -u XDG_DATA_HOME opencode acp",
+		},
+		{
+			name:       "Should honor a profile assigned by the isolated route UT-002",
+			homePolicy: config.ProviderHomePolicyIsolated,
+			command:    "env -u XDG_DATA_HOME USERPROFILE=owned opencode acp",
+			profile:    "owned",
+		},
+		{
+			name:       "Should preserve the operator home by default UT-003",
+			homePolicy: config.ProviderHomePolicyOperator,
+			command:    "opencode acp",
+			profile:    "operator",
+		},
+		{
+			name:       "Should honor an operator route that clears the environment UT-004",
+			homePolicy: config.ProviderHomePolicyOperator,
+			command:    "env -i opencode acp",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := []string{"XDG_DATA_HOME=managed"}
+			baseEnv := []string{"USERPROFILE=operator"}
+			if tc.homePolicy == config.ProviderHomePolicyIsolated {
+				env = append(env, baseEnv...)
+			}
+			parsed, err := config.ParseLaunchCommand(tc.command)
+			if err != nil {
+				t.Fatal(err)
+			}
+			env = openCodeWindowsUsageEnv(env, baseEnv, tc.homePolicy)
+			env, _, _, err = applyLaunchEnvironment(env, parsed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := subprocess.LookupEnv(env, "USERPROFILE"); got != tc.profile {
+				t.Fatalf("USERPROFILE = %q, want %q", got, tc.profile)
+			}
+		})
+	}
+}
 
 func TestApplyLaunchEnvironment(t *testing.T) {
 	t.Parallel()
