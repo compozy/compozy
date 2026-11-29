@@ -15,7 +15,6 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/procutil"
-	"github.com/compozy/compozy/internal/service"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
@@ -177,34 +176,27 @@ func restartProgressRecord(progress *compozydaemon.RestartProgress) *contract.Re
 	}
 }
 
-// ReplacementRunning checks whether a service manager already started the requested runtime.
-func (r *cliUpdateRuntime) ReplacementRunning(ctx context.Context, targetVersion string) bool {
-	client, err := clientFromDeps(r.deps)
-	if err != nil {
-		return false
+func (r *cliUpdateRuntime) DaemonIdentity(context.Context) (compozyupdate.DaemonIdentity, error) {
+	info, running, err := daemonInfo(r.homePaths, r.deps)
+	if err != nil || !running {
+		return compozyupdate.DaemonIdentity{}, err
 	}
-	status, err := client.DaemonStatus(ctx)
-	if err != nil || !daemonReadyAs(status, status.PID) ||
-		status.Readiness == nil || status.Readiness.Phase != contract.DaemonReadinessReady {
-		return false
-	}
-	return strings.TrimPrefix(status.Version, "v") == strings.TrimPrefix(targetVersion, "v") &&
-		service.DetectSupervisor(ctx, status.PID) != ""
+	return compozyupdate.DaemonIdentity{PID: info.PID, StartedAt: info.StartedAt}, nil
 }
 
-func (r *cliUpdateRuntime) HealthCheck(ctx context.Context) error {
+func (r *cliUpdateRuntime) HealthCheck(ctx context.Context) (string, error) {
 	client, err := clientFromDeps(r.deps)
 	if err != nil {
-		return err
+		return "", err
 	}
 	status, err := client.DaemonStatus(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if status.PID <= 0 || strings.TrimSpace(status.Status) != daemonRunningStatus {
-		return fmt.Errorf("cli: replacement daemon is not healthy (status=%q pid=%d)", status.Status, status.PID)
+		return "", fmt.Errorf("cli: replacement daemon is not healthy (status=%q pid=%d)", status.Status, status.PID)
 	}
-	return nil
+	return status.Version, nil
 }
 
 func (r *cliUpdateRuntime) InstalledApp(ctx context.Context) (compozyupdate.InstalledApp, error) {

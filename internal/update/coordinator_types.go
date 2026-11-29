@@ -32,9 +32,9 @@ type MutationLock interface {
 // CoordinatorRuntime bridges process lifecycle operations owned outside internal/update.
 type CoordinatorRuntime interface {
 	AcquireMutationLock(context.Context) (MutationLock, error)
+	DaemonIdentity(context.Context) (DaemonIdentity, error)
 	RestartDaemon(context.Context) error
-	ReplacementRunning(context.Context, string) bool
-	HealthCheck(context.Context) error
+	HealthCheck(context.Context) (string, error)
 	InstalledApp(context.Context) (InstalledApp, error)
 }
 

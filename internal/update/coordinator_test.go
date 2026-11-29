@@ -1,6 +1,7 @@
 package update
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -140,16 +141,19 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 			phase         OperationPhase
 			backupPresent bool
 			replacement   bool
+			healthVersion string
 			wantRestore   int
 			wantRestart   int
 			wantHealth    int
 			wantFinalized bool
 			wantRetained  bool
+			wantError     string
 		}{
 			{name: "swap with backup", phase: PhaseSwapping, backupPresent: true, wantRetained: true},
 			{name: "swap without backup", phase: PhaseSwapping, wantRestart: 1, wantHealth: 1, wantFinalized: true},
 			{name: "daemon restart", phase: PhaseRestarting, backupPresent: true, wantRestart: 1, wantHealth: 1, wantFinalized: true},
 			{name: "managed daemon replacement", phase: PhaseRestarting, backupPresent: true, replacement: true, wantHealth: 1, wantFinalized: true},
+			{name: "managed daemon replacement with a mismatched version", phase: PhaseRestarting, backupPresent: true, replacement: true, healthVersion: "v1.0.0", wantHealth: 1, wantError: "does not match"},
 			{name: "health check", phase: PhaseHealthChecking, backupPresent: true, wantHealth: 1, wantFinalized: true},
 		} {
 			t.Run("Should recover "+test.name, func(t *testing.T) {
@@ -169,14 +173,22 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 						t.Fatalf("WriteFile(backup) error = %v", err)
 					}
 				}
-				operation = advanceRuntimeForRecovery(t, store, operation, test.phase, backupPath)
+				previous := DaemonIdentity{PID: 42, StartedAt: testOperationNow}
+				operation = advanceRuntimeForRecovery(t, store, operation, test.phase, backupPath, previous)
 				manager := &coordinatorManagerStub{}
-				runtime := &coordinatorRuntimeStub{replacementRunning: test.replacement}
+				runtime := &coordinatorRuntimeStub{identity: previous, healthVersion: test.healthVersion}
+				if test.replacement {
+					runtime.identity.PID++
+				}
 				coordinator := newCoordinatorForTest(t, store, manager, runtime)
 				runErr := coordinator.Run(t.Context(), operation.ID, "generation-1")
+				wantError := test.wantError
 				if test.wantRetained {
-					if runErr == nil || !strings.Contains(runErr.Error(), "interrupted runtime swap") {
-						t.Fatalf("Run() error = %v, want interrupted-swap recovery guidance", runErr)
+					wantError = "interrupted runtime swap"
+				}
+				if wantError != "" {
+					if runErr == nil || !strings.Contains(runErr.Error(), wantError) {
+						t.Fatalf("Run() error = %v, want %q", runErr, wantError)
 					}
 					assertArchivedOperationPhase(t, paths.UpdateHistoryFile, operation.ID, PhaseFailed)
 				} else if runErr != nil {
@@ -252,14 +264,15 @@ func (s *coordinatorManagerStub) Finalize(AppliedBinary) error {
 }
 
 type coordinatorRuntimeStub struct {
-	lock               coordinatorMutationLockStub
-	lockAcquireCalls   int
-	restartCalls       int
-	healthCalls        int
-	restartErr         error
-	healthErr          error
-	installedApp       InstalledApp
-	replacementRunning bool
+	lock             coordinatorMutationLockStub
+	lockAcquireCalls int
+	restartCalls     int
+	healthCalls      int
+	restartErr       error
+	healthErr        error
+	installedApp     InstalledApp
+	identity         DaemonIdentity
+	healthVersion    string
 }
 
 func (s *coordinatorRuntimeStub) AcquireMutationLock(context.Context) (MutationLock, error) {
@@ -272,13 +285,13 @@ func (s *coordinatorRuntimeStub) RestartDaemon(context.Context) error {
 	return s.restartErr
 }
 
-func (s *coordinatorRuntimeStub) ReplacementRunning(context.Context, string) bool {
-	return s.replacementRunning
+func (s *coordinatorRuntimeStub) DaemonIdentity(context.Context) (DaemonIdentity, error) {
+	return s.identity, nil
 }
 
-func (s *coordinatorRuntimeStub) HealthCheck(context.Context) error {
+func (s *coordinatorRuntimeStub) HealthCheck(context.Context) (string, error) {
 	s.healthCalls++
-	return s.healthErr
+	return cmp.Or(s.healthVersion, "v1.1.0"), s.healthErr
 }
 
 func (s *coordinatorRuntimeStub) InstalledApp(context.Context) (InstalledApp, error) {
@@ -316,6 +329,7 @@ func advanceRuntimeForRecovery(
 	operation *Operation,
 	targetPhase OperationPhase,
 	backupPath string,
+	previous DaemonIdentity,
 ) *Operation {
 	t.Helper()
 	for _, phase := range []OperationPhase{
@@ -337,6 +351,9 @@ func advanceRuntimeForRecovery(
 		}
 		if phase == PhaseSwapping {
 			transition.BackupPath = backupPath
+		}
+		if phase == PhaseRestarting {
+			transition.RestartFrom = previous
 		}
 		updated, err := store.Transition(
 			t.Context(), operation.ID, "generation-1", operation.Revision, transition,

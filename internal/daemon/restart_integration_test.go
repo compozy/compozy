@@ -62,95 +62,112 @@ func TestSystemdServiceRestart(t *testing.T) {
 		t.Skip("requires a disposable Linux user service manager")
 	}
 
-	t.Run("Should publish the new main PID after an in-service restart", func(t *testing.T) {
-		home := testHomePaths(t)
-		binary, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		wrapper := filepath.Join(home.HomeDir, "run-daemon")
-		script := fmt.Sprintf("#!/bin/sh\nexport COMPOZY_TEST_SERVICE_SOCKET=%q\n"+
-			"exec %q -test.run=^TestSystemdServiceDaemonProcess$ -test.timeout=0\n", home.DaemonSocket, binary)
-		if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		manager, err := service.New(home, wrapper)
-		if err != nil {
-			t.Fatal(err)
-		}
-		before, err := manager.Status(t.Context())
-		if err != nil || before.Installed {
-			t.Fatalf("disposable service precondition = %+v, %v", before, err)
-		}
-		t.Cleanup(func() {
-			if _, err := manager.Uninstall(context.Background()); err != nil {
-				t.Errorf("uninstall test service: %v", err)
+	for _, test := range []struct {
+		name  string
+		crash bool
+	}{
+		{name: "Should publish the new main PID after an in-service restart"},
+		{name: "Should recover an accepted restart after the old daemon crashes", crash: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			home := testHomePaths(t)
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
 			}
-		})
-		if _, err := manager.Install(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+			wrapper := filepath.Join(home.HomeDir, "run-daemon")
+			script := fmt.Sprintf("#!/bin/sh\nexport COMPOZY_TEST_SERVICE_SOCKET=%q COMPOZY_TEST_SERVICE_CRASH=%t\n"+
+				"exec %q -test.run=^TestSystemdServiceDaemonProcess$ -test.timeout=0\n", home.DaemonSocket, test.crash, binary)
+			if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			manager, err := service.New(home, wrapper)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := manager.Status(t.Context())
+			if err != nil || before.Installed {
+				t.Fatalf("disposable service precondition = %+v, %v", before, err)
+			}
+			t.Cleanup(func() {
+				if _, err := manager.Uninstall(context.Background()); err != nil {
+					t.Errorf("uninstall test service: %v", err)
+				}
+			})
+			if _, err := manager.Install(t.Context()); err != nil {
+				t.Fatal(err)
+			}
 
-		var old Info
-		testutil.Eventually(t, "service daemon ready", time.Minute, func() bool {
-			old, err = ReadInfo(home.DaemonInfo)
-			return err == nil && old.ReadinessPhase == string(compozycontract.DaemonReadinessReady)
-		})
+			var old Info
+			testutil.Eventually(t, "service daemon ready", time.Minute, func() bool {
+				old, err = ReadInfo(home.DaemonInfo)
+				return err == nil && old.ReadinessPhase == string(compozycontract.DaemonReadinessReady)
+			})
+			assertSystemdServiceMainPID(t, old.PID)
 
-		transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", home.DaemonSocket)
-		}}
-		t.Cleanup(transport.CloseIdleConnections)
-		client := &http.Client{Transport: transport, Timeout: 15 * time.Second}
-		request, err := http.NewRequestWithContext(
-			t.Context(),
-			http.MethodPost,
-			"http://unix/api/settings/actions/restart",
-			nil,
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		response, err := client.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var action compozycontract.RestartActionResponse
-		decodeErr := json.UnmarshalRead(response.Body, &action)
-		if err := errors.Join(
-			decodeErr,
-			response.Body.Close(),
-		); err != nil ||
-			response.StatusCode != http.StatusAccepted {
-			t.Fatalf("restart response = %d, %+v, %v", response.StatusCode, action, err)
-		}
-		var operation RestartOperation
-		testutil.Eventually(t, "managed restart complete", time.Minute, func() bool {
-			operation, err = ReadRestartOperation(home, action.OperationID)
-			return err == nil && operation.terminal()
+			transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", home.DaemonSocket)
+			}}
+			t.Cleanup(transport.CloseIdleConnections)
+			client := &http.Client{Transport: transport, Timeout: 15 * time.Second}
+			request, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"http://unix/api/settings/actions/restart",
+				nil,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := client.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var action compozycontract.RestartActionResponse
+			decodeErr := json.UnmarshalRead(response.Body, &action)
+			if err := errors.Join(
+				decodeErr,
+				response.Body.Close(),
+			); err != nil ||
+				response.StatusCode != http.StatusAccepted {
+				t.Fatalf("restart response = %d, %+v, %v", response.StatusCode, action, err)
+			}
+			if test.crash {
+				oldProcess, err := os.FindProcess(old.PID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := errors.Join(oldProcess.Kill(), oldProcess.Release()); err != nil {
+					t.Fatalf("stop test daemon abruptly: %v", err)
+				}
+			}
+			var operation RestartOperation
+			testutil.Eventually(t, "managed restart complete", time.Minute, func() bool {
+				operation, err = ReadRestartOperation(home, action.OperationID)
+				return err == nil && operation.terminal()
+			})
+			if operation.Status != RestartStatusReady || operation.OldPID != old.PID || operation.NewPID == old.PID {
+				t.Fatalf("restart operation = %+v, old PID = %d", operation, old.PID)
+			}
+			status, err := manager.Status(t.Context())
+			if err != nil || !status.Running {
+				t.Fatalf("replacement service status = %+v, %v", status, err)
+			}
+			assertSystemdServiceMainPID(t, operation.NewPID)
 		})
-		if operation.Status != RestartStatusReady || operation.OldPID != old.PID || operation.NewPID == old.PID {
-			t.Fatalf("restart operation = %+v, old PID = %d", operation, old.PID)
-		}
-		status, err := manager.Status(t.Context())
-		if err != nil || !status.Running {
-			t.Fatalf("replacement service status = %+v, %v", status, err)
-		}
-		cmd := exec.CommandContext(
-			t.Context(),
-			"systemctl",
-			"--user",
-			"show",
-			"--property=MainPID",
-			"--value",
-			"compozy.service",
-		)
-		cmd.Env = append(os.Environ(), fmt.Sprintf("XDG_RUNTIME_DIR=/run/user/%d", os.Getuid()))
-		output, err := cmd.CombinedOutput()
-		if err != nil || strings.TrimSpace(string(output)) != strconv.Itoa(operation.NewPID) {
-			t.Fatalf("systemd main PID = %s, %v; want %d", output, err, operation.NewPID)
-		}
-	})
+	}
+}
+
+func assertSystemdServiceMainPID(t *testing.T, pid int) {
+	t.Helper()
+	cmd := exec.CommandContext(
+		t.Context(), "systemctl", "--user", "show", "--property=MainPID", "--value", "compozy.service",
+	)
+	cmd.Env = append(os.Environ(), fmt.Sprintf("XDG_RUNTIME_DIR=/run/user/%d", os.Getuid()))
+	output, err := cmd.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(output)) != strconv.Itoa(pid) {
+		t.Fatalf("systemd main PID = %s, %v, want %d", output, err, pid)
+	}
 }
 
 func TestSystemdServiceDaemonProcess(t *testing.T) {
@@ -171,6 +188,10 @@ func TestSystemdServiceDaemonProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.preflightReplacement = stubRestartPreflight(restartPreflightPassed)
+	if os.Getenv("COMPOZY_TEST_SERVICE_CRASH") == "true" {
+		// The test kills the main process after the restart endpoint returns.
+		d.signalProcess = func(int, syscall.Signal) error { return nil }
+	}
 	d.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
 		return nil, errors.New("test service must use its service manager")
 	}

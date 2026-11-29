@@ -12,56 +12,20 @@ import (
 	"github.com/compozy/compozy/internal/service"
 )
 
-type serviceRestartRequest struct {
-	operationID string
-	supervisor  service.Supervisor
-}
-
 func (d *Daemon) serviceRestartPath() string {
 	return filepath.Join(d.homePaths.RestartsDir, "service-restart")
 }
 
 func (d *Daemon) finishServiceRestart(ctx context.Context, shutdownErr error) error {
 	d.mu.Lock()
-	request := d.serviceRestart
-	d.serviceRestart = serviceRestartRequest{}
+	supervisor := d.serviceRestart
+	d.serviceRestart = ""
 	d.mu.Unlock()
-	if request.operationID == "" {
-		return shutdownErr
-	}
-
-	store := newRestartStore(d.homePaths, d.now)
-	operation := RestartOperation{OperationID: request.operationID}
-	if shutdownErr != nil {
-		_, err := failRestartOperation(store, operation, "shut down managed daemon", shutdownErr)
-		return err
-	}
-	operation, err := store.Transition(request.operationID, restartTransition{status: RestartStatusWaitingRelease})
-	if err != nil {
-		_, err = failRestartOperation(
-			store,
-			RestartOperation{OperationID: request.operationID},
-			"record service restart",
-			err,
-		)
-		return err
-	}
-	if err := fileutil.AtomicWritePrivateFile(d.serviceRestartPath(), []byte(request.operationID)); err != nil {
-		_, err = failRestartOperation(store, operation, "write service restart handoff", err)
-		return err
-	}
-	if err := request.supervisor.RestartAfterShutdown(ctx); err != nil {
-		_, err = failRestartOperation(store, operation, "request service restart", err)
-		return err
-	}
-	return nil
+	return errors.Join(shutdownErr, supervisor.RestartAfterShutdown(ctx))
 }
 
 // loadServiceRestart runs under the daemon lock before boot can report migration progress.
 func (d *Daemon) loadServiceRestart(ctx context.Context, info Info) {
-	if restartOperationIDFromEnv(d.getenv) != "" {
-		return
-	}
 	payload, err := fileutil.ReadPrivateFile(d.serviceRestartPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return
@@ -83,8 +47,23 @@ func (d *Daemon) resumeServiceRestart(ctx context.Context, operationID string, i
 	if operation.terminal() {
 		return os.Remove(d.serviceRestartPath())
 	}
-	if !operation.hasFreshDaemonInfo(info) || service.DetectSupervisor(ctx, info.PID) == "" {
+	if !operation.hasFreshDaemonInfo(info) {
 		return nil
+	}
+	if service.DetectSupervisor(ctx, info.PID) == "" {
+		if _, err := store.Transition(operationID, restartTransition{
+			status: RestartStatusFailed, failureReason: "replacement started outside the service manager",
+		}); err != nil {
+			return err
+		}
+		return os.Remove(d.serviceRestartPath())
+	}
+	// The manager can start the replacement after a crash or a shutdown watchdog exit.
+	if operation.Status == RestartStatusStopping {
+		operation, err = store.Transition(operationID, restartTransition{status: RestartStatusWaitingRelease})
+		if err != nil {
+			return err
+		}
 	}
 	if operation.Status == RestartStatusWaitingRelease {
 		if _, err := store.Transition(operationID, restartTransition{status: RestartStatusStarting}); err != nil {
@@ -93,17 +72,23 @@ func (d *Daemon) resumeServiceRestart(ctx context.Context, operationID string, i
 	} else if operation.Status != RestartStatusStarting {
 		return fmt.Errorf("daemon: service restart %q has status %q", operationID, operation.Status)
 	}
+	d.mu.Lock()
 	d.restartBootID = operationID
+	d.mu.Unlock()
 	return nil
 }
 
 func (d *Daemon) finishServiceRestartBoot(ctx context.Context, bootErr error) {
-	if d.restartBootID == "" {
+	d.mu.Lock()
+	id := d.restartBootID
+	d.restartBootID = ""
+	d.mu.Unlock()
+	if id == "" {
 		return
 	}
 	if bootErr != nil {
 		store := newRestartStore(d.homePaths, d.now)
-		if _, err := store.Transition(d.restartBootID, restartTransition{
+		if _, err := store.Transition(id, restartTransition{
 			status: RestartStatusFailed, failureReason: "service replacement boot failed: " + bootErr.Error(),
 		}); err != nil {
 			slog.WarnContext(ctx, "daemon: record service replacement boot failure", "error", err)

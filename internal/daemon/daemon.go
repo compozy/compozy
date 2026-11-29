@@ -31,6 +31,7 @@ import (
 	"github.com/compozy/compozy/internal/providers"
 
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/service"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/soul"
@@ -251,7 +252,7 @@ type Daemon struct {
 	stopRun          context.CancelFunc
 	shutdown         *daemonShutdownOperation
 	restartRequested bool
-	serviceRestart   serviceRestartRequest
+	serviceRestart   service.Supervisor
 	restartBootID    string
 	config           compozyconfig.Config
 	admission        admission.Gate

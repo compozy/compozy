@@ -171,6 +171,10 @@ supervises the replacement. Use `compozy service status` to check the user servi
 
 Running `compozy service install` again replaces the existing unit or LaunchAgent file with
 the generated file, including files with modes `0644` or `0664`.
+The command also replaces a symbolic link at the service path with the generated file.
+
+If the service stops during the first update from an affected release, run
+`compozy service install` with the updated binary.
 
 During daemon shutdown, CompozyOS first closes new-work admission, then stops runtime workers, extensions, automation, active sessions, HTTP,
 UDS, hooks, and then closes persistent resources. The default daemon

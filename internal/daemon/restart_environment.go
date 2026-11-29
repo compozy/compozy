@@ -110,8 +110,11 @@ func (d *Daemon) reconcileSupersededRestarts() error {
 }
 
 func (d *Daemon) bootRestartOperationID() string {
-	if d.restartBootID != "" {
-		return d.restartBootID
+	d.mu.Lock()
+	id := d.restartBootID
+	d.mu.Unlock()
+	if id != "" {
+		return id
 	}
 	return restartOperationIDFromEnv(d.getenv)
 }

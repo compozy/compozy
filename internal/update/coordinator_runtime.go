@@ -74,12 +74,17 @@ func (c *Coordinator) restartAndVerify(
 	applied AppliedBinary,
 ) error {
 	operation := state.snapshot()
+	identity, err := c.runtime.DaemonIdentity(ctx)
+	if err != nil {
+		return c.retainRuntime(ctx, state, err)
+	}
+	previous := operation.Runtime.RestartFrom
 	updated := operation
-	if operation.Runtime.Phase != PhaseRestarting {
-		var err error
+	if operation.Runtime.Phase != PhaseRestarting || (previous.PID == 0 && identity.PID > 0) {
 		updated, err = state.transition(ctx, Transition{
 			Kind: TransitionPhase, Actor: operation.Holder.Surface, Target: TargetRuntime,
 			Phase: PhaseRestarting, Percent: -1, Outcome: operationOutcomeStarted,
+			RestartFrom: identity,
 		})
 		if err != nil {
 			return err
@@ -89,7 +94,9 @@ func (c *Coordinator) restartAndVerify(
 		return err
 	}
 	// The service manager can stop the previous coordinator with the old daemon.
-	if operation.Runtime.Phase != PhaseRestarting || !c.runtime.ReplacementRunning(ctx, operation.Runtime.ToVersion) {
+	replaced := previous.PID > 0 && identity.PID > 0 &&
+		(identity.PID != previous.PID || !identity.StartedAt.Equal(previous.StartedAt))
+	if !replaced {
 		if err := c.runtime.RestartDaemon(ctx); err != nil {
 			return c.retainRuntime(ctx, state, err)
 		}
@@ -112,8 +119,16 @@ func (c *Coordinator) healthAndFinalize(
 	if err := state.fence(ctx); err != nil {
 		return err
 	}
-	if err := c.runtime.HealthCheck(ctx); err != nil {
+	runningVersion, err := c.runtime.HealthCheck(ctx)
+	if err != nil {
 		return c.retainRuntime(ctx, state, err)
+	}
+	if comparison, err := compareVersions(runningVersion, applied.Version); err != nil {
+		return c.retainRuntime(ctx, state, err)
+	} else if comparison != 0 {
+		return c.retainRuntime(ctx, state, fmt.Errorf(
+			"update: running daemon version %q does not match %q", runningVersion, applied.Version,
+		))
 	}
 	if err := state.fence(ctx); err != nil {
 		return err
@@ -122,7 +137,7 @@ func (c *Coordinator) healthAndFinalize(
 		return c.retainRuntime(ctx, state, err)
 	}
 	operation := state.snapshot()
-	_, err := state.transition(ctx, Transition{
+	_, err = state.transition(ctx, Transition{
 		Kind: TransitionPhase, Actor: operation.Holder.Surface, Target: TargetRuntime,
 		Phase: PhaseFinalized, Percent: 100, Outcome: operationOutcomeUpdated,
 	})

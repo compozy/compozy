@@ -91,6 +91,13 @@ type RuntimeOperationState struct {
 	BackupPath      string         `json:"backup_path,omitempty"`
 	Phase           OperationPhase `json:"phase"`
 	DaemonRestarted bool           `json:"daemon_restarted"`
+	RestartFrom     DaemonIdentity `json:"restart_from,omitzero"`
+}
+
+// DaemonIdentity records the process in service before a runtime restart.
+type DaemonIdentity struct {
+	PID       int       `json:"pid"`
+	StartedAt time.Time `json:"started_at"`
 }
 
 // AppOperationState journals the desktop app track.
@@ -157,8 +164,13 @@ func validateOperation(operation *Operation) error {
 	if err := validateTargets(operation.Targets); err != nil {
 		return err
 	}
-	if operation.Runtime != nil && !operation.Runtime.Phase.validFor(TargetRuntime) {
-		return fmt.Errorf("update: invalid runtime phase %q", operation.Runtime.Phase)
+	if runtime := operation.Runtime; runtime != nil {
+		if !runtime.Phase.validFor(TargetRuntime) {
+			return fmt.Errorf("update: invalid runtime phase %q", runtime.Phase)
+		}
+		if source := runtime.RestartFrom; source.PID < 0 || (source.PID == 0) != source.StartedAt.IsZero() {
+			return errors.New("update: invalid runtime restart identity")
+		}
 	}
 	if operation.App != nil && !operation.App.Phase.validFor(TargetApp) {
 		return fmt.Errorf("update: invalid app phase %q", operation.App.Phase)

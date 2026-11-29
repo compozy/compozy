@@ -138,13 +138,16 @@ func (d *Daemon) startBackgroundUpdates(
 	if !ok {
 		return errors.New("daemon: settings update manager cannot run background checks")
 	}
+	d.mu.Lock()
+	ready := d.readyCh
+	d.mu.Unlock()
 	runtime, err := newBackgroundUpdateRuntime(
 		manager,
 		state.cfg.App,
 		state.logger,
 		func(recoveryCtx context.Context) error {
 			select {
-			case <-d.readyCh:
+			case <-ready:
 				return recoverDaemonUpdateOperation(recoveryCtx, d, manager)
 			case <-recoveryCtx.Done():
 				return nil

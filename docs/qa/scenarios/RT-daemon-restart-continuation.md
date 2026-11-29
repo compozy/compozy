@@ -75,7 +75,8 @@ Use a disposable Linux user with systemd and a disposable macOS login with launc
 5. Apply a runtime update from Settings. Check that the update completes and the service manager owns the new PID.
 6. Run `compozy service uninstall`. Check that the replacement daemon stops and the service file disappears.
 
-`TestSystemdServiceRestart` covers the Linux manager and the Settings restart route in CI.
+`TestSystemdServiceRestart` covers the Settings restart route and a crash after restart acceptance.
+`TestCoordinatorRuntimeLifecycle` checks update recovery when a replacement has a new process identity.
 `TestWriteService` covers replacement of both file types.
 
 ## Session continuation evidence

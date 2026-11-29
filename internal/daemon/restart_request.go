@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"strings"
 	"syscall"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/service"
 
@@ -126,11 +128,16 @@ func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 		return RestartOperation{}, err
 	}
 
+	supervisor := service.DetectSupervisor(ctx, operation.OldPID)
+	if supervisor != "" && filepath.IsAbs(os.Args[0]) {
+		// The generated service uses the launch path, which can itself be a symlink.
+		launchPath := os.Args[0]
+		runtime.executable = func() (string, error) { return launchPath, nil }
+	}
 	if err := runtime.preflightReplacement(ctx, operation.OperationID); err != nil {
 		return failRestartOperation(store, operation, restartPreflightFailureAction, err)
 	}
 
-	supervisor := service.DetectSupervisor(ctx, operation.OldPID)
 	if supervisor == "" {
 		if err := runtime.launchRelaunchHelper(ctx, d.homePaths, operation.OperationID); err != nil {
 			return failRestartOperation(store, operation, "spawn relaunch helper", err)
@@ -143,8 +150,11 @@ func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 	}
 
 	if supervisor != "" {
+		if err := fileutil.AtomicWritePrivateFile(d.serviceRestartPath(), []byte(operation.OperationID)); err != nil {
+			return failRestartOperation(store, operation, "write service restart handoff", err)
+		}
 		d.mu.Lock()
-		d.serviceRestart = serviceRestartRequest{operationID: operation.OperationID, supervisor: supervisor}
+		d.serviceRestart = supervisor
 		d.mu.Unlock()
 	}
 	if err := runtime.signalProcess(operation.OldPID, syscall.SIGTERM); err != nil {
@@ -172,7 +182,7 @@ func (d *Daemon) releaseRestart() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.restartRequested = false
-	d.serviceRestart = serviceRestartRequest{}
+	d.serviceRestart = ""
 }
 
 func (d *Daemon) restartRequestRuntime() (restartRequestRuntime, error) {

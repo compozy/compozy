@@ -195,7 +195,6 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	}
 	ctx = d.admission.BeginBoot(ctx)
 	defer d.finishBoot(&err)
-	defer func() { d.restartBootID = "" }()
 	bootStarted := time.Now()
 
 	token, err := account.TakeLauncherToken(procutil.InternalAccountTokenEnv)
