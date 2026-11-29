@@ -78,6 +78,15 @@ export const DEV_SERVER_SCREEN = [
   `${sgr("32", "$")} `,
 ].join("");
 
+/** A shell New started in a worktree: `pwd` names the worktree checkout. */
+export const WORKTREE_SCREEN = [
+  `${sgr("32", "$")} pwd\r\n`,
+  `~/.compozy/worktrees/atlas-api/feature-login\r\n`,
+  `${sgr("32", "$")} git branch --show-current\r\n`,
+  `${sgr("36", "feat/feature-login")}\r\n`,
+  `${sgr("32", "$")} `,
+].join("");
+
 /** The board's watched screen, mid-gate. */
 export const AGENT_SCREEN = [
   `${sgr("32", "$")} git rebase --continue\r\n`,

@@ -26,6 +26,7 @@ import {
   DEV_SERVER_SCREEN,
   EXITED_SCREEN,
   WORKER_SCREEN,
+  WORKTREE_SCREEN,
   scriptedSocketFactory,
 } from "./terminal-scripted-socket";
 import { TerminalVisualStage } from "./terminal-visual-stage";
@@ -76,6 +77,10 @@ const AGENT_SOCKET = scriptedSocketFactory({
 const EXITED_SOCKET = scriptedSocketFactory({
   ...PTY_SCREEN,
   output: EXITED_SCREEN,
+});
+const WORKTREE_SOCKET = scriptedSocketFactory({
+  ...PTY_SCREEN,
+  output: WORKTREE_SCREEN,
 });
 const TINY_TILE_SOCKET = scriptedSocketFactory({
   cols: 30,
@@ -139,6 +144,45 @@ export const AgentActive: Story = {
     stagedWindow({
       terminals: [PSQL_TERMINAL, DEV_SERVER_TERMINAL],
       socketFactory: AGENT_SOCKET,
+    }),
+};
+
+const WORKTREE_ACTIONS: TerminalWindowAppProps["actions"] = {
+  ...ACTIONS,
+  onOpenTerminalTab: fn(),
+  onOpenTerminalTabIn: fn(),
+  newTerminalWorktrees: [
+    { id: "wt-login", label: "feature-login" },
+    { id: "wt-retry", label: "fix-retry-backoff" },
+  ],
+};
+
+/** #1606 — New in a project with ready worktrees offers the project root and each worktree. */
+export const NewInWorktree: Story = {
+  name: "New · Choose a worktree",
+  render: () => stagedWindow({ actions: WORKTREE_ACTIONS, socketFactory: SHARED_SOCKET }),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByTestId("terminal-new"));
+  },
+  tags: ["play-fn"],
+};
+
+/** #1606 — the tab New opened in a worktree: its shell starts in that worktree's checkout. */
+export const WorktreeTerminal: Story = {
+  name: "New · Terminal in a worktree",
+  render: () =>
+    stagedWindow({
+      actions: WORKTREE_ACTIONS,
+      socketFactory: WORKTREE_SOCKET,
+      terminals: [
+        {
+          ...DEV_SERVER_TERMINAL,
+          id: "term-7b2e0c91d4a8",
+          title: "zsh",
+          cwd: "~/.compozy/worktrees/atlas-api/feature-login",
+          viewers: 1,
+        },
+      ],
     }),
 };
 
