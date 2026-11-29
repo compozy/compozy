@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -16,6 +17,7 @@ import (
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/service"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 
 	"github.com/spf13/cobra"
@@ -153,6 +155,7 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
 	var (
 		foreground       bool
 		internalChild    bool
+		internalService  bool
 		exitWhenOrphaned bool
 	)
 
@@ -165,11 +168,21 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
   # Keep logs attached to the current terminal
   compozy daemon start --foreground`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if internalService {
+				return runServiceDaemon(cmd, deps, runtime.GOOS)
+			}
 			if internalChild {
 				return runDaemonForegroundChild(cmd.Context(), deps, exitWhenOrphaned)
 			}
 			if foreground {
-				return runDaemonForeground(cmd.Context(), deps, exitWhenOrphaned)
+				err := runDaemonForeground(cmd.Context(), deps, exitWhenOrphaned)
+				if runtime.GOOS == platformLinux && serviceDaemonConflict(err) {
+					supervisor, detectErr := service.DetectSupervisor(cmd.Context(), os.Getpid())
+					if detectErr == nil && supervisor != "" {
+						return serviceDaemonExit(cmd, err, false)
+					}
+				}
+				return err
 			}
 			status, err := runDaemonDetached(cmd.Context(), deps)
 			if err != nil {
@@ -181,6 +194,8 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&foreground, "foreground", false, "Run the daemon in the foreground")
 	cmd.Flags().BoolVar(&internalChild, internalChildFlagName, false, "Internal detached child mode")
 	mustMarkFlagHidden(cmd, internalChildFlagName)
+	cmd.Flags().BoolVar(&internalService, "internal-service", false, "Internal user service mode")
+	mustMarkFlagHidden(cmd, "internal-service")
 	cmd.Flags().BoolVar(
 		&exitWhenOrphaned,
 		exitWhenOrphanedFlagName,
@@ -298,7 +313,9 @@ func runDaemonForegroundMode(
 		}
 		defer func() {
 			if updateLock != nil {
-				returnErr = errors.Join(returnErr, updateLock.Release())
+				if unlockErr := updateLock.Release(); unlockErr != nil {
+					returnErr = errors.Join(returnErr, unlockErr)
+				}
 			}
 		}()
 	}
@@ -306,7 +323,7 @@ func runDaemonForegroundMode(
 	if _, running, err := daemonInfo(runtime.HomePaths, deps); err != nil {
 		return err
 	} else if running {
-		return errors.New("cli: daemon already running")
+		return errLocalDaemonAlreadyRunning
 	}
 
 	runner, err := deps.newDaemon()

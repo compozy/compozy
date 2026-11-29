@@ -17,23 +17,38 @@ import (
 )
 
 const (
-	linuxPlatform  = "linux"
-	darwinPlatform = "darwin"
-	linuxManager   = "systemd --user"
-	macManager     = "launchd"
-	LingerOff      = "linger_off"
-	NoManager      = "no_service_manager"
+	linuxPlatform         = "linux"
+	darwinPlatform        = "darwin"
+	linuxManager          = "systemd --user"
+	macManager            = "launchd"
+	LingerOff             = "linger_off"
+	NoManager             = "no_service_manager"
+	serviceCommandTimeout = 20 * time.Second
+
+	InstallOwnerFlag = "require-owner"
+	ConflictExitCode = 75
+	NotReadyExitCode = 76
+	ConflictMessage  = "Quit the desktop app on the host. If its daemon still runs, run 'compozy daemon stop'. Then retry"
 )
+
+var ErrDaemonConflict = errors.New("cli: a daemon outside the user service owns this home. " + ConflictMessage)
 
 type Result struct {
 	Manager   string `json:"manager"`
 	Installed bool   `json:"installed"`
 	Running   bool   `json:"running"`
 	Warning   string `json:"warning,omitempty"`
+	MainPID   int    `json:"-"`
+}
+
+type Registration struct {
+	Enabled    bool
+	UsesBinary bool
 }
 
 type Manager struct {
 	home, operatorHome, binary, platform, cloudURL string
+	command                                        func(context.Context, string, ...string) (string, error)
 }
 
 func New(paths config.HomePaths, executable string) (*Manager, error) {
@@ -46,7 +61,7 @@ func New(paths config.HomePaths, executable string) (*Manager, error) {
 		return nil, err
 	}
 	return &Manager{home: paths.HomeDir, operatorHome: home, binary: binary,
-		platform: runtime.GOOS, cloudURL: os.Getenv("COMPOZY_CLOUD_URL")}, nil
+		platform: runtime.GOOS, cloudURL: os.Getenv("COMPOZY_CLOUD_URL"), command: run}, nil
 }
 
 func executablePath(executable string) (string, error) {
@@ -92,6 +107,55 @@ func (m *Manager) Status(ctx context.Context) (Result, error) {
 	}
 }
 
+func (m *Manager) Registration(ctx context.Context) (Registration, error) {
+	switch m.platform {
+	case linuxPlatform:
+		return m.registrationLinux(ctx)
+	case darwinPlatform:
+		return m.registrationMac(ctx)
+	default:
+		return Registration{}, nil
+	}
+}
+
+func (m *Manager) MainPID(ctx context.Context) (int, error) {
+	switch m.platform {
+	case linuxPlatform:
+		return m.mainPIDLinux(ctx)
+	case darwinPlatform:
+		return m.mainPIDMac(ctx)
+	default:
+		return 0, nil
+	}
+}
+
+func (m *Manager) Start(ctx context.Context) error {
+	switch m.platform {
+	case linuxPlatform:
+		_, err := m.systemctl(ctx, "start", unitName)
+		return err
+	case darwinPlatform:
+		return m.startMac(ctx)
+	default:
+		return errors.New("service: no supported user service manager")
+	}
+}
+
+func (m *Manager) usesLaunchPath(path string) bool {
+	if path == m.binary {
+		return true
+	}
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	binary, err := filepath.EvalSymlinks(m.binary)
+	return err == nil && target == binary
+}
+
 func writeService(path string, contents []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("service: create directory for %q: %w", path, err)
@@ -111,7 +175,7 @@ func installed(path string) (bool, error) {
 }
 
 func run(ctx context.Context, program string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, serviceCommandTimeout)
 	defer cancel()
 	// #nosec G204 -- callers use fixed service-manager programs and structured arguments.
 	cmd := exec.CommandContext(ctx, program, args...)

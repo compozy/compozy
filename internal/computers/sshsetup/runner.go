@@ -73,7 +73,7 @@ func (m *Manager) runStep(job *setupRun, t target, manifest releaseManifest) err
 		}
 		return m.advance(job, StepService)
 	case StepService:
-		if err := m.installService(job, t); err != nil {
+		if err := m.installService(job, t, manifest); err != nil {
 			return err
 		}
 		if job.row.Kind == KindUpdate {
@@ -145,6 +145,10 @@ func (m *Manager) install(job *setupRun, t target, manifest releaseManifest) err
 			return nil
 		}
 	}
+	return m.installRelease(job, t, manifest)
+}
+
+func (m *Manager) installRelease(job *setupRun, t target, manifest releaseManifest) error {
 	command, err := manifest.installCommand(job.row.Platform)
 	if err != nil {
 		return err
@@ -185,10 +189,33 @@ func (m *Manager) compatibleBinary(job *setupRun, t target) (string, error) {
 	return "", nil
 }
 
-func (m *Manager) installService(job *setupRun, t target) error {
-	result, err := m.remote(job, t, binaryCommand(job)+" service install --json", nil, commandBudget)
+func (m *Manager) installService(job *setupRun, t target, manifest releaseManifest) error {
+	const command = " service install --json --" + service.InstallOwnerFlag
+	result, err := m.remote(job, t, binaryCommand(job)+command, nil, commandBudget)
+	if err != nil && job.row.BinaryPath != "" && serviceOwnershipFlagUnsupported(result) {
+		if err := m.installRelease(job, t, manifest); err != nil {
+			return err
+		}
+		if err := m.persist(job.ctx, &job.row); err != nil {
+			return err
+		}
+		result, err = m.remote(job, t, binaryCommand(job)+command, nil, commandBudget)
+	}
 	if err != nil {
-		return sshFailure(t, result, err)
+		switch {
+		case result.code == service.ConflictExitCode:
+			return failure(http.StatusConflict, "service_daemon_conflict", service.ConflictMessage+".")
+		case result.code == service.NotReadyExitCode:
+			return serviceNotReady()
+		case serviceOwnershipFlagUnsupported(result):
+			return failure(http.StatusUnprocessableEntity, "service_upgrade_required",
+				"Update CompozyOS on the controller. Cancel this setup and add the computer again.")
+		case result.code == 0 || result.code == 255:
+			return sshFailure(t, result, err)
+		default:
+			return failure(http.StatusUnprocessableEntity, "service_install_failed",
+				"The host could not install the user service. Run 'compozy service install' on the host for details.")
+		}
 	}
 	var status service.Result
 	if err := json.Unmarshal(result.stdout, &status); err != nil {
@@ -199,10 +226,22 @@ func (m *Manager) installService(job *setupRun, t target) error {
 			"This computer has no supported user service manager.")
 	}
 	if !status.Running {
-		return errInterrupted
+		return serviceNotReady()
 	}
 	job.row.ServiceWarning = status.Warning
 	return nil
+}
+
+func serviceOwnershipFlagUnsupported(result commandResult) bool {
+	return result.code != 255 && strings.Contains(string(result.stderr), "unknown flag: --"+service.InstallOwnerFlag)
+}
+
+func serviceNotReady() *Failure {
+	return failure(
+		http.StatusUnprocessableEntity,
+		"service_not_ready",
+		"The service daemon did not become ready. Check 'compozy service status' and the service manager log on the host.",
+	)
 }
 
 func binaryCommand(job *setupRun) string {

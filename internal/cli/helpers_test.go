@@ -3767,6 +3767,9 @@ func newTestDeps(t *testing.T, client DaemonClient) commandDeps {
 			return homePaths, nil
 		},
 		ensureHome: func(compozyconfig.HomePaths) error { return nil },
+		newUserService: func(compozyconfig.HomePaths, string) (userService, error) {
+			return &testUserService{}, nil
+		},
 		newClient: func(ClientTarget) (DaemonClient, error) {
 			return client, nil
 		},

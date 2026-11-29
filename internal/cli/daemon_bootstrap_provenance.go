@@ -112,7 +112,7 @@ func installBootstrapRuntime(request *bootstrapProvisionRequest) (bootstrapRunti
 	if err != nil {
 		return bootstrapRuntimeInstall{}, err
 	}
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == platformLinux {
 		return install, replaceBootstrapRuntimeKeepingPath(request, install)
 	}
 	if err := compozyupdate.ApplyBinaryReplacement(
@@ -164,7 +164,7 @@ func rollbackBootstrapRuntime(
 		return nil
 	}
 	var restoreErr error
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == platformLinux {
 		var payload []byte
 		payload, restoreErr = os.ReadFile(install.backupPath)
 		if restoreErr == nil {

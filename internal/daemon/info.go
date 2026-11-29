@@ -22,6 +22,8 @@ type Info struct {
 	StartedAt time.Time `json:"started_at"`
 	// ReadinessPhase is the lifecycle phase when this file was written; absent on older daemons.
 	ReadinessPhase string `json:"readiness_phase,omitempty"`
+	// ServiceRestart indicates that coordinated restart preserves service supervision.
+	ServiceRestart bool `json:"service_restart,omitempty"`
 }
 
 // Validate ensures the persisted daemon info remains usable for discovery.

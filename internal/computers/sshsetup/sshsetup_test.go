@@ -26,6 +26,7 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/service"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
@@ -225,6 +226,77 @@ func TestSSHSetupLifecycle(t *testing.T) {
 		}
 		awaitSetupState(t, f.manager, "setup_resume", StepDone)
 	})
+
+	t.Run("Should report an app daemon conflict before linking", func(t *testing.T) {
+		t.Parallel()
+		f := newSetupFixture(t, true)
+		f.seed(t, StepService, "")
+		f.ssh.runCommand = func(_ context.Context, args []string, _ io.Reader) (commandResult, error) {
+			command := args[len(args)-1]
+			if !strings.HasSuffix(command, " service install --json --"+service.InstallOwnerFlag) {
+				return commandResult{}, fmt.Errorf("unexpected command %s", command)
+			}
+			return commandResult{code: service.ConflictExitCode}, errors.New("service install failed")
+		}
+		id := f.start(t)
+		mustFailSetup(t, f.manager, id, "service_daemon_conflict", StepService)
+		status := awaitSetupState(t, f.manager, id, Failed)
+		if status.ComputerID != "" || !strings.Contains(status.Error.Message, "compozy daemon stop") {
+			t.Fatalf("unexpected setup diagnosis: %+v", status)
+		}
+	})
+
+	t.Run("Should distinguish service installation errors from readiness failures", func(t *testing.T) {
+		t.Parallel()
+		for _, test := range []struct {
+			name string
+			code int
+			want string
+		}{
+			{name: "Should report a manager error", code: 1, want: "service_install_failed"},
+			{name: "Should report a daemon readiness timeout", code: service.NotReadyExitCode, want: "service_not_ready"},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				t.Parallel()
+				f := newSetupFixture(t, true)
+				f.seed(t, StepService, "")
+				f.ssh.runCommand = func(_ context.Context, _ []string, _ io.Reader) (commandResult, error) {
+					return commandResult{code: test.code}, errors.New("service install failed")
+				}
+				mustFailSetup(t, f.manager, f.start(t), test.want, StepService)
+			})
+		}
+	})
+
+	t.Run(
+		"Should install the verified release when a reused binary cannot verify service ownership",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newSetupFixture(t, true)
+			f.seed(t, StepService, "")
+			row, err := f.db.GetComputerSSHSetup(t.Context(), testAccountID, "setup_resume")
+			if err != nil {
+				t.Fatal(err)
+			}
+			row.BinaryPath = "/old/compozy"
+			if err := f.db.WriteComputerSSHSetup(t.Context(), row); err != nil {
+				t.Fatal(err)
+			}
+			f.ssh.runCommand = func(_ context.Context, args []string, _ io.Reader) (commandResult, error) {
+				command := args[len(args)-1]
+				if strings.HasPrefix(command, "'/old/compozy' service install") {
+					return commandResult{code: 1, stderr: []byte("error: unknown flag: --" + service.InstallOwnerFlag)},
+						errors.New("old CLI refused the command")
+				}
+				return successCommand(command), nil
+			}
+			id := f.start(t)
+			awaitSetupState(t, f.manager, id, StepDone)
+			awaitCommand(t, f.ssh.commands, "'/old/compozy' service install")
+			awaitCommand(t, f.ssh.commands, "sh -s")
+			awaitCommand(t, f.ssh.commands, installedCompozy+" service install")
+		},
+	)
 
 	t.Run("Should refuse an existing SSH route (UT-049)", func(t *testing.T) {
 		t.Parallel()

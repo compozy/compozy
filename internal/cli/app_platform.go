@@ -18,7 +18,11 @@ import (
 
 const appBundleIdentifier = "com.compozy.os"
 
-const platformWindows = "windows"
+const (
+	platformDarwin  = "darwin"
+	platformLinux   = "linux"
+	platformWindows = "windows"
+)
 
 type appRegistrationCommand func(context.Context, string, ...string) (string, error)
 
@@ -27,7 +31,7 @@ func resolvePlatformAppInstallation(
 	_ compozyconfig.HomePaths,
 ) (appInstallation, error) {
 	switch runtime.GOOS {
-	case "darwin":
+	case platformDarwin:
 		return resolveDarwinAppInstallation(ctx, runAppRegistrationCommand)
 	case platformWindows:
 		return resolveWindowsAppInstallation(ctx, runAppRegistrationCommand)

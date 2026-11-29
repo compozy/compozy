@@ -11,7 +11,7 @@ import (
 )
 
 // replaceOutdatedDesktopRuntime replaces an older desktop runtime while preserving compatible newer versions.
-func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus) (bool, error) {
+func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus, restart func() error) (bool, error) {
 	newer := bootstrapRuntimeIsNewer(status.Version, e.provenance().RuntimeVersion)
 	acceptsApp := bootstrapRuntimeAcceptsApp(status.MinAppVersion, e.options.appVersion)
 	if newer && acceptsApp {
@@ -36,20 +36,14 @@ func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus) 
 	if matches && runningVersion == wantVersion {
 		return false, nil
 	}
+	if restart == nil {
+		restart = func() error { return e.bootstrapUpdateRuntime().RestartDaemon(e.cmd.Context()) }
+	}
 	if err := provisionBootstrapRuntime(e.cmd, &bootstrapProvisionRequest{
 		resolution: bootstrapResolutionProvision,
 		homePaths:  e.homePaths, bundlePath: e.bundlePath, installedPath: e.installedPath,
 		provenance: provenance, fromVersion: status.Version,
-		restart: func() error {
-			runtime := newCLIUpdateRuntime(e.deps, e.homePaths)
-			runtime.restartProgress = func(progress contract.RestartProgress) {
-				// Progress lines are advisory; readiness and failure still arrive as terminal events.
-				if err := writeBootstrapMigrationProgress(e.cmd, progress); err != nil {
-					e.cmd.PrintErrf("cli: report runtime data upgrade progress: %v\n", err)
-				}
-			}
-			return runtime.RestartDaemon(e.cmd.Context())
-		},
+		restart: restart,
 	}); err != nil {
 		return false, fmt.Errorf("cli: replace outdated desktop runtime: %w", err)
 	}
@@ -57,6 +51,25 @@ func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus) 
 	// shell on version skew, so the bundled runtime must replace it.
 	e.bundleRequired = newer
 	return true, nil
+}
+
+func (e *bootstrapExecution) bootstrapUpdateRuntime() *cliUpdateRuntime {
+	runtime := newCLIUpdateRuntime(e.deps, e.homePaths)
+	runtime.restartProgress = func(progress contract.RestartProgress) {
+		if err := writeBootstrapMigrationProgress(e.cmd, progress); err != nil {
+			e.cmd.PrintErrf("cli: report runtime data upgrade progress: %v\n", err)
+		}
+	}
+	return runtime
+}
+
+func (e *bootstrapExecution) stoppedDesktopRuntimeNeedsProvision(path string) (bool, error) {
+	matches, err := compozyupdate.DesktopRuntimeMatchesBundle(e.homePaths, path, e.bundlePath, e.provenance())
+	if err != nil || matches {
+		return false, err
+	}
+	newer, err := compozyupdate.DesktopRuntimeNewerThanBundle(e.homePaths, path, e.provenance().RuntimeVersion)
+	return !newer || e.bundleRequired, err
 }
 
 // restartRejectingDesktopRuntime re-resolves once when a started desktop-owned runtime rejects this app.

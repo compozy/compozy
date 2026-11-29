@@ -20,7 +20,9 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/service"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/spf13/cobra"
 )
 
 type stubDaemonProcess struct {
@@ -831,6 +833,142 @@ func TestRunDaemonForegroundRunsDaemonWhenNotAlreadyRunning(t *testing.T) {
 			t.Fatal("daemon runner did not execute")
 		}
 	})
+}
+
+func TestServiceDaemonExit(t *testing.T) {
+	t.Parallel()
+	cleanupErr := errors.New("test update lock release failed")
+	for _, test := range []struct {
+		name     string
+		platform string
+		runErr   error
+		occupied bool
+		wantExit int
+		wantLog  string
+	}{
+		{name: "Should stop restarting on a systemd lock conflict", platform: "linux",
+			runErr: compozydaemon.ErrAlreadyRunning},
+		{name: "Should stop restarting on a launchd lock conflict", platform: "darwin",
+			runErr: compozydaemon.ErrAlreadyRunning},
+		{name: "Should stop restarting when the desktop daemon already runs", platform: "linux", occupied: true},
+		{name: "Should report a cleanup failure with the clean conflict exit", platform: "linux",
+			runErr: errors.Join(compozydaemon.ErrAlreadyRunning, cleanupErr), wantLog: cleanupErr.Error()},
+		{name: "Should preserve managed restart after launchd shutdown", platform: "darwin", wantExit: 1},
+		{name: "Should exit cleanly after systemd shutdown", platform: "linux"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			deps := newTestDeps(t, &stubClient{}).withDefaults()
+			deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+				if test.occupied {
+					return compozydaemon.Info{PID: 4242}, nil
+				}
+				return compozydaemon.Info{}, os.ErrNotExist
+			}
+			deps.processAlive = func(pid int) bool { return test.occupied && pid == 4242 }
+			deps.newDaemon = func() (daemonRunner, error) {
+				if test.occupied {
+					t.Fatal("service must not create a daemon when the home has a live owner")
+				}
+				return &stubRunner{runFn: func(context.Context) error { return test.runErr }}, nil
+			}
+			var stderr bytes.Buffer
+			cmd := &cobra.Command{}
+			cmd.SetContext(t.Context())
+			cmd.SetErr(&stderr)
+			err := runServiceDaemon(cmd, deps, test.platform)
+			if code := cliExitCodeForError(err); code != test.wantExit {
+				t.Fatalf("service daemon exit code = %d, want %d (error %v)", code, test.wantExit, err)
+			}
+			if (test.runErr != nil || test.occupied) && !strings.Contains(stderr.String(), service.ConflictMessage) {
+				t.Fatalf("service daemon stderr = %q, want conflict diagnosis", stderr.String())
+			}
+			if test.wantLog != "" && !strings.Contains(stderr.String(), test.wantLog) {
+				t.Fatalf("service daemon stderr = %q, want %q", stderr.String(), test.wantLog)
+			}
+		})
+	}
+}
+
+func TestServiceInstallOwnership(t *testing.T) {
+	t.Parallel()
+	const daemonPID = 4242
+	for _, test := range []struct {
+		name         string
+		mainPID      int
+		expiredQuery bool
+	}{
+		{name: "Should report success for the ready service daemon", mainPID: daemonPID},
+		{name: "Should refuse success for a daemon outside the service", mainPID: 4243},
+		{name: "Should report a readiness timeout during the manager query", expiredQuery: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			startedAt := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
+			status := DaemonStatus{PID: daemonPID, Status: daemonRunningStatus, StartedAt: startedAt, HTTPPort: 2123}
+			deps := newTestDeps(t, &stubClient{daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+				return status, nil
+			}})
+			home, err := deps.resolveHome()
+			if err != nil {
+				t.Fatal(err)
+			}
+			status.Socket = home.DaemonSocket
+			deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+				return compozydaemon.Info{PID: daemonPID, Port: status.HTTPPort, StartedAt: startedAt}, nil
+			}
+			deps.processAlive = func(pid int) bool { return pid == daemonPID }
+			deps.pollInterval = time.Millisecond
+			if test.expiredQuery {
+				deps.startTimeout = 20 * time.Millisecond
+			}
+			deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) {
+				manager := &testUserService{mainPID: test.mainPID, result: service.Result{
+					Manager: "systemd --user", Installed: true, Running: true, MainPID: test.mainPID,
+				}}
+				if test.expiredQuery {
+					manager.queryPID = func(ctx context.Context) (int, error) {
+						<-ctx.Done()
+						return 0, errors.New("test manager process stopped")
+					}
+				}
+				return manager, nil
+			}
+			code, stdout, stderr := executeRootCommandWithExit(t, deps, "service", "install", "--json",
+				"--"+service.InstallOwnerFlag)
+			if test.expiredQuery {
+				if code != service.NotReadyExitCode || stdout != "" {
+					t.Fatalf("service install = (%d, %q, %q), want readiness timeout", code, stdout, stderr)
+				}
+				return
+			}
+			var result service.Result
+			if test.mainPID != daemonPID {
+				if code != service.ConflictExitCode || stdout != "" ||
+					!strings.Contains(stderr, service.ConflictMessage) {
+					t.Fatalf("service install = (%d, %q, %q), want conflict", code, stdout, stderr)
+				}
+			} else {
+				decodeErr := json.Unmarshal([]byte(stdout), &result)
+				if code != 0 || decodeErr != nil || !result.Installed || !result.Running {
+					t.Fatalf("service install = (%d, %q, %q), decode error %v, want installed and running",
+						code, stdout, stderr, decodeErr)
+				}
+			}
+			stdout, _, err = executeRootCommand(t, deps, "service", "status", "--json")
+			result = service.Result{}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(
+				[]byte(stdout),
+				&result,
+			); err != nil ||
+				result.Running != (test.mainPID == daemonPID) {
+				t.Fatalf("service status = %q, %v", stdout, err)
+			}
+		})
+	}
 }
 
 func TestRunDaemonDetachedReturnsRunningStatus(t *testing.T) {

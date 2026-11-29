@@ -49,6 +49,10 @@ Inspect `compozy computer setup status <setup_id> --json` or long-poll `GET /api
 
 Start SSH setup with `compozy__computer_add` using `kind` set to `ssh` and `host` set to the host. Follow progress with `compozy__computer_setup_status` and `wait_ms` up to `30000`. Use `compozy__computer_setup_answer` with `setup_id` and `accept` to relay the operator's host-key decision. Enter SSH secrets through the app or the CLI.
 
+If step `service` reports `service_daemon_conflict`, ask the operator to quit the desktop app on the SSH host.
+If the daemon still runs, ask the operator to run `compozy daemon stop` on that host.
+Then repeat the add command to resume setup.
+
 Use `compozy__computer_setup_cancel` with `setup_id` on the controller where setup started. The CLI `compozy computer setup cancel <setup_id>` and the local DELETE route also release the slot. The tool requires approval in `approve-edits` and `auto` because cancellation ends the setup permanently. `computer_setup_linked` means the host already has a link. Manage it through the computer registry. Repeat the add command to resume an interrupted setup. Use `compozy computer update <name|id>` for a managed SSH upgrade.
 
 ## Local account

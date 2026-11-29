@@ -179,6 +179,9 @@ type bootstrapExecution struct {
 // resolveAndStart attaches to a compatible daemon or provisions and starts the selected runtime.
 func (e *bootstrapExecution) resolveAndStart() error {
 	probe := bootstrapDaemonProbe{deps: e.deps, homePaths: e.homePaths, readyPhase: e.options.readyPhase}
+	if handled, err := e.attachUserService(&probe); handled || err != nil {
+		return err
+	}
 	status, running, err := probe.status(e.cmd.Context())
 	if err == nil && running {
 		return e.attachRunning(status)
@@ -194,23 +197,13 @@ func (e *bootstrapExecution) resolveAndStart() error {
 	installed := regularFileExists(runtimePath)
 	resolution := resolveBootstrapAction(bootstrapProbe{Installed: installed})
 	if installed && owned {
-		matches, matchErr := compozyupdate.DesktopRuntimeMatchesBundle(
-			e.homePaths, runtimePath, e.bundlePath, e.provenance(),
-		)
-		if matchErr != nil {
+		replace, err := e.stoppedDesktopRuntimeNeedsProvision(runtimePath)
+		if err != nil {
 			return writeBootstrapFailure(
-				e.cmd, bootstrapPhaseResolve, bootstrapProbeUnavailable, matchErr,
+				e.cmd, bootstrapPhaseResolve, bootstrapProbeUnavailable, err,
 			)
 		}
-		newer, versionErr := compozyupdate.DesktopRuntimeNewerThanBundle(
-			e.homePaths,
-			runtimePath,
-			e.provenance().RuntimeVersion,
-		)
-		if versionErr != nil {
-			return writeBootstrapFailure(e.cmd, bootstrapPhaseResolve, bootstrapProbeUnavailable, versionErr)
-		}
-		if !matches && (!newer || e.bundleRequired) {
+		if replace {
 			resolution = bootstrapResolutionProvision
 		}
 	}
