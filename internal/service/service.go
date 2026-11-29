@@ -28,7 +28,7 @@ const (
 	InstallOwnerFlag = "require-owner"
 	ConflictExitCode = 75
 	NotReadyExitCode = 76
-	ConflictMessage  = "Quit the desktop app on the host. If its daemon still runs, run 'compozy daemon stop'. Then retry."
+	ConflictMessage  = "Quit the desktop app on the host. If its daemon still runs, run 'compozy daemon stop'. Then retry"
 )
 
 var ErrDaemonConflict = errors.New("cli: a daemon outside the user service owns this home. " + ConflictMessage)
@@ -136,6 +136,22 @@ func (m *Manager) Start(ctx context.Context) error {
 		return err
 	case darwinPlatform:
 		return m.startMac(ctx)
+	default:
+		return errors.New("service: no supported user service manager")
+	}
+}
+
+func (m *Manager) Restart(ctx context.Context) error {
+	switch m.platform {
+	case linuxPlatform:
+		_, err := m.systemctl(ctx, "restart", unitName)
+		return err
+	case darwinPlatform:
+		domain, err := launchDomain()
+		if err != nil {
+			return err
+		}
+		return m.restartMac(ctx, domain)
 	default:
 		return errors.New("service: no supported user service manager")
 	}

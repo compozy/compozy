@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -134,6 +135,41 @@ func TestUserServiceInstall(t *testing.T) {
 		registration, err := manager.Registration(t.Context())
 		if err != nil || !registration.Enabled || !registration.UsesBinary {
 			t.Fatalf("LaunchAgent registration = %+v, %v", registration, err)
+		}
+		if err := writeService(manager.plistPath(), []byte("bplist00")); err != nil {
+			t.Fatal(err)
+		}
+		manager.command = func(_ context.Context, program string, _ ...string) (string, error) {
+			if program == "/usr/bin/plutil" {
+				return string(data), nil
+			}
+			return "", nil
+		}
+		registration, err = manager.Registration(t.Context())
+		if err != nil || !registration.Enabled || !registration.UsesBinary {
+			t.Fatalf("binary LaunchAgent registration = %+v, %v", registration, err)
+		}
+	})
+
+	t.Run("Should wait for the previous LaunchAgent process before starting another", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		manager := Manager{platform: darwinPlatform, operatorHome: t.TempDir()}
+		manager.command = func(_ context.Context, program string, args ...string) (string, error) {
+			switch args[0] {
+			case "print":
+				return fmt.Sprintf("\tpid = %d\n", os.Getpid()), nil
+			case "bootout":
+				cancel()
+			default:
+				t.Fatalf("unexpected command before the previous process exits: %s %v", program, args)
+			}
+			return "", nil
+		}
+		err := manager.Restart(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("LaunchAgent restart = %v, want canceled exit wait", err)
 		}
 	})
 }

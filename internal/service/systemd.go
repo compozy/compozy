@@ -30,7 +30,7 @@ func (m *Manager) installLinux(ctx context.Context) (Result, error) {
 	if _, err := m.systemctl(ctx, "enable", unitName); err != nil {
 		return Result{}, err
 	}
-	if _, err := m.systemctl(ctx, "restart", unitName); err != nil {
+	if err := m.Restart(ctx); err != nil {
 		return Result{}, err
 	}
 	return m.statusLinux(ctx)
@@ -71,7 +71,10 @@ func (m *Manager) statusLinux(ctx context.Context) (Result, error) {
 	if err != nil || !present {
 		return result, err
 	}
-	result.MainPID, _ = m.mainPIDLinux(ctx)
+	result.MainPID, err = m.mainPIDLinux(ctx)
+	if err != nil {
+		return result, err
+	}
 	result.Running = result.MainPID > 0
 	if current, err := user.Current(); err == nil {
 		output, err := m.command(ctx, "loginctl", "show-user", current.Username, "-p", "Linger")

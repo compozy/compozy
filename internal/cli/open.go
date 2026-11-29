@@ -49,7 +49,7 @@ func webUIURL(status DaemonStatus) (string, error) {
 func openBrowser(ctx context.Context, url string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
-	case "darwin":
+	case platformDarwin:
 		cmd = exec.CommandContext(ctx, openCommandKey, url)
 	case platformWindows:
 		cmd = exec.CommandContext(ctx, "cmd", "/c", "start", url)

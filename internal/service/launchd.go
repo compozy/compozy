@@ -45,29 +45,36 @@ func (m *Manager) installMac(ctx context.Context) (Result, error) {
 	if err := writeService(path, plist); err != nil {
 		return Result{}, err
 	}
-	output, loaded, err := m.launchdJob(ctx, domain)
-	if err != nil {
-		return Result{}, err
-	}
-	if loaded {
-		pid, err := launchdMainPID(output)
-		if err != nil {
-			return Result{}, err
-		}
-		if _, err := m.command(ctx, "launchctl", "bootout", target); err != nil {
-			return Result{}, err
-		}
-		if err := waitForLaunchdExit(ctx, pid); err != nil {
-			return Result{}, err
-		}
-	}
 	if _, err := m.command(ctx, "launchctl", "enable", target); err != nil {
 		return Result{}, err
 	}
-	if _, err := m.command(ctx, "launchctl", "bootstrap", domain, path); err != nil {
+	if err := m.restartMac(ctx, domain); err != nil {
 		return Result{}, err
 	}
 	return m.statusMac(ctx)
+}
+
+func (m *Manager) restartMac(ctx context.Context, domain string) error {
+	if err := m.stopMac(ctx, domain); err != nil {
+		return err
+	}
+	_, err := m.command(ctx, "launchctl", "bootstrap", domain, m.plistPath())
+	return err
+}
+
+func (m *Manager) stopMac(ctx context.Context, domain string) error {
+	output, loaded, err := m.launchdJob(ctx, domain)
+	if err != nil || !loaded {
+		return err
+	}
+	pid, err := launchdMainPID(output)
+	if err != nil {
+		return err
+	}
+	if _, err := m.command(ctx, "launchctl", "bootout", domain+"/"+launchLabel); err != nil {
+		return err
+	}
+	return waitForLaunchdExit(ctx, pid)
 }
 
 func (m *Manager) plist() ([]byte, error) {
@@ -126,9 +133,9 @@ func (m *Manager) statusMac(ctx context.Context) (Result, error) {
 	if err != nil || !present {
 		return result, err
 	}
-	result.MainPID, _ = m.mainPIDMac(ctx)
+	result.MainPID, err = m.mainPIDMac(ctx)
 	result.Running = result.MainPID > 0
-	return result, nil
+	return result, err
 }
 
 type plistValue struct {
@@ -153,6 +160,13 @@ func (m *Manager) registrationMac(ctx context.Context) (Registration, error) {
 	}
 	if err != nil {
 		return Registration{}, fmt.Errorf("service: read LaunchAgent: %w", err)
+	}
+	if bytes.HasPrefix(data, []byte("bplist")) {
+		output, err := m.command(ctx, "/usr/bin/plutil", "-convert", "xml1", "-o", "-", m.plistPath())
+		if err != nil {
+			return Registration{}, err
+		}
+		data = []byte(output)
 	}
 	var plist struct {
 		Settings plistValue `xml:"dict"`

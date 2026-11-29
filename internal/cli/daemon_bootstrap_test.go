@@ -314,7 +314,7 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 					restart, test.bundleRequired,
 				)
 			}
-			replaced, err := execution.replaceOutdatedDesktopRuntime(test.status, false)
+			replaced, err := execution.replaceOutdatedDesktopRuntime(test.status, nil)
 			if test.missingBundle || test.restartError || test.migration == "stalled" {
 				if err == nil || replaced {
 					t.Fatalf("failed replacement = %t, %v", replaced, err)
@@ -962,7 +962,7 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 				bundlePath: filepath.Join(t.TempDir(), "bundle"), runtimeVersion: "1.2.0",
 				options: bootstrapOptions{minimumRuntime: ">=1.2.0", appVersion: "1.2.0", channel: "stable"},
 			}
-			var restartCalls int
+			expectedPID := daemonPID
 			if test.upgrade {
 				status.Version = "1.1.0"
 				writeFile(t, execution.installedPath, "old-runtime")
@@ -974,13 +974,16 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 					t.Fatal(err)
 				}
 				client.triggerSettingsRestartFn = func(context.Context) (SettingsRestartActionRecord, error) {
-					assertUpgrade()
-					restartCalls++
-					status.Version = "1.2.0"
-					return SettingsRestartActionRecord{OperationID: "service-upgrade"}, nil
+					t.Fatal("the previous daemon must not coordinate a service restart")
+					return SettingsRestartActionRecord{}, nil
 				}
-				client.getSettingsRestartStatusFn = func(context.Context, string) (SettingsRestartStatusRecord, error) {
-					return SettingsRestartStatusRecord{Status: "ready"}, nil
+				manager.onRestart = func() {
+					assertUpgrade()
+					runningPID, manager.mainPID, status.PID = daemonPID+1, daemonPID+1, daemonPID+1
+					status.Version = "1.2.0"
+				}
+				if test.mainPID > 0 {
+					expectedPID = daemonPID + 1
 				}
 			}
 			err = execution.resolveAndStart()
@@ -996,15 +999,15 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 				return
 			}
 			if final.Phase != bootstrapPhaseReady || final.Resolution != bootstrapResolutionAttach ||
-				final.Daemon == nil || final.Daemon.Owned || final.Daemon.PID != daemonPID {
+				final.Daemon == nil || final.Daemon.Owned || final.Daemon.PID != expectedPID {
 				t.Fatalf("service attach event = %+v", final)
 			}
 			wantRestarts := 0
 			if test.upgrade && test.mainPID > 0 {
 				wantRestarts = 1
 			}
-			if restartCalls != wantRestarts {
-				t.Fatalf("service restart calls = %d, want %d", restartCalls, wantRestarts)
+			if manager.restarts != wantRestarts {
+				t.Fatalf("service restart calls = %d, want %d", manager.restarts, wantRestarts)
 			}
 		})
 	}
@@ -1018,7 +1021,9 @@ type testUserService struct {
 	mainPID     int
 	previousPID int
 	starts      int
+	restarts    int
 	onStart     func()
+	onRestart   func()
 }
 
 func (s *testUserService) Install(context.Context) (service.Result, error) { return s.result, nil }
@@ -1037,6 +1042,11 @@ func (s *testUserService) MainPID(context.Context) (int, error) {
 func (s *testUserService) Start(context.Context) error {
 	s.starts++
 	s.onStart()
+	return nil
+}
+func (s *testUserService) Restart(context.Context) error {
+	s.restarts++
+	s.onRestart()
 	return nil
 }
 

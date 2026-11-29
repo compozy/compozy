@@ -193,7 +193,7 @@ func (e *bootstrapExecution) currentLockOwner(lastPID int) (int, bool) {
 
 // attachRunning attaches to a healthy daemon, replacing it first when it is an outdated desktop runtime.
 func (e *bootstrapExecution) attachRunning(status DaemonStatus) error {
-	replaced, err := e.replaceOutdatedDesktopRuntime(status, false)
+	replaced, err := e.replaceOutdatedDesktopRuntime(status, nil)
 	if err != nil {
 		return writeBootstrapFailure(e.cmd, bootstrapPhaseProvision, bootstrapProbeListeningUnhealthy, err)
 	}

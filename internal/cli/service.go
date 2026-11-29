@@ -32,6 +32,7 @@ type userService interface {
 	Registration(context.Context) (service.Registration, error)
 	MainPID(context.Context) (int, error)
 	Start(context.Context) error
+	Restart(context.Context) error
 }
 
 func (deps commandDeps) openUserService(paths config.HomePaths, executable string) (userService, error) {
@@ -130,15 +131,19 @@ func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (boo
 		return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeUnavailable, err)
 	}
 	if registration.UsesBinary {
-		replaced, err := e.replaceOutdatedDesktopRuntime(status, true)
+		_, err := e.replaceOutdatedDesktopRuntime(status, func() error {
+			// Older runtimes can start a daemon outside the service during an RPC restart.
+			if err := manager.Restart(ctx); err != nil {
+				return err
+			}
+			readyProbe := *probe
+			readyProbe.readyPhase = bootstrapReadyPhaseReady
+			var err error
+			status, err = waitForServiceDaemon(ctx, &readyProbe, manager, e.deps.bootstrapAttachTimeout, nil)
+			return err
+		})
 		if err != nil {
 			return true, writeBootstrapFailure(e.cmd, bootstrapPhaseProvision, bootstrapProbeListeningUnhealthy, err)
-		}
-		if replaced {
-			status, err = e.waitForUserService(ctx, probe, manager)
-			if err != nil {
-				return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeUnavailable, err)
-			}
 		}
 	}
 	return true, writeAttachedBootstrap(e.cmd, e.options, status)
@@ -220,7 +225,7 @@ func waitForServiceDaemon(
 				}
 			}
 			if timeout > probe.deps.startTimeout {
-				return DaemonStatus{}, false, boot.observe(probe, pid)
+				return DaemonStatus{}, false, boot.observe(pid)
 			}
 			return DaemonStatus{}, false, nil
 		})
@@ -231,28 +236,14 @@ type serviceBootWait struct {
 	pid      int
 }
 
-func (w *serviceBootWait) observe(probe *bootstrapDaemonProbe, pid int) error {
-	if w.pid > 0 {
-		if w.pid != pid {
-			return errors.New(
-				"cli: the user service daemon exited before it became ready. Check the service manager log",
-			)
-		}
+func (w *serviceBootWait) observe(pid int) error {
+	if pid > 0 && pid == w.pid {
 		return nil
-	}
-	if pid > 0 {
-		owner, err := probe.deps.inspectDaemonLock(probe.homePaths.DaemonLock)
-		if err != nil {
-			return err
-		}
-		if owner.Held && owner.PID == pid {
-			w.pid = pid
-			return nil
-		}
 	}
 	if time.Now().After(w.deadline) {
 		return errServiceDidNotStart
 	}
+	w.pid = pid
 	return nil
 }
 
@@ -283,7 +274,7 @@ func checkedServicePID(
 }
 
 func runServiceDaemon(cmd *cobra.Command, deps commandDeps, platform string) error {
-	return serviceDaemonExit(cmd, runDaemonForeground(cmd.Context(), deps, false), platform == "darwin")
+	return serviceDaemonExit(cmd, runDaemonForeground(cmd.Context(), deps, false), platform == platformDarwin)
 }
 
 func serviceDaemonConflict(err error) bool {

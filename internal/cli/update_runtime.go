@@ -91,10 +91,6 @@ func (r *cliUpdateRuntime) RestartDaemon(ctx context.Context) error {
 		_, err = runDaemonDetached(ctx, r.deps)
 		return err
 	}
-	return r.restartRunningDaemon(ctx)
-}
-
-func (r *cliUpdateRuntime) restartRunningDaemon(ctx context.Context) error {
 	target, err := resolveLocalClientTarget(r.deps, r.homePaths)
 	if err != nil {
 		return err

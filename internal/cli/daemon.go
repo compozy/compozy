@@ -176,7 +176,7 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
 			}
 			if foreground {
 				err := runDaemonForeground(cmd.Context(), deps, exitWhenOrphaned)
-				if runtime.GOOS == "linux" && serviceDaemonConflict(err) {
+				if runtime.GOOS == platformLinux && serviceDaemonConflict(err) {
 					supervisor, detectErr := service.DetectSupervisor(cmd.Context(), os.Getpid())
 					if detectErr == nil && supervisor != "" {
 						return serviceDaemonExit(cmd, err, false)

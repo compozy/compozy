@@ -204,7 +204,7 @@ func (m *Manager) installService(job *setupRun, t target, manifest releaseManife
 	if err != nil {
 		switch {
 		case result.code == service.ConflictExitCode:
-			return failure(http.StatusConflict, "service_daemon_conflict", service.ConflictMessage)
+			return failure(http.StatusConflict, "service_daemon_conflict", service.ConflictMessage+".")
 		case result.code == service.NotReadyExitCode:
 			return serviceNotReady()
 		case serviceOwnershipFlagUnsupported(result):

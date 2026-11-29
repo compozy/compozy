@@ -917,16 +917,21 @@ func TestServiceInstallOwnership(t *testing.T) {
 			}
 			code, stdout, stderr := executeRootCommandWithExit(t, deps, "service", "install", "--json",
 				"--"+service.InstallOwnerFlag)
+			var result service.Result
 			if test.mainPID != daemonPID {
 				if code != service.ConflictExitCode || stdout != "" ||
 					!strings.Contains(stderr, service.ConflictMessage) {
 					t.Fatalf("service install = (%d, %q, %q), want conflict", code, stdout, stderr)
 				}
-			} else if code != 0 || !strings.Contains(stdout, `"running":true`) {
-				t.Fatalf("service install = (%d, %q, %q), want running", code, stdout, stderr)
+			} else {
+				decodeErr := json.Unmarshal([]byte(stdout), &result)
+				if code != 0 || decodeErr != nil || !result.Installed || !result.Running {
+					t.Fatalf("service install = (%d, %q, %q), decode error %v, want installed and running",
+						code, stdout, stderr, decodeErr)
+				}
 			}
 			stdout, _, err = executeRootCommand(t, deps, "service", "status", "--json")
-			var result service.Result
+			result = service.Result{}
 			if err != nil {
 				t.Fatal(err)
 			}
