@@ -46,7 +46,7 @@ var (
 func (*openCodeCollector) ProviderID() string { return openCodeID }
 
 func (*openCodeCollector) SelectorKey(env []string) string {
-	if database, _ := envValue(env, openCodeDatabaseKey); database != "" {
+	if _, set := envValue(env, openCodeDatabaseKey); set {
 		return openCodeDatabaseKey
 	}
 	return openCodeDataHome
@@ -242,13 +242,19 @@ func queryOpenCode(ctx context.Context, target Target) (_ []byte, err error) {
 			err = NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
 		}
 	}()
+	defer stdout.Close()
+	closed := make(chan struct{})
 	stopClose := context.AfterFunc(ctx, func() {
+		defer close(closed)
 		if err := stdout.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
 			slog.Debug("provider_usage.opencode_stdout_close", "error_code", ErrorCodeProviderUnavailable)
 		}
 	})
-	defer stopClose()
-	defer stdout.Close()
+	defer func() {
+		if !stopClose() {
+			<-closed
+		}
+	}()
 	raw, readErr := io.ReadAll(io.LimitReader(stdout, MaxResponseBytes+1))
 	if len(raw) > MaxResponseBytes {
 		return nil, NewUsageError(ErrorCodeParseError, openCodeLabel)
@@ -305,8 +311,6 @@ func openCodeHome(target Target) string {
 	if runtime.GOOS != "windows" {
 		return routeEnv(target, "HOME")
 	}
-	if home := routeEnv(target, "USERPROFILE"); home != "" {
-		return home
-	}
-	return os.Getenv("USERPROFILE")
+	home, _ := subprocess.LookupEnv(target.Route.Env, "USERPROFILE")
+	return home
 }

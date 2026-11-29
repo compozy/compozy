@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -136,12 +137,18 @@ func (r *providerUsageResolver) route(
 			id,
 		)
 	}
-	env, err = providerenv.ResolveHomeEnv(r.home, id, provider.EffectiveHomePolicy(), env)
+	homePolicy := provider.EffectiveHomePolicy()
+	env, err = providerenv.ResolveHomeEnv(r.home, id, homePolicy, env)
 	if err != nil {
 		return providerusage.ResolvedRoute{}, "", providerusage.NewUsageError(
 			providerusage.ErrorCodeProviderUnavailable,
 			id,
 		)
+	}
+	if runtime.GOOS == "windows" && id == "opencode" && homePolicy == config.ProviderHomePolicyOperator {
+		if home, ok := subprocess.LookupEnv(r.baseEnv, "USERPROFILE"); ok {
+			env = providerenv.SetEnvValue(env, "USERPROFILE", home)
+		}
 	}
 	// Session startup applies the home policy first and the launch command's environment last.
 	env, owned, command, err := applyLaunchEnvironment(env, parsed)
@@ -166,21 +173,9 @@ func (r *providerUsageResolver) route(
 		return route, "", err
 	}
 
-	if collectorID == "opencode" {
-		if base, err := providerexec.DeriveOpenCodeDiscoveryBase(command); err == nil && len(base.Args) == 0 {
-			if executable, err := subprocess.ResolveExecutable(base.Executable, env, ""); err == nil {
-				route.NativeCommand = executable
-			}
-		}
-	} else if provider.EffectiveAuthMode() == config.ProviderAuthModeNativeCLI {
-		native, err := providers.NativeCLIStatus(
-			ctx,
-			provider,
-			&providers.ProbeEnv{ProviderName: id, HomePaths: r.home, CommandEnv: env},
-		)
-		if err == nil && native != nil && native.Present {
-			route.NativeCommand = native.Path
-		}
+	route.NativeCommand, err = r.resolveUsageCommand(ctx, id, collectorID, provider, command, env)
+	if err != nil {
+		return route, "", err
 	}
 	// Reuse the catalog's execution fingerprint, plus the resolved environment and
 	// native binary identity. Secret values are fenced separately by collectors.
@@ -202,6 +197,37 @@ func (r *providerUsageResolver) route(
 		route.NativeCommand,
 		fmt.Sprint(route.KeychainAccess),
 	), nil
+}
+
+func (r *providerUsageResolver) resolveUsageCommand(
+	ctx context.Context,
+	id, collectorID string,
+	provider config.ProviderConfig,
+	command config.LaunchCommand,
+	env []string,
+) (string, error) {
+	if collectorID == "opencode" {
+		base, err := providerexec.DeriveOpenCodeDiscoveryBase(command)
+		if err != nil || len(base.Args) != 0 {
+			usage := providerusage.NewUsageError(providerusage.ErrorCodeProviderUnavailable, id)
+			usage.Message = "Set the provider command to an installed OpenCode 2 CLI followed by acp"
+			return "", usage
+		}
+		if executable, err := subprocess.ResolveExecutable(base.Executable, env, ""); err == nil {
+			return executable, nil
+		}
+		return "", nil
+	}
+	if provider.EffectiveAuthMode() != config.ProviderAuthModeNativeCLI {
+		return "", nil
+	}
+	native, err := providers.NativeCLIStatus(
+		ctx, provider, &providers.ProbeEnv{ProviderName: id, HomePaths: r.home, CommandEnv: env},
+	)
+	if err == nil && native != nil && native.Present {
+		return native.Path, nil
+	}
+	return "", nil
 }
 
 // aliasSelectorError fails closed for a native-CLI alias whose effective account variable was not

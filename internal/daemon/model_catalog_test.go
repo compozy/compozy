@@ -3945,6 +3945,10 @@ func TestProviderUsageAliasSelector(t *testing.T) {
 		cfg.Providers["opencode-work"] = alias
 		alias.Command = fmt.Sprintf(`HOME=%q %q acp`, account, binary)
 		cfg.Providers["opencode-inherited"] = alias
+		alias.Command = fmt.Sprintf(`XDG_DATA_HOME=%q npx -y opencode-ai acp`, account)
+		cfg.Providers["opencode-npm"] = alias
+		alias.Command = fmt.Sprintf(`XDG_DATA_HOME=%q OPENCODE_DB= %q acp`, account, binary)
+		cfg.Providers["opencode-empty-db"] = alias
 		resolver := &providerUsageResolver{
 			cfg:        cfg,
 			home:       home,
@@ -3968,6 +3972,19 @@ func TestProviderUsageAliasSelector(t *testing.T) {
 		if inherited.CollectorID != "opencode" || inherited.Status != providerusage.StatusSignedOut ||
 			inherited.Error == nil || inherited.Error.Code != providerusage.ErrorCodeAuthMissing {
 			t.Fatalf("alias with inherited selector = %+v", inherited)
+		}
+		npm := byID["opencode-npm"]
+		if npm.CollectorID != "opencode" || npm.Status != providerusage.StatusError || npm.Error == nil ||
+			npm.Error.Code != providerusage.ErrorCodeProviderUnavailable ||
+			!strings.Contains(npm.Error.Message, "installed OpenCode 2 CLI") {
+			t.Fatalf("alias with an npm command = %+v", npm)
+		}
+		emptyDB := byID["opencode-empty-db"]
+		if emptyDB.CollectorID != "opencode" || emptyDB.Status != providerusage.StatusSignedOut ||
+			emptyDB.Error == nil ||
+			emptyDB.Error.Code != providerusage.ErrorCodeAuthMissing ||
+			!strings.Contains(emptyDB.Error.Message, "OPENCODE_DB") {
+			t.Fatalf("alias with an empty database override = %+v", emptyDB)
 		}
 	})
 
