@@ -141,20 +141,19 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 }
 
-func (m *Manager) Restart(ctx context.Context) error {
-	switch m.platform {
-	case linuxPlatform:
-		_, err := m.systemctl(ctx, "restart", unitName)
-		return err
-	case darwinPlatform:
-		domain, err := launchDomain()
-		if err != nil {
-			return err
-		}
-		return m.restartMac(ctx, domain)
-	default:
-		return errors.New("service: no supported user service manager")
+func (m *Manager) usesLaunchPath(path string) bool {
+	if path == m.binary {
+		return true
 	}
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	binary, err := filepath.EvalSymlinks(m.binary)
+	return err == nil && target == binary
 }
 
 func writeService(path string, contents []byte) error {

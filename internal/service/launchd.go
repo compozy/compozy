@@ -188,8 +188,14 @@ func (m *Manager) registrationMac(ctx context.Context) (Registration, error) {
 	if launchdDisabled(output) {
 		return Registration{}, nil
 	}
-	args := plist.Settings.field("ProgramArguments").Children
-	return Registration{Enabled: true, UsesBinary: len(args) > 0 && args[0].Text == m.binary}, nil
+	program := plist.Settings.field("Program").Text
+	if program == "" {
+		args := plist.Settings.field("ProgramArguments").Children
+		if len(args) > 0 {
+			program = args[0].Text
+		}
+	}
+	return Registration{Enabled: true, UsesBinary: m.usesLaunchPath(program)}, nil
 }
 
 func launchdDisabled(output string) bool {

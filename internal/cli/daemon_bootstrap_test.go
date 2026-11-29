@@ -878,6 +878,7 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 		daemonPID   int
 		previousPID int
 		upgrade     bool
+		legacy      bool
 		startFails  bool
 		wantStarts  int
 		wantErr     error
@@ -891,6 +892,8 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 		{name: "Should upgrade the desktop runtime before starting its service", upgrade: true, wantStarts: 1},
 		{name: "Should upgrade the desktop runtime through its running service",
 			mainPID: daemonPID, daemonPID: daemonPID, upgrade: true},
+		{name: "Should preserve a compatible legacy service and defer its upgrade",
+			mainPID: daemonPID, daemonPID: daemonPID, upgrade: true, legacy: true},
 		{name: "Should diagnose a standalone daemon", mainPID: 4243, daemonPID: daemonPID,
 			wantErr: service.ErrDaemonConflict},
 	} {
@@ -913,7 +916,9 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 				if runningPID == 0 {
 					return compozydaemon.Info{}, os.ErrNotExist
 				}
-				return compozydaemon.Info{PID: runningPID, Port: status.HTTPPort, StartedAt: startedAt}, nil
+				return compozydaemon.Info{
+					PID: runningPID, Port: status.HTTPPort, StartedAt: startedAt, ServiceRestart: !test.legacy,
+				}, nil
 			}
 			deps.processAlive = func(pid int) bool { return pid == runningPID }
 			deps.pollInterval = time.Millisecond
@@ -962,9 +967,12 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 				bundlePath: filepath.Join(t.TempDir(), "bundle"), runtimeVersion: "1.2.0",
 				options: bootstrapOptions{minimumRuntime: ">=1.2.0", appVersion: "1.2.0", channel: "stable"},
 			}
-			expectedPID := daemonPID
+			expectedPID, restartCalls := daemonPID, 0
 			if test.upgrade {
 				status.Version = "1.1.0"
+				if test.legacy {
+					execution.options.minimumRuntime = ">=1.1.0"
+				}
 				writeFile(t, execution.installedPath, "old-runtime")
 				writeFile(t, execution.bundlePath, "new-runtime")
 				if err := compozyupdate.WriteDesktopProvenance(home, execution.installedPath,
@@ -974,15 +982,19 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 					t.Fatal(err)
 				}
 				client.triggerSettingsRestartFn = func(context.Context) (SettingsRestartActionRecord, error) {
-					t.Fatal("the previous daemon must not coordinate a service restart")
-					return SettingsRestartActionRecord{}, nil
-				}
-				manager.onRestart = func() {
+					if test.legacy {
+						t.Fatal("the legacy daemon must continue running")
+					}
 					assertUpgrade()
+					restartCalls++
 					runningPID, manager.mainPID, status.PID = daemonPID+1, daemonPID+1, daemonPID+1
 					status.Version = "1.2.0"
+					return SettingsRestartActionRecord{OperationID: "service-upgrade"}, nil
 				}
-				if test.mainPID > 0 {
+				client.getSettingsRestartStatusFn = func(context.Context, string) (SettingsRestartStatusRecord, error) {
+					return SettingsRestartStatusRecord{Status: "ready", NewPID: status.PID}, nil
+				}
+				if test.mainPID > 0 && !test.legacy {
 					expectedPID = daemonPID + 1
 				}
 			}
@@ -1003,11 +1015,17 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 				t.Fatalf("service attach event = %+v", final)
 			}
 			wantRestarts := 0
-			if test.upgrade && test.mainPID > 0 {
+			if test.upgrade && test.mainPID > 0 && !test.legacy {
 				wantRestarts = 1
 			}
-			if manager.restarts != wantRestarts {
-				t.Fatalf("service restart calls = %d, want %d", manager.restarts, wantRestarts)
+			if restartCalls != wantRestarts {
+				t.Fatalf("service restart calls = %d, want %d", restartCalls, wantRestarts)
+			}
+			if test.legacy {
+				data, err := os.ReadFile(execution.installedPath)
+				if err != nil || string(data) != "old-runtime" {
+					t.Fatalf("legacy runtime = %q, %v, want existing runtime", data, err)
+				}
 			}
 		})
 	}
@@ -1021,9 +1039,8 @@ type testUserService struct {
 	mainPID     int
 	previousPID int
 	starts      int
-	restarts    int
 	onStart     func()
-	onRestart   func()
+	queryPID    func(context.Context) (int, error)
 }
 
 func (s *testUserService) Install(context.Context) (service.Result, error) { return s.result, nil }
@@ -1031,7 +1048,10 @@ func (s *testUserService) Status(context.Context) (service.Result, error)  { ret
 func (s *testUserService) Registration(context.Context) (service.Registration, error) {
 	return service.Registration{Enabled: s.enabled, UsesBinary: s.usesBinary}, nil
 }
-func (s *testUserService) MainPID(context.Context) (int, error) {
+func (s *testUserService) MainPID(ctx context.Context) (int, error) {
+	if s.queryPID != nil {
+		return s.queryPID(ctx)
+	}
 	if s.previousPID > 0 {
 		pid := s.previousPID
 		s.previousPID = 0
@@ -1044,12 +1064,6 @@ func (s *testUserService) Start(context.Context) error {
 	s.onStart()
 	return nil
 }
-func (s *testUserService) Restart(context.Context) error {
-	s.restarts++
-	s.onRestart()
-	return nil
-}
-
 func TestBootstrapRemovesOnlyStaleDaemonRecords(t *testing.T) {
 	t.Run("Should preserve a record published after an absent lookup", func(t *testing.T) {
 		t.Parallel()

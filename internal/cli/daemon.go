@@ -313,7 +313,9 @@ func runDaemonForegroundMode(
 		}
 		defer func() {
 			if updateLock != nil {
-				returnErr = errors.Join(returnErr, updateLock.Release())
+				if unlockErr := updateLock.Release(); unlockErr != nil {
+					returnErr = errors.Join(returnErr, unlockErr)
+				}
 			}
 		}()
 	}

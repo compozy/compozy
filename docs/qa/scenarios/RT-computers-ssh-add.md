@@ -42,6 +42,12 @@ The controller needs the signed release assets for the version under test. Befor
 8. Run `compozy computer update <name>` from the controller. Check that the new service PID owns the home.
 9. Repeat the conflict, resume, and attach checks on macOS. Read the PID with
    `launchctl print "gui/$(id -u)/com.compozy.daemon"`.
+10. Open a newer app while a compatible legacy desktop runtime runs as a user service.
+    Check that bootstrap keeps the service PID and active turns.
+11. Drain and stop the legacy service after its turns finish. Reopen the newer app.
+    Check that the user service starts the bundled runtime.
+12. Start a turn on a service daemon that supports coordinated restart. Open a newer app with a newer bundled runtime.
+    Check that a replacement service PID owns the home and that the turn resumes.
 
 E2E-002 trusts the SSH host key, starts a session on the new computer through Run on, and verifies the reply to `echo` and the computer name in the sidebar. E2E-003 adds an account-linked computer and finds one of its sessions in the project-grouped sidebar and Search, including when the controller has no local projects.
 

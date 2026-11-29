@@ -30,7 +30,7 @@ func (m *Manager) installLinux(ctx context.Context) (Result, error) {
 	if _, err := m.systemctl(ctx, "enable", unitName); err != nil {
 		return Result{}, err
 	}
-	if err := m.Restart(ctx); err != nil {
+	if _, err := m.systemctl(ctx, "restart", unitName); err != nil {
 		return Result{}, err
 	}
 	return m.statusLinux(ctx)
@@ -94,12 +94,13 @@ func (m *Manager) registrationLinux(ctx context.Context) (Registration, error) {
 		return Registration{}, fmt.Errorf("service: read systemd unit: %w", err)
 	}
 	environment := "Environment=" + systemdQuote("COMPOZY_HOME="+m.home)
-	executable := "ExecStart=" + systemdQuote(m.binary) + " "
 	var homeMatches, usesBinary bool
 	for line := range strings.Lines(string(data)) {
 		line = strings.TrimSpace(line)
 		homeMatches = homeMatches || line == environment
-		usesBinary = usesBinary || strings.HasPrefix(line, executable)
+		if command, ok := strings.CutPrefix(line, "ExecStart="); ok {
+			usesBinary = m.usesLaunchPath(systemdLaunchPath(command))
+		}
 	}
 	if !homeMatches {
 		return Registration{}, nil
@@ -111,6 +112,19 @@ func (m *Manager) registrationLinux(ctx context.Context) (Registration, error) {
 	default:
 		return Registration{}, err
 	}
+}
+
+// systemdLaunchPath decodes the first quoted word written by unit.
+func systemdLaunchPath(command string) string {
+	quoted, err := strconv.QuotedPrefix(command)
+	if err != nil {
+		return ""
+	}
+	path, err := strconv.Unquote(quoted)
+	if err != nil {
+		return ""
+	}
+	return strings.NewReplacer("%%", "%", "$$", "$").Replace(path)
 }
 
 func (m *Manager) mainPIDLinux(ctx context.Context) (int, error) {

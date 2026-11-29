@@ -32,7 +32,6 @@ type userService interface {
 	Registration(context.Context) (service.Registration, error)
 	MainPID(context.Context) (int, error)
 	Start(context.Context) error
-	Restart(context.Context) error
 }
 
 func (deps commandDeps) openUserService(paths config.HomePaths, executable string) (userService, error) {
@@ -130,16 +129,31 @@ func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (boo
 	if err != nil {
 		return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeUnavailable, err)
 	}
-	if registration.UsesBinary {
-		_, err := e.replaceOutdatedDesktopRuntime(status, func() error {
-			// Older runtimes can start a daemon outside the service during an RPC restart.
-			if err := manager.Restart(ctx); err != nil {
+	if registration.UsesBinary && compozyupdate.RuntimeOwnedByDesktopApp(e.homePaths, e.installedPath) {
+		info, running, err := daemonInfo(e.homePaths, e.deps)
+		if err != nil {
+			return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeUnavailable, err)
+		}
+		if !running || info.PID != status.PID || !info.StartedAt.Equal(status.StartedAt) || !info.ServiceRestart {
+			// Older daemons can start a daemon outside the service during an RPC restart.
+			if err := validateBootstrapCompatibility(
+				status,
+				e.options.minimumRuntime,
+				e.options.appVersion,
+			); err != nil {
+				err = fmt.Errorf(
+					"cli: wait for active turns to end, stop the user service, and reopen the desktop app: %w", err,
+				)
+				return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeListeningUnhealthy, err)
+			}
+			return true, writeAttachedBootstrap(e.cmd, e.options, status)
+		}
+		_, err = e.replaceOutdatedDesktopRuntime(status, func() error {
+			if err := e.bootstrapUpdateRuntime().restartRunningDaemon(ctx); err != nil {
 				return err
 			}
-			readyProbe := *probe
-			readyProbe.readyPhase = bootstrapReadyPhaseReady
 			var err error
-			status, err = waitForServiceDaemon(ctx, &readyProbe, manager, e.deps.bootstrapAttachTimeout, nil)
+			status, err = e.waitForUserService(ctx, probe, manager)
 			return err
 		})
 		if err != nil {
@@ -209,6 +223,9 @@ func waitForServiceDaemon(
 		"cli: the user service daemon did not become ready. Check 'compozy service status' and the service manager log",
 		func(ctx context.Context, _ pollEvent) (DaemonStatus, bool, error) {
 			pid, err := checkedServicePID(ctx, probe.deps, probe.homePaths, manager)
+			if ctx.Err() != nil {
+				return DaemonStatus{}, false, ctx.Err()
+			}
 			if err != nil {
 				return DaemonStatus{}, false, err
 			}
@@ -285,6 +302,9 @@ func serviceDaemonExit(cmd *cobra.Command, err error, launchd bool) error {
 	switch {
 	case serviceDaemonConflict(err):
 		cmd.PrintErrln(service.ErrDaemonConflict)
+		if err != errLocalDaemonAlreadyRunning && err != compozydaemon.ErrAlreadyRunning {
+			cmd.PrintErrln(err)
+		}
 		return nil
 	case err == nil && launchd:
 		// launchd restarts after normal shutdown. A lock conflict is the only clean exit.

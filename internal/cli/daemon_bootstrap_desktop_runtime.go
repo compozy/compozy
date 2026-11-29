@@ -37,7 +37,7 @@ func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus, 
 		return false, nil
 	}
 	if restart == nil {
-		restart = e.restartDesktopRuntime
+		restart = func() error { return e.bootstrapUpdateRuntime().RestartDaemon(e.cmd.Context()) }
 	}
 	if err := provisionBootstrapRuntime(e.cmd, &bootstrapProvisionRequest{
 		resolution: bootstrapResolutionProvision,
@@ -53,14 +53,14 @@ func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus, 
 	return true, nil
 }
 
-func (e *bootstrapExecution) restartDesktopRuntime() error {
+func (e *bootstrapExecution) bootstrapUpdateRuntime() *cliUpdateRuntime {
 	runtime := newCLIUpdateRuntime(e.deps, e.homePaths)
 	runtime.restartProgress = func(progress contract.RestartProgress) {
 		if err := writeBootstrapMigrationProgress(e.cmd, progress); err != nil {
 			e.cmd.PrintErrf("cli: report runtime data upgrade progress: %v\n", err)
 		}
 	}
-	return runtime.RestartDaemon(e.cmd.Context())
+	return runtime
 }
 
 func (e *bootstrapExecution) stoppedDesktopRuntimeNeedsProvision(path string) (bool, error) {

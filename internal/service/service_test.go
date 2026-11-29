@@ -70,17 +70,12 @@ func TestUserServiceInstall(t *testing.T) {
 		if err := writeService(manager.unitPath(), []byte("old unit")); err != nil {
 			t.Fatal(err)
 		}
-		manager.command = func(_ context.Context, _ string, args ...string) (string, error) {
+		var commands []string
+		manager.command = func(_ context.Context, program string, args ...string) (string, error) {
+			if program == "systemctl" {
+				commands = append(commands, args[1])
+			}
 			switch {
-			case slices.Contains(args, "restart"):
-				data, err := os.ReadFile(manager.unitPath())
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !strings.Contains(string(data), "daemon start --foreground --internal-service\n") ||
-					!strings.Contains(string(data), "Restart=on-failure\n") {
-					t.Fatalf("systemd unit does not stop restarting on a clean exit: %s", data)
-				}
 			case slices.Contains(args, "--property=UnitFileState"):
 				return "enabled\n", nil
 			case slices.Contains(args, "--property=MainPID,ActiveState"):
@@ -91,6 +86,18 @@ func TestUserServiceInstall(t *testing.T) {
 		status, err := manager.Install(t.Context())
 		if err != nil || !status.Installed || status.Running {
 			t.Fatalf("service install status = %+v, %v, want installed and stopped", status, err)
+		}
+		want := []string{"show-environment", "daemon-reload", "enable", "restart", "show"}
+		if !slices.Equal(commands, want) {
+			t.Fatalf("systemd install commands = %v, want %v", commands, want)
+		}
+		unit, err := os.ReadFile(manager.unitPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(unit), "daemon start --foreground --internal-service\n") ||
+			!strings.Contains(string(unit), "Restart=on-failure\n") {
+			t.Fatalf("systemd unit does not stop restarting on a clean exit: %s", unit)
 		}
 		registration, err := manager.Registration(t.Context())
 		if err != nil || !registration.Enabled || !registration.UsesBinary {
@@ -162,14 +169,63 @@ func TestUserServiceInstall(t *testing.T) {
 				return fmt.Sprintf("\tpid = %d\n", os.Getpid()), nil
 			case "bootout":
 				cancel()
+			case "enable":
 			default:
 				t.Fatalf("unexpected command before the previous process exits: %s %v", program, args)
 			}
 			return "", nil
 		}
-		err := manager.Restart(ctx)
+		_, err := manager.Install(ctx)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("LaunchAgent restart = %v, want canceled exit wait", err)
+		}
+	})
+
+	t.Run("Should identify the desktop runtime through a registered symlink", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("systemd and launchd run on Unix")
+		}
+		for _, platform := range []string{linuxPlatform, darwinPlatform} {
+			t.Run(platform, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				target := filepath.Join(dir, "desktop-compozy")
+				link := filepath.Join(dir, "CLI %$ link")
+				if err := os.WriteFile(target, nil, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Base(target), link); err != nil {
+					t.Fatal(err)
+				}
+				manager := Manager{
+					operatorHome: dir, home: filepath.Join(dir, "home"), binary: link, platform: platform,
+					command: func(_ context.Context, program string, _ ...string) (string, error) {
+						if program == "systemctl" {
+							return "enabled\n", nil
+						}
+						return "", nil
+					},
+				}
+				if platform == linuxPlatform {
+					if err := writeService(manager.unitPath(), []byte(manager.unit())); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					data, err := manager.plist()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := writeService(manager.plistPath(), data); err != nil {
+						t.Fatal(err)
+					}
+				}
+				manager.binary = target
+				registration, err := manager.Registration(t.Context())
+				if err != nil || !registration.Enabled || !registration.UsesBinary {
+					t.Fatalf("registration via symlink = %+v, %v, want desktop runtime", registration, err)
+				}
+			})
 		}
 	})
 }
