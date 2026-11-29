@@ -177,6 +177,17 @@ func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
 		}
 
 		next := bootRestartLabDaemon(t, root, driver)
+		settled, err := store.ReadSessionMeta(active.MetaPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if settled.State != string(session.StateStopped) || settled.StopVerificationFailed {
+			t.Fatalf(
+				"recovered state = %s, exit verification failed = %t",
+				settled.State,
+				settled.StopVerificationFailed,
+			)
+		}
 		observed, err := procutil.InspectProcess(owned.PID)
 		if !errors.Is(err, procutil.ErrProcessIdentityGone) && (err != nil || !observed.Zombie) {
 			t.Fatalf("owned PID %d remains after boot: %+v, %v", owned.PID, observed, err)

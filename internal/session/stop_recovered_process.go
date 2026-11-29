@@ -86,10 +86,15 @@ func (m *Manager) retainUnverifiedACPStop(ctx context.Context, before, after *st
 	}
 	group := recoveredACPGroup{meta: before, home: m.homePaths.HomeDir}
 	members, err := group.orphans(ctx)
-	if err != nil || len(members) > 0 {
-		after.State = string(StateStopping)
-		after.StopVerificationFailed = true
+	if err == nil && len(members) == 0 {
+		return
 	}
+	if before.State == string(StateStopping) && before.StopVerificationFailed {
+		*after = *before
+		return
+	}
+	after.State = string(StateStopping)
+	after.StopVerificationFailed = true
 }
 
 func (g recoveredACPGroup) owns(p procutil.ScannedProcess) bool {

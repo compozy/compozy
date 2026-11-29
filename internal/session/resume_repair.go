@@ -63,11 +63,13 @@ func (m *Manager) repairInactiveMeta(
 	}()
 
 	classified, changed := ClassifyInactiveMetaForRecovery(m.now(), &meta)
-	if !changed {
+	if changed {
+		m.retainUnverifiedACPStop(ctx, &meta, &classified)
+	}
+	if !changed || !sessionMetaChanged(&meta, &classified) {
 		err := m.persistRecoveryCatalog(ctx, &meta)
 		return meta, err
 	}
-	m.retainUnverifiedACPStop(ctx, &meta, &classified)
 	if err := m.prepareClassifiedExitSettlement(&meta, &classified); err != nil {
 		return meta, err
 	}
