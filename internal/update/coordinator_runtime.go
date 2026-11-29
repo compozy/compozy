@@ -18,8 +18,10 @@ func WithRestartExecutor(ctx context.Context, generation string) context.Context
 
 // RestartExecutor returns the generation on a coordinator restart request.
 func RestartExecutor(ctx context.Context) string {
-	generation, _ := ctx.Value(restartExecutorKey{}).(string)
-	return generation
+	if generation, ok := ctx.Value(restartExecutorKey{}).(string); ok {
+		return generation
+	}
+	return ""
 }
 
 func (c *Coordinator) applyRuntime(ctx context.Context, state *coordinatorState) (returnErr error) {

@@ -311,7 +311,7 @@ func (c settingsRestartController) RequestRestart(ctx context.Context) (core.Set
 	if err != nil {
 		if errors.Is(err, compozyupdate.ErrOperationBlocked) {
 			return core.SettingsRestartOperation{}, core.NewSettingsConflictError(
-				errors.New("An update is already active. Try again after it completes."),
+				errors.New("wait for the active update to complete before restarting the daemon"),
 			)
 		}
 		if errors.Is(err, ErrRestartPreflightFailed) || errors.Is(err, ErrRestartInProgress) ||

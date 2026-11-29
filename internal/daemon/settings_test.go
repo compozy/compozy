@@ -2015,7 +2015,7 @@ func TestSettingsUpdateControllerMutations(t *testing.T) {
 		}
 		restart := settingsRestartController{daemon: d}
 		if _, err := restart.RequestRestart(ctx); core.StatusForSettingsError(err) != http.StatusConflict ||
-			!strings.Contains(err.Error(), "update is already active") {
+			!strings.Contains(err.Error(), "wait for the active update to complete before restarting the daemon") {
 			t.Fatalf("manual restart error = %v, want actionable conflict", err)
 		}
 		coordinatorCtx := compozyupdate.WithRestartExecutor(ctx, holder.ExecutorGeneration)
