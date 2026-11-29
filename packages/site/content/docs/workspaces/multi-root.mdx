@@ -38,6 +38,8 @@ The CLI prevents adding and removing the same directory in one edit command.
 
 ## What Multi-Root Changes
 
+This table describes sessions that use the primary checkout.
+
 | Surface                               | Primary root            | Additional roots         | Global home                       |
 | ------------------------------------- | ----------------------- | ------------------------ | --------------------------------- |
 | Agent process `cwd`                   | yes                     | no                       | no                                |
@@ -47,17 +49,21 @@ The CLI prevents adding and removing the same directory in one edit command.
 | `.compozy/agents/*/AGENT.md`          | yes, highest precedence | yes, in registered order | yes, lowest precedence            |
 | `.compozy/skills/**/SKILL.md`         | yes, highest precedence | yes, in registered order | yes, lowest filesystem precedence |
 
-The session start options use:
+The default session start options use the workspace root or the bound worktree as `cwd`.
 
 ```text
-cwd = <workspace root>
+cwd = <workspace root or bound worktree>
 additional_dirs = [<additional root 1>, <additional root 2>, ...]
 ```
 
 Provider support for `additional_dirs` depends on the ACP agent. CompozyOS includes those roots in
-its ACP file permission policy. The session's permission level still applies. A bound session uses
-the selected worktree as its execution root. The policy rejects paths outside that root and the
-registered additional roots.
+its ACP file permission policy. The session's permission level still applies. For a bound session,
+the policy uses the session `cwd` and the registered additional roots. If a registered root overlaps
+the primary checkout, files within that root are in scope. CompozyOS agent terminals require a
+working directory inside the bound worktree.
+
+A missing additional root prevents session launch. Restore the directory or remove it from the
+workspace before you start or resume a session.
 
 ## Precedence
 

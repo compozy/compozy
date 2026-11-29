@@ -43,16 +43,21 @@ func TestManagerIntegrationWorktreeBindingLifecycle(t *testing.T) {
 		worktreeRoot := t.TempDir()
 		additionalDir := t.TempDir()
 		fixturePath := filepath.Join(t.TempDir(), "permissions.json")
+		const worktreeID = "wt-additional-dirs"
 		command := acpmock.BuildCommand(acpmock.RequireDriver(t), fixturePath, "coder", "")
 		h := newRealACPIntegrationHarness(t, command, WithWorktreeResolver(&fakeSessionWorktreeResolver{
-			id: "wt-additional-dirs", root: worktreeRoot,
+			id: worktreeID, root: worktreeRoot,
 		}))
 		cleanupTestManager(t, h.manager)
 		workspace, err := h.resolver.Resolve(ctx, h.workspaceID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		workspace.AdditionalDirs = []string{additionalDir}
+		registeredSubdirectory := filepath.Join(h.workspace, "shared")
+		if err := os.Mkdir(registeredSubdirectory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		workspace.AdditionalDirs = []string{additionalDir, registeredSubdirectory}
 		workspace.Agents[0].Permissions = string(compozyconfig.PermissionModeApproveAll)
 		h.resolver.upsert(&workspace)
 
@@ -62,6 +67,7 @@ func TestManagerIntegrationWorktreeBindingLifecycle(t *testing.T) {
 		for _, read := range []struct{ id, dir, decision string }{
 			{"worktree", worktreeRoot, "allow-once"},
 			{"additional", additionalDir, "allow-once"},
+			{"registered-subdirectory", registeredSubdirectory, "allow-once"},
 			{"primary", h.workspace, "reject-once"},
 			{"unregistered", t.TempDir(), "reject-once"},
 		} {
@@ -94,15 +100,19 @@ func TestManagerIntegrationWorktreeBindingLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		session, err := h.manager.Create(ctx, new(CreateOpts{
-			AgentName: "coder", Workspace: h.workspaceID, Worktree: "wt-additional-dirs",
-		}))
+		opts := CreateOpts{AgentName: "coder", Workspace: h.workspaceID}
+		origin, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{Session: opts}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkPermissions := func(launch string) {
+		opts.Worktree = worktreeID
+		session, err := h.manager.Create(ctx, &opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkPermissions := func(launch, sessionID string) {
 			t.Helper()
-			stream, err := h.manager.Prompt(ctx, session.ID, prompt)
+			stream, err := h.manager.Prompt(ctx, sessionID, prompt)
 			if err != nil {
 				t.Fatalf("Prompt after %s: %v", launch, err)
 			}
@@ -113,14 +123,19 @@ func TestManagerIntegrationWorktreeBindingLifecycle(t *testing.T) {
 				t.Fatalf("ACP read permissions after %s: %v", launch, events)
 			}
 		}
-		checkPermissions("create")
+		checkPermissions("create", session.ID)
 		if err := h.manager.Stop(ctx, session.ID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.manager.Resume(ctx, session.ID); err != nil {
 			t.Fatal(err)
 		}
-		checkPermissions("resume")
+		checkPermissions("resume", session.ID)
+		fork, err := h.manager.CreateWorktreeForkAccepted(ctx, origin.ID, new(CreateAcceptedOpts{Session: opts}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkPermissions("worktree fork", fork.ID)
 	})
 
 	// Invariant: after admission, request cancellation cannot strand the durable

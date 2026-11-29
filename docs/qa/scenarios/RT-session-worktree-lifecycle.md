@@ -22,10 +22,11 @@ every structured surface and prove that unregistered sibling and parent checkout
 It must also prove a hook cannot rewrite the resolved cwd and a child cannot select or fall back to
 another checkout.
 
-Issue #1978 regression: Register an additional directory outside the main and worktree checkouts.
-Start and resume a worktree session with `approve-all`. Check that ACP approves file reads in the
-worktree and the registered directory. Check that ACP rejects reads in the primary checkout and
-in another unregistered directory. `TestManagerIntegrationWorktreeBindingLifecycle` owns the ACP coverage.
+Issue #1978 regression: Register an additional directory outside both checkouts. Register a second
+additional directory inside the primary checkout. Create, resume, and fork a worktree session with
+`approve-all`. Check that ACP approves file reads in the worktree and both registered directories.
+Check that ACP rejects reads outside those roots, including elsewhere in the primary checkout.
+`TestManagerIntegrationWorktreeBindingLifecycle` owns the ACP coverage.
 
 QA 2026-09-10: The existing daemon worktree integration passed real local commands after terminal authorization received the resolved worktree roots. The owning containment assertions remain enabled. See [release integration recovery](../reports/2026-09-10-release-integration-repair.md).
 
