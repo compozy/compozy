@@ -2,10 +2,24 @@ import type { TerminalSelectionRange } from "@compozy/ui";
 
 import type { TerminalInputRequest } from "../types";
 
-/** A worktree New can start a terminal in, beside the project root. */
+/** A ready worktree of the window's project: New can start a terminal in it. */
 export interface TerminalNewWorktree {
   id: string;
   label: string;
+  /** The checkout path. The head names the worktree a terminal's `cwd` sits in. */
+  path?: string;
+}
+
+/** The worktree whose checkout holds `cwd`, by name; `undefined` for the project root. */
+export function terminalWorktreeLabel(
+  cwd: string,
+  worktrees: readonly TerminalNewWorktree[] | undefined
+): string | undefined {
+  const match = worktrees?.find(worktree => {
+    const root = worktree.path?.replace(/\/+$/, "");
+    return root !== undefined && root !== "" && (cwd === root || cwd.startsWith(`${root}/`));
+  });
+  return match?.label;
 }
 
 /**
@@ -37,7 +51,10 @@ export interface TerminalWindowActions {
    * the project root for `null`. New offers it only with `newTerminalWorktrees`.
    */
   onOpenTerminalTabIn?: (worktreeId: string | null) => void;
-  /** The project's ready worktrees. With none, New opens in the project root at once. */
+  /**
+   * The project's ready worktrees. New offers them, and the head names the one
+   * a terminal runs in. With none, New opens in the project root at once.
+   */
   newTerminalWorktrees?: readonly TerminalNewWorktree[];
   /**
    * Closes a terminal from the limit dialog. Resolves `true` once the daemon

@@ -14,6 +14,8 @@ export interface TerminalLauncherDestination {
   label: string;
   /** Why a terminal cannot start here (the project folder is gone); `null` when it can. */
   unavailableReason: string | null;
+  /** A worktree row's checkout path, when the listing carries it. */
+  path?: string;
 }
 
 /** The slice of a worktree row the launcher reads. */
@@ -24,6 +26,7 @@ export interface TerminalLauncherWorktree {
   branch: string;
   state: string;
   profile_name: string;
+  path?: string;
 }
 
 /** A launcher row's cmdk value for a new-terminal destination. */
@@ -65,6 +68,7 @@ export function terminalLauncherDestinations(
         worktreeId: worktree.id,
         label: worktree.name,
         unavailableReason: null,
+        ...(worktree.path ? { path: worktree.path } : {}),
       });
     }
   }

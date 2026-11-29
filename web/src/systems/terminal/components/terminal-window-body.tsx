@@ -26,7 +26,7 @@ import { TerminalInputRequestStack } from "./terminal-input-request-stack";
 import { TerminalPane, type TerminalPaneSelectionActions } from "./terminal-pane";
 import { TerminalPipeLogPane } from "./terminal-pipe-log-pane";
 import { TerminalPipeLogSkeleton } from "./terminal-skeletons";
-import type { TerminalWindowActions } from "../lib/terminal-window-actions";
+import { terminalWorktreeLabel, type TerminalWindowActions } from "../lib/terminal-window-actions";
 
 const EMPTY_RESOLVED: readonly TerminalResolvedInputRequest[] = [];
 
@@ -129,6 +129,7 @@ function TerminalInteractiveWindowBody({
           hostChrome={hostChrome}
           limit={limit}
           {...newTerminal}
+          worktree={terminalWorktreeLabel(terminal.cwd, actions.newTerminalWorktrees)}
           onViewJournal={onViewJournal}
           recording={recording}
           statusExtra={headerStatusExtra}
@@ -157,6 +158,7 @@ function TerminalInteractiveWindowBody({
         hostChrome={hostChrome}
         limit={limit}
         {...newTerminal}
+        worktree={terminalWorktreeLabel(terminal.cwd, actions.newTerminalWorktrees)}
         onStop={controller.stop}
         onStopRecording={controller.stopRecording}
         onViewJournal={onViewJournal}
@@ -223,6 +225,7 @@ function TerminalPipeWindowBody({
         hostChrome={hostChrome}
         limit={limit}
         {...newTerminal}
+        worktree={terminalWorktreeLabel(terminal.cwd, actions.newTerminalWorktrees)}
         onSignal={
           readOnly || terminal.state !== "running" ? undefined : () => actions.onStop(terminal.id)
         }

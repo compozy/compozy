@@ -152,8 +152,16 @@ const WORKTREE_ACTIONS: TerminalWindowAppProps["actions"] = {
   onOpenTerminalTab: fn(),
   onOpenTerminalTabIn: fn(),
   newTerminalWorktrees: [
-    { id: "wt-login", label: "feature-login" },
-    { id: "wt-retry", label: "fix-retry-backoff" },
+    {
+      id: "wt-login",
+      label: "feature-login",
+      path: "~/.compozy/worktrees/atlas-api/feature-login",
+    },
+    {
+      id: "wt-retry",
+      label: "fix-retry-backoff",
+      path: "~/.compozy/worktrees/atlas-api/fix-retry-backoff",
+    },
   ],
 };
 
@@ -167,7 +175,7 @@ export const NewInWorktree: Story = {
   tags: ["play-fn"],
 };
 
-/** #1606 — the tab New opened in a worktree: its shell starts in that worktree's checkout. */
+/** #1606 — the tab New opened in a worktree: its shell starts in that worktree's checkout, and the head names the worktree. */
 export const WorktreeTerminal: Story = {
   name: "New · Terminal in a worktree",
   render: () =>

@@ -179,6 +179,39 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(actions.onOpenTerminalTab).not.toHaveBeenCalled();
   });
 
+  // Invariant (#1606): a terminal whose cwd sits in a worktree checkout names that worktree in
+  // its head; a project-root terminal shows no worktree.
+  it("Should name the worktree a terminal runs in", async () => {
+    const worktrees = [
+      { id: "wt-feature", label: "feature-login", path: "/work/atlas-api/feature-login" },
+    ];
+    const inWorktree = { ...DEV_SERVER_TERMINAL, cwd: "/work/atlas-api/feature-login/src" };
+    const { rerender, actions } = renderWindow({
+      actions: stubWindowActions({ newTerminalWorktrees: worktrees }),
+      terminals: [inWorktree],
+    });
+
+    expect(await screen.findByTestId("terminal-worktree-chip")).toHaveAccessibleName(
+      "Worktree feature-login"
+    );
+
+    rerender(
+      <TerminalWindowApp
+        actions={actions}
+        engineLoader={stubEngineLoader}
+        inputRequests={[]}
+        journal={<div data-testid="journal-slot">journal</div>}
+        limit={TERMINAL_LIMIT}
+        profile={TERMINAL_FIXTURE_PROFILE}
+        socketFactory={silentSocketFactory}
+        terminals={[{ ...inWorktree, cwd: "/work/atlas-api/feature-login-old" }]}
+        viewerId={TERMINAL_FIXTURE_VIEWER}
+        workspaceId="ws-atlas"
+      />
+    );
+    expect(screen.queryByTestId("terminal-worktree-chip")).not.toBeInTheDocument();
+  });
+
   it("Should offer the way out of the project cap instead of a dead control", async () => {
     const actions = stubWindowActions();
     renderWindow({ actions, terminals: TERMINAL_FIXTURES_AT_CAP });

@@ -26,7 +26,7 @@ export function useTerminalWindowNewTab({
   const worktrees = destinations.flatMap(destination =>
     destination.worktreeId === null
       ? []
-      : [{ id: destination.worktreeId, label: destination.label }]
+      : [{ id: destination.worktreeId, label: destination.label, path: destination.path }]
   );
   const openTab = (worktreeId: string | null) => {
     void coordinator.userOpen({
