@@ -101,6 +101,7 @@ describe("SettingsRestartNotice", () => {
 
   it("Should offer a restart only for a displaced executable outside an active update", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    const updateKey = settingsKeys.updateStatus();
     vi.mocked(getSettingsUpdate).mockImplementation(() => new Promise(() => {}));
     queryClient.setQueryData(statusKeys.current(), statusFixture);
     queryClient.setQueryData(settingsKeys.applyRecords({ limit: 1 }), { entries: [] });
@@ -120,26 +121,30 @@ describe("SettingsRestartNotice", () => {
     expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
 
     act(() => {
-      queryClient.setQueryData(settingsKeys.updateStatus(), settingsUpdateStatusFixture);
+      queryClient.setQueryData(updateKey, settingsUpdateStatusFixture);
     });
     expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
 
     act(() => {
-      queryClient.setQueryData(settingsKeys.updateStatus(), settingsUpdateApplyingFixture);
+      queryClient.setQueryData(updateKey, settingsUpdateApplyingFixture);
     });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull()
     );
 
     act(() => {
-      queryClient.setQueryData(settingsKeys.updateStatus(), settingsUpdateStatusFixture);
+      queryClient.setQueryData(updateKey, settingsUpdateStatusFixture);
     });
     expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
-    vi.mocked(getSettingsUpdate).mockRejectedValue(new Error("Update status unavailable"));
+    const updateError = new Error("Update status unavailable");
+    vi.mocked(getSettingsUpdate).mockRejectedValue(updateError);
     await act(async () => {
-      await queryClient.refetchQueries({ queryKey: settingsKeys.updateStatus() });
+      await queryClient.refetchQueries({ queryKey: updateKey });
     });
-    expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
+    expect(queryClient.getQueryState(updateKey)?.error).toBe(updateError);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull()
+    );
   });
 });
 
