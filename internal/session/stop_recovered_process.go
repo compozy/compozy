@@ -97,6 +97,7 @@ type recoveredACPGroup struct {
 
 type recoveredGroupMembers struct {
 	owned      []procutil.ScannedProcess
+	zombies    map[int]time.Time
 	unverified bool
 }
 
@@ -136,13 +137,20 @@ func (g recoveredACPGroup) orphans(ctx context.Context) (recoveredGroupMembers, 
 	}
 	members.unverified = !valid
 	for _, p := range rows {
-		if p.PID == pgid && !p.Zombie {
+		if p.Zombie {
+			if members.zombies == nil {
+				members.zombies = make(map[int]time.Time)
+			}
+			members.zombies[p.PID] = p.StartedAt
+			continue
+		}
+		if p.PID == pgid {
 			return recoveredGroupMembers{}, nil
 		}
 		if g.owns(p) {
 			members.owned = append(members.owned, p)
 		}
-		members.unverified = members.unverified || (!p.Zombie && p.AttributionUnreadable)
+		members.unverified = members.unverified || p.AttributionUnreadable
 	}
 	return members, nil
 }
@@ -150,11 +158,21 @@ func (g recoveredACPGroup) orphans(ctx context.Context) (recoveredGroupMembers, 
 func verifyRecoveredGroupExit(
 	ctx context.Context, scan func(context.Context) (recoveredGroupMembers, error),
 ) (bool, error) {
-	// Confirm absence with a fresh group observation.
-	for range 2 {
+	var previousZombies map[int]time.Time
+	for attempt := range 2 {
 		members, err := scan(ctx)
 		if err != nil || members.unverified || len(members.owned) > 0 {
 			return false, err
+		}
+		if attempt == 0 {
+			previousZombies = members.zombies
+			continue
+		}
+		// A newly observed zombie could have forked after enumeration began.
+		for pid, startedAt := range members.zombies {
+			if previous, ok := previousZombies[pid]; !ok || !previous.Equal(startedAt) {
+				return false, nil
+			}
 		}
 	}
 	return true, nil

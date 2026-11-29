@@ -3188,6 +3188,32 @@ func TestSharedSessionStopOperation(t *testing.T) {
 		}
 	})
 
+	t.Run("Should wait for another group scan when a new zombie appears", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 8, 11, 12, 0, 0, 0, time.UTC)
+		first := recoveredGroupMembers{zombies: map[int]time.Time{1002: start}}
+		second := recoveredGroupMembers{zombies: map[int]time.Time{1002: start, 1003: start.Add(time.Second)}}
+		for _, tc := range []struct {
+			observed recoveredGroupMembers
+			want     bool
+		}{
+			{observed: first, want: false},
+			{observed: second, want: true},
+		} {
+			scans := 0
+			exited, err := verifyRecoveredGroupExit(t.Context(), func(context.Context) (recoveredGroupMembers, error) {
+				scans++
+				if scans == 1 {
+					return tc.observed, nil
+				}
+				return second, nil
+			})
+			if err != nil || exited != tc.want {
+				t.Fatalf("group exit verified = %v, error = %v; want %v", exited, err, tc.want)
+			}
+		}
+	})
+
 	for _, name := range []string{"workspace differs", "process predates launcher"} {
 		t.Run("Should reject recovered ACP ownership when the "+name, func(t *testing.T) {
 			t.Parallel()

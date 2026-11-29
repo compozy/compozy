@@ -98,6 +98,8 @@ On Linux, a group member can fork and exit during process enumeration.
 Verify that recovery requires another observation when an enumerated PID disappears before attribution.
 Verify that forks in other groups do not prevent settlement when the scan classifies all listed PIDs.
 `TestLinuxProcessGroup` covers both cases.
+If a new zombie appears during confirmation, verify that recovery checks the group again.
+A stable zombie must allow settlement. `TestSharedSessionStopOperation` covers this case.
 
 For a bulk archive, make one selected session detail unavailable and keep another readable.
 Only the unreadable target fails, with its error in the batch report; readable targets still run.

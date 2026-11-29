@@ -84,6 +84,13 @@ func readLinuxProcesses(
 				p.AttributionUnreadable = true
 			}
 		}
+		if pgid > 0 && !p.Zombie {
+			current, err := readLinuxProcess(ctx, proc, pid, clock)
+			if err != nil || current.Zombie || current.PGID != p.PGID || current.KernelToken != p.KernelToken {
+				complete = false
+				continue
+			}
+		}
 
 		rows = append(rows, p)
 	}

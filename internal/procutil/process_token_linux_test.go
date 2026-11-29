@@ -143,6 +143,14 @@ func TestLinuxProcessGroup(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep a group scan incomplete when a listed stat is invalid", func(t *testing.T) {
+		t.Parallel()
+		proc := fstest.MapFS{"101/stat": {Data: []byte("101 (task) S 1 100")}}
+		rows, valid, err := readLinuxProcesses(t.Context(), proc, linuxClock{boot: 100, ticks: 100}, true, 100)
+		if err != nil || valid || len(rows) != 0 {
+			t.Fatalf("group scan = %+v, valid = %v, error = %v", rows, valid, err)
+		}
+	})
 }
 
 type changingProcessDirectory struct {
