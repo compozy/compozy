@@ -19,6 +19,10 @@ func scanProcessDescendants(ctx context.Context, _, _ []int) ([]ScannedProcess, 
 	return scanProcesses(ctx, false, 0)
 }
 
+func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
+	return scanProcesses(ctx, true, pgid)
+}
+
 func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedProcess, bool, error) {
 	rows, err := unix.SysctlKinfoProcSlice("kern.proc.all")
 	if err != nil {

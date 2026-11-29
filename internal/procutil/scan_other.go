@@ -15,6 +15,10 @@ func scanProcessDescendants(ctx context.Context, _, _ []int) ([]ScannedProcess, 
 	return scanProcesses(ctx, false, 0)
 }
 
+func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
+	return scanProcesses(ctx, true, pgid)
+}
+
 func enrichProcesses(context.Context, []ScannedProcess) {}
 func scanProcessIdentity(int) (ScannedProcess, error) {
 	return ScannedProcess{}, errors.New("process scanning unsupported")

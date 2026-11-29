@@ -89,8 +89,14 @@ In Workspace scope, verify the descendant disappears from the session process li
 Verify a separate retained process and a foreign member of the launcher group both survive.
 Use a different profile for the Workspace case and a different workspace for the User case.
 `TestDaemonRestartReapsOrphanedACPProcesses` owns these cases.
+
 After an unverified stop, let the orphan exit without a file change.
-Verify the next reconciliation settles the session.
+Verify the next reconciliation settles the session. `TestReconciliationReadsOnlyChangedSessions`
+owns this case.
+
+On Linux, a group member can fork and exit during process enumeration.
+Verify that recovery requires another observation when the kernel reports a fork during the scan.
+`TestLinuxProcessGroup` covers a descendant that survives two such scans.
 
 For a bulk archive, make one selected session detail unavailable and keep another readable.
 Only the unreadable target fails, with its error in the batch report; readable targets still run.

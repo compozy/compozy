@@ -41,12 +41,12 @@ func ScanProcesses(ctx context.Context) (ProcessSnapshot, error) {
 }
 
 // ScanProcessGroup reads attribution markers only for processes in the specified group.
-func ScanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, error) {
+// The second result reports whether the scan can be used to verify absence.
+func ScanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
 	if pgid <= 1 {
-		return nil, errors.New("process group ID must exceed 1")
+		return nil, false, errors.New("process group ID must exceed 1")
 	}
-	rows, _, err := scanProcesses(ctx, true, pgid)
-	return rows, err
+	return scanProcessGroup(ctx, pgid)
 }
 
 func processMarkers(p *ScannedProcess, env []byte) {

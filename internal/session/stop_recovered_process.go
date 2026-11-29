@@ -97,7 +97,7 @@ type recoveredACPGroup struct {
 
 type recoveredGroupMembers struct {
 	owned      []procutil.ScannedProcess
-	unreadable bool
+	unverified bool
 }
 
 func (g recoveredACPGroup) owns(p procutil.ScannedProcess) bool {
@@ -130,10 +130,11 @@ func (g recoveredACPGroup) orphans(ctx context.Context) (recoveredGroupMembers, 
 	if err != nil && !errors.Is(err, procutil.ErrProcessIdentityGone) {
 		return members, err
 	}
-	rows, err := procutil.ScanProcessGroup(ctx, pgid)
+	rows, valid, err := procutil.ScanProcessGroup(ctx, pgid)
 	if err != nil {
 		return members, err
 	}
+	members.unverified = !valid
 	for _, p := range rows {
 		if p.PID == pgid && !p.Zombie {
 			return recoveredGroupMembers{}, nil
@@ -141,7 +142,7 @@ func (g recoveredACPGroup) orphans(ctx context.Context) (recoveredGroupMembers, 
 		if g.owns(p) {
 			members.owned = append(members.owned, p)
 		}
-		members.unreadable = members.unreadable || (!p.Zombie && p.AttributionUnreadable)
+		members.unverified = members.unverified || (!p.Zombie && p.AttributionUnreadable)
 	}
 	return members, nil
 }
@@ -149,10 +150,10 @@ func (g recoveredACPGroup) orphans(ctx context.Context) (recoveredGroupMembers, 
 func verifyRecoveredGroupExit(
 	ctx context.Context, scan func(context.Context) (recoveredGroupMembers, error),
 ) (bool, error) {
-	// A member can fork and disappear between PID enumeration and identity lookup.
+	// Confirm absence with a fresh group observation.
 	for range 2 {
 		members, err := scan(ctx)
-		if err != nil || members.unreadable || len(members.owned) > 0 {
+		if err != nil || members.unverified || len(members.owned) > 0 {
 			return false, err
 		}
 	}

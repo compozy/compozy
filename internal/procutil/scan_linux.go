@@ -16,13 +16,66 @@ import (
 	"time"
 )
 
+const linuxProcRoot = "/proc"
+
 func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedProcess, bool, error) {
 	clock, err := linuxProcessClock()
 	if err != nil {
 		return nil, true, err
 	}
-	rows, err := readLinuxProcesses(ctx, os.DirFS("/proc"), clock, environment, pgid)
+	rows, err := readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
 	return rows, true, err
+}
+
+func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	// Signal zero checks for existence without delivering a signal.
+	switch err := syscall.Kill(-pgid, 0); {
+	case errors.Is(err, syscall.ESRCH):
+		return nil, true, nil
+	case err != nil && !errors.Is(err, syscall.EPERM):
+		return nil, false, fmt.Errorf("check process group %d: %w", pgid, err)
+	}
+	clock, err := linuxProcessClock()
+	if err != nil {
+		return nil, false, err
+	}
+	return readLinuxProcessGroup(ctx, os.DirFS(linuxProcRoot), clock, pgid)
+}
+
+func readLinuxProcessGroup(
+	ctx context.Context, proc fs.FS, clock linuxClock, pgid int,
+) ([]ScannedProcess, bool, error) {
+	before, err := readLinuxForkCount(proc)
+	if err != nil {
+		return nil, false, err
+	}
+	rows, err := readLinuxProcesses(ctx, proc, clock, true, pgid)
+	if err != nil {
+		return nil, false, err
+	}
+	// A fork can replace a listed PID with a descendant that enumeration missed.
+	after, err := readLinuxForkCount(proc)
+	return rows, err == nil && before == after, err
+}
+
+func readLinuxForkCount(proc fs.FS) (uint64, error) {
+	data, err := fs.ReadFile(proc, "stat")
+	if err != nil {
+		return 0, fmt.Errorf("read process fork count: %w", err)
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if value, ok := strings.CutPrefix(line, "processes "); ok {
+			count, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64)
+			if err != nil {
+				return 0, fmt.Errorf("parse process fork count: %w", err)
+			}
+			return count, nil
+		}
+	}
+	return 0, errors.New("process fork count unavailable")
 }
 
 func readLinuxProcesses(
@@ -201,7 +254,7 @@ func scanProcessIdentity(pid int) (ScannedProcess, error) {
 	if err != nil {
 		return ScannedProcess{}, err
 	}
-	return readLinuxProcessStat(os.DirFS("/proc"), pid, clock)
+	return readLinuxProcessStat(os.DirFS(linuxProcRoot), pid, clock)
 }
 
 func linuxListeners() map[string]int {
