@@ -1566,8 +1566,8 @@ func TestSessionMCPReadModel(t *testing.T) {
 		ctx := t.Context()
 		fixture, approve, _ := newCheckInProjectionAuthorityFixture(t)
 		triage := fixture.ids[2]
-		if _, known := fixture.policy.ProjectionPolicyIdentity(ctx, toolspkg.Scope{SessionID: triage}); !known {
-			t.Fatal("boot approval service did not produce a known triage identity")
+		if _, err := fixture.policy.ProjectionPolicyIdentity(ctx, toolspkg.Scope{SessionID: triage}); err != nil {
+			t.Fatalf("boot approval service did not observe the triage identity: %v", err)
 		}
 		approve()
 		query := store.EventQuery{Type: session.EventTypeMCPChanged, Limit: 20}
