@@ -19,3 +19,5 @@ overlaps: APP-desktop-settings-restart-in-place
 Introduced for umbrella #1546. Before this change, a page `beforeunload` veto cancelled the Electron window close or reload without a word.
 
 The Electron walk must open an agent editor, make an unsaved edit, and then close the window. The walk must prove that the native prompt shows, that Stay keeps the window with the edit, and that Leave closes it. Repeat with Command-R: Stay keeps the page, Leave reloads it. With no unsaved edit, close and reload must not show the prompt.
+
+A reload the app starts itself (a runtime reconnect that serves a new web bundle, or a deep link) also shows the prompt while an edit is unsaved. Stay keeps the current page and its edits. Quit (Command-Q, the app menu or the tray) does not prompt: it closes the window without `beforeunload`. Umbrella #1546 tracks that as a separate item.
