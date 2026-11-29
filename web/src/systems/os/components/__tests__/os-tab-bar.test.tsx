@@ -57,11 +57,21 @@ import { windowManagerStore } from "../../stores/window-manager-store";
 import { useTabSessions } from "../../hooks/use-os-tab-bar";
 import { OsTabBar } from "../os-tab-bar";
 
+/** A runtime workspace a case sets; `null` keeps the real hook's own answer. */
 let runtimeWorkspaceId: string | null = null;
-vi.mock("@/systems/workspace", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/workspace")>()),
-  useActiveWorkspace: () => ({ runtimeWorkspaceId }),
-}));
+// Mocked at its defining module: a `@/systems/workspace` barrel mock does not reach the tab bar's
+// hooks (see the session hooks below).
+vi.mock("@/systems/workspace/hooks/use-active-workspace", async importOriginal => {
+  const actual =
+    await importOriginal<typeof import("@/systems/workspace/hooks/use-active-workspace")>();
+  return {
+    ...actual,
+    useActiveWorkspace: (options?: { enabled?: boolean }) => {
+      const real = actual.useActiveWorkspace(options);
+      return runtimeWorkspaceId === null ? real : { ...real, runtimeWorkspaceId };
+    },
+  };
+});
 
 let sessionRows: SessionPayload[] = [];
 /** The list read's state when a case needs one other than "answered with `sessionRows`". */

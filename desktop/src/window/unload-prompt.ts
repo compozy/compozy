@@ -21,11 +21,14 @@ export const UNLOAD_PROMPT: MessageBoxSyncOptions = {
 
 /**
  * Answers Electron's `will-prevent-unload`: the unload continues only when the operator picks
- * Leave. Preventing the event is how Electron ignores the page's `beforeunload` veto.
+ * Leave. Preventing the event is how Electron ignores the page's `beforeunload` veto. Returns
+ * whether the operator chose to leave.
  */
 export function resolveBlockedUnload(
   event: { preventDefault(): void },
   ask: (options: MessageBoxSyncOptions) => number
-): void {
-  if (ask(UNLOAD_PROMPT) === LEAVE) event.preventDefault();
+): boolean {
+  if (ask(UNLOAD_PROMPT) !== LEAVE) return false;
+  event.preventDefault();
+  return true;
 }
