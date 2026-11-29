@@ -20,6 +20,9 @@ var errRefreshRegistrationInvalid = errors.New("mcp auth: stored registration is
 
 const maxEarlyRenewalWindow = 30 * time.Second
 
+// DefaultRefreshTimeout bounds a started OAuth renewal, including credential storage.
+const DefaultRefreshTimeout = 30 * time.Second
+
 func (s *Service) tokenRenewalDue(token TokenRecord, now time.Time) bool {
 	if token.ExpiresAt.IsZero() {
 		return false
@@ -215,12 +218,12 @@ func (s *Service) serializedRefresh(
 	case <-ctx.Done():
 		return Status{}, false, ctx.Err()
 	}
+	// Set the deadline before checking cancellation so shutdown can bound any admitted renewal.
+	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.refreshTimeout)
+	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return Status{}, false, err
 	}
-	// Persist the rotating grant even if its caller stops waiting after renewal starts.
-	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.refreshTimeout)
-	defer cancel()
 	generation, err := s.generation.Snapshot(cfg.Target)
 	if err != nil {
 		return Status{}, false, err

@@ -164,7 +164,8 @@ func GracefulShutdownTimeout(cfg *compozyconfig.Config) time.Duration {
 	if cfg == nil {
 		return defaultShutdownTimeout
 	}
-	return defaultShutdownTimeout + cfg.Daemon.ShutdownGrace + session.TerminationBudget(cfg.Session.Stop)
+	sessionBudget := defaultShutdownTimeout + cfg.Daemon.ShutdownGrace + session.TerminationBudget(cfg.Session.Stop)
+	return max(sessionBudget, shutdownMCPAuthRenewalBudget+shutdownReservedBudget)
 }
 
 func (d *Daemon) shutdownDetached(

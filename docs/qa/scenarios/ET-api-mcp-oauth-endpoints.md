@@ -138,10 +138,14 @@ The OAuth adapter and executor suites cover these fixture walks.
 6. Repeat with a transient issuer error. Confirm consecutive status reads honor the refresh backoff.
 7. Repeat with `invalid_grant`. Confirm status reports `needs_login` and subsequent reads send no grant.
 8. Repeat with a project server that waits for consent or is off. Confirm that it sends no grant.
+9. Hold an admitted refresh response. Start a graceful shutdown.
+10. Return a rotated refresh token after the ordinary worker timeout. Confirm shutdown finishes.
+11. Reopen the database. Confirm it contains the rotated refresh token.
 
 `TestSettingsRuntimeSurfaceMCPAuthAllowsOperatorLoopback` covers the triggers and consent with
 SQLite and HTTP. `TestOAuthFailuresPreserveTokensAndRedactSecrets` covers backoff, grant rejection,
-and persistence of a rotated token after cancellation.
+and persistence of a rotated token after cancellation. `TestDaemonHostedMCPLiveAuthRefresh`
+covers persistence of a rotated refresh token through daemon shutdown.
 
 QA impact 2026-11-26 (#2007), using only local OAuth and MCP fixtures:
 

@@ -6,20 +6,28 @@ import (
 	"sync"
 )
 
-// shutdownRuntimeWorkers tears down the background workers and stops the sessions side by side, each
-// under its own budget, and returns once both have finished. The serial prelude before them is
-// bounded separately. Worker joins that wait on a prompt end with the session that owns it instead
-// of spending their budget first. No provider can be spawned by a worker still running: the session
-// manager refuses every start once shutdown has begun.
+// shutdownRuntimeWorkers stops workers and sessions in parallel after a bounded prelude.
+// It joins the in-flight MCP renewal before storage closes. A worker waiting on a prompt can
+// exit when its session stops. The session manager refuses new starts once shutdown begins.
 func (d *Daemon) shutdownRuntimeWorkers(ctx context.Context, targets *shutdownTargets, errs *[]error) {
 	d.shutdownPrelude(ctx, targets, errs)
 	// The workers budget starts after the prelude, so neither side begins on a context it spent.
 	workersCtx, cancel := context.WithTimeout(ctx, shutdownWorkersBudget)
 	defer cancel()
 
-	// Each side collects into its own slice; they are merged after both goroutines are joined.
+	// Each side records its own errors, which are merged after all workers have joined.
 	var workerErrs, sessionErrs []error
+	var renewalErr error
 	var teardown sync.WaitGroup
+	if renewal := targets.runtimeWorkers.mcpAuthRenewal; renewal != nil {
+		teardown.Go(func() {
+			d.timeConcurrentShutdownStep(ctx, "finish_mcp_oauth_renewal", func() {
+				renewalCtx, cancel := context.WithTimeout(ctx, shutdownMCPAuthRenewalBudget)
+				defer cancel()
+				renewalErr = stopOwnedWorker(renewalCtx, mcpAuthRenewalLabel, renewal)
+			})
+		})
+	}
 	teardown.Go(func() {
 		d.timeConcurrentShutdownStep(ctx, "stop_workers", func() {
 			d.shutdownBackgroundWorkers(workersCtx, targets, &workerErrs)
@@ -34,6 +42,7 @@ func (d *Daemon) shutdownRuntimeWorkers(ctx context.Context, targets *shutdownTa
 	teardown.Wait()
 	*errs = append(*errs, workerErrs...)
 	*errs = append(*errs, sessionErrs...)
+	appendWrappedError(errs, "daemon: stop MCP OAuth renewal", renewalErr)
 }
 
 // shutdownPrelude runs the serial steps that must finish before any session stops. Each step owns a

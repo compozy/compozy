@@ -63,7 +63,7 @@ func NewService(store TokenStore, opts ...ServiceOption) (*Service, error) {
 		logger:            slog.Default(),
 		refreshBackoff:    time.Second,
 		refreshBackoffMax: time.Minute,
-		refreshTimeout:    30 * time.Second,
+		refreshTimeout:    DefaultRefreshTimeout,
 		renewalWindow:     maxEarlyRenewalWindow,
 		clientMetadataURL: compozyconfig.DefaultMCPClientMetadataURL,
 		now: func() time.Time {

@@ -32,6 +32,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
+	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
@@ -40,6 +41,7 @@ import (
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/worktree"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -744,6 +746,9 @@ func TestDaemonHostedMCPLiveAuthRefresh(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
 	t.Run("Should apply runtime MCP off to an open Claude session [IT-010]", testDaemonRuntimeMCPSwitch)
+	// Invariant: shutdown preserves a rotated OAuth grant even after the ordinary worker budget
+	// expires. Owner: daemon OAuth integration. The real shutdown closes the SQLite token store.
+	t.Run("Should preserve an admitted rotating OAuth grant during shutdown", testMCPRenewalDuringShutdown)
 	t.Run("Should discover call and withdraw an MCP in the same open session", func(t *testing.T) {
 		t.Parallel()
 		authority := mcpfixture.StartOAuthHTTP(
@@ -911,6 +916,125 @@ func TestDaemonHostedMCPLiveAuthRefresh(t *testing.T) {
 			t.Fatalf("session identity changed: %+v, %v", current, err)
 		}
 	})
+}
+
+func testMCPRenewalDuringShutdown(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	const rotatedRefreshToken = "fixture-rotated-token"
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	mux := http.NewServeMux()
+	authority := httptest.NewServer(mux)
+	defer authority.Close()
+	mux.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q}`,
+			authority.URL, authority.URL+"/authorize", authority.URL+"/token"); err != nil {
+			t.Error(err)
+		}
+	})
+	mux.HandleFunc("/token", func(w http.ResponseWriter, req *http.Request) {
+		if req.FormValue("grant_type") != "refresh_token" || req.FormValue("refresh_token") != mcpfixture.RefreshToken {
+			http.Error(w, "expected the stored refresh grant", http.StatusBadRequest)
+			return
+		}
+		close(entered)
+		select {
+		case <-release:
+		case <-req.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := fmt.Fprintf(
+			w,
+			`{"access_token":"fixture-access","refresh_token":%q,"token_type":"Bearer","expires_in":3600}`,
+			rotatedRefreshToken,
+		); err != nil {
+			t.Error(err)
+		}
+	})
+	defer unblock()
+
+	home := testHomePaths(t)
+	d, err := New(WithHomePaths(home), WithLogger(discardLogger()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDaemonTestGlobalDBAtPath(ctx, home.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	d.registry = db
+	target := globalMCPTestTarget("shutdown-oauth")
+	server := compozyconfig.MCPServer{
+		Name: target.ServerName, Transport: compozyconfig.MCPServerTransportHTTP, URL: authority.URL + "/mcp",
+		Auth: compozyconfig.MCPAuthConfig{
+			Registration: compozyconfig.MCPAuthRegistrationPreRegistered,
+			IssuerURL:    authority.URL, ClientID: "fixture-client",
+		},
+	}
+	state := &bootState{
+		cfg: compozyconfig.Config{MCPServers: []compozyconfig.MCPServer{server}}, registry: db,
+		mcpDigestKeys:     vault.NewMCPDigestKeyProvider(t.TempDir()),
+		mcpAuthGeneration: mcpauth.NewMutationGeneration(), mcpAuthRenewal: newMCPAuthRenewalQueue(),
+	}
+	surface, err := newSettingsRuntimeSurface(d, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveExpiredMCPGrant(t, surface, target, server)
+	ready := make(chan struct{})
+	surface.startMCPAuthRenewal(ctx, ready, &bootCleanup{})
+	d.runtimeWorkers = state.runtimeWorkers
+	close(ready)
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for the refresh grant")
+	}
+
+	shutdownDone := make(chan struct{})
+	var shutdownErr error
+	go func() {
+		shutdownErr = d.Shutdown(ctx)
+		close(shutdownDone)
+	}()
+	defer func() {
+		unblock()
+		<-shutdownDone
+	}()
+	select {
+	case <-shutdownDone:
+		t.Fatalf("shutdown returned before the OAuth response: %v", shutdownErr)
+	case <-time.After(shutdownWorkersBudget + time.Second):
+	}
+	unblock()
+	<-shutdownDone
+	if shutdownErr != nil {
+		t.Fatalf("shutdown: %v", shutdownErr)
+	}
+	reopened, err := openDaemonTestGlobalDBAtPath(ctx, home.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := reopened.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	token, err := reopened.GetMCPAuthToken(ctx, target)
+	if err != nil || token.RefreshToken != rotatedRefreshToken {
+		t.Fatalf("reopened store did not contain the rotated grant: %v", err)
+	}
 }
 
 func TestDaemonE2EHostedMCPProjectsAndCallsNonBootstrapNativeTool(t *testing.T) {
