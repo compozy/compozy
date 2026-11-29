@@ -3,25 +3,11 @@ package service
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
-
-func TestDetectSupervisor(t *testing.T) {
-	t.Run("Should report a manager query error", func(t *testing.T) {
-		if runtime.GOOS != darwinPlatform {
-			t.Skip("requires the launchd query path")
-		}
-		t.Setenv("PATH", t.TempDir())
-		supervisor, err := DetectSupervisor(t.Context(), os.Getpid())
-		if supervisor != "" || !errors.Is(err, exec.ErrNotFound) {
-			t.Fatalf("DetectSupervisor() = %q, %v, want a manager query error", supervisor, err)
-		}
-	})
-}
 
 func TestInSystemdUserUnit(t *testing.T) {
 	t.Parallel()
@@ -108,21 +94,28 @@ func TestWriteService(t *testing.T) {
 	})
 }
 
-func TestLaunchdOwnsPID(t *testing.T) {
+func TestLaunchdSupervisor(t *testing.T) {
 	t.Parallel()
+	queryFailure := errors.New("launchd is unavailable")
 	for _, test := range []struct {
-		name string
-		pid  string
-		want bool
+		name        string
+		pid         string
+		serviceName string
+		queryErr    error
+		want        Supervisor
+		wantErr     error
 	}{
-		{name: "Should match the running LaunchAgent", pid: "42", want: true},
-		{name: "Should reject a different job", pid: "148"},
+		{name: "Should match the running LaunchAgent", pid: "42", want: macManager},
+		{name: "Should reject a different PID despite an inherited service name", pid: "148", serviceName: launchLabel},
+		{name: "Should permit a standalone restart when the query fails", pid: "148", queryErr: queryFailure},
+		{name: "Should report a query failure for a LaunchAgent", pid: "42", serviceName: launchLabel, queryErr: queryFailure, wantErr: queryFailure},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			output := "PID\tStatus\tLabel\n148\t0\tcom.example.other\n42\t0\tcom.compozy.daemon\n"
-			if got := launchdOwnsPID(output, test.pid); got != test.want {
-				t.Fatalf("launchdOwnsPID(%q) = %t, want %t", test.pid, got, test.want)
+			got, err := launchdSupervisor(output, test.pid, test.serviceName, test.queryErr)
+			if got != test.want || !errors.Is(err, test.wantErr) {
+				t.Fatalf("launchdSupervisor(%q) = %q, %v, want %q, %v", test.pid, got, err, test.want, test.wantErr)
 			}
 		})
 	}

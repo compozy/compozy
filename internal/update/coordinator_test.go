@@ -141,6 +141,7 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 			phase         OperationPhase
 			backupPresent bool
 			replacement   bool
+			legacyJournal bool
 			healthVersion string
 			wantRestore   int
 			wantRestart   int
@@ -152,6 +153,7 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 			{name: "swap with backup", phase: PhaseSwapping, backupPresent: true, wantRetained: true},
 			{name: "swap without backup", phase: PhaseSwapping, wantRestart: 1, wantHealth: 1, wantFinalized: true},
 			{name: "daemon restart", phase: PhaseRestarting, backupPresent: true, wantRestart: 1, wantHealth: 1, wantFinalized: true},
+			{name: "daemon restart from a legacy journal", phase: PhaseRestarting, backupPresent: true, legacyJournal: true, wantRestart: 1, wantHealth: 1, wantFinalized: true},
 			{name: "managed daemon replacement", phase: PhaseRestarting, backupPresent: true, replacement: true, wantHealth: 1, wantFinalized: true},
 			{name: "managed daemon replacement with a mismatched version", phase: PhaseRestarting, backupPresent: true, replacement: true, healthVersion: "v1.0.0", wantHealth: 1, wantError: "does not match"},
 			{name: "health check", phase: PhaseHealthChecking, backupPresent: true, wantHealth: 1, wantFinalized: true},
@@ -174,7 +176,11 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 					}
 				}
 				previous := DaemonIdentity{PID: 42, StartedAt: testOperationNow}
-				operation = advanceRuntimeForRecovery(t, store, operation, test.phase, backupPath, previous)
+				journalIdentity := previous
+				if test.legacyJournal {
+					journalIdentity = DaemonIdentity{}
+				}
+				operation = advanceRuntimeForRecovery(t, store, operation, test.phase, backupPath, journalIdentity)
 				manager := &coordinatorManagerStub{}
 				runtime := &coordinatorRuntimeStub{identity: previous, healthVersion: test.healthVersion}
 				if test.replacement {
@@ -207,7 +213,10 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 					)
 				}
 				if test.wantFinalized {
-					assertArchivedOperationPhase(t, paths.UpdateHistoryFile, operation.ID, PhaseFinalized)
+					archived := assertArchivedOperationPhase(t, paths.UpdateHistoryFile, operation.ID, PhaseFinalized)
+					if test.legacyJournal && archived.Runtime.RestartFrom != previous {
+						t.Fatalf("archived restart identity = %+v, want %+v", archived.Runtime.RestartFrom, previous)
+					}
 				}
 			})
 		}
@@ -384,7 +393,12 @@ func assertEventOrder(t *testing.T, events []OperationEvent, names []OperationEv
 	}
 }
 
-func assertArchivedOperationPhase(t *testing.T, historyPath string, operationID string, phase OperationPhase) {
+func assertArchivedOperationPhase(
+	t *testing.T,
+	historyPath string,
+	operationID string,
+	phase OperationPhase,
+) Operation {
 	t.Helper()
 	data, err := os.ReadFile(historyPath)
 	if err != nil {
@@ -399,8 +413,9 @@ func assertArchivedOperationPhase(t *testing.T, historyPath string, operationID 
 			if operation.Runtime == nil || operation.Runtime.Phase != phase {
 				t.Fatalf("archived operation = %#v, want runtime phase %q", operation, phase)
 			}
-			return
+			return operation
 		}
 	}
 	t.Fatalf("history missing operation %q", operationID)
+	return Operation{}
 }

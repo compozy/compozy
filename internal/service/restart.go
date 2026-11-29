@@ -41,13 +41,8 @@ func DetectSupervisor(ctx context.Context, pid int) (Supervisor, error) {
 			return linuxManager, nil
 		}
 	case darwinPlatform:
-		output, err := run(ctx, "launchctl", "list")
-		if err != nil {
-			return "", fmt.Errorf("service: read launchd jobs: %w", err)
-		}
-		if launchdOwnsPID(output, pidText) {
-			return macManager, nil
-		}
+		output, err := run(ctx, "/bin/launchctl", "list")
+		return launchdSupervisor(output, pidText, os.Getenv("XPC_SERVICE_NAME"), err)
 	}
 	return "", nil
 }
@@ -64,14 +59,21 @@ func inSystemdUserUnit(cgroups string, uid int) bool {
 	return false
 }
 
-func launchdOwnsPID(output, pid string) bool {
+func launchdSupervisor(output, pid, serviceName string, queryErr error) (Supervisor, error) {
+	if queryErr != nil {
+		// The launch environment is only a hint when the manager cannot answer.
+		if serviceName == launchLabel {
+			return "", fmt.Errorf("service: read launchd jobs: %w", queryErr)
+		}
+		return "", nil
+	}
 	for line := range strings.Lines(output) {
 		fields := strings.Fields(line)
-		if len(fields) == 3 && fields[2] == launchLabel {
-			return fields[0] == pid
+		if len(fields) == 3 && fields[2] == launchLabel && fields[0] == pid {
+			return macManager, nil
 		}
 	}
-	return false
+	return "", nil
 }
 
 // RestartAfterShutdown schedules systemd's replacement. A launchd KeepAlive job starts again on exit.
