@@ -1344,6 +1344,7 @@ Codex runs only with its file credential store. `keyring`/`auto` report
 The OpenCode collector uses the native `opencode acp` command from the configured provider.
 OpenCode 2.4.2 supports the local limits endpoint in standalone mode. It reports rolling, weekly,
 and monthly OpenCode Go limits. Sign in to OpenCode with the same `XDG_DATA_HOME` as the alias.
+An alias that sets `OPENCODE_DB` must assign its own absolute database path.
 An OpenCode Console account without a Go subscription reports `unsupported` (`no_plan`).
 
 Refresh intent is `background` (scheduler, popover open, agents, remote devices, app tokens) or

@@ -240,5 +240,5 @@ and forbids QA daemons and real credentials.
 5. Check the alias's workspace label and limits. Remove its `XDG_DATA_HOME` assignment and refresh.
 6. Check that the alias reports `signed_out` and displays no usage windows.
 
-`TestCollectors`, `TestCollectorBoundaries`, and `TestProviderUsageAliasSelector` cover the
-collector and routing in CI. The live account walkthrough is pending.
+`TestCollectors`, `TestCollectorBoundaries`, `TestUsageService`, and `TestProviderUsageAliasSelector`
+cover the collector, publication, and routing in CI. The live account walkthrough is pending.

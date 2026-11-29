@@ -175,6 +175,12 @@ func credentialEvidencePaths(target Target) []string {
 			return nil
 		}
 		return []string{filepath.Join(home, "credentials", "kimi-code.json")}
+	case openCodeID:
+		path := openCodeDatabase(target)
+		if path == "" {
+			return nil
+		}
+		return []string{path, path + "-wal"}
 	default:
 		return nil
 	}

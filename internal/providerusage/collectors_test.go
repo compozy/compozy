@@ -2,6 +2,7 @@ package providerusage
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -169,17 +170,10 @@ func TestCollectors(t *testing.T) {
 	t.Run("Should map all OpenCode Go windows with their reset timestamps", func(t *testing.T) {
 		t.Parallel()
 		collector := newOpenCodeCollector(fixtureClock(t).Now)
-		collector.query = func(_ context.Context, _ Target, path string) ([]byte, error) {
-			if path == openCodeAccountPath {
-				return []byte(openCodeAccountFixture), nil
-			}
-			requireEqual(t, openCodeLimitsPath, path)
-			return []byte(`{"data":{"workspace":{"id":"ws-test","name":"Test workspace"},"go":{` +
-				`"rolling":{"percent":0,"limited":false,"resetsAt":1795906800123},` +
-				`"weekly":{"percent":100,"limited":true,"resetsAt":1795993200222},` +
-				`"monthly":{"percent":25,"limited":false,"resetsAt":1796083200333}}}}`), nil
+		collector.query = func(context.Context, Target) ([]byte, error) {
+			return []byte(openCodeLimitsFixture), nil
 		}
-		snapshot, err := collectorRun(t, collector, openCodeTestTarget(t))
+		snapshot, err := collectorRun(t, collector, openCodeTestTarget(t, true))
 		requireNoError(t, err)
 		requireEqual(t, "Test workspace", snapshot.Account.Label)
 		requireEqual(t, ConfidencePercentOnly, snapshot.Confidence)
@@ -382,27 +376,27 @@ func TestCollectorCredentials(t *testing.T) {
 }
 func TestCollectorBoundaries(t *testing.T) {
 	for _, tc := range []struct {
-		name, account, limits string
-		code                  ErrorCode
+		name, limits string
+		signedIn     bool
+		code         ErrorCode
 	}{
-		{"Should report OpenCode sign-out", `{"data":{"id":"opencode","connections":[]}}`, "", ErrorCodeAuthMissing},
-		{"Should report an OpenCode workspace without a Go plan", openCodeAccountFixture,
-			`{"data":{"workspace":{"id":"ws-test"}}}`, ErrorCodeNoPlan},
-		{"Should report a signed-out OpenCode usage response", openCodeAccountFixture, `{"data":null}`, ErrorCodeAuthMissing},
-		{"Should reject incomplete OpenCode Go windows", openCodeAccountFixture,
-			`{"data":{"workspace":{"id":"ws-test"},"go":{}}}`, ErrorCodeParseError},
-		{"Should reject a changed OpenCode usage envelope", openCodeAccountFixture, `{}`, ErrorCodeParseError},
+		{"Should report OpenCode sign-out", "", false, ErrorCodeAuthMissing},
+		{"Should report an OpenCode workspace without a Go plan",
+			`{"data":{"workspace":{"id":"ws-test"}}}`, true, ErrorCodeNoPlan},
+		{"Should report a signed-out OpenCode usage response", `{"data":null}`, true, ErrorCodeAuthMissing},
+		{"Should reject incomplete OpenCode Go windows",
+			`{"data":{"workspace":{"id":"ws-test"},"go":{}}}`, true, ErrorCodeParseError},
+		{"Should reject a changed OpenCode usage envelope", `{}`, true, ErrorCodeParseError},
+		{"Should reject an OpenCode response for a different workspace",
+			`{"data":{"workspace":{"id":"ws-other"}}}`, true, ErrorCodeAuthMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			collector := newOpenCodeCollector(fixtureClock(t).Now)
-			collector.query = func(_ context.Context, _ Target, path string) ([]byte, error) {
-				if path == openCodeAccountPath {
-					return []byte(tc.account), nil
-				}
+			collector.query = func(context.Context, Target) ([]byte, error) {
 				return []byte(tc.limits), nil
 			}
-			snapshot, err := collectorRun(t, collector, openCodeTestTarget(t))
+			snapshot, err := collectorRun(t, collector, openCodeTestTarget(t, tc.signedIn))
 			requireEqual(t, tc.code, AsUsageError(err, openCodeID).Code)
 			requireEqual(t, 0, len(snapshot.Windows))
 		})
@@ -410,32 +404,40 @@ func TestCollectorBoundaries(t *testing.T) {
 
 	t.Run("Should report OpenCode unavailable when the binary is missing", func(t *testing.T) {
 		t.Parallel()
-		target := openCodeTestTarget(t)
+		target := openCodeTestTarget(t, false)
 		target.Route.NativeCommand = ""
 		collector := newOpenCodeCollector(fixtureClock(t).Now)
 		_, err := collectorRun(t, collector, target)
 		requireEqual(t, ErrorCodeProviderUnavailable, AsUsageError(err, openCodeID).Code)
 	})
 
-	t.Run("Should query the OpenCode standalone API in the routed data directory", func(t *testing.T) {
+	t.Run("Should report OpenCode sign-out without creating a missing database", func(t *testing.T) {
 		t.Parallel()
-		if runtime.GOOS == "windows" {
-			t.Skip("fixture requires a POSIX shell")
-		}
-		target := openCodeTestTarget(t)
-		script := `#!/bin/sh
-[ "$PWD" = "$XDG_DATA_HOME" ] || exit 2
-[ "$*" = 'api --standalone get /api/integration/opencode' ] || exit 3
-printf '%s\n' '` + openCodeAccountFixture + `'
-`
-		requireNoError(t, os.WriteFile(target.Route.NativeCommand, []byte(script), 0o700))
+		target := openCodeTestTarget(t, false)
+		target.Route.Env = []string{openCodeDataHome + "=" + t.TempDir()}
 		collector := newOpenCodeCollector(fixtureClock(t).Now)
-		identity, err := collector.Identity(t.Context(), target, IntentBackground)
-		requireNoError(t, err)
-		if identity == (CredentialIdentity{}) {
-			t.Fatal("the routed OpenCode command returned no identity")
+		_, err := collectorRun(t, collector, target)
+		requireEqual(t, ErrorCodeAuthMissing, AsUsageError(err, openCodeID).Code)
+		if _, err := os.Stat(openCodeDatabase(target)); !os.IsNotExist(err) {
+			t.Fatalf("expected an absent OpenCode database, got %v", err)
 		}
 	})
+
+	for _, tc := range []struct {
+		name, command string
+		code          ErrorCode
+	}{
+		{"Should report an OpenCode CLI failure", "exit 4", ErrorCodeProviderUnavailable},
+		{"Should reject oversized OpenCode CLI output", "printf '%1048577s' ''", ErrorCodeParseError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			target := openCodeTestTarget(t, true)
+			writeOpenCodeCommand(t, target, tc.command)
+			_, err := collectorRun(t, newOpenCodeCollector(fixtureClock(t).Now), target)
+			requireEqual(t, tc.code, AsUsageError(err, openCodeID).Code)
+		})
+	}
 	for _, tc := range []struct {
 		name, id, path, body string
 		code                 ErrorCode
@@ -527,13 +529,16 @@ printf '%s\n' '` + openCodeAccountFixture + `'
 	})
 }
 
-const openCodeAccountFixture = `{"data":{"id":"opencode","connections":[` +
-	`{"type":"credential","id":"test-connection","method":"oauth"}]}}`
+const openCodeLimitsFixture = `{"data":{"workspace":{"id":"ws-test","name":"Test workspace"},"go":{` +
+	`"rolling":{"percent":0,"limited":false,"resetsAt":1795906800123},` +
+	`"weekly":{"percent":100,"limited":true,"resetsAt":1795993200222},` +
+	`"monthly":{"percent":25,"limited":false,"resetsAt":1796083200333}}}}`
 
-func openCodeTestTarget(t *testing.T) Target {
+func openCodeTestTarget(t *testing.T, signedIn bool) Target {
 	t.Helper()
 	home := t.TempDir()
-	return Target{
+	target := Target{
+		ProfileID:    "personal",
 		ProviderID:   openCodeID,
 		ProviderName: openCodeLabel,
 		Route: ResolvedRoute{
@@ -541,6 +546,38 @@ func openCodeTestTarget(t *testing.T) Target {
 			Env:           []string{openCodeDataHome + "=" + home},
 		},
 	}
+	path := openCodeDatabase(target)
+	requireNoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	db, err := sql.Open("sqlite", path)
+	requireNoError(t, err)
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	_, err = db.ExecContext(t.Context(), `CREATE TABLE credential (
+		id TEXT PRIMARY KEY, integration_id TEXT, active INTEGER, time_created INTEGER, value TEXT)`)
+	requireNoError(t, err)
+	if signedIn {
+		_, err := db.ExecContext(t.Context(), `INSERT INTO credential VALUES
+			('other', 'opencode', 0, 2, '{"metadata":{"orgID":"ws-other"}}'),
+			('active', 'opencode', 1, 1, '{"metadata":{"orgID":"ws-test"}}')`)
+		requireNoError(t, err)
+	}
+	return target
+}
+
+func writeOpenCodeCommand(t *testing.T, target Target, body string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture requires a POSIX shell")
+	}
+	script := `#!/bin/sh
+[ "$PWD" -ef "${OPENCODE_DB%/*}" ] || exit 2
+[ "$*" = 'api --standalone get /api/experimental/usage/limits' ] || exit 3
+[ "$OPENCODE_CONFIG_CONTENT" = '{"automations":false}' ] || exit 5
+` + body + "\n"
+	requireNoError(t, os.WriteFile(target.Route.NativeCommand, []byte(script), 0o700))
 }
 
 func TestAccountSelector(t *testing.T) {

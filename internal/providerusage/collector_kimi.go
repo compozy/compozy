@@ -138,7 +138,7 @@ func (c *KimiCollector) Collect(ctx context.Context, t Target, _ Intent, cred Cr
 			w := collectorWindow([]int64{18000, 604800, 0}[i])
 			if i == 2 {
 				w.ID = string(WindowKindMonthly)
-				w.Label = "Monthly"
+				w.Label = monthlyWindowLabel
 				w.Kind = WindowKindMonthly
 			}
 			percent := *pool.Used * 100

@@ -1,32 +1,37 @@
 package providerusage
 
 import (
-	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"io"
+	"log/slog"
+	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/subprocess"
+	_ "modernc.org/sqlite"
 )
 
 const (
 	openCodeID          = "opencode"
 	openCodeLabel       = "OpenCode"
 	openCodeDataHome    = "XDG_DATA_HOME"
-	openCodeAccountPath = "/api/integration/opencode"
+	openCodeDatabaseKey = "OPENCODE_DB"
 	openCodeLimitsPath  = "/api/experimental/usage/limits"
 )
 
 type openCodeCollector struct {
 	now   func() time.Time
-	query func(context.Context, Target, string) ([]byte, error)
+	query func(context.Context, Target) ([]byte, error)
 }
 
 func newOpenCodeCollector(now func() time.Time) *openCodeCollector {
@@ -40,44 +45,74 @@ var (
 
 func (*openCodeCollector) ProviderID() string { return openCodeID }
 
-func (*openCodeCollector) SelectorKey(_ []string) string { return openCodeDataHome }
+func (*openCodeCollector) SelectorKey(env []string) string {
+	if database, _ := envValue(env, openCodeDatabaseKey); database != "" {
+		return openCodeDatabaseKey
+	}
+	return openCodeDataHome
+}
 
-func (c *openCodeCollector) Identity(ctx context.Context, t Target, _ Intent) (CredentialIdentity, error) {
+func (*openCodeCollector) Identity(ctx context.Context, t Target, _ Intent) (CredentialIdentity, error) {
+	account, err := readOpenCodeAccount(ctx, t)
+	return account.identity, err
+}
+
+type openCodeAccount struct {
+	identity  CredentialIdentity
+	workspace string
+}
+
+func readOpenCodeAccount(ctx context.Context, t Target) (openCodeAccount, error) {
 	if t.Route.NativeCommand == "" {
 		usage := NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
 		usage.Message = "Install OpenCode 2 and configure an opencode acp command to read usage"
-		return CredentialIdentity{}, usage
+		return openCodeAccount{}, usage
 	}
-	root := openCodeDataRoot(t)
-	if root == "" {
-		return CredentialIdentity{}, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
+	path := openCodeDatabase(t)
+	if path == "" {
+		return openCodeAccount{}, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
 	}
-	var integration struct {
-		ID          string `json:"id"`
-		Connections []struct {
-			Type   string `json:"type"`
-			ID     string `json:"id"`
-			Method string `json:"method"`
-		} `json:"connections"`
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return openCodeAccount{}, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
 	}
-	if err := c.read(ctx, t, openCodeAccountPath, &integration); err != nil {
-		return CredentialIdentity{}, err
+	if err != nil || !info.Mode().IsRegular() {
+		return openCodeAccount{}, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
 	}
-	if integration.ID != openCodeID || integration.Connections == nil {
-		return CredentialIdentity{}, NewUsageError(ErrorCodeParseError, openCodeLabel)
+	uri := url.URL{Scheme: "file", Path: store.SqliteFilePath(path), RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return openCodeAccount{}, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
 	}
-	if len(integration.Connections) == 0 {
-		return CredentialIdentity{}, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
+	defer db.Close()
+	var id, workspace string
+	// Match OpenCode's active connection order and read only account metadata.
+	err = db.QueryRowContext(ctx, `SELECT id, coalesce(json_extract(value, '$.metadata.orgID'), '')
+		FROM credential WHERE integration_id = 'opencode'
+		ORDER BY active DESC, time_created DESC, id DESC LIMIT 1`).Scan(&id, &workspace)
+	if errors.Is(err, sql.ErrNoRows) {
+		return openCodeAccount{}, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
 	}
-	// OpenCode selects the first connection for this integration.
-	active := integration.Connections[0]
-	if active.Type != "credential" || (active.Method != "key" && active.Method != "oauth") || active.ID == "" {
-		return CredentialIdentity{}, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
+	if err != nil || id == "" {
+		return openCodeAccount{}, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
 	}
-	return NewCredentialIdentity(SourceKindCLIRPC, []byte(root+"\x00"+active.ID), ""), nil
+	identity := NewCredentialIdentity(SourceKindCLIRPC, []byte(path+"\x00"+id+"\x00"+workspace), "")
+	return openCodeAccount{identity: identity, workspace: workspace}, nil
 }
 
-func (c *openCodeCollector) Collect(ctx context.Context, t Target, _ Intent, _ CredentialIdentity) (Snapshot, error) {
+func (c *openCodeCollector) Collect(
+	ctx context.Context,
+	t Target,
+	_ Intent,
+	cred CredentialIdentity,
+) (Snapshot, error) {
+	current, err := readOpenCodeAccount(ctx, t)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if !current.identity.Same(cred) {
+		return Snapshot{}, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
+	}
 	var limits *struct {
 		Workspace struct {
 			ID   string `json:"id"`
@@ -89,7 +124,7 @@ func (c *openCodeCollector) Collect(ctx context.Context, t Target, _ Intent, _ C
 			Monthly openCodeMeter `json:"monthly"`
 		} `json:"go"`
 	}
-	if err := c.read(ctx, t, openCodeLimitsPath, &limits); err != nil {
+	if err := c.read(ctx, t, &limits); err != nil {
 		return Snapshot{}, err
 	}
 	if limits == nil {
@@ -97,6 +132,9 @@ func (c *openCodeCollector) Collect(ctx context.Context, t Target, _ Intent, _ C
 	}
 	if limits.Workspace.ID == "" {
 		return Snapshot{}, NewUsageError(ErrorCodeParseError, openCodeLabel)
+	}
+	if current.workspace != "" && current.workspace != limits.Workspace.ID {
+		return Snapshot{}, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
 	}
 	if limits.Go == nil {
 		usage := NewUsageError(ErrorCodeNoPlan, openCodeLabel)
@@ -118,7 +156,7 @@ func (c *openCodeCollector) Collect(ctx context.Context, t Target, _ Intent, _ C
 	}{
 		{"rolling", "Rolling (5 hours)", WindowKindSession, limits.Go.Rolling},
 		{"weekly", weeklyWindowLabel, WindowKindWeekly, limits.Go.Weekly},
-		{"monthly", "Monthly", WindowKindMonthly, limits.Go.Monthly},
+		{"monthly", monthlyWindowLabel, WindowKindMonthly, limits.Go.Monthly},
 	} {
 		meter := window.meter
 		if meter.Percent == nil || *meter.Percent < 0 || *meter.Percent > 100 ||
@@ -143,8 +181,8 @@ type openCodeMeter struct {
 	ResetsAt *int64   `json:"resetsAt"`
 }
 
-func (c *openCodeCollector) read(ctx context.Context, t Target, path string, out any) error {
-	raw, err := c.query(ctx, t, path)
+func (c *openCodeCollector) read(ctx context.Context, t Target, out any) error {
+	raw, err := c.query(ctx, t)
 	if err != nil {
 		return err
 	}
@@ -157,30 +195,83 @@ func (c *openCodeCollector) read(ctx context.Context, t Target, path string, out
 	return nil
 }
 
-func queryOpenCode(ctx context.Context, target Target, path string) ([]byte, error) {
+func queryOpenCode(ctx context.Context, target Target) (_ []byte, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	// #nosec G204 -- The daemon resolves the configured native binary. API paths are fixed.
-	cmd := exec.CommandContext(ctx, target.Route.NativeCommand, "api", "--standalone", "get", path)
-	root := openCodeDataRoot(target)
-	if root == "" {
-		return nil, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
+	path := openCodeDatabase(target)
+	env := slices.Clone(target.Route.Env)
+	if root := openCodeDataRoot(target); root != "" {
+		env = providerenv.SetEnvValue(env, openCodeDataHome, root)
 	}
-	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
-		return nil, NewUsageError(ErrorCodeAuthMissing, openCodeLabel)
-	}
-	cmd.Env = providerenv.SetEnvValue(slices.Clone(target.Route.Env), openCodeDataHome, root)
-	cmd.Dir = root
-	cmd.WaitDelay = time.Second
-	var stdout openCodeOutput
-	cmd.Stdout = &stdout
-	if err := cmd.Run(); err != nil {
-		if errors.Is(err, errOpenCodeOutputLimit) {
-			return nil, NewUsageError(ErrorCodeParseError, openCodeLabel)
-		}
+	env = providerenv.SetEnvValue(env, openCodeDatabaseKey, path)
+	env = providerenv.SetEnvValue(env, "OPENCODE_CONFIG_CONTENT", `{"automations":false}`)
+	env = providerenv.SetEnvValue(env, "OPENCODE_DISABLE_MODELS_FETCH", "1")
+	proc, err := subprocess.Launch(ctx, subprocess.LaunchConfig{
+		Command:          target.Route.NativeCommand,
+		Executable:       target.Route.NativeCommand,
+		Args:             []string{"api", "--standalone", "get", openCodeLimitsPath},
+		Dir:              filepath.Dir(path),
+		Env:              env,
+		DisableTransport: true,
+		ShutdownTimeout:  time.Second,
+		StderrTransform:  func(string) string { return "[redacted]" },
+		Logger:           slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
 		return nil, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
 	}
-	return stdout.buffer.Bytes(), nil
+	stdout := proc.Stdout()
+	defer func() {
+		stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer stopCancel()
+		if stopErr := proc.Shutdown(stopCtx); stopErr != nil && err == nil {
+			err = NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
+		}
+	}()
+	stopClose := context.AfterFunc(ctx, func() {
+		if err := stdout.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			slog.Debug("provider_usage.opencode_stdout_close", "error_code", ErrorCodeProviderUnavailable)
+		}
+	})
+	defer stopClose()
+	defer stdout.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(stdout, MaxResponseBytes+1))
+	if len(raw) > MaxResponseBytes {
+		return nil, NewUsageError(ErrorCodeParseError, openCodeLabel)
+	}
+	if readErr != nil {
+		return nil, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
+	}
+	select {
+	case <-ctx.Done():
+		return nil, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
+	case <-proc.Done():
+		if err := proc.Wait(); err != nil {
+			return nil, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
+		}
+	}
+	return raw, nil
+}
+
+func openCodeDatabase(target Target) string {
+	root := openCodeDataRoot(target)
+	name, explicit := routeEnvValue(target, openCodeDatabaseKey)
+	if explicit && name == ":memory:" {
+		return ""
+	}
+	if filepath.IsAbs(name) {
+		return filepath.Clean(name)
+	}
+	if explicit && target.ProviderID != openCodeID {
+		return ""
+	}
+	if root != "" && (!explicit || name != "") {
+		if name == "" {
+			name = "opencode.db"
+		}
+		return filepath.Join(root, openCodeID, name)
+	}
+	return ""
 }
 
 func openCodeDataRoot(target Target) string {
@@ -204,15 +295,4 @@ func openCodeHome(target Target) string {
 		return home
 	}
 	return os.Getenv("USERPROFILE")
-}
-
-var errOpenCodeOutputLimit = errors.New("OpenCode output exceeds the size limit")
-
-type openCodeOutput struct{ buffer bytes.Buffer }
-
-func (b *openCodeOutput) Write(data []byte) (int, error) {
-	if len(data) > MaxResponseBytes-b.buffer.Len() {
-		return 0, errOpenCodeOutputLimit
-	}
-	return b.buffer.Write(data)
 }

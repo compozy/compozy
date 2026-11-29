@@ -69,6 +69,42 @@ func writeFixture(w http.ResponseWriter, t *testing.T, body string) {
 }
 
 func TestUsageService(t *testing.T) {
+	t.Run("Should publish OpenCode usage after the local account fence", func(t *testing.T) {
+		t.Parallel()
+		target := openCodeTestTarget(t, true)
+		target.Route.Env = []string{
+			openCodeDatabaseKey + "=" + openCodeDatabase(target),
+			openCodeDataHome + "=" + t.TempDir(),
+		}
+		target.ProviderID = "opencode-work"
+		target.CollectorID = openCodeID
+		writeOpenCodeCommand(t, target, `printf '%s\n' '`+openCodeLimitsFixture+`'`)
+		clock := fixtureClock(t)
+		catalog := &TargetCatalog{}
+		catalog.Replace(target.ProfileID, []Target{target})
+		service := NewService(Options{
+			Resolver: catalog, Clock: clock,
+			Collectors: DefaultRegistry(RegistryOptions{Now: clock.Now}),
+		})
+		t.Cleanup(func() {
+			if err := service.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		envelope, err := service.Refresh(ctx, RefreshRequest{
+			ProfileID: target.ProfileID, Wait: 5 * time.Second, Intent: IntentBackground,
+		})
+		requireNoError(t, err)
+		requireEqual(t, 1, len(envelope.Targets))
+		row := envelope.Targets[0]
+		requireEqual(t, StatusOK, row.Status)
+		requireEqual(t, target.ProviderID, row.ProviderID)
+		requireEqual(t, "Test workspace", row.Account.Label)
+		requireEqual(t, 3, len(row.Windows))
+	})
+
 	for _, success := range []bool{true, false} {
 		name := "Should notify authentication recovery after a verified successful collection"
 		if !success {
