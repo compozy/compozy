@@ -17,6 +17,7 @@ import {
 import type { SessionDeriveHostState } from "../hooks/use-session-derive-host";
 import { openDerivedChild, type SessionDerivePlacementHandlers } from "../hooks/use-session-derive";
 import { subscribeSessionSameSetup, useSessionSameSetup } from "../hooks/use-session-same-setup";
+import { sessionSameSetupOffered } from "../lib/session-same-setup";
 import type { SessionPayload } from "../types";
 import { SessionContinueDialog } from "./session-continue-dialog";
 import { SessionForkDialog } from "./session-fork-dialog";
@@ -62,7 +63,7 @@ export function SessionDeriveHost({
     sameSetup.start(source, child => openDerivedChild(child, "this-window", placement));
   return (
     <SessionSameSetupContext value={requestSameSetup}>
-      {paletteSession ? (
+      {paletteSession && sessionSameSetupOffered(paletteSession) ? (
         <SessionSameSetupPaletteListener request={requestSameSetup} session={paletteSession} />
       ) : null}
       <SessionDeriveDialogs

@@ -5,6 +5,7 @@
  */
 import type { CreateSessionParams, SessionPayload, SetSessionRuntimeRequest } from "../types";
 import { sessionFolderId } from "./session-folders";
+import { isUserControllableSession } from "./session-running";
 
 /** The create request for a source's setup, with the profile that owns the source. */
 export function sessionSameSetupCreateRequest(
@@ -26,15 +27,16 @@ export function sessionSameSetupCreateRequest(
 
 /**
  * The source's runtime as the next-prompt runtime of the new session: provider, model, reasoning
- * effort and speed. The composer reads the same order (requested, then effective). `null` when the
- * source has no runtime to copy; the new session then uses its agent's default.
+ * effort and speed. The saved selection wins (the composer shows it until the next prompt), then
+ * the bound intent, then the effective runtime. `null` when the source has no runtime to copy; the
+ * new session then uses its agent's default. ACP options stay with the source.
  */
 export function sessionSameSetupRuntime(
   source: SessionPayload,
   expectedRevision: number
 ): SetSessionRuntimeRequest | null {
   const runtime =
-    source.runtime?.requested ?? source.runtime?.effective ?? source.runtime?.selected ?? null;
+    source.runtime?.selected ?? source.runtime?.requested ?? source.runtime?.effective ?? null;
   const provider = runtime?.provider?.trim() ?? "";
   if (!runtime || provider === "") return null;
   const model = runtime.model?.trim() ?? "";
@@ -48,4 +50,12 @@ export function sessionSameSetupRuntime(
       ...(runtime.speed ? { speed: runtime.speed } : {}),
     },
   };
+}
+
+/**
+ * The verb is offered on live user sessions only, like Continue and Fork: never on an archived,
+ * subagent, coordinator or system session.
+ */
+export function sessionSameSetupOffered(session: SessionPayload): boolean {
+  return isUserControllableSession(session) && session.archived_at === null;
 }

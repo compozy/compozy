@@ -30,6 +30,7 @@ export {
   type SessionSameSetupRequest,
 } from "./contexts/session-same-setup-context-value";
 export {
+  hasSessionSameSetupListener,
   requestSessionSameSetup,
   SESSION_SAME_SETUP_RUNTIME_FAILED,
 } from "./hooks/use-session-same-setup";

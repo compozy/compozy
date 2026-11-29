@@ -1536,8 +1536,8 @@ describe("useOsPaletteRoot", () => {
     sessionParentPickerStore.trigger.closed();
   });
 
-  // Invariant: New session with same setup (#1769) reaches the focused session's window, only once
-  // asked for; the window owns the create and the landing.
+  // Invariant: New session with same setup (#1769) is offered only when the focused session's
+  // window listens for it (a live, local user session), only once asked for, and reaches that window.
   it("Should offer New session with same setup for the focused session and request it", () => {
     const focused = windowFixture({
       app: "session",
@@ -1547,18 +1547,27 @@ describe("useOsPaletteRoot", () => {
     });
     paletteMocks.desktop = desktopFixture({ [focused.id]: focused }, focused.id);
     const onOpenChange = vi.fn();
-    const requested = vi.fn();
-    const unsubscribe = subscribeSessionSameSetup("session:focused", requested);
     const { result } = renderRoot(true, onOpenChange);
+
+    // No window listens (a remote, archived or subagent session): the palette offers nothing.
+    act(() => result.current.setQuery("same setup"));
     expect(result.current.entities.sameSetupSessionId).toBeNull();
 
-    act(() => result.current.setQuery("same setup"));
-    expect(result.current.entities.sameSetupSessionId).toBe("session:focused");
+    const requested = vi.fn();
+    const unsubscribe = subscribeSessionSameSetup("session:focused", requested);
+    try {
+      act(() => result.current.setQuery(""));
+      expect(result.current.entities.sameSetupSessionId).toBeNull();
 
-    act(() => result.current.newSessionSameSetup("session:focused"));
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(requested).toHaveBeenCalledOnce();
-    unsubscribe();
+      act(() => result.current.setQuery("same setup"));
+      expect(result.current.entities.sameSetupSessionId).toBe("session:focused");
+
+      act(() => result.current.newSessionSameSetup("session:focused"));
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(requested).toHaveBeenCalledOnce();
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("Should render contextual Go to tab results, attention, and no empty group [UT-100]", () => {

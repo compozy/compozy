@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
 import {
   getSessionDisplayTitle,
+  hasSessionSameSetupListener,
   useSessionAgentLabelOf,
   type SessionAgentLabelOf,
   linkNumber,
@@ -274,27 +275,16 @@ export function useOsPaletteEntities({
     }),
     remoteSessions.remoteSessions
   );
-  const linkSessionId = paletteFocusedSessionCommand(
-    focus?.sessionId ?? null,
-    LINK_COMMAND,
-    query,
-    destination,
-    signals
-  );
-  const moveSessionId = paletteFocusedSessionCommand(
-    focus?.sessionId ?? null,
-    MOVE_UNDER_COMMAND,
-    query,
-    destination,
-    signals
-  );
-  const sameSetupSessionId = paletteFocusedSessionCommand(
-    focus?.sessionId ?? null,
-    SAME_SETUP_COMMAND,
-    query,
-    destination,
-    signals
-  );
+  const focusedCommand = (command: { label: string; keywords: string[] }) =>
+    paletteFocusedSessionCommand(focus?.sessionId ?? null, command, query, destination, signals);
+  const linkSessionId = focusedCommand(LINK_COMMAND);
+  const moveSessionId = focusedCommand(MOVE_UNDER_COMMAND);
+  // Only a focused window that can start it listens (a live, local user session).
+  const sameSetupCandidate = focusedCommand(SAME_SETUP_COMMAND);
+  const sameSetupSessionId =
+    sameSetupCandidate && hasSessionSameSetupListener(sameSetupCandidate)
+      ? sameSetupCandidate
+      : null;
   const tabs = usePaletteTabs(open, destinationWindowId, sessions.sessions);
 
   const worktrees = projectPaletteWorktrees(

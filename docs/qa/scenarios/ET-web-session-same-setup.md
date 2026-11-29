@@ -26,9 +26,10 @@ worktree, one session folder and two agents.
    agent, the worktree chip, and the composer shows the same model, effort and speed.
 3. The session list shows the new session in the same folder, top-level (not nested under the source).
    `GET /api/sessions/{id}` reports the same `worktree_id`, `folder_id`, `profile_name` and no
-   `parent_session_id`; `runtime.requested` matches the source's runtime.
+   `parent_session_id`; `runtime.selected` matches the runtime the source composer showed.
 4. Focus the source window, open the palette and type "same setup": "New session with same setup"
    shows under "This session". Select it: the palette closes and the window opens a second new session.
+   Focus an archived session, a subagent session or a remote session: the palette offers no entry.
 5. Archive a session and open its row menu: the entry is absent. Open a subagent row: absent.
 6. Remove the worktree from the CLI, then run the action on a session that used it: no session opens
    and the daemon's error shows in a toast.

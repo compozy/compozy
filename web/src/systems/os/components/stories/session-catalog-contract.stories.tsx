@@ -154,7 +154,6 @@ const ARCHIVED_LAYOUT: NonNullable<SessionListViewModel["layout"]> = {
   moveFolder: fn(),
   reorderFolders: fn(),
   moveSession: fn(),
-  newSessionSameSetup: fn(),
   moveSessions: fn(),
   reorderSessions: fn(),
 };

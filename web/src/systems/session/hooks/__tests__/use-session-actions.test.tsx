@@ -362,7 +362,7 @@ describe("session actions", () => {
 
   // Invariant: New session with same setup creates an empty session (no parent, no lineage, so no
   // carried history) with the source's project, worktree, agent, folder and profile, saves the
-  // source's runtime as its next-prompt runtime, then lands the new session.
+  // runtime the source's composer shows as the new session's next-prompt runtime, then lands it.
   describe("new session with same setup", () => {
     const source: SessionPayload = {
       ...existingSession,
@@ -412,6 +412,28 @@ describe("session actions", () => {
       expect(queryClient.getQueryData(sessionKeys.detail(WORKSPACE_ID, "sess-fresh"))).toEqual(
         withRuntime
       );
+    });
+
+    it("Should copy the runtime the source composer shows: its saved selection first", async () => {
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+      const picked: SessionPayload = {
+        ...source,
+        runtime: { ...source.runtime, selected: { provider: "claude", model: "sonnet" } },
+      };
+
+      act(() => result.current.start(picked, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledOnce());
+      expect(setSessionRuntime).toHaveBeenCalledExactlyOnceWith(WORKSPACE_ID, createdSession.id, {
+        expected_revision: 0,
+        runtime: { provider: "claude", model: "sonnet" },
+      });
     });
 
     it("Should still land the session when its runtime can't be saved", async () => {

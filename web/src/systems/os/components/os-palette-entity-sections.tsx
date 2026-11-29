@@ -39,6 +39,78 @@ export interface OsPaletteEntitySectionsProps {
   onNewSessionSameSetup?: (sessionId: string) => void;
 }
 
+interface ThisSessionCommand {
+  row: string;
+  label: string;
+  icon: typeof Link2;
+  sessionId: string;
+  run: (sessionId: string) => void;
+}
+
+/** The focused session's commands the query reached: link, Move under… and same setup. */
+function ThisSessionCommands({
+  entities,
+  onLinkSession,
+  onMoveSession,
+  onNewSessionSameSetup,
+}: Pick<
+  OsPaletteEntitySectionsProps,
+  "entities" | "onLinkSession" | "onMoveSession" | "onNewSessionSameSetup"
+>) {
+  const candidates: (Omit<ThisSessionCommand, "sessionId" | "run"> & {
+    sessionId: string | null | undefined;
+    run: ((sessionId: string) => void) | undefined;
+  })[] = [
+    {
+      row: "session-link",
+      label: "Link a pull request or branch…",
+      icon: Link2,
+      sessionId: entities.linkSessionId,
+      run: onLinkSession,
+    },
+    {
+      row: "session-move-under",
+      label: "Move under another session…",
+      icon: CornerDownRight,
+      sessionId: entities.moveSessionId,
+      run: onMoveSession,
+    },
+    {
+      row: "session-same-setup",
+      label: "New session with same setup",
+      icon: MessageSquarePlus,
+      sessionId: entities.sameSetupSessionId,
+      run: onNewSessionSameSetup,
+    },
+  ];
+  const commands = candidates.filter((command): command is ThisSessionCommand =>
+    Boolean(command.sessionId && command.run)
+  );
+  if (commands.length === 0) return null;
+  return (
+    <CommandGroup
+      className={GROUP_CLASS}
+      data-testid="os-palette-section-session-link"
+      heading="This session"
+    >
+      {commands.map(({ row, label, icon: Icon, sessionId, run }) => (
+        <CommandItem
+          className={paletteRowClass}
+          data-palette-row={row}
+          data-testid={`os-palette-${row}`}
+          forceMount
+          key={row}
+          value={row}
+          onSelect={() => run(sessionId)}
+        >
+          <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          {label}
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
+}
+
 /**
  * Sessions, open tabs and ready worktrees.
  *
@@ -57,59 +129,14 @@ export function OsPaletteEntitySections({
   onMoveSession,
   onNewSessionSameSetup,
 }: OsPaletteEntitySectionsProps) {
-  const { linkSessionId, moveSessionId, sameSetupSessionId } = entities;
-  const showLink = Boolean(linkSessionId && onLinkSession);
-  const showMove = Boolean(moveSessionId && onMoveSession);
-  const showSameSetup = Boolean(sameSetupSessionId && onNewSessionSameSetup);
   return (
     <>
-      {showLink || showMove || showSameSetup ? (
-        <CommandGroup
-          className={GROUP_CLASS}
-          data-testid="os-palette-section-session-link"
-          heading="This session"
-        >
-          {linkSessionId && onLinkSession ? (
-            <CommandItem
-              className={paletteRowClass}
-              data-palette-row="session-link"
-              data-testid="os-palette-session-link"
-              forceMount
-              value="session-link"
-              onSelect={() => onLinkSession(linkSessionId)}
-            >
-              <Link2 aria-hidden="true" className="size-3.5 text-muted-foreground" />
-              Link a pull request or branch…
-            </CommandItem>
-          ) : null}
-          {moveSessionId && onMoveSession ? (
-            <CommandItem
-              className={paletteRowClass}
-              data-palette-row="session-move-under"
-              data-testid="os-palette-session-move-under"
-              forceMount
-              value="session-move-under"
-              onSelect={() => onMoveSession(moveSessionId)}
-            >
-              <CornerDownRight aria-hidden="true" className="size-3.5 text-muted-foreground" />
-              Move under another session…
-            </CommandItem>
-          ) : null}
-          {sameSetupSessionId && onNewSessionSameSetup ? (
-            <CommandItem
-              className={paletteRowClass}
-              data-palette-row="session-same-setup"
-              data-testid="os-palette-session-same-setup"
-              forceMount
-              value="session-same-setup"
-              onSelect={() => onNewSessionSameSetup(sameSetupSessionId)}
-            >
-              <MessageSquarePlus aria-hidden="true" className="size-3.5 text-muted-foreground" />
-              New session with same setup
-            </CommandItem>
-          ) : null}
-        </CommandGroup>
-      ) : null}
+      <ThisSessionCommands
+        entities={entities}
+        onLinkSession={onLinkSession}
+        onMoveSession={onMoveSession}
+        onNewSessionSameSetup={onNewSessionSameSetup}
+      />
       {entities.sessions.length > 0 ? (
         <CommandGroup
           className={GROUP_CLASS}
