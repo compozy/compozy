@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -3229,6 +3230,69 @@ func TestSharedSessionStopOperation(t *testing.T) {
 		}})
 		if exited, err := target.verifyExitContext(t.Context(), proc); err != nil || exited {
 			t.Fatalf("launcher exit verified = %v, error = %v", exited, err)
+		}
+	})
+
+	t.Run("Should signal a late ACP descendant during the same stop phase", func(t *testing.T) {
+		t.Parallel()
+		if !scansRecoveredACPGroup() {
+			t.Skip("requires Unix process attribution")
+		}
+		home := t.TempDir()
+		ready, childFile := filepath.Join(home, "ready"), filepath.Join(home, "child")
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 5*time.Second))
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "sh", "-c", `
+			trap 'sleep 30 & printf "%s\n" "$!" > "$2"; exit 0' TERM
+			: > "$1"
+			while :; do sleep 1; done`, "launcher", ready, childFile)
+		cmd.Env = append(os.Environ(), "COMPOZY_HOME="+home, "COMPOZY_SESSION_ID=sess-late-child",
+			"COMPOZY_PROFILE_ID=profile-late-child", "COMPOZY_WORKSPACE_ID=ws-late-child")
+		procutil.ConfigureCommandProcessGroup(cmd)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := cmd.Wait(); err != nil {
+				if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+					t.Errorf("wait for launcher fixture: %v", err)
+				}
+			}
+		})
+		testutil.Eventually(t, "launcher trap", time.Second, func() bool {
+			_, err := os.Stat(ready)
+			return err == nil
+		})
+		launcher, err := procutil.InspectProcess(cmd.Process.Pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := Manager{homePaths: compozyconfig.HomePaths{HomeDir: home}}
+		proc, target := m.recoveredTerminationTarget(&store.SessionMeta{
+			ID: "sess-late-child", WorkspaceID: "ws-late-child", ProfileID: "profile-late-child",
+			Liveness: &store.SessionLivenessMeta{SubprocessPID: launcher.PID, SubprocessStartedAt: &launcher.StartedAt},
+		})
+		phaseErr := target.forced(ctx, proc)
+		data, err := os.ReadFile(childFile)
+		if err != nil {
+			t.Fatalf("read late child PID: %v, stop phase: %v", err, phaseErr)
+		}
+		childPID, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		child, err := procutil.InspectProcess(childPID)
+		if err == nil && !child.Zombie && child.PGID == launcher.PID {
+			t.Cleanup(func() {
+				if err := procutil.SignalScannedGroupMembers(
+					context.Background(), []procutil.ScannedProcess{child}, syscall.SIGKILL,
+				); err != nil {
+					t.Errorf("kill late fixture child: %v", err)
+				}
+			})
+		}
+		if phaseErr != nil || (!errors.Is(err, procutil.ErrProcessIdentityGone) && (err != nil || !child.Zombie)) {
+			t.Fatalf("late child survived TERM: %+v, inspect: %v, stop phase: %v", child, err, phaseErr)
 		}
 	})
 

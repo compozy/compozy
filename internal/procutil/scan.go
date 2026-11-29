@@ -17,6 +17,7 @@ type ScannedProcess struct {
 	Argv0, Command, CWD                 string
 	ConnectorExecutable                 string
 	RemoteConnector                     bool
+	AttributionUnreadable               bool
 	Ports                               []int
 	Zombie                              bool
 }

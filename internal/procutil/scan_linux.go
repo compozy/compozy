@@ -54,6 +54,8 @@ func readLinuxProcesses(
 						p.ConnectorExecutable = executable
 					}
 				}
+			} else if pgid > 0 && !errors.Is(e, fs.ErrNotExist) && !errors.Is(e, syscall.ESRCH) {
+				p.AttributionUnreadable = true
 			}
 		}
 

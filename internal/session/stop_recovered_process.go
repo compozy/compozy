@@ -29,7 +29,7 @@ func (m *Manager) recoveredTerminationTarget(meta *store.SessionMeta) (*AgentPro
 			return exited, err
 		}
 		members, err := group.orphans(ctx)
-		return err == nil && len(members) == 0, err
+		return err == nil && !members.unreadable && len(members.owned) == 0, err
 	}
 	signal := func(ctx context.Context, proc *AgentProcess, sig syscall.Signal) error {
 		launcher, exited, err := inspectRecoveredLauncher(proc)
@@ -37,16 +37,18 @@ func (m *Manager) recoveredTerminationTarget(meta *store.SessionMeta) (*AgentPro
 			return err
 		}
 		if !exited {
-			if launcher.PID > 0 && launcher.PGID != proc.PID {
-				return procutil.SignalScannedGroupMembers(ctx, []procutil.ScannedProcess{launcher}, sig)
+			if err := signalRecoveredLauncher(ctx, proc, launcher, sig); err != nil || launcher.PID == 0 {
+				return err
 			}
-			return procutil.SignalProcessGroupID(proc.PID, sig)
+			if err := awaitRecoveredProcessExit(ctx, proc, verifyRecoveredLauncherExit); err != nil {
+				return err
+			}
 		}
 		members, err := group.orphans(ctx)
-		if err != nil || len(members) == 0 {
+		if err != nil || len(members.owned) == 0 {
 			return err
 		}
-		return procutil.SignalScannedGroupMembers(ctx, members, sig)
+		return procutil.SignalScannedGroupMembers(ctx, members.owned, sig)
 	}
 	return proc, terminationTarget{
 		cooperative:       func(context.Context, *AgentProcess) error { return nil },
@@ -54,6 +56,20 @@ func (m *Manager) recoveredTerminationTarget(meta *store.SessionMeta) (*AgentPro
 		kill:              recoveredProcessSignal(syscall.SIGKILL, verify, signal),
 		verifyExitContext: verify,
 	}
+}
+
+func signalRecoveredLauncher(
+	ctx context.Context, proc *AgentProcess, launcher procutil.ScannedProcess, sig syscall.Signal,
+) error {
+	if launcher.PID > 0 && launcher.PGID != proc.PID {
+		return procutil.SignalScannedGroupMembers(ctx, []procutil.ScannedProcess{launcher}, sig)
+	}
+	return procutil.SignalProcessGroupID(proc.PID, sig)
+}
+
+func verifyRecoveredLauncherExit(_ context.Context, proc *AgentProcess) (bool, error) {
+	_, exited, err := inspectRecoveredLauncher(proc)
+	return exited, err
 }
 
 func inspectRecoveredLauncher(proc *AgentProcess) (procutil.ScannedProcess, bool, error) {
@@ -80,6 +96,11 @@ type recoveredACPGroup struct {
 	home string
 }
 
+type recoveredGroupMembers struct {
+	owned      []procutil.ScannedProcess
+	unreadable bool
+}
+
 func (g recoveredACPGroup) owns(p procutil.ScannedProcess) bool {
 	liveness := g.meta.Liveness
 	if liveness == nil || liveness.SubprocessPID <= 1 || liveness.SubprocessStartedAt == nil ||
@@ -95,32 +116,33 @@ func (g recoveredACPGroup) owns(p procutil.ScannedProcess) bool {
 			procutil.MatchesObservedStartTime(p.StartedAt, *liveness.SubprocessStartedAt))
 }
 
-func (g recoveredACPGroup) orphans(ctx context.Context) ([]procutil.ScannedProcess, error) {
+func (g recoveredACPGroup) orphans(ctx context.Context) (recoveredGroupMembers, error) {
+	var members recoveredGroupMembers
 	liveness := g.meta.Liveness
 	if !scansRecoveredACPGroup() || g.home == "" || liveness == nil || liveness.SubprocessPID <= 1 ||
 		liveness.SubprocessStartedAt == nil || liveness.SubprocessStartedAt.IsZero() {
-		return nil, nil
+		return members, nil
 	}
 	pgid := liveness.SubprocessPID
 	current, err := procutil.InspectProcess(pgid)
 	if err == nil && !current.Zombie {
-		return nil, nil
+		return members, nil
 	}
 	if err != nil && !errors.Is(err, procutil.ErrProcessIdentityGone) {
-		return nil, err
+		return members, err
 	}
 	rows, err := procutil.ScanProcessGroup(ctx, pgid)
 	if err != nil {
-		return nil, err
+		return members, err
 	}
-	var members []procutil.ScannedProcess
 	for _, p := range rows {
 		if p.PID == pgid && !p.Zombie {
-			return nil, nil
+			return recoveredGroupMembers{}, nil
 		}
 		if g.owns(p) {
-			members = append(members, p)
+			members.owned = append(members.owned, p)
 		}
+		members.unreadable = members.unreadable || (!p.Zombie && p.AttributionUnreadable)
 	}
 	return members, nil
 }
@@ -140,18 +162,24 @@ func recoveredProcessSignal(
 		if err := signalProcesses(ctx, proc, signal); err != nil {
 			return err
 		}
-		ticker := time.NewTicker(recoveredStopPollInterval)
-		defer ticker.Stop()
-		for {
-			exited, err := verify(ctx, proc)
-			if err != nil || exited {
-				return err
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-ticker.C:
-			}
+		return awaitRecoveredProcessExit(ctx, proc, verify)
+	}
+}
+
+func awaitRecoveredProcessExit(
+	ctx context.Context, proc *AgentProcess, verify func(context.Context, *AgentProcess) (bool, error),
+) error {
+	ticker := time.NewTicker(recoveredStopPollInterval)
+	defer ticker.Stop()
+	for {
+		exited, err := verify(ctx, proc)
+		if err != nil || exited {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
 		}
 	}
 }

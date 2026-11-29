@@ -39,7 +39,11 @@ func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedPr
 			raw, readErr := unix.SysctlRaw("kern.procargs2", p.PID)
 			if readErr == nil {
 				darwinArguments(&p, raw)
+			} else if pgid > 0 && !errors.Is(readErr, unix.ESRCH) {
+				p.AttributionUnreadable = true
 			}
+		} else if environment && pgid > 0 {
+			p.AttributionUnreadable = true
 		}
 		result = append(result, p)
 	}

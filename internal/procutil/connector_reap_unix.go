@@ -26,7 +26,7 @@ func ReapRemoteConnectors(ctx context.Context, home, directory string) error {
 			continue
 		}
 		members := []ScannedProcess{p}
-		if err := signalScannedMembers(members, syscall.SIGTERM); err != nil {
+		if err := signalScannedMembers(ctx, members, syscall.SIGTERM, false); err != nil {
 			return fmt.Errorf("stop orphaned connector %d: %w", p.PID, err)
 		}
 		result := awaitGracefulScannedExit(ctx, members, ownedProcessGrace)

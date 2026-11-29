@@ -8,7 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// RecoverPendingStops verifies launcher and descendant exit before boot admits work.
+// RecoverPendingStops settles pending stops and records unverified exits before boot admits work.
 func (m *Manager) RecoverPendingStops(ctx context.Context) error {
 	if err := m.ReconcileInactiveSessions(ctx); err != nil {
 		return err
