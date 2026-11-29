@@ -1566,8 +1566,8 @@ func TestSessionMCPReadModel(t *testing.T) {
 		ctx := t.Context()
 		fixture, approve, _ := newCheckInProjectionAuthorityFixture(t)
 		triage := fixture.ids[2]
-		if _, known := fixture.policy.ProjectionPolicyIdentity(ctx, toolspkg.Scope{SessionID: triage}); !known {
-			t.Fatal("boot approval service did not produce a known triage identity")
+		if _, err := fixture.policy.ProjectionPolicyIdentity(ctx, toolspkg.Scope{SessionID: triage}); err != nil {
+			t.Fatalf("boot approval service did not observe the triage identity: %v", err)
 		}
 		approve()
 		query := store.EventQuery{Type: session.EventTypeMCPChanged, Limit: 20}
@@ -1603,9 +1603,9 @@ func TestSessionMCPReadModel(t *testing.T) {
 		refresh(4)
 	})
 
-	// Invariant: persisted check-ins honor config changes and publish only changed summaries.
+	// Invariant: both refresh loops reuse stored ownership only while metadata and the durable binding match.
 	// Owner: daemon MCP read model; canonical suite: session MCP reads.
-	t.Run("Should publish a changed summary for a persisted check-in", func(t *testing.T) {
+	t.Run("Should reuse a persisted check-in summary and publish changes", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		fixture, approve, _ := newCheckInProjectionAuthorityFixture(t)
@@ -1642,11 +1642,16 @@ func TestSessionMCPReadModel(t *testing.T) {
 		reader := &persistedMCPSummaryReader{Manager: manager, id: triage}
 		fixture.model.state.sessions = reader
 		fixture.policy.sessions = manager
-		_, local, err := fixture.model.summaryIdentity(ctx, triage, fixture.model.state.sessionMCPReadFence())
+		_, local, observationErr, err := fixture.model.summaryIdentity(
+			ctx, triage, fixture.model.state.sessionMCPReadFence(),
+		)
 		identity, known := local.(boundMCPSummaryIdentity)
-		if err != nil || !known || identity.policy.session.Kind != "" ||
+		if err != nil || observationErr != nil || !known || identity.policy.session.Kind != session.SessionTypeTriage ||
 			identity.policy.instance.SessionType != string(session.SessionTypeTriage) {
-			t.Fatalf("expected a persisted check-in identity, got %v, %v", local, err)
+			t.Fatalf("persisted check-in observation = %v, %v, %v", local, observationErr, err)
+		}
+		if _, live := manager.Get(triage); live {
+			t.Fatal("the check-in is live in the reader")
 		}
 		refresh := func(wantEvents, wantUsable int) {
 			t.Helper()
@@ -1661,7 +1666,63 @@ func TestSessionMCPReadModel(t *testing.T) {
 			}
 		}
 		refresh(1, 1)
+		clear(fixture.policyReads)
 		refresh(1, 1)
+		if len(fixture.policyReads) != 0 {
+			t.Fatalf("the persisted refresh rebuilt policy: %v", fixture.policyReads)
+		}
+		stream := func() {
+			t.Helper()
+			fixture.now = fixture.now.Add(fixture.hosted.StreamRefreshInterval())
+			result, err := fixture.hosted.StreamSnapshot(ctx, fixture.binds[2], fixture.peer)
+			if err != nil || result.Digest == "" {
+				t.Fatalf("persisted stream = %v, %v", result, err)
+			}
+		}
+		stream()
+		clear(fixture.policyReads)
+		stream()
+		if len(fixture.policyReads) != 0 {
+			t.Fatalf("the persisted stream rebuilt policy: %v", fixture.policyReads)
+		}
+
+		checkRebuild := func() {
+			t.Helper()
+			clear(fixture.policyReads)
+			if _, err := fixture.model.SessionMCPSummary(ctx, triage); err != nil {
+				t.Fatal(err)
+			}
+			if fixture.policyReads[triage] == 0 {
+				t.Fatal("the summary reused policy after a stored change")
+			}
+			clear(fixture.policyReads)
+			stream()
+			if fixture.policyReads[triage] == 0 {
+				t.Fatal("the stream reused policy after a stored change")
+			}
+		}
+		meta.Lineage.PermissionPolicy.MCPServers = []string{"fixture", "other-server"}
+		if err := store.WriteSessionMeta(metaPath, &meta); err != nil {
+			t.Fatal(err)
+		}
+		checkRebuild()
+
+		binding, err := fixture.db.SessionInstanceID(ctx, triage)
+		if err != nil || binding == fixture.instanceIDs[1] {
+			t.Fatalf("original instance binding = %q, %v", binding, err)
+		}
+		setBinding := func(instanceID string) {
+			t.Helper()
+			if _, err := fixture.db.DB().ExecContext(ctx,
+				"UPDATE sessions SET instance_id = NULLIF(?, '') WHERE id = ?", instanceID, triage,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setBinding(fixture.instanceIDs[1])
+		checkRebuild()
+		setBinding(binding)
+
 		fixture.config.Agents.AlwaysOn.CheckInTools = "disabled"
 		fixture.model.state.workspaceResolver.Invalidate("ws-instance-perf")
 		refresh(2, 0)
@@ -2114,22 +2175,27 @@ func TestSessionMCPReadModel(t *testing.T) {
 						&sessionMCPSummaryBatch{id: 1, fence: fence},
 					)
 				}
-				first, err := fixture.model.summaryScopeInputs(ctx, scope, fence, now)
-				if err != nil || first.fingerprint == "" {
-					t.Fatalf("authenticated scope = %v, %v", first.fingerprint, err)
+				first, observationErr, err := fixture.model.summaryScopeInputs(ctx, scope, fence, now)
+				if err != nil || observationErr != nil || first.fingerprint == "" {
+					t.Fatalf("authenticated scope = %v, %v, %v", first.fingerprint, observationErr, err)
 				}
 				fixture.settings.servers[0].AuthStatus = &mcpauth.Status{Status: mcpauth.StatusExpired}
-				cached, err := fixture.model.summaryScopeInputs(ctx, scope, fence, expires.Add(-time.Nanosecond))
-				if err != nil || cached.fingerprint != first.fingerprint ||
+				cached, observationErr, err := fixture.model.summaryScopeInputs(
+					ctx,
+					scope,
+					fence,
+					expires.Add(-time.Nanosecond),
+				)
+				if err != nil || observationErr != nil || cached.fingerprint != first.fingerprint ||
 					len(cached.collection.MCPServers) != 1 || cached.collection.MCPServers[0].AuthStatus == nil ||
 					cached.collection.MCPServers[0].AuthStatus.Status != mcpauth.StatusAuthenticated {
-					t.Fatalf("scope before expiry = %v, %v", cached.collection.MCPServers, err)
+					t.Fatalf("scope before expiry = %v, %v, %v", cached.collection.MCPServers, observationErr, err)
 				}
-				next, err := fixture.model.summaryScopeInputs(ctx, scope, fence, expires)
-				if err != nil || next.fingerprint == first.fingerprint ||
+				next, observationErr, err := fixture.model.summaryScopeInputs(ctx, scope, fence, expires)
+				if err != nil || observationErr != nil || next.fingerprint == first.fingerprint ||
 					len(next.collection.MCPServers) != 1 || next.collection.MCPServers[0].AuthStatus == nil ||
 					next.collection.MCPServers[0].AuthStatus.Status != mcpauth.StatusExpired {
-					t.Fatalf("scope at expiry = %v, %v", next.collection.MCPServers, err)
+					t.Fatalf("scope at expiry = %v, %v, %v", next.collection.MCPServers, observationErr, err)
 				}
 			})
 		}

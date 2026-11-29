@@ -2,8 +2,12 @@ package mcp
 
 import (
 	"context"
+	"errors"
 
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/telemetry"
+	"github.com/compozy/compozy/internal/tools"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -67,4 +71,32 @@ func endHostedCallSpan(span trace.Span, outcome string, err error) {
 	telemetry.MarkError(span, err)
 	span.SetAttributes(telemetry.AttrOutcome.String(outcome))
 	span.End()
+}
+
+// RecordProjectionObservation counts one cache decision. An observation error supersedes the decision.
+func RecordProjectionObservation(ctx context.Context, loop, outcome string, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		outcome = telemetry.OutcomeProjectionDeclinedBudget
+	case store.IsSQLiteBusy(err):
+		outcome = telemetry.OutcomeProjectionDeclinedBusy
+	case errors.Is(err, tools.ErrProjectionObservationUnavailable):
+		outcome = telemetry.OutcomeProjectionDeclinedMissing
+	case errors.Is(err, tools.ErrProjectionSessionNotLive):
+		outcome = telemetry.OutcomeProjectionDeclinedNotLive
+	case errors.Is(err, tools.ErrProjectionObservationUnstable):
+		outcome = telemetry.OutcomeProjectionDeclinedUnstable
+	case err != nil:
+		outcome = telemetry.OutcomeProjectionDeclinedError
+	}
+	counter, instrumentErr := telemetry.Meter(telemetry.ScopeMCP).
+		Int64Counter(telemetry.MetricMCPProjectionObservations)
+	if instrumentErr == nil && counter.Enabled(ctx) {
+		counter.Add(ctx, 1, metric.WithAttributes(
+			telemetry.AttrMCPProjectionLoop.String(loop), telemetry.AttrOutcome.String(outcome),
+		))
+	}
 }

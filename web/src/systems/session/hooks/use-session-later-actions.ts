@@ -23,6 +23,7 @@ import type { SessionPayload } from "../types";
 import { requireWorkspace } from "./session-action-workspace";
 import { useAbortableMutationRequest } from "./use-abortable-mutation-request";
 import type { SessionActionTarget } from "./use-session-actions";
+import { useSessionTitleOf } from "./use-session-display-title";
 
 type LaterVerb = Extract<BatchVerb, "later" | "back-from-later">;
 
@@ -151,6 +152,7 @@ export function useSessionLaterActions({
   computerNameOf?: (computerId: ComputerId) => string | undefined;
 }) {
   const move = useMoveSessionToLater();
+  const titleOf = useSessionTitleOf();
   const back = useResumeSessionFromLater();
   const withComputer = (session: SessionPayload) => {
     const targetComputer = computerOf?.(session) ?? sessionComputerOf(session);
@@ -196,7 +198,7 @@ export function useSessionLaterActions({
       onProgress: results => setBatch({ action, runningIds: runningSessionIds(results) }),
     })
       .then(results => {
-        reportBatch(action, results, sessions, skipped, computerNameOf);
+        reportBatch(action, results, sessions, skipped, computerNameOf, titleOf);
         return results;
       })
       .finally(() => {

@@ -23,7 +23,8 @@ UPDATE session_subagents SET status = sqlc.arg(status), work_state = sqlc.arg(wo
 
 -- name: UpdateSubagentChildActivity :execrows
 UPDATE session_subagents SET child_activity = sqlc.arg(child_activity), updated_at = sqlc.arg(now)
-WHERE id = sqlc.arg(id) AND origin = 'delegated' AND child_activity <> sqlc.arg(child_activity);
+WHERE id = sqlc.arg(id) AND origin = 'delegated' AND child_session_id IS NOT NULL
+ AND child_activity <> sqlc.arg(child_activity);
 
 -- name: ReconcileStoppedSubagentChildActivity :many
 UPDATE session_subagents SET child_activity = 'stopped', updated_at = sqlc.arg(now)

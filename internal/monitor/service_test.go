@@ -3099,6 +3099,7 @@ func TestServicePullRequestMonitor(t *testing.T) {
 func TestServicePullRequestMonitorSpec(t *testing.T) {
 	t.Parallel()
 	forge := &fakeForge{}
+	// Invariant: invalid fork selectors explain the applicable owner and branch rules.
 	for _, testCase := range []struct {
 		name   string
 		mutate func(*Spec)
@@ -3121,8 +3122,14 @@ func TestServicePullRequestMonitorSpec(t *testing.T) {
 			service := newPullRequestService(t, forge, &recordingWaker{})
 			spec := pullRequestSpec("sess-1")
 			testCase.mutate(&spec)
-			if _, err := service.Create(t.Context(), spec); !errors.Is(err, ErrInvalid) {
+			_, err := service.Create(t.Context(), spec)
+			if !errors.Is(err, ErrInvalid) {
 				t.Fatalf("err = %v", err)
+			}
+			if strings.Contains(spec.Branch, ":") && (!strings.Contains(err.Error(), "owner:branch") ||
+				!strings.Contains(err.Error(), "GitHub account name (no repository path)") ||
+				!strings.Contains(err.Error(), "no whitespace in either component")) {
+				t.Fatalf("err = %v, want the owner and branch rules", err)
 			}
 			if listed := service.List(spec.SessionID); len(listed) != 0 {
 				t.Fatalf("refused monitor listed: %+v", listed)

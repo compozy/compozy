@@ -11,7 +11,7 @@ import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-l
 import { useSessionHasDraft } from "../../hooks/use-session-store";
 import { useSessionBoardCardSelection } from "../../hooks/use-sessions-board-view-selection";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
-import { getSessionDisplayTitle } from "../../lib/session-display-title";
+import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { linkedSessionFacts, summaryMoreLabel } from "../../lib/session-linked-work";
 import {
   lookupSessionComputer,
@@ -175,9 +175,10 @@ function SessionBoardCardCheckbox({
   session: SessionBoardPayload;
   selection: CardSelection;
 }) {
+  const title = useSessionDisplayTitle(session);
   return (
     <Checkbox
-      aria-label={`Select ${getSessionDisplayTitle(session)}`}
+      aria-label={`Select ${title}`}
       checked={selection.selected}
       className={cn(
         SESSION_BOARD_CARD_CHECKBOX,

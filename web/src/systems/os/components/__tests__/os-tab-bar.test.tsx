@@ -10,8 +10,11 @@
 // leaves out items that cannot apply and the submenus they empty, and offers no retired control.
 // A session tab's tile shows its agent's face (an always-on main's instance avatar, else the
 // agent's configured appearance, from the list or the open window's detail read) and keeps the
-// generic mark for a session with no agent (#1709). The session lookup every tab takes keeps its
-// identity while the sessions it holds are unchanged, so a bar re-render keeps unchanged tabs (#1736).
+// generic mark for a session with no agent (#1709). A session missing from the list reads its
+// detail only once the enabled list has answered or failed (#1709). An untitled agent-started
+// session tab names the agent's catalog display label, not its id (#2066). The session lookup
+// every tab takes keeps its identity while the sessions it holds are unchanged, so a bar
+// re-render keeps unchanged tabs (#1736).
 // Owning layer: OsTabBar + useOsTabBar over the shell projection. Width rules: lib/tab-width.
 // Boundary OUT: runtime command execution and daemon reducers.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -54,12 +57,25 @@ import { windowManagerStore } from "../../stores/window-manager-store";
 import { useTabSessions } from "../../hooks/use-os-tab-bar";
 import { OsTabBar } from "../os-tab-bar";
 
-vi.mock("@/systems/workspace", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/workspace")>()),
-  useActiveWorkspace: () => ({ runtimeWorkspaceId: null }),
-}));
+/** A runtime workspace a case sets; `null` keeps the real hook's own answer. */
+let runtimeWorkspaceId: string | null = null;
+// Mocked at its defining module: a `@/systems/workspace` barrel mock does not reach the tab bar's
+// hooks (see the session hooks below).
+vi.mock("@/systems/workspace/hooks/use-active-workspace", async importOriginal => {
+  const actual =
+    await importOriginal<typeof import("@/systems/workspace/hooks/use-active-workspace")>();
+  return {
+    ...actual,
+    useActiveWorkspace: (options?: { enabled?: boolean }) => {
+      const real = actual.useActiveWorkspace(options);
+      return runtimeWorkspaceId === null ? real : { ...real, runtimeWorkspaceId };
+    },
+  };
+});
 
 let sessionRows: SessionPayload[] = [];
+/** The list read's state when a case needs one other than "answered with `sessionRows`". */
+let sessionsList: { data: SessionPayload[] | undefined; isError: boolean } | null = null;
 let instanceRows: AgentInstancePayload[] = [];
 let agentCatalog: AgentIdentitySource[] | undefined;
 let queryClient: QueryClient;
@@ -68,7 +84,7 @@ let queryClient: QueryClient;
 // mock would not reach this bar.
 vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>()),
-  useSessions: () => ({ data: sessionRows }),
+  useSessions: () => sessionsList ?? { data: sessionRows },
 }));
 
 // The detail read's I/O boundary: an open session the list page misses fetches through it.
@@ -310,7 +326,9 @@ function renderBar(options: BarOptions = {}) {
 
 beforeEach(() => {
   stripWidth = 1200;
+  runtimeWorkspaceId = null;
   sessionRows = [];
+  sessionsList = null;
   instanceRows = [];
   agentCatalog = undefined;
   fetchSessionById.mockReset();
@@ -891,6 +909,60 @@ describe("OsTabBar", () => {
     expect(markOf("tab:tasks")).toBeNull();
     expect(markOf("tab:split")).toBeNull();
   });
+  it("Should title an untitled agent-started session tab by its agent's display label [#2066]", () => {
+    const sessionWindow = (id: string, sessionId: string): WindowManagerWindow => ({
+      ...win(id, "session", `tab:${id}`),
+      instanceKey: sessionId,
+      route: { pathname: `/sessions/${sessionId}`, search: {} },
+    });
+    const untitled = (
+      id: string,
+      agentName: string,
+      origin: Partial<SessionPayload>
+    ): SessionPayload => ({
+      ...primarySessionFixture,
+      id,
+      name: undefined,
+      agent_name: agentName,
+      workspace_id: "ws-compozy",
+      profile_name: "default",
+      instance_id: undefined,
+      ...origin,
+    });
+    sessionRows = [
+      untitled("sess-always-on", "my_orchestrator", { type: "user", instance_id: "ainst-1" }),
+      untitled("sess-spawned", "my_orchestrator", { type: "spawned" }),
+      untitled("sess-unknown", "ghost_agent", { type: "spawned" }),
+      untitled("sess-operator", "my_orchestrator", { type: "user" }),
+    ];
+    agentCatalog = [
+      {
+        name: "my_orchestrator",
+        label: "Alice",
+        resolved_appearance: { version: 1, avatar: "icon", icon: "crown", color: "#e0a030" },
+      },
+    ];
+    const sessionWindows = [
+      sessionWindow("w-always-on", "sess-always-on"),
+      sessionWindow("w-spawned", "sess-spawned"),
+      sessionWindow("w-unknown", "sess-unknown"),
+      sessionWindow("w-operator", "sess-operator"),
+    ];
+    renderBar({
+      tabs: [...TABS, ...sessionWindows.map(item => solo(`tab:${item.id}`, item.id))],
+      extraWindows: sessionWindows,
+    });
+
+    const tab = (id: string) => within(screen.getByTestId(`os-tab-tab:${id}`));
+    // The catalog's display label names the agent, never its id.
+    expect(tab("w-always-on").getByText("Alice")).toBeInTheDocument();
+    expect(tab("w-always-on").queryByText("my_orchestrator")).not.toBeInTheDocument();
+    expect(tab("w-spawned").getByText("Alice")).toBeInTheDocument();
+    // An agent the catalog does not hold keeps its recorded name.
+    expect(tab("w-unknown").getByText("ghost_agent")).toBeInTheDocument();
+    // An operator's untitled session still reads as new, whoever its agent is.
+    expect(tab("w-operator").getByText("New session")).toBeInTheDocument();
+  });
   it("Should keep the tab session lookup while its sessions are unchanged [#1736]", () => {
     const session = (id: string, name: string): SessionPayload => ({
       ...primarySessionFixture,
@@ -919,5 +991,40 @@ describe("OsTabBar", () => {
     rerender({ ids: ["sess-a"] });
     expect(result.current).not.toBe(first);
     expect(result.current.get("sess-a")?.name).toBe("Alpha renamed");
+  });
+  it("Should read a tab session's detail only once its enabled list has settled [#1709]", async () => {
+    const session = (id: string): SessionPayload => ({ ...primarySessionFixture, id, name: id });
+    runtimeWorkspaceId = "ws-tabs";
+    fetchSessionById.mockImplementation(async id => session(id));
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const ids: readonly string[] = ["sess-listed", "sess-cold"];
+
+    // A list still loading holds back every detail read: it may yet answer for them.
+    sessionsList = { data: undefined, isError: false };
+    const loading = renderHook(() => useTabSessions(ids), { wrapper });
+    await act(async () => {});
+    expect(fetchSessionById).not.toHaveBeenCalled();
+    expect(loading.result.current.size).toBe(0);
+
+    // A list that failed without data cannot answer, so each open session reads its own detail.
+    sessionsList = { data: undefined, isError: true };
+    loading.rerender();
+    await waitFor(() => expect(loading.result.current.size).toBe(2));
+    expect(fetchSessionById.mock.calls.map(([id]) => id).sort()).toEqual([
+      "sess-cold",
+      "sess-listed",
+    ]);
+    loading.unmount();
+
+    // A list that answered reads the detail of only the sessions absent from its rows.
+    fetchSessionById.mockClear();
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    sessionsList = { data: [session("sess-listed")], isError: false };
+    const answered = renderHook(() => useTabSessions(ids), { wrapper });
+    await waitFor(() => expect(answered.result.current.get("sess-cold")?.id).toBe("sess-cold"));
+    expect(answered.result.current.get("sess-listed")?.id).toBe("sess-listed");
+    expect(fetchSessionById.mock.calls.map(([id]) => id)).toEqual(["sess-cold"]);
   });
 });

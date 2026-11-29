@@ -15,6 +15,7 @@ import (
 )
 
 type projectionListingsKey struct{}
+type projectionDescriptorListingsKey struct{}
 
 const defaultProjectionValidationCacheCapacity = 128
 
@@ -192,6 +193,14 @@ func EnsureProjectionListings(ctx context.Context) context.Context {
 	return WithProjectionListings(ctx, NewProjectionListings())
 }
 
+// WithSharedProjectionDescriptors shares validated descriptors with a fresh policy read.
+func WithSharedProjectionDescriptors(ctx, observed context.Context) context.Context {
+	if listings, ok := observed.Value(projectionListingsKey{}).(*ProjectionListings); ok {
+		return context.WithValue(ctx, projectionDescriptorListingsKey{}, listings)
+	}
+	return ctx
+}
+
 // ProjectionRedactionRevision reports the registry's live MCP redaction dependency.
 func (r *RuntimeRegistry) ProjectionRedactionRevision() [sha256.Size]byte {
 	for _, provider := range r.providers {
@@ -220,12 +229,15 @@ func (r *RuntimeRegistry) listProvider(
 	if inputs, ok := pinnedProviderInputs(ctx, key); ok {
 		return inputs.descriptors, inputs.complete, nil
 	}
-	if !shared || !declared {
+	descriptors, descriptorShare := ctx.Value(projectionDescriptorListingsKey{}).(*ProjectionListings)
+	if !declared || (!shared && !descriptorShare) {
 		return r.listValidatedProvider(ctx, provider, key, scope)
 	}
 	var redaction [sha256.Size]byte
-	// MCP descriptor normalization uses the live secret registry.
-	if _, mcp := provider.(*MCPProvider); mcp {
+	if descriptorShare {
+		listings = descriptors
+		redaction = r.ProjectionRedactionRevision()
+	} else if _, mcp := provider.(*MCPProvider); mcp {
 		redaction = redact.SecretFingerprint()
 	}
 	return listings.load(ctx, key, redaction, func() ([]Descriptor, bool, error) {

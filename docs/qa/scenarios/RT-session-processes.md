@@ -83,6 +83,24 @@ identities protect their group without granting ancestry. A transient Linux cloc
 must be retried; the first successful projection remains stable. Legacy stop with an explicit
 terminate policy must complete cleanup after client disconnect, like waited stop.
 
+Launcher-first exit (#2046). Leave a verified ACP descendant in the recorded launcher group.
+Restart the isolated daemon after the launcher exits. Verify cleanup in Workspace and User scope.
+In Workspace scope, verify the descendant disappears from the session process list.
+Verify a separate retained process and a foreign member of the launcher group both survive.
+Use a different profile for the Workspace case and a different workspace for the User case.
+`TestDaemonRestartReapsOrphanedACPProcesses` owns these cases.
+
+After an unverified stop, let the orphan exit without a file change.
+Verify the next reconciliation settles the session. `TestReconciliationReadsOnlyChangedSessions`
+owns this case.
+
+On Linux, a group member can fork and exit during process enumeration.
+Verify that recovery requires another observation when an enumerated PID disappears before attribution.
+Verify that forks in other groups do not prevent settlement when the scan classifies all listed PIDs.
+`TestLinuxProcessGroup` covers both cases.
+If a new zombie appears during confirmation, verify that recovery checks the group again.
+A stable zombie must allow settlement. `TestSharedSessionStopOperation` covers this case.
+
 For a bulk archive, make one selected session detail unavailable and keep another readable.
 Only the unreadable target fails, with its error in the batch report; readable targets still run.
 Never mutate an unreadable target using its stale catalog summary. Single-target read failures

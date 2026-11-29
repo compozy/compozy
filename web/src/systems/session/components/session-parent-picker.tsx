@@ -11,7 +11,7 @@ import {
   CommandList,
 } from "@compozy/ui";
 
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionTitleOf } from "../hooks/use-session-display-title";
 import { sessionCanMakeTopLevel, sessionMoveUnderRefusal } from "../lib/session-reparent";
 import type { SessionPayload } from "../types";
 
@@ -49,7 +49,8 @@ export interface SessionParentPickerProps {
  */
 export function SessionParentPicker(props: SessionParentPickerProps) {
   const { open, onOpenChange, source } = props;
-  const title = source ? getSessionDisplayTitle(source) : "";
+  const titleOf = useSessionTitleOf(ownerScope(source));
+  const title = source ? titleOf(source) : "";
   const choosing = source !== null && sessionMoveUnderRefusal(source) === null;
   return (
     <CommandDialog
@@ -116,7 +117,17 @@ function stopCommandEnter(event: KeyboardEvent<HTMLButtonElement>) {
   if (event.key === "Enter") event.stopPropagation();
 }
 
+/** The source's owner: its candidates share it, so their agent labels come from its catalog. */
+function ownerScope(source: SessionPayload | null) {
+  return {
+    workspace: source?.workspace_id,
+    profile: source?.profile_name,
+    enabled: source !== null,
+  };
+}
+
 function SessionParentSearch({
+  source,
   title,
   candidates,
   search,
@@ -132,6 +143,7 @@ function SessionParentSearch({
   pending,
   onChoose,
 }: SessionParentPickerProps & { title: string }) {
+  const titleOf = useSessionTitleOf(ownerScope(source));
   const locked = pending || stale;
   return (
     <Command
@@ -175,9 +187,7 @@ function SessionParentSearch({
                     value={parent.id}
                   >
                     <CornerDownRight aria-hidden="true" className="text-subtle" />
-                    <span className="min-w-0 flex-1 truncate">
-                      {getSessionDisplayTitle(parent)}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate">{titleOf(parent)}</span>
                     <span className="ms-auto shrink-0 ps-3 text-micro text-subtle">
                       {parent.agent_name}
                     </span>

@@ -2,7 +2,7 @@ import { Time } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 import {
-  getSessionDisplayTitle,
+  useSessionDisplayTitle,
   SessionBadgeGlyph,
   sessionBadgeSignal,
   sessionBadgeWordClass,
@@ -37,12 +37,13 @@ export function OsPaletteSessionRow({ session, owner, workspaceLabel }: OsPalett
   const waitingOn = sessionWaitingOn(session);
   const signal = sessionBadgeSignal(session.badge, waitingOn);
   const agentName = session.agent_name?.trim() ?? "";
+  const title = useSessionDisplayTitle(session);
   return (
     <>
       <SessionBadgeGlyph badge={session.badge} waitingOn={waitingOn} />
       <span className="flex min-w-0 flex-col gap-1">
         <span className="truncate text-small-body leading-none font-medium text-fg-strong">
-          {getSessionDisplayTitle(session)}
+          {title}
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-eyebrow leading-snug text-subtle">
           <span

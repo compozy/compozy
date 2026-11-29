@@ -3,6 +3,7 @@ package procutil
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"time"
 )
@@ -16,6 +17,7 @@ type ScannedProcess struct {
 	Argv0, Command, CWD                 string
 	ConnectorExecutable                 string
 	RemoteConnector                     bool
+	AttributionUnreadable               bool
 	Ports                               []int
 	Zombie                              bool
 }
@@ -29,13 +31,22 @@ type ProcessSnapshot struct {
 
 func ScanProcesses(ctx context.Context) (ProcessSnapshot, error) {
 	start := time.Now()
-	processes, supported, err := scanProcesses(ctx, true)
+	processes, supported, err := scanProcesses(ctx, true, 0)
 	return ProcessSnapshot{
 		Supported: supported,
 		ScannedAt: start.UTC(),
 		Duration:  time.Since(start),
 		Processes: processes,
 	}, err
+}
+
+// ScanProcessGroup reads attribution markers only for processes in the specified group.
+// The second result reports whether the scan can be used to verify absence.
+func ScanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
+	if pgid <= 1 {
+		return nil, false, errors.New("process group ID must exceed 1")
+	}
+	return scanProcessGroup(ctx, pgid)
 }
 
 func processMarkers(p *ScannedProcess, env []byte) {
@@ -62,7 +73,7 @@ func processMarkers(p *ScannedProcess, env []byte) {
 // ScanProcessTree reads host-wide lineage without loading process environments.
 func ScanProcessTree(ctx context.Context) (ProcessSnapshot, error) {
 	start := time.Now()
-	rows, supported, err := scanProcesses(ctx, false)
+	rows, supported, err := scanProcesses(ctx, false, 0)
 	return ProcessSnapshot{
 		Supported: supported,
 		ScannedAt: start.UTC(),

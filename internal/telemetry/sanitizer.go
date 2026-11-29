@@ -170,6 +170,8 @@ func (s *sanitizer) enum(key attribute.Key) valueSet {
 	switch key {
 	case AttrOutcome:
 		return outcomes
+	case AttrMCPProjectionLoop:
+		return mcpProjectionLoops
 	case AttrTokenType:
 		return tokenTypes
 	case AttrCostStatus:

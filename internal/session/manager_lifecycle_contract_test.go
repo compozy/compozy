@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -3128,16 +3129,16 @@ func TestSharedSessionStopOperation(t *testing.T) {
 				observed = started.Add(time.Hour)
 			}
 			identityErr, signalErr := errors.New("identity unavailable"), errors.New("signal failed")
-			verify := func(*AgentProcess) (bool, error) {
+			verify := func(context.Context, *AgentProcess) (bool, error) {
 				if tc.mode == "unknown" {
 					return false, identityErr
 				}
 				return exited || !procutil.MatchesObservedStartTime(observed, started), nil
 			}
 			var signals []syscall.Signal
-			signalProcess := func(pid int, signal syscall.Signal) error {
-				if pid != 1001 {
-					return fmt.Errorf("unexpected orphan signal target: %d", pid)
+			signalProcess := func(_ context.Context, proc *AgentProcess, signal syscall.Signal) error {
+				if proc.PID != 1001 {
+					return fmt.Errorf("unexpected orphan signal target: %d", proc.PID)
 				}
 				signals = append(signals, signal)
 				switch tc.mode {
@@ -3154,10 +3155,10 @@ func TestSharedSessionStopOperation(t *testing.T) {
 			proc := NewAgentProcess(AgentProcessOptions{Done: make(chan struct{})})
 			proc.PID, proc.StartedAt = 1001, started
 			outcome, err := h.manager.runTerminationLadder(testutil.Context(t), proc, terminationTarget{
-				cooperative: func(context.Context, *AgentProcess) error { return ErrSessionNotActive },
-				forced:      recoveredProcessSignal(syscall.SIGTERM, verify, signalProcess),
-				kill:        recoveredProcessSignal(syscall.SIGKILL, verify, signalProcess),
-				verifyExit:  verify,
+				cooperative:       func(context.Context, *AgentProcess) error { return ErrSessionNotActive },
+				forced:            recoveredProcessSignal(syscall.SIGTERM, verify, signalProcess),
+				kill:              recoveredProcessSignal(syscall.SIGKILL, verify, signalProcess),
+				verifyExitContext: verify,
 			})
 			if outcome.Verified != tc.verified || (err == nil) != tc.verified ||
 				!slices.Equal(signals, tc.wantSignals) {
@@ -3171,6 +3172,171 @@ func TestSharedSessionStopOperation(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should defer exit when a second group scan finds a surviving descendant", func(t *testing.T) {
+		t.Parallel()
+		scans := 0
+		exited, err := verifyRecoveredGroupExit(t.Context(), func(context.Context) (recoveredGroupMembers, error) {
+			scans++
+			if scans == 1 {
+				return recoveredGroupMembers{}, nil
+			}
+			return recoveredGroupMembers{owned: []procutil.ScannedProcess{{PID: 1002}}}, nil
+		})
+		if err != nil || exited {
+			t.Fatalf("group exit verified = %v, error = %v", exited, err)
+		}
+	})
+
+	t.Run("Should wait for another group scan when a new zombie appears", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 8, 11, 12, 0, 0, 0, time.UTC)
+		first := recoveredGroupMembers{zombies: map[int]time.Time{1002: start}}
+		second := recoveredGroupMembers{zombies: map[int]time.Time{1002: start, 1003: start.Add(time.Second)}}
+		for _, tc := range []struct {
+			observed recoveredGroupMembers
+			want     bool
+		}{
+			{observed: first, want: false},
+			{observed: second, want: true},
+		} {
+			scans := 0
+			exited, err := verifyRecoveredGroupExit(t.Context(), func(context.Context) (recoveredGroupMembers, error) {
+				scans++
+				if scans == 1 {
+					return tc.observed, nil
+				}
+				return second, nil
+			})
+			if err != nil || exited != tc.want {
+				t.Fatalf("group exit verified = %v, error = %v; want %v", exited, err, tc.want)
+			}
+		}
+	})
+
+	for _, name := range []string{"workspace differs", "process predates launcher"} {
+		t.Run("Should reject recovered ACP ownership when the "+name, func(t *testing.T) {
+			t.Parallel()
+			start := time.Date(2026, 8, 11, 12, 0, 0, 0, time.UTC)
+			group := recoveredACPGroup{home: "/compozy", meta: &store.SessionMeta{
+				ID: "sess-owned", WorkspaceID: "ws-owned", ProfileID: "profile-owned",
+				Liveness: &store.SessionLivenessMeta{SubprocessPID: 1001, SubprocessStartedAt: &start},
+			}}
+			observed := procutil.ScannedProcess{
+				PID: os.Getpid() + 1, PGID: 1001, StartedAt: start, Home: group.home,
+				SessionID: group.meta.ID, Workspace: group.meta.WorkspaceID, Profile: group.meta.ProfileID,
+			}
+			if observed.PID == observed.PGID {
+				observed.PID++
+			}
+			if !group.owns(observed) {
+				t.Fatal("fixture does not have ACP ownership")
+			}
+			if name == "workspace differs" {
+				observed.Workspace = "ws-foreign"
+			} else {
+				observed.StartedAt = start.Add(-time.Minute)
+			}
+			if group.owns(observed) {
+				t.Fatalf("accepted invalid ACP ownership: %+v", observed)
+			}
+		})
+	}
+
+	t.Run("Should keep a live launcher pending in a different process group", func(t *testing.T) {
+		t.Parallel()
+		if !scansRecoveredACPGroup() {
+			t.Skip("requires Unix process attribution")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "sleep", "30")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := cmd.Wait(); err != nil {
+				if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+					t.Errorf("wait for launcher fixture: %v", err)
+				}
+			}
+		})
+		launcher, err := procutil.InspectProcess(cmd.Process.Pid)
+		if err != nil || launcher.PGID == launcher.PID {
+			t.Fatalf("fixture requires a live launcher in a different group: %+v, %v", launcher, err)
+		}
+		m := newHarness(t).manager
+		proc, target := m.recoveredTerminationTarget(&store.SessionMeta{Liveness: &store.SessionLivenessMeta{
+			SubprocessPID: launcher.PID, SubprocessStartedAt: &launcher.StartedAt,
+		}})
+		if exited, err := target.verifyExitContext(t.Context(), proc); err != nil || exited {
+			t.Fatalf("launcher exit verified = %v, error = %v", exited, err)
+		}
+	})
+
+	t.Run("Should signal a late ACP descendant during the same stop phase", func(t *testing.T) {
+		t.Parallel()
+		if !scansRecoveredACPGroup() {
+			t.Skip("requires Unix process attribution")
+		}
+		home := t.TempDir()
+		ready, childFile := filepath.Join(home, "ready"), filepath.Join(home, "child")
+		// Keep the launcher context active until cleanup calls Wait.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), testutil.Scaled(t, 5*time.Second))
+		t.Cleanup(cancel)
+		cmd := exec.CommandContext(ctx, "sh", "-c", `
+			trap 'sleep 30 & printf "%s\n" "$!" > "$2"; exit 0' TERM
+			: > "$1"
+			while :; do sleep 1; done`, "launcher", ready, childFile)
+		cmd.Env = append(os.Environ(), "COMPOZY_HOME="+home, "COMPOZY_SESSION_ID=sess-late-child",
+			"COMPOZY_PROFILE_ID=profile-late-child", "COMPOZY_WORKSPACE_ID=ws-late-child")
+		procutil.ConfigureCommandProcessGroup(cmd)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := cmd.Wait(); err != nil {
+				if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+					t.Errorf("wait for launcher fixture: %v", err)
+				}
+			}
+		})
+		testutil.Eventually(t, "launcher trap", time.Second, func() bool {
+			_, err := os.Stat(ready)
+			return err == nil
+		})
+		launcher, err := procutil.InspectProcess(cmd.Process.Pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := Manager{homePaths: compozyconfig.HomePaths{HomeDir: home}}
+		proc, target := m.recoveredTerminationTarget(&store.SessionMeta{
+			ID: "sess-late-child", WorkspaceID: "ws-late-child", ProfileID: "profile-late-child",
+			Liveness: &store.SessionLivenessMeta{SubprocessPID: launcher.PID, SubprocessStartedAt: &launcher.StartedAt},
+		})
+		phaseErr := target.forced(ctx, proc)
+		data, err := os.ReadFile(childFile)
+		if err != nil {
+			t.Fatalf("read late child PID: %v, stop phase: %v", err, phaseErr)
+		}
+		childPID, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		child, err := procutil.InspectProcess(childPID)
+		if err == nil && !child.Zombie && child.PGID == launcher.PID {
+			t.Cleanup(func() {
+				if err := procutil.SignalScannedGroupMembers(
+					context.Background(), []procutil.ScannedProcess{child}, syscall.SIGKILL,
+				); err != nil {
+					t.Errorf("kill late fixture child: %v", err)
+				}
+			})
+		}
+		if phaseErr != nil || (!errors.Is(err, procutil.ErrProcessIdentityGone) && (err != nil || !child.Zombie)) {
+			t.Fatalf("late child survived TERM: %+v, inspect: %v, stop phase: %v", child, err, phaseErr)
+		}
+	})
 
 	for _, tc := range []struct {
 		previousState State
@@ -3221,7 +3387,12 @@ func TestSharedSessionStopOperation(t *testing.T) {
 						}
 					} else {
 						meta := readMeta(t, active.MetaPath())
-						classified, changed := ClassifyInactiveMetaForRecovery(manager.now(), &meta)
+						classified, changed := ClassifyInactiveMetaForRecovery(
+							ctx,
+							manager.now(),
+							manager.homePaths.HomeDir,
+							&meta,
+						)
 						if !changed {
 							t.Fatal("expected interrupted metadata classification")
 						}

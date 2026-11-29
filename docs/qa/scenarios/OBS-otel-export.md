@@ -276,3 +276,22 @@ concurrent read; `TestReferenceExtensionsEndToEnd` exercises daemon startup with
 | Sanitizer fallbacks (`compozy.unknown`, `other`, `custom`, `invalid`, omitted ids, no exemplars, empty descriptions) | UT-022 `TestSanitizingSpanExporterRebuildsSpanFields`; UT-046 `TestSanitizingSpanExporterAppliesPerKeyFallbackPolicy`, `TestSanitizingMetricExporterAppliesPerKeyFallbackPolicy`; UT-039 `TestSanitizingSpanExporterEnforcesNameAndScopeRegistries`; `TestSanitizingExportersCheckEveryExportedStringForSecrets`; `TestSanitizingSpanExporterFailsClosedWithZeroRegistries`; UT-024 `TestSanitizingMetricExporterExportsNoExemplars`; IT-014/E2E-003 `TestDaemonE2EOTelExportCarriesNoContent` | covered |
 | Client propagation (unsampled `-00`, daemon-origin only) | UT-060–UT-064 (`api-client.test.ts`, desktop `runtime-health-monitor` tests); `terminal-api.test.ts` daemon-request traceparent; IT-013 `TestRequestTracingHonorsTraceParentOverHTTPAndUDS` | covered: every web daemon request goes through `daemonFetch` (e434ff7fd, 47b40a7b4); EventSource streams carry none |
 | Model attribute | UT-046 (policy), `TestTelemetryModelClassesFollowTheCatalog`, `TestModelLabelClassifiesWhenMetricsRecord` | covered: catalog classifier wired (BUG-20261111-otel-model-exports-other, fixed); first turns on a fresh home may export `other` |
+
+## MCP projection observation counts
+
+1. Start an isolated daemon with OTLP metrics enabled.
+2. Bind 22 sessions with a hosted MCP catalog. Keep each hosted stream open.
+3. Commit unrelated global database writes throughout the sample.
+4. Wait for multiple refresh cycles and one metrics export.
+5. Read `compozy.mcp.projection.observations` for each loop and outcome.
+6. Record the total and declined count for each loop.
+7. Use the same workload and interval for the baseline and fix.
+
+The counter has two attributes, `compozy.mcp.projection.loop` and `compozy.outcome`.
+The loop values are `hosted_stream` and `session_summary`. An unchanged projection
+increases `reused`. A declined read increases the applicable `declined_*` count.
+
+Pass when both loops serve every bind and the collector reports one outcome per
+bind per refresh. In the CI convergence test, six refreshes for 22 binds produce
+132 observations per loop. The test uses real SQLite writes and an OTLP collector.
+Calculate the declined share from the exported counts. The share can vary with load.

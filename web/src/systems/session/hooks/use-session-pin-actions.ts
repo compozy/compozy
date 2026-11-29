@@ -5,7 +5,7 @@ import { toast } from "@compozy/ui";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import { setSessionPinned } from "../adapters/session-pin-api";
-import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { useSessionTitleOf } from "./use-session-display-title";
 import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
 import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
@@ -31,6 +31,7 @@ export function useSessionPinActions(
   focusSession: (sessionId: string, pinned: boolean) => void,
   computerOf?: (session: SessionPayload) => ComputerId | undefined
 ): SessionPinActions {
+  const titleOf = useSessionTitleOf();
   const queryClient = useQueryClient();
   const request = useAbortableMutationRequest();
   const [announcement, setAnnouncement] = useState("");
@@ -65,12 +66,12 @@ export function useSessionPinActions(
     onSuccess: async (_data, { session, pinned, computerId }) => {
       const workspace = requireWorkspace(session.workspace_id ?? "");
       await invalidateSessionMutationQueries(queryClient, workspace, session.id, computerId);
-      const title = getSessionDisplayTitle(session);
+      const title = titleOf(session);
       setAnnouncement(pinned ? `Pinned ${title}.` : `Unpinned ${title}.`);
       focusSession(sessionRowKeyFor(session, computerId), pinned);
     },
     onError: (_error, { session, pinned }) => {
-      const title = getSessionDisplayTitle(session);
+      const title = titleOf(session);
       toast.error(
         pinned ? `Couldn't pin ${title}. Try again.` : `Couldn't unpin ${title}. Try again.`
       );

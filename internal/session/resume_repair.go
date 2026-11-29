@@ -62,7 +62,7 @@ func (m *Manager) repairInactiveMeta(
 		}
 	}()
 
-	classified, changed := ClassifyInactiveMetaForRecovery(m.now(), &meta)
+	classified, changed := ClassifyInactiveMetaForRecovery(ctx, m.now(), m.homePaths.HomeDir, &meta)
 	if !changed {
 		err := m.persistRecoveryCatalog(ctx, &meta)
 		return meta, err

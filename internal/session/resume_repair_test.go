@@ -151,7 +151,7 @@ func TestClassifyInactiveMetaForRecoveryReleasedRuntime(t *testing.T) {
 			ACPSessionID:  stringPointer("acp-released"),
 			Liveness:      &store.SessionLivenessMeta{},
 		}
-		got, changed := ClassifyInactiveMetaForRecovery(time.Now().UTC(), &meta)
+		got, changed := ClassifyInactiveMetaForRecovery(t.Context(), time.Now().UTC(), "", &meta)
 		if !changed || got.State != string(StateStopped) || got.StopVerificationFailed || got.Failure != nil {
 			t.Fatalf("released runtime = %s, verification failed %t, failure %#v", got.State,
 				got.StopVerificationFailed, got.Failure)
@@ -183,7 +183,7 @@ func TestClassifyInactiveMetaForRecoveryReleasedRuntime(t *testing.T) {
 						SubprocessPID: os.Getpid(), SubprocessStartedAt: &tc.started,
 					},
 				}
-				got, changed := ClassifyInactiveMetaForRecovery(time.Now().UTC(), &meta)
+				got, changed := ClassifyInactiveMetaForRecovery(t.Context(), time.Now().UTC(), "", &meta)
 				if !changed || got.State != string(tc.want) ||
 					got.StopVerificationFailed != (tc.want == StateStopping) {
 					t.Fatalf("interrupted release = %s, verification failed %t", got.State, got.StopVerificationFailed)
@@ -204,7 +204,7 @@ func TestClassifyInactiveMetaForRecoveryReleasedRuntime(t *testing.T) {
 			ACPSessionID:      stringPointer("acp-exited"),
 			Liveness:          &store.SessionLivenessMeta{},
 		}
-		got, _ := ClassifyInactiveMetaForRecovery(time.Now().UTC(), &meta)
+		got, _ := ClassifyInactiveMetaForRecovery(t.Context(), time.Now().UTC(), "", &meta)
 		if got.StopReason != nil && *got.StopReason == store.StopShutdown {
 			t.Fatalf("exited runtime classified as a clean shutdown: %#v", got)
 		}
@@ -222,12 +222,12 @@ func TestClassifyInactiveMetaForRecoveryPreservesFailureDetails(t *testing.T) {
 				Failure: &store.SessionFailure{Kind: store.FailureProviderAuth, Summary: "provider login required"},
 			}
 			now := time.Now()
-			first, changed := ClassifyInactiveMetaForRecovery(now, &meta)
+			first, changed := ClassifyInactiveMetaForRecovery(t.Context(), now, "", &meta)
 			if !changed || first.State != string(StateStopping) || !interruptedStartupMeta(&first) ||
 				first.Failure.Kind != store.FailureProviderAuth || first.Failure.Summary != meta.Failure.Summary {
 				t.Fatalf("startup inventory lost provider failure or startup attribution: %#v", first)
 			}
-			second, changed := ClassifyInactiveMetaForRecovery(now, &first)
+			second, changed := ClassifyInactiveMetaForRecovery(t.Context(), now, "", &first)
 			if changed || !interruptedStartupMeta(&second) || !second.StopVerificationFailed ||
 				second.Failure.Kind != store.FailureProviderAuth || second.Failure.Summary != meta.Failure.Summary {
 				t.Fatalf("repeated inventory changed startup evidence: %#v", second)
@@ -241,7 +241,7 @@ func TestClassifyInactiveMetaForRecoveryPreservesFailureDetails(t *testing.T) {
 				func(t *testing.T) {
 					t.Parallel()
 					meta := store.SessionMeta{State: string(state), Liveness: liveness}
-					recovered, changed := ClassifyInactiveMetaForRecovery(time.Now(), &meta)
+					recovered, changed := ClassifyInactiveMetaForRecovery(t.Context(), time.Now(), "", &meta)
 					if !changed || recovered.State != string(StateStopping) || !recovered.StopVerificationFailed {
 						t.Fatalf("missing identity fabricated terminal state: %#v", recovered)
 					}
@@ -253,7 +253,12 @@ func TestClassifyInactiveMetaForRecoveryPreservesFailureDetails(t *testing.T) {
 	t.Run("Should retain unverified stop attention when process identity is unavailable", func(t *testing.T) {
 		t.Parallel()
 		meta := store.SessionMeta{State: string(StateStopping), StopVerificationFailed: true}
-		recovered, _ := ClassifyInactiveMetaForRecovery(time.Date(2026, 4, 25, 12, 0, 0, 0, time.UTC), &meta)
+		recovered, _ := ClassifyInactiveMetaForRecovery(
+			t.Context(),
+			time.Date(2026, 4, 25, 12, 0, 0, 0, time.UTC),
+			"",
+			&meta,
+		)
 		if recovered.State != string(StateStopping) || !recovered.StopVerificationFailed {
 			t.Fatalf("unverified stop lost its exit-proof requirement: %#v", recovered)
 		}
@@ -279,7 +284,7 @@ func TestClassifyInactiveMetaForRecoveryPreservesFailureDetails(t *testing.T) {
 				meta := store.SessionMeta{State: string(StateActive), Liveness: &store.SessionLivenessMeta{
 					SubprocessPID: os.Getpid(), SubprocessStartedAt: &tc.started,
 				}}
-				recovered, changed := ClassifyInactiveMetaForRecovery(started.Add(time.Hour), &meta)
+				recovered, changed := ClassifyInactiveMetaForRecovery(t.Context(), started.Add(time.Hour), "", &meta)
 				if !changed || recovered.State != string(tc.want) ||
 					recovered.StopVerificationFailed != (tc.want == StateStopping) {
 					t.Fatalf("recovery state = %q, changed=%t", recovered.State, changed)
@@ -314,7 +319,7 @@ func TestClassifyInactiveMetaForRecoveryPreservesFailureDetails(t *testing.T) {
 				},
 			}
 
-			repaired, changed := ClassifyInactiveMetaForRecovery(now, &meta)
+			repaired, changed := ClassifyInactiveMetaForRecovery(t.Context(), now, "", &meta)
 			if !changed {
 				t.Fatal("ClassifyInactiveMetaForRecovery() changed = false, want true")
 			}

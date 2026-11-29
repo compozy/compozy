@@ -8,21 +8,37 @@ interface SessionDisplayIdentity {
   instance_id?: string | null;
 }
 
+/** The agent's display label (`display_name`, else the humanized slug) for a catalog-known name. */
+export type SessionAgentLabelOf = (agentName: string) => string | null | undefined;
+
 export const UNTITLED_SESSION_TITLE = "New session";
 
 /**
  * An operator's untitled session reads as "New session" until it earns a title. A session an
  * automation, an always-on agent, or another agent started keeps its origin name instead,
- * even when that name is the agent's, so the operator can tell who created it.
+ * even when that name is the agent's, so the operator can tell who created it. The origin
+ * name is the agent's display label when `agentLabelOf` knows it, else the raw agent name.
  */
-export function getSessionDisplayTitle(session: SessionDisplayIdentity): string {
+export function getSessionDisplayTitle(
+  session: SessionDisplayIdentity,
+  agentLabelOf?: SessionAgentLabelOf
+): string {
   const persistedName = session.name?.trim();
   const agentName = session.agent_name?.trim();
   const named = persistedName && persistedName !== session.id ? persistedName : "";
   if (!hasNonOperatorOrigin(session)) {
     return named && named !== agentName ? named : UNTITLED_SESSION_TITLE;
   }
-  return named || agentName || UNTITLED_SESSION_TITLE;
+  if (named) return named;
+  if (!agentName) return UNTITLED_SESSION_TITLE;
+  return agentLabelOf?.(agentName)?.trim() || agentName;
+}
+
+/** Whether the title falls back to the agent, so only those reads need the agent catalog. */
+export function sessionTitleNamesAgent(session: SessionDisplayIdentity): boolean {
+  const persistedName = session.name?.trim();
+  const named = persistedName && persistedName !== session.id;
+  return hasNonOperatorOrigin(session) && !named && Boolean(session.agent_name?.trim());
 }
 
 function hasNonOperatorOrigin(session: SessionDisplayIdentity): boolean {

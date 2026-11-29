@@ -57,4 +57,6 @@ export interface SessionSelectionMoveUnder {
   /** Selected sessions that can move under at least one of the parents. */
   movable: number;
   onMoveUnder: (parent: SessionPayload) => void;
+  /** A parent's title as its row shows it, with the agent catalog's display label. */
+  titleOf: (parent: SessionPayload) => string;
 }

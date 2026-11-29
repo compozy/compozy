@@ -78,6 +78,8 @@ const (
 	AttrErrorType      attribute.Key = "error.type"
 )
 
+const AttrMCPProjectionLoop attribute.Key = "compozy.mcp.projection.loop"
+
 // Values substituted by the per-key fallback policy.
 const (
 	ValueOther   = "other"
@@ -95,6 +97,24 @@ const (
 	OutcomeUnbound     = "unbound"
 	OutcomeAfterRun    = "after_run"
 	OutcomeSetupFailed = "setup_failed"
+)
+
+// Registered MCP projection observation outcomes.
+const (
+	OutcomeProjectionReused           = "reused"
+	OutcomeProjectionRebuilt          = "rebuilt_changed"
+	OutcomeProjectionDeclinedBudget   = "declined_budget"
+	OutcomeProjectionDeclinedBusy     = "declined_busy"
+	OutcomeProjectionDeclinedMissing  = "declined_capability_absent"
+	OutcomeProjectionDeclinedNotLive  = "declined_not_live"
+	OutcomeProjectionDeclinedUnstable = "declined_unstable"
+	OutcomeProjectionDeclinedError    = "declined_error"
+)
+
+// Registered MCP projection loop names.
+const (
+	MCPProjectionHostedStream   = "hosted_stream"
+	MCPProjectionSessionSummary = "session_summary"
 )
 
 // Registered AttrTokenType values.
@@ -132,6 +152,8 @@ const (
 	MetricAgentActive          = "compozy.agent.active"
 	MetricUptime               = "compozy.uptime"
 )
+
+const MetricMCPProjectionObservations = "compozy.mcp.projection.observations"
 
 const (
 	acpSpanPrefix  = "acp "
@@ -178,9 +200,13 @@ var (
 	outcomes = newValueSet(
 		OutcomeOK, OutcomeError, OutcomeCancelled, OutcomeApproved, OutcomeDenied, OutcomeUnbound,
 		OutcomeAfterRun, OutcomeSetupFailed,
+		OutcomeProjectionReused, OutcomeProjectionRebuilt, OutcomeProjectionDeclinedBudget,
+		OutcomeProjectionDeclinedBusy, OutcomeProjectionDeclinedMissing, OutcomeProjectionDeclinedNotLive,
+		OutcomeProjectionDeclinedUnstable, OutcomeProjectionDeclinedError,
 	)
-	tokenTypes   = newValueSet(TokenInput, TokenOutput, TokenCacheRead, TokenCacheWrite)
-	costStatuses = newValueSet(CostActual, CostEstimated)
+	mcpProjectionLoops = newValueSet(MCPProjectionHostedStream, MCPProjectionSessionSummary)
+	tokenTypes         = newValueSet(TokenInput, TokenOutput, TokenCacheRead, TokenCacheWrite)
+	costStatuses       = newValueSet(CostActual, CostEstimated)
 	// toolRisks mirrors tools.RiskClass; internal/tools is instrumented with this package, so it cannot
 	// be imported here.
 	toolRisks    = newValueSet("read", "mutating", "open_world", "destructive")
@@ -275,4 +301,7 @@ var instruments = map[string]instrument{
 	MetricSessionActive:      {kind: kindGauge, unit: "{session}", keys: newKeySet()},
 	MetricAgentActive:        {kind: kindGauge, unit: "{agent}", keys: newKeySet()},
 	MetricUptime:             {kind: kindGauge, unit: "s", keys: newKeySet()},
+	MetricMCPProjectionObservations: {
+		kind: kindCounter, unit: "{observation}", keys: newKeySet(AttrMCPProjectionLoop, AttrOutcome),
+	},
 }

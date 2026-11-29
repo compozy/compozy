@@ -7,12 +7,16 @@ import (
 	"errors"
 )
 
-func scanProcesses(context.Context, bool) ([]ScannedProcess, bool, error) {
+func scanProcesses(context.Context, bool, int) ([]ScannedProcess, bool, error) {
 	return []ScannedProcess{}, false, nil
 }
 
 func scanProcessDescendants(ctx context.Context, _, _ []int) ([]ScannedProcess, bool, error) {
-	return scanProcesses(ctx, false)
+	return scanProcesses(ctx, false, 0)
+}
+
+func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
+	return scanProcesses(ctx, true, pgid)
 }
 
 func enrichProcesses(context.Context, []ScannedProcess) {}

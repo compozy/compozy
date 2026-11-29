@@ -5,7 +5,7 @@ import { Button, StatusDot } from "@compozy/ui";
 import { SessionThread } from "@/components/assistant-ui/session-thread";
 import {
   canPromptSession,
-  getSessionDisplayTitle,
+  useSessionDisplayTitle,
   isSessionRunning,
   SessionChatRuntimeProvider,
   SessionPromptRuntimeProvider,
@@ -32,7 +32,7 @@ export function HostedPhoneSessionView({
   onBack,
   onOpenTerminal,
 }: HostedPhoneSessionViewProps) {
-  const title = getSessionDisplayTitle(session);
+  const title = useSessionDisplayTitle(session);
   const workspaceId = session.workspace_id?.trim() ?? "";
   const canPrompt = canPromptSession(session) && workspaceId !== "";
   const running = isSessionRunning(session);

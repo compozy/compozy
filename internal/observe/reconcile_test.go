@@ -4,13 +4,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/soul"
 	speedpkg "github.com/compozy/compozy/internal/speed"
@@ -1035,6 +1042,99 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 		}
 		if _, read, unchanged := reconcile(); read != 1 || unchanged != 1 {
 			t.Fatalf("after the restored row read=%d unchanged=%d, want its proof recorded", read, unchanged)
+		}
+	})
+
+	t.Run("Should recheck an unfinished stop after its orphan exits without a file change", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("requires Unix process attribution")
+		}
+		h := newHarness(t)
+		ctx := testutil.Context(t)
+		meta := store.SessionMeta{
+			ID: "sess-stopping", ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+			Provider: "claude", AgentName: "coder", State: string(session.StateStopping),
+			RuntimeStatus: store.SessionRuntimeReady, StopVerificationFailed: true,
+			StopReason: new(store.StopAgentCrashed), CreatedAt: h.now, UpdatedAt: h.now,
+		}
+		childFile := filepath.Join(t.TempDir(), "child")
+		cmd := exec.CommandContext(ctx, "sh", "-c", `sleep 30 & printf '%s\n' "$!" > "$1"; wait`, "launcher", childFile)
+		cmd.Env = append(os.Environ(), "COMPOZY_HOME="+h.home.HomeDir, "COMPOZY_SESSION_ID="+meta.ID,
+			"COMPOZY_PROFILE_ID="+meta.ProfileID, "COMPOZY_WORKSPACE_ID="+meta.WorkspaceID)
+		procutil.ConfigureCommandProcessGroup(cmd)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = cmd.Process.Kill()
+			if cmd.ProcessState == nil {
+				_ = cmd.Wait()
+			}
+		})
+		launcher, err := procutil.InspectProcess(cmd.Process.Pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var childPID int
+		testutil.Eventually(t, "launcher child PID", 5*time.Second, func() bool {
+			data, err := os.ReadFile(childFile)
+			childPID, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+			return err == nil && strings.HasSuffix(string(data), "\n") && childPID > 1
+		})
+		child, err := procutil.InspectProcess(childPID)
+		if err != nil || child.Zombie || child.PGID != launcher.PID {
+			t.Fatalf("inspect fixture child: %+v, %v", child, err)
+		}
+		stopChild := func(ctx context.Context) error {
+			return procutil.SignalScannedGroupMembers(ctx, []procutil.ScannedProcess{child}, syscall.SIGKILL)
+		}
+		t.Cleanup(func() {
+			if err := stopChild(context.Background()); err != nil {
+				t.Errorf("kill fixture child: %v", err)
+			}
+		})
+		if err := cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+				t.Fatal(err)
+			}
+		}
+		meta.Liveness = &store.SessionLivenessMeta{
+			SubprocessPID: launcher.PID, SubprocessStartedAt: &launcher.StartedAt,
+		}
+		metaPath := store.SessionMetaFile(filepath.Join(h.home.SessionsDir, meta.ID))
+		if err := store.WriteSessionMeta(metaPath, &meta); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(metaPath, old, old); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, err := h.observer.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+			pending, err := store.ReadSessionMeta(metaPath)
+			if err != nil || pending.State != string(session.StateStopping) || !pending.StopVerificationFailed {
+				t.Fatalf("reconcile settled a live orphan: %+v, %v", pending, err)
+			}
+		}
+		if err := stopChild(ctx); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Eventually(t, "orphan exit", 5*time.Second, func() bool {
+			current, err := procutil.InspectProcess(childPID)
+			return errors.Is(err, procutil.ErrProcessIdentityGone) || (err == nil && current.Zombie)
+		})
+		if _, err := h.observer.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		settled, err := store.ReadSessionMeta(metaPath)
+		if err != nil || settled.State != string(session.StateStopped) || settled.StopVerificationFailed {
+			t.Fatalf("reconcile did not settle after orphan exit: %+v, %v", settled, err)
 		}
 	})
 }

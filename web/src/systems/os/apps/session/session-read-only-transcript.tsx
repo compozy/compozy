@@ -1,6 +1,6 @@
 import { useTopbarSlot } from "@compozy/ui";
 import {
-  getSessionDisplayTitle,
+  useSessionDisplayTitle,
   SessionChatRuntimeProvider,
   type SessionPayload,
 } from "@/systems/session";
@@ -19,7 +19,8 @@ export function SessionReadOnlyTranscript({
 }) {
   const workspaceId = session.workspace_id?.trim() ?? "";
   const liveDataEnabled = liveTailEnabled && workspaceId !== "";
-  useTopbarSlot({ crumb: getSessionDisplayTitle(session) });
+  const title = useSessionDisplayTitle(session);
+  useTopbarSlot({ crumb: title });
   return (
     <SessionChatRuntimeProvider
       sessionId={session.id}

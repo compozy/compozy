@@ -2,11 +2,18 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
 	"strings"
 	"sync"
+)
+
+var (
+	ErrProjectionObservationUnavailable = errors.New("tools: projection observation is unavailable")
+	ErrProjectionSessionNotLive         = errors.New("tools: projection session is absent from memory and storage")
+	ErrProjectionObservationUnstable    = errors.New("tools: projection inputs changed during the read")
 )
 
 // ProjectionObservation records the bounded changes a stream must check in addition to its epoch.
@@ -23,7 +30,7 @@ type projectionSharedObservation struct {
 
 type projectionPolicyObserver interface {
 	// ProjectionPolicyIdentity returns a comparable token without resolving a policy.
-	ProjectionPolicyIdentity(context.Context, Scope) (any, bool)
+	ProjectionPolicyIdentity(context.Context, Scope) (any, error)
 }
 
 type nativeProjectionBuildKey struct{}
@@ -128,16 +135,16 @@ func (r *RuntimeRegistry) HasProjectionPolicyObserver() bool {
 
 // ObserveProjection reads the mutable inputs separately from policy resolution or projection.
 // The caller rotates listings at its refresh interval and on epoch changes.
-func (r *RuntimeRegistry) ObserveProjection(ctx context.Context, scope Scope) (ProjectionObservation, bool) {
+func (r *RuntimeRegistry) ObserveProjection(ctx context.Context, scope Scope) (ProjectionObservation, error) {
 	listings, ok := ctx.Value(projectionListingsKey{}).(*ProjectionListings)
 	if !ok || scope.Operator || !r.usePolicyInput {
-		return ProjectionObservation{}, false
+		return ProjectionObservation{}, ErrProjectionObservationUnavailable
 	}
 	if !cachedMCPProjection(ctx) {
 		for _, provider := range r.providers {
 			if _, mcp := provider.(*MCPProvider); mcp {
 				// Without a catalog observer, a full stream read can discover new descriptors.
-				return ProjectionObservation{}, false
+				return ProjectionObservation{}, ErrProjectionObservationUnavailable
 			}
 		}
 	}
@@ -145,11 +152,12 @@ func (r *RuntimeRegistry) ObserveProjection(ctx context.Context, scope Scope) (P
 	if r.policyResolver != nil {
 		observer, ok := r.policyResolver.(projectionPolicyObserver)
 		if !ok {
-			return ProjectionObservation{}, false
+			return ProjectionObservation{}, ErrProjectionObservationUnavailable
 		}
-		policy, ok = observer.ProjectionPolicyIdentity(ctx, scope)
-		if !ok {
-			return ProjectionObservation{}, false
+		var err error
+		policy, err = observer.ProjectionPolicyIdentity(ctx, scope)
+		if err != nil {
+			return ProjectionObservation{}, err
 		}
 	}
 	key := projectionObservationKey{r, r.ExternalProjectionScopeKey(scope)}
@@ -164,10 +172,10 @@ func (r *RuntimeRegistry) ObserveProjection(ctx context.Context, scope Scope) (P
 		return projectionSharedObservation{external: external, native: global}, err == nil, err
 	})
 	if err != nil {
-		return ProjectionObservation{}, false
+		return ProjectionObservation{}, err
 	}
 	local := r.nativeProjectionObservations(ctx, scope, false)
-	return ProjectionObservation{Policy: policy, Shared: shared, Scoped: local}, ctx.Err() == nil
+	return ProjectionObservation{Policy: policy, Shared: shared, Scoped: local}, ctx.Err()
 }
 
 type projectionObservationKey struct {
