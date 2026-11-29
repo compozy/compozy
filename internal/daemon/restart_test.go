@@ -1636,6 +1636,7 @@ func TestRestartExecutableSurvivesBinarySwap(t *testing.T) {
 	if binary := os.Getenv("COMPOZY_RESTART_EXECUTABLE_PROBE"); binary != "" {
 		d := &Daemon{}
 		d.applySystemDefaults()
+		helper := newRelaunchHelper(&RelaunchHelperConfig{Executable: os.Executable})
 		if err := os.Rename(binary, binary+".old"); err != nil {
 			t.Fatal(err)
 		}
@@ -1646,7 +1647,6 @@ func TestRestartExecutableSurvivesBinarySwap(t *testing.T) {
 		if err != nil || got != binary {
 			t.Fatalf("restart executable after swap = %q, %v; want %q", got, err, binary)
 		}
-		helper := newRelaunchHelper(&RelaunchHelperConfig{})
 		if got, err := helper.cfg.Executable(); err != nil || got != binary {
 			t.Fatalf("replacement executable after swap = %q, %v; want %q", got, err, binary)
 		}
