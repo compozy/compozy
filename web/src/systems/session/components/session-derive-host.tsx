@@ -16,7 +16,8 @@ import {
 } from "../contexts/session-profile-move-context-value";
 import type { SessionDeriveHostState } from "../hooks/use-session-derive-host";
 import { openDerivedChild, type SessionDerivePlacementHandlers } from "../hooks/use-session-derive";
-import { subscribeSessionSameSetup, useSessionSameSetup } from "../hooks/use-session-same-setup";
+import { useSessionSameSetup } from "../hooks/use-session-same-setup";
+import { subscribeSessionSameSetup } from "../lib/session-same-setup-request";
 import { sessionSameSetupOffered } from "../lib/session-same-setup";
 import type { SessionPayload } from "../types";
 import { SessionContinueDialog } from "./session-continue-dialog";

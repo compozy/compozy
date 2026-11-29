@@ -15,7 +15,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 // palette-session-filters), and daemon command transport.
 import { sessionLinkDialogStore } from "@/systems/session/hooks/use-session-link-dialog";
 import { sessionParentPickerStore } from "@/systems/session/hooks/use-session-parent-picker";
-import { subscribeSessionSameSetup } from "@/systems/session/hooks/use-session-same-setup";
+import { subscribeSessionSameSetup } from "@/systems/session/lib/session-same-setup-request";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -1553,9 +1553,15 @@ describe("useOsPaletteRoot", () => {
     act(() => result.current.setQuery("same setup"));
     expect(result.current.entities.sameSetupSessionId).toBeNull();
 
+    // The window starts listening while the palette is open: the row follows without a new query.
     const requested = vi.fn();
-    const unsubscribe = subscribeSessionSameSetup("session:focused", requested);
+    let unsubscribe = () => {};
+    act(() => {
+      unsubscribe = subscribeSessionSameSetup("session:focused", requested);
+    });
     try {
+      expect(result.current.entities.sameSetupSessionId).toBe("session:focused");
+
       act(() => result.current.setQuery(""));
       expect(result.current.entities.sameSetupSessionId).toBeNull();
 
@@ -1566,8 +1572,10 @@ describe("useOsPaletteRoot", () => {
       expect(onOpenChange).toHaveBeenCalledWith(false);
       expect(requested).toHaveBeenCalledOnce();
     } finally {
-      unsubscribe();
+      act(() => unsubscribe());
     }
+    // The window stops listening (the session was archived): the row leaves at once.
+    expect(result.current.entities.sameSetupSessionId).toBeNull();
   });
 
   it("Should render contextual Go to tab results, attention, and no empty group [UT-100]", () => {

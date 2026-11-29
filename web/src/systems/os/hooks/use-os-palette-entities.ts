@@ -4,12 +4,12 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
 import {
   getSessionDisplayTitle,
-  hasSessionSameSetupListener,
   useSessionAgentLabelOf,
   type SessionAgentLabelOf,
   linkNumber,
   useRemoteSessionsFanout,
   useSessionCatalog,
+  useSessionSameSetupOffered,
   type SessionPayload,
 } from "@/systems/session";
 import { type ProfileOwner, useProfileReadScope } from "@/systems/profiles";
@@ -281,10 +281,8 @@ export function useOsPaletteEntities({
   const moveSessionId = focusedCommand(MOVE_UNDER_COMMAND);
   // Only a focused window that can start it listens (a live, local user session).
   const sameSetupCandidate = focusedCommand(SAME_SETUP_COMMAND);
-  const sameSetupSessionId =
-    sameSetupCandidate && hasSessionSameSetupListener(sameSetupCandidate)
-      ? sameSetupCandidate
-      : null;
+  const sameSetupOffered = useSessionSameSetupOffered(sameSetupCandidate);
+  const sameSetupSessionId = sameSetupOffered ? sameSetupCandidate : null;
   const tabs = usePaletteTabs(open, destinationWindowId, sessions.sessions);
 
   const worktrees = projectPaletteWorktrees(

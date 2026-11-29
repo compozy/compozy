@@ -68,29 +68,3 @@ export function useSessionSameSetup() {
     isPending: mutation.isPending,
   };
 }
-
-const listeners = new Map<string, () => void>();
-
-/**
- * The palette's "New session with same setup" acts on the focused session window. The palette names
- * the session; only the focused window that shows it listens, so one request starts one session.
- */
-export function requestSessionSameSetup(sessionId: string): void {
-  listeners.get(sessionId)?.();
-}
-
-/** The focused window offers the verb for this session: the palette lists it only then. */
-export function hasSessionSameSetupListener(sessionId: string): boolean {
-  return listeners.has(sessionId);
-}
-
-/**
- * Subscribes the focused window's handler for its session; returns the unsubscribe. One handler per
- * session: a later subscriber replaces an earlier one, so a remount never starts two sessions.
- */
-export function subscribeSessionSameSetup(sessionId: string, listener: () => void): () => void {
-  listeners.set(sessionId, listener);
-  return () => {
-    if (listeners.get(sessionId) === listener) listeners.delete(sessionId);
-  };
-}

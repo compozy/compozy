@@ -29,11 +29,11 @@ export {
   SessionSameSetupContext,
   type SessionSameSetupRequest,
 } from "./contexts/session-same-setup-context-value";
+export { SESSION_SAME_SETUP_RUNTIME_FAILED } from "./hooks/use-session-same-setup";
 export {
-  hasSessionSameSetupListener,
   requestSessionSameSetup,
-  SESSION_SAME_SETUP_RUNTIME_FAILED,
-} from "./hooks/use-session-same-setup";
+  useSessionSameSetupOffered,
+} from "./lib/session-same-setup-request";
 export {
   SessionOriginContext,
   type SessionOriginContextValue,
