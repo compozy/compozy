@@ -18,14 +18,14 @@ func TestOpenCodeWindowsUsageEnv(t *testing.T) {
 		profile    string
 	}{
 		{
-			name:       "Should reject the inherited home when an isolated route unsets XDG_DATA_HOME UT-001",
+			name:       "Should reject an inherited profile of any case after unsets UT-001",
 			homePolicy: config.ProviderHomePolicyIsolated,
-			command:    "env -u XDG_DATA_HOME opencode acp",
+			command:    "env -u XDG_DATA_HOME -u USERPROFILE opencode acp",
 		},
 		{
 			name:       "Should honor a profile assigned by the isolated route UT-002",
 			homePolicy: config.ProviderHomePolicyIsolated,
-			command:    "env -u XDG_DATA_HOME USERPROFILE=owned opencode acp",
+			command:    "env -u Xdg_Data_Home UserProfile=owned opencode acp",
 			profile:    "owned",
 		},
 		{
@@ -46,14 +46,14 @@ func TestOpenCodeWindowsUsageEnv(t *testing.T) {
 			env := []string{"XDG_DATA_HOME=managed"}
 			baseEnv := []string{"USERPROFILE=operator"}
 			if tc.homePolicy == config.ProviderHomePolicyIsolated {
-				env = append(env, baseEnv...)
+				env = append(env, "UserProfile=operator")
 			}
 			parsed, err := config.ParseLaunchCommand(tc.command)
 			if err != nil {
 				t.Fatal(err)
 			}
 			env = openCodeWindowsUsageEnv(env, baseEnv, tc.homePolicy)
-			env, _, _, err = applyLaunchEnvironment(env, parsed)
+			env, _, _, err = applyLaunchEnvironment(env, parsed, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,6 +74,7 @@ func TestApplyLaunchEnvironment(t *testing.T) {
 		env            []string
 		wantExecutable string
 		wantArgs       []string
+		foldEnvKeys    bool
 	}{
 		{
 			name:           "Should own a leading selector before an env prefix UT-001",
@@ -116,6 +117,20 @@ func TestApplyLaunchEnvironment(t *testing.T) {
 			env:            []string{"HOME=/h", "CLAUDE_CONFIG_DIR=/b"},
 			wantExecutable: "claude-agent-acp",
 		},
+		{
+			name:    "Should match Windows assignments and unsets across key casing UT-004",
+			command: "Opencode_Db=/operator env -u OPENCODE_DB Xdg_Data_Home=/owned opencode acp",
+			owned:   []string{"XDG_DATA_HOME"},
+			env: []string{
+				"HOME=/daemon",
+				"ARGV0=claude",
+				"CLAUDE_CONFIG_DIR=/inherited",
+				"XDG_DATA_HOME=/owned",
+			},
+			wantExecutable: "opencode",
+			wantArgs:       []string{"acp"},
+			foldEnvKeys:    true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,7 +139,7 @@ func TestApplyLaunchEnvironment(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			env, owned, command, err := applyLaunchEnvironment(slices.Clone(daemonEnv), parsed)
+			env, owned, command, err := applyLaunchEnvironment(slices.Clone(daemonEnv), parsed, tc.foldEnvKeys)
 			if err != nil {
 				t.Fatal(err)
 			}

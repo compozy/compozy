@@ -24,6 +24,8 @@ import (
 	"github.com/compozy/compozy/internal/vault"
 )
 
+const openCodeUsageProvider = "opencode"
+
 // Resolve on each domain reconciliation so replaced bound secrets are fenced by
 // the collector's credential identity, including changes without a config edit.
 type providerUsageResolver struct {
@@ -145,11 +147,12 @@ func (r *providerUsageResolver) route(
 			id,
 		)
 	}
-	if runtime.GOOS == daemonWindowsGOOS && id == "opencode" {
+	windowsOpenCode := runtime.GOOS == daemonWindowsGOOS && collectorID == openCodeUsageProvider
+	if windowsOpenCode && id == openCodeUsageProvider {
 		env = openCodeWindowsUsageEnv(env, r.baseEnv, homePolicy)
 	}
 	// Session startup applies the home policy first and the launch command's environment last.
-	env, owned, command, err := applyLaunchEnvironment(env, parsed)
+	env, owned, command, err := applyLaunchEnvironment(env, parsed, windowsOpenCode)
 	if err != nil {
 		usageErr := providerusage.NewUsageError(providerusage.ErrorCodeProviderUnavailable, id)
 		usageErr.Message = err.Error()
@@ -160,7 +163,11 @@ func (r *providerUsageResolver) route(
 	}
 	// Declared credentials never remain in the general child environment.
 	for _, slot := range provider.EffectiveCredentialSlots() {
-		env = slices.DeleteFunc(env, func(entry string) bool { return strings.HasPrefix(entry, slot.TargetEnv+"=") })
+		key := slot.TargetEnv
+		if windowsOpenCode {
+			key = strings.ToUpper(key)
+		}
+		env = slices.DeleteFunc(env, func(entry string) bool { return strings.HasPrefix(entry, key+"=") })
 	}
 	route := providerusage.ResolvedRoute{
 		Env:            env,
@@ -204,7 +211,7 @@ func (r *providerUsageResolver) resolveUsageCommand(
 	command config.LaunchCommand,
 	env []string,
 ) (string, error) {
-	if collectorID == "opencode" {
+	if collectorID == openCodeUsageProvider {
 		base, err := providerexec.DeriveOpenCodeDiscoveryBase(command)
 		if err != nil || len(base.Args) != 0 {
 			usage := providerusage.NewUsageError(providerusage.ErrorCodeProviderUnavailable, id)

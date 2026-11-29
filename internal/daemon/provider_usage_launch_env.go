@@ -3,6 +3,7 @@ package daemon
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kballard/go-shellquote"
@@ -18,10 +19,10 @@ func openCodeWindowsUsageEnv(env, daemonEnv []string, homePolicy config.Provider
 	const userProfile = "USERPROFILE"
 	if homePolicy == config.ProviderHomePolicyIsolated {
 		// If the command unsets XDG_DATA_HOME, do not discover usage in the operator's home.
-		return providerenv.SetEnvValue(env, userProfile, "")
+		return subprocess.SetEnvValue(env, userProfile, "")
 	}
 	if home, ok := subprocess.LookupEnv(daemonEnv, userProfile); ok {
-		return providerenv.SetEnvValue(env, userProfile, home)
+		return subprocess.SetEnvValue(env, userProfile, home)
 	}
 	return env
 }
@@ -33,10 +34,26 @@ func openCodeWindowsUsageEnv(env, daemonEnv []string, homePolicy config.Provider
 // It also reports the keys the command itself assigned a non-empty value that no later `-u`/`-i`
 // removed; inherited daemon values are never owned.
 func applyLaunchEnvironment(
-	env []string, parsed config.LaunchCommand,
+	env []string, parsed config.LaunchCommand, foldEnvKeys bool,
 ) ([]string, map[string]bool, config.LaunchCommand, error) {
+	keyName := func(key string) string {
+		if foldEnvKeys {
+			return strings.ToUpper(key)
+		}
+		return key
+	}
+	if foldEnvKeys {
+		// Use the same spelling for routed environment lookups and command ownership.
+		env = slices.Clone(env)
+		for i, entry := range env {
+			if key, value, ok := strings.Cut(entry, "="); ok {
+				env[i] = keyName(key) + "=" + value
+			}
+		}
+	}
 	owned := map[string]bool{}
 	assign := func(key, value string) {
+		key = keyName(key)
 		env = providerenv.SetEnvValue(env, key, value)
 		if value == "" {
 			delete(owned, key)
@@ -69,7 +86,7 @@ func applyLaunchEnvironment(
 			continue
 		}
 		if strings.HasPrefix(args[i], "-") {
-			env, i = applyEnvOption(env, owned, args, i)
+			env, i = applyEnvOption(env, owned, args, i, keyName)
 			continue
 		}
 		key, value, ok := strings.Cut(args[i], "=")
@@ -84,9 +101,19 @@ func applyLaunchEnvironment(
 
 // applyEnvOption applies one `env` option at index i, dropping removed keys from owned, and
 // returns the index of its last argument.
-func applyEnvOption(env []string, owned map[string]bool, args []string, i int) ([]string, int) {
+func applyEnvOption(
+	env []string,
+	owned map[string]bool,
+	args []string,
+	i int,
+	keyName func(string) string,
+) ([]string, int) {
 	arg := args[i]
-	unset := func(key string) []string { delete(owned, key); return unsetEnvValue(env, key) }
+	unset := func(key string) []string {
+		key = keyName(key)
+		delete(owned, key)
+		return unsetEnvValue(env, key)
+	}
 	switch {
 	case arg == "-i" || arg == "-" || arg == "--ignore-environment":
 		clear(owned)
