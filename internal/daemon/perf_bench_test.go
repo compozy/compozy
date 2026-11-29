@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -930,6 +931,67 @@ func BenchmarkInstanceMCPIdleTick(b *testing.B) {
 // Invariant: a concurrent epoch replacement converges even while unrelated
 // commits land. Owner: daemon-composed hosted projections; canonical perf suite.
 func TestHostedMCPProjectionConvergence(t *testing.T) {
+	// Invariant: both refresh loops serve their binds while unrelated writes commit.
+	// Owner: daemon MCP composition; canonical suite: projection convergence.
+	t.Run("Should serve the refresh loops under sustained writes with the production budget", func(t *testing.T) {
+		t.Parallel()
+		const binds, waves = 22, 6
+		fixture := newInstanceMCPProjectionFixture(t, binds, 5, 806, false)
+		fixture.warmProjections(t)
+		fixture.policy.instanceCallers = fixture.db.Instances()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		var writes atomic.Int64
+		go func() {
+			ticker := time.NewTicker(10 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					done <- nil
+					return
+				case now := <-ticker.C:
+					_, err := fixture.db.Instances().MarkSeen(ctx, fixture.instanceIDs[0], agentinstance.LocalOperator, now)
+					if err != nil {
+						if ctx.Err() != nil {
+							done <- nil
+						} else {
+							done <- err
+						}
+						return
+					}
+					writes.Add(1)
+				}
+			}
+		}()
+		t.Cleanup(func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		})
+
+		sampler := time.NewTicker(100 * time.Millisecond)
+		defer sampler.Stop()
+		hostedRebuilds, summaryRebuilds := 0, 0
+		for range waves {
+			<-sampler.C
+			clear(fixture.sessions.reads)
+			if err := fixture.model.refresh(ctx); err != nil {
+				t.Fatal(err)
+			}
+			summaryRebuilds += len(fixture.sessions.reads)
+			hostedRebuilds += fixture.projectionWave(t, nil)
+		}
+		if writes.Load() == 0 {
+			t.Fatal("no global database writes committed during the sample")
+		}
+		t.Logf("MCP projection load: hosted rebuilds %d/%d, summary rebuilds %d/%d, committed writes %d",
+			hostedRebuilds, binds*waves, summaryRebuilds, binds*waves, writes.Load())
+	})
+
 	for _, scenario := range []struct {
 		name  string
 		write bool
