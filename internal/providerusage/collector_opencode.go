@@ -80,7 +80,9 @@ func readOpenCodeAccount(ctx context.Context, t Target) (openCodeAccount, error)
 	if err != nil || !info.Mode().IsRegular() {
 		return openCodeAccount{}, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
 	}
-	uri := url.URL{Scheme: "file", Path: store.SqliteFilePath(path), RawQuery: "mode=ro"}
+	uri := url.URL{Scheme: "file", Path: store.SqliteFilePath(path)}
+	// A standalone server can still hold the WAL checkpoint when the publication fence reads.
+	uri.RawQuery = url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(500)"}}.Encode()
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return openCodeAccount{}, NewUsageError(ErrorCodeProviderUnavailable, openCodeLabel)
