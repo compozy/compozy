@@ -676,7 +676,16 @@ func TestGlobalDBSubagents(t *testing.T) {
 			t.Fatalf("waiting = %v, %v", ok, err)
 		}
 		finalize("failed", store.SubagentStatusFailed, 10)
-		finalize("resumed", store.SubagentStatusCompleted, 10)
+		registerSubagentSession(t, db, workspace, "child-resumed", parent, store.SubagentSpawnRole, at(2))
+		if _, err := s.LinkChild(ctx, "resumed", "child-resumed", at(2)); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := s.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: "resumed", Status: store.SubagentStatusCompleted, WorkState: store.SubagentWorkStateResultAvailable,
+			ChildActivity: store.SubagentChildActivityIdle, SettledAt: at(10),
+		}); err != nil || !ok {
+			t.Fatalf("finalize resumed = %v, %v", ok, err)
+		}
 		if _, ok, err := s.UpdateSubagentChildActivity(
 			ctx, "resumed", store.SubagentChildActivityWorking, at(11),
 		); err != nil || !ok {
@@ -772,7 +781,7 @@ func TestGlobalDBSubagents(t *testing.T) {
 }
 
 func TestGlobalDBSubagentStateUpdates(t *testing.T) {
-	// Invariant: deleting a child atomically stops its cached activity without changing its outcome.
+	// Invariant: deleting a child stops its cached activity even if a stale observation arrives later.
 	t.Run("Should stop deleted children before counting or ordering settled delegations", func(t *testing.T) {
 		t.Parallel()
 		for _, archived := range []bool{false, true} {
@@ -801,6 +810,10 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 						if err != nil || !changed {
 							t.Fatal(settled, changed, err)
 						}
+						observed, err := db.GetSubagentByChild(ctx, "child-deleted")
+						if err != nil || observed.ChildActivity != activity {
+							t.Fatal(observed, err)
+						}
 						reserveSubagent(t, db.SessionRepo, workspace, parent, "queued", now.Add(time.Second))
 						if archived {
 							archiveSessionRowForCleanupTest(t, db, "child-deleted", now)
@@ -817,6 +830,11 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 						}
 						if err != nil {
 							t.Fatal(err)
+						}
+						if row, changed, err := db.UpdateSubagentChildActivity(
+							ctx, observed.ID, observed.ChildActivity, now.Add(2*time.Second),
+						); err != nil || changed || row.ChildActivity != store.SubagentChildActivityStopped {
+							t.Fatal(row, changed, err)
 						}
 						got, err := db.GetSubagent(ctx, workspace, "deleted")
 						if err != nil || got.ChildSessionID != nil ||

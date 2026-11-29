@@ -220,6 +220,11 @@ Owning automation: `TestGlobalDBSubagentStateUpdates` and the deleted-child case
 `TestSubagentDaemonIntegration`, using real SQLite and ACP subprocesses. Execution is CI-only for
 this change; the earlier real-provider verdict is not renewed by this scenario update.
 
+For a settled delegation, capture a working or idle activity observation before deleting the child.
+Apply the observation after deletion. Verify that child activity stays stopped, the parent summary
+counts no resumed work for that child, and its urgency rank reflects the settled outcome.
+`TestGlobalDBSubagentStateUpdates` owns this schedule with real SQLite.
+
 Roster-removal failure follow-up: if child deletion commits but removing the retained delegation
 fails or reaches its cleanup deadline, the row stays terminal and its ordinary result remains
 deliverable with its final retained-checkout facts. A later roster-delete retry removes it

@@ -239,15 +239,16 @@ func normalizeSpec(spec Spec) (Spec, error) {
 }
 
 func normalizePullRequestSpec(spec Spec) (Spec, error) {
-	if strings.ContainsFunc(spec.Branch, unicode.IsSpace) {
-		return Spec{}, invalid("pull_request branch must not contain internal whitespace")
-	}
+	hasWhitespace := strings.ContainsFunc(spec.Branch, unicode.IsSpace)
 	if owner, branch, qualified := strings.Cut(spec.Branch, ":"); qualified {
-		if !validPullRequestOwner(owner) || branch == "" || strings.Contains(branch, ":") {
+		if hasWhitespace || !validPullRequestOwner(owner) || branch == "" || strings.Contains(branch, ":") {
 			return Spec{}, invalid(
-				"qualified pull_request branch must use owner:branch with a GitHub account name and a non-empty branch",
+				"qualified pull_request branch must use owner:branch with a GitHub account name (no repository path), " +
+					"a non-empty branch, and no whitespace in either component",
 			)
 		}
+	} else if hasWhitespace {
+		return Spec{}, invalid("pull_request branch must not contain internal whitespace")
 	}
 	if spec.TerminalID != "" || spec.Pattern != "" || spec.Until != "" || spec.Delay != 0 {
 		return Spec{}, invalid("pull_request monitors accept only branch and timeout_seconds")

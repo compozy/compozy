@@ -298,6 +298,8 @@ QA impact #1545 (CI-only verification; public-surface re-walk not run locally):
 
 - Confirm registration rejects `contributor: topic`, `acme/repo:topic`, and `fix /foo`. Confirm
   `" fix/foo "` registers as `fix/foo` and `Acme-123:fix/one/two` registers as written.
+- Check the error for each rejected fork selector. It must show `owner:branch` and prohibit
+  repository paths in the owner and whitespace in either component.
 - Queue a child's early-stop alarm before registering a late monitor. Let the monitor fire, view
   the child, then release the parent queue. Only the monitor wake reaches the creator. Repeat
   with an unmatched sibling outcome sorted before the matching child monitor. A newer child turn
