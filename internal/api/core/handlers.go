@@ -254,6 +254,10 @@ func (h *BaseHandlers) GetSession(c *gin.Context) {
 
 	payload.Diagnostics = MissingWorkspaceDiagnostics(c.GetString("workspace_root_missing"))
 	h.withSessionWorkingDir(c.Request.Context(), &payload)
+	if err := h.withSessionFolder(c.Request.Context(), &payload); err != nil {
+		h.respondError(c, StatusForSessionError(err), err)
+		return
+	}
 	if err := h.withSessionMCPSummary(c.Request.Context(), &payload); err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return

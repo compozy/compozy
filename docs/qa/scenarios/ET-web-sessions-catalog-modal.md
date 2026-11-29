@@ -50,7 +50,10 @@ QA completion 2026-08-24: the Session menu opened the shell catalog and dismisse
 
 QA impact 2026-09-28 (session-continue-fork task_04/task_06): each user row's menu in the catalog now
 offers "Continue with another agent…" and "Fork session…" under "New from this ▸"; either opens its dialog over the catalog,
-which stays open (no dismissal) while the dialog is up, and the child opens in its own window. Reset
+which stays open (no dismissal) while the dialog is up, and the child opens in its own window.
+QA impact 2026-11-29 (#1769): "New from this ▸" also offers "New session with same setup" after a
+separator. It opens no dialog; the new, empty session opens in its own window
+(ET-web-session-same-setup). Reset
 for a focused re-walk; the derive flows themselves are walked in ET-web-session-continue and
 ET-web-session-fork-from-here.
 

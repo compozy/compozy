@@ -61,6 +61,7 @@ vi.mock("../../adapters/session-api", async importOriginal => ({
   repairSession: vi.fn(),
   renameSession: vi.fn(),
   setSessionParent: vi.fn(),
+  setSessionRuntime: vi.fn(),
   clearSessionParent: vi.fn(),
   promoteSessionInputToSteer: vi.fn(),
   replaceSessionInput: vi.fn(),
@@ -121,6 +122,7 @@ import {
   repairSession,
   renameSession,
   setSessionParent,
+  setSessionRuntime,
   clearSessionParent,
   promoteSessionInputToSteer,
   replaceSessionInput,
@@ -134,6 +136,7 @@ import { toast } from "@compozy/ui";
 import { notifyUser } from "@/lib/user-feedback";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
+import { SESSION_SAME_SETUP_RUNTIME_FAILED, useSessionSameSetup } from "../use-session-same-setup";
 import type { SessionLifecycleActionHandlers } from "../session-lifecycle-types";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
@@ -355,6 +358,200 @@ describe("session actions", () => {
     });
 
     expect(createSession).toHaveBeenCalledWith({ workspace: WORKSPACE_ID }, "marketing");
+  });
+
+  // Invariant: New session with same setup creates an empty session (no parent, no lineage, so no
+  // carried history) with the source's project, worktree, agent, folder and profile, saves the
+  // runtime the source's composer shows as the new session's next-prompt runtime, then lands it.
+  describe("new session with same setup", () => {
+    const source: SessionPayload = {
+      ...existingSession,
+      agent_name: "reviewer",
+      profile_name: "marketing",
+      worktree_id: "wt-feature",
+      folder_id: "folder-reviews",
+      runtime: {
+        status: "ready",
+        effective: { provider: "claude", model: "opus", reasoning_effort: "low" },
+        requested: { provider: "codex", model: "gpt-5", reasoning_effort: "high", speed: "fast" },
+        selection_revision: 4,
+      },
+    };
+
+    function renderSameSetup(queryClient: QueryClient) {
+      return renderHook(() => useSessionSameSetup(), { wrapper: createWrapper(queryClient) });
+    }
+
+    beforeEach(() => {
+      // The action reads the source again for its current folder; by default nothing moved.
+      vi.mocked(fetchSession).mockResolvedValue(source);
+    });
+
+    it("Should create an empty session with the source's setup and land it", async () => {
+      const created = { ...createdSession, id: "sess-fresh" };
+      const withRuntime = { ...created, name: "Runtime saved" };
+      vi.mocked(createSession).mockResolvedValue(created);
+      vi.mocked(setSessionRuntime).mockResolvedValue(withRuntime);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => result.current.start(source, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledExactlyOnceWith(withRuntime));
+      expect(createSession).toHaveBeenCalledExactlyOnceWith(
+        {
+          agent_name: "reviewer",
+          workspace: WORKSPACE_ID,
+          worktree: "wt-feature",
+          folder_id: "folder-reviews",
+        },
+        "marketing"
+      );
+      expect(setSessionRuntime).toHaveBeenCalledExactlyOnceWith(WORKSPACE_ID, "sess-fresh", {
+        expected_revision: 0,
+        runtime: { provider: "codex", model: "gpt-5", reasoning_effort: "high", speed: "fast" },
+      });
+      expect(queryClient.getQueryData(sessionKeys.detail(WORKSPACE_ID, "sess-fresh"))).toEqual(
+        withRuntime
+      );
+    });
+
+    it("Should copy the runtime the source composer shows: its saved selection first", async () => {
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+      const picked: SessionPayload = {
+        ...source,
+        runtime: { ...source.runtime, selected: { provider: "claude", model: "sonnet" } },
+      };
+
+      act(() => result.current.start(picked, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledOnce());
+      expect(setSessionRuntime).toHaveBeenCalledExactlyOnceWith(WORKSPACE_ID, createdSession.id, {
+        expected_revision: 0,
+        runtime: { provider: "claude", model: "sonnet" },
+      });
+    });
+
+    it("Should still land the session when its runtime can't be saved", async () => {
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockRejectedValue(new Error("model unavailable"));
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => result.current.start(source, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledExactlyOnceWith(createdSession));
+      expect(toast.error).toHaveBeenCalledWith(SESSION_SAME_SETUP_RUNTIME_FAILED, {
+        description: "model unavailable",
+      });
+    });
+
+    // A window's cached detail can predate a folder move, so the folder comes from a fresh read.
+    it("Should place the session in the folder that holds the source now", async () => {
+      vi.mocked(fetchSession).mockResolvedValue({ ...source, folder_id: "folder-moved" });
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+      const { folder_id: _cachedWithoutFolder, ...windowDetail } = source;
+
+      act(() => result.current.start(windowDetail, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledOnce());
+      expect(fetchSession).toHaveBeenCalledExactlyOnceWith(WORKSPACE_ID, source.id);
+      expect(createSession).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ folder_id: "folder-moved" }),
+        "marketing"
+      );
+    });
+
+    // An omitted folder_id on a successful read is the workspace root; a failed read is unknown.
+    it("Should start at the root when the source has left its folder since the window loaded", async () => {
+      const { folder_id: _movedToRoot, ...atRoot } = source;
+      vi.mocked(fetchSession).mockResolvedValue(atRoot);
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => result.current.start(source, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledOnce());
+      expect(createSession).toHaveBeenCalledExactlyOnceWith(
+        expect.not.objectContaining({ folder_id: expect.anything() }),
+        "marketing"
+      );
+    });
+
+    it("Should keep the folder it knows when the source can't be read again", async () => {
+      vi.mocked(fetchSession).mockRejectedValue(new Error("database is locked"));
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => result.current.start(source, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledOnce());
+      expect(createSession).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ folder_id: "folder-reviews" }),
+        "marketing"
+      );
+    });
+
+    it("Should start one session when asked twice before the first finishes", async () => {
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => {
+        result.current.start(source, land);
+        result.current.start(source, land);
+      });
+
+      await waitFor(() => expect(land).toHaveBeenCalledOnce());
+      expect(createSession).toHaveBeenCalledOnce();
+    });
+
+    it("Should land nothing and say why when the session can't be created", async () => {
+      vi.mocked(createSession).mockRejectedValue(new Error("worktree is gone"));
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => result.current.start(source, land));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("worktree is gone"));
+      expect(land).not.toHaveBeenCalled();
+      expect(setSessionRuntime).not.toHaveBeenCalled();
+    });
   });
 
   it("useClearSessionConversation publishes an empty transcript after commit without touching drafts", async () => {

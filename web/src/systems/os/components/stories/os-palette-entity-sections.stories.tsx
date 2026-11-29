@@ -31,6 +31,7 @@ function PaletteFrame({ query, entities }: { query: string; entities: OsPaletteE
           onGoToTab={fn()}
           onLinkSession={fn()}
           onMoveSession={fn()}
+          onNewSessionSameSetup={fn()}
           onOpenSession={fn()}
           onSelectWorktree={fn()}
         />
@@ -54,4 +55,12 @@ export const ThisSessionMoveUnder: Story = {};
 /** Both focused-session commands when the query reaches each. */
 export const ThisSessionCommands: Story = {
   args: { query: "session", entities: { ...ENTITIES, linkSessionId: FOCUSED_SESSION } },
+};
+
+/** "same setup", "new" or "clean" with a session window focused reaches New session with same setup. */
+export const ThisSessionSameSetup: Story = {
+  args: {
+    query: "same setup",
+    entities: { ...ENTITIES, moveSessionId: null, sameSetupSessionId: FOCUSED_SESSION },
+  },
 };

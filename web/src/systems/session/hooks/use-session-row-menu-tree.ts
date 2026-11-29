@@ -8,6 +8,7 @@ import { SessionDeriveContext } from "../contexts/session-derive-context-value";
 import { SessionForkContext } from "../contexts/session-fork-context-value";
 import { SessionMenuOpenContext } from "../contexts/session-menu-open-context-value";
 import type { SessionMenuSourceData } from "../contexts/session-menu-source-context-value";
+import { SessionSameSetupContext } from "../contexts/session-same-setup-context-value";
 import { SessionProfileMoveContext } from "../contexts/session-profile-move-context-value";
 import { copySessionText } from "../lib/session-copy";
 import type { SessionMenuLinkedWork } from "../lib/session-menu-linked-work";
@@ -75,7 +76,7 @@ function linkedWorkMenu(
 
 /**
  * One session's menu tree for its row or card, `…` or right-click: the session's verbs, plus the
- * Continue, Fork, Move to profile and Clear conversation entries the surrounding host provides,
+ * Continue, Fork, New session with same setup, Move to profile and Clear conversation entries the surrounding host provides,
  * and Move under… where the host can move lineage.
  */
 export function useSessionRowMenuTree(
@@ -85,6 +86,7 @@ export function useSessionRowMenuTree(
 ): MenuTreeNode[] {
   const requestContinue = use(SessionDeriveContext);
   const requestFork = use(SessionForkContext);
+  const requestSameSetup = use(SessionSameSetupContext);
   const clear = use(SessionClearContext);
   const profileMove = use(SessionProfileMoveContext);
   const openSession = use(SessionMenuOpenContext);
@@ -103,6 +105,7 @@ export function useSessionRowMenuTree(
       ? { onContinue: (source: SessionPayload) => requestContinue(source) }
       : {}),
     ...(!remote && requestFork ? { onFork: (source: SessionPayload) => requestFork(source) } : {}),
+    ...(!remote && requestSameSetup ? { onSameSetup: requestSameSetup } : {}),
     ...(!remote && profileMove
       ? { profileTargets: profileMove.targets, onMoveToProfile: profileMove.request }
       : {}),

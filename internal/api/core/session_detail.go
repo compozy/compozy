@@ -45,6 +45,10 @@ func (h *BaseHandlers) GetSessionByID(c *gin.Context) {
 		return
 	}
 	h.withSessionWorkingDir(c.Request.Context(), &payload)
+	if err := h.withSessionFolder(c.Request.Context(), &payload); err != nil {
+		h.respondError(c, StatusForSessionError(err), err)
+		return
+	}
 	if err := h.withSessionMCPSummary(c.Request.Context(), &payload); err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
@@ -65,4 +69,26 @@ func (h *BaseHandlers) withSessionWorkingDir(ctx context.Context, payload *contr
 		return
 	}
 	payload.WorkingDir = dir
+}
+
+// sessionFolderReader reads the folder that holds one session.
+type sessionFolderReader interface {
+	SessionFolderID(ctx context.Context, sessionID string) (string, error)
+}
+
+// withSessionFolder decorates a single-session detail read with the folder that holds the
+// session, like catalog rows. An omitted folder_id always means the workspace root: a failed
+// placement read fails the detail read, as it fails a catalog page, so clients never read an
+// unknown placement as the root.
+func (h *BaseHandlers) withSessionFolder(ctx context.Context, payload *contract.SessionPayload) error {
+	reader, ok := h.Sessions.(sessionFolderReader)
+	if !ok || payload == nil || payload.ID == "" {
+		return nil
+	}
+	folderID, err := reader.SessionFolderID(ctx, payload.ID)
+	if err != nil {
+		return fmt.Errorf("api: read folder for session %q: %w", payload.ID, err)
+	}
+	payload.FolderID = folderID
+	return nil
 }

@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SessionDeriveContext,
   SessionForkContext,
+  SessionSameSetupContext,
   type SessionLifecycleActionHandlers,
   type SessionListGroupSpec,
   type SessionListViewModel,
@@ -583,13 +584,14 @@ describe("OsSessionsModal", () => {
     expect(screen.queryByTestId("session-row-archive-session-archived")).toBeNull();
   });
 
-  // UT-074 with US-001.EC-1/EC-2: Continue and Fork are offered on user rows only
-  // (never spawned or archived) and hand the row to the dialog host; Fork from a
-  // row is the whole session (no fork point).
-  it("Should offer Continue and Fork on user rows only and hand the row to the dialog host", async () => {
+  // UT-074 with US-001.EC-1/EC-2: Continue, Fork and New session with same setup are offered on
+  // user rows only (never spawned or archived) and hand the row to the host; Fork from a row is
+  // the whole session (no fork point). Same setup (#1769) is its own verb, apart from Fork.
+  it("Should offer Continue, Fork and same setup on user rows only and hand the row to the host", async () => {
     const shell = createShell();
     const requestContinue = vi.fn();
     const requestFork = vi.fn();
+    const requestSameSetup = vi.fn();
     const rows = [
       session({ id: "session-user", name: "User row" }),
       session({ id: "session-spawned", name: "Spawned row", type: "spawned" }),
@@ -605,15 +607,17 @@ describe("OsSessionsModal", () => {
       <TestShell value={shell}>
         <SessionDeriveContext value={requestContinue}>
           <SessionForkContext value={requestFork}>
-            <OsSessionsModal
-              open
-              onOpenChange={() => {}}
-              sessions={rows}
-              disconnected={false}
-              view={listView({ shelf: "archive" })}
-              onNewSession={vi.fn()}
-              sessionActions={SESSION_ACTIONS}
-            />
+            <SessionSameSetupContext value={requestSameSetup}>
+              <OsSessionsModal
+                open
+                onOpenChange={() => {}}
+                sessions={rows}
+                disconnected={false}
+                view={listView({ shelf: "archive" })}
+                onNewSession={vi.fn()}
+                sessionActions={SESSION_ACTIONS}
+              />
+            </SessionSameSetupContext>
           </SessionForkContext>
         </SessionDeriveContext>
       </TestShell>
@@ -637,7 +641,11 @@ describe("OsSessionsModal", () => {
     const labels = within(item.closest('[role="menu"]') as HTMLElement)
       .getAllByRole("menuitem")
       .map(entry => entry.textContent);
-    expect(labels).toEqual(["Continue with another agent…", "Fork session…"]);
+    expect(labels).toEqual([
+      "Continue with another agent…",
+      "Fork session…",
+      "New session with same setup",
+    ]);
     fireEvent.click(item);
     expect(requestContinue).toHaveBeenCalledExactlyOnceWith(rows[0]);
 
@@ -645,6 +653,12 @@ describe("OsSessionsModal", () => {
     fireEvent.click(screen.getByTestId("session-row-derive-session-user"));
     fireEvent.click(await screen.findByTestId("session-row-fork-session-user"));
     expect(requestFork).toHaveBeenCalledExactlyOnceWith(rows[0]);
+
+    fireEvent.click(screen.getByTestId("session-row-actions-session-user"));
+    fireEvent.click(screen.getByTestId("session-row-derive-session-user"));
+    fireEvent.click(await screen.findByTestId("session-row-same-setup-session-user"));
+    expect(requestSameSetup).toHaveBeenCalledExactlyOnceWith(rows[0]);
+    expect(requestFork).toHaveBeenCalledOnce();
   });
 
   it("Should start a session from the toolbar instead of a footer action", async () => {

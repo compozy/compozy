@@ -2250,6 +2250,89 @@ func TestRenameSessionHandler(t *testing.T) {
 	})
 }
 
+// Invariant (#1769): both single-session detail reads carry the folder that holds the session,
+// like catalog rows. An omitted folder_id means the workspace root only: a failed placement read
+// fails the read, as it fails a catalog page. Owner: BaseHandlers session detail decoration.
+func TestSessionDetailFolder(t *testing.T) {
+	t.Parallel()
+
+	newUserSession := func(id string) *session.Info {
+		info := testutil.NewSessionInfo(id)
+		info.ProfileID = store.DefaultProfileID
+		info.WorkspaceID = "ws-folder"
+		info.Type = session.SessionTypeUser
+		return info
+	}
+	placed, root, unknown := newUserSession("sess-placed"), newUserSession("sess-root"), newUserSession("sess-unknown")
+	manager := &testutil.StubSessionManager{
+		ListAllFn: func(context.Context) ([]*session.Info, error) {
+			return []*session.Info{placed, root, unknown}, nil
+		},
+		SessionFolderFn: func(_ context.Context, id string) (string, error) {
+			switch id {
+			case placed.ID:
+				return "folder-reviews", nil
+			case root.ID:
+				return "", nil
+			default:
+				return "", errors.New("session: read placement: database is locked")
+			}
+		},
+	}
+	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+
+	sessionFields := func(t *testing.T, path string) map[string]json.RawMessage {
+		t.Helper()
+		response := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusOK, response.Body.String())
+		}
+		var envelope struct {
+			Session map[string]json.RawMessage `json:"session"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+			t.Fatalf("json.Unmarshal() error = %v", err)
+		}
+		return envelope.Session
+	}
+
+	for _, prefix := range []string{"/sessions/", "/workspaces/ws-folder/sessions/"} {
+		t.Run("Should return the session folder on GET "+prefix, func(t *testing.T) {
+			t.Parallel()
+			if got := string(sessionFields(t, prefix+placed.ID)["folder_id"]); got != `"folder-reviews"` {
+				t.Fatalf("folder_id = %s, want \"folder-reviews\"", got)
+			}
+		})
+		t.Run("Should omit folder_id for a session at the root on GET "+prefix, func(t *testing.T) {
+			t.Parallel()
+			if raw, ok := sessionFields(t, prefix+root.ID)["folder_id"]; ok {
+				t.Fatalf("folder_id = %s, want omitted", raw)
+			}
+		})
+		t.Run("Should fail the read when the placement is unknown on GET "+prefix, func(t *testing.T) {
+			t.Parallel()
+			response := performRequest(t, fixture.Engine, http.MethodGet, prefix+unknown.ID, nil)
+			if response.Code != http.StatusInternalServerError {
+				t.Fatalf(
+					"status = %d, want %d; body=%s",
+					response.Code,
+					http.StatusInternalServerError,
+					response.Body.String(),
+				)
+			}
+			// The fixture does not mask internal errors: the cause names this session's placement read.
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("json.Unmarshal(placement error) error = %v", err)
+			}
+			want := `api: read folder for session "sess-unknown": session: read placement: database is locked`
+			if payload.Error != want {
+				t.Fatalf("placement error = %q, want %q", payload.Error, want)
+			}
+		})
+	}
+}
+
 // IT-002 invariant: only the two single-session detail reads carry the daemon-resolved
 // working_dir; lists and PATCH responses omit it, and a resolution failure omits the
 // field without failing the read. Owner: BaseHandlers session detail decoration.

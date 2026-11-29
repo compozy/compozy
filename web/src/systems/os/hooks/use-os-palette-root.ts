@@ -61,6 +61,7 @@ export interface OsPaletteRootModel {
   goToTab(windowId: string): void;
   linkSession(sessionId: string): void;
   moveSession(sessionId: string): void;
+  newSessionSameSetup(sessionId: string): void;
   selectWorktree(entry: OsPaletteWorktreeResult): void;
   openDomainRow(row: OsPaletteDomainRow): void;
 }
@@ -94,6 +95,7 @@ function visiblePaletteFallback(
     entities.worktrees.length > 0 ||
     Boolean(entities.linkSessionId) ||
     Boolean(entities.moveSessionId) ||
+    Boolean(entities.sameSetupSessionId) ||
     domainSections.some(section => section.rows.length > 0);
   return fallback !== null && hasDirectResult ? null : fallback;
 }
@@ -118,6 +120,7 @@ function paletteRowSources({
     linkRows: [
       ...(entities.linkSessionId ? ["session-link"] : []),
       ...(entities.moveSessionId ? ["session-move-under"] : []),
+      ...(entities.sameSetupSessionId ? ["session-same-setup"] : []),
     ],
   };
 }
@@ -249,6 +252,7 @@ export function useOsPaletteRoot({
     goToTab: landing.goToTab,
     linkSession: landing.linkSession,
     moveSession: landing.moveSession,
+    newSessionSameSetup: landing.newSessionSameSetup,
     selectWorktree: landing.selectWorktree,
     openDomainRow,
   };

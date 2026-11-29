@@ -85,8 +85,8 @@ apply there. Walk in the session window sidebar, the Sessions modal and the Kanb
 1. Open a top-level user session's `…` and its right-click menu: both read, in order, Rename
    session; Copy ▸ (Copy session ID, Copy title, Copy branch name when the session has a branch,
    Copy pull request link, or links with their count, when it has linked PRs); New from this ▸
-   (Continue with another agent…, Fork session…; absent for archived, spawned, coordinator and
-   system rows); the linked work submenu; Move ▸; Mark as seen when the Needs you is
+   (Continue with another agent…, Fork session…, then a separator and New session with same
+   setup; absent for archived, spawned, coordinator and system rows); the linked work submenu; Move ▸; Mark as seen when the Needs you is
    dismissible; Stop session, Move to Later… or Back from Later, Archive or Stop and archive
    session or Unarchive session; then Clear conversation (the window's own session only) and
    Delete session last.

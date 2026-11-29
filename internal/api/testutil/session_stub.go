@@ -86,11 +86,12 @@ type StubSessionManager struct {
 	PromotePendingInputFn func(
 		context.Context, string, string, session.PromotePendingInputOpts,
 	) (session.SendPromptResult, error)
-	CancelQueuedFn func(context.Context, string, string) (session.SendPromptResult, error)
-	CancelPromptFn func(context.Context, string) (session.PromptCancelResult, error)
-	ApproveFn      func(context.Context, string, acp.ApproveRequest) (session.ApprovalResult, error)
-	InputQueueFn   func(context.Context, string) (session.InputQueueSummary, error)
-	WorkingDirFn   func(context.Context, string) (string, error)
+	CancelQueuedFn  func(context.Context, string, string) (session.SendPromptResult, error)
+	CancelPromptFn  func(context.Context, string) (session.PromptCancelResult, error)
+	ApproveFn       func(context.Context, string, acp.ApproveRequest) (session.ApprovalResult, error)
+	InputQueueFn    func(context.Context, string) (session.InputQueueSummary, error)
+	WorkingDirFn    func(context.Context, string) (string, error)
+	SessionFolderFn func(context.Context, string) (string, error)
 }
 
 func (s *StubSessionManager) Create(ctx context.Context, optsInput *session.CreateOpts) (*session.Session, error) {

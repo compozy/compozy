@@ -85,6 +85,8 @@ export interface SessionMenuInput {
   testIdPrefix: string;
   onContinue?: (session: SessionPayload) => void;
   onFork?: (session: SessionPayload) => void;
+  /** New session with same setup: an empty session with this session's setup, no conversation. */
+  onSameSetup?: (session: SessionPayload) => void;
   /** Other active profiles; Move to profile opens its dialog. */
   profileTargets?: readonly SessionMenuProfileTarget[];
   onMoveToProfile?: (session: SessionPayload, target: SessionMenuProfileTarget) => void;
@@ -180,9 +182,13 @@ function copyNode(input: SessionMenuInput): MenuTreeNode {
   };
 }
 
-/** New from this ▸ — Continue and Fork, on live user sessions whose host can derive them. */
+/**
+ * New from this ▸ — Continue, Fork and New session with same setup, on live user sessions whose
+ * host can derive them. Same setup copies only the setup, so it sits apart from the two that carry
+ * the conversation.
+ */
 function deriveNode(input: SessionMenuInput): MenuTreeNode {
-  const { session, onContinue, onFork } = input;
+  const { session, onContinue, onFork, onSameSetup } = input;
   const offered = isUserControllableSession(session) && session.archived_at === null;
   return {
     kind: "sub",
@@ -195,6 +201,9 @@ function deriveNode(input: SessionMenuInput): MenuTreeNode {
       ? [
           ...(onContinue ? [verbNode(input, "continue", () => onContinue(session))] : []),
           ...(onFork ? [verbNode(input, "fork", () => onFork(session))] : []),
+          ...(onSameSetup
+            ? [separator("derive-setup"), verbNode(input, "same-setup", () => onSameSetup(session))]
+            : []),
         ]
       : [],
   };

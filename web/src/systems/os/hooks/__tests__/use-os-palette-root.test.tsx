@@ -15,6 +15,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 // palette-session-filters), and daemon command transport.
 import { sessionLinkDialogStore } from "@/systems/session/hooks/use-session-link-dialog";
 import { sessionParentPickerStore } from "@/systems/session/hooks/use-session-parent-picker";
+import { subscribeSessionSameSetup } from "@/systems/session/lib/session-same-setup-request";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -1533,6 +1534,48 @@ describe("useOsPaletteRoot", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(sessionParentPickerStore.getSnapshot().context.sessionId).toBe("session:focused");
     sessionParentPickerStore.trigger.closed();
+  });
+
+  // Invariant: New session with same setup (#1769) is offered only when the focused session's
+  // window listens for it (a live, local user session), only once asked for, and reaches that window.
+  it("Should offer New session with same setup for the focused session and request it", () => {
+    const focused = windowFixture({
+      app: "session",
+      id: "window:session",
+      instanceKey: "session:focused",
+      route: { pathname: "/agents/codex/sessions/session%3Afocused", search: {} },
+    });
+    paletteMocks.desktop = desktopFixture({ [focused.id]: focused }, focused.id);
+    const onOpenChange = vi.fn();
+    const { result } = renderRoot(true, onOpenChange);
+
+    // No window listens (a remote, archived or subagent session): the palette offers nothing.
+    act(() => result.current.setQuery("same setup"));
+    expect(result.current.entities.sameSetupSessionId).toBeNull();
+
+    // The window starts listening while the palette is open: the row follows without a new query.
+    const requested = vi.fn();
+    let unsubscribe = () => {};
+    act(() => {
+      unsubscribe = subscribeSessionSameSetup("session:focused", requested);
+    });
+    try {
+      expect(result.current.entities.sameSetupSessionId).toBe("session:focused");
+
+      act(() => result.current.setQuery(""));
+      expect(result.current.entities.sameSetupSessionId).toBeNull();
+
+      act(() => result.current.setQuery("same setup"));
+      expect(result.current.entities.sameSetupSessionId).toBe("session:focused");
+
+      act(() => result.current.newSessionSameSetup("session:focused"));
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(requested).toHaveBeenCalledOnce();
+    } finally {
+      act(() => unsubscribe());
+    }
+    // The window stops listening (the session was archived): the row leaves at once.
+    expect(result.current.entities.sameSetupSessionId).toBeNull();
   });
 
   it("Should render contextual Go to tab results, attention, and no empty group [UT-100]", () => {
