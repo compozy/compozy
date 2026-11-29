@@ -166,8 +166,12 @@ func (m *Manager) ReorderPinnedSessions(
 }
 
 // SessionFolderID returns the folder that holds a session, or "" for the workspace root.
+// Without a layout store no folder exists, so every session is at the root.
 func (m *Manager) SessionFolderID(ctx context.Context, sessionID string) (string, error) {
 	layout, err := m.sessionLayoutStore()
+	if errors.Is(err, ErrSessionLayoutUnavailable) {
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}

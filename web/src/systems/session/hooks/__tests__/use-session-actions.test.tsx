@@ -480,6 +480,46 @@ describe("session actions", () => {
       );
     });
 
+    // An omitted folder_id on a successful read is the workspace root; a failed read is unknown.
+    it("Should start at the root when the source has left its folder since the window loaded", async () => {
+      const { folder_id: _movedToRoot, ...atRoot } = source;
+      vi.mocked(fetchSession).mockResolvedValue(atRoot);
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => result.current.start(source, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledOnce());
+      expect(createSession).toHaveBeenCalledExactlyOnceWith(
+        expect.not.objectContaining({ folder_id: expect.anything() }),
+        "marketing"
+      );
+    });
+
+    it("Should keep the folder it knows when the source can't be read again", async () => {
+      vi.mocked(fetchSession).mockRejectedValue(new Error("database is locked"));
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => result.current.start(source, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledOnce());
+      expect(createSession).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ folder_id: "folder-reviews" }),
+        "marketing"
+      );
+    });
+
     it("Should start one session when asked twice before the first finishes", async () => {
       vi.mocked(createSession).mockResolvedValue(createdSession);
       vi.mocked(setSessionRuntime).mockResolvedValue(createdSession);

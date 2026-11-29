@@ -38,5 +38,5 @@ worktree, one session folder and two agents.
 
 Automated evidence at authoring time: `use-session-actions.test.tsx` (create request, current folder,
 runtime save, landing, one session per request, failures), `handlers_test.go` (`TestSessionDetailFolder`:
-both detail reads carry `folder_id`), `sessions-modal.test.tsx` (menu placement and handoff), `use-os-palette-root.test.tsx`
+both detail reads carry `folder_id`, omit it at the root and fail when the placement is unknown), `sessions-modal.test.tsx` (menu placement and handoff), `use-os-palette-root.test.tsx`
 (palette entry and request).

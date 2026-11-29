@@ -20,7 +20,8 @@ export const SESSION_SAME_SETUP_RUNTIME_FAILED =
 
 /**
  * The folder holding the source now. A window's cached detail can be older than a folder move, so
- * the action reads the session again. A failed read keeps the folder the payload carries.
+ * the action reads the session again: a read without `folder_id` is the workspace root (the daemon
+ * fails the read when it cannot tell). A failed read keeps the folder the payload carries.
  */
 async function currentFolderId(source: SessionPayload): Promise<string | null> {
   try {

@@ -2251,33 +2251,37 @@ func TestRenameSessionHandler(t *testing.T) {
 }
 
 // Invariant (#1769): both single-session detail reads carry the folder that holds the session,
-// like catalog rows, and a placement read failure omits folder_id without failing the read.
-// Owner: BaseHandlers session detail decoration.
+// like catalog rows. An omitted folder_id means the workspace root only: a failed placement read
+// fails the read, as it fails a catalog page. Owner: BaseHandlers session detail decoration.
 func TestSessionDetailFolder(t *testing.T) {
 	t.Parallel()
 
-	placed := testutil.NewSessionInfo("sess-placed")
-	placed.ProfileID = store.DefaultProfileID
-	placed.WorkspaceID = "ws-folder"
-	placed.Type = session.SessionTypeUser
-	broken := testutil.NewSessionInfo("sess-unplaced")
-	broken.ProfileID = store.DefaultProfileID
-	broken.WorkspaceID = "ws-folder"
-	broken.Type = session.SessionTypeUser
+	newUserSession := func(id string) *session.Info {
+		info := testutil.NewSessionInfo(id)
+		info.ProfileID = store.DefaultProfileID
+		info.WorkspaceID = "ws-folder"
+		info.Type = session.SessionTypeUser
+		return info
+	}
+	placed, root, unknown := newUserSession("sess-placed"), newUserSession("sess-root"), newUserSession("sess-unknown")
 	manager := &testutil.StubSessionManager{
 		ListAllFn: func(context.Context) ([]*session.Info, error) {
-			return []*session.Info{placed, broken}, nil
+			return []*session.Info{placed, root, unknown}, nil
 		},
 		SessionFolderFn: func(_ context.Context, id string) (string, error) {
-			if id == placed.ID {
+			switch id {
+			case placed.ID:
 				return "folder-reviews", nil
+			case root.ID:
+				return "", nil
+			default:
+				return "", errors.New("session: read placement: database is locked")
 			}
-			return "", errors.New("session: read placement: database is locked")
 		},
 	}
 	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
 
-	folderField := func(t *testing.T, path string) (json.RawMessage, bool) {
+	sessionFields := func(t *testing.T, path string) map[string]json.RawMessage {
 		t.Helper()
 		response := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
 		if response.Code != http.StatusOK {
@@ -2289,24 +2293,27 @@ func TestSessionDetailFolder(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
 			t.Fatalf("json.Unmarshal() error = %v", err)
 		}
-		raw, ok := envelope.Session["folder_id"]
-		return raw, ok
+		return envelope.Session
 	}
 
-	for _, path := range []string{"/sessions/sess-placed", "/workspaces/ws-folder/sessions/sess-placed"} {
-		t.Run("Should return the session folder on GET "+path, func(t *testing.T) {
+	for _, prefix := range []string{"/sessions/", "/workspaces/ws-folder/sessions/"} {
+		t.Run("Should return the session folder on GET "+prefix, func(t *testing.T) {
 			t.Parallel()
-			if raw, _ := folderField(t, path); string(raw) != `"folder-reviews"` {
-				t.Fatalf("folder_id = %s, want \"folder-reviews\"", raw)
+			if got := string(sessionFields(t, prefix+placed.ID)["folder_id"]); got != `"folder-reviews"` {
+				t.Fatalf("folder_id = %s, want \"folder-reviews\"", got)
 			}
 		})
-	}
-
-	for _, path := range []string{"/sessions/sess-unplaced", "/workspaces/ws-folder/sessions/sess-unplaced"} {
-		t.Run("Should omit folder_id and keep 200 when the placement read fails on GET "+path, func(t *testing.T) {
+		t.Run("Should omit folder_id for a session at the root on GET "+prefix, func(t *testing.T) {
 			t.Parallel()
-			if raw, ok := folderField(t, path); ok {
+			if raw, ok := sessionFields(t, prefix+root.ID)["folder_id"]; ok {
 				t.Fatalf("folder_id = %s, want omitted", raw)
+			}
+		})
+		t.Run("Should fail the read when the placement is unknown on GET "+prefix, func(t *testing.T) {
+			t.Parallel()
+			response := performRequest(t, fixture.Engine, http.MethodGet, prefix+unknown.ID, nil)
+			if response.Code != http.StatusInternalServerError {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusInternalServerError, response.Body.String())
 			}
 		})
 	}
