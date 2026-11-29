@@ -600,6 +600,14 @@ func TestSanitizingMetricExporterAppliesValuePolicyToMetricOnlyKeys(t *testing.T
 			name: "Should omit an unknown cost status", instrument: telemetry.MetricCost,
 			key: telemetry.AttrCostStatus, value: "unknown", omitted: true,
 		},
+		{
+			name: "Should omit a free-text projection loop", instrument: telemetry.MetricMCPProjectionObservations,
+			key: telemetry.AttrMCPProjectionLoop, value: "custom workflow", omitted: true,
+		},
+		{
+			name: "Should omit a path used as a projection loop", instrument: telemetry.MetricMCPProjectionObservations,
+			key: telemetry.AttrMCPProjectionLoop, value: "workspace/private", omitted: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
