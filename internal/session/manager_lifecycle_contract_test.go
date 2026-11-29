@@ -3281,8 +3281,9 @@ func TestSharedSessionStopOperation(t *testing.T) {
 		}
 		home := t.TempDir()
 		ready, childFile := filepath.Join(home, "ready"), filepath.Join(home, "child")
-		ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 5*time.Second))
-		defer cancel()
+		// Keep the launcher context active until cleanup calls Wait.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), testutil.Scaled(t, 5*time.Second))
+		t.Cleanup(cancel)
 		cmd := exec.CommandContext(ctx, "sh", "-c", `
 			trap 'sleep 30 & printf "%s\n" "$!" > "$2"; exit 0' TERM
 			: > "$1"
