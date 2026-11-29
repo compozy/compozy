@@ -284,7 +284,14 @@ concurrent read; `TestReferenceExtensionsEndToEnd` exercises daemon startup with
 3. Commit unrelated global database writes throughout the sample.
 4. Wait for multiple refresh cycles and one metrics export.
 5. Read `compozy.mcp.projection.observations` for each loop and outcome.
-6. Record the total and declined count for each loop. Calculate the declined share.
+6. Record the total and declined count for each loop.
 7. Use the same workload and interval for the baseline and fix.
 
-The counter has two attributes, `compozy.mcp.projection.loop` and `compozy.outcome`. The loop values are `hosted_stream` and `session_summary`. An unchanged projection increases `reused`. A declined read increases the corresponding `declined_*` series.
+The counter has two attributes, `compozy.mcp.projection.loop` and `compozy.outcome`.
+The loop values are `hosted_stream` and `session_summary`. An unchanged projection
+increases `reused`. A declined read increases the applicable `declined_*` count.
+
+Pass when both loops serve every bind and the collector reports one outcome per
+bind per refresh. In the CI convergence test, six refreshes for 22 binds produce
+132 observations per loop. The test uses real SQLite writes and an OTLP collector.
+Calculate the declined share from the exported counts. The share can vary with load.

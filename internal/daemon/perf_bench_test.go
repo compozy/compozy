@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -27,7 +28,9 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	"github.com/compozy/compozy/internal/testutil/otlptest"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -931,14 +934,16 @@ func BenchmarkInstanceMCPIdleTick(b *testing.B) {
 // Invariant: a concurrent epoch replacement converges even while unrelated
 // commits land. Owner: daemon-composed hosted projections; canonical perf suite.
 func TestHostedMCPProjectionConvergence(t *testing.T) {
-	// Invariant: both refresh loops serve their binds while unrelated writes commit.
+	// Invariant: both refresh loops serve their binds and export their decisions while unrelated writes commit.
 	// Owner: daemon MCP composition; canonical suite: projection convergence.
 	t.Run("Should serve the refresh loops under sustained writes with the production budget", func(t *testing.T) {
-		t.Parallel()
 		const binds, waves = 22, 6
 		fixture := newInstanceMCPProjectionFixture(t, binds, 5, 806, false)
 		fixture.warmProjections(t)
 		fixture.policy.instanceCallers = fixture.db.Instances()
+		// The telemetry runtime installs a process-wide meter provider.
+		collector := otlptest.NewCollector(t)
+		collector.ExportWithMetrics(t, 0, metricTestRegistries())
 
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -991,6 +996,8 @@ func TestHostedMCPProjectionConvergence(t *testing.T) {
 		}
 		t.Logf("MCP projection load: hosted rebuilds %d/%d, summary rebuilds %d/%d, committed writes %d",
 			hostedRebuilds, binds*waves, summaryRebuilds, binds*waves, writes.Load())
+		metric := collector.FlushMetrics(t)[telemetry.MetricMCPProjectionObservations]
+		reportMCPProjectionLoadOutcomes(t, metric, binds*waves)
 	})
 
 	for _, scenario := range []struct {
@@ -1036,6 +1043,27 @@ func TestHostedMCPProjectionConvergence(t *testing.T) {
 			}
 			t.Fatalf("still cold after %d refresh windows (rebuilds %v)", limit, misses)
 		})
+	}
+}
+
+func reportMCPProjectionLoadOutcomes(t *testing.T, metric otlptest.Metric, want int) {
+	t.Helper()
+	totals, declines := map[string]int{}, map[string]int{}
+	for _, point := range metric.Points {
+		loop, _ := point.Attributes[string(telemetry.AttrMCPProjectionLoop)].(string)
+		outcome, _ := point.Attributes[string(telemetry.AttrOutcome)].(string)
+		count := int(point.Value)
+		t.Logf("MCP projection load outcome: %s %s %d", loop, outcome, count)
+		totals[loop] += count
+		if strings.HasPrefix(outcome, "declined_") {
+			declines[loop] += count
+		}
+	}
+	for _, loop := range []string{telemetry.MCPProjectionHostedStream, telemetry.MCPProjectionSessionSummary} {
+		if totals[loop] != want {
+			t.Errorf("%s observations = %d, want %d", loop, totals[loop], want)
+		}
+		t.Logf("MCP projection load declines: %s %d/%d", loop, declines[loop], totals[loop])
 	}
 }
 
