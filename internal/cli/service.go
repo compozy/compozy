@@ -20,6 +20,7 @@ const serviceInstallVerb = "install"
 var (
 	errLocalDaemonAlreadyRunning = errors.New("cli: daemon already running")
 	errLaunchdKeepAlive          = errors.New("cli: launchd daemon exited after shutdown")
+	errServiceDaemonChanged      = errors.New("cli: the user service daemon changed before attachment. Retry bootstrap")
 	errServiceDidNotStart        = errors.New(
 		"cli: the user service did not start a daemon for this home. Check the service manager log",
 	)
@@ -129,12 +130,22 @@ func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (boo
 	if err != nil {
 		return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeUnavailable, err)
 	}
-	if registration.UsesBinary && compozyupdate.RuntimeOwnedByDesktopApp(e.homePaths, e.installedPath) {
+	// The serving phase can precede discovery publication. It allows attachment, but not replacement.
+	if registration.UsesBinary && !e.options.servingAs(status, status.PID) &&
+		compozyupdate.RuntimeOwnedByDesktopApp(e.homePaths, e.installedPath) {
 		info, running, err := daemonInfo(e.homePaths, e.deps)
 		if err != nil {
 			return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeUnavailable, err)
 		}
-		if !running || info.PID != status.PID || !info.StartedAt.Equal(status.StartedAt) || !info.ServiceRestart {
+		if !running || info.PID != status.PID || !info.StartedAt.Equal(status.StartedAt) {
+			return true, writeBootstrapFailure(
+				e.cmd,
+				bootstrapPhaseAttach,
+				bootstrapProbeUnavailable,
+				errServiceDaemonChanged,
+			)
+		}
+		if !info.ServiceRestart {
 			// Older daemons can start a daemon outside the service during an RPC restart.
 			if err := validateBootstrapCompatibility(
 				status,
@@ -237,7 +248,8 @@ func waitForServiceDaemon(
 				return status, true, nil
 			}
 			if pid > 0 && serving != nil {
-				if status, ok := serving.status(ctx, pid); ok && ctx.Err() == nil {
+				if status, ok := serving.status(ctx, pid); ok &&
+					probe.deps.processMatchesStartTime(pid, status.StartedAt) && ctx.Err() == nil {
 					return status, true, nil
 				}
 			}

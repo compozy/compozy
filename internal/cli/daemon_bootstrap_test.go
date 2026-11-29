@@ -873,17 +873,21 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 	t.Parallel()
 	const daemonPID = 4242
 	for _, test := range []struct {
-		name        string
-		mainPID     int
-		daemonPID   int
-		previousPID int
-		upgrade     bool
-		legacy      bool
-		startFails  bool
-		wantStarts  int
-		wantErr     error
+		name          string
+		mainPID       int
+		daemonPID     int
+		previousPID   int
+		upgrade       bool
+		legacy        bool
+		startFails    bool
+		discoveryLost bool
+		serving       bool
+		wantStarts    int
+		wantErr       error
 	}{
 		{name: "Should attach to the service daemon", mainPID: daemonPID, daemonPID: daemonPID},
+		{name: "Should attach to the verified serving process before discovery",
+			mainPID: daemonPID, daemonPID: daemonPID, serving: true},
 		{name: "Should start the enabled service", wantStarts: 1},
 		{name: "Should fail within the startup window when the service never starts",
 			startFails: true, wantStarts: 1, wantErr: errServiceDidNotStart},
@@ -894,6 +898,9 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 			mainPID: daemonPID, daemonPID: daemonPID, upgrade: true},
 		{name: "Should preserve a compatible legacy service and defer its upgrade",
 			mainPID: daemonPID, daemonPID: daemonPID, upgrade: true, legacy: true},
+		{name: "Should refuse a legacy service daemon that exits after its status response",
+			mainPID: daemonPID, daemonPID: daemonPID, upgrade: true, legacy: true, discoveryLost: true,
+			wantErr: errServiceDaemonChanged},
 		{name: "Should diagnose a standalone daemon", mainPID: 4243, daemonPID: daemonPID,
 			wantErr: service.ErrDaemonConflict},
 	} {
@@ -903,7 +910,14 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 			runningPID := test.daemonPID
 			status := DaemonStatus{Status: daemonRunningStatus, PID: daemonPID, Version: "v1.2.0",
 				HTTPHost: "127.0.0.1", HTTPPort: 2123, StartedAt: startedAt}
+			if test.serving {
+				status.Status = "draining"
+				status.Readiness = &contract.DaemonReadinessPayload{Phase: contract.DaemonReadinessServing}
+			}
 			client := &stubClient{daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+				if test.discoveryLost {
+					runningPID = 0
+				}
 				return status, nil
 			}}
 			deps := newTestDeps(t, client).withDefaults()
@@ -913,7 +927,7 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 			}
 			status.Socket = home.DaemonSocket
 			deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
-				if runningPID == 0 {
+				if runningPID == 0 || test.serving {
 					return compozydaemon.Info{}, os.ErrNotExist
 				}
 				return compozydaemon.Info{
@@ -967,6 +981,9 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 				bundlePath: filepath.Join(t.TempDir(), "bundle"), runtimeVersion: "1.2.0",
 				options: bootstrapOptions{minimumRuntime: ">=1.2.0", appVersion: "1.2.0", channel: "stable"},
 			}
+			if test.serving {
+				execution.options.readyPhase = bootstrapReadyPhaseServing
+			}
 			expectedPID, restartCalls := daemonPID, 0
 			if test.upgrade {
 				status.Version = "1.1.0"
@@ -1013,6 +1030,10 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 			if final.Phase != bootstrapPhaseReady || final.Resolution != bootstrapResolutionAttach ||
 				final.Daemon == nil || final.Daemon.Owned || final.Daemon.PID != expectedPID {
 				t.Fatalf("service attach event = %+v", final)
+			}
+			if test.serving &&
+				(final.Readiness == nil || final.Readiness.Phase != string(contract.DaemonReadinessServing)) {
+				t.Fatalf("service readiness = %+v, want serving", final.Readiness)
 			}
 			wantRestarts := 0
 			if test.upgrade && test.mainPID > 0 && !test.legacy {
