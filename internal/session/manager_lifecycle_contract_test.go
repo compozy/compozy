@@ -3128,16 +3128,16 @@ func TestSharedSessionStopOperation(t *testing.T) {
 				observed = started.Add(time.Hour)
 			}
 			identityErr, signalErr := errors.New("identity unavailable"), errors.New("signal failed")
-			verify := func(*AgentProcess) (bool, error) {
+			verify := func(context.Context, *AgentProcess) (bool, error) {
 				if tc.mode == "unknown" {
 					return false, identityErr
 				}
 				return exited || !procutil.MatchesObservedStartTime(observed, started), nil
 			}
 			var signals []syscall.Signal
-			signalProcess := func(pid int, signal syscall.Signal) error {
-				if pid != 1001 {
-					return fmt.Errorf("unexpected orphan signal target: %d", pid)
+			signalProcess := func(_ context.Context, proc *AgentProcess, signal syscall.Signal) error {
+				if proc.PID != 1001 {
+					return fmt.Errorf("unexpected orphan signal target: %d", proc.PID)
 				}
 				signals = append(signals, signal)
 				switch tc.mode {
@@ -3154,10 +3154,10 @@ func TestSharedSessionStopOperation(t *testing.T) {
 			proc := NewAgentProcess(AgentProcessOptions{Done: make(chan struct{})})
 			proc.PID, proc.StartedAt = 1001, started
 			outcome, err := h.manager.runTerminationLadder(testutil.Context(t), proc, terminationTarget{
-				cooperative: func(context.Context, *AgentProcess) error { return ErrSessionNotActive },
-				forced:      recoveredProcessSignal(syscall.SIGTERM, verify, signalProcess),
-				kill:        recoveredProcessSignal(syscall.SIGKILL, verify, signalProcess),
-				verifyExit:  verify,
+				cooperative:       func(context.Context, *AgentProcess) error { return ErrSessionNotActive },
+				forced:            recoveredProcessSignal(syscall.SIGTERM, verify, signalProcess),
+				kill:              recoveredProcessSignal(syscall.SIGKILL, verify, signalProcess),
+				verifyExitContext: verify,
 			})
 			if outcome.Verified != tc.verified || (err == nil) != tc.verified ||
 				!slices.Equal(signals, tc.wantSignals) {
