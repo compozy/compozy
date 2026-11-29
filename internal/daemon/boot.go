@@ -197,22 +197,29 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	defer d.finishBoot(&err)
 	bootStarted := time.Now()
 
-	token, err := account.TakeLauncherToken(procutil.InternalAccountTokenEnv)
-	if err != nil {
-		return fmt.Errorf("daemon: consume account token handoff: %w", err)
-	}
 	state := &bootState{
-		accountToken:        token,
 		mcpDigestKeys:       vault.NewMCPDigestKeyProvider(d.homePaths.HomeDir),
 		mcpAuthGeneration:   mcpauth.NewMutationGeneration(),
 		toolProjectionEpoch: mcppkg.NewProjectionEpoch(),
+	}
+	cleanup := &bootCleanup{}
+	defer cleanup.run(ctx, &err)
+	defer func() {
+		if err != nil {
+			d.finishServiceRestartBoot(ctx, err)
+		}
+	}()
+	if err := d.claimServiceRestartAtBoot(ctx, state, cleanup); err != nil {
+		return err
+	}
+	state.accountToken, err = account.TakeLauncherToken(procutil.InternalAccountTokenEnv)
+	if err != nil {
+		return fmt.Errorf("daemon: consume account token handoff: %w", err)
 	}
 	state.runtimeMCPInventory, err = newRuntimeMCPInventory(state.mcpDigestKeys)
 	if err != nil {
 		return fmt.Errorf("daemon: initialize MCP definition digests: %w", err)
 	}
-	cleanup := &bootCleanup{}
-	defer cleanup.run(ctx, &err)
 
 	if err := d.bootComponents(ctx, state, cleanup); err != nil {
 		return err
@@ -230,6 +237,7 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 		return err
 	}
 
+	d.finishServiceRestartBoot(ctx, nil)
 	d.publishBootState(state)
 	// The discovery record names ready only once boot has committed; until then it carries the phase
 	// that was current when it was written. A failed rewrite leaves the conservative earlier phase.

@@ -94,9 +94,12 @@ func (m *Manager) Status(ctx context.Context) (Result, error) {
 
 func writeService(path string, contents []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+		return fmt.Errorf("service: create directory for %q: %w", path, err)
 	}
-	return fileutil.AtomicWritePrivateFile(path, contents)
+	if err := fileutil.AtomicWriteFile(path, contents, 0o600); err != nil {
+		return fmt.Errorf("service: write %q: %w", path, err)
+	}
+	return nil
 }
 
 func installed(path string) (bool, error) {

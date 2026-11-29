@@ -7,7 +7,7 @@ journey: J-daemon-restart-continuation
 expected: Eligible interrupted sessions preserve partial work, resume once, and finish without falsely reporting an agent failure; unsafe or explicitly stopped work waits for review.
 entry_points: compozy daemon restart; compozy session events; session permalink; HTTP/UDS session reads
 qa_status: untested
-bug_ids: GH-1580; GH-1815; GH-2032
+bug_ids: GH-1580; GH-1815; GH-2032; GH-2072; GH-2073
 fix_status:
 retest_status:
 fix_commits:
@@ -63,6 +63,23 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     in the daemon log and a `session.restart_skipped` event. The active instance shows attention,
     and `ensure-main` reports a recovery error. Explicitly stopped, archived and paused controls
     stay stopped. `ensure-main` on a paused instance retains its existing main.
+
+## User service installation and restart
+
+Use a disposable Linux user with systemd and a disposable macOS login with launchd.
+
+1. Create the service file with mode `0644` or `0664`.
+2. Run `compozy service install`. Check that the generated file replaces the old file with mode `0600`.
+3. Record the service PID. Run `compozy daemon restart`. Check that the service manager reports a new PID.
+4. Repeat from Settings. Check that the restart operation reports the same new PID as the service manager.
+5. Apply a runtime update from Settings. Check that the update completes and the service manager owns the new PID.
+6. Run `compozy service uninstall`. Check that the replacement daemon stops and the service file disappears.
+
+`TestSystemdServiceRestart` covers the Settings restart route, an interrupted shutdown, and an early boot failure.
+`TestCoordinatorRuntimeLifecycle` checks update recovery when a replacement has a new process identity.
+`TestWriteService` covers replacement of both file types.
+
+## Session continuation evidence
 
 The canonical composition-root test is `TestDaemonRestartContinuesSessions` in
 `internal/daemon/restart_integration_test.go`; qualification, durable attempt limits and admission

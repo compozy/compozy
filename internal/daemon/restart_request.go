@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"strings"
 	"syscall"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/service"
 
 	"uuid"
 )
@@ -98,11 +101,7 @@ func restartTransitionAllowed(current RestartStatus, next RestartStatus) bool {
 // ErrRestartInProgress reports a restart request made while another one is still running.
 var ErrRestartInProgress = errors.New("daemon: restart already in progress")
 
-// RequestRestart creates the persisted restart operation, pre-flights the replacement binary,
-// launches the detached relaunch helper, and signals the running daemon to enter its normal
-// graceful shutdown path. A replacement that reports it cannot boot fails the operation with
-// ErrRestartPreflightFailed before anything is launched or signaled. Requests are serialized: one
-// made while another is still running is refused with ErrRestartInProgress and changes nothing.
+// RequestRestart pre-flights the replacement, selects its launcher, and signals graceful shutdown.
 func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 	if ctx == nil {
 		return RestartOperation{}, errors.New("daemon: restart context is required")
@@ -129,12 +128,23 @@ func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 		return RestartOperation{}, err
 	}
 
-	if err := runtime.preflightReplacement(ctx, operation.OperationID); err != nil {
+	supervisor, err := service.DetectSupervisor(ctx, operation.OldPID)
+	if err != nil {
+		return failRestartOperation(store, operation, "check daemon service", err)
+	}
+	if supervisor != "" && filepath.IsAbs(os.Args[0]) {
+		// The generated service uses the launch path, which can itself be a symlink.
+		launchPath := os.Args[0]
+		runtime.executable = func() (string, error) { return launchPath, nil }
+	}
+	if err := runtime.preflightReplacement(ctx, operation.OperationID, supervisor != ""); err != nil {
 		return failRestartOperation(store, operation, restartPreflightFailureAction, err)
 	}
 
-	if err := runtime.launchRelaunchHelper(ctx, d.homePaths, operation.OperationID); err != nil {
-		return failRestartOperation(store, operation, "spawn relaunch helper", err)
+	if supervisor == "" {
+		if err := runtime.launchRelaunchHelper(ctx, d.homePaths, operation.OperationID); err != nil {
+			return failRestartOperation(store, operation, "spawn relaunch helper", err)
+		}
 	}
 
 	operation, err = store.Transition(operation.OperationID, restartTransition{status: RestartStatusStopping})
@@ -142,6 +152,14 @@ func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 		return RestartOperation{}, fmt.Errorf("daemon: mark restart operation stopping: %w", err)
 	}
 
+	if supervisor != "" {
+		if err := fileutil.AtomicWritePrivateFile(d.serviceRestartPath(), []byte(operation.OperationID)); err != nil {
+			return failRestartOperation(store, operation, "write service restart handoff", err)
+		}
+		d.mu.Lock()
+		d.serviceRestart = supervisor
+		d.mu.Unlock()
+	}
 	if err := runtime.signalProcess(operation.OldPID, syscall.SIGTERM); err != nil {
 		return failRestartOperation(store, operation, "signal daemon shutdown", err)
 	}
@@ -167,6 +185,7 @@ func (d *Daemon) releaseRestart() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.restartRequested = false
+	d.serviceRestart = ""
 }
 
 func (d *Daemon) restartRequestRuntime() (restartRequestRuntime, error) {

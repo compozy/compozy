@@ -45,8 +45,9 @@ func defaultRestartPreflight(ctx context.Context, req restartPreflightRequest) r
 	procutil.ConfigureCommandProcessGroup(command)
 	if err := command.Start(); err != nil {
 		return restartPreflightOutcome{
-			status: restartPreflightUnavailable,
-			reason: "start replacement pre-flight: " + err.Error(),
+			status:    restartPreflightUnavailable,
+			reason:    "start replacement pre-flight: " + err.Error(),
+			launchErr: err,
 		}
 	}
 	if err := procutil.RegisterCommandProcessGroup(command); err != nil {

@@ -176,19 +176,27 @@ func restartProgressRecord(progress *compozydaemon.RestartProgress) *contract.Re
 	}
 }
 
-func (r *cliUpdateRuntime) HealthCheck(ctx context.Context) error {
+func (r *cliUpdateRuntime) DaemonIdentity(context.Context) (compozyupdate.DaemonIdentity, error) {
+	info, running, err := daemonInfo(r.homePaths, r.deps)
+	if err != nil || !running {
+		return compozyupdate.DaemonIdentity{}, err
+	}
+	return compozyupdate.DaemonIdentity{PID: info.PID, StartedAt: info.StartedAt}, nil
+}
+
+func (r *cliUpdateRuntime) HealthCheck(ctx context.Context) (string, error) {
 	client, err := clientFromDeps(r.deps)
 	if err != nil {
-		return err
+		return "", err
 	}
 	status, err := client.DaemonStatus(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if status.PID <= 0 || strings.TrimSpace(status.Status) != daemonRunningStatus {
-		return fmt.Errorf("cli: replacement daemon is not healthy (status=%q pid=%d)", status.Status, status.PID)
+		return "", fmt.Errorf("cli: replacement daemon is not healthy (status=%q pid=%d)", status.Status, status.PID)
 	}
-	return nil
+	return status.Version, nil
 }
 
 func (r *cliUpdateRuntime) InstalledApp(ctx context.Context) (compozyupdate.InstalledApp, error) {

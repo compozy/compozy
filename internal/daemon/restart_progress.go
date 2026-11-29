@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -25,7 +24,7 @@ type restartProgressRecorder struct {
 
 // migrationProgressReporter returns nil unless this daemon boots as a coordinated-restart replacement.
 func (d *Daemon) migrationProgressReporter() globaldb.MigrationProgressFunc {
-	operationID := strings.TrimSpace(restartOperationIDFromEnv(d.getenv))
+	operationID := d.bootRestartOperationID()
 	if operationID == "" {
 		return nil
 	}

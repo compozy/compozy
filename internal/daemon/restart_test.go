@@ -1684,6 +1684,22 @@ func stubRestartPreflight(status restartPreflightStatus) restartPreflightFunc {
 func TestRequestRestartPreflightsReplacementBeforeSignal(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should refuse an unlaunchable managed replacement", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("service-managed restart requires systemd or launchd")
+		}
+		missing := filepath.Join(t.TempDir(), "missing-compozy")
+		probe := restartRequestRuntime{
+			executable: func() (string, error) { return missing, nil },
+			preflight:  defaultRestartPreflight,
+		}
+		err := probe.preflightReplacement(t.Context(), "missing-replacement", true)
+		if !errors.Is(err, ErrRestartPreflightFailed) || !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("pre-flight error = %v, want an unavailable executable", err)
+		}
+	})
+
 	type restartProbe struct {
 		daemon      *Daemon
 		homePaths   compozyconfig.HomePaths

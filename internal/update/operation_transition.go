@@ -37,6 +37,7 @@ type Transition struct {
 	AppWatchdogDeadline  *time.Time
 	IncrementAppFailures bool
 	ResetAppFailures     bool
+	RestartFrom          DaemonIdentity
 }
 
 // Transition applies one fenced compare-and-swap mutation to the live journal.
@@ -378,7 +379,11 @@ func applyPhaseTransition(operation *Operation, transition Transition) error {
 		return errors.New("update: phase transition does not match the active target")
 	}
 	current := phaseForTarget(operation, transition.Target)
-	if !allowedPhaseTransition(transition.Target, current, transition.Phase) {
+	recordsRestart := transition.Target == TargetRuntime && transition.Phase == PhaseRestarting
+	// A recovered journal can predate the restart identity.
+	addsRestartIdentity := recordsRestart && current == PhaseRestarting &&
+		operation.Runtime.RestartFrom.PID == 0 && transition.RestartFrom.PID > 0
+	if !addsRestartIdentity && !allowedPhaseTransition(transition.Target, current, transition.Phase) {
 		return fmt.Errorf("update: phase transition %s -> %s is not allowed", current, transition.Phase)
 	}
 	if transition.Target == TargetApp && transition.Phase == PhaseVerified &&
@@ -386,17 +391,27 @@ func applyPhaseTransition(operation *Operation, transition Transition) error {
 		return errors.New("update: app artifact digest must be verified before the verified phase")
 	}
 	setPhaseForTarget(operation, transition.Target, transition.Phase)
-	if transition.Target == TargetRuntime && transition.Phase == PhaseHealthChecking && operation.Runtime != nil {
-		operation.Runtime.DaemonRestarted = true
-	}
-	if transition.Target == TargetRuntime && transition.Phase == PhaseFinalized && operation.App != nil {
-		operation.ActiveTarget = TargetApp
+	if transition.Target == TargetRuntime {
+		applyRuntimePhaseMetadata(operation, transition)
 	}
 	operation.Percent = transition.Percent
 	if operation.Percent < -1 || operation.Percent > 100 {
 		return errors.New("update: transition percent is outside -1..100")
 	}
 	return nil
+}
+
+func applyRuntimePhaseMetadata(operation *Operation, transition Transition) {
+	switch transition.Phase {
+	case PhaseRestarting:
+		operation.Runtime.RestartFrom = transition.RestartFrom
+	case PhaseHealthChecking:
+		operation.Runtime.DaemonRestarted = true
+	case PhaseFinalized:
+		if operation.App != nil {
+			operation.ActiveTarget = TargetApp
+		}
+	}
 }
 
 func allowedPhaseTransition(target Target, current OperationPhase, next OperationPhase) bool {
