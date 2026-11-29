@@ -30,10 +30,8 @@ export {
   type SessionSameSetupRequest,
 } from "./contexts/session-same-setup-context-value";
 export { SESSION_SAME_SETUP_RUNTIME_FAILED } from "./hooks/use-session-same-setup";
-export {
-  requestSessionSameSetup,
-  useSessionSameSetupOffered,
-} from "./lib/session-same-setup-request";
+export { requestSessionSameSetup } from "./lib/session-same-setup-request";
+export { useSessionSameSetupOffered } from "./hooks/use-session-same-setup-offered";
 export {
   SessionOriginContext,
   type SessionOriginContextValue,

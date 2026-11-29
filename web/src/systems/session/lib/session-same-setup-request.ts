@@ -1,5 +1,4 @@
 import { createStoreLogic } from "@xstate/store";
-import { useSelector } from "@xstate/store-react";
 
 /**
  * The palette's "New session with same setup" acts on the focused session window. The palette names
@@ -25,13 +24,6 @@ const listeners = new Map<string, () => void>();
 
 export function requestSessionSameSetup(sessionId: string): void {
   listeners.get(sessionId)?.();
-}
-
-/** The focused window offers the verb for this session: the palette lists it only then. */
-export function useSessionSameSetupOffered(sessionId: string | null): boolean {
-  return useSelector(sessionSameSetupStore, state =>
-    sessionId === null ? false : state.context.offered.includes(sessionId)
-  );
 }
 
 /**
