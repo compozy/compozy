@@ -58,7 +58,7 @@ func TestApplyLaunchEnvironment(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			env, owned, err := applyLaunchEnvironment(slices.Clone(daemonEnv), parsed)
+			env, owned, _, err := applyLaunchEnvironment(slices.Clone(daemonEnv), parsed)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -230,3 +230,15 @@ The fallback and platform matrix is owned by
 [ET-provider-usage-surfaces](ET-provider-usage-surfaces.md#macos-leftover-credential-file-1642).
 This change has not been walked locally: the operator requires CI-only verification
 and forbids QA daemons and real credentials.
+
+## OpenCode Go limits (#1540)
+
+1. Sign in to an OpenCode Console workspace with a Go subscription on the daemon host.
+2. Refresh OpenCode in Settings → Provider usage.
+3. Check the rolling, weekly, and monthly percentages and reset times in the Usage app.
+4. Sign in to a second account with a separate `XDG_DATA_HOME`. Refresh its OpenCode alias.
+5. Check the alias's workspace label and limits. Remove its `XDG_DATA_HOME` assignment and refresh.
+6. Check that the alias reports `signed_out` and displays no usage windows.
+
+`TestCollectors`, `TestCollectorBoundaries`, and `TestProviderUsageAliasSelector` cover the
+collector and routing in CI. The live account walkthrough is pending.

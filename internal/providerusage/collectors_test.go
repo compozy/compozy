@@ -1,6 +1,7 @@
 package providerusage
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +154,7 @@ func TestCollectors(t *testing.T) {
 			"cursor",
 			"gemini",
 			"agy",
+			openCodeID,
 		}
 		requireEqual(t, len(ids), len(registry))
 		for _, id := range ids {
@@ -160,6 +163,42 @@ func TestCollectors(t *testing.T) {
 				t.Fatalf("missing collector %s", id)
 			}
 			requireEqual(t, id, collector.ProviderID())
+		}
+	})
+
+	t.Run("Should map all OpenCode Go windows with their reset timestamps", func(t *testing.T) {
+		t.Parallel()
+		collector := newOpenCodeCollector(fixtureClock(t).Now)
+		collector.query = func(_ context.Context, _ Target, path string) ([]byte, error) {
+			if path == openCodeAccountPath {
+				return []byte(openCodeAccountFixture), nil
+			}
+			requireEqual(t, openCodeLimitsPath, path)
+			return []byte(`{"data":{"workspace":{"id":"ws-test","name":"Test workspace"},"go":{` +
+				`"rolling":{"percent":0,"limited":false,"resetsAt":1795906800123},` +
+				`"weekly":{"percent":100,"limited":true,"resetsAt":1795993200222},` +
+				`"monthly":{"percent":25,"limited":false,"resetsAt":1796083200333}}}}`), nil
+		}
+		snapshot, err := collectorRun(t, collector, openCodeTestTarget(t))
+		requireNoError(t, err)
+		requireEqual(t, "Test workspace", snapshot.Account.Label)
+		requireEqual(t, ConfidencePercentOnly, snapshot.Confidence)
+		requireEqual(t, 3, len(snapshot.Windows))
+		for index, want := range []struct {
+			id      string
+			kind    WindowKind
+			percent float64
+			reset   int64
+		}{
+			{"rolling", WindowKindSession, 0, 1795906800123},
+			{"weekly", WindowKindWeekly, 100, 1795993200222},
+			{"monthly", WindowKindMonthly, 25, 1796083200333},
+		} {
+			window := snapshot.Windows[index]
+			requireEqual(t, want.id, window.ID)
+			requireEqual(t, want.kind, window.Kind)
+			requireEqual(t, want.percent, *window.UsedPercent)
+			requireEqual(t, want.reset, window.ResetsAt.UnixMilli())
 		}
 	})
 
@@ -343,6 +382,61 @@ func TestCollectorCredentials(t *testing.T) {
 }
 func TestCollectorBoundaries(t *testing.T) {
 	for _, tc := range []struct {
+		name, account, limits string
+		code                  ErrorCode
+	}{
+		{"Should report OpenCode sign-out", `{"data":{"id":"opencode","connections":[]}}`, "", ErrorCodeAuthMissing},
+		{"Should report an OpenCode workspace without a Go plan", openCodeAccountFixture,
+			`{"data":{"workspace":{"id":"ws-test"}}}`, ErrorCodeNoPlan},
+		{"Should report a signed-out OpenCode usage response", openCodeAccountFixture, `{"data":null}`, ErrorCodeAuthMissing},
+		{"Should reject incomplete OpenCode Go windows", openCodeAccountFixture,
+			`{"data":{"workspace":{"id":"ws-test"},"go":{}}}`, ErrorCodeParseError},
+		{"Should reject a changed OpenCode usage envelope", openCodeAccountFixture, `{}`, ErrorCodeParseError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			collector := newOpenCodeCollector(fixtureClock(t).Now)
+			collector.query = func(_ context.Context, _ Target, path string) ([]byte, error) {
+				if path == openCodeAccountPath {
+					return []byte(tc.account), nil
+				}
+				return []byte(tc.limits), nil
+			}
+			snapshot, err := collectorRun(t, collector, openCodeTestTarget(t))
+			requireEqual(t, tc.code, AsUsageError(err, openCodeID).Code)
+			requireEqual(t, 0, len(snapshot.Windows))
+		})
+	}
+
+	t.Run("Should report OpenCode unavailable when the binary is missing", func(t *testing.T) {
+		t.Parallel()
+		target := openCodeTestTarget(t)
+		target.Route.NativeCommand = ""
+		collector := newOpenCodeCollector(fixtureClock(t).Now)
+		_, err := collectorRun(t, collector, target)
+		requireEqual(t, ErrorCodeProviderUnavailable, AsUsageError(err, openCodeID).Code)
+	})
+
+	t.Run("Should query the OpenCode standalone API in the routed data directory", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("fixture requires a POSIX shell")
+		}
+		target := openCodeTestTarget(t)
+		script := `#!/bin/sh
+[ "$PWD" = "$XDG_DATA_HOME" ] || exit 2
+[ "$*" = 'api --standalone get /api/integration/opencode' ] || exit 3
+printf '%s\n' '` + openCodeAccountFixture + `'
+`
+		requireNoError(t, os.WriteFile(target.Route.NativeCommand, []byte(script), 0o700))
+		collector := newOpenCodeCollector(fixtureClock(t).Now)
+		identity, err := collector.Identity(t.Context(), target, IntentBackground)
+		requireNoError(t, err)
+		if identity == (CredentialIdentity{}) {
+			t.Fatal("the routed OpenCode command returned no identity")
+		}
+	})
+	for _, tc := range []struct {
 		name, id, path, body string
 		code                 ErrorCode
 		check                func(*testing.T, Snapshot)
@@ -431,6 +525,22 @@ func TestCollectorBoundaries(t *testing.T) {
 			fmt.Sprint(NewCredentialIdentity(SourceKindAPIKeyHTTP, []byte("secret"), "")),
 		)
 	})
+}
+
+const openCodeAccountFixture = `{"data":{"id":"opencode","connections":[` +
+	`{"type":"credential","id":"test-connection","method":"oauth"}]}}`
+
+func openCodeTestTarget(t *testing.T) Target {
+	t.Helper()
+	home := t.TempDir()
+	return Target{
+		ProviderID:   openCodeID,
+		ProviderName: openCodeLabel,
+		Route: ResolvedRoute{
+			NativeCommand: filepath.Join(home, "opencode"),
+			Env:           []string{openCodeDataHome + "=" + home},
+		},
+	}
 }
 
 func TestAccountSelector(t *testing.T) {

@@ -260,6 +260,7 @@ CompozyOS reads usage for these providers. Every other provider appears with
 | `kimi-cli`          | Kimi Coding limits                                    | The Kimi CLI login (`~/.kimi-code/credentials/kimi-code.json`, or under `KIMI_CODE_HOME`).                                                        |
 | `cursor`            | Monthly included usage, extra usage                   | The `cursor-agent` login (`~/.config/cursor/auth.json`, or under `XDG_CONFIG_HOME`).                                                              |
 | `gemini`            | Per-model quotas                                      | The Gemini CLI login (`~/.gemini/oauth_creds.json`).                                                                                              |
+| `opencode`          | Rolling, weekly, and monthly OpenCode Go limits       | The active OpenCode Console account through the local OpenCode 2 CLI.                                                                             |
 | `agy`               | Session and Weekly limits per model group, plan       | The Antigravity CLI login in the macOS Keychain, with [consent](#antigravity-keychain-consent). macOS only.                                       |
 
 A custom provider without a collector of its own reads usage through the collector of its
@@ -272,8 +273,14 @@ API-key providers use the key you already configured for the provider; see
 [wrapped API-key providers](/docs/agents/providers#configure-wrapped-api-key-providers). CompozyOS
 uses only the login or key that the profile's provider route resolves: it never borrows another
 profile's login, never reads browser cookies, and never writes to another tool's credential files.
-The one exception is Codex, which may renew its own login while it answers, exactly as it does when
-CompozyOS runs a Codex session.
+Codex and OpenCode may renew their own logins when they answer a request.
+
+### OpenCode Go limits
+
+Install OpenCode 2.4.2 or later on the daemon host. Use `opencode acp` as the provider command.
+Sign in to a Console workspace with OpenCode Go. Refresh the `opencode` row to see its three limits.
+For an alias, set `runtime_provider = "opencode"` and assign an absolute `XDG_DATA_HOME` in its
+command. Sign in to OpenCode with that same data directory. Each alias needs its own directory.
 
 ### Antigravity Keychain consent
 

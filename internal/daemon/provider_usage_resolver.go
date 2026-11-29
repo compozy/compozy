@@ -15,9 +15,11 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/providerusage"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/vault"
 )
 
@@ -142,7 +144,7 @@ func (r *providerUsageResolver) route(
 		)
 	}
 	// Session startup applies the home policy first and the launch command's environment last.
-	env, owned, err := applyLaunchEnvironment(env, parsed)
+	env, owned, command, err := applyLaunchEnvironment(env, parsed)
 	if err != nil {
 		usageErr := providerusage.NewUsageError(providerusage.ErrorCodeProviderUnavailable, id)
 		usageErr.Message = err.Error()
@@ -164,7 +166,13 @@ func (r *providerUsageResolver) route(
 		return route, "", err
 	}
 
-	if provider.EffectiveAuthMode() == config.ProviderAuthModeNativeCLI {
+	if collectorID == "opencode" {
+		if base, err := providerexec.DeriveOpenCodeDiscoveryBase(command); err == nil && len(base.Args) == 0 {
+			if executable, err := subprocess.ResolveExecutable(base.Executable, env, ""); err == nil {
+				route.NativeCommand = executable
+			}
+		}
+	} else if provider.EffectiveAuthMode() == config.ProviderAuthModeNativeCLI {
 		native, err := providers.NativeCLIStatus(
 			ctx,
 			provider,

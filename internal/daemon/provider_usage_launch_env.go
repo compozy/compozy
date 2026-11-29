@@ -19,7 +19,9 @@ const envUtility = "env"
 // to point at its own CLAUDE_CONFIG_DIR. Usage collection must read that account's files.
 // It also reports the keys the command itself assigned a non-empty value that no later `-u`/`-i`
 // removed; inherited daemon values are never owned.
-func applyLaunchEnvironment(env []string, parsed config.LaunchCommand) ([]string, map[string]bool, error) {
+func applyLaunchEnvironment(
+	env []string, parsed config.LaunchCommand,
+) ([]string, map[string]bool, config.LaunchCommand, error) {
 	owned := map[string]bool{}
 	assign := func(key, value string) {
 		env = providerenv.SetEnvValue(env, key, value)
@@ -34,20 +36,20 @@ func applyLaunchEnvironment(env []string, parsed config.LaunchCommand) ([]string
 		assign(key, value)
 	}
 	if filepath.Base(parsed.Executable) != envUtility {
-		return env, owned, nil
+		return env, owned, parsed, nil
 	}
 	args := parsed.Args
 	for i := 0; i < len(args); i++ {
 		if split, ok, rest := envSplitString(args, i); ok {
 			// GNU env escape semantics differ from shell quoting; ambiguous routes must not collect.
 			if strings.ContainsAny(split, `\$`) {
-				return nil, nil, errors.New(
+				return nil, nil, config.LaunchCommand{}, errors.New(
 					"usage collection does not support escapes or expansion in env split strings",
 				)
 			}
 			words, err := shellquote.Split(split)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, config.LaunchCommand{}, err
 			}
 			args = append(words, args[rest:]...)
 			i = -1
@@ -59,11 +61,12 @@ func applyLaunchEnvironment(env []string, parsed config.LaunchCommand) ([]string
 		}
 		key, value, ok := strings.Cut(args[i], "=")
 		if !ok || key == "" {
-			return env, owned, nil // the command starts here
+			command := config.LaunchCommand{Executable: args[i], Args: args[i+1:]}
+			return env, owned, command, nil
 		}
 		assign(key, value)
 	}
-	return env, owned, nil
+	return env, owned, config.LaunchCommand{}, nil
 }
 
 // applyEnvOption applies one `env` option at index i, dropping removed keys from owned, and

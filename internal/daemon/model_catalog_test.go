@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -3439,10 +3440,10 @@ func waitForCatalogTestError(t *testing.T, ch <-chan error, label string) error 
 }
 
 func TestProviderUsageAuthAdmission(t *testing.T) {
-	for _, id := range []string{"agy", "claude", "codex", "cursor", "gemini", "kimi-cli", "openrouter", "vercel-ai-gateway", "zai", "moonshot"} {
+	for _, id := range []string{"agy", "claude", "codex", "cursor", "gemini", "kimi-cli", "opencode", "openrouter", "vercel-ai-gateway", "zai", "moonshot"} {
 		for _, mode := range []compozyconfig.ProviderAuthMode{compozyconfig.ProviderAuthModeNone, compozyconfig.ProviderAuthModeBoundSecret, compozyconfig.ProviderAuthModeNativeCLI} {
 			native := id == "agy" || id == "claude" || id == "codex" || id == "cursor" || id == "gemini" ||
-				id == "kimi-cli"
+				id == "kimi-cli" || id == "opencode"
 			if (native && mode == compozyconfig.ProviderAuthModeNativeCLI) ||
 				(!native && mode == compozyconfig.ProviderAuthModeBoundSecret) {
 				continue
@@ -3919,6 +3920,57 @@ func TestProviderUsageResolver(t *testing.T) {
 }
 
 func TestProviderUsageAliasSelector(t *testing.T) {
+	t.Run("Should route OpenCode aliases to their selected account", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		cfg := testConfig(t, home)
+		cfg.ProviderUsage = compozyconfig.DefaultProviderUsageConfig()
+		binDir := t.TempDir()
+		binName := "opencode"
+		if runtime.GOOS == "windows" {
+			binName += ".exe"
+		}
+		binary := filepath.Join(binDir, binName)
+		if err := os.WriteFile(binary, []byte("fixture binary"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		account := t.TempDir()
+		alias := compozyconfig.ProviderConfig{
+			Harness:         compozyconfig.ProviderHarnessACP,
+			RuntimeProvider: "opencode",
+			AuthMode:        compozyconfig.ProviderAuthModeNativeCLI,
+			HomePolicy:      compozyconfig.ProviderHomePolicyOperator,
+			Command:         fmt.Sprintf(`env XDG_DATA_HOME=%q %q acp`, account, binary),
+		}
+		cfg.Providers["opencode-work"] = alias
+		alias.Command = fmt.Sprintf(`HOME=%q %q acp`, account, binary)
+		cfg.Providers["opencode-inherited"] = alias
+		resolver := &providerUsageResolver{
+			cfg:        cfg,
+			home:       home,
+			baseEnv:    []string{"HOME=" + t.TempDir(), "XDG_DATA_HOME=" + t.TempDir()},
+			collectors: providerusage.DefaultRegistry(providerusage.RegistryOptions{}),
+		}
+		targets, err := resolver.Targets(t.Context(), store.DefaultProfileID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byID := make(map[string]providerusage.Target, len(targets))
+		for _, target := range targets {
+			byID[target.ProviderID] = target
+		}
+		work := byID["opencode-work"]
+		if work.CollectorID != "opencode" || work.Error != nil || work.Route.NativeCommand != binary ||
+			!slices.Contains(work.Route.Env, "XDG_DATA_HOME="+account) {
+			t.Fatalf("work alias route = %+v", work)
+		}
+		inherited := byID["opencode-inherited"]
+		if inherited.CollectorID != "opencode" || inherited.Status != providerusage.StatusSignedOut ||
+			inherited.Error == nil || inherited.Error.Code != providerusage.ErrorCodeAuthMissing {
+			t.Fatalf("alias with inherited selector = %+v", inherited)
+		}
+	})
+
 	t.Run("Should keep alias accounts apart and tag alias rows with their family IT-001 IT-002", func(t *testing.T) {
 		t.Parallel()
 		writeAccount := func(dir, token string) {
