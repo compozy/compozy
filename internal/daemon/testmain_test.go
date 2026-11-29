@@ -11,7 +11,10 @@ import (
 	"github.com/compozy/compozy/internal/testutil/storeseed"
 )
 
-const deadEntityMCPHelperEnv = "COMPOZY_TEST_DEAD_ENTITY_MCP_HELPER"
+const (
+	deadEntityMCPHelperEnv  = "COMPOZY_TEST_DEAD_ENTITY_MCP_HELPER"
+	systemdServiceHelperEnv = "COMPOZY_TEST_SYSTEMD_SERVICE_HELPER"
+)
 
 var daemonTestStoreSeed *storeseed.Seed
 
@@ -59,6 +62,7 @@ func isDaemonTestHelperProcess() bool {
 		"COMPOZY_TEST_DAEMON_EXTENSION_HELPER",
 		"COMPOZY_TEST_DAEMON_SESSION_STOP_HELPER",
 		deadEntityMCPHelperEnv,
+		systemdServiceHelperEnv,
 		settingsMCPStdioCrashHelperEnv,
 		"COMPOZY_TEST_NIGHTLY_COMBINED_HELPER",
 		settingsMCPStdioCrashHelperEnv,

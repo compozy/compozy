@@ -80,8 +80,12 @@ func TestSystemdServiceRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			wrapper := filepath.Join(home.HomeDir, "run-daemon")
-			script := fmt.Sprintf("#!/bin/sh\nexport COMPOZY_TEST_SERVICE_SOCKET=%q COMPOZY_TEST_SERVICE_CRASH=%t\n"+
-				"exec %q -test.run=^TestSystemdServiceDaemonProcess$ -test.timeout=0\n", home.DaemonSocket, test.crash, binary)
+			serviceLog := filepath.Join(home.LogsDir, "service-test.log")
+			script := fmt.Sprintf(
+				"#!/bin/sh\nexport %s=1 COMPOZY_TEST_SERVICE_SOCKET=%q COMPOZY_TEST_SERVICE_CRASH=%t\n"+
+					"exec %q -test.run=^TestSystemdServiceDaemonProcess$ -test.timeout=0 >>%q 2>&1\n",
+				systemdServiceHelperEnv, home.DaemonSocket, test.crash, binary, serviceLog,
+			)
 			if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -96,6 +100,14 @@ func TestSystemdServiceRestart(t *testing.T) {
 			t.Cleanup(func() {
 				if _, err := manager.Uninstall(context.Background()); err != nil {
 					t.Errorf("uninstall test service: %v", err)
+				}
+				if t.Failed() {
+					log, err := os.ReadFile(serviceLog)
+					if err != nil {
+						t.Logf("read test service log: %v", err)
+					} else {
+						t.Logf("test service log:\n%s", log)
+					}
 				}
 			})
 			if _, err := manager.Install(t.Context()); err != nil {
@@ -187,9 +199,12 @@ func assertSystemdServiceMainPID(t *testing.T, pid int) {
 }
 
 func TestSystemdServiceDaemonProcess(t *testing.T) {
+	if os.Getenv(systemdServiceHelperEnv) != "1" {
+		return
+	}
 	socket := os.Getenv("COMPOZY_TEST_SERVICE_SOCKET")
 	if socket == "" {
-		return
+		t.Fatal("missing test service socket")
 	}
 	home, err := compozyconfig.ResolveHomePaths()
 	if err != nil {
