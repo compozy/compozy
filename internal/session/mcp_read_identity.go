@@ -4,13 +4,9 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 
 	"github.com/compozy/compozy/internal/acp"
-	"github.com/compozy/compozy/internal/filesnap"
-
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
@@ -88,49 +84,62 @@ type MCPPolicyIdentity struct {
 	Kind                      Type
 	instance                  string
 	access                    string
-	metadata                  filesnap.Snapshot
+	storedID, storedLineage   string
 }
 
-// Scope returns the policy owner captured from a live session, or the zero scope for stored metadata.
+// Scope returns the observed policy owner.
 func (i MCPPolicyIdentity) Scope() tools.Scope {
 	return tools.Scope{ProfileID: i.profile, WorkspaceID: i.workspace, AgentName: i.agent}
 }
 
-// MatchesPolicyInfo compares a live observation with the policy inputs a build consumed.
+// MatchesPolicyInfo compares the observation with the policy inputs a build consumed.
 func (i MCPPolicyIdentity) MatchesPolicyInfo(info *Info, directInstanceID *string) bool {
-	if i.session == nil || info == nil {
+	if info == nil || (i.session == nil && (i.storedID == "" || i.storedID != info.ID)) {
 		return false
 	}
 	instance := i.instance
 	if directInstanceID != nil {
 		instance = *directInstanceID
 	}
-	return instance == info.InstanceID && i.profile == info.ProfileID && i.workspace == info.WorkspaceID &&
-		i.agent == info.AgentName && i.permissions == info.EffectivePermissions &&
-		i.access == info.EffectiveWorkspaceAccess && normalizeSessionType(i.Kind) == info.Type &&
-		reflect.DeepEqual(store.NormalizeSessionLineage(info.ID, i.lineage), info.Lineage)
+	if instance != info.InstanceID || i.profile != info.ProfileID || i.workspace != info.WorkspaceID ||
+		i.agent != info.AgentName || i.permissions != info.EffectivePermissions ||
+		i.access != info.EffectiveWorkspaceAccess || normalizeSessionType(i.Kind) != info.Type {
+		return false
+	}
+	if i.session != nil {
+		return reflect.DeepEqual(store.NormalizeSessionLineage(info.ID, i.lineage), info.Lineage)
+	}
+	lineage, err := json.Marshal(info.Lineage, json.Deterministic(true))
+	return err == nil && string(lineage) == i.storedLineage
 }
 
-func (m *Manager) MCPPolicyIdentity(ctx context.Context, id string) (MCPPolicyIdentity, bool) {
+func (m *Manager) MCPPolicyIdentity(ctx context.Context, id string) (MCPPolicyIdentity, error) {
 	s, ok := m.Get(id)
 	if ok {
 		s.mu.RLock()
 		defer s.mu.RUnlock()
-		return s.mcpPolicyIdentityLocked(), true
+		return s.mcpPolicyIdentityLocked(), ctx.Err()
 	}
-	target, err := normalizeStoredSessionID(id)
+	if err := ctx.Err(); err != nil {
+		return MCPPolicyIdentity{}, err
+	}
+	meta, err := m.readSessionMetaReadOnly(ctx, id)
+	if errors.Is(err, ErrSessionNotFound) {
+		return MCPPolicyIdentity{}, tools.ErrProjectionSessionNotLive
+	}
 	if err != nil {
-		return MCPPolicyIdentity{}, false
+		return MCPPolicyIdentity{}, err
 	}
-	if ctx.Err() != nil {
-		return MCPPolicyIdentity{}, false
+	info := sessionInfoFromMeta(&meta)
+	lineage, err := json.Marshal(info.Lineage, json.Deterministic(true))
+	if err != nil {
+		return MCPPolicyIdentity{}, err
 	}
-	path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
-	metadata, err := filesnap.FromPath(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return MCPPolicyIdentity{}, false
-	}
-	return MCPPolicyIdentity{metadata: metadata}, metadata.Reusable()
+	return MCPPolicyIdentity{
+		storedID: info.ID, storedLineage: string(lineage),
+		profile: info.ProfileID, workspace: info.WorkspaceID, agent: info.AgentName, Kind: info.Type,
+		permissions: info.EffectivePermissions, access: info.EffectiveWorkspaceAccess,
+	}, ctx.Err()
 }
 
 func (s *Session) mcpPolicyIdentityLocked() MCPPolicyIdentity {

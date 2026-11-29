@@ -21,7 +21,7 @@ import (
 )
 
 type mcpProjectionSessionReader interface {
-	MCPPolicyIdentity(context.Context, string) (session.MCPPolicyIdentity, bool)
+	MCPPolicyIdentity(context.Context, string) (session.MCPPolicyIdentity, error)
 }
 
 type mcpProjectionInstanceReader interface {
@@ -79,13 +79,13 @@ type hostedPolicyIdentity struct {
 }
 
 // ProjectionPolicyIdentity observes inputs to a hosted policy without compiling it.
-func (r *nativeToolPolicyResolver) ProjectionPolicyIdentity(ctx context.Context, scope tools.Scope) (any, bool) {
+func (r *nativeToolPolicyResolver) ProjectionPolicyIdentity(ctx context.Context, scope tools.Scope) (any, error) {
 	if r.readFence == nil {
-		return nil, false
+		return nil, tools.ErrProjectionObservationUnavailable
 	}
 	fence := r.readFence()
-	policy, known := r.sessionProjectionPolicy(ctx, scope, fence)
-	return hostedPolicyIdentity{policy, fence.auth, fence.workspace, fence.catalog}, known
+	policy, err := r.sessionProjectionPolicy(ctx, scope, fence)
+	return hostedPolicyIdentity{policy, fence.auth, fence.workspace, fence.catalog}, err
 }
 
 type projectionPolicyBuildKey struct{}
@@ -280,9 +280,12 @@ func (r *nativeToolPolicyResolver) canObserveProjectionApprovals() bool {
 
 func (r *nativeToolPolicyResolver) sessionProjectionPolicy(
 	ctx context.Context, scope tools.Scope, fence sessionMCPReadFence,
-) (sessionProjectionPolicyIdentity, bool) {
-	if ctx.Err() != nil || !r.canObserveProjectionApprovals() {
-		return sessionProjectionPolicyIdentity{}, false
+) (sessionProjectionPolicyIdentity, error) {
+	if err := ctx.Err(); err != nil {
+		return sessionProjectionPolicyIdentity{}, err
+	}
+	if !r.canObserveProjectionApprovals() {
+		return sessionProjectionPolicyIdentity{}, tools.ErrProjectionObservationUnavailable
 	}
 	repo, hasRepo := r.instanceCallers.(mcpProjectionInstanceReader)
 	if hasRepo {
@@ -292,60 +295,60 @@ func (r *nativeToolPolicyResolver) sessionProjectionPolicy(
 	}
 	reader, ok := r.sessions.(mcpProjectionSessionReader)
 	if !ok {
-		return sessionProjectionPolicyIdentity{}, false
+		return sessionProjectionPolicyIdentity{}, tools.ErrProjectionObservationUnavailable
 	}
-	identity, known := reader.MCPPolicyIdentity(ctx, scope.SessionID)
-	if !known {
-		return sessionProjectionPolicyIdentity{}, false
+	identity, err := reader.MCPPolicyIdentity(ctx, scope.SessionID)
+	if err != nil {
+		return sessionProjectionPolicyIdentity{}, err
 	}
 	result := sessionProjectionPolicyIdentity{session: identity}
 	if !hasRepo {
-		return result, r.instanceCallers == nil && identity.Kind != session.SessionTypeTriage
+		if r.instanceCallers != nil || identity.Kind == session.SessionTypeTriage {
+			return sessionProjectionPolicyIdentity{}, tools.ErrProjectionObservationUnavailable
+		}
+		return result, ctx.Err()
 	}
-	if !r.observeProjectionInstances(ctx, reader, repo, scope.SessionID, &result) {
-		return sessionProjectionPolicyIdentity{}, false
+	result.instance, err = observeProjectionInstance(ctx, repo, scope.SessionID, identity.Kind)
+	if err != nil {
+		return sessionProjectionPolicyIdentity{}, err
 	}
 	// Config resolution can read from the same pool, so it runs between connection leases.
 	owner := projectionAuthorityScope(identity, result.instance)
-	result.definition, known = r.observeProjectionDefinition(ctx, owner, fence, result.isCheckIn())
-	if !known {
-		return sessionProjectionPolicyIdentity{}, false
+	result.definition, err = r.observeProjectionDefinition(ctx, owner, fence, result.isCheckIn())
+	if err != nil {
+		return sessionProjectionPolicyIdentity{}, err
 	}
 	if result.isCheckIn() && result.instance.MainSessionID != "" {
+		mainID := result.instance.MainSessionID
+		result.main, err = reader.MCPPolicyIdentity(ctx, mainID)
+		if err != nil {
+			return sessionProjectionPolicyIdentity{}, err
+		}
+		result.mainInstance, err = observeProjectionInstance(ctx, repo, mainID, result.main.Kind)
+		if err != nil {
+			return sessionProjectionPolicyIdentity{}, err
+		}
 		mainOwner := projectionAuthorityScope(result.main, result.mainInstance)
-		result.mainDefinition, known = r.observeProjectionDefinition(ctx, mainOwner, fence, false)
-		if !known {
-			return sessionProjectionPolicyIdentity{}, false
+		result.mainDefinition, err = r.observeProjectionDefinition(ctx, mainOwner, fence, false)
+		if err != nil {
+			return sessionProjectionPolicyIdentity{}, err
 		}
 	}
-	known = r.observeProjectionApprovals(ctx, repo, scope, owner, &result)
-	return result, known
+	if err := r.observeProjectionApprovals(ctx, repo, scope, owner, &result); err != nil {
+		return sessionProjectionPolicyIdentity{}, err
+	}
+	return result, ctx.Err()
 }
 
-func (r *nativeToolPolicyResolver) observeProjectionInstances(
-	ctx context.Context, reader mcpProjectionSessionReader, repo mcpProjectionInstanceReader, id string,
-	result *sessionProjectionPolicyIdentity,
-) bool {
+func observeProjectionInstance(
+	ctx context.Context, repo mcpProjectionInstanceReader, id string, kind session.Type,
+) (agentinstance.ProjectionState, error) {
 	ctx, release, err := repo.MCPProjectionObservation(ctx)
 	if err != nil {
-		return false
+		return agentinstance.ProjectionState{}, err
 	}
 	defer release()
-	result.instance, err = repo.MCPProjectionState(ctx, id, string(result.session.Kind))
-	if err != nil {
-		return false
-	}
-	if !result.isCheckIn() || result.instance.MainSessionID == "" {
-		return true
-	}
-	mainID := result.instance.MainSessionID
-	var known bool
-	result.main, known = reader.MCPPolicyIdentity(ctx, mainID)
-	if !known {
-		return false
-	}
-	result.mainInstance, err = repo.MCPProjectionState(ctx, mainID, string(result.main.Kind))
-	return err == nil
+	return repo.MCPProjectionState(ctx, id, string(kind))
 }
 
 func (p *sessionProjectionPolicyIdentity) checkInGrantScope(scope tools.Scope) tools.Scope {
@@ -371,20 +374,20 @@ func projectionAuthorityScope(identity session.MCPPolicyIdentity, state agentins
 func (r *nativeToolPolicyResolver) observeProjectionApprovals(
 	ctx context.Context, repo mcpProjectionInstanceReader, scope, owner tools.Scope,
 	result *sessionProjectionPolicyIdentity,
-) bool {
+) error {
 	checkGrants := result.isCheckIn() && result.instance.MainSessionID != "" && r.approvalGrants != nil
 	if result.definition.path == "" && result.mainDefinition.path == "" && !checkGrants {
-		return ctx.Err() == nil
+		return ctx.Err()
 	}
 	ctx, release, err := repo.MCPProjectionObservation(ctx)
 	if err != nil {
-		return false
+		return err
 	}
 	defer release()
 	if result.definition.path != "" {
 		result.definition.approved, err = repo.ApprovedAuthority(ctx, owner.ProfileID, result.definition.path)
 		if err != nil {
-			return false
+			return err
 		}
 	}
 	if result.mainDefinition.path != "" {
@@ -395,49 +398,49 @@ func (r *nativeToolPolicyResolver) observeProjectionApprovals(
 			result.mainDefinition.path,
 		)
 		if err != nil {
-			return false
+			return err
 		}
 	}
 	if checkGrants {
 		if r.approvalProjection == nil {
-			return false
+			return tools.ErrProjectionObservationUnavailable
 		}
 		result.grants, err = r.approvalProjection.CheckInApprovalProjection(ctx, result.checkInGrantScope(scope))
 	}
-	return err == nil
+	return err
 }
 
 func (r *nativeToolPolicyResolver) observeProjectionDefinition(
 	ctx context.Context, scope tools.Scope, fence sessionMCPReadFence, checkIn bool,
-) (projectionDefinitionIdentity, bool) {
-	definition, known := r.projectionDefinition(ctx, scope, fence, checkIn)
+) (projectionDefinitionIdentity, error) {
+	definition, err := r.projectionDefinition(ctx, scope, fence, checkIn)
 	id := projectionDefinitionIdentity{workspace: definition.resolved}
 	if catalog, ok := r.agentResolver.(*resourceAgentCatalog); ok && definition.path != "" {
 		lens := agentCatalogLensForIdentity(scope.WorkspaceID, scope.ProfileID, definition.profileName)
 		id.published = catalog.projectionHeartbeat(scope.AgentName, lens)
 	}
-	if !known || definition.path == "" {
-		return id, known
+	if err != nil || definition.path == "" {
+		return id, err
 	}
 	body, err := os.ReadFile(definition.path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return projectionDefinitionIdentity{}, false
+		return projectionDefinitionIdentity{}, err
 	}
 	id.heartbeat = authorityBodyDigest(body, err)
 	dir, err := filepath.EvalSymlinks(filepath.Dir(definition.path))
 	if errors.Is(err, os.ErrNotExist) {
-		return id, true
+		return id, nil
 	}
 	if err != nil {
-		return projectionDefinitionIdentity{}, false
+		return projectionDefinitionIdentity{}, err
 	}
 	id.path = dir
-	return id, true
+	return id, nil
 }
 
 func (r *nativeToolPolicyResolver) projectionDefinition(
 	ctx context.Context, scope tools.Scope, fence sessionMCPReadFence, checkIn bool,
-) (projectionDefinition, bool) {
+) (projectionDefinition, error) {
 	key := projectionDefinitionKey{scope.ProfileID, scope.WorkspaceID, scope.AgentName, checkIn}
 	var heartbeatRevision int64
 	if r.heartbeatCatalogRevision != nil {
@@ -447,7 +450,7 @@ func (r *nativeToolPolicyResolver) projectionDefinition(
 	definition, found := r.projectionDefinitions[key]
 	r.authorityMu.Unlock()
 	if found && definition.matches(fence, heartbeatRevision) {
-		return definition, true
+		return definition, nil
 	}
 	definition = projectionDefinition{
 		workspace: fence.workspace, epoch: fence.epoch, catalog: fence.catalog, heartbeat: heartbeatRevision,
@@ -455,11 +458,14 @@ func (r *nativeToolPolicyResolver) projectionDefinition(
 	ctx = r.PolicyReadContext(ctx, true)
 	workspace, _, err := r.resolveWorkspaceConfig(ctx, scope)
 	if err != nil {
-		return projectionDefinition{}, false
+		return projectionDefinition{}, err
 	}
 	agent, err := r.resolveAgent(ctx, scope.AgentName, workspace)
-	if ctx.Err() != nil || err != nil && !errors.Is(err, workspacepkg.ErrAgentNotAvailable) {
-		return projectionDefinition{}, false
+	if err != nil && !errors.Is(err, workspacepkg.ErrAgentNotAvailable) {
+		return projectionDefinition{}, err
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return projectionDefinition{}, ctxErr
 	}
 	definition.resolved = workspace
 	if err == nil && (checkIn || len(heartbeat.AuthorityOverrides(agent.MCPServers)) != 0) {
@@ -474,11 +480,11 @@ func (r *nativeToolPolicyResolver) projectionDefinition(
 	defer r.authorityMu.Unlock()
 	// Concurrent observations for the same fence retain one comparable snapshot identity.
 	if previous, ok := r.projectionDefinitions[key]; ok && previous.matches(fence, heartbeatRevision) {
-		return previous, true
+		return previous, nil
 	}
 	if r.projectionDefinitions == nil || len(r.projectionDefinitions) >= instanceSourceDeclarationCacheLimit {
 		r.projectionDefinitions = make(map[projectionDefinitionKey]projectionDefinition)
 	}
 	r.projectionDefinitions[key] = definition
-	return definition, true
+	return definition, nil
 }
