@@ -175,17 +175,20 @@ func TestRouteSelection(t *testing.T) {
 		clock.Advance(holdBack - time.Second)
 		s := supervisor{scope: &registryScope{registry: &Registry{clock: clock}}, ctx: t.Context(),
 			health: map[string]routeHealth{route.ID: h}}
-		probes := s.probe([]store.ComputerRoute{route})
+		probes := s.probe([]store.ComputerRoute{route}, false)
 		if !h.heldUntil.Equal(clock.Now().Add(time.Second)) || probes[0].problem.err != nil {
 			t.Fatalf("hold-back did not skip preflight: %v", probes)
 		}
 	})
 	for _, test := range []struct {
-		name string
-		want remoteproto.RouteKind
+		name        string
+		hosted      bool
+		hostedReady bool
+		want        remoteproto.RouteKind
 	}{
-		{"Should recover the only SSH route after two drops", remoteproto.RouteSSH},
-		{"Should fail over to the hosted route after two SSH drops", remoteproto.RouteCloud},
+		{"Should recover the only SSH route after two drops", false, false, remoteproto.RouteSSH},
+		{"Should recover SSH when the hosted route is unavailable", true, false, remoteproto.RouteSSH},
+		{"Should fail over to the hosted route after two SSH drops", true, true, remoteproto.RouteCloud},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -194,13 +197,12 @@ func TestRouteSelection(t *testing.T) {
 			descriptor := remoteproto.Descriptor{
 				ComputerID: probeComputer, TLSRootSHA256: pin, Protocol: remoteproto.CurrentProtocol,
 			}
-			available := func() bool { return true }
-			ssh := serveProbeTunnel(t, descriptor, pair, clock, false, available)
+			ssh := serveProbeTunnel(t, descriptor, pair, clock, false, func() bool { return true })
 			address := probeURL(t, ssh.URL).Host
 			routes := []store.ComputerRoute{{ID: "ssh", Kind: remoteproto.RouteSSH}}
 			var hostedClient *http.Client
-			if test.want == remoteproto.RouteCloud {
-				hosted := serveProbeTunnel(t, descriptor, pair, clock, true, available)
+			if test.hosted {
+				hosted := serveProbeTunnel(t, descriptor, pair, clock, true, func() bool { return test.hostedReady })
 				hostedClient = hosted.Client()
 				routes = append(routes, store.ComputerRoute{
 					ID: "cloud", Kind: remoteproto.RouteCloud, Address: probeURL(t, hosted.URL).Host,
@@ -210,7 +212,8 @@ func TestRouteSelection(t *testing.T) {
 				ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin, Routes: routes,
 			}}
 			var log bytes.Buffer
-			registry := New(t.Context(), &routingStore{computers: rows}, newRoutingAccount(t), &routingCloud{},
+			cloud := &routingCloud{}
+			registry := New(t.Context(), &routingStore{computers: rows}, newRoutingAccount(t), cloud,
 				WithClock(clock), WithLogger(slog.New(slog.NewTextHandler(&log, nil))),
 				WithSSHForward(func(context.Context, store.ComputerRoute) (string, error) { return address, nil }),
 				WithRouteHTTP(testRouteHTTP(hostedClient)),
@@ -225,10 +228,27 @@ func TestRouteSelection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []remoteproto.RouteKind{remoteproto.RouteSSH, test.want} {
+			for drop, want := range []remoteproto.RouteKind{remoteproto.RouteSSH, test.want} {
 				previous := link
 				if err := previous.mux.Close(); err != nil {
 					t.Fatal(err)
+				}
+				if drop == 1 && want == remoteproto.RouteSSH {
+					testutil.Eventually(t, "computer offline after the second drop", 5*time.Second, func() bool {
+						view, err := registry.Get(t.Context(), probeComputer)
+						return err == nil && view.Status == Offline
+					})
+					ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 5*time.Second))
+					// Wait for the supervisor retry timer and the registry refresh ticker.
+					err := clock.BlockUntilContext(ctx, 2)
+					cancel()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if grants := cloud.grants.Load(); grants != 2 {
+						t.Fatalf("grants before the retry delay = %d, want 2", grants)
+					}
+					clock.Advance(5 * time.Second)
 				}
 				testutil.Eventually(t, "fresh connection over "+string(want), 5*time.Second, func() bool {
 					current, err := scope.connection(t.Context(), probeComputer)
@@ -262,7 +282,7 @@ func TestRouteSelection(t *testing.T) {
 			computer: store.Computer{ID: probeComputer, TLSRootSHA: pin},
 			errors:   make(map[string]string),
 		}
-		link, problem := s.connect(s.probe([]store.ComputerRoute{route}))
+		link, problem := s.connect(s.probe([]store.ComputerRoute{route}, false))
 		if link != nil || !errors.Is(problem.err, ErrIdentityMismatch) || cloud.grants.Load() != 0 {
 			t.Fatalf("wrong descriptor admitted: error = %v, grants = %d", problem.err, cloud.grants.Load())
 		}

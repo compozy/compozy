@@ -93,9 +93,8 @@ func (s *supervisor) run() {
 	}()
 	for s.ctx.Err() == nil {
 		if link == nil {
-			probes := s.probe(s.computer.Routes)
 			var problem routeProblem
-			link, problem = s.connect(probes)
+			link, problem = s.reconnect()
 			if link == nil {
 				s.report(problem)
 				if !s.retry(problem.err) {
@@ -113,10 +112,10 @@ func (s *supervisor) run() {
 				replacement.close()
 				return
 			}
-		} else if s.ctx.Err() == nil {
+		} else if drop.err != nil && s.ctx.Err() == nil {
 			s.scope.registry.logger.WarnContext(s.ctx, "computers.route_drop",
 				"computer_id", s.computer.ID, "route_kind", link.route.Kind, "cause", drop.cause)
-			if len(s.computer.Routes) > 1 && errors.Is(drop.err, ErrOffline) {
+			if errors.Is(drop.err, ErrOffline) {
 				s.health[link.route.ID] = s.health[link.route.ID].dropped(s.scope.registry.clock.Now())
 			}
 			s.errors[link.route.ID] = describe(drop.err).Code
@@ -144,14 +143,31 @@ func (s *supervisor) retry(err error) bool {
 	}
 }
 
-func (s *supervisor) probe(routes []store.ComputerRoute) []routeProbe {
+func (s *supervisor) reconnect() (*connection, routeProblem) {
+	clock := s.scope.registry.clock
+	routes := s.computer.Routes
+	link, problem := s.connect(s.probe(routes, false))
+	if link != nil || s.ctx.Err() != nil || cloudclient.RetryDelay(clock.Now(), problem.err) > 0 {
+		return link, problem
+	}
+	// A held route can restore service when all other routes fail.
+	link, fallback := s.connect(s.probe(routes, true))
+	if link != nil || errors.Is(problem.err, ErrOffline) || cloudclient.RetryDelay(clock.Now(), fallback.err) > 0 {
+		return link, fallback
+	}
+	return nil, problem
+}
+
+func (s *supervisor) probe(routes []store.ComputerRoute, fallback bool) []routeProbe {
 	r := s.scope.registry
 	probes := make([]routeProbe, len(routes))
 	var jobs sync.WaitGroup
 	now := r.clock.Now()
 	for i, route := range routes {
 		probes[i].route = route
-		if now.Before(s.health[route.ID].heldUntil) {
+		health := s.health[route.ID]
+		held := now.Before(health.heldUntil)
+		if held != fallback || (fallback && now.Before(health.retryAt)) {
 			continue
 		}
 		jobs.Go(func() { probes[i] = s.preflight(route) })
@@ -334,7 +350,7 @@ func (s *supervisor) betterLink(current *connection) *connection {
 	if index <= 0 {
 		return nil
 	}
-	probes := s.probe(s.computer.Routes[:index])
+	probes := s.probe(s.computer.Routes[:index], false)
 	replacement, _ := s.connect(probes)
 	if replacement == nil {
 		s.scope.mu.Lock()
