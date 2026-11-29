@@ -29,8 +29,7 @@ func ClassifyInactiveMetaForRecovery(
 		return classified, changed
 	}
 	group := recoveredACPGroup{meta: meta, home: home}
-	members, err := group.orphans(ctx)
-	if err == nil && !members.unreadable && len(members.owned) == 0 {
+	if exited, _ := verifyRecoveredGroupExit(ctx, group.orphans); exited {
 		return classified, changed
 	}
 	if meta.State == string(StateStopping) && meta.StopVerificationFailed {

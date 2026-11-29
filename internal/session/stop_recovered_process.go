@@ -28,8 +28,7 @@ func (m *Manager) recoveredTerminationTarget(meta *store.SessionMeta) (*AgentPro
 		if !exited || err != nil {
 			return exited, err
 		}
-		members, err := group.orphans(ctx)
-		return err == nil && !members.unreadable && len(members.owned) == 0, err
+		return verifyRecoveredGroupExit(ctx, group.orphans)
 	}
 	signal := func(ctx context.Context, proc *AgentProcess, sig syscall.Signal) error {
 		launcher, exited, err := inspectRecoveredLauncher(proc)
@@ -109,9 +108,9 @@ func (g recoveredACPGroup) owns(p procutil.ScannedProcess) bool {
 		return false
 	}
 	// Separate process groups hold terminal and background work that can survive a session stop.
-	return g.home != "" && p.Home == g.home && p.SessionID == g.meta.ID &&
+	return g.home != "" && p.Home == g.home && g.meta.ID != "" && p.SessionID == g.meta.ID &&
 		g.meta.ProfileID != "" && p.Profile == g.meta.ProfileID &&
-		g.meta.WorkspaceID != "" && p.Workspace == g.meta.WorkspaceID &&
+		p.Workspace == g.meta.WorkspaceID &&
 		(!p.StartedAt.Before(*liveness.SubprocessStartedAt) ||
 			procutil.MatchesObservedStartTime(p.StartedAt, *liveness.SubprocessStartedAt))
 }
@@ -145,6 +144,19 @@ func (g recoveredACPGroup) orphans(ctx context.Context) (recoveredGroupMembers, 
 		members.unreadable = members.unreadable || (!p.Zombie && p.AttributionUnreadable)
 	}
 	return members, nil
+}
+
+func verifyRecoveredGroupExit(
+	ctx context.Context, scan func(context.Context) (recoveredGroupMembers, error),
+) (bool, error) {
+	// A member can fork and disappear between PID enumeration and identity lookup.
+	for range 2 {
+		members, err := scan(ctx)
+		if err != nil || members.unreadable || len(members.owned) > 0 {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func recoveredProcessSignal(

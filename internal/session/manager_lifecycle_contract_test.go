@@ -3173,6 +3173,21 @@ func TestSharedSessionStopOperation(t *testing.T) {
 		})
 	}
 
+	t.Run("Should defer exit when a second group scan finds a surviving descendant", func(t *testing.T) {
+		t.Parallel()
+		scans := 0
+		exited, err := verifyRecoveredGroupExit(t.Context(), func(context.Context) (recoveredGroupMembers, error) {
+			scans++
+			if scans == 1 {
+				return recoveredGroupMembers{}, nil
+			}
+			return recoveredGroupMembers{owned: []procutil.ScannedProcess{{PID: 1002}}}, nil
+		})
+		if err != nil || exited {
+			t.Fatalf("group exit verified = %v, error = %v", exited, err)
+		}
+	})
+
 	for _, name := range []string{"workspace differs", "process predates launcher"} {
 		t.Run("Should reject recovered ACP ownership when the "+name, func(t *testing.T) {
 			t.Parallel()

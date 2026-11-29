@@ -72,8 +72,7 @@ func (o *Observer) Reconcile(ctx context.Context) (store.ReconcileResult, error)
 
 type recoveredSession struct {
 	store.SessionInfo
-	// unsettled marks a session whose metadata this reconcile had to reclassify or recover, so
-	// the next reconcile reads it again instead of trusting this one.
+	// unsettled keeps a session eligible for the next reconcile while recovery needs another read.
 	unsettled        bool
 	creationProfile  *store.SessionCreationProfile
 	creationIdentity *store.SessionCreationIdentity
@@ -206,7 +205,8 @@ func (o *Observer) loadRecoveredSession(ctx context.Context, entryName string) (
 	}
 	normalized, reclassified := o.normalizeRecoveredMeta(ctx, metaPath, &meta, ownerAuthoritative)
 	recovered := recoveredSessionFromMeta(&normalized)
-	recovered.unsettled = unsettled || reclassified
+	exitUnverified := normalized.State == string(session.StateStopping) && normalized.StopVerificationFailed
+	recovered.unsettled = unsettled || reclassified || exitUnverified
 	return recovered, true
 }
 

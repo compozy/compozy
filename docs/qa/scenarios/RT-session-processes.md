@@ -83,10 +83,14 @@ identities protect their group without granting ancestry. A transient Linux cloc
 must be retried; the first successful projection remains stable. Legacy stop with an explicit
 terminate policy must complete cleanup after client disconnect, like waited stop.
 
-Launcher-first exit (#2046). Leave a verified ACP descendant alive in the recorded launcher group.
-Restart the isolated daemon after the launcher exits. Verify the descendant exits and disappears
-from the session process list. Verify a separate retained process and a foreign-profile process
-in the launcher group both survive. `TestDaemonRestartReapsOrphanedACPProcesses` owns this case.
+Launcher-first exit (#2046). Leave a verified ACP descendant in the recorded launcher group.
+Restart the isolated daemon after the launcher exits. Verify cleanup in Workspace and User scope.
+In Workspace scope, verify the descendant disappears from the session process list.
+Verify a separate retained process and a foreign member of the launcher group both survive.
+Use a different profile for the Workspace case and a different workspace for the User case.
+`TestDaemonRestartReapsOrphanedACPProcesses` owns these cases.
+After an unverified stop, let the orphan exit without a file change.
+Verify the next reconciliation settles the session.
 
 For a bulk archive, make one selected session detail unavailable and keep another readable.
 Only the unreadable target fails, with its error in the batch report; readable targets still run.

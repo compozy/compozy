@@ -33,6 +33,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/transcript"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type restartLabSession struct {
@@ -142,98 +143,118 @@ func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("requires Unix process attribution")
 	}
-	t.Run("Should reap the launcher group members with verified ownership", func(t *testing.T) {
-		t.Parallel()
-		root := t.TempDir()
-		driver := acpmock.RequireDriver(t)
-		restartLabFixture(t, root)
-		first := bootRestartLabDaemon(t, root, driver)
-		workspace := resolveDaemonWorkspace(t, first.workspaceResolver, filepath.Join(root, "project"))
-		active, err := first.sessions.Create(t.Context(), &session.CreateOpts{
-			AgentName: "restart-lab", Workspace: workspace.ID, Type: session.SessionTypeUser,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := first.Shutdown(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		meta, err := store.ReadSessionMeta(active.MetaPath())
-		if err != nil {
-			t.Fatal(err)
-		}
-		launcher, owned, foreign, retained := startRestartLabOrphans(t, first.homePaths.HomeDir, &meta)
-		if _, err := procutil.InspectProcess(launcher.PID); !errors.Is(err, procutil.ErrProcessIdentityGone) {
-			t.Fatalf("fixture launcher has not exited: %v", err)
-		}
-		meta.State = string(session.StateActive)
-		meta.RuntimeStatus = store.SessionRuntimeReady
-		meta.StopReason, meta.StopDetail, meta.Failure = nil, "", nil
-		meta.Liveness = &store.SessionLivenessMeta{
-			SubprocessPID: launcher.PID, SubprocessStartedAt: &launcher.StartedAt,
-		}
-		pending := meta
-		pending.State, pending.StopVerificationFailed = string(session.StateStopping), true
-		pending.StopReason = new(store.StopAgentCrashed)
-		pending.StopDetail = "process exit verification failed"
-		pending.Failure = &store.SessionFailure{Kind: store.FailureProcess, Summary: pending.StopDetail}
-		classified, changed := session.ClassifyInactiveMetaForRecovery(
-			t.Context(), time.Now(), first.homePaths.HomeDir, &pending,
-		)
-		if changed || classified.State != pending.State || !classified.StopVerificationFailed ||
-			classified.StopDetail != pending.StopDetail || classified.Failure == nil ||
-			classified.Failure.Summary != pending.Failure.Summary {
-			t.Fatalf("classification settled or altered a pending stop: %+v", classified)
-		}
-		if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
-			t.Fatal(err)
-		}
-
-		next := bootRestartLabDaemon(t, root, driver)
-		settled, err := store.ReadSessionMeta(active.MetaPath())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if settled.State != string(session.StateStopped) || settled.StopVerificationFailed {
-			t.Fatalf(
-				"recovered state = %s, exit verification failed = %t",
-				settled.State,
-				settled.StopVerificationFailed,
-			)
-		}
-		observed, err := procutil.InspectProcess(owned.PID)
-		if !errors.Is(err, procutil.ErrProcessIdentityGone) && (err != nil || !observed.Zombie) {
-			t.Fatalf("owned PID %d remains after boot: %+v, %v", owned.PID, observed, err)
-		}
-		for _, want := range []procutil.ScannedProcess{foreign, retained} {
-			observed, err := procutil.InspectProcess(want.PID)
-			if err != nil || observed.Zombie || !observed.StartedAt.Equal(want.StartedAt) {
-				t.Fatalf("protected PID %d did not survive: %+v, %v", want.PID, observed, err)
+	for _, tc := range []struct {
+		name  string
+		scope workspacepkg.ScopeKind
+	}{
+		{name: "Should reap a verified Workspace-scope orphan", scope: workspacepkg.ScopeWorkspace},
+		{name: "Should reap a verified User-scope orphan", scope: workspacepkg.ScopeUser},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			driver := acpmock.RequireDriver(t)
+			restartLabFixture(t, root)
+			first := bootRestartLabDaemon(t, root, driver)
+			opts := session.CreateOpts{AgentName: "restart-lab", Scope: tc.scope, Type: session.SessionTypeUser}
+			if tc.scope == workspacepkg.ScopeWorkspace {
+				opts.Workspace = resolveDaemonWorkspace(t, first.workspaceResolver, filepath.Join(root, "project")).ID
 			}
-		}
+			active, err := first.sessions.Create(t.Context(), &opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := first.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			meta, err := store.ReadSessionMeta(active.MetaPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if meta.WorkspaceID != opts.Workspace {
+				t.Fatalf("recorded workspace = %q, want %q", meta.WorkspaceID, opts.Workspace)
+			}
+			launcher, owned, foreign, retained := startRestartLabOrphans(t, first.homePaths.HomeDir, &meta)
+			if _, err := procutil.InspectProcess(launcher.PID); !errors.Is(err, procutil.ErrProcessIdentityGone) {
+				t.Fatalf("fixture launcher has not exited: %v", err)
+			}
+			meta.State = string(session.StateActive)
+			meta.RuntimeStatus = store.SessionRuntimeReady
+			meta.StopReason, meta.StopDetail, meta.Failure = nil, "", nil
+			meta.Liveness = &store.SessionLivenessMeta{
+				SubprocessPID: launcher.PID, SubprocessStartedAt: &launcher.StartedAt,
+			}
+			pending := meta
+			pending.State, pending.StopVerificationFailed = string(session.StateStopping), true
+			pending.StopReason = new(store.StopAgentCrashed)
+			pending.StopDetail = "process exit verification failed"
+			pending.Failure = &store.SessionFailure{Kind: store.FailureProcess, Summary: pending.StopDetail}
+			classified, changed := session.ClassifyInactiveMetaForRecovery(
+				t.Context(), time.Now(), first.homePaths.HomeDir, &pending,
+			)
+			if changed || classified.State != pending.State || !classified.StopVerificationFailed ||
+				classified.StopDetail != pending.StopDetail || classified.Failure == nil ||
+				classified.Failure.Summary != pending.Failure.Summary {
+				t.Fatalf("classification settled or altered a pending stop: %+v", classified)
+			}
+			if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
+				t.Fatal(err)
+			}
 
-		httpClient := &http.Client{Transport: &http.Transport{}}
-		t.Cleanup(httpClient.CloseIdleConnections)
-		harness := &e2etest.RuntimeHarness{
-			HTTPBaseURL: fmt.Sprintf("http://%s:%d", next.config.HTTP.Host, next.config.HTTP.Port),
-			HTTPClient:  httpClient,
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
-		path := "/api/workspaces/" + workspace.ID + "/sessions/" + meta.ID + "/processes"
-		var listed compozycontract.SessionProcessesResponse
-		if err := harness.HTTPJSON(ctx, http.MethodGet, path, nil, &listed); err != nil {
-			t.Fatal(err)
-		}
-		contains := func(pid int) bool {
-			return slices.ContainsFunc(listed.Items, func(item compozycontract.SessionProcessPayload) bool {
-				return item.PID == pid
-			})
-		}
-		if !listed.Supported || contains(owned.PID) || !contains(retained.PID) {
-			t.Fatalf("process inspection: owned PID=%d, retained PID=%d, response=%+v", owned.PID, retained.PID, listed)
-		}
-	})
+			next := bootRestartLabDaemon(t, root, driver)
+			settled, err := store.ReadSessionMeta(active.MetaPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if settled.State != string(session.StateStopped) || settled.StopVerificationFailed {
+				t.Fatalf(
+					"recovered state = %s, exit verification failed = %t",
+					settled.State,
+					settled.StopVerificationFailed,
+				)
+			}
+			observed, err := procutil.InspectProcess(owned.PID)
+			if !errors.Is(err, procutil.ErrProcessIdentityGone) && (err != nil || !observed.Zombie) {
+				t.Fatalf("owned PID %d remains after boot: %+v, %v", owned.PID, observed, err)
+			}
+			for _, want := range []procutil.ScannedProcess{foreign, retained} {
+				observed, err := procutil.InspectProcess(want.PID)
+				if err != nil || observed.Zombie || !observed.StartedAt.Equal(want.StartedAt) {
+					t.Fatalf("protected PID %d did not survive: %+v, %v", want.PID, observed, err)
+				}
+			}
+
+			if tc.scope == workspacepkg.ScopeUser {
+				return
+			}
+			httpClient := &http.Client{Transport: &http.Transport{}}
+			t.Cleanup(httpClient.CloseIdleConnections)
+			harness := &e2etest.RuntimeHarness{
+				HTTPBaseURL: fmt.Sprintf("http://%s:%d", next.config.HTTP.Host, next.config.HTTP.Port),
+				HTTPClient:  httpClient,
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			path := "/api/workspaces/" + opts.Workspace + "/sessions/" + meta.ID + "/processes"
+			var listed compozycontract.SessionProcessesResponse
+			if err := harness.HTTPJSON(ctx, http.MethodGet, path, nil, &listed); err != nil {
+				t.Fatal(err)
+			}
+			contains := func(pid int) bool {
+				return slices.ContainsFunc(listed.Items, func(item compozycontract.SessionProcessPayload) bool {
+					return item.PID == pid
+				})
+			}
+			if !listed.Supported || contains(owned.PID) || !contains(retained.PID) {
+				t.Fatalf(
+					"process inspection: owned PID=%d, retained PID=%d, response=%+v",
+					owned.PID,
+					retained.PID,
+					listed,
+				)
+			}
+		})
+	}
 }
 
 func startRestartLabOrphans(t *testing.T, home string, meta *store.SessionMeta) (
@@ -246,7 +267,11 @@ func startRestartLabOrphans(t *testing.T, home string, meta *store.SessionMeta) 
 	cmd := exec.CommandContext(t.Context(), "sh", "-c", `
 		sleep 120 &
 		owned=$!
-		COMPOZY_PROFILE_ID=other-profile sleep 120 &
+		if [ -z "$COMPOZY_WORKSPACE_ID" ]; then
+			COMPOZY_WORKSPACE_ID=other-workspace sleep 120 &
+		else
+			COMPOZY_PROFILE_ID=other-profile sleep 120 &
+		fi
 		foreign=$!
 		printf '%s %s\n' "$owned" "$foreign" > "$1"
 		wait`, "launcher", path)
@@ -462,6 +487,7 @@ func bootRestartLabDaemon(t *testing.T, root, driver string) *Daemon {
 		},
 		PermissionMode: compozyconfig.PermissionModeApproveAll,
 		Mutate: func(cfg *compozyconfig.Config) {
+			cfg.UserScope.WorkDir = root
 			cfg.Daemon.ShutdownGrace = time.Millisecond
 			cfg.Session.Stop.CooperativeGrace = 100 * time.Millisecond
 			cfg.Automation.Enabled = false
