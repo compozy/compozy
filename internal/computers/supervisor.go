@@ -44,6 +44,11 @@ type routeProblem struct {
 	protocol *remoteproto.ProtocolRange
 }
 
+type routeDrop struct {
+	err   error
+	cause string
+}
+
 func (s *registryScope) start(entry *registryEntry) {
 	if !entry.view.Enabled || s.ctx.Err() != nil {
 		return
@@ -102,19 +107,21 @@ func (s *supervisor) run() {
 				return
 			}
 		}
-		replacement, failure := s.observe(link)
+		replacement, drop := s.observe(link)
 		if replacement != nil {
 			if !s.install(replacement, link) {
 				replacement.close()
 				return
 			}
 		} else if s.ctx.Err() == nil {
-			if errors.Is(failure, ErrOffline) {
+			s.scope.registry.logger.WarnContext(s.ctx, "computers.route_drop",
+				"computer_id", s.computer.ID, "route_kind", link.route.Kind, "cause", drop.cause)
+			if len(s.computer.Routes) > 1 && errors.Is(drop.err, ErrOffline) {
 				s.health[link.route.ID] = s.health[link.route.ID].dropped(s.scope.registry.clock.Now())
 			}
-			s.errors[link.route.ID] = describe(failure).Code
-			s.report(activeFailure(failure))
-			link.drainPolicyClose(s.ctx, failure)
+			s.errors[link.route.ID] = describe(drop.err).Code
+			s.report(activeFailure(drop.err))
+			link.drainPolicyClose(s.ctx, drop.err)
 		}
 		link.close()
 		link = replacement
@@ -258,7 +265,7 @@ func (s *supervisor) mint(ctx context.Context, link *connection) routeProblem {
 	return routeProblem{}
 }
 
-func (s *supervisor) observe(link *connection) (*connection, error) {
+func (s *supervisor) observe(link *connection) (*connection, routeDrop) {
 	clock := s.scope.registry.clock
 	health := clock.NewTicker(healthInterval)
 	defer health.Stop()
@@ -269,20 +276,20 @@ func (s *supervisor) observe(link *connection) (*connection, error) {
 	for {
 		select {
 		case <-s.ctx.Done():
-			return nil, s.ctx.Err()
+			return nil, routeDrop{}
 		case <-link.mux.CloseChan():
-			return nil, ErrOffline
+			return nil, routeDrop{err: ErrOffline, cause: "mux_closed"}
 		case <-health.Chan():
-			if err := link.check(s.ctx, clock.Now()); err != nil {
-				return nil, err
+			if drop := link.check(s.ctx, clock.Now()); drop.err != nil {
+				return nil, drop
 			}
 		case <-renewal.Chan():
 			if err := s.renew(link, renewal); err != nil {
-				return nil, err
+				return nil, routeDrop{err: err, cause: "credential_renewal_failed"}
 			}
 		case <-better.Chan():
 			if replacement := s.betterLink(link); replacement != nil {
-				return replacement, nil
+				return replacement, routeDrop{}
 			}
 		}
 	}

@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -273,23 +274,26 @@ func (c *connection) authenticate(req *http.Request, now time.Time) error {
 	return nil
 }
 
-func (c *connection) check(ctx context.Context, now time.Time) error {
+func (c *connection) check(ctx context.Context, now time.Time) routeDrop {
 	ctx, cancel := context.WithTimeout(ctx, healthInterval)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tunnelHTTPOrigin+remoteproto.SessionPath, http.NoBody)
 	if err != nil {
-		return err
+		return routeDrop{err: err, cause: "health_check_request_failed"}
 	}
 	if err := c.authenticate(req, now); err != nil {
-		return err
+		return routeDrop{err: err, cause: "health_check_authentication_failed"}
 	}
 	response, err := c.transport.RoundTrip(req)
 	if err != nil {
-		return ErrOffline
+		if errors.Is(err, context.DeadlineExceeded) {
+			return routeDrop{err: ErrOffline, cause: "health_check_timeout"}
+		}
+		return routeDrop{err: ErrOffline, cause: "health_check_transport_failed"}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
-		return remoteFailure(response)
+		return routeDrop{err: remoteFailure(response), cause: "health_check_http_" + strconv.Itoa(response.StatusCode)}
 	}
-	return nil
+	return routeDrop{}
 }

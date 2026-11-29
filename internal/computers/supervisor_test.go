@@ -180,6 +180,72 @@ func TestRouteSelection(t *testing.T) {
 			t.Fatalf("hold-back did not skip preflight: %v", probes)
 		}
 	})
+	for _, test := range []struct {
+		name string
+		want remoteproto.RouteKind
+	}{
+		{"Should recover the only SSH route after two drops", remoteproto.RouteSSH},
+		{"Should fail over to the hosted route after two SSH drops", remoteproto.RouteCloud},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			clock := clockwork.NewFakeClock()
+			pin, pair := tunnelCertificates(t, clock.Now())
+			descriptor := remoteproto.Descriptor{
+				ComputerID: probeComputer, TLSRootSHA256: pin, Protocol: remoteproto.CurrentProtocol,
+			}
+			available := func() bool { return true }
+			ssh := serveProbeTunnel(t, descriptor, pair, clock, false, available)
+			address := probeURL(t, ssh.URL).Host
+			routes := []store.ComputerRoute{{ID: "ssh", Kind: remoteproto.RouteSSH}}
+			var hostedClient *http.Client
+			if test.want == remoteproto.RouteCloud {
+				hosted := serveProbeTunnel(t, descriptor, pair, clock, true, available)
+				hostedClient = hosted.Client()
+				routes = append(routes, store.ComputerRoute{
+					ID: "cloud", Kind: remoteproto.RouteCloud, Address: probeURL(t, hosted.URL).Host,
+				})
+			}
+			rows := []store.Computer{{
+				ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin, Routes: routes,
+			}}
+			var log bytes.Buffer
+			registry := New(t.Context(), &routingStore{computers: rows}, newRoutingAccount(t), &routingCloud{},
+				WithClock(clock), WithLogger(slog.New(slog.NewTextHandler(&log, nil))),
+				WithSSHForward(func(context.Context, store.ComputerRoute) (string, error) { return address, nil }),
+				WithRouteHTTP(testRouteHTTP(hostedClient)),
+			)
+			t.Cleanup(registry.Close)
+			waitUnitRoute(t, registry, remoteproto.RouteSSH)
+			scope, err := registry.current()
+			if err != nil {
+				t.Fatal(err)
+			}
+			link, err := scope.connection(t.Context(), probeComputer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []remoteproto.RouteKind{remoteproto.RouteSSH, test.want} {
+				previous := link
+				if err := previous.mux.Close(); err != nil {
+					t.Fatal(err)
+				}
+				testutil.Eventually(t, "fresh connection over "+string(want), 5*time.Second, func() bool {
+					current, err := scope.connection(t.Context(), probeComputer)
+					if err != nil || current == previous || current.route.Kind != want {
+						return false
+					}
+					link = current
+					return true
+				})
+			}
+			registry.Close()
+			if bytes.Count(log.Bytes(), []byte("route_kind=ssh cause=mux_closed")) != 2 ||
+				bytes.Contains(log.Bytes(), []byte(address)) {
+				t.Fatalf("want two route drop causes without the address, got %s", log.Bytes())
+			}
+		})
+	}
 	t.Run("Should refuse a descriptor for a different computer before a grant", func(t *testing.T) {
 		t.Parallel()
 		// UT-035. Safety Invariant 2.
