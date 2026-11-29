@@ -652,10 +652,10 @@ jobs:
         env:
           CGO_ENABLED: 0
 
-      - name: Verify Windows private files
+      - name: Verify Windows path containment and private files
         run: >-
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-5.json --packages "./internal/fileutil" --
-          -run '^(TestAtomicRemoveFileRemovesFileAndRejectsUnsafeTargets|TestWindowsPrivateFiles)$'
+          -run '^(TestAtomicRemoveFileRemovesFileAndRejectsUnsafeTargets|TestPathWithinRoot|TestWindowsPrivateFiles)$'
           -count=1
         env:
           CGO_ENABLED: 0

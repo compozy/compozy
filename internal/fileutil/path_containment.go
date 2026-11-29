@@ -116,9 +116,19 @@ func CanonicalExistingDirectoryExact(path string) (string, error) {
 }
 
 // PathWithinRoot reports whether candidate is lexically contained by root.
+// Paths on different volumes return false without an error unless a device prefix makes the comparison ambiguous.
 // Callers that need physical identity containment must resolve paths first.
 func PathWithinRoot(root string, candidate string) (bool, error) {
-	relative, err := filepath.Rel(filepath.Clean(root), filepath.Clean(candidate))
+	root = filepath.Clean(root)
+	candidate = filepath.Clean(candidate)
+	rootVolume := filepath.VolumeName(root)
+	candidateVolume := filepath.VolumeName(candidate)
+	if rootVolume != "" && candidateVolume != "" && !strings.EqualFold(rootVolume, candidateVolume) &&
+		!isWindowsDeviceVolume(rootVolume) && !isWindowsDeviceVolume(candidateVolume) {
+		return false, nil
+	}
+
+	relative, err := filepath.Rel(root, candidate)
 	if err != nil {
 		return false, err
 	}
@@ -126,6 +136,10 @@ func PathWithinRoot(root string, candidate string) (bool, error) {
 		(relative != ".." &&
 			!strings.HasPrefix(relative, ".."+string(filepath.Separator)) &&
 			!filepath.IsAbs(relative)), nil
+}
+
+func isWindowsDeviceVolume(volume string) bool {
+	return strings.HasPrefix(volume, `\\?`) || strings.HasPrefix(volume, `\\.`) || strings.HasPrefix(volume, `\??`)
 }
 
 // ResolveExistingPathWithinRoot resolves two existing paths and verifies that

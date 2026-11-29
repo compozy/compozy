@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -130,20 +131,73 @@ func TestPathWithinRoot(t *testing.T) {
 	root := t.TempDir()
 	inside := filepath.Join(root, "nested", "value")
 	outside := filepath.Join(filepath.Dir(root), filepath.Base(root)+"-outside")
-	for _, testCase := range []struct {
+	type containmentCase struct {
 		name      string
+		root      string
 		candidate string
 		want      bool
-	}{
-		{name: "Should accept the root", candidate: root, want: true},
-		{name: "Should accept a descendant", candidate: inside, want: true},
-		{name: "Should reject a sibling prefix", candidate: outside, want: false},
-	} {
+		wantErr   bool
+	}
+	cases := []containmentCase{
+		{name: "Should accept the root", root: root, candidate: root, want: true},
+		{name: "Should accept a descendant", root: root, candidate: inside, want: true},
+		{name: "Should reject a sibling prefix", root: root, candidate: outside, want: false},
+	}
+	if runtime.GOOS == "windows" {
+		cases = append(cases,
+			containmentCase{
+				name:      "Should reject a candidate on another drive",
+				root:      `D:\Projects`,
+				candidate: `C:\Home\profiles\default`,
+			},
+			containmentCase{
+				name:      "Should reject a drive candidate under a UNC root",
+				root:      `\\server\share\projects`,
+				candidate: `C:\Projects\app`,
+			},
+			containmentCase{
+				name:      "Should reject a candidate on another UNC share",
+				root:      `\\server\share\projects`,
+				candidate: `\\server\backup\projects\app`,
+			},
+			containmentCase{
+				name:      "Should accept a descendant with a different drive letter case",
+				root:      `c:\Projects`,
+				candidate: `C:\Projects\app`,
+				want:      true,
+			},
+			containmentCase{
+				name:      "Should report an error for an extended drive path",
+				root:      `C:\Projects`,
+				candidate: `\\?\C:\Projects\app`,
+				wantErr:   true,
+			},
+			containmentCase{
+				name:      "Should report an error for an extended UNC path",
+				root:      `\\server\share\projects`,
+				candidate: `\\?\UNC\server\share\projects\app`,
+				wantErr:   true,
+			},
+			containmentCase{
+				name:      "Should report an error for a local device path",
+				root:      `\\.\C:\Projects`,
+				candidate: `C:\Projects\app`,
+				wantErr:   true,
+			},
+			containmentCase{
+				name:      "Should report an error for an NT device path",
+				root:      `\??\C:\Projects`,
+				candidate: `C:\Projects\app`,
+				wantErr:   true,
+			},
+		)
+	}
+	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := PathWithinRoot(root, testCase.candidate)
-			if err != nil {
-				t.Fatalf("PathWithinRoot() error = %v", err)
+			got, err := PathWithinRoot(testCase.root, testCase.candidate)
+			if (err != nil) != testCase.wantErr {
+				t.Fatalf("PathWithinRoot() error = %v, want error = %t", err, testCase.wantErr)
 			}
 			if got != testCase.want {
 				t.Fatalf("PathWithinRoot() = %t, want %t", got, testCase.want)
