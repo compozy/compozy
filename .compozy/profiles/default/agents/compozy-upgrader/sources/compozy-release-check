@@ -118,7 +118,12 @@ def count_busy_sessions_all_scopes():
         cursor = next_cursor
 
 
-def check_host_idle(repo_path, github_repo):
+def is_git_repo(repo_path):
+    proc = run_cmd(["git", "-C", repo_path, "rev-parse", "--is-inside-work-tree"], timeout=10)
+    return proc.returncode == 0 and proc.stdout.strip().lower() == "true"
+
+
+def check_host_idle(repo_path, github_repo, repo_path_explicit=False):
     try:
         open_tasks = count_open_tasks_all_scopes()
     except Exception:
@@ -143,12 +148,13 @@ def check_host_idle(repo_path, github_repo):
     extra_worktrees = 0
     if repo_path:
         try:
-            proc = run_cmd(["git", "-C", repo_path, "worktree", "list", "--porcelain"], timeout=10)
-            if proc.returncode == 0:
-                wt_count = sum(1 for line in proc.stdout.splitlines() if line.startswith("worktree "))
-                extra_worktrees = max(0, wt_count - 1)
-            else:
-                extra_worktrees = -1
+            if repo_path_explicit or is_git_repo(repo_path):
+                proc = run_cmd(["git", "-C", repo_path, "worktree", "list", "--porcelain"], timeout=10)
+                if proc.returncode == 0:
+                    wt_count = sum(1 for line in proc.stdout.splitlines() if line.startswith("worktree "))
+                    extra_worktrees = max(0, wt_count - 1)
+                else:
+                    extra_worktrees = -1
         except Exception:
             extra_worktrees = -1
 
@@ -204,7 +210,9 @@ def main():
     params = request.get("params") or {}
     state = request.get("state") or {}
     _workspace = extract_workspace_id(params.get("workspace")) or extract_workspace_id(request.get("workspace"))
-    repo_path = str(params.get("repo_path") or "").strip() or extract_workspace_root(request.get("workspace"))
+    explicit_repo_path = str(params.get("repo_path") or "").strip()
+    repo_path = explicit_repo_path or extract_workspace_root(request.get("workspace"))
+    repo_path_explicit = bool(explicit_repo_path)
     github_repo = str(params.get("github_repo") or "").strip()
 
     home = os.environ.get("HOME", "")
@@ -234,7 +242,7 @@ def main():
         return
 
     published_at, has_breaking, breaking_lines, sql_files = inspect_release(current_v, latest_v)
-    idle, open_tasks, busy_sessions, open_prs, extra_wts = check_host_idle(repo_path, github_repo)
+    idle, open_tasks, busy_sessions, open_prs, extra_wts = check_host_idle(repo_path, github_repo, repo_path_explicit)
     tag = "BREAKING" if has_breaking else ("SQL_DIFF" if sql_files else "NON_BREAKING")
 
     summary_parts = [
