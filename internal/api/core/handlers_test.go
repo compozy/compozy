@@ -2313,7 +2313,12 @@ func TestSessionDetailFolder(t *testing.T) {
 			t.Parallel()
 			response := performRequest(t, fixture.Engine, http.MethodGet, prefix+unknown.ID, nil)
 			if response.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusInternalServerError, response.Body.String())
+				t.Fatalf(
+					"status = %d, want %d; body=%s",
+					response.Code,
+					http.StatusInternalServerError,
+					response.Body.String(),
+				)
 			}
 		})
 	}
