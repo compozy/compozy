@@ -9,6 +9,7 @@ import {
 
 import { raisePaletteView } from "../../../lib/raise-palette-view";
 import type { RoutingCoordinator } from "../../../lib/routing-coordinator";
+import { useTerminalWindowNewTab } from "./use-terminal-window-new-tab";
 
 export interface TerminalWindowHostActionInput {
   coordinator: RoutingCoordinator;
@@ -18,10 +19,8 @@ export interface TerminalWindowHostActionInput {
   openTerminal: (() => void) | undefined;
   openTerminalRefusal: number | null;
   retargetTerminal: (terminalId: string) => void;
-  openTerminalTab: () => void;
-  /** Opens another terminal tab in a worktree, or in the project root for `null`. */
-  openTerminalTabIn: (worktreeId: string | null) => void;
-  newTerminalWorktrees: TerminalWindowActions["newTerminalWorktrees"];
+  /** New opens the next terminal as the tab right after this window. */
+  newTab: Parameters<typeof useTerminalWindowNewTab>[0];
   /** Resolves whether the daemon closed the terminal. */
   close: (terminalId: string) => Promise<boolean>;
   closePending: boolean;
@@ -42,6 +41,7 @@ export function useTerminalWindowHostActions(
   input: TerminalWindowHostActionInput
 ): TerminalWindowActions {
   const sessionCreate = useSessionCreateActions();
+  const newTab = useTerminalWindowNewTab(input.newTab);
   const quote = createTerminalQuoteHostActions({
     getActiveSessionId: input.getActiveSessionId,
     openSessionPicker: held => {
@@ -57,9 +57,9 @@ export function useTerminalWindowHostActions(
     onOpenTerminal: input.openTerminal,
     openTerminalRefusal: input.openTerminalRefusal,
     retargetTerminal: input.retargetTerminal,
-    onOpenTerminalTab: input.openTerminalTab,
-    onOpenTerminalTabIn: input.openTerminalTabIn,
-    newTerminalWorktrees: input.newTerminalWorktrees,
+    onOpenTerminalTab: () => newTab.openTab(null),
+    onOpenTerminalTabIn: newTab.openTab,
+    newTerminalWorktrees: newTab.worktrees,
     onCloseTerminal: input.close,
     closePending: input.closePending,
     onStop: input.stop,
