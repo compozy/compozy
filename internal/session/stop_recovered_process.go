@@ -80,23 +80,6 @@ type recoveredACPGroup struct {
 	home string
 }
 
-func (m *Manager) retainUnverifiedACPStop(ctx context.Context, before, after *store.SessionMeta) {
-	if after.State != string(StateStopped) || before.State == string(StateStopped) {
-		return
-	}
-	group := recoveredACPGroup{meta: before, home: m.homePaths.HomeDir}
-	members, err := group.orphans(ctx)
-	if err == nil && len(members) == 0 {
-		return
-	}
-	if before.State == string(StateStopping) && before.StopVerificationFailed {
-		*after = *before
-		return
-	}
-	after.State = string(StateStopping)
-	after.StopVerificationFailed = true
-}
-
 func (g recoveredACPGroup) owns(p procutil.ScannedProcess) bool {
 	liveness := g.meta.Liveness
 	if liveness == nil || liveness.SubprocessPID <= 1 || liveness.SubprocessStartedAt == nil ||
@@ -114,7 +97,7 @@ func (g recoveredACPGroup) owns(p procutil.ScannedProcess) bool {
 
 func (g recoveredACPGroup) orphans(ctx context.Context) ([]procutil.ScannedProcess, error) {
 	liveness := g.meta.Liveness
-	if !scansRecoveredACPGroup() || liveness == nil || liveness.SubprocessPID <= 1 ||
+	if !scansRecoveredACPGroup() || g.home == "" || liveness == nil || liveness.SubprocessPID <= 1 ||
 		liveness.SubprocessStartedAt == nil || liveness.SubprocessStartedAt.IsZero() {
 		return nil, nil
 	}

@@ -172,6 +172,19 @@ func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
 		meta.Liveness = &store.SessionLivenessMeta{
 			SubprocessPID: launcher.PID, SubprocessStartedAt: &launcher.StartedAt,
 		}
+		pending := meta
+		pending.State, pending.StopVerificationFailed = string(session.StateStopping), true
+		pending.StopReason = new(store.StopAgentCrashed)
+		pending.StopDetail = "process exit verification failed"
+		pending.Failure = &store.SessionFailure{Kind: store.FailureProcess, Summary: pending.StopDetail}
+		classified, changed := session.ClassifyInactiveMetaForRecovery(
+			t.Context(), time.Now(), first.homePaths.HomeDir, &pending,
+		)
+		if changed || classified.State != pending.State || !classified.StopVerificationFailed ||
+			classified.StopDetail != pending.StopDetail || classified.Failure == nil ||
+			classified.Failure.Summary != pending.Failure.Summary {
+			t.Fatalf("classification settled or altered a pending stop: %+v", classified)
+		}
 		if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
 			t.Fatal(err)
 		}

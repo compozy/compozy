@@ -3281,7 +3281,12 @@ func TestSharedSessionStopOperation(t *testing.T) {
 						}
 					} else {
 						meta := readMeta(t, active.MetaPath())
-						classified, changed := ClassifyInactiveMetaForRecovery(manager.now(), &meta)
+						classified, changed := ClassifyInactiveMetaForRecovery(
+							ctx,
+							manager.now(),
+							manager.homePaths.HomeDir,
+							&meta,
+						)
 						if !changed {
 							t.Fatal("expected interrupted metadata classification")
 						}

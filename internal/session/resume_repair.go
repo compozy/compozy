@@ -62,11 +62,8 @@ func (m *Manager) repairInactiveMeta(
 		}
 	}()
 
-	classified, changed := ClassifyInactiveMetaForRecovery(m.now(), &meta)
-	if changed {
-		m.retainUnverifiedACPStop(ctx, &meta, &classified)
-	}
-	if !changed || !sessionMetaChanged(&meta, &classified) {
+	classified, changed := ClassifyInactiveMetaForRecovery(ctx, m.now(), m.homePaths.HomeDir, &meta)
+	if !changed {
 		err := m.persistRecoveryCatalog(ctx, &meta)
 		return meta, err
 	}

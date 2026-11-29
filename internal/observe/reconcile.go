@@ -204,7 +204,7 @@ func (o *Observer) loadRecoveredSession(ctx context.Context, entryName string) (
 			return recoveredSession{}, false
 		}
 	}
-	normalized, reclassified := o.normalizeRecoveredMeta(metaPath, &meta, ownerAuthoritative)
+	normalized, reclassified := o.normalizeRecoveredMeta(ctx, metaPath, &meta, ownerAuthoritative)
 	recovered := recoveredSessionFromMeta(&normalized)
 	recovered.unsettled = unsettled || reclassified
 	return recovered, true
@@ -293,11 +293,12 @@ func recoveredSessionFromMeta(meta *store.SessionMeta) recoveredSession {
 
 // normalizeRecoveredMeta classifies inactive metadata and reports whether it had to change.
 func (o *Observer) normalizeRecoveredMeta(
+	ctx context.Context,
 	path string,
 	meta *store.SessionMeta,
 	ownerAuthoritative bool,
 ) (store.SessionMeta, bool) {
-	normalized, changed := session.ClassifyInactiveMetaForRecovery(o.now(), meta)
+	normalized, changed := session.ClassifyInactiveMetaForRecovery(ctx, o.now(), o.homePaths.HomeDir, meta)
 	if meta == nil || !changed || !ownerAuthoritative {
 		return normalized, changed
 	}
