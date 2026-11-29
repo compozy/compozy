@@ -142,3 +142,12 @@ MCP list keeps both rows. The off row shows **Off** and **Turned off in CompozyO
 and offers no repair action. The other row stays usable. An explicit session check returns the off
 row without any requests to its fixture.
 See the [off-switch walk](../reports/2026-11-18-mcp-server-off-switch.md).
+
+## OAuth access token renewal (#2092)
+
+Use an authorized remote OAuth fixture with callable tools. Expire its access token and keep its
+refresh token. Hold the OAuth response and open the composer MCP control. The read completes while
+the response is pending. The row keeps its tool count and offers no **Sign in** action.
+
+Release the response. Confirm the next status read reports `authenticated` and the fixture received
+one refresh grant. Repeat with an expired token that has no refresh token. The row shows **Sign in**.

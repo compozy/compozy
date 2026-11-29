@@ -31,6 +31,7 @@ type CallExecutor struct {
 	consent        func(context.Context, toolspkg.SourceRef, ResolvedServer) error
 	authNetwork    func(context.Context, mcpauth.ServerConfig) error
 	authRecovery   func(context.Context, *ResolvedServer) error
+	authRenewal    func(mcpauth.ServerConfig)
 	servers        ServerResolver
 	tokenStore     mcpauth.TokenStore
 	auth           authService
@@ -262,4 +263,9 @@ func WithAuthNetworkAuthorization(check func(context.Context, mcpauth.ServerConf
 // WithAuthRecovery clears authentication-related runtime failures after renewal.
 func WithAuthRecovery(onRecovery func(context.Context, *ResolvedServer) error) CallExecutorOption {
 	return func(e *CallExecutor) { e.authRecovery = onRecovery }
+}
+
+// WithAuthRenewalOnStatus schedules due OAuth renewal after a status read.
+func WithAuthRenewalOnStatus(schedule func(mcpauth.ServerConfig)) CallExecutorOption {
+	return func(e *CallExecutor) { e.authRenewal = schedule }
 }

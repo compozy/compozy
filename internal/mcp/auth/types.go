@@ -242,6 +242,14 @@ type Status struct {
 // RenewalDue reports whether a still-valid token should be renewed before use.
 func (s Status) RenewalDue() bool { return s.renewalDue }
 
+// CanRenewExpired reports whether the expired credential has a refresh path.
+func (s Status) CanRenewExpired() bool {
+	return s.Status == StatusExpired && s.TokenPresent && s.Refreshable
+}
+
+// RefreshDue reports whether a stored credential needs renewal now.
+func (s Status) RefreshDue() bool { return s.RenewalDue() || s.CanRenewExpired() }
+
 // TokenStore persists OAuth token material behind a narrow boundary.
 type TokenStore interface {
 	SaveMCPAuthToken(ctx context.Context, token TokenRecord) error

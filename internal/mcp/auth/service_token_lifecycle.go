@@ -81,6 +81,7 @@ func (s *Service) refresh(
 	cfg ServerConfig,
 	observed TokenRecord,
 	generation uint64,
+	dueOnly bool,
 ) (Status, error) {
 	current, err := s.store.GetMCPAuthToken(ctx, cfg.Target)
 	if err != nil {
@@ -108,6 +109,9 @@ func (s *Service) refresh(
 	status, err := s.statusWithRemoteRejection(cfg, s.storedTokenStatus(ctx, cfg, current, registration))
 	if err != nil || status.Status == StatusNeedsLogin {
 		return status, err
+	}
+	if dueOnly && !status.RefreshDue() {
+		return status, nil
 	}
 	if !current.ExpiresAt.IsZero() && status.Status == StatusAuthenticated && !status.RenewalDue() {
 		return status, nil

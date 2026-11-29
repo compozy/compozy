@@ -308,6 +308,11 @@ func (m *Manager) Status(ctx context.Context, cfg ServerConfig) (Status, error) 
 	return m.service.Status(ctx, cfg)
 }
 
+// RefreshIfDue renews only a stored credential that needs renewal now.
+func (m *Manager) RefreshIfDue(ctx context.Context, cfg ServerConfig) (Status, error) {
+	return m.service.refreshWithPolicy(ctx, cfg, true)
+}
+
 // Logout revokes remotely when possible and always removes local scoped state.
 func (m *Manager) Logout(ctx context.Context, cfg ServerConfig) (status Status, err error) {
 	defer func() { m.notify(ctx, LifecycleLogout, cfg.Target, err) }()

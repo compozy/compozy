@@ -2322,6 +2322,37 @@ func TestSessionMCPReadModel(t *testing.T) {
 			t.Fatalf("result: %+v", result)
 		}
 	})
+	// Invariant: access-token expiry asks for sign-in only when the grant cannot renew.
+	// Owner: daemon composer read model. Canonical suite: session MCP reads.
+	for _, tc := range []struct {
+		name        string
+		refreshable bool
+		want        string
+	}{
+		{"Should keep cached tools ready after renewable expiry", true, "ready"},
+		{"Should require sign-in after expiry without a refresh path", false, "needs_sign_in"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			model, _, executor, settings := newSessionMCPReadFixture(t)
+			settings.servers[0].AuthStatus = &mcpauth.Status{
+				Status: mcpauth.StatusExpired, TokenPresent: true, Refreshable: tc.refreshable,
+			}
+			before := executor.discoveries
+			result, err := model.ListSessionMCP(t.Context(), "sess-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if index := slices.IndexFunc(result.CompozyServers, func(row session.MCPServerRow) bool {
+				return row.Name == "linear"
+			}); index == -1 || result.CompozyServers[index].State != tc.want {
+				t.Fatalf("expired OAuth rows = %+v, want linear in state %q", result.CompozyServers, tc.want)
+			}
+			if executor.discoveries != before {
+				t.Fatal("listing rediscovered MCP tools")
+			}
+		})
+	}
 	t.Run("Should check only the requested owner and preserve next-message activation", func(t *testing.T) {
 		t.Parallel()
 		model, manager, executor, settings := newSessionMCPReadFixture(t)

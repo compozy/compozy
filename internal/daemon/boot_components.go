@@ -42,7 +42,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "bootResourceReconcile", run: func() error { return d.bootResourceReconcile(ctx, state, cleanup) }},
 		{name: "bootExtensions", run: func() error { return d.bootExtensions(ctx, state, cleanup) }},
 		{name: "bootResourceWatchers", run: func() error { return d.bootResourceWatchers(ctx, state, cleanup) }},
-		{name: "bootSettings", run: func() error { return d.bootSettings(ctx, state) }},
+		{name: "bootSettings", run: func() error { return d.bootSettings(ctx, state, cleanup) }},
 		{name: "bootManagedDeliveries", run: func() error { return d.bootManagedDeliveries(ctx, state, cleanup) }},
 		{name: "bootSupportBundles", run: func() error { return d.bootSupportBundles(state, cleanup) }},
 		{name: "bootAgentInstances", run: func() error { return d.bootAgentInstances(ctx, state) }},

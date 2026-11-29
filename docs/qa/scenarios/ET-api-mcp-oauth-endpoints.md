@@ -128,6 +128,18 @@ QA impact 2026-11-18 (#1829, #1830, #1831), using only local OAuth and MCP fixtu
 
 The OAuth adapter and executor suites cover these fixture walks.
 
+### Background renewal (#2092)
+
+1. Start the daemon with an expired refreshable token for an enabled fixture server.
+2. Confirm the issuer receives a refresh grant before any status read or tool call.
+3. Expire the token again while the daemon runs. Hold the response to the next refresh grant.
+4. Read auth status twice. Both responses report `expired` and `refreshable: true` while renewal runs.
+5. Release the grant response. Confirm status reports `authenticated` and the issuer received one grant.
+6. Repeat with a transient issuer error. Confirm consecutive status reads honor the refresh backoff.
+7. Repeat with `invalid_grant`. Confirm status reports `needs_login` and subsequent reads send no grant.
+
+`TestSettingsRuntimeSurfaceMCPAuthAllowsOperatorLoopback` covers both triggers with real SQLite and HTTP.
+
 QA impact 2026-11-26 (#2007), using only local OAuth and MCP fixtures:
 
 - Advertise `offline_access` only in protected-resource `scopes_supported` and omit the issuer's

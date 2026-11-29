@@ -243,10 +243,10 @@ logout but status reports that login is required; begin a new authorization for 
 Sign-in adds `offline_access` alongside configured or resource-advertised scopes if the issuer
 advertises it and the selected client metadata or registration allows it. When neither side
 specifies resource scopes, the issuer's defaults apply. The issuer controls consent and whether
-it issues a refresh token. Tool discovery and execution try renewal in the final 10% of an
-access token's lifetime, up to 30 seconds before expiry,
-using the client bound to that target. Refresh needs no new login callback or replacement
-registration.
+it issues a refresh token. Renewal is due in the final 10% of an access token's lifetime, up to
+30 seconds before expiry. The daemon checks once after startup. Auth status reads can schedule
+renewal in the background. Discovery and tool calls also renew when needed. Renewal uses the
+client bound to the credential and requires no new login callback or replacement registration.
 For a client ID metadata document (CIMD), renewal uses the persisted document URL as the public
 client ID and sends no client secret. CIMD registrations from earlier releases renew the same
 way when their bindings still match and a refresh token is present.
@@ -344,6 +344,9 @@ again retries the bind. A bind without a pending MCP change does not emit `sessi
 
 `session.mcp_changed` carries the new `mcp_summary{usable,attention,pending_reload}` for open
 sessions; the single-session payload has the same `mcp_summary`.
+
+`expired` with `token_present: true` and `refreshable: true` means the credential can renew.
+Offer sign-in when the credential needs a new OAuth grant.
 
 **Turn one configured server off or on** in Settings → MCP servers or with
 `compozy mcp disable <name>` / `compozy mcp enable <name>`. Use the exact `--scope`, `--workspace`,

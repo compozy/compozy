@@ -27,7 +27,7 @@ func (e *CallExecutor) ensureAuthorized(ctx context.Context, resolved *ResolvedS
 	if !mcpauth.OAuthCapable(server) {
 		return nil
 	}
-	status, err := e.readAuthStatus(ctx, resolved)
+	status, err := e.readAuthStatus(ctx, resolved, nil)
 	if err != nil {
 		return err
 	}
@@ -107,11 +107,13 @@ func (e *CallExecutor) authStatus(
 	ctx context.Context,
 	resolved *ResolvedServer,
 ) (toolspkg.MCPAuthStatus, error) {
-	status, err := e.readAuthStatus(ctx, resolved)
+	status, err := e.readAuthStatus(ctx, resolved, e.authRenewal)
 	return redactedAuthStatus(status), err
 }
 
-func (e *CallExecutor) readAuthStatus(ctx context.Context, resolved *ResolvedServer) (mcpauth.Status, error) {
+func (e *CallExecutor) readAuthStatus(
+	ctx context.Context, resolved *ResolvedServer, schedule func(mcpauth.ServerConfig),
+) (mcpauth.Status, error) {
 	server := resolved.Server
 	unconfigured := mcpauth.Status{
 		Owner: resolved.Target.Owner, ServerName: server.Name, Scope: resolved.Target.Scope,
@@ -140,6 +142,9 @@ func (e *CallExecutor) readAuthStatus(ctx context.Context, resolved *ResolvedSer
 			return unconfigured, nil
 		}
 		return mcpauth.Status{}, authorizationLookupError(err)
+	}
+	if schedule != nil && !server.IsDisabled() && status.RefreshDue() {
+		schedule(cfg)
 	}
 	return status, nil
 }

@@ -35,10 +35,13 @@ type daemonRuntimeWorkers struct {
 	managedDeliveries     *ownedWorkerGroup
 	providerAuthStartup   *ownedWorkerGroup
 	mcpDeclarations       *ownedWorkerGroup
+	mcpAuthRenewal        *ownedWorkerGroup
 	terminalWindows       *ownedWorkerGroup
 }
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
+	appendWrappedError(errs, "daemon: stop MCP OAuth renewal",
+		stopOwnedWorker(ctx, mcpAuthRenewalLabel, w.mcpAuthRenewal))
 	appendWrappedError(errs, "daemon: stop sign-in recovery",
 		stopOwnedWorker(ctx, "sign-in recovery", w.signInRecovery))
 	if w.computers != nil {

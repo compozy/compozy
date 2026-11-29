@@ -170,6 +170,10 @@ func localRefreshRepairStatus(status Status) Status {
 
 // Refresh serializes renewals across services sharing the credential mutation coordinator.
 func (s *Service) Refresh(ctx context.Context, cfg ServerConfig) (Status, error) {
+	return s.refreshWithPolicy(ctx, cfg, false)
+}
+
+func (s *Service) refreshWithPolicy(ctx context.Context, cfg ServerConfig, dueOnly bool) (Status, error) {
 	if err := cfg.Validate(); err != nil {
 		return Status{}, err
 	}
@@ -184,7 +188,7 @@ func (s *Service) Refresh(ctx context.Context, cfg ServerConfig) (Status, error)
 	if err != nil {
 		return Status{}, err
 	}
-	status, canUseAccess, err := s.serializedRefresh(ctx, cfg, observed, target)
+	status, canUseAccess, err := s.serializedRefresh(ctx, cfg, observed, target, dueOnly)
 	if canUseAccess {
 		status, err = s.keepValidAccessToken(ctx, cfg, err)
 	}
@@ -198,7 +202,7 @@ func (s *Service) Refresh(ctx context.Context, cfg ServerConfig) (Status, error)
 }
 
 func (s *Service) serializedRefresh(
-	ctx context.Context, cfg ServerConfig, observed TokenRecord, target *targetMutationGeneration,
+	ctx context.Context, cfg ServerConfig, observed TokenRecord, target *targetMutationGeneration, dueOnly bool,
 ) (Status, bool, error) {
 	select {
 	case target.refreshGate <- struct{}{}:
@@ -206,8 +210,15 @@ func (s *Service) serializedRefresh(
 	case <-ctx.Done():
 		return Status{}, false, ctx.Err()
 	}
-	// Once renewal starts, persist a rotated refresh token even if the requesting discovery times out.
-	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.refreshTimeout)
+	if err := ctx.Err(); err != nil {
+		return Status{}, false, err
+	}
+	// Foreground discovery can time out while a started renewal still owns a rotating grant.
+	refreshParent := ctx
+	if !dueOnly {
+		refreshParent = context.WithoutCancel(ctx)
+	}
+	refreshCtx, cancel := context.WithTimeout(refreshParent, s.refreshTimeout)
 	defer cancel()
 	generation, err := s.generation.Snapshot(cfg.Target)
 	if err != nil {
@@ -223,7 +234,7 @@ func (s *Service) serializedRefresh(
 	target.refreshAttempts++
 	off := new(atomic.Bool)
 	refreshCtx = context.WithValue(refreshCtx, renewalOffKey{}, off)
-	status, err := s.refresh(refreshCtx, cfg, observed, generation)
+	status, err := s.refresh(refreshCtx, cfg, observed, generation, dueOnly)
 	if off.Load() {
 		target.refreshAttempts, target.refreshRetryAt = 0, time.Time{}
 		return Status{}, false, ErrServerDisabled

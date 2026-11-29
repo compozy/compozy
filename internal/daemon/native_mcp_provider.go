@@ -37,6 +37,7 @@ func (d *Daemon) newDaemonMCPToolProvider(
 		mcppkg.WithAuthNetworkAuthorization(func(ctx context.Context, cfg mcpauth.ServerConfig) error {
 			return authorizeMCPAuthNetwork(ctx, state, cfg)
 		}),
+		mcppkg.WithAuthRenewalOnStatus(state.mcpAuthRenewal.schedule),
 	}
 	if d != nil && d.getenv != nil {
 		options = append(options, mcppkg.WithSecretLookup(d.getenv))

@@ -304,7 +304,7 @@ func runtimeStateFromMCPAuthStatus(
 	case mcpauth.StatusNeedsLogin:
 		return settingspkg.MCPServerRuntimeStateAuthRequired, true
 	case mcpauth.StatusExpired:
-		if status.TokenPresent && status.Refreshable {
+		if status.CanRenewExpired() {
 			return "", false
 		}
 		return settingspkg.MCPServerRuntimeStateAuthExpired, true

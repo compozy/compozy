@@ -299,6 +299,20 @@ func TestSettingsRuntimeSurfaceMCPAuthStatusSurvivesStoreReopen(t *testing.T) {
 }
 
 func TestSettingsRuntimeSurfaceMCPAuthAllowsOperatorLoopback(t *testing.T) {
+	// Invariant: boot and status reads can renew a stored grant without discovery or browser login.
+	// Owner: daemon OAuth composition. Canonical suite: operator-loopback auth, real SQLite/HTTP.
+	t.Run("Should renew stored OAuth at boot", func(t *testing.T) {
+		t.Parallel()
+		testMCPBackgroundRenewal(t, "boot")
+	})
+	t.Run("Should renew OAuth after a status read without blocking the reader", func(t *testing.T) {
+		t.Parallel()
+		testMCPBackgroundRenewal(t, "settings")
+	})
+	t.Run("Should renew OAuth after a native status read", func(t *testing.T) {
+		t.Parallel()
+		testMCPBackgroundRenewal(t, "native")
+	})
 	// Invariant: successful login and call-time renewal clear only the server's auth-related dead mark.
 	// Owner: daemon OAuth/reliability composition; canonical suite: operator-loopback auth, real SQLite/HTTP.
 	for _, manual := range []bool{false, true} {
@@ -536,6 +550,121 @@ func TestSettingsRuntimeSurfaceMCPAuthAllowsOperatorLoopback(t *testing.T) {
 			t.Fatalf("authorization metadata requests = %d, want 1", got)
 		}
 	})
+}
+
+func testMCPBackgroundRenewal(t *testing.T, trigger string) {
+	t.Helper()
+	ctx := t.Context()
+	fixture := mcpfixture.StartOAuthHTTP(t, mcpfixture.MustNew(mcpfixture.ProfileModern2026), mcpfixture.OAuthConfig{})
+	db := openDaemonTestGlobalDB(t)
+	target := globalMCPTestTarget("renewal-fixture")
+	server := compozyconfig.MCPServer{
+		Name: target.ServerName, Transport: compozyconfig.MCPServerTransportHTTP, URL: fixture.Endpoints.MCPURL,
+		Auth: compozyconfig.MCPAuthConfig{
+			Registration: compozyconfig.MCPAuthRegistrationPreRegistered,
+			IssuerURL:    fixture.Endpoints.IssuerURL, ClientID: "fixture-client", Scopes: []string{"tools.read"},
+		},
+	}
+	state := &bootState{
+		cfg: compozyconfig.Config{MCPServers: []compozyconfig.MCPServer{server}}, registry: db,
+		mcpDigestKeys:     vault.NewMCPDigestKeyProvider(t.TempDir()),
+		mcpAuthGeneration: mcpauth.NewMutationGeneration(), mcpAuthRenewal: newMCPAuthRenewalQueue(),
+	}
+	surface, err := newSettingsRuntimeSurface(nil, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := surface.mcpAuthServerConfig(ctx, target, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint, err := mcpauth.ServerDefinitionFingerprint(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiredAt := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := db.SaveMCPAuthToken(ctx, mcpauth.TokenRecord{
+		Target: target, DefinitionFingerprint: fingerprint, Issuer: fixture.Endpoints.IssuerURL,
+		ClientID: cfg.ClientID, AccessToken: "expired-fixture-access", RefreshToken: mcpfixture.RefreshToken,
+		Scopes: cfg.Scopes, ExpiresAt: expiredAt, ObtainedAt: expiredAt.Add(-time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if trigger != "boot" {
+		// Isolate the read trigger from the startup scan. The manager still uses real SQLite.
+		surface.mcpAuthStore = nil
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	var firstRequest sync.Once
+	surface.mcpAuthManager, err = newSettingsMCPAuthManagerWithAuthorization(
+		db, nil, db, nil, compozyconfig.MCPOAuthConfig{},
+		func(ctx context.Context, cfg mcpauth.ServerConfig) error {
+			firstRequest.Do(func() { close(entered) })
+			select {
+			case <-release:
+				return authorizeMCPAuthNetwork(ctx, state, cfg)
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}, state.mcpAuthGeneration,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan struct{})
+	surface.startMCPAuthRenewal(ctx, ready, &bootCleanup{})
+	t.Cleanup(func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := stopOwnedWorker(stopCtx, mcpAuthRenewalLabel, state.runtimeWorkers.mcpAuthRenewal); err != nil {
+			t.Error(err)
+		}
+	})
+	close(ready)
+	readExpired := func() {
+		t.Helper()
+		readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		status, err := surface.MCPAuthStatus(readCtx, target, server)
+		if err != nil || !status.CanRenewExpired() {
+			t.Fatalf("status before renewal = %+v, err = %v", status, err)
+		}
+	}
+	switch trigger {
+	case "settings":
+		readExpired()
+	case "native":
+		_, provider, err := (*Daemon)(nil).newDaemonMCPToolProvider(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, err := provider.Status(
+			ctx,
+			toolspkg.SourceRef{Kind: toolspkg.SourceMCP, RawServerName: server.Name},
+			"",
+		)
+		if err != nil || status.Status != string(mcpauth.StatusExpired) || !status.Refreshable {
+			t.Fatalf("native status before renewal = %+v, err = %v", status, err)
+		}
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the first OAuth request")
+	}
+	for range 3 {
+		readExpired()
+	}
+	close(release)
+	waitForConditionWithin(t, "renewed MCP OAuth token", 5*time.Second, func() bool {
+		status, err := surface.MCPAuthStatus(ctx, target, server)
+		return err == nil && status.Status == mcpauth.StatusAuthenticated && status.Refreshable
+	})
+	requests := fixture.Requests()
+	if len(requests.Token) != 1 || requests.Token[0].Get("grant_type") != "refresh_token" ||
+		len(requests.Authorization) != 0 {
+		t.Fatal("expected one refresh grant and no browser authorization")
+	}
 }
 
 func testSettingsMCPAuthRecovery(t *testing.T, manual bool) {
