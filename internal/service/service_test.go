@@ -1,12 +1,28 @@
 package service
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestDetectSupervisor(t *testing.T) {
+	t.Run("Should report a manager query error", func(t *testing.T) {
+		if runtime.GOOS != linuxPlatform && runtime.GOOS != darwinPlatform {
+			t.Skip("requires a supported service manager")
+		}
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("INVOCATION_ID", "test-invocation")
+		supervisor, err := DetectSupervisor(t.Context(), os.Getpid())
+		if supervisor != "" || !errors.Is(err, exec.ErrNotFound) {
+			t.Fatalf("DetectSupervisor() = %q, %v, want a manager query error", supervisor, err)
+		}
+	})
+}
 
 func TestWriteService(t *testing.T) {
 	t.Parallel()

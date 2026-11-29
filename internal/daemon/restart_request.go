@@ -128,13 +128,16 @@ func (d *Daemon) RequestRestart(ctx context.Context) (RestartOperation, error) {
 		return RestartOperation{}, err
 	}
 
-	supervisor := service.DetectSupervisor(ctx, operation.OldPID)
+	supervisor, err := service.DetectSupervisor(ctx, operation.OldPID)
+	if err != nil {
+		return failRestartOperation(store, operation, "check daemon service", err)
+	}
 	if supervisor != "" && filepath.IsAbs(os.Args[0]) {
 		// The generated service uses the launch path, which can itself be a symlink.
 		launchPath := os.Args[0]
 		runtime.executable = func() (string, error) { return launchPath, nil }
 	}
-	if err := runtime.preflightReplacement(ctx, operation.OperationID); err != nil {
+	if err := runtime.preflightReplacement(ctx, operation.OperationID, supervisor != ""); err != nil {
 		return failRestartOperation(store, operation, restartPreflightFailureAction, err)
 	}
 

@@ -35,7 +35,10 @@ func (d *Daemon) bootRuntimeFoundation(ctx context.Context, state *bootState, cl
 	if state.mcpRuntimeHealth == nil {
 		state.mcpRuntimeHealth = mcppkg.NewRuntimeHealthRegistry()
 	}
-	if err := d.bootLockAndSocket(ctx, state, cleanup); err != nil {
+	if err := d.acquireBootLock(ctx, state, cleanup); err != nil {
+		return err
+	}
+	if err := removeStaleSocket(state.cfg.Daemon.Socket); err != nil {
 		return err
 	}
 	if err := d.bootMCPStdioPool(state, cleanup); err != nil {
@@ -47,11 +50,14 @@ func (d *Daemon) bootRuntimeFoundation(ctx context.Context, state *bootState, cl
 	return d.bootAccount(ctx, state, cleanup)
 }
 
-func (d *Daemon) bootLockAndSocket(
+func (d *Daemon) acquireBootLock(
 	ctx context.Context,
 	state *bootState,
 	cleanup *bootCleanup,
 ) error {
+	if state.lock != nil {
+		return nil
+	}
 	pid := d.pid()
 	startedAt, err := d.processStartedAt(pid)
 	if err != nil {
@@ -68,10 +74,6 @@ func (d *Daemon) bootLockAndSocket(
 	})
 	state.lock = lock
 	d.loadServiceRestart(ctx, Info{PID: pid, StartedAt: state.startedAt})
-
-	if err := removeStaleSocket(state.cfg.Daemon.Socket); err != nil {
-		return err
-	}
 	return nil
 }
 

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -15,27 +16,33 @@ import (
 type Supervisor string
 
 // DetectSupervisor checks the manager's main PID because child processes inherit its environment.
-func DetectSupervisor(ctx context.Context, pid int) Supervisor {
+func DetectSupervisor(ctx context.Context, pid int) (Supervisor, error) {
 	if pid <= 0 {
-		return ""
+		return "", nil
 	}
 	pidText := strconv.Itoa(pid)
 	switch runtime.GOOS {
 	case linuxPlatform:
 		if os.Getenv("INVOCATION_ID") == "" {
-			return ""
+			return "", nil
 		}
 		output, err := systemctl(ctx, "show", "--property=MainPID", "--value", unitName)
-		if err == nil && strings.TrimSpace(output) == pidText {
-			return linuxManager
+		if err != nil {
+			return "", fmt.Errorf("service: read systemd main PID: %w", err)
+		}
+		if strings.TrimSpace(output) == pidText {
+			return linuxManager, nil
 		}
 	case darwinPlatform:
 		output, err := run(ctx, "launchctl", "list")
-		if err == nil && launchdOwnsPID(output, pidText) {
-			return macManager
+		if err != nil {
+			return "", fmt.Errorf("service: read launchd jobs: %w", err)
+		}
+		if launchdOwnsPID(output, pidText) {
+			return macManager, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 func launchdOwnsPID(output, pid string) bool {

@@ -56,6 +56,8 @@ type restartLabProcess struct {
 	err  error
 }
 
+const serviceBootFailureFixture = "fail-next-service-boot"
+
 // The systemd manager must own the ready replacement recorded in the restart journal.
 func TestSystemdServiceRestart(t *testing.T) {
 	if runtime.GOOS != "linux" || os.Getenv("COMPOZY_TEST_USER_SERVICE") != "1" {
@@ -63,11 +65,13 @@ func TestSystemdServiceRestart(t *testing.T) {
 	}
 
 	for _, test := range []struct {
-		name  string
-		crash bool
+		name     string
+		crash    bool
+		failBoot bool
 	}{
 		{name: "Should publish the new main PID after an in-service restart"},
 		{name: "Should recover an accepted restart after the old daemon crashes", crash: true},
+		{name: "Should report a replacement failure before the logger opens", failBoot: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			home := testHomePaths(t)
@@ -104,6 +108,11 @@ func TestSystemdServiceRestart(t *testing.T) {
 				return err == nil && old.ReadinessPhase == string(compozycontract.DaemonReadinessReady)
 			})
 			assertSystemdServiceMainPID(t, old.PID)
+			if test.failBoot {
+				if err := os.WriteFile(filepath.Join(home.HomeDir, serviceBootFailureFixture), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "unix", home.DaemonSocket)
@@ -146,6 +155,13 @@ func TestSystemdServiceRestart(t *testing.T) {
 				operation, err = ReadRestartOperation(home, action.OperationID)
 				return err == nil && operation.terminal()
 			})
+			if test.failBoot {
+				if operation.Status != RestartStatusFailed || operation.OldPID != old.PID ||
+					!strings.Contains(operation.FailureReason, "test service config is unavailable") {
+					t.Fatalf("restart operation = %+v, want early boot failure", operation)
+				}
+				return
+			}
 			if operation.Status != RestartStatusReady || operation.OldPID != old.PID || operation.NewPID == old.PID {
 				t.Fatalf("restart operation = %+v, old PID = %d", operation, old.PID)
 			}
@@ -185,6 +201,13 @@ func TestSystemdServiceDaemonProcess(t *testing.T) {
 	cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
 	d, err := New(WithHomePaths(home), WithConfig(&cfg), WithLogger(discardLogger()))
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(home.HomeDir, serviceBootFailureFixture)); err == nil {
+		d.loadConfig = func() (compozyconfig.Config, error) {
+			return compozyconfig.Config{}, errors.New("test service config is unavailable")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 	d.preflightReplacement = stubRestartPreflight(restartPreflightPassed)

@@ -182,20 +182,24 @@ type restartPreflightRequest struct {
 }
 
 type restartPreflightOutcome struct {
-	status restartPreflightStatus
-	reason string
+	status    restartPreflightStatus
+	reason    string
+	launchErr error
 }
 
 type restartPreflightFunc func(context.Context, restartPreflightRequest) restartPreflightOutcome
 
 // preflightReplacement runs the replacement binary's pre-flight before anything is signaled.
 // Only a positive failure report refuses the restart; every other outcome proceeds as before.
-func (r restartRequestRuntime) preflightReplacement(ctx context.Context, operationID string) error {
+func (r restartRequestRuntime) preflightReplacement(ctx context.Context, operationID string, requireLaunch bool) error {
 	if r.preflight == nil {
 		return nil
 	}
 	binary, err := r.executable()
 	if err != nil {
+		if requireLaunch {
+			return fmt.Errorf("%w: resolve replacement executable: %w", ErrRestartPreflightFailed, err)
+		}
 		// The helper launch reports an unresolvable executable with its own failure reason.
 		return nil
 	}
@@ -204,6 +208,9 @@ func (r restartRequestRuntime) preflightReplacement(ctx context.Context, operati
 		args:    []string{harnessSummaryDefaultAgentName, RestartPreflightCommand},
 		sandbox: procutil.WithoutInternalHandoffEnv(os.Environ()),
 	})
+	if requireLaunch && outcome.launchErr != nil {
+		return fmt.Errorf("%w: start replacement pre-flight: %w", ErrRestartPreflightFailed, outcome.launchErr)
+	}
 	switch outcome.status {
 	case restartPreflightFailed:
 		return fmt.Errorf("%w: %s", ErrRestartPreflightFailed, outcome.reason)

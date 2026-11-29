@@ -24,6 +24,14 @@ func (d *Daemon) finishServiceRestart(ctx context.Context, shutdownErr error) er
 	return errors.Join(shutdownErr, supervisor.RestartAfterShutdown(ctx))
 }
 
+func (d *Daemon) claimServiceRestartAtBoot(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
+	// The replacement must observe early boot failures while it owns the daemon lock.
+	if _, err := os.Lstat(d.serviceRestartPath()); err == nil {
+		return d.acquireBootLock(ctx, state, cleanup)
+	}
+	return nil
+}
+
 // loadServiceRestart runs under the daemon lock before boot can report migration progress.
 func (d *Daemon) loadServiceRestart(ctx context.Context, info Info) {
 	payload, err := fileutil.ReadPrivateFile(d.serviceRestartPath())
@@ -50,9 +58,13 @@ func (d *Daemon) resumeServiceRestart(ctx context.Context, operationID string, i
 	if !operation.hasFreshDaemonInfo(info) {
 		return nil
 	}
-	if service.DetectSupervisor(ctx, info.PID) == "" {
+	if supervisor, err := service.DetectSupervisor(ctx, info.PID); err != nil || supervisor == "" {
+		reason := "replacement started outside the service manager"
+		if err != nil {
+			reason = "check replacement service manager: " + err.Error()
+		}
 		if _, err := store.Transition(operationID, restartTransition{
-			status: RestartStatusFailed, failureReason: "replacement started outside the service manager",
+			status: RestartStatusFailed, failureReason: reason,
 		}); err != nil {
 			return err
 		}
