@@ -49,7 +49,7 @@ export interface SessionParentPickerProps {
  */
 export function SessionParentPicker(props: SessionParentPickerProps) {
   const { open, onOpenChange, source } = props;
-  const titleOf = useSessionTitleOf();
+  const titleOf = useSessionTitleOf(ownerScope(source));
   const title = source ? titleOf(source) : "";
   const choosing = source !== null && sessionMoveUnderRefusal(source) === null;
   return (
@@ -117,7 +117,17 @@ function stopCommandEnter(event: KeyboardEvent<HTMLButtonElement>) {
   if (event.key === "Enter") event.stopPropagation();
 }
 
+/** The source's owner: its candidates share it, so their agent labels come from its catalog. */
+function ownerScope(source: SessionPayload | null) {
+  return {
+    workspace: source?.workspace_id,
+    profile: source?.profile_name,
+    enabled: source !== null,
+  };
+}
+
 function SessionParentSearch({
+  source,
   title,
   candidates,
   search,
@@ -133,7 +143,7 @@ function SessionParentSearch({
   pending,
   onChoose,
 }: SessionParentPickerProps & { title: string }) {
-  const titleOf = useSessionTitleOf();
+  const titleOf = useSessionTitleOf(ownerScope(source));
   const locked = pending || stale;
   return (
     <Command
