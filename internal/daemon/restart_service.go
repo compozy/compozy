@@ -26,10 +26,14 @@ func (d *Daemon) finishServiceRestart(ctx context.Context, shutdownErr error) er
 
 func (d *Daemon) claimServiceRestartAtBoot(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
 	// The replacement must observe early boot failures while it owns the daemon lock.
-	if _, err := os.Lstat(d.serviceRestartPath()); err == nil {
-		return d.acquireBootLock(ctx, state, cleanup)
+	_, err := os.Lstat(d.serviceRestartPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	return nil
+	if err != nil {
+		return fmt.Errorf("daemon: inspect service restart handoff: %w", err)
+	}
+	return d.acquireBootLock(ctx, state, cleanup)
 }
 
 // loadServiceRestart runs under the daemon lock before boot can report migration progress.

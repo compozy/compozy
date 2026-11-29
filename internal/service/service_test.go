@@ -12,16 +12,50 @@ import (
 
 func TestDetectSupervisor(t *testing.T) {
 	t.Run("Should report a manager query error", func(t *testing.T) {
-		if runtime.GOOS != linuxPlatform && runtime.GOOS != darwinPlatform {
-			t.Skip("requires a supported service manager")
+		if runtime.GOOS != darwinPlatform {
+			t.Skip("requires the launchd query path")
 		}
 		t.Setenv("PATH", t.TempDir())
-		t.Setenv("INVOCATION_ID", "test-invocation")
 		supervisor, err := DetectSupervisor(t.Context(), os.Getpid())
 		if supervisor != "" || !errors.Is(err, exec.ErrNotFound) {
 			t.Fatalf("DetectSupervisor() = %q, %v, want a manager query error", supervisor, err)
 		}
 	})
+}
+
+func TestInSystemdUserUnit(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		cgroups string
+		want    bool
+	}{
+		{
+			name:    "Should identify the user service",
+			cgroups: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/compozy.service\n",
+			want:    true,
+		},
+		{
+			name:    "Should identify the user service on legacy systemd",
+			cgroups: "2:cpu:/\n1:name=systemd:/user.slice/user-1000.slice/user@1000.service/compozy.service\n",
+			want:    true,
+		},
+		{
+			name:    "Should reject the system service with the same unit name",
+			cgroups: "0::/system.slice/compozy.service\n",
+		},
+		{
+			name:    "Should reject another service of the same user",
+			cgroups: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/terminal.service\n",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			if got := inSystemdUserUnit(test.cgroups, 1000); got != test.want {
+				t.Fatalf("inSystemdUserUnit(%q) = %t, want %t", test.cgroups, got, test.want)
+			}
+		})
+	}
 }
 
 func TestWriteService(t *testing.T) {

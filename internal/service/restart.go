@@ -26,6 +26,13 @@ func DetectSupervisor(ctx context.Context, pid int) (Supervisor, error) {
 		if os.Getenv("INVOCATION_ID") == "" {
 			return "", nil
 		}
+		cgroups, err := os.ReadFile("/proc/self/cgroup")
+		if err != nil {
+			return "", fmt.Errorf("service: read daemon cgroup: %w", err)
+		}
+		if !inSystemdUserUnit(string(cgroups), os.Geteuid()) {
+			return "", nil
+		}
 		output, err := systemctl(ctx, "show", "--property=MainPID", "--value", unitName)
 		if err != nil {
 			return "", fmt.Errorf("service: read systemd main PID: %w", err)
@@ -43,6 +50,18 @@ func DetectSupervisor(ctx context.Context, pid int) (Supervisor, error) {
 		}
 	}
 	return "", nil
+}
+
+func inSystemdUserUnit(cgroups string, uid int) bool {
+	userManager := "/user@" + strconv.Itoa(uid) + ".service/"
+	for line := range strings.Lines(cgroups) {
+		fields := strings.SplitN(line, ":", 3)
+		if len(fields) == 3 && strings.Contains(fields[2], userManager) &&
+			strings.HasSuffix(strings.TrimSpace(fields[2]), "/"+unitName) {
+			return true
+		}
+	}
+	return false
 }
 
 func launchdOwnsPID(output, pid string) bool {
