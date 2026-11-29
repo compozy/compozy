@@ -2,6 +2,7 @@ package computers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -169,9 +170,9 @@ func TestRouteSelection(t *testing.T) {
 		// UT-034. A held route cannot enter descriptor preflight.
 		clock := clockwork.NewFakeClock()
 		route := store.ComputerRoute{ID: "direct", Kind: remoteproto.RouteDirect, Address: "127.0.0.1:1"}
-		h := routeHealth{}.dropped(clock.Now())
+		h := routeHealth{}.dropped(clock.Now(), defaultRouteRecoveryDelay)
 		clock.Advance(dropWindow - time.Second)
-		h = h.dropped(clock.Now())
+		h = h.dropped(clock.Now(), defaultRouteRecoveryDelay)
 		clock.Advance(holdBack - time.Second)
 		s := supervisor{scope: &registryScope{registry: &Registry{clock: clock}}, ctx: t.Context(),
 			health: map[string]routeHealth{route.ID: h}}
@@ -181,14 +182,15 @@ func TestRouteSelection(t *testing.T) {
 		}
 	})
 	for _, test := range []struct {
-		name        string
-		hosted      bool
-		hostedReady bool
-		want        remoteproto.RouteKind
+		name          string
+		hosted        bool
+		hostedReady   bool
+		recoveryDelay time.Duration
+		want          remoteproto.RouteKind
 	}{
-		{"Should recover the only SSH route after two drops", false, false, remoteproto.RouteSSH},
-		{"Should recover SSH when the hosted route is unavailable", true, false, remoteproto.RouteSSH},
-		{"Should fail over to the hosted route after two SSH drops", true, true, remoteproto.RouteCloud},
+		{"Should recover the only SSH route after two drops", false, false, 0, remoteproto.RouteSSH},
+		{"Should recover SSH when the hosted route is unavailable", true, false, 3 * time.Second, remoteproto.RouteSSH},
+		{"Should fail over to the hosted route after two SSH drops", true, true, 0, remoteproto.RouteCloud},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -216,7 +218,7 @@ func TestRouteSelection(t *testing.T) {
 			registry := New(t.Context(), &routingStore{computers: rows}, newRoutingAccount(t), cloud,
 				WithClock(clock), WithLogger(slog.New(slog.NewTextHandler(&log, nil))),
 				WithSSHForward(func(context.Context, store.ComputerRoute) (string, error) { return address, nil }),
-				WithRouteHTTP(testRouteHTTP(hostedClient)),
+				WithRouteHTTP(testRouteHTTP(hostedClient)), withRouteRecoveryDelay(test.recoveryDelay),
 			)
 			t.Cleanup(registry.Close)
 			waitUnitRoute(t, registry, remoteproto.RouteSSH)
@@ -248,7 +250,7 @@ func TestRouteSelection(t *testing.T) {
 					if grants := cloud.grants.Load(); grants != 2 {
 						t.Fatalf("grants before the retry delay = %d, want 2", grants)
 					}
-					clock.Advance(5 * time.Second)
+					clock.Advance(cmp.Or(test.recoveryDelay, 5*time.Second))
 				}
 				testutil.Eventually(t, "fresh connection over "+string(want), 5*time.Second, func() bool {
 					current, err := scope.connection(t.Context(), probeComputer)

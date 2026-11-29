@@ -85,6 +85,7 @@ func (s *registryScope) restart(entry *registryEntry) {
 }
 
 func (s *supervisor) run() {
+	r := s.scope.registry
 	var link *connection
 	defer func() {
 		if link != nil {
@@ -113,10 +114,10 @@ func (s *supervisor) run() {
 				return
 			}
 		} else if drop.err != nil && s.ctx.Err() == nil {
-			s.scope.registry.logger.WarnContext(s.ctx, "computers.route_drop",
+			r.logger.WarnContext(s.ctx, "computers.route_drop",
 				"computer_id", s.computer.ID, "route_kind", link.route.Kind, "cause", drop.cause)
 			if errors.Is(drop.err, ErrOffline) {
-				s.health[link.route.ID] = s.health[link.route.ID].dropped(s.scope.registry.clock.Now())
+				s.health[link.route.ID] = s.health[link.route.ID].dropped(r.clock.Now(), r.routeRecoveryDelay)
 			}
 			s.errors[link.route.ID] = describe(drop.err).Code
 			s.report(activeFailure(drop.err))
