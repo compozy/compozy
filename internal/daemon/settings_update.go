@@ -52,6 +52,22 @@ func (c settingsUpdateController) CheckUpdate(ctx context.Context) (compozyupdat
 	return c.manager.Refresh(ctx)
 }
 
+// RuntimeRestartStatus omits restart guidance while an update owns the runtime transition.
+func (c settingsUpdateController) RuntimeRestartStatus(ctx context.Context) *contract.RuntimeRestartPayload {
+	if c.restartStatus == nil {
+		return nil
+	}
+	restart := c.restartStatus(ctx)
+	if restart == nil {
+		return nil
+	}
+	operation, err := c.manager.OperationStore().Read(ctx)
+	if err != nil || (operation != nil && operation.Holder != nil) {
+		return nil
+	}
+	return restart
+}
+
 func (c settingsUpdateController) ApplyUpdate(
 	ctx context.Context,
 	targets []compozyupdate.Target,

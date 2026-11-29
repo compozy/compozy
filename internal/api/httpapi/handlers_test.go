@@ -2082,11 +2082,9 @@ func TestListWorkspacesHandlerReturnsRegisteredRows(t *testing.T) {
 }
 
 type stubRuntimeRestartStatus struct {
-	core.DaemonDrainController
+	core.SettingsUpdateController
 	status *contract.RuntimeRestartPayload
 }
-
-func (s stubRuntimeRestartStatus) DrainState() contract.DrainState { return contract.DrainStateActive }
 
 func (s stubRuntimeRestartStatus) RuntimeRestartStatus(context.Context) *contract.RuntimeRestartPayload {
 	return s.status
@@ -3418,7 +3416,7 @@ func TestPromptSessionHandlerReportsPendingRuntimeRestart(t *testing.T) {
 				return observe.Health{Status: "ok", Version: "1.2.2"}, nil
 			}}
 			handlers := newTestHandlers(t, manager, observer, homePaths)
-			handlers.DrainController = stubRuntimeRestartStatus{
+			handlers.SettingsUpdate = stubRuntimeRestartStatus{
 				status: &contract.RuntimeRestartPayload{ReplacementAvailable: true, InstalledVersion: "1.2.3"},
 			}
 			engine := newTestRouter(t, handlers)

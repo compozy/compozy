@@ -44,7 +44,10 @@ func currentExecutableFile(path string) os.FileInfo {
 			return info
 		}
 	}
-	info, _ := os.Stat(path)
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
 	return info
 }
 

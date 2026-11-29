@@ -79,7 +79,7 @@ func (h *BaseHandlers) daemonStatusPayload(
 }
 
 func (h *BaseHandlers) runtimeRestartStatus(ctx context.Context) *contract.RuntimeRestartPayload {
-	if reporter, ok := h.DrainController.(interface {
+	if reporter, ok := h.SettingsUpdate.(interface {
 		RuntimeRestartStatus(context.Context) *contract.RuntimeRestartPayload
 	}); ok {
 		return reporter.RuntimeRestartStatus(ctx)

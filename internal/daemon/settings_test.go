@@ -1972,6 +1972,38 @@ func TestSettingsUpdateControllerGetUpdate(t *testing.T) {
 }
 
 func TestSettingsUpdateControllerMutations(t *testing.T) {
+	t.Run("Should defer recovery guidance while an update owns the restart", func(t *testing.T) {
+		t.Parallel()
+		store := newDaemonSettingsOperationStore(t)
+		controller := settingsUpdateController{
+			manager: stubSettingsUpdateManager{store: store},
+			restartStatus: func(context.Context) *contract.RuntimeRestartPayload {
+				return &contract.RuntimeRestartPayload{ReplacementAvailable: true, InstalledVersion: "1.2.3"}
+			},
+		}
+		ctx := t.Context()
+		op, err := store.Acquire(ctx, daemonSettingsOperationRequest(
+			daemonSettingsHolder(t), []compozyupdate.Target{compozyupdate.TargetRuntime},
+		))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := controller.RuntimeRestartStatus(ctx); got != nil {
+			t.Fatalf("restart status while the coordinator owns the update = %#v, want nil", got)
+		}
+		_, err = store.Transition(ctx, op.ID, op.Holder.ExecutorGeneration, op.Revision, compozyupdate.Transition{
+			Kind: compozyupdate.TransitionPhase, Actor: compozyupdate.ActorDaemon, Target: compozyupdate.TargetRuntime,
+			Phase: compozyupdate.PhaseFailed, Percent: -1, Outcome: string(compozyupdate.StatusFailed),
+			LastError: "update failed",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := controller.RuntimeRestartStatus(ctx); got == nil || got.InstalledVersion != "1.2.3" {
+			t.Fatalf("restart status after update failure = %#v, want installed version 1.2.3", got)
+		}
+	})
+
 	t.Run("Should restart the installed target without planning or launching an update", func(t *testing.T) {
 		t.Parallel()
 		controller := settingsUpdateController{

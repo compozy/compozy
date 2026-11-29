@@ -1646,6 +1646,10 @@ func TestRestartExecutableSurvivesBinarySwap(t *testing.T) {
 		if err != nil || got != binary {
 			t.Fatalf("restart executable after swap = %q, %v; want %q", got, err, binary)
 		}
+		helper := newRelaunchHelper(&RelaunchHelperConfig{})
+		if got, err := helper.cfg.Executable(); err != nil || got != binary {
+			t.Fatalf("replacement executable after swap = %q, %v; want %q", got, err, binary)
+		}
 		return
 	}
 	t.Run("Should retain the installation path after the running executable is renamed", func(t *testing.T) {
@@ -1747,6 +1751,40 @@ func TestRestartExecutableSurvivesBinarySwap(t *testing.T) {
 		}
 		if got := newRuntimeInstall(path, path, replacement).restartStatus(t.Context()); got != nil {
 			t.Fatalf("fresh daemon restart status = %#v, want nil", got)
+		}
+	})
+
+	t.Run("Should select a replacement after the original launch symlink changes", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("the test fixture requires a POSIX shell and symlink support")
+		}
+		root := t.TempDir()
+		launchPath := filepath.Join(root, "compozy")
+		oldPath := filepath.Join(root, "compozy-1.2.2")
+		replacement := filepath.Join(root, "compozy-1.2.3")
+		if err := os.WriteFile(oldPath, []byte("running executable"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(replacement, []byte("#!/bin/sh\nprintf 'compozy 1.2.3\\n'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(oldPath, launchPath); err != nil {
+			t.Fatal(err)
+		}
+		running, err := os.Stat(oldPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		install := newRuntimeInstall(oldPath, launchPath, running)
+		if err := os.Remove(launchPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(replacement, launchPath); err != nil {
+			t.Fatal(err)
+		}
+		if got := install.restartStatus(t.Context()); got == nil || got.InstalledVersion != "1.2.3" {
+			t.Fatalf("replacement restart status = %#v, want installed version 1.2.3", got)
 		}
 	})
 }

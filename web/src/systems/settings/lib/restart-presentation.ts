@@ -38,8 +38,7 @@ export interface SettingsRestartPresentation {
 }
 
 function sessionLabelFor(state: SettingsRestartViewState): string | null {
-  const isPolling = state.operationId !== null && !isTerminalRestartStatus(state.status);
-  if (!state.isRestartRequired || isPolling || state.activeSessionCount <= 0) {
+  if (!state.isRestartRequired || state.activeSessionCount <= 0) {
     return null;
   }
   const noun = state.activeSessionCount === 1 ? "session" : "sessions";
@@ -52,8 +51,24 @@ export function settingsRestartPresentation(
 ): SettingsRestartPresentation | null {
   if (!state.isVisible) return null;
 
+  if (state.operationId !== null && !isTerminalRestartStatus(state.status)) {
+    return {
+      phase: "polling",
+      tone: "info",
+      title: "Restarting…",
+      body: state.isOutageProlonged
+        ? "CompozyOS is taking longer than usual. If it doesn't come back, run compozy daemon start and check its logs."
+        : "CompozyOS comes back in a few seconds. Sessions reconnect on their own.",
+      role: "status",
+      sessionLabel: null,
+      dismissLabel: null,
+      triggerLabel: null,
+      triggerPending: false,
+    };
+  }
   const sessionLabel = sessionLabelFor(state);
   if (isFailedRestart(state.status) || (runtime && state.triggerError && !state.isTriggerPending)) {
+    const retryLabel = state.isTriggerPending ? "Retrying…" : "Try again";
     return {
       phase: "failed",
       tone: "destructive",
@@ -65,7 +80,7 @@ export function settingsRestartPresentation(
       role: "alert",
       sessionLabel,
       dismissLabel: runtime ? null : "Dismiss",
-      triggerLabel: state.isTriggerPending ? "Retrying…" : "Try again",
+      triggerLabel: runtime?.replacement_available === false ? null : retryLabel,
       triggerPending: state.isTriggerPending,
     };
   }
@@ -78,21 +93,6 @@ export function settingsRestartPresentation(
       role: "status",
       sessionLabel: null,
       dismissLabel: "Dismiss",
-      triggerLabel: null,
-      triggerPending: false,
-    };
-  }
-  if (state.operationId !== null && !isTerminalRestartStatus(state.status)) {
-    return {
-      phase: "polling",
-      tone: "info",
-      title: "Restarting…",
-      body: state.isOutageProlonged
-        ? "CompozyOS is taking longer than usual. If it doesn't come back, run compozy daemon start and check its logs."
-        : "CompozyOS comes back in a few seconds. Sessions reconnect on their own.",
-      role: "status",
-      sessionLabel: null,
-      dismissLabel: null,
       triggerLabel: null,
       triggerPending: false,
     };
