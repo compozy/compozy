@@ -12,7 +12,7 @@ import {
 import { use, useRef } from "react";
 
 import { ThreadContentRail } from "@/components/assistant-ui/session-thread-content-rail";
-import type { ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { SESSION_THREAD_CONTENT_INSET_DEFAULT } from "@/components/assistant-ui/session-thread-content-rail-constants";
 import { SessionThread } from "./session-thread-lazy";
 import { SessionWindowRightRegion } from "./session-window-right-panel";
@@ -277,6 +277,8 @@ export function SessionWindowContent({
       host={derive.deriveHost}
       openInNewWindow={derive.openInNewWindow}
       openInThisWindow={sidebar.onSelectSession}
+      // Like Fork, the palette's same-setup session starts on this computer only.
+      paletteSession={focused && !isRemoteComputerId(computerId) ? session : null}
     >
       <SessionOriginContext value={derive.originContext}>
         <SessionClearContext

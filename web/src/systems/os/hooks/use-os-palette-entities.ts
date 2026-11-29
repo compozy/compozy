@@ -82,6 +82,8 @@ export interface OsPaletteEntities {
   readonly linkSessionId?: string | null;
   /** The focused session, when the query reaches its Move under… command. */
   readonly moveSessionId?: string | null;
+  /** The focused session, when the query reaches its New session with same setup command. */
+  readonly sameSetupSessionId?: string | null;
 }
 
 export interface OsPaletteWorktreeResult extends WorktreeNestEntry {
@@ -159,6 +161,10 @@ const LINK_COMMAND = {
 const MOVE_UNDER_COMMAND = {
   label: "Move under another session",
   keywords: ["parent", "nest", "move", "top-level"],
+};
+const SAME_SETUP_COMMAND = {
+  label: "New session with same setup",
+  keywords: ["new", "clear", "clean", "fresh", "empty", "same agent", "same worktree"],
 };
 
 /** The session the focused window shows, for commands that act on it. */
@@ -282,6 +288,13 @@ export function useOsPaletteEntities({
     destination,
     signals
   );
+  const sameSetupSessionId = paletteFocusedSessionCommand(
+    focus?.sessionId ?? null,
+    SAME_SETUP_COMMAND,
+    query,
+    destination,
+    signals
+  );
   const tabs = usePaletteTabs(open, destinationWindowId, sessions.sessions);
 
   const worktrees = projectPaletteWorktrees(
@@ -329,6 +342,7 @@ export function useOsPaletteEntities({
     worktreeTotal: rankedWorktrees.total,
     linkSessionId,
     moveSessionId,
+    sameSetupSessionId,
     selectWorktree: entry =>
       applyPaletteWorktreeSelection({
         worktreeScopeId,

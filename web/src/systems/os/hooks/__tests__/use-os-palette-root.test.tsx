@@ -15,6 +15,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 // palette-session-filters), and daemon command transport.
 import { sessionLinkDialogStore } from "@/systems/session/hooks/use-session-link-dialog";
 import { sessionParentPickerStore } from "@/systems/session/hooks/use-session-parent-picker";
+import { subscribeSessionSameSetup } from "@/systems/session/hooks/use-session-same-setup";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -1533,6 +1534,31 @@ describe("useOsPaletteRoot", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(sessionParentPickerStore.getSnapshot().context.sessionId).toBe("session:focused");
     sessionParentPickerStore.trigger.closed();
+  });
+
+  // Invariant: New session with same setup (#1769) reaches the focused session's window, only once
+  // asked for; the window owns the create and the landing.
+  it("Should offer New session with same setup for the focused session and request it", () => {
+    const focused = windowFixture({
+      app: "session",
+      id: "window:session",
+      instanceKey: "session:focused",
+      route: { pathname: "/agents/codex/sessions/session%3Afocused", search: {} },
+    });
+    paletteMocks.desktop = desktopFixture({ [focused.id]: focused }, focused.id);
+    const onOpenChange = vi.fn();
+    const requested = vi.fn();
+    const unsubscribe = subscribeSessionSameSetup("session:focused", requested);
+    const { result } = renderRoot(true, onOpenChange);
+    expect(result.current.entities.sameSetupSessionId).toBeNull();
+
+    act(() => result.current.setQuery("same setup"));
+    expect(result.current.entities.sameSetupSessionId).toBe("session:focused");
+
+    act(() => result.current.newSessionSameSetup("session:focused"));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(requested).toHaveBeenCalledOnce();
+    unsubscribe();
   });
 
   it("Should render contextual Go to tab results, attention, and no empty group [UT-100]", () => {

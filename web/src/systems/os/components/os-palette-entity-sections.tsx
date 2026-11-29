@@ -1,4 +1,10 @@
-import { ArrowRightLeft, CornerDownRight, FolderGit2, Link2 } from "@compozy/ui/icons";
+import {
+  ArrowRightLeft,
+  CornerDownRight,
+  FolderGit2,
+  Link2,
+  MessageSquarePlus,
+} from "@compozy/ui/icons";
 
 import { CommandGroup, CommandItem, MonoId } from "@compozy/ui";
 
@@ -30,6 +36,7 @@ export interface OsPaletteEntitySectionsProps {
   onSelectWorktree: (entry: OsPaletteWorktreeResult) => void;
   onLinkSession?: (sessionId: string) => void;
   onMoveSession?: (sessionId: string) => void;
+  onNewSessionSameSetup?: (sessionId: string) => void;
 }
 
 /**
@@ -48,13 +55,15 @@ export function OsPaletteEntitySections({
   onSelectWorktree,
   onLinkSession,
   onMoveSession,
+  onNewSessionSameSetup,
 }: OsPaletteEntitySectionsProps) {
-  const { linkSessionId, moveSessionId } = entities;
+  const { linkSessionId, moveSessionId, sameSetupSessionId } = entities;
   const showLink = Boolean(linkSessionId && onLinkSession);
   const showMove = Boolean(moveSessionId && onMoveSession);
+  const showSameSetup = Boolean(sameSetupSessionId && onNewSessionSameSetup);
   return (
     <>
-      {showLink || showMove ? (
+      {showLink || showMove || showSameSetup ? (
         <CommandGroup
           className={GROUP_CLASS}
           data-testid="os-palette-section-session-link"
@@ -84,6 +93,19 @@ export function OsPaletteEntitySections({
             >
               <CornerDownRight aria-hidden="true" className="size-3.5 text-muted-foreground" />
               Move under another session…
+            </CommandItem>
+          ) : null}
+          {sameSetupSessionId && onNewSessionSameSetup ? (
+            <CommandItem
+              className={paletteRowClass}
+              data-palette-row="session-same-setup"
+              data-testid="os-palette-session-same-setup"
+              forceMount
+              value="session-same-setup"
+              onSelect={() => onNewSessionSameSetup(sameSetupSessionId)}
+            >
+              <MessageSquarePlus aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              New session with same setup
             </CommandItem>
           ) : null}
         </CommandGroup>

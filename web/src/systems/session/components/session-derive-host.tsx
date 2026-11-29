@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useEffectEvent, type ReactNode } from "react";
 
 import { useProfiles } from "@/systems/profiles";
 
@@ -6,12 +6,18 @@ import { SessionDeriveContext } from "../contexts/session-derive-context-value";
 import { SessionForkContext } from "../contexts/session-fork-context-value";
 import { SessionMenuSourceContext } from "../contexts/session-menu-source-context-value";
 import {
+  SessionSameSetupContext,
+  type SessionSameSetupRequest,
+} from "../contexts/session-same-setup-context-value";
+import {
   SessionProfileMoveContext,
   type SessionProfileMoveHandle,
   type SessionProfileMoveTarget,
 } from "../contexts/session-profile-move-context-value";
 import type { SessionDeriveHostState } from "../hooks/use-session-derive-host";
-import type { SessionDerivePlacementHandlers } from "../hooks/use-session-derive";
+import { openDerivedChild, type SessionDerivePlacementHandlers } from "../hooks/use-session-derive";
+import { subscribeSessionSameSetup, useSessionSameSetup } from "../hooks/use-session-same-setup";
+import type { SessionPayload } from "../types";
 import { SessionContinueDialog } from "./session-continue-dialog";
 import { SessionForkDialog } from "./session-fork-dialog";
 import { SessionMenuSource } from "./session-menu-source";
@@ -19,6 +25,11 @@ import { SessionProfileMoveDialog } from "./session-profile-move-dialog";
 
 export interface SessionDeriveHostProps extends SessionDerivePlacementHandlers {
   host: SessionDeriveHostState;
+  /**
+   * The window shows this session and has focus: the palette's "New session with same setup"
+   * reaches it. Absent where the host is not a focused session window.
+   */
+  paletteSession?: SessionPayload | null;
   children?: ReactNode;
 }
 
@@ -27,14 +38,17 @@ export interface SessionDeriveHostProps extends SessionDerivePlacementHandlers {
  * hands their entry points (row menus, the provider-error marker, "Fork from
  * here") the request functions through context. Placement stays with the host:
  * only it knows which window "this" one is. Session menus under it read their
- * linked work and folder layout through `SessionMenuSource`.
+ * linked work and folder layout through `SessionMenuSource`. "New session with same setup" has no
+ * dialog: it starts at once and lands in this window, like a fork.
  */
 export function SessionDeriveHost({
   host,
   openInNewWindow,
   openInThisWindow,
+  paletteSession,
   children,
 }: SessionDeriveHostProps) {
+  const sameSetup = useSessionSameSetup();
   const { target } = host;
   const placement = { openInNewWindow, openInThisWindow };
   const workspaceId = target?.source.workspace_id?.trim() || host.workspaceId;
@@ -44,6 +58,52 @@ export function SessionDeriveHost({
     if (profile.state === "active") targets.push({ id: profile.id, name: profile.name });
   }
   const profileMove: SessionProfileMoveHandle = { targets, request: host.requestProfileMove };
+  const requestSameSetup: SessionSameSetupRequest = source =>
+    sameSetup.start(source, child => openDerivedChild(child, "this-window", placement));
+  return (
+    <SessionSameSetupContext value={requestSameSetup}>
+      {paletteSession ? (
+        <SessionSameSetupPaletteListener request={requestSameSetup} session={paletteSession} />
+      ) : null}
+      <SessionDeriveDialogs
+        host={host}
+        placement={placement}
+        profileMove={profileMove}
+        workspaceId={workspaceId}
+      >
+        {children}
+      </SessionDeriveDialogs>
+    </SessionSameSetupContext>
+  );
+}
+
+/** The palette's request for the focused window's session. */
+function SessionSameSetupPaletteListener({
+  session,
+  request,
+}: {
+  session: SessionPayload;
+  request: SessionSameSetupRequest;
+}) {
+  const onRequest = useEffectEvent(() => request(session));
+  useEffect(() => subscribeSessionSameSetup(session.id, () => onRequest()), [session.id]);
+  return null;
+}
+
+function SessionDeriveDialogs({
+  host,
+  placement,
+  profileMove,
+  workspaceId,
+  children,
+}: {
+  host: SessionDeriveHostState;
+  placement: SessionDerivePlacementHandlers;
+  profileMove: SessionProfileMoveHandle;
+  workspaceId: string;
+  children?: ReactNode;
+}) {
+  const { target } = host;
   return (
     <SessionDeriveContext value={host.request}>
       <SessionForkContext value={host.requestFork}>

@@ -1,6 +1,7 @@
 /**
  * The session system's derive surface: continuing a session with another
- * agent and forking it with the same one, plus how a derived session shows
+ * agent, forking it with the same one, starting an empty session with its
+ * setup, plus how a derived session shows
  * where it came from. Grouped so the public barrel reads as one contract.
  */
 export { SessionDeriveHost } from "./components/session-derive-host";
@@ -24,6 +25,14 @@ export {
   type SessionForkPoint,
   type SessionForkRequest,
 } from "./contexts/session-fork-context-value";
+export {
+  SessionSameSetupContext,
+  type SessionSameSetupRequest,
+} from "./contexts/session-same-setup-context-value";
+export {
+  requestSessionSameSetup,
+  SESSION_SAME_SETUP_RUNTIME_FAILED,
+} from "./hooks/use-session-same-setup";
 export {
   SessionOriginContext,
   type SessionOriginContextValue,

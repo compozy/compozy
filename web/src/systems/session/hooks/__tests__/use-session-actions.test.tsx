@@ -61,6 +61,7 @@ vi.mock("../../adapters/session-api", async importOriginal => ({
   repairSession: vi.fn(),
   renameSession: vi.fn(),
   setSessionParent: vi.fn(),
+  setSessionRuntime: vi.fn(),
   clearSessionParent: vi.fn(),
   promoteSessionInputToSteer: vi.fn(),
   replaceSessionInput: vi.fn(),
@@ -121,6 +122,7 @@ import {
   repairSession,
   renameSession,
   setSessionParent,
+  setSessionRuntime,
   clearSessionParent,
   promoteSessionInputToSteer,
   replaceSessionInput,
@@ -134,6 +136,7 @@ import { toast } from "@compozy/ui";
 import { notifyUser } from "@/lib/user-feedback";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
+import { SESSION_SAME_SETUP_RUNTIME_FAILED, useSessionSameSetup } from "../use-session-same-setup";
 import type { SessionLifecycleActionHandlers } from "../session-lifecycle-types";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
@@ -355,6 +358,93 @@ describe("session actions", () => {
     });
 
     expect(createSession).toHaveBeenCalledWith({ workspace: WORKSPACE_ID }, "marketing");
+  });
+
+  // Invariant: New session with same setup creates an empty session (no parent, no lineage, so no
+  // carried history) with the source's project, worktree, agent, folder and profile, saves the
+  // source's runtime as its next-prompt runtime, then lands the new session.
+  describe("new session with same setup", () => {
+    const source: SessionPayload = {
+      ...existingSession,
+      agent_name: "reviewer",
+      profile_name: "marketing",
+      worktree_id: "wt-feature",
+      folder_id: "folder-reviews",
+      runtime: {
+        status: "ready",
+        effective: { provider: "claude", model: "opus", reasoning_effort: "low" },
+        requested: { provider: "codex", model: "gpt-5", reasoning_effort: "high", speed: "fast" },
+        selection_revision: 4,
+      },
+    };
+
+    function renderSameSetup(queryClient: QueryClient) {
+      return renderHook(() => useSessionSameSetup(), { wrapper: createWrapper(queryClient) });
+    }
+
+    it("Should create an empty session with the source's setup and land it", async () => {
+      const created = { ...createdSession, id: "sess-fresh" };
+      const withRuntime = { ...created, name: "Runtime saved" };
+      vi.mocked(createSession).mockResolvedValue(created);
+      vi.mocked(setSessionRuntime).mockResolvedValue(withRuntime);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => result.current.start(source, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledExactlyOnceWith(withRuntime));
+      expect(createSession).toHaveBeenCalledExactlyOnceWith(
+        {
+          agent_name: "reviewer",
+          workspace: WORKSPACE_ID,
+          worktree: "wt-feature",
+          folder_id: "folder-reviews",
+        },
+        "marketing"
+      );
+      expect(setSessionRuntime).toHaveBeenCalledExactlyOnceWith(WORKSPACE_ID, "sess-fresh", {
+        expected_revision: 0,
+        runtime: { provider: "codex", model: "gpt-5", reasoning_effort: "high", speed: "fast" },
+      });
+      expect(queryClient.getQueryData(sessionKeys.detail(WORKSPACE_ID, "sess-fresh"))).toEqual(
+        withRuntime
+      );
+    });
+
+    it("Should still land the session when its runtime can't be saved", async () => {
+      vi.mocked(createSession).mockResolvedValue(createdSession);
+      vi.mocked(setSessionRuntime).mockRejectedValue(new Error("model unavailable"));
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => result.current.start(source, land));
+
+      await waitFor(() => expect(land).toHaveBeenCalledExactlyOnceWith(createdSession));
+      expect(toast.error).toHaveBeenCalledWith(SESSION_SAME_SETUP_RUNTIME_FAILED, {
+        description: "model unavailable",
+      });
+    });
+
+    it("Should land nothing and say why when the session can't be created", async () => {
+      vi.mocked(createSession).mockRejectedValue(new Error("worktree is gone"));
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const land = vi.fn();
+      const { result } = renderSameSetup(queryClient);
+
+      act(() => result.current.start(source, land));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("worktree is gone"));
+      expect(land).not.toHaveBeenCalled();
+      expect(setSessionRuntime).not.toHaveBeenCalled();
+    });
   });
 
   it("useClearSessionConversation publishes an empty transcript after commit without touching drafts", async () => {
