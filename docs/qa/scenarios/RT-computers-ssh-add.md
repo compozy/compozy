@@ -21,6 +21,11 @@ The controller needs the signed release assets for the version under test. Befor
 8. With an incompatible SSH computer, interrupt the controller's connection to GitHub Releases and
    start the update from Settings. Verify that the alert links to the releases and directs the
    operator to check the connection on the computer running CompozyOS. Restore access and retry.
+9. Use a computer with SSH as its only route. Interrupt the active tunnel twice within ten minutes.
+   Restore SSH after each interruption. Check that the computer reconnects within seconds without using **Reconnect**.
+   Check the controller log for a `computers.route_drop` event with a cause for each interruption.
+10. Repeat on a computer with SSH and an unavailable hosted route. Check that SSH reconnects within seconds.
+    Enable the hosted route and repeat. Check that the controller selects the hosted route after the second interruption.
 
 E2E-002 trusts the SSH host key, starts a session on the new computer through Run on, and verifies the reply to `echo` and the computer name in the sidebar. E2E-003 adds an account-linked computer and finds one of its sessions in the project-grouped sidebar and Search, including when the controller has no local projects.
 

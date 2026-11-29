@@ -20,16 +20,24 @@ const (
 	betterRouteInterval = time.Minute
 	dropWindow          = 10 * time.Minute
 	holdBack            = 5 * time.Minute
+
+	defaultRouteRecoveryDelay = 5 * time.Second
 )
 
 type routeHealth struct {
 	lastDrop  time.Time
 	heldUntil time.Time
+	retryAt   time.Time
 }
 
-func (h routeHealth) dropped(now time.Time) routeHealth {
+func (h routeHealth) dropped(now time.Time, recoveryDelay time.Duration) routeHealth {
+	retryAt := now.Add(recoveryDelay)
+	if now.Before(h.heldUntil) {
+		h.retryAt = retryAt
+		return h
+	}
 	if !h.lastDrop.IsZero() && now.Sub(h.lastDrop) <= dropWindow {
-		return routeHealth{heldUntil: now.Add(holdBack)}
+		return routeHealth{heldUntil: now.Add(holdBack), retryAt: retryAt}
 	}
 	return routeHealth{lastDrop: now}
 }

@@ -1,6 +1,7 @@
 package computers
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -41,6 +43,36 @@ func TestTunnelTransport(t *testing.T) {
 		)
 		if link != nil || !errors.Is(err, ErrPinMismatch) {
 			t.Fatalf("wrong root handshake = %v, want %v", err, ErrPinMismatch)
+		}
+	})
+	t.Run("Should classify the health check deadline as an offline timeout", func(t *testing.T) {
+		t.Parallel()
+		clock := clockwork.NewFakeClock()
+		host := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+			select {
+			case <-req.Context().Done():
+			case <-t.Context().Done():
+			}
+		}))
+		t.Cleanup(host.Close)
+		address := host.Listener.Addr().String()
+		dialer := &net.Dialer{Timeout: healthInterval}
+		transport := &http.Transport{
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return dialer.DialContext(ctx, network, address)
+			},
+		}
+		t.Cleanup(transport.CloseIdleConnections)
+		link := &connection{
+			tunnel:     &tunnel{transport: transport},
+			descriptor: remoteproto.Descriptor{ComputerID: probeComputer},
+		}
+		link.auth.Store(&connectionAuth{
+			key: newRoutingAccount(t).key, credential: "fixture-credential", expiresAt: clock.Now().Add(time.Hour),
+		})
+		drop := link.check(t.Context(), clock.Now())
+		if drop.cause != "health_check_timeout" || !errors.Is(drop.err, ErrOffline) {
+			t.Fatalf("health check drop = (%q, %v), want an offline timeout", drop.cause, drop.err)
 		}
 	})
 	t.Run("Should remove local credentials and sign a fresh bound request", func(t *testing.T) {

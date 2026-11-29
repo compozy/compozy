@@ -44,6 +44,11 @@ type routeProblem struct {
 	protocol *remoteproto.ProtocolRange
 }
 
+type routeDrop struct {
+	err   error
+	cause string
+}
+
 func (s *registryScope) start(entry *registryEntry) {
 	if !entry.view.Enabled || s.ctx.Err() != nil {
 		return
@@ -80,6 +85,7 @@ func (s *registryScope) restart(entry *registryEntry) {
 }
 
 func (s *supervisor) run() {
+	r := s.scope.registry
 	var link *connection
 	defer func() {
 		if link != nil {
@@ -88,9 +94,8 @@ func (s *supervisor) run() {
 	}()
 	for s.ctx.Err() == nil {
 		if link == nil {
-			probes := s.probe(s.computer.Routes)
 			var problem routeProblem
-			link, problem = s.connect(probes)
+			link, problem = s.reconnect()
 			if link == nil {
 				s.report(problem)
 				if !s.retry(problem.err) {
@@ -102,19 +107,21 @@ func (s *supervisor) run() {
 				return
 			}
 		}
-		replacement, failure := s.observe(link)
+		replacement, drop := s.observe(link)
 		if replacement != nil {
 			if !s.install(replacement, link) {
 				replacement.close()
 				return
 			}
-		} else if s.ctx.Err() == nil {
-			if errors.Is(failure, ErrOffline) {
-				s.health[link.route.ID] = s.health[link.route.ID].dropped(s.scope.registry.clock.Now())
+		} else if drop.err != nil && s.ctx.Err() == nil {
+			r.logger.WarnContext(s.ctx, "computers.route_drop",
+				"computer_id", s.computer.ID, "route_kind", link.route.Kind, "cause", drop.cause)
+			if errors.Is(drop.err, ErrOffline) {
+				s.health[link.route.ID] = s.health[link.route.ID].dropped(r.clock.Now(), r.routeRecoveryDelay)
 			}
-			s.errors[link.route.ID] = describe(failure).Code
-			s.report(activeFailure(failure))
-			link.drainPolicyClose(s.ctx, failure)
+			s.errors[link.route.ID] = describe(drop.err).Code
+			s.report(activeFailure(drop.err))
+			link.drainPolicyClose(s.ctx, drop.err)
 		}
 		link.close()
 		link = replacement
@@ -137,14 +144,31 @@ func (s *supervisor) retry(err error) bool {
 	}
 }
 
-func (s *supervisor) probe(routes []store.ComputerRoute) []routeProbe {
+func (s *supervisor) reconnect() (*connection, routeProblem) {
+	clock := s.scope.registry.clock
+	routes := s.computer.Routes
+	link, problem := s.connect(s.probe(routes, false))
+	if link != nil || s.ctx.Err() != nil || cloudclient.RetryDelay(clock.Now(), problem.err) > 0 {
+		return link, problem
+	}
+	// A held route can restore service when all other routes fail.
+	link, fallback := s.connect(s.probe(routes, true))
+	if link != nil || errors.Is(problem.err, ErrOffline) || cloudclient.RetryDelay(clock.Now(), fallback.err) > 0 {
+		return link, fallback
+	}
+	return nil, problem
+}
+
+func (s *supervisor) probe(routes []store.ComputerRoute, fallback bool) []routeProbe {
 	r := s.scope.registry
 	probes := make([]routeProbe, len(routes))
 	var jobs sync.WaitGroup
 	now := r.clock.Now()
 	for i, route := range routes {
 		probes[i].route = route
-		if now.Before(s.health[route.ID].heldUntil) {
+		health := s.health[route.ID]
+		held := now.Before(health.heldUntil)
+		if held != fallback || (fallback && now.Before(health.retryAt)) {
 			continue
 		}
 		jobs.Go(func() { probes[i] = s.preflight(route) })
@@ -258,7 +282,7 @@ func (s *supervisor) mint(ctx context.Context, link *connection) routeProblem {
 	return routeProblem{}
 }
 
-func (s *supervisor) observe(link *connection) (*connection, error) {
+func (s *supervisor) observe(link *connection) (*connection, routeDrop) {
 	clock := s.scope.registry.clock
 	health := clock.NewTicker(healthInterval)
 	defer health.Stop()
@@ -269,20 +293,20 @@ func (s *supervisor) observe(link *connection) (*connection, error) {
 	for {
 		select {
 		case <-s.ctx.Done():
-			return nil, s.ctx.Err()
+			return nil, routeDrop{}
 		case <-link.mux.CloseChan():
-			return nil, ErrOffline
+			return nil, routeDrop{err: ErrOffline, cause: "mux_closed"}
 		case <-health.Chan():
-			if err := link.check(s.ctx, clock.Now()); err != nil {
-				return nil, err
+			if drop := link.check(s.ctx, clock.Now()); drop.err != nil {
+				return nil, drop
 			}
 		case <-renewal.Chan():
 			if err := s.renew(link, renewal); err != nil {
-				return nil, err
+				return nil, routeDrop{err: err, cause: "credential_renewal_failed"}
 			}
 		case <-better.Chan():
 			if replacement := s.betterLink(link); replacement != nil {
-				return replacement, nil
+				return replacement, routeDrop{}
 			}
 		}
 	}
@@ -327,7 +351,7 @@ func (s *supervisor) betterLink(current *connection) *connection {
 	if index <= 0 {
 		return nil
 	}
-	probes := s.probe(s.computer.Routes[:index])
+	probes := s.probe(s.computer.Routes[:index], false)
 	replacement, _ := s.connect(probes)
 	if replacement == nil {
 		s.scope.mu.Lock()

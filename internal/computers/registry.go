@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/jonboulle/clockwork"
 
@@ -25,6 +26,14 @@ func WithClock(clock clockwork.Clock) Option { return func(r *Registry) { r.cloc
 func WithLogger(logger *slog.Logger) Option  { return func(r *Registry) { r.logger = logger } }
 func WithRouteHTTP(client func(remoteproto.RouteKind) *http.Client) Option {
 	return func(r *Registry) { r.routeHTTP = client }
+}
+
+func withRouteRecoveryDelay(delay time.Duration) Option {
+	return func(r *Registry) {
+		if delay > 0 {
+			r.routeRecoveryDelay = delay
+		}
+	}
 }
 
 func WithSSHForward(resolve ForwardResolver) Option {
@@ -58,6 +67,8 @@ type Registry struct {
 	cancel      context.CancelFunc
 	done        chan struct{}
 
+	routeRecoveryDelay time.Duration
+
 	mu    sync.Mutex
 	scope *registryScope
 }
@@ -89,6 +100,7 @@ func New(ctx context.Context, store store.ComputerStore, accounts Account, cloud
 		ctx: lifetime, cancel: cancel, done: make(chan struct{}),
 		store: store, account: accounts, cloud: cloud,
 		clock: clockwork.NewRealClock(), logger: slog.Default(), routeHTTP: routeClient,
+		routeRecoveryDelay: defaultRouteRecoveryDelay,
 	}
 	for _, opt := range opts {
 		opt(r)
