@@ -223,8 +223,8 @@ func (s *HostedService) streamProjectionWithoutObservation(
 	if !runtime.HasProjectionPolicyObserver() {
 		return s.projectionForGeneration(ctx, record, runtime, s.boundedUnversionedProjection)
 	}
-	build := func(ctx context.Context, registry tools.Registry, record *hostedBindRecord) (HostedProjectionResponse, error) {
-		return buildHostedProjection(runtime.FreshReadContext(ctx), registry, record)
+	build := func(ctx context.Context, _ tools.Registry, record *hostedBindRecord) (HostedProjectionResponse, error) {
+		return buildHostedProjection(runtime.FreshReadContext(ctx), runtime, record)
 	}
 	if !tools.IsHostedCatalogRead(ctx) {
 		return projectionWithRedactionCheck(ctx, runtime, record, build)
