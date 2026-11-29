@@ -52,8 +52,9 @@ export class ProductWindow {
   #zoomLevel = 0;
   #spellcheck: SpellcheckSettings | undefined;
   #saveTimer: NodeJS.Timeout | null = null;
-  /** The operator chose Stay on the unload prompt during the current shell load. */
+  /** The operator chose Stay on the unload prompt while a shell load was in flight. */
   #unloadDeclined = false;
+  #shellLoadsInFlight = 0;
 
   constructor(options: {
     origin: string;
@@ -285,6 +286,10 @@ export class ProductWindow {
       this.adjustZoom(direction);
     });
     window.webContents.on("will-prevent-unload", event => {
+      // A reconnect reload can ask while the window is hidden or minimized. The prompt blocks
+      // the main process until it is answered, so the operator must be able to see it.
+      if (window.isMinimized()) window.restore();
+      if (!window.isVisible() || !window.isFocused()) presentWindow(window, this.#presentation);
       const leave = resolveBlockedUnload(event, options =>
         dialog.showMessageBoxSync(window, options)
       );
@@ -325,16 +330,20 @@ export class ProductWindow {
   /**
    * Loads `url` over the page the window shows. A load the operator cancels with Stay on the
    * unload prompt resolves: the page keeps its edits, and a caller such as the runtime reconnect
-   * must not retry it and ask again. Any other load failure still rejects.
+   * must not retry it and ask again. Any other load failure still rejects. A declined unload
+   * never commits a navigation, so a main-frame `did-fail-load` marks a real failure even when
+   * a prompt for another close or reload was declined during this load.
    */
   async #loadOver(window: BrowserWindow, url: string): Promise<void> {
-    this.#unloadDeclined = false;
+    if (this.#shellLoadsInFlight === 0) this.#unloadDeclined = false;
+    this.#shellLoadsInFlight += 1;
     try {
       await window.loadURL(url, SHELL_LOAD_OPTIONS);
     } catch (error) {
-      if (!this.#unloadDeclined) throw error;
+      if (!this.#unloadDeclined || this.#loadFailed) throw error;
     } finally {
-      this.#unloadDeclined = false;
+      this.#shellLoadsInFlight -= 1;
+      if (this.#shellLoadsInFlight === 0) this.#unloadDeclined = false;
     }
   }
 
