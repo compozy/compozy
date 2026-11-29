@@ -1603,7 +1603,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 		refresh(4)
 	})
 
-	// Invariant: persisted check-ins reuse stable policy and publish summaries only when values change.
+	// Invariant: both refresh loops reuse stored ownership only while metadata and the durable binding match.
 	// Owner: daemon MCP read model; canonical suite: session MCP reads.
 	t.Run("Should reuse a persisted check-in summary and publish changes", func(t *testing.T) {
 		t.Parallel()
@@ -1671,6 +1671,58 @@ func TestSessionMCPReadModel(t *testing.T) {
 		if len(fixture.policyReads) != 0 {
 			t.Fatalf("the persisted refresh rebuilt policy: %v", fixture.policyReads)
 		}
+		stream := func() {
+			t.Helper()
+			fixture.now = fixture.now.Add(fixture.hosted.StreamRefreshInterval())
+			result, err := fixture.hosted.StreamSnapshot(ctx, fixture.binds[2], fixture.peer)
+			if err != nil || result.Digest == "" {
+				t.Fatalf("persisted stream = %v, %v", result, err)
+			}
+		}
+		stream()
+		clear(fixture.policyReads)
+		stream()
+		if len(fixture.policyReads) != 0 {
+			t.Fatalf("the persisted stream rebuilt policy: %v", fixture.policyReads)
+		}
+
+		checkRebuild := func() {
+			t.Helper()
+			clear(fixture.policyReads)
+			if _, err := fixture.model.SessionMCPSummary(ctx, triage); err != nil {
+				t.Fatal(err)
+			}
+			if fixture.policyReads[triage] == 0 {
+				t.Fatal("the summary reused policy after a stored change")
+			}
+			clear(fixture.policyReads)
+			stream()
+			if fixture.policyReads[triage] == 0 {
+				t.Fatal("the stream reused policy after a stored change")
+			}
+		}
+		meta.Lineage.PermissionPolicy.MCPServers = []string{"fixture", "other-server"}
+		if err := store.WriteSessionMeta(metaPath, &meta); err != nil {
+			t.Fatal(err)
+		}
+		checkRebuild()
+
+		binding, err := fixture.db.SessionInstanceID(ctx, triage)
+		if err != nil || binding == fixture.instanceIDs[1] {
+			t.Fatalf("original instance binding = %q, %v", binding, err)
+		}
+		setBinding := func(instanceID string) {
+			t.Helper()
+			if _, err := fixture.db.DB().ExecContext(ctx,
+				"UPDATE sessions SET instance_id = NULLIF(?, '') WHERE id = ?", instanceID, triage,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setBinding(fixture.instanceIDs[1])
+		checkRebuild()
+		setBinding(binding)
+
 		fixture.config.Agents.AlwaysOn.CheckInTools = "disabled"
 		fixture.model.state.workspaceResolver.Invalidate("ws-instance-perf")
 		refresh(2, 0)

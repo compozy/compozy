@@ -203,11 +203,14 @@ func (s *HostedService) buildObservedStreamProjection(
 	if err != nil {
 		return response, err, nil
 	}
+	if !observation.MatchesExternal(external) {
+		return response, tools.ErrProjectionObservationUnstable, nil
+	}
 	after, err := runtime.ObserveProjection(listingCtx, scope)
 	if err != nil {
 		return response, err, nil
 	}
-	if !observation.MatchesExternal(external) || after != observation || !stable() {
+	if after != observation || !stable() {
 		return response, tools.ErrProjectionObservationUnstable, nil
 	}
 	return response, nil, nil

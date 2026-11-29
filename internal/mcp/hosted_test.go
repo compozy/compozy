@@ -1365,11 +1365,9 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		}
 	})
 
-	t.Parallel()
 	// Invariant: a declined observation shares descriptors across matching binds while current policy and health decide visibility.
 	// Owner: hosted projection cache; canonical suite: hosted projection generations.
 	t.Run("Should share fallback descriptors and read current policy and health", func(t *testing.T) {
-		t.Parallel()
 		ctx := t.Context()
 		upstream := newTestMCPHTTPServer(newFakeSDKServer(nil))
 		t.Cleanup(upstream.Close)
@@ -1456,8 +1454,12 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		check(first.BindID, 0, 1)
 		epoch.Advance()
 		check(second.BindID, 0, 2)
+		releaseSecret := redact.RegisterRequiredSecret("mcp-fallback-test-secret-5e88")
+		defer releaseSecret()
+		check(first.BindID, 0, 3)
 	})
 
+	t.Parallel()
 	// Invariant: an idle fallback does not resolve policy, and local changes only rebuild their bind.
 	// Owner: hosted projection cache; canonical suite: hosted projection generations.
 	t.Run("Should compare bounded observations before resolving stream policy", func(t *testing.T) {

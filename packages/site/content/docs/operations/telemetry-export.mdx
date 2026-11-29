@@ -325,10 +325,11 @@ Prometheus renames dots to underscores and adds the unit, so `compozy.session.tu
 | `compozy.session.active`          | gauge     | `{session}` | none                                                                                                                                                                                                                              |
 | `compozy.agent.active`            | gauge     | `{agent}`   | none                                                                                                                                                                                                                              |
 | `compozy.uptime`                  | gauge     | s           | none                                                                                                                                                                                                                              |
+| `compozy.mcp.projection.observations` | counter | `{observation}` | `compozy.mcp.projection.loop`, `compozy.outcome` |
 
 #### MCP projection observations
 
-`compozy.mcp.projection.observations` is a counter with unit `{observation}`. It records one cache decision per refresh read. The `compozy.mcp.projection.loop` attribute identifies `hosted_stream` or `session_summary`.
+`compozy.mcp.projection.observations` is a counter with unit `{observation}`. It records one cache decision each time a refresh evaluates an observation. The `compozy.mcp.projection.loop` attribute identifies `hosted_stream` or `session_summary`.
 
 | `compozy.outcome` | Decision |
 | --- | --- |
