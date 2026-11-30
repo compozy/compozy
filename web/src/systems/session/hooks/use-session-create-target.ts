@@ -25,6 +25,7 @@ import {
   sessionTargetScope,
   type SessionTargetOption,
 } from "../lib/session-create-target";
+import type { SessionCreateTargetSeed } from "../stores/session-create-store";
 
 /** Where a new session lands: the bounded destination, or the inline picks (ADR-003). */
 export interface SessionCreateTarget {
@@ -58,7 +59,9 @@ export interface SessionCreateTarget {
 }
 
 interface Picks {
-  key: unknown;
+  seed: SessionCreateTargetSeed;
+  open: boolean;
+  computerId: ComputerId;
   project: string | null;
   profile: string | null;
 }
@@ -129,24 +132,21 @@ function buildTargetProjection({
 
 /**
  * The create target for one opening of a session surface. Each axis gets a
- * picker only while it is aggregated; a bounded axis is its own target. Picks
- * reset when `resetKey` changes (the surface reopened), so every opening
- * starts from the prefill.
+ * picker only while it is aggregated; a bounded axis is its own target. The
+ * store supplies a new seed for each opening, even while the dialog is visible.
  */
 export function useSessionCreateTarget({
-  resetKey,
   focusedBinding,
   seed,
   computerId = LOCAL_COMPUTER_ID,
-  open = true,
+  open,
 }: {
-  resetKey: unknown;
   focusedBinding?: string | null;
   /** The destination the opening surface named; each opening starts its picks from it. */
-  seed?: { project: string | null; profile: string | null };
+  seed: SessionCreateTargetSeed;
   /** Target computer selected in Run on; remote targets query that computer's workspaces (UT-081). */
   computerId?: ComputerId;
-  open?: boolean;
+  open: boolean;
 }): SessionCreateTarget {
   const active = useActiveWorkspace();
   const profileScope = useProfileReadScope();
@@ -154,14 +154,18 @@ export function useSessionCreateTarget({
   const isRemote = isRemoteComputerId(scopedComputerId);
   const remoteWorkspacesQuery = useComputerWorkspaces(scopedComputerId, open && isRemote);
   const profiles = useProfiles(!isRemote && profileScope.aggregate);
-  const pickKey = `${String(resetKey)}:${scopedComputerId}`;
   const opening: Picks = {
-    key: pickKey,
-    project: seed?.project ?? null,
-    profile: seed?.profile ?? null,
+    seed,
+    open,
+    computerId: scopedComputerId,
+    project: seed.project,
+    profile: seed.profile,
   };
   const [picks, setPicks] = useState<Picks>(opening);
-  const current = picks.key === pickKey ? picks : opening;
+  const current =
+    picks.seed === seed && picks.open === open && picks.computerId === scopedComputerId
+      ? picks
+      : opening;
   if (current !== picks) setPicks(current);
 
   const projected = buildTargetProjection({
