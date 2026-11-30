@@ -1,7 +1,7 @@
 /**
  * The runtime's session recovery after a restart, as the menubar's status pill. It replaces the
- * floating banner that covered the top of the windows: the pill names the current step and how
- * far the recovery is, and its tooltip lists every step and says what works meanwhile.
+ * floating banner that covered the top of the windows: the pill says how far the recovery is, and
+ * its tooltip lists every step, marks the current one and says what works meanwhile.
  */
 import {
   Pill,
@@ -16,6 +16,8 @@ import {
 import { RECOVERY_STEPS, type RecoveryStepId } from "./steps";
 
 const DEFAULT_LABEL = "Resuming your sessions";
+/** The pill keeps one short, steady label; the tooltip names the current step. */
+const PILL_LABEL = "Resuming";
 const WHAT_WORKS = "You can read your sessions now. Sending opens again when this finishes.";
 
 export interface RecoveryStatusProps {
@@ -31,11 +33,11 @@ export function RecoveryStatus({ step, compact = false, open }: RecoveryStatusPr
   const index = step ? RECOVERY_STEPS.findIndex(item => item.id === step) : -1;
   const named = index >= 0;
   const label = named ? RECOVERY_STEPS[index]!.label : DEFAULT_LABEL;
-  const count = named ? `${index + 1} of ${RECOVERY_STEPS.length}` : null;
+  const count = named ? `${index + 1}/${RECOVERY_STEPS.length}` : null;
   const pill = (
     <Pill
       aria-atomic="true"
-      aria-label={count ? `${label}, step ${count}` : label}
+      aria-label={named ? `${label}, step ${index + 1} of ${RECOVERY_STEPS.length}` : label}
       aria-live="polite"
       className="shrink-0 gap-1.5"
       data-slot="runtime-recovery-status"
@@ -45,7 +47,7 @@ export function RecoveryStatus({ step, compact = false, open }: RecoveryStatusPr
       tone="neutral"
     >
       <Spinner aria-hidden="true" className="size-3.5 text-muted-foreground" role={undefined} />
-      {compact && count ? null : <span className="truncate">{label}</span>}
+      {compact && count ? null : <span>{PILL_LABEL}</span>}
       {count ? (
         <span className={cn("tabular-nums", compact ? "text-fg" : "text-subtle")}>{count}</span>
       ) : null}
