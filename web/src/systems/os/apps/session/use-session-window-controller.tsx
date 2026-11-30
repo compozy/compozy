@@ -182,7 +182,7 @@ export function useSessionWindowController(input: {
     queuePrompt: controls.handleQueuePrompt,
   });
 
-  const instances = useAgentInstances();
+  const instances = useAgentInstances(computerId);
   const successorId = sessionSuccessorId(session, instances);
   const linkedWork = useSessionLinkedWork({ session, workspaceId, enabled: liveDataEnabled });
   const remoteGuard = useRemoteSessionGuard();
@@ -201,7 +201,15 @@ export function useSessionWindowController(input: {
     linkedWork,
     worktreeAction: worktreeSlot.worktreeAction,
     onOpenSession: id =>
-      sidebar.openSession({ sessionId: id, agentName: "", workspaceId }, { newWindow: false }),
+      sidebar.openSession(
+        {
+          sessionId: id,
+          agentName: "",
+          workspaceId,
+          ...(isRemoteComputerId(computerId) ? { computerId } : {}),
+        },
+        { newWindow: false }
+      ),
     worktreeBinding: worktreeSlot.worktreeBinding,
     isStopping: controls.isStopping,
     isUnarchiving: controls.isUnarchiving,

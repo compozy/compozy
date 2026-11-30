@@ -1,10 +1,18 @@
-import { infiniteQueryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { fetchSessionTranscript } from "../adapters/session-api";
+import {
+  fetchSessionTranscriptOutline,
+  searchSessionTranscript,
+  SESSION_TRANSCRIPT_SEARCH_LIMIT,
+} from "../adapters/session-navigation-api";
+import { isSessionUnavailable } from "../adapters/session-api-errors";
+import { normalizeTranscriptSearchQuery } from "./session-navigation";
 import { sessionKeys } from "./query-keys";
 import { isSessionStreamLive } from "./session-stream-liveness";
 import {
+  queryKeyHasScope,
   SESSION_TRANSCRIPT_STALE_TIME_MS,
   SESSION_WARM_CACHE_POLICY,
 } from "./session-query-policy";
@@ -59,5 +67,53 @@ export function sessionTranscriptOptions(workspace: string, id: string, computer
     refetchOnWindowFocus: shouldRefetch,
     ...SESSION_WARM_CACHE_POLICY,
     enabled: !!id,
+  });
+}
+
+// Navigation reads (S8/S9) sit under the detail key: mutation invalidation
+// rereads them; the live-tail surface refresh (`exact` on detail) does not, so
+// the hooks refresh on the host's coalesced key instead.
+const SESSION_NAVIGATION_STALE_TIME_MS = 5_000;
+
+/**
+ * Full-history literal search. Each query string is its own cache entry, so a
+ * stale response for an earlier query can never overwrite the current one;
+ * Keep the previous list while the next query for this session loads.
+ */
+export function sessionTranscriptSearchOptions(
+  workspace: string,
+  id: string,
+  query: string,
+  limit = SESSION_TRANSCRIPT_SEARCH_LIMIT,
+  computerId?: ComputerId
+) {
+  const q = normalizeTranscriptSearchQuery(query);
+  const keys = sessionKeys.forComputer(computerId);
+  const scope = keys.transcriptSearchRoot(workspace, id);
+  return queryOptions({
+    queryKey: keys.transcriptSearch(workspace, id, q, limit),
+    queryFn: ({ signal }) =>
+      searchSessionTranscript(workspace, id, { limit, q }, signal, computerId),
+    enabled: !!id && q.length > 0,
+    placeholderData: (data, previous) =>
+      previous && queryKeyHasScope(previous.queryKey, scope) ? data : undefined,
+    staleTime: SESSION_NAVIGATION_STALE_TIME_MS,
+    retry: false,
+  });
+}
+
+/** The operator-message outline over full retained history — one row per sent message. */
+export function sessionTranscriptOutlineOptions(
+  workspace: string,
+  id: string,
+  enabled = true,
+  computerId?: ComputerId
+) {
+  return queryOptions({
+    queryKey: sessionKeys.forComputer(computerId).transcriptOutline(workspace, id),
+    queryFn: ({ signal }) => fetchSessionTranscriptOutline(workspace, id, signal, computerId),
+    enabled: !!id && enabled,
+    staleTime: SESSION_NAVIGATION_STALE_TIME_MS,
+    retry: (count, error) => !isSessionUnavailable(error) && count < 1,
   });
 }

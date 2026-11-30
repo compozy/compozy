@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
 
 import { SessionThreadSkeleton } from "@/components/assistant-ui/session-thread-skeleton";
@@ -14,7 +15,8 @@ export function useSideThreadBody(
   workspaceId: string,
   sideId: string | null
 ): SessionSidePanelBodyState {
-  const query = useQuery(sessionDetailOptions(workspaceId, sideId ?? ""));
+  const computerId = useCurrentComputerId();
+  const query = useQuery(sessionDetailOptions(workspaceId, sideId ?? "", computerId));
   if (query.isError) return { kind: "unavailable", onRetry: () => void query.refetch() };
   const side: SessionPayload | undefined = query.data;
   if (!side) return { kind: "thread", thread: <SessionThreadSkeleton /> };

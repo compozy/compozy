@@ -1,5 +1,6 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import {
-  apiClient,
+  apiClientFor,
   apiErrorCode,
   apiRequestFailed,
   defaultApiErrorMessage,
@@ -33,6 +34,7 @@ function errorReason(error: unknown) {
 export interface AgentSkillReviewRef {
   id: string;
   profile?: string;
+  computerId?: ComputerId;
 }
 
 function profileQuery(profile?: string) {
@@ -53,10 +55,13 @@ export async function fetchAgentSkillReview(
   ref: AgentSkillReviewRef,
   signal?: AbortSignal
 ): Promise<AgentSkillReviewPayload> {
-  const { data, error, response } = await apiClient.GET("/api/agent-skill-reviews/{id}", {
-    params: { path: { id: ref.id }, query: profileQuery(ref.profile) },
-    signal,
-  });
+  const { data, error, response } = await apiClientFor(ref.computerId).GET(
+    "/api/agent-skill-reviews/{id}",
+    {
+      params: { path: { id: ref.id }, query: profileQuery(ref.profile) },
+      signal,
+    }
+  );
   if (apiRequestFailed(response, error)) {
     throw failure("Failed to fetch the skill review", response, error);
   }
@@ -83,10 +88,10 @@ export async function decideAgentSkillReview(
   };
   const { data, error, response } =
     decision === "approve"
-      ? await apiClient.POST("/api/agent-skill-reviews/{id}/approve", options)
+      ? await apiClientFor(ref.computerId).POST("/api/agent-skill-reviews/{id}/approve", options)
       : decision === "revert"
-        ? await apiClient.POST("/api/agent-skill-reviews/{id}/revert", options)
-        : await apiClient.POST("/api/agent-skill-reviews/{id}/reject", options);
+        ? await apiClientFor(ref.computerId).POST("/api/agent-skill-reviews/{id}/revert", options)
+        : await apiClientFor(ref.computerId).POST("/api/agent-skill-reviews/{id}/reject", options);
   const fallback = DECISION_FALLBACK[decision];
   if (apiRequestFailed(response, error)) throw failure(fallback, response, error);
   return requireResponseData(data, response, fallback).review;

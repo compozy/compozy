@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { Unstable_TriggerItem } from "@assistant-ui/react";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -11,8 +12,9 @@ import { useMentionWorkspaceId } from "./use-mention-workspace-id";
  * picker that serves them (they sit in different subtrees).
  */
 export function useSessionMentionTrigger() {
+  const computerId = useCurrentComputerId();
   const workspaceId = useMentionWorkspaceId();
-  const store = useStore(sessionMentionTriggerLogic, { workspaceId });
+  const store = useStore(sessionMentionTriggerLogic, { workspaceId, computerId });
   const trigger = useSelector(store, snapshot => activeMentionTrigger(snapshot.context));
   const recents = useSelector(store, snapshot => snapshot.context.recents);
   return {

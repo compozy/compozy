@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { use, type ClipboardEvent } from "react";
 
 import { composeMarkdownSlots, type StreamMarkdownSlot } from "@compozy/ui";
@@ -36,12 +38,21 @@ function DirectiveToken({ directive }: { directive: SessionSkillInvocationDirect
  * navigation, where one exists.
  */
 function MentionToken({ mention }: { mention: SessionMentionDirective }) {
+  const computerId = useCurrentComputerId();
   const navigation = use(SubagentNavigationContext);
   const workspaceId = useSessionRuntimeRenderContext()?.workspaceId ?? "";
   const onOpen =
     mention.kind === "session" && navigation
       ? (options: { newWindow: boolean }) =>
-          navigation.openSession({ sessionId: mention.target, agentName: "", workspaceId }, options)
+          navigation.openSession(
+            {
+              sessionId: mention.target,
+              agentName: "",
+              workspaceId,
+              ...(isRemoteComputerId(computerId) ? { computerId } : {}),
+            },
+            options
+          )
       : undefined;
   return (
     <SessionMentionChip

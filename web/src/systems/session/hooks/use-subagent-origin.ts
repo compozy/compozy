@@ -21,10 +21,15 @@ export function useSubagentOrigin(
   session: SessionPayload,
   workspaceId: string
 ): SubagentOriginView | null {
-  const titleOf = useSessionTitleOf();
+  const computerId = sessionComputerOf(session);
+  const titleOf = useSessionTitleOf({
+    workspace: session.workspace_id ?? null,
+    profile: session.profile_name,
+    computerId,
+  });
   const parentId = subagentParentSessionId(session) ?? "";
   const parentQuery = useQuery({
-    ...sessionDetailOptions(workspaceId, parentId, sessionComputerOf(session)),
+    ...sessionDetailOptions(workspaceId, parentId, computerId),
     enabled: workspaceId !== "" && parentId !== "",
     refetchInterval: false,
     retry: false,

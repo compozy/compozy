@@ -1,3 +1,4 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
@@ -27,19 +28,11 @@ import {
   updateSettingsShell,
   updateSettingsSkills,
 } from "../adapters/settings-api";
-import {
-  beginSettingsMCPAuth,
-  exchangeSettingsMCPAuth,
-  logoutSettingsMCPAuth,
-} from "../adapters/settings-mcp-auth-api";
 import { settingsKeys } from "../lib/query-keys";
 import type {
   SettingsHookRequest,
   SettingsHookDeleteFilter,
   SettingsHookPutFilter,
-  SettingsMCPAuthBeginRequest,
-  SettingsMCPAuthExchangeRequest,
-  SettingsMCPAuthFilter,
   SettingsMCPServerDeleteFilter,
   SettingsMCPServerPutFilter,
   SettingsMCPServerRequest,
@@ -103,9 +96,15 @@ function invalidateHooks(queryClient: ReturnType<typeof useQueryClient>) {
   ]);
 }
 
-export function invalidateMCPState(queryClient: ReturnType<typeof useQueryClient>, owner?: string) {
-  const tasks = [queryClient.invalidateQueries({ queryKey: settingsKeys.mcpRoot() })];
-  if (owner?.startsWith("extension:")) {
+export function invalidateMCPState(
+  queryClient: ReturnType<typeof useQueryClient>,
+  owner?: string,
+  computerId?: ComputerId
+) {
+  const tasks = [
+    queryClient.invalidateQueries({ queryKey: settingsKeys.forComputer(computerId).mcpRoot() }),
+  ];
+  if (!isRemoteComputerId(computerId) && owner?.startsWith("extension:")) {
     tasks.push(
       queryClient.invalidateQueries({ queryKey: extensionKeys.all }),
       queryClient.invalidateQueries({ queryKey: marketplaceKeys.all })
@@ -450,51 +449,6 @@ export function useDeleteSettingsMCPServer() {
     onSuccess: recordSettingsMutation,
     onSettled: (_data, _error, variables) =>
       invalidateMCPServers(queryClient, variables.filter?.owner),
-  });
-}
-
-interface MCPAuthParams {
-  name: string;
-  filter: SettingsMCPAuthFilter;
-}
-
-interface MCPAuthBeginParams extends MCPAuthParams {
-  body: SettingsMCPAuthBeginRequest;
-}
-
-interface MCPAuthExchangeParams extends MCPAuthParams {
-  body: SettingsMCPAuthExchangeRequest;
-}
-
-export function useBeginMCPAuth() {
-  // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation -- Begin creates only an ephemeral PKCE session; no cached server state changes.
-  return useMutation({
-    mutationFn: ({ name, filter, body }: MCPAuthBeginParams) =>
-      beginSettingsMCPAuth(name, filter, body),
-  });
-}
-
-// Exchange/logout change credential state; refetch the canonical scoped list so
-// auth_status re-reads. These are runtime auth ops, not config edits, so they do
-// not record a pending restart.
-export function useExchangeMCPAuth() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ name, filter, body }: MCPAuthExchangeParams) =>
-      exchangeSettingsMCPAuth(name, filter, body),
-    onSettled: (_data, _error, variables) =>
-      invalidateMCPState(queryClient, variables.filter.owner),
-  });
-}
-
-export function useLogoutMCPAuth() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ name, filter }: MCPAuthParams) => logoutSettingsMCPAuth(name, filter),
-    onSettled: (_data, _error, variables) =>
-      invalidateMCPState(queryClient, variables.filter.owner),
   });
 }
 export { useUpdateSettingsAttention } from "./use-settings-attention-mutation";

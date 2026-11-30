@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "../adapters/session-api-errors";
@@ -28,18 +30,23 @@ export function useSessionMonitors(
   profile: string,
   enabled: boolean
 ): SessionMonitorsModel {
+  const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
-  const options = sessionMonitorsOptions(workspaceId, sessionId);
+  const options = sessionMonitorsOptions(workspaceId, sessionId, computerId);
   const queryEnabled = options.enabled === true && enabled;
   const query = useQuery({ ...options, enabled: queryEnabled });
   const mutation = useMutation({
     mutationFn: (monitorId: string) =>
-      cancelSessionMonitor(workspaceId, sessionId, profile, monitorId),
+      isRemoteComputerId(computerId)
+        ? cancelSessionMonitor(workspaceId, sessionId, profile, monitorId, computerId)
+        : cancelSessionMonitor(workspaceId, sessionId, profile, monitorId),
     onSettled: () =>
       Promise.all([
-        queryClient.invalidateQueries({ queryKey: sessionKeys.monitors(workspaceId, sessionId) }),
         queryClient.invalidateQueries({
-          queryKey: sessionKeys.detail(workspaceId, sessionId),
+          queryKey: sessionKeys.forComputer(computerId).monitors(workspaceId, sessionId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: sessionKeys.forComputer(computerId).detail(workspaceId, sessionId),
           exact: true,
         }),
       ]),

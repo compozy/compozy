@@ -91,7 +91,12 @@ export function useWorktreeDetailContext({
   const run = useRunWorktreeExitAction(workspaceId, worktreeId, scopedComputerId);
   const prepare = usePrepareWorktreeExitPlan(workspaceId, worktreeId, scopedComputerId);
   const cancel = useCancelWorktreeExitAction(workspaceId, worktreeId, scopedComputerId);
-  const staging = useSessionPromptStaging({ workspaceId, worktreeId, enabled });
+  const staging = useSessionPromptStaging({
+    workspaceId,
+    worktreeId,
+    enabled,
+    computerId: scopedComputerId,
+  });
   const [dialog, setDialog] = useState<"commit" | "pr" | null>(null);
 
   function onAction(row: WorktreeExitLadderRow) {

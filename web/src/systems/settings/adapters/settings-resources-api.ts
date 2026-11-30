@@ -1,4 +1,6 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import {
+  apiClientFor,
   apiClient,
   apiRequestFailed,
   defaultApiErrorMessage,
@@ -191,15 +193,22 @@ export async function deleteSettingsHook(
 export async function getSettingsMCPServer(
   name: string,
   filter: SettingsMCPServerGetFilter = {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SettingsMCPServerDetail> {
-  const { data, error, response } = await apiClient.GET("/api/settings/mcp-servers/{name}", {
-    params: {
-      path: { name },
-      query: { ...normalizeSettingsLayerFilter(filter), owner: filter.owner?.trim() || undefined },
-    },
-    signal,
-  });
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/settings/mcp-servers/{name}",
+    {
+      params: {
+        path: { name },
+        query: {
+          ...normalizeSettingsLayerFilter(filter),
+          owner: filter.owner?.trim() || undefined,
+        },
+      },
+      signal,
+    }
+  );
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(`Failed to get MCP server "${name}"`, response, error),
@@ -211,12 +220,16 @@ export async function getSettingsMCPServer(
 
 export async function listSettingsMCPServers(
   filter: SettingsMCPServerListFilter = {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SettingsMCPServerCollection> {
-  const { data, error, response } = await apiClient.GET("/api/settings/mcp-servers", {
-    params: { query: normalizeMCPListFilter(filter) },
-    signal,
-  });
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/settings/mcp-servers",
+    {
+      params: { query: normalizeMCPListFilter(filter) },
+      signal,
+    }
+  );
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage("Failed to list MCP servers", response, error),

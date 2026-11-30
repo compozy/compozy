@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   type DataMessagePartProps,
   MessagePrimitive,
@@ -133,11 +134,13 @@ export function UserMessageParts() {
 export function UserMessage() {
   const message = useAuiState(state => state.message);
   const context = useSessionRuntimeRenderContext();
+  const computerId = useCurrentComputerId();
   const attachments = userMessageAttachmentItems(
     message.content,
     message.metadata,
     context?.workspaceId ?? "",
-    context?.sessionId ?? ""
+    context?.sessionId ?? "",
+    computerId
   );
   const hasText = userMessageHasText(message.content);
   // How this message reached the turn, bound by the daemon's explicit

@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { use } from "react";
 
 import {
@@ -18,6 +19,7 @@ import {
 type TitledSession = Parameters<typeof getSessionDisplayTitle>[0] & {
   workspace_id?: string | null;
   profile_name?: string | null;
+  computerId?: ComputerId;
 };
 
 /** The catalog label of a known agent; an unknown one keeps its raw name in the title. */
@@ -48,6 +50,7 @@ export function useSessionDisplayTitle(session: TitledSession): string {
   const agentName = session.agent_name?.trim() ?? "";
   const identity = useAgentIdentityView(agentName, {
     enabled: sessionTitleNamesAgent(session),
+    ...(session.computerId ? { computerId: session.computerId } : {}),
     workspace: session.workspace_id,
     profile: session.profile_name,
   });

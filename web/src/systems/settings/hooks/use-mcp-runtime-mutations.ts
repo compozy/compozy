@@ -1,3 +1,4 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import {
@@ -45,11 +46,14 @@ interface AllowParams {
  * Allows one waiting project server with the digest the row showed. Settled either way: a
  * `409 mcp_approval_definition_changed` rereads the list so the row shows the new definition.
  */
-export function useAllowMCPServer() {
+export function useAllowMCPServer(computerId?: ComputerId) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ name, body }: AllowParams) => putSettingsMCPApproval(name, body),
-    onSettled: () => invalidateMCPState(queryClient),
+    mutationFn: ({ name, body }: AllowParams) =>
+      isRemoteComputerId(computerId)
+        ? putSettingsMCPApproval(name, body, undefined, computerId)
+        : putSettingsMCPApproval(name, body),
+    onSettled: () => invalidateMCPState(queryClient, undefined, computerId),
   });
 }
 

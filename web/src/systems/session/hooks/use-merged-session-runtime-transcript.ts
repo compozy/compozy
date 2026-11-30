@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { type ThreadMessage, useAuiState } from "@assistant-ui/react";
 import { useIsMutating } from "@tanstack/react-query";
 
@@ -25,6 +26,7 @@ export function useMergedSessionRuntimeTranscript({
   liveTailEnabled,
   resetGeneration,
 }: UseMergedSessionRuntimeTranscriptOptions) {
+  const computerId = useCurrentComputerId();
   const runtimeMessages = useAuiState(state => state.thread.messages);
   const runtimeIsRunning = useAuiState(state => state.thread.isRunning);
   const transcript = useSessionLiveTail({
@@ -37,13 +39,13 @@ export function useMergedSessionRuntimeTranscript({
   const clearConversationPending =
     useIsMutating({
       exact: true,
-      mutationKey: sessionKeys.clearConversation(workspaceId),
+      mutationKey: sessionKeys.forComputer(computerId).clearConversation(workspaceId),
       predicate: mutation => mutation.state.variables === sessionId,
     }) > 0;
   const rewindConversationPending =
     useIsMutating({
       exact: true,
-      mutationKey: sessionKeys.rewindConversation(workspaceId),
+      mutationKey: sessionKeys.forComputer(computerId).rewindConversation(workspaceId),
       predicate: mutation => {
         const variables = mutation.state.variables;
         return (

@@ -5,7 +5,7 @@
 // re-asked on every event about it (#1184).
 // Boundary IN: TanStack session detail query options.
 // Boundary OUT: HTTP transport and lifecycle persistence, owned by their adapter/runtime suites.
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
@@ -21,6 +21,8 @@ import {
   sessionInputsOptions,
   sessionResolvedInteractionsOptions,
   sessionScopedDetailOptions,
+  sessionTranscriptOutlineOptions,
+  sessionTranscriptSearchOptions,
   sessionUsageOptions,
   sessionUsageTurnsOptions,
 } from "../query-options";
@@ -571,6 +573,36 @@ describe("stream-backed session reads", () => {
 // by-id lens, or detail read holds, in every workspace, without touching transcript-side reads
 // (#1220). Owner: canonical Query cache boundaries.
 describe("session read invalidation", () => {
+  it("Invalidates only the remote navigation cache for the same workspace and session IDs", async () => {
+    const client = new QueryClient();
+    const workspace = "ws_shared";
+    const session = "sess_shared";
+    const computerId = "cmp_navigation";
+    const pairs: readonly (readonly [QueryKey, QueryKey])[] = [
+      [
+        sessionTranscriptOutlineOptions(workspace, session).queryKey,
+        sessionTranscriptOutlineOptions(workspace, session, true, computerId).queryKey,
+      ],
+      [
+        sessionTranscriptSearchOptions(workspace, session, "shared").queryKey,
+        sessionTranscriptSearchOptions(workspace, session, "shared", undefined, computerId)
+          .queryKey,
+      ],
+    ] as const;
+    for (const [local, remote] of pairs) {
+      client.setQueryData(local, { label: "Local conversation" });
+      client.setQueryData(remote, { label: "Remote conversation" });
+    }
+
+    await invalidateSessionMutationQueries(client, workspace, session, computerId);
+    for (const [local, remote] of pairs) {
+      expect(client.getQueryData(local)).toEqual({ label: "Local conversation" });
+      expect(client.getQueryState(local)?.isInvalidated).toBe(false);
+      expect(client.getQueryData(remote)).toEqual({ label: "Remote conversation" });
+      expect(client.getQueryState(remote)?.isInvalidated).toBe(true);
+    }
+  });
+
   const keys = {
     detail: sessionKeys.detail("ws", "session"),
     history: sessionKeys.history("ws", "session"),

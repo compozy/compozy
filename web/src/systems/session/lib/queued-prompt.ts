@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import type { SessionInputPayload, SessionInputsResponse } from "../types";
 import { attachmentExtensionMark, isImageAttachmentMime } from "./attachment-kinds";
 import { sessionAttachmentBytesURL } from "./attachment-url";
@@ -59,7 +60,8 @@ export interface QueuedPrompt {
 export function queuedPromptAttachmentSummary(
   attachments: SessionInputPayload["attachments"],
   workspaceId: string,
-  sessionId: string
+  sessionId: string,
+  computerId?: ComputerId
 ): QueuedPromptAttachmentSummary | undefined {
   if (!attachments || attachments.length === 0) return undefined;
 
@@ -69,7 +71,12 @@ export function queuedPromptAttachmentSummary(
   ).length;
   const fileCount = attachments.length - imageCount;
   const imageURL = isImageAttachmentMime(first.mime_type)
-    ? sessionAttachmentBytesURL(workspaceId, sessionId, `compozy://session-attachments/${first.id}`)
+    ? sessionAttachmentBytesURL(
+        workspaceId,
+        sessionId,
+        `compozy://session-attachments/${first.id}`,
+        computerId
+      )
     : null;
 
   return {
@@ -109,11 +116,17 @@ export function isQueuedPromptMutable(prompt: Pick<QueuedPrompt, "status">): boo
 export function queuedPromptsFromInputs(
   inputs: readonly SessionInputPayload[] | undefined,
   workspaceId: string,
-  sessionId: string
+  sessionId: string,
+  computerId?: ComputerId
 ): QueuedPrompt[] {
   if (!inputs) return [];
   return inputs.map((input, index) => {
-    const attachments = queuedPromptAttachmentSummary(input.attachments, workspaceId, sessionId);
+    const attachments = queuedPromptAttachmentSummary(
+      input.attachments,
+      workspaceId,
+      sessionId,
+      computerId
+    );
     const sender = queuedInputOrigin(input);
     return {
       id: input.id,

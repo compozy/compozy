@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { use } from "react";
 
 import { SessionForkContext } from "../contexts/session-fork-context-value";
@@ -9,9 +11,10 @@ import { useSessionMessageActionGate } from "./use-session-message-action-gate";
  * Fork dialog; busy under the same gates.
  */
 export function useSessionForkMessageAction() {
+  const remote = isRemoteComputerId(useCurrentComputerId());
   const gate = useSessionMessageActionGate();
   const requestFork = use(SessionForkContext);
-  const available = gate.durable && requestFork !== null;
+  const available = !remote && gate.durable && requestFork !== null;
 
   /** Opens the Fork dialog through this message; a no-op while unavailable or busy. */
   const trigger = () => {

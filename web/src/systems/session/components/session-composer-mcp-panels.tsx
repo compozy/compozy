@@ -11,7 +11,7 @@ import { sessionMCPServerTarget } from "../lib/session-mcp-view";
 
 export interface SessionComposerMCPPanelsProps {
   actions: SessionMCPActions;
-  onOpenSettings: () => void;
+  onOpenSettings?: () => void;
 }
 
 /**
@@ -63,10 +63,14 @@ export function SessionComposerMCPPanels({
             checking={actions.panelChecking}
             stillFailing={actions.panelStillFailing}
             onCheck={() => actions.check(sessionMCPServerTarget(row))}
-            onOpenSettings={() => {
-              actions.closePanel();
-              onOpenSettings();
-            }}
+            onOpenSettings={
+              onOpenSettings
+                ? () => {
+                    actions.closePanel();
+                    onOpenSettings();
+                  }
+                : undefined
+            }
             onClose={actions.closePanel}
           />
         ) : null}

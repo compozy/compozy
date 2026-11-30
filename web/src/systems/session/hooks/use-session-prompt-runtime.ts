@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { use, useEffect, useRef } from "react";
 import { useSelector } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -14,6 +15,7 @@ import type { SessionRuntimeSelection, SessionRuntimePayload } from "../types";
 import { useRuntimeApplyNotice } from "./use-runtime-apply-notice";
 import { useSetSessionRuntime } from "./use-session-runtime-selection";
 import {
+  AgentIdentityScopeContext,
   normalizeRuntimeSpeed,
   resolveAgentRuntimeValue,
   useAgents,
@@ -117,18 +119,24 @@ function runtimeProviderOptions(
  * dispatch boundary, so catalog refetches never overwrite a user choice.
  */
 export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
+  const computerId = useCurrentComputerId();
   const runtimeCapabilities = use(SessionPromptRuntimeCapabilitiesContext);
+  const owner = use(AgentIdentityScopeContext);
   const persistDraft = use(SessionPromptRuntimePersistenceContext);
   const input = useSelector(store, snapshot => snapshot.context.input);
   const selectedValue = useSelector(store, snapshot => snapshot.context.selectedValue);
   const selectedSpeed = useSelector(store, snapshot => snapshot.context.selectedSpeed);
-  const runtimeSelection = useSetSessionRuntime(input.workspaceId);
+  const runtimeSelection = useSetSessionRuntime(input.workspaceId, computerId);
   const runtimeSelectionController = useRef<AbortController | null>(null);
   const queuedSelection = useRef<{ value: RuntimeSelectorValue; speed: RuntimeSpeed } | null>(null);
   const { applyNotice, setApplyTarget } = useRuntimeApplyNotice();
-  const workspace = useWorkspace(input.workspaceId, { enabled: input.canPrompt });
-  const globalProviders = useProviders();
-  const agents = useAgents(input.workspaceId, { enabled: input.canPrompt });
+  const workspace = useWorkspace(input.workspaceId, { enabled: input.canPrompt, computerId });
+  const globalProviders = useProviders({ computerId });
+  const agents = useAgents(input.workspaceId, {
+    enabled: input.canPrompt,
+    computerId,
+    profile: owner.profile ?? undefined,
+  });
   const agent = agents.data?.find(candidate => candidate.name === input.agentName);
   const baseline = input.requestedRuntime ?? input.effectiveRuntime;
   const { defaultValue, defaultSpeed } = promptRuntimeDefaults(agent, baseline);
@@ -165,6 +173,7 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
       ? describeGlobalProvidersError(globalProviders.error)
       : null;
   const catalog = useRuntimeModelCatalog(catalogProviders, {
+    computerId,
     enabled:
       input.canPrompt &&
       !globalProviders.isLoading &&

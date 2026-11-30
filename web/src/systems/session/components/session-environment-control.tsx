@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { Ref } from "react";
 import {
   DropdownMenuGroup,
@@ -39,6 +40,7 @@ export function SessionEnvironmentControl({
   sessionTitle,
   ref,
 }: SessionEnvironmentControlProps & { ref?: Ref<SessionEnvironmentControlHandle> }) {
+  const scopedComputerId = useCurrentComputerId(computerId);
   const control = useSessionEnvironmentControl({
     ref,
     computerId,
@@ -84,7 +86,7 @@ export function SessionEnvironmentControl({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="whitespace-nowrap"
-              onClick={() => requestSessionLinkDialog(sessionId)}
+              onClick={() => requestSessionLinkDialog(sessionId, scopedComputerId)}
             >
               <Icon as={Link2} size="sm" />
               Link a pull request or branch…

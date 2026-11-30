@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { use } from "react";
 import {
   GLOBAL_SCOPE,
@@ -32,9 +33,11 @@ export function useSessionMentionAgents({
   query: string;
   enabled: boolean;
 }): SessionMentionAgentsView {
+  const computerId = useCurrentComputerId();
   const scope = use(AgentIdentityScopeContext);
   const catalog = useAgents(workspaceId === GLOBAL_SCOPE ? null : workspaceId, {
     enabled: enabled && scope.enabled !== false,
+    computerId,
     profile: scope.profile ?? undefined,
   });
   const needle = query.trim().toLowerCase();

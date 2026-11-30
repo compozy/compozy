@@ -15,6 +15,17 @@ afterEach(() => {
 });
 
 describe("approveSession", () => {
+  it("Sends a remote permission decision to the owner of the session and request", async () => {
+    mockEmptyResponse();
+    const body = { request_id: "req-123", turn_id: "turn-1", decision: "allow-once" } as const;
+    await approveSession(WORKSPACE_ID, "sess-001", body, undefined, "cmp_remote");
+    await expectFetchRequest({
+      body,
+      method: "POST",
+      path: "/c/cmp_remote/api/workspaces/ws_alpha/sessions/sess-001/approve",
+    });
+  });
+
   it("sends correct POST body with request_id, turn_id, and decision", async () => {
     mockEmptyResponse();
 

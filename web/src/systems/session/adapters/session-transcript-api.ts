@@ -1,5 +1,4 @@
 import {
-  apiClient,
   apiClientFor,
   apiRequestFailed,
   computerApiPath,
@@ -81,16 +80,17 @@ export async function fetchSessionInheritedTranscript(
   workspaceId: string,
   id: string,
   query: SessionTranscriptQuery = {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<NormalizedSessionTranscriptResponse> {
   const fallback = `Failed to fetch the inherited transcript of session "${id}"`;
   const { data, error, response } =
     workspaceId === ""
-      ? await apiClient.GET("/api/sessions/{session_id}/transcript/inherited", {
+      ? await apiClientFor(computerId).GET("/api/sessions/{session_id}/transcript/inherited", {
           params: { path: { session_id: id }, query: { ...query, all_profiles: true } },
           signal,
         })
-      : await apiClient.GET(
+      : await apiClientFor(computerId).GET(
           "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/inherited",
           {
             params: {

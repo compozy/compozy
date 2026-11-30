@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import {
   fetchSession,
@@ -14,11 +14,6 @@ import {
 import { isSessionUnavailable, isTerminalInputReadError } from "../adapters/session-api-errors";
 import { fetchSessionAttentionSummary } from "../adapters/session-attention-api";
 import { fetchSessionCommands } from "../adapters/session-command-api";
-import {
-  fetchSessionTranscriptOutline,
-  searchSessionTranscript,
-  SESSION_TRANSCRIPT_SEARCH_LIMIT,
-} from "../adapters/session-navigation-api";
 import { listSessionDescendants } from "../adapters/session-archive-api";
 import { fetchSessionOwner } from "../adapters/session-owner-api";
 import { fetchToolArtifactPage } from "../adapters/tool-artifact-api";
@@ -28,7 +23,6 @@ import { catalogStreamCoveredRefetchInterval } from "./session-catalog-stream-co
 import { withPullRequestReread } from "./session-pull-request";
 import { sessionKeys } from "./query-keys";
 import { normalizeSessionListFilters, sessionListRequest } from "./session-list-query";
-import { normalizeTranscriptSearchQuery } from "./session-navigation";
 import {
   isLiveSessionState,
   SESSION_LIVE_REFETCH_INTERVAL_MS,
@@ -59,7 +53,8 @@ const TOOL_ARTIFACT_PAGE_BYTES = 64 * 1_024;
  */
 export const sessionOwnerKeys = {
   all: computerQueryKey(LOCAL_COMPUTER_ID, "session-owner"),
-  detail: (sessionId: string) => [...sessionOwnerKeys.all, sessionId] as const,
+  detail: (sessionId: string, computerId?: ComputerId) =>
+    computerQueryKey(computerId, "session-owner", sessionId),
 };
 
 export interface SessionOwnerDialogState {
@@ -68,10 +63,10 @@ export interface SessionOwnerDialogState {
   workspaceName: string;
 }
 
-export function sessionOwnerOptions(sessionId: string) {
+export function sessionOwnerOptions(sessionId: string, computerId?: ComputerId) {
   return queryOptions({
-    queryKey: sessionOwnerKeys.detail(sessionId),
-    queryFn: ({ signal }) => fetchSessionOwner(sessionId, signal),
+    queryKey: sessionOwnerKeys.detail(sessionId, computerId),
+    queryFn: ({ signal }) => fetchSessionOwner(sessionId, signal, computerId),
     staleTime: SESSION_OWNER_STALE_TIME_MS,
     retry: (count, error) => !isSessionUnavailable(error) && count < 1,
     enabled: !!sessionId,
@@ -98,12 +93,16 @@ function sessionDetailRefetchInterval(
   return withPullRequestReread(interval, session);
 }
 
-export function sessionsListOptions(filters: SessionListFilters = {}) {
+export function sessionsListOptions(filters: SessionListFilters = {}, computerId?: ComputerId) {
   const normalizedFilters = normalizeSessionListFilters(filters);
   return infiniteQueryOptions({
-    queryKey: sessionKeys.list(normalizedFilters),
-    queryFn: ({ pageParam, signal }) =>
-      fetchSessions(sessionListRequest(normalizedFilters, pageParam), signal),
+    queryKey: sessionKeys.forComputer(computerId).list(normalizedFilters),
+    queryFn: async ({ pageParam, signal }) => {
+      const request = sessionListRequest(normalizedFilters, pageParam);
+      if (!isRemoteComputerId(computerId)) return fetchSessions(request, signal);
+      const page = await fetchSessions(request, signal, computerId);
+      return { ...page, sessions: withSessionsComputer(page.sessions, computerId) };
+    },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => (lastPage.page.has_more ? lastPage.page.next_cursor : undefined),
     staleTime: 5_000,
@@ -225,6 +224,7 @@ export function sessionExpiredInteractionsOptions(
   id: string,
   options: {
     enabled?: boolean;
+    computerId?: ComputerId;
     undecidedRequestIds?: ReadonlySet<string>;
     /** The catalog stream is live for this read's scope; its wakes replace the fast poll. */
     streamCovered?: boolean;
@@ -232,11 +232,19 @@ export function sessionExpiredInteractionsOptions(
 ) {
   const undecided = options.undecidedRequestIds ?? new Set<string>();
   return queryOptions({
-    queryKey: sessionKeys.interactions(workspace, id, "settled"),
+    queryKey: sessionKeys.forComputer(options.computerId).interactions(workspace, id, "settled"),
     queryFn: async ({ signal }) => {
       const rows = await Promise.all([
-        fetchSessionInteractions(workspace, id, { status: "canceled", signal }),
-        fetchSessionInteractions(workspace, id, { status: "timed_out", signal }),
+        fetchSessionInteractions(workspace, id, {
+          status: "canceled",
+          signal,
+          computerId: options.computerId,
+        }),
+        fetchSessionInteractions(workspace, id, {
+          status: "timed_out",
+          signal,
+          computerId: options.computerId,
+        }),
       ]);
       return rows
         .flat()
@@ -272,14 +280,22 @@ export function sessionExpiredInteractionsOptions(
 export function sessionResolvedInteractionsOptions(
   workspace: string,
   id: string,
-  options: { enabled?: boolean; decidedRequestIds?: ReadonlySet<string> } = {}
+  options: {
+    computerId?: ComputerId;
+    enabled?: boolean;
+    decidedRequestIds?: ReadonlySet<string>;
+  } = {}
 ) {
   const fence = [...(options.decidedRequestIds ?? new Set<string>())].sort();
-  const scope = sessionKeys.interactions(workspace, id, "resolved");
+  const scope = sessionKeys.forComputer(options.computerId).interactions(workspace, id, "resolved");
   return queryOptions({
     queryKey: [...scope, fence] as const,
     queryFn: ({ signal }) =>
-      fetchSessionInteractions(workspace, id, { status: "resolved", signal }),
+      fetchSessionInteractions(workspace, id, {
+        status: "resolved",
+        signal,
+        computerId: options.computerId,
+      }),
     // Previous rows bridge only a fence change inside the same workspace/session
     // scope. Across scopes a reused provider request id would otherwise present
     // the previous session's actor while the new read is still in flight.
@@ -326,57 +342,30 @@ export {
   sessionCatalogStreamStatusOptions,
 } from "./session-catalog-stream-coverage";
 
-export { sessionTranscriptOptions } from "./session-transcript-options";
+export {
+  sessionTranscriptOptions,
+  sessionTranscriptOutlineOptions,
+  sessionTranscriptSearchOptions,
+} from "./session-transcript-options";
 export { sessionInheritedTranscriptOptions } from "./session-inherited-transcript";
-
-// Navigation reads (S8/S9) sit under the detail key: mutation invalidation
-// rereads them; the live-tail surface refresh (`exact` on detail) does not, so
-// the hooks refresh on the host's coalesced key instead.
-const SESSION_NAVIGATION_STALE_TIME_MS = 5_000;
-
-/**
- * Full-history literal search. Each query string is its own cache entry, so a
- * stale response for an earlier query can never overwrite the current one;
- * `keepPreviousData` keeps the last list on screen while the next one loads.
- */
-export function sessionTranscriptSearchOptions(
-  workspace: string,
-  id: string,
-  query: string,
-  limit = SESSION_TRANSCRIPT_SEARCH_LIMIT
-) {
-  const q = normalizeTranscriptSearchQuery(query);
-  return queryOptions({
-    queryKey: sessionKeys.transcriptSearch(workspace, id, q, limit),
-    queryFn: ({ signal }) => searchSessionTranscript(workspace, id, { limit, q }, signal),
-    enabled: !!id && q.length > 0,
-    placeholderData: keepPreviousData,
-    staleTime: SESSION_NAVIGATION_STALE_TIME_MS,
-    retry: false,
-  });
-}
-
-/** The operator-message outline over full retained history — one row per sent message. */
-export function sessionTranscriptOutlineOptions(workspace: string, id: string, enabled = true) {
-  return queryOptions({
-    queryKey: sessionKeys.transcriptOutline(workspace, id),
-    queryFn: ({ signal }) => fetchSessionTranscriptOutline(workspace, id, signal),
-    enabled: !!id && enabled,
-    placeholderData: keepPreviousData,
-    staleTime: SESSION_NAVIGATION_STALE_TIME_MS,
-    retry: (count, error) => !isSessionUnavailable(error) && count < 1,
-  });
-}
 
 export function sessionToolArtifactOptions(
   workspace: string,
   artifactURI: string,
-  enabled: boolean
+  enabled: boolean,
+  computerId?: ComputerId
 ) {
   return infiniteQueryOptions({
-    queryKey: sessionKeys.toolArtifact(workspace, artifactURI),
+    queryKey: sessionKeys.forComputer(computerId).toolArtifact(workspace, artifactURI),
     queryFn: ({ pageParam, signal }) =>
-      fetchToolArtifactPage(workspace, artifactURI, pageParam, TOOL_ARTIFACT_PAGE_BYTES, signal),
+      fetchToolArtifactPage(
+        workspace,
+        artifactURI,
+        pageParam,
+        TOOL_ARTIFACT_PAGE_BYTES,
+        signal,
+        computerId
+      ),
     initialPageParam: 0,
     getNextPageParam: lastPage => (lastPage.eof ? undefined : lastPage.next_offset),
     staleTime: Number.POSITIVE_INFINITY,

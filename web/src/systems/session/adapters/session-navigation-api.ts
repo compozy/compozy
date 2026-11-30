@@ -1,4 +1,5 @@
-import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
+import type { ComputerId } from "@/lib/computer-scope";
+import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
 import type {
   SessionTranscriptOutlineResponse,
@@ -24,15 +25,16 @@ export async function searchSessionTranscript(
   workspaceId: string,
   id: string,
   query: SessionTranscriptSearchQuery,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionTranscriptSearchResponse> {
   const { data, error, response } =
     workspaceId === ""
-      ? await apiClient.GET("/api/sessions/{session_id}/transcript/search", {
+      ? await apiClientFor(computerId).GET("/api/sessions/{session_id}/transcript/search", {
           params: { path: { session_id: id }, query: { ...query, all_profiles: true } },
           signal,
         })
-      : await apiClient.GET(
+      : await apiClientFor(computerId).GET(
           "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search",
           {
             params: {
@@ -51,15 +53,16 @@ export async function searchSessionTranscript(
 export async function fetchSessionTranscriptOutline(
   workspaceId: string,
   id: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionTranscriptOutlineResponse> {
   const { data, error, response } =
     workspaceId === ""
-      ? await apiClient.GET("/api/sessions/{session_id}/transcript/outline", {
+      ? await apiClientFor(computerId).GET("/api/sessions/{session_id}/transcript/outline", {
           params: { path: { session_id: id }, query: { all_profiles: true } },
           signal,
         })
-      : await apiClient.GET(
+      : await apiClientFor(computerId).GET(
           "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline",
           {
             params: { path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id } },

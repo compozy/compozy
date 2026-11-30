@@ -1,3 +1,4 @@
+import { sessionComputerOf } from "../lib/session-row-ref";
 import { useQuery } from "@tanstack/react-query";
 
 import { agentsListOptions } from "@/systems/agent";
@@ -13,14 +14,15 @@ import { useSessionRuntimeLabel, type SessionRuntimeLabel } from "./use-session-
  * agree on what runs next.
  */
 export function useSessionRowRuntimeLabel(session: SessionPayload): SessionRuntimeLabel {
+  const computerId = sessionComputerOf(session);
   const { current, next } = sessionRuntimeProjection(session.runtime);
   const defaults = useQuery({
-    ...agentsListOptions(session.workspace_id, session.profile_name),
+    ...agentsListOptions(session.workspace_id, session.profile_name, computerId),
     enabled: !current && !!session.profile_name,
     select: agents => agents.find(agent => agent.name === session.agent_name)?.effective_runtime,
   });
-  const runtime = useSessionRuntimeLabel(current ?? defaults.data);
-  const pending = useSessionRuntimeLabel(next);
+  const runtime = useSessionRuntimeLabel(current ?? defaults.data, computerId);
+  const pending = useSessionRuntimeLabel(next, computerId);
   if (!runtime) return { provider: "unknown", label: "Runtime not selected" };
   if (!pending || !current || !next) return runtime;
   // Labels leave speed out; a pending speed change names it on both sides so they differ.

@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
 
 import { sessionResolvedInteractionsOptions } from "../lib/query-options";
@@ -17,6 +18,9 @@ export function useSessionResolvedInteractions(
   sessionId: string,
   options: { enabled?: boolean; decidedRequestIds?: ReadonlySet<string> } = {}
 ): ReadonlyMap<string, SessionInteractionRecord> {
-  const query = useQuery(sessionResolvedInteractionsOptions(workspaceId, sessionId, options));
+  const computerId = useCurrentComputerId();
+  const query = useQuery(
+    sessionResolvedInteractionsOptions(workspaceId, sessionId, { ...options, computerId })
+  );
   return query.data ? resolvedInteractionsByRequest(query.data) : NO_RESOLVED_INTERACTIONS;
 }

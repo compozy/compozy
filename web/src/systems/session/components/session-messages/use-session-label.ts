@@ -1,3 +1,5 @@
+import type { ComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "@/systems/session/adapters/session-api-errors";
@@ -40,13 +42,14 @@ export function useSessionLabel({
   agentName,
   titleAtSend = null,
 }: SessionLabelInput): SessionMessageParty {
+  const computerId = useCurrentComputerId();
   const owner = useQuery({
-    ...sessionOwnerOptions(sessionId),
+    ...sessionOwnerOptions(sessionId, computerId),
     enabled: workspaceId === "" && sessionId !== "",
   });
   const resolvedWorkspaceId = workspaceId || ownerWorkspaceSelector(owner.data);
   const detail = useQuery({
-    ...sessionDetailOptions(resolvedWorkspaceId, sessionId),
+    ...sessionDetailOptions(resolvedWorkspaceId, sessionId, computerId),
     enabled: resolvedWorkspaceId !== "" && sessionId !== "",
     refetchInterval: false,
     retry: false,
@@ -54,14 +57,16 @@ export function useSessionLabel({
   const crossWorkspace = resolvedWorkspaceId !== "" && resolvedWorkspaceId !== currentWorkspaceId;
   const userDestination = resolvedWorkspaceId === "@user";
   const workspace = useWorkspace(resolvedWorkspaceId, {
+    computerId,
     enabled: crossWorkspace && !userDestination,
   });
   const agentLabelOf = useSessionAgentLabelOf({
+    computerId,
     enabled: detail.data !== undefined && sessionTitleNamesAgent(detail.data),
     workspace: detail.data?.workspace_id,
     profile: detail.data?.profile_name,
   });
-  const alwaysOn = useAlwaysOnIdentity(sessionId);
+  const alwaysOn = useAlwaysOnIdentity(sessionId, computerId);
   const labelRead = workspaceId === "" && !owner.data ? owner : detail;
   const { title, pending } = sessionLabelTitle(
     { data: detail.data, error: labelRead.error, isError: labelRead.isError },
@@ -84,8 +89,8 @@ export function useSessionLabel({
 }
 
 /** An always-on agent's current main speaks as the agent, not as its session (S12). */
-function useAlwaysOnIdentity(sessionId: string): ReportAgent | null {
-  const alwaysOn = useAgentInstances().find(
+function useAlwaysOnIdentity(sessionId: string, computerId: ComputerId): ReportAgent | null {
+  const alwaysOn = useAgentInstances(computerId).find(
     instance => sessionId !== "" && instance.main_session_id === sessionId
   );
   return alwaysOn ? reportAgent(alwaysOn, alwaysOn.agent_name) : null;

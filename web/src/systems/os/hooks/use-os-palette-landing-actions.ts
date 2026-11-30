@@ -1,3 +1,9 @@
+import {
+  sessionWindowInstanceKey,
+  sessionWindowRouteComputer,
+} from "../lib/session-window-identity";
+import { matchSessionInstance } from "../lib/app-catalog";
+import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
 import {
   consumeChooseSessionTerminalQuote,
@@ -82,8 +88,14 @@ export function useOsPaletteLandingActions({
     if (session.busy) return;
     consumeChooseSessionTerminalQuote(session.sessionId);
     const binding = ownerDataScope(session.workspaceId);
+    const remote = isRemoteComputerId(session.computerId);
     // Under All projects the session opens in place; only a focused destination switches.
-    if (dataScope !== null && dataScope.kind !== "all" && !sameDataScope(dataScope, binding)) {
+    if (
+      !remote &&
+      dataScope !== null &&
+      dataScope.kind !== "all" &&
+      !sameDataScope(dataScope, binding)
+    ) {
       const name =
         binding.kind === "user"
           ? DESTINATION_COPY.user
@@ -96,6 +108,7 @@ export function useOsPaletteLandingActions({
       sessionId: session.sessionId,
       agentName: session.agentName,
       workspaceId: session.workspaceId,
+      ...(remote ? { computerId: session.computerId } : {}),
     });
   };
 
@@ -114,7 +127,11 @@ export function useOsPaletteLandingActions({
         close();
         pickDestination({
           app: "session",
-          instanceKey: session.sessionId,
+          instanceKey: sessionWindowInstanceKey(
+            session.sessionId,
+            normalizeComputerId(session.computerId)
+          ),
+
           // The All projects desktop binds the window to the session's own scope.
           route:
             dataScope?.kind === "all"
@@ -127,10 +144,22 @@ export function useOsPaletteLandingActions({
       close();
     },
     linkSession: (sessionId: string) => {
+      const state = manager.getState();
+      const window = state.focusedId ? state.windows[state.focusedId] : undefined;
+      const computerId = sessionWindowRouteComputer(window?.route);
       close();
+      if (window && isRemoteComputerId(computerId)) {
+        if (window.instanceKey !== sessionId) return;
+        const id = matchSessionInstance(window.route.pathname);
+        if (id) requestSessionLinkDialog(id, computerId);
+        return;
+      }
       requestSessionLinkDialog(sessionId);
     },
     moveSession: (sessionId: string) => {
+      const state = manager.getState();
+      const route = state.focusedId ? state.windows[state.focusedId]?.route : undefined;
+      if (isRemoteComputerId(sessionWindowRouteComputer(route))) return;
       close();
       requestSessionParentPicker(sessionId);
     },

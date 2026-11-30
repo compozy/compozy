@@ -20,6 +20,7 @@ import { useActiveWorkspace } from "@/systems/workspace";
 import { useSessionDeletionPending, useSessionDeletedByOperator } from "./use-session-actions";
 
 interface UseSessionsOptions {
+  computerId?: ComputerId;
   enabled?: boolean;
   filters?: Omit<
     SessionListFilters,
@@ -36,10 +37,10 @@ export function useSessions(workspace: string | null = null, options?: UseSessio
   const filters = normalizeSessionListFilters({
     ...options?.filters,
     ...(workspace ? { workspace_id: workspace } : { all_workspaces: true }),
-    ...params,
+    ...(isRemoteComputerId(options?.computerId) ? { all_profiles: true } : params),
   });
   const query = useInfiniteQuery({
-    ...sessionsListOptions(filters),
+    ...sessionsListOptions(filters, options?.computerId),
     enabled: options?.enabled ?? true,
   });
 
@@ -50,11 +51,21 @@ export function useSessions(workspace: string | null = null, options?: UseSessio
   };
 }
 
-export function useSession(id: string) {
+export function useSession(id: string, explicitComputerId?: ComputerId) {
+  const computerId = useCurrentComputerId(explicitComputerId);
   const { params } = useProfileReadScope();
-  const pending = useSessionDeletionPending(id);
-  const deleted = useSessionDeletedByOperator(id);
-  return useQuery(sessionScopedDetailOptions(id, params, { enabled: !pending && !deleted }));
+  const pending = useSessionDeletionPending(id, computerId);
+  const deleted = useSessionDeletedByOperator(id, computerId);
+  return useQuery(
+    sessionScopedDetailOptions(
+      id,
+      isRemoteComputerId(computerId) ? { all_profiles: true } : params,
+      {
+        computerId,
+        enabled: !pending && !deleted,
+      }
+    )
+  );
 }
 
 /**

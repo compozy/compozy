@@ -34,7 +34,7 @@ import { connectRouterEntries, RouterEntryBridge } from "../lib/router-entry-bri
 import { RoutingEntryLedger } from "../lib/routing-entry-ledger";
 import { subscribeWorkspaceSwitchBarrier } from "../lib/workspace-switch-barrier";
 import { WindowManagerRuntime } from "../runtime/window-manager-runtime";
-import { selectFocusedSessionId } from "./use-focused-session-id";
+import { selectFocusedSessionComputer, selectFocusedSessionId } from "./use-focused-session-id";
 import { useGlobalShortcutReconciliation } from "./use-global-shortcut-reconciliation";
 import { useProfileSwitchWindowSweep } from "./use-profile-switch-window-sweep";
 import { useWindowScopePruning } from "./use-window-scope-pruning";
@@ -150,10 +150,11 @@ export function useDesktopChrome(
   // Every history change reaches the ledger as it happens, before the router reports its route.
   useEffect(() => connectRouterEntries(router, bridge, entries), [router, bridge, entries]);
   const focusedSessionId = useAtom(manager.projectionAtom, selectFocusedSessionId);
+  const focusedSessionComputer = useAtom(manager.projectionAtom, selectFocusedSessionComputer);
   const destinationRoute = useAtom(manager.projectionAtom, state =>
     selectPaletteDestinationRoute(state, paletteIntent?.windowId)
   );
-  const focusedSession = useSession(focusedSessionId ?? "");
+  const focusedSession = useSession(focusedSessionId ?? "", focusedSessionComputer);
 
   useEffect(() => {
     manager.start();

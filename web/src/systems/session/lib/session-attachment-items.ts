@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import {
   attachmentExtensionMark,
   formatAttachmentSize,
@@ -154,7 +155,8 @@ export function userMessageAttachmentItems(
   content: unknown,
   metadata: unknown,
   workspaceId: string,
-  sessionId: string
+  sessionId: string,
+  computerId?: ComputerId
 ): SessionAttachmentItem[] {
   if (!Array.isArray(content)) {
     return [];
@@ -167,7 +169,7 @@ export function userMessageAttachmentItems(
     if (!fields) continue;
     const attachmentId = sessionAttachmentIdFromURI(fields.uri);
     if (!attachmentId) continue;
-    const href = sessionAttachmentBytesURL(workspaceId, sessionId, fields.uri);
+    const href = sessionAttachmentBytesURL(workspaceId, sessionId, fields.uri, computerId);
     if (!href) continue;
     const meta = metaById.get(attachmentId) ?? fields.meta;
     if (isImageMediaType(fields.mediaType)) {

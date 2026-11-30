@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /**
  * S11: asks from sessions this agent started, on its main session. Answering here is the same as
  * answering there: decisions go to the original session and request.
@@ -53,19 +55,27 @@ function RelayedAsk({
   onDecided: (receipt: { allowed: boolean; subject: string; agent: string }) => void;
   workspaceId: string;
 }) {
+  const computerId = useCurrentComputerId();
   const permission = relayedRequest(ask);
   const { data: session } = useSession(ask.session_id);
   const name = session?.agent_name ?? "";
   const agent = reportAgent(
-    instances.find(candidate => candidate.agent_name === name),
+    instances.find(
+      candidate =>
+        candidate.agent_name === name &&
+        candidate.workspace_id === session?.workspace_id &&
+        candidate.profile_id === session?.profile_id
+    ),
     name || "An agent"
   );
   const [now] = useState(() => Date.now());
   const subject = ask.title ?? null;
+  const canDecide = !!session || !isRemoteComputerId(computerId);
   const { decide, decisionOptions, isResolved, isSubmitting } = usePermissionDock({
     permission,
     sessionId: ask.session_id,
-    workspaceId,
+    workspaceId: session ? (session.workspace_id ?? "") : workspaceId,
+    enabled: canDecide,
     onResolved: decision =>
       onDecided({
         allowed: decision.startsWith("allow"),
@@ -92,7 +102,7 @@ function RelayedAsk({
       }
       countLabel={countLabel}
       decide={decide}
-      decisionOptions={decisionOptions}
+      decisionOptions={canDecide ? decisionOptions : []}
       isSubmitting={isSubmitting}
       origin={
         <span className="truncate text-small-body text-muted-foreground">

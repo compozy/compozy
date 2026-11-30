@@ -1,4 +1,5 @@
-import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
+import type { ComputerId } from "@/lib/computer-scope";
+import { apiClientFor, apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 
 import { throwSessionRequestError } from "./session-api-errors";
@@ -25,9 +26,10 @@ export async function fetchSessionProcesses(
   workspaceId: string,
   sessionId: string,
   profile: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionProcessesResponse> {
-  const { data, error, response } = await apiClient.GET(
+  const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/processes",
     {
       params: {
@@ -51,9 +53,10 @@ export async function terminateSessionProcesses(
   workspaceId: string,
   sessionId: string,
   profile: string,
-  request: TerminateSessionProcessesRequest
+  request: TerminateSessionProcessesRequest,
+  computerId?: ComputerId
 ): Promise<TerminateSessionProcessesResponse> {
-  const { data, error, response } = await apiClient.POST(
+  const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/processes/terminate",
     {
       params: {

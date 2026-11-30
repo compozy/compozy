@@ -1,4 +1,5 @@
-import { daemonFetch } from "@/lib/api-client";
+import type { ComputerId } from "@/lib/computer-scope";
+import { computerApiPath, daemonFetch } from "@/lib/api-client";
 
 import type { SessionPayload } from "../types";
 import { SessionApiError, throwSessionRequestError } from "./session-api-errors";
@@ -36,11 +37,15 @@ export async function rewindSession(
   id: string,
   profile: string,
   params: SessionRewindRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionRewindResult> {
   const request = new Request(
     new URL(
-      `/api/workspaces/${encodeURIComponent(sessionWorkspacePath(workspaceId))}/sessions/${encodeURIComponent(id)}/rewind?${new URLSearchParams({ profile })}`,
+      computerApiPath(
+        computerId,
+        `/api/workspaces/${encodeURIComponent(sessionWorkspacePath(workspaceId))}/sessions/${encodeURIComponent(id)}/rewind?${new URLSearchParams({ profile })}`
+      ),
       typeof window === "undefined" ? "http://localhost" : window.location.origin
     ),
     {

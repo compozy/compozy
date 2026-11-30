@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useEffect } from "react";
 import { useSelector } from "@xstate/store-react";
 import { useAui, useAuiState } from "@assistant-ui/react";
@@ -42,6 +44,8 @@ export function useSessionPageControls(
   session: SessionPayload,
   options: UseSessionPageControlsOptions = {}
 ) {
+  const computerId = useCurrentComputerId(session.computerId);
+  const remote = isRemoteComputerId(computerId);
   const aui = useAui();
   const queryClient = useQueryClient();
   const workspaceId = options.workspaceId ?? "";
@@ -60,7 +64,7 @@ export function useSessionPageControls(
     promptControlsAvailable,
     userControllable,
   } = sessionPromptFlags(session, isRunning);
-  const bindingKey = `${workspaceId}\u0000${sessionId}`;
+  const bindingKey = `${computerId}\u0000${workspaceId}\u0000${sessionId}`;
   const { store } = useStoreBinding(bindingKey, () =>
     createSessionPageControlsLogic().createStore()
   );
@@ -96,10 +100,14 @@ export function useSessionPageControls(
         // outcome and enters the store as evidence. The reread that carries the
         // lifecycle evidence belongs to TanStack Query: a refetch failure lands
         // in query state and is logged, never on the accepted stop.
-        const verdict = await cancelSessionPrompt(workspaceId, sessionId);
-        invalidateSessionMutationQueries(queryClient, workspaceId, sessionId).catch(error => {
-          console.error("Failed to reread the session after cancelling its prompt", error);
-        });
+        const verdict = await (remote
+          ? cancelSessionPrompt(workspaceId, sessionId, undefined, computerId)
+          : cancelSessionPrompt(workspaceId, sessionId));
+        invalidateSessionMutationQueries(queryClient, workspaceId, sessionId, computerId).catch(
+          error => {
+            console.error("Failed to reread the session after cancelling its prompt", error);
+          }
+        );
         return verdict;
       },
       failureMessage: "Failed to stop the current prompt.",
@@ -140,6 +148,7 @@ export function useSessionPageControls(
           workspace_id: session.workspace_id,
           profile_name: session.profile_name,
           wait: retry,
+          ...(remote ? { computerId } : {}),
           ...(policy ? { processes: policy } : {}),
         }),
       failureMessage: null,
@@ -164,7 +173,7 @@ export function useSessionPageControls(
   };
 
   const handleClear = () => {
-    if (controlsBusy || !userControllable || effectiveRunning) {
+    if (remote || controlsBusy || !userControllable || effectiveRunning) {
       return;
     }
 
@@ -176,7 +185,7 @@ export function useSessionPageControls(
   };
 
   return {
-    canClear,
+    canClear: !remote && canClear,
     canPrompt,
     canRetryStop: userControllable,
     allowBusyInput: canPrompt,

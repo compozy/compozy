@@ -16,7 +16,16 @@ The controller needs the signed release assets for the version under test. Befor
 3. Verify `compozy service status --json` on the VM and `compozy computer status <name> --json` on the controller. Run `compozy session new --computer <name> --workspace '<absolute path on the VM>' --agent general` with a workspace registered on the VM. Send a prompt with `compozy session prompt <session_id> --computer <name> "<message>"`. Quit the controller as soon as the command confirms acceptance. Restart the controller and use `compozy session history <session_id> --computer <name> --json` to verify that the reply was recorded after the controller quit.
 4. Interrupt a second setup before linking. Repeat the add command and verify it resumes at the first incomplete step. Cancel it and verify the slot becomes available before another add proceeds.
 5. Rotate a trusted VM host key and verify the controller reports `ssh_host_key_changed`. Confirm the previously trusted key stays pinned.
-6. Open the remote session in the controller's Web app. Check that its Goal, clarification, composer commands, linked work, prompt queue, side chats, and inspector usage load from the remote computer. Switch to a local session and verify that each window keeps its own data.
+6. Open an always-on agent's main session on the SSH computer.
+   - Check the project name and the agent's main-session identity in the header.
+   - Check the remote providers and models in the runtime selector. Select a runtime.
+   - Reopen the session. Check that the selector shows the saved runtime.
+   - Check that the report feed shows a report from the remote instance.
+   - Open the `@` picker. Check the agent, session, and file results against the remote project.
+   - Open an ordinary session on the same computer. Check that its transcript and outline show the remote conversation.
+   - Check that Goal, clarification, composer commands, linked work, prompt queue, side chats, and inspector usage load.
+   - Switch to a local session. Check that each window shows its own data.
+   - Check the controller log for requests that contain a remote workspace or session ID. Check that each uses the computer bridge prefix.
 7. With SSH connected and a lingering-service warning present, enable Auto, turn off local execution, and start a session for a matching project. Verify Auto selects the SSH computer when its resources allow the session.
 8. With an incompatible SSH computer, interrupt the controller's connection to GitHub Releases and
    start the update from Settings. Verify that the alert links to the releases and directs the

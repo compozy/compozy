@@ -88,7 +88,8 @@ export function useSessionBusyInputControls({
   const queuedPrompts: QueuedPrompt[] = queuedPromptsFromInputs(
     inputs.data?.inputs,
     workspaceId,
-    sessionId
+    sessionId,
+    computerId
   );
   const pending =
     isBusyInputPending(store.getSnapshot().context) ||

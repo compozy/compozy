@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
 
 import { agentInstanceProjectedReportsOptions, useAgentInstances } from "@/systems/agent";
@@ -18,10 +19,11 @@ function isProjected(data: SessionReportData) {
  * keep, stand as published.
  */
 export function useProjectedReport(published: SessionReportData) {
-  const instances = useAgentInstances();
+  const computerId = useCurrentComputerId();
+  const instances = useAgentInstances(computerId);
   const instance = instances.find(candidate => candidate.id === published.instance_id);
   const { data: projected } = useQuery({
-    ...agentInstanceProjectedReportsOptions(instance ?? NO_INSTANCE),
+    ...agentInstanceProjectedReportsOptions(instance ?? NO_INSTANCE, computerId),
     enabled: Boolean(instance) && isProjected(published),
     select: reports => reports.find(report => report.id === published.report_id) ?? null,
   });

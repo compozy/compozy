@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Dispatch,
@@ -246,12 +247,13 @@ export function useSessionNavigationHost({
   readVisibleMessageIds,
   scrollToMessage,
 }: SessionNavigationHostOptions): SessionNavigationHost {
+  const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
-  const transcriptKey = sessionKeys.transcript(workspaceId, sessionId);
+  const transcriptKey = sessionKeys.forComputer(computerId).transcript(workspaceId, sessionId);
   // A second observer on the canonical transcript query: same cache, no reread
   // of its own — only the continuation (`fetchNextPage`) for jump loading.
   const transcript = useInfiniteQuery({
-    ...sessionTranscriptOptions(workspaceId, sessionId),
+    ...sessionTranscriptOptions(workspaceId, sessionId, computerId),
     notifyOnChangeProps: ["data"],
     refetchOnMount: false,
     refetchOnReconnect: false,

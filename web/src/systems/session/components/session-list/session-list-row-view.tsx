@@ -23,7 +23,7 @@ import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import type { SessionRowLayoutMenu } from "../../lib/session-menu-tree";
 import { sessionWaitingOn } from "../../lib/session-pull-request";
 import { rowMeta } from "../../lib/session-row-meta";
-import { sessionComputerOf, sessionRowKey } from "../../lib/session-row-ref";
+import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListAgentMark } from "./session-list-agent-mark";
@@ -158,6 +158,7 @@ export function SessionListRowView(props: SessionListRowViewProps) {
     >
       <SessionListRowBody
         {...props}
+        session={withSessionComputer(session, effectiveComputerId)}
         computer={computer}
         rowKey={rowKey}
         selected={selected}
@@ -200,6 +201,7 @@ function SessionListRowBody({
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {
+    computerId: session.computerId,
     workspace: session.workspace_id,
     profile: session.profile_name,
   });

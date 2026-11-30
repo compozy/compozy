@@ -1,3 +1,4 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
 
@@ -52,6 +53,7 @@ export async function redirectSessionPermalinkRoute({
     resolution = await resolveSessionPermalink({
       queryClient: context.queryClient,
       sessionId: params.id,
+      computerId: search.computer,
     });
   } catch (error) {
     return {
@@ -84,7 +86,10 @@ export async function redirectSessionPermalinkRoute({
   throw redirect({
     to: "/agents/$name/sessions/$id",
     params: { name: resolution.session.agent_name, id: resolution.session.id },
-    search: resolution.binding ? { workspace: resolution.binding } : {},
+    search: {
+      ...(resolution.binding ? { workspace: resolution.binding } : {}),
+      ...(isRemoteComputerId(search.computer) ? { computer: search.computer } : {}),
+    },
     replace: true,
   });
 }
@@ -92,10 +97,22 @@ export async function redirectSessionPermalinkRoute({
 export async function resolveSessionPermalink({
   queryClient,
   sessionId,
+  computerId,
 }: {
   queryClient: QueryClient;
   sessionId: string;
+  computerId?: ComputerId;
 }): Promise<SessionPermalinkResolution> {
+  if (isRemoteComputerId(computerId)) {
+    const session = await queryClient.ensureQueryData(
+      sessionScopedDetailOptions(sessionId, { all_profiles: true }, { computerId })
+    );
+    return {
+      status: "resolved",
+      session,
+      binding: windowBindingValue(ownerDataScope(session.workspace_id)),
+    };
+  }
   // Session windows belong to the mounted desktop's partition; the All
   // projects desktop opens any session in place, bound to its own scope.
   const ownership = sessionRouteOwnership(await resolveActiveWorkspaceSelection(queryClient));

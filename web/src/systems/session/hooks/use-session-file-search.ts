@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
@@ -42,9 +43,12 @@ export function useSessionFileSearch({
   query: string;
   enabled: boolean;
 }): SessionFileSearchView {
+  const computerId = useCurrentComputerId();
   const trimmed = query.trim();
   const debounced = useDebouncedValue(trimmed, SESSION_MENTION_DEBOUNCE_MS);
-  const search = useQuery(sessionFileSearchOptions(workspaceId, sessionId, debounced, enabled));
+  const search = useQuery(
+    sessionFileSearchOptions(workspaceId, sessionId, debounced, enabled, undefined, computerId)
+  );
   const entries = search.data?.entries ?? NO_ENTRIES;
   const status: SessionMentionSourceStatus = search.isError
     ? "error"

@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
@@ -14,12 +16,22 @@ import type { SessionPayload } from "../types";
  * A failed refresh keeps the cached facts and says why in a toast.
  */
 export function useSessionPullRequestRefresh(
-  session: Pick<SessionPayload, "id" | "workspace_id" | "profile_name">
+  session: Pick<SessionPayload, "id" | "workspace_id" | "profile_name" | "computerId">
 ) {
+  const computerId = useCurrentComputerId(session.computerId);
+  const keys = sessionKeys.forComputer(computerId);
   const queryClient = useQueryClient();
   const workspaceId = session.workspace_id ?? "";
   const mutation = useMutation<SessionPullRequestRefreshResult, Error>({
-    mutationFn: () => refreshSessionPullRequest(session.id, session.profile_name || undefined),
+    mutationFn: () =>
+      isRemoteComputerId(computerId)
+        ? refreshSessionPullRequest(
+            session.id,
+            session.profile_name || undefined,
+            undefined,
+            computerId
+          )
+        : refreshSessionPullRequest(session.id, session.profile_name || undefined),
     onSuccess: result => {
       const merge = (current: SessionPayload | undefined) =>
         current && {
@@ -28,11 +40,8 @@ export function useSessionPullRequestRefresh(
           pull_request: result.pull_request,
           pull_request_lookup: result.pull_request_lookup,
         };
-      queryClient.setQueryData<SessionPayload>(sessionKeys.detail(workspaceId, session.id), merge);
-      queryClient.setQueriesData<SessionPayload>(
-        { queryKey: sessionKeys.byIdRoot(session.id) },
-        merge
-      );
+      queryClient.setQueryData<SessionPayload>(keys.detail(workspaceId, session.id), merge);
+      queryClient.setQueriesData<SessionPayload>({ queryKey: keys.byIdRoot(session.id) }, merge);
       const lookup = result.pull_request_lookup;
       if (lookup?.state === "error")
         toast.error(pullRequestCauseText(lookup.cause, lookup.retry_after));
@@ -40,7 +49,8 @@ export function useSessionPullRequestRefresh(
     onError: error => {
       toast.error(error.message || "Couldn't refresh the pull request.");
     },
-    onSettled: () => invalidateSessionMutationQueries(queryClient, workspaceId, session.id),
+    onSettled: () =>
+      invalidateSessionMutationQueries(queryClient, workspaceId, session.id, computerId),
   });
   return {
     refreshing: mutation.isPending,

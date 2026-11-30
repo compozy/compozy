@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { MessagePrimitive, useAuiState } from "@assistant-ui/react";
 import { AlarmClock } from "@compozy/ui/icons";
 
@@ -73,11 +74,13 @@ export function SessionAgentMessage({ origin }: { origin: SessionMessageOrigin }
   });
   const onOpen = useSessionMessageOpen();
   const steer = useSteerProvenance().forMessage(message);
+  const computerId = useCurrentComputerId();
   const attachments = userMessageAttachmentItems(
     message.content,
     message.metadata,
     workspaceId,
-    context?.sessionId ?? ""
+    context?.sessionId ?? "",
+    computerId
   );
   return (
     <MessagePrimitive.Root

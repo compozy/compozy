@@ -373,6 +373,7 @@ function SessionBoardCardFooter({
   creatorBadge: ReactNode;
 }) {
   const agent = useAgentIdentityView(session.agent_name, {
+    computerId: session.computerId,
     workspace: session.workspace_id,
     profile: session.profile_name,
   });

@@ -1,3 +1,5 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 /**
  * One `session.report` in the transcript. It starts no turn; a pick goes through the daemon, and
  * the other actions send ordinary prompts.
@@ -63,9 +65,10 @@ function FailureReport({
   instance: AgentInstancePayload | undefined;
 }) {
   const navigate = useNavigate();
+  const computerId = useCurrentComputerId();
   const { detail } = reportPayload(data);
   const { data: checkIns } = useQuery({
-    ...agentInstanceCheckInsOptions(instance ?? NO_INSTANCE),
+    ...agentInstanceCheckInsOptions(instance ?? NO_INSTANCE, computerId),
     enabled: Boolean(instance),
   });
   const ticks = [...(checkIns?.check_ins ?? [])].reverse();
@@ -83,7 +86,7 @@ function FailureReport({
           <AskButton prompt="Try that check again and tell me what stopped it.">
             Try again
           </AskButton>
-          {instance ? (
+          {instance && !isRemoteComputerId(computerId) ? (
             <Button
               onClick={() =>
                 void navigate({
@@ -296,10 +299,11 @@ function ReportBody({
 }
 
 export function SessionReportPart({ data: published }: { data: SessionReportData }) {
+  const computerId = useCurrentComputerId();
   const { data, instance, instances } = useProjectedReport(published);
   const agent = reportAgent(instance, "Your agent");
   const { data: away } = useQuery({
-    ...agentInstanceAwayOptions(instance ?? NO_INSTANCE),
+    ...agentInstanceAwayOptions(instance ?? NO_INSTANCE, computerId),
     enabled: Boolean(instance),
   });
   const [now] = useState(() => Date.now());
@@ -313,7 +317,7 @@ export function SessionReportPart({ data: published }: { data: SessionReportData
   const resumable = agentInstancePausedUnattended(instance) ? instance : undefined;
   const leads = digest?.firstReportId === data.report_id;
   const { data: indeterminate } = useQuery({
-    ...agentInstanceIndeterminateReportsOptions(instance ?? NO_INSTANCE),
+    ...agentInstanceIndeterminateReportsOptions(instance ?? NO_INSTANCE, computerId),
     enabled: Boolean(instance),
   });
   const unsure = indeterminate?.some(report => report.id === data.report_id) ?? false;

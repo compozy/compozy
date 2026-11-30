@@ -1,3 +1,4 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -12,7 +13,7 @@ import { mcpScopeEscalationScopes, normalizeMCPAuthScopes } from "../lib/mcp-aut
 import { mcpPanelAnchor, type MCPPanelAnchor } from "../lib/mcp-panel-anchor";
 import { openMCPSignInWindow, type MCPSignInWindow } from "../lib/mcp-sign-in-window";
 import type { SettingsMCPAuthFilter, SettingsMCPServerEntry } from "../types";
-import { useBeginMCPAuth, useExchangeMCPAuth } from "./use-settings-mutations";
+import { useBeginMCPAuth, useExchangeMCPAuth } from "./use-mcp-auth-mutations";
 
 export type { MCPAuthorizePriorStatus, MCPAuthorizeState };
 export type MCPAuthorizePhase = MCPAuthorizeState["phase"];
@@ -28,13 +29,15 @@ export function isMCPAuthorizePending(phase: MCPAuthorizePhase): boolean {
 const mcpAuthorizeLogic = createMCPAuthorizeLogic();
 
 interface MCPAuthorizeOptions {
+  computerId?: ComputerId;
   dismissOnConfirmation?: boolean;
   onConfirmed?: (server: string, filter: SettingsMCPAuthFilter) => void;
 }
 
 export function useMCPAuthorize(options: MCPAuthorizeOptions = {}) {
-  const beginMutation = useBeginMCPAuth();
-  const exchangeMutation = useExchangeMCPAuth();
+  const mode = isRemoteComputerId(options.computerId) ? "manual" : "automatic";
+  const beginMutation = useBeginMCPAuth(options.computerId);
+  const exchangeMutation = useExchangeMCPAuth(options.computerId);
   const store = useStore(mcpAuthorizeLogic);
   const state = useSelector(store, snapshot => snapshot.context);
   const [anchor, setAnchor] = useState<MCPPanelAnchor | null>(null);
@@ -118,19 +121,20 @@ export function useMCPAuthorize(options: MCPAuthorizeOptions = {}) {
         approvedScopes,
         dismissOnConfirmation: options.dismissOnConfirmation ?? false,
         server: server.name,
+        mode,
         prior,
         filter,
       });
       return;
     }
-    reserveSignInWindow();
+    if (mode === "automatic") reserveSignInWindow();
     store.trigger.authorizeRequested({
       begin: beginExecution,
       dismissOnConfirmation: options.dismissOnConfirmation ?? false,
       server: server.name,
       prior,
       filter,
-      mode: "automatic",
+      mode,
     });
   };
 
@@ -151,8 +155,9 @@ export function useMCPAuthorize(options: MCPAuthorizeOptions = {}) {
     anchor: activeState ? anchor : null,
     requestAuthorize,
     confirmScopeEscalation: () => {
-      if (store.getSnapshot().context.phase !== "reviewing_scopes") return;
-      reserveSignInWindow();
+      const current = store.getSnapshot().context;
+      if (current.phase !== "reviewing_scopes") return;
+      if (current.mode === "automatic") reserveSignInWindow();
       store.trigger.scopeEscalationConfirmed({ begin: beginExecution });
     },
     retryBegin: () => {

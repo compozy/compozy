@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   terminalBlockedRememberedDecisions,
   terminalIdFromDetail,
@@ -41,6 +42,7 @@ export function PermissionDock({
   countLabel,
   onResolved,
 }: PermissionDockProps) {
+  const computerId = useCurrentComputerId();
   // The runtime classification governs both the visible actions and keyboard
   // shortcuts. A hidden remembered decision must not remain reachable by key.
   const terminalDetail = terminalPermissionDetail(
@@ -59,12 +61,18 @@ export function PermissionDock({
     });
   const session = useSession(sessionId);
   const sessionAgent = session.data?.agent_name?.trim() ?? "";
-  const agent = useAgentIdentityView(sessionAgent, { workspace: workspaceId });
+  const agent = useAgentIdentityView(sessionAgent, {
+    workspace: workspaceId,
+    profile: session.data?.profile_name,
+    computerId,
+    enabled: Boolean(sessionAgent),
+  });
   const agentName = sessionAgent ? agent.label : "The agent";
   const catalogTitle = useKnownTerminalTitle(
     workspaceId,
     session.data?.profile_name,
-    terminalDetail ? terminalIdFromDetail(terminalDetail) : null
+    terminalDetail ? terminalIdFromDetail(terminalDetail) : null,
+    computerId
   );
 
   if (isResolved || isUnavailable) {

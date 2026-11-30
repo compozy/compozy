@@ -32,11 +32,17 @@ export type SettingsSectionKey = SettingsSectionName | SettingsSectionSlug;
 
 export function settingsKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const all = computerQueryKey(normalizeComputerId(computerId), "settings");
+  const collections = () => [...all, "collection"] as const;
+  const mcpRoot = () => [...collections(), "mcp-servers"] as const;
+  const mcpLists = () => [...mcpRoot(), "list"] as const;
   const sections = () => [...all, "section"] as const;
   const section = (name: SettingsSectionKey) => [...sections(), name] as const;
 
   return {
     all,
+    collections,
+    mcpRoot,
+    mcpLists,
     sections,
     section,
   };
@@ -105,7 +111,7 @@ export const settingsKeys = {
 
   rolesStatus: () => [...settingsKeys.all, "roles-status"] as const,
 
-  collections: () => [...settingsKeys.all, "collection"] as const,
+  collections: settingsKeysFor().collections,
 
   providersRoot: () => [...settingsKeys.collections(), "providers"] as const,
   providersList: () => [...settingsKeys.providersRoot(), "list"] as const,
@@ -121,11 +127,11 @@ export const settingsKeys = {
       normalizeText(filter.profile),
     ] as const,
 
-  mcpRoot: () => [...settingsKeys.collections(), "mcp-servers"] as const,
-  mcpLists: () => [...settingsKeys.mcpRoot(), "list"] as const,
-  mcpDetail: (name: string, filter: SettingsMCPServerGetFilter = {}) =>
+  mcpRoot: settingsKeysFor().mcpRoot,
+  mcpLists: settingsKeysFor().mcpLists,
+  mcpDetail: (name: string, filter: SettingsMCPServerGetFilter = {}, computerId?: ComputerId) =>
     [
-      ...settingsKeys.mcpRoot(),
+      ...settingsKeysFor(computerId).mcpRoot(),
       "detail",
       normalizeText(name),
       filter.scope ?? "",
@@ -133,9 +139,9 @@ export const settingsKeys = {
       normalizeText(filter.profile),
       normalizeText(filter.owner),
     ] as const,
-  mcpList: (filter: SettingsMCPServerListFilter = {}) =>
+  mcpList: (filter: SettingsMCPServerListFilter = {}, computerId?: ComputerId) =>
     [
-      ...settingsKeys.mcpLists(),
+      ...settingsKeysFor(computerId).mcpLists(),
       filter.scope ?? "",
       normalizeText(filter.workspace_id),
       normalizeText(filter.profile),

@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 
 import { fetchSessionInheritedTranscript } from "../adapters/session-api";
@@ -97,15 +98,20 @@ export function isInheritedTranscriptUnavailable(error: unknown): boolean {
  * never grows, so nothing refetches it on focus; a source that moved under an
  * older page fails that page instead of mixing two histories.
  */
-export function sessionInheritedTranscriptOptions(workspaceId: string, sessionId: string) {
+export function sessionInheritedTranscriptOptions(
+  workspaceId: string,
+  sessionId: string,
+  computerId?: ComputerId
+) {
   return infiniteQueryOptions({
-    queryKey: sessionKeys.inheritedTranscript(workspaceId, sessionId),
+    queryKey: sessionKeys.forComputer(computerId).inheritedTranscript(workspaceId, sessionId),
     queryFn: async ({ pageParam, signal }) => {
       const response = await fetchSessionInheritedTranscript(
         workspaceId,
         sessionId,
         { ...transcriptPageRequest(pageParam), limit: INHERITED_TRANSCRIPT_PAGE_LIMIT },
-        signal
+        signal,
+        computerId
       );
       if (!transcriptPageMatchesFence(response, pageParam)) {
         throw new Error("The source conversation changed while loading earlier messages");

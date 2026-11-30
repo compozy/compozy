@@ -21,11 +21,16 @@ export function useSessionOrigin(
   session: SessionPayload,
   workspaceId: string
 ): SessionOriginView | null {
-  const titleOf = useSessionTitleOf();
+  const computerId = sessionComputerOf(session);
+  const titleOf = useSessionTitleOf({
+    workspace: session.workspace_id ?? null,
+    profile: session.profile_name,
+    computerId,
+  });
   const kind = sessionOriginKind(session);
   const parentId = session.lineage?.parent_session_id?.trim() ?? "";
   const parentQuery = useQuery({
-    ...sessionDetailOptions(workspaceId, parentId, sessionComputerOf(session)),
+    ...sessionDetailOptions(workspaceId, parentId, computerId),
     enabled: kind !== null && workspaceId !== "" && parentId !== "",
     refetchInterval: false,
     retry: false,

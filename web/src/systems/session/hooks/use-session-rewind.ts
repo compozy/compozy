@@ -1,3 +1,6 @@
+import { withSessionComputer } from "../lib/session-row-ref";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useRef } from "react";
 import type { SessionRewindRequest } from "../adapters/session-rewind-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -18,10 +21,11 @@ export interface SessionRewindVariables {
 function rewindFence(
   queryClient: ReturnType<typeof useQueryClient>,
   workspaceId: string,
-  sessionId: string
+  sessionId: string,
+  computerId: ComputerId
 ) {
   const transcript = queryClient.getQueryData<SessionTranscriptData>(
-    sessionKeys.transcript(workspaceId, sessionId)
+    sessionKeys.forComputer(computerId).transcript(workspaceId, sessionId)
   );
   const head = transcript?.pages[0];
   if (!head) {
@@ -46,18 +50,26 @@ function rewindFence(
  * cached profile names cannot survive a profile rename.
  */
 export function useSessionRewind(workspaceId: string) {
+  const computerId = useCurrentComputerId();
+  const keys = sessionKeys.forComputer(computerId);
   const queryClient = useQueryClient();
   const attempt = useRef<{ identity: string; request: SessionRewindRequest } | null>(null);
 
   return useMutation<SessionRewindResult, Error, SessionRewindVariables>({
-    mutationKey: sessionKeys.rewindConversation(workspaceId),
+    mutationKey: keys.rewindConversation(workspaceId),
     mutationFn: async ({ idempotencyKey, messageId, sessionId, signal }) => {
-      const identity = JSON.stringify([workspaceId, sessionId, messageId, idempotencyKey]);
+      const identity = JSON.stringify([
+        computerId,
+        workspaceId,
+        sessionId,
+        messageId,
+        idempotencyKey,
+      ]);
       if (attempt.current?.identity !== identity) {
         attempt.current = {
           identity,
           request: {
-            ...rewindFence(queryClient, workspaceId, sessionId),
+            ...rewindFence(queryClient, workspaceId, sessionId, computerId),
             idempotency_key: idempotencyKey,
             message_id: messageId,
           },
@@ -66,11 +78,13 @@ export function useSessionRewind(workspaceId: string) {
       // A receipt replays only the original key AND fence, even after cache removal.
       const request = attempt.current.request;
       const parent = await queryClient.fetchQuery({
-        ...sessionDetailOptions(workspaceId, sessionId),
+        ...sessionDetailOptions(workspaceId, sessionId, computerId),
         staleTime: 0,
       });
       try {
-        return await rewindSession(workspaceId, sessionId, parent.profile_name, request, signal);
+        return await (isRemoteComputerId(computerId)
+          ? rewindSession(workspaceId, sessionId, parent.profile_name, request, signal, computerId)
+          : rewindSession(workspaceId, sessionId, parent.profile_name, request, signal));
       } catch (error) {
         // A definite refusal recorded nothing, so the next attempt reads a fresh
         // fence; an unknown outcome (5xx, timeout, transport) replays exactly.
@@ -87,14 +101,19 @@ export function useSessionRewind(workspaceId: string) {
       }
     },
     onSuccess: async (result, { sessionId }) => {
-      queryClient.setQueryData(sessionKeys.detail(workspaceId, sessionId), result.session);
+      queryClient.setQueryData(
+        keys.detail(workspaceId, sessionId),
+        withSessionComputer(result.session, computerId)
+      );
       queryClient.removeQueries({
         exact: true,
-        queryKey: sessionKeys.transcript(workspaceId, sessionId),
+        queryKey: keys.transcript(workspaceId, sessionId),
       });
       await Promise.all([
-        invalidateSessionLiveQueries(queryClient, workspaceId, sessionId),
-        queryClient.fetchInfiniteQuery(sessionTranscriptOptions(workspaceId, sessionId)),
+        invalidateSessionLiveQueries(queryClient, workspaceId, sessionId, computerId),
+        queryClient.fetchInfiniteQuery(
+          sessionTranscriptOptions(workspaceId, sessionId, computerId)
+        ),
       ]);
     },
   });

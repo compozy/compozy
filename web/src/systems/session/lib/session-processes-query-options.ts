@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { queryOptions } from "@tanstack/react-query";
 
 import {
@@ -12,10 +13,18 @@ import { sessionKeys } from "./query-keys";
  * reports an empty `workspace_id`; the adapter routes it under `@user`, so only
  * the session id gates the read.
  */
-export function sessionProcessesOptions(workspaceId: string, sessionId: string, profile: string) {
+export function sessionProcessesOptions(
+  workspaceId: string,
+  sessionId: string,
+  profile: string,
+  computerId?: ComputerId
+) {
   return queryOptions({
-    queryKey: sessionKeys.processesForProfile(workspaceId, sessionId, profile),
-    queryFn: ({ signal }) => fetchSessionProcesses(workspaceId, sessionId, profile, signal),
+    queryKey: sessionKeys
+      .forComputer(computerId)
+      .processesForProfile(workspaceId, sessionId, profile),
+    queryFn: ({ signal }) =>
+      fetchSessionProcesses(workspaceId, sessionId, profile, signal, computerId),
     enabled: sessionId !== "",
     staleTime: 5_000,
     refetchOnWindowFocus: false,

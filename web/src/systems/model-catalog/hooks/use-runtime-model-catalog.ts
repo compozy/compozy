@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
@@ -56,13 +57,13 @@ function describeCatalogError(error: unknown): string {
  */
 export function useRuntimeModelCatalog(
   providers: readonly RuntimeCatalogProvider[],
-  options: { enabled?: boolean; includeStale?: boolean } = {}
+  options: { enabled?: boolean; includeStale?: boolean; computerId?: ComputerId } = {}
 ): RuntimeModelCatalog {
-  const { enabled = true, includeStale = true } = options;
-  const query = useQuery(allModelsListOptions({ view: "all", includeStale, enabled }));
-  const refreshMutation = useRefreshAllModels();
+  const { enabled = true, includeStale = true, computerId } = options;
+  const query = useQuery(allModelsListOptions({ view: "all", includeStale, enabled, computerId }));
+  const refreshMutation = useRefreshAllModels(computerId);
   const { mutate: refreshAllModels } = refreshMutation;
-  const sourceStatus = useQuery(modelSourceStatusOptions(enabled));
+  const sourceStatus = useQuery(modelSourceStatusOptions(enabled, computerId));
 
   // Without explicit memoization, React Compiler rebuilds these Map/array
   // projections on unrelated shell renders and wakes their consumers.
@@ -75,6 +76,7 @@ export function useRuntimeModelCatalog(
   const initialRefresh = useInitialModelCatalogRefresh({
     enabled,
     missingAllowedProvider,
+    computerId,
   });
 
   // A user-initiated refresh must re-run discovery: an unforced refresh is a no-op

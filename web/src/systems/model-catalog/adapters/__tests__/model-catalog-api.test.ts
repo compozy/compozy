@@ -18,6 +18,34 @@ afterEach(() => {
 });
 
 describe("listAllModels (aggregate catalog GET)", () => {
+  it("Routes aggregate reads, readiness status, and refresh to the selected computer", async () => {
+    const local = "local";
+    const remote = "cmp_catalog";
+    for (const computerId of [local, remote]) {
+      vi.mocked(globalThis.fetch).mockReset();
+      const prefix = computerId === local ? "" : `/c/${remote}`;
+      const catalog = {
+        models: [{ provider_id: "codex", model_id: "gpt-shared", display_name: computerId }],
+      };
+      mockJsonResponse(catalog);
+      expect(await listAllModels({ view: "all" }, undefined, computerId)).toEqual(catalog);
+      expect(new URL(fetchRequest().url).pathname).toBe(`${prefix}/api/model-catalog/models`);
+
+      mockJsonResponse({ sources: [] });
+      await getModelSourceStatus(undefined, computerId);
+      expect(new URL(fetchRequest(1).url).pathname).toBe(
+        `${prefix}/api/model-catalog/sources/status`
+      );
+
+      mockJsonResponse({ sources: [] });
+      await refreshAllModels({ force: true }, undefined, computerId);
+      expect(new URL(fetchRequest(2).url).pathname).toBe(
+        `${prefix}/api/model-catalog/models/refresh`
+      );
+      expect(fetchRequest(2).method).toBe("POST");
+    }
+  });
+
   it("Should GET the aggregate endpoint with the exact view + include_stale query", async () => {
     mockJsonResponse({ models: [] });
 

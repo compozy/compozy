@@ -107,6 +107,7 @@ export type MCPAuthorizeExchange = (input: {
 
 type MCPAuthorizeEventPayloadMap = {
   scopeEscalationRequested: {
+    mode?: SettingsMCPAuthBeginMode;
     approvedScopes: string[];
     dismissOnConfirmation: boolean;
     server: string;
@@ -170,7 +171,7 @@ export function createMCPAuthorizeLogic() {
           server: event.server,
           filter: event.filter,
           prior: event.prior,
-          mode: "automatic",
+          mode: event.mode ?? "automatic",
           scopeApproval,
         };
       },

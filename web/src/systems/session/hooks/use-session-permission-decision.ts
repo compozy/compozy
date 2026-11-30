@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
@@ -24,6 +26,7 @@ export function useSessionPermissionDecision({
   permission,
   onResolved,
 }: UseSessionPermissionDecisionOptions) {
+  const computerId = useCurrentComputerId();
   const store = useStore(sessionPermissionDecisionLogic);
   const queryClient = useQueryClient();
   const state = useSelector(store, snapshot => snapshot.context);
@@ -37,14 +40,15 @@ export function useSessionPermissionDecision({
     const resolved = store.on("resolutionAccepted", handleResolved);
     const unavailable = store.on("permissionUnavailable", () => {
       void queryClient.invalidateQueries({
-        queryKey: sessionExpiredInteractionsOptions(workspaceId, sessionId).queryKey,
+        queryKey: sessionExpiredInteractionsOptions(workspaceId, sessionId, { computerId })
+          .queryKey,
       });
     });
     return () => {
       resolved.unsubscribe();
       unavailable.unsubscribe();
     };
-  }, [store, queryClient, workspaceId, sessionId]);
+  }, [store, queryClient, workspaceId, sessionId, computerId]);
 
   const decide = (decision: PermissionDecision) =>
     store.trigger.decisionSubmitted({
@@ -53,12 +57,16 @@ export function useSessionPermissionDecision({
       permissionKey,
       sessionId,
       workspaceId,
-      execute: input =>
-        approveSession(input.workspaceId, input.sessionId, {
+      execute: input => {
+        const body = {
           request_id: input.permission.requestId,
           turn_id: input.permission.turnId ?? "",
           decision: input.decision,
-        }),
+        };
+        return isRemoteComputerId(computerId)
+          ? approveSession(input.workspaceId, input.sessionId, body, undefined, computerId)
+          : approveSession(input.workspaceId, input.sessionId, body);
+      },
     });
 
   return {

@@ -37,6 +37,7 @@ export function useSessionWindowDerive({
       agentName: child.agent_name,
       workspaceId: child.workspace_id?.trim() || workspaceId,
       placement: "split",
+      ...(isRemoteComputerId(child.computerId) ? { computerId: child.computerId } : {}),
     });
   const onOpenOriginSource = (sessionId: string) =>
     jump({

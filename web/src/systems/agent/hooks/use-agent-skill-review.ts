@@ -1,3 +1,4 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -40,6 +41,7 @@ import { useUnavailableEvidenceSessions } from "./use-agent-skill-evidence";
  */
 export function useAgentSkillReview(ref: AgentSkillReviewRef | null) {
   const queryClient = useQueryClient();
+  const keys = agentKeys.forComputer(ref?.computerId);
   const [staleDigest, setStaleDigest] = useState<string | null>(null);
   const query = useQuery({
     ...agentSkillReviewOptions(ref ?? { id: "" }),
@@ -51,25 +53,28 @@ export function useAgentSkillReview(ref: AgentSkillReviewRef | null) {
       decideAgentSkillReview(ref!, decision, digest),
     onSuccess: (decided, { decision }) => {
       setStaleDigest(null);
-      queryClient.setQueryData(agentKeys.skillReview(decided.id, ref?.profile), decided);
+      queryClient.setQueryData(keys.skillReview(decided.id, ref?.profile), decided);
       void queryClient.invalidateQueries({
-        queryKey: agentKeys.instanceReports(decided.instance_id),
+        queryKey: keys.instanceReports(decided.instance_id),
       });
       if (decision === "reject") return;
       // A new approval or a revert changes which review of the skill can be reverted, and the catalog.
-      void queryClient.invalidateQueries({ queryKey: agentKeys.skillReviews() });
-      void queryClient.invalidateQueries({ queryKey: skillKeys.all });
+      void queryClient.invalidateQueries({ queryKey: keys.skillReviews() });
+      if (!isRemoteComputerId(ref?.computerId)) {
+        void queryClient.invalidateQueries({ queryKey: skillKeys.all });
+      }
     },
     onError: (error, { digest }) => {
       // A refused revert or a stale digest rereads the review; only a stale one remembers the digest.
       const stale = isSkillReviewStale(error);
       if (!ref || !(stale || isSkillReviewRevertConflict(error))) return;
       if (stale) setStaleDigest(digest);
-      void queryClient.invalidateQueries({ queryKey: agentKeys.skillReview(ref.id, ref.profile) });
+      void queryClient.invalidateQueries({ queryKey: keys.skillReview(ref.id, ref.profile) });
     },
   });
   const unavailableEvidenceSessionIds = useUnavailableEvidenceSessions(
-    review?.evidence_session_ids
+    review?.evidence_session_ids,
+    ref?.computerId
   );
   const files = review ? skillReviewFiles(review) : [];
   const { unreadable, snapshotInvalid, invalid } = reviewProblems(review, mutation.error);

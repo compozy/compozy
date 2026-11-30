@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /**
  * A check-in's proposals and its activity. A pick goes through the daemon, which queues it into
  * the main session; the report's live state (picks, auto-accept, tool calls) comes from the
@@ -59,12 +60,14 @@ function ProposalSource({
   data: SessionReportData;
   instance: AgentInstancePayload | undefined;
 }) {
+  const computerId = useCurrentComputerId();
   const { source, itemSources } = reportPayload(data);
   const catalog = useHeartbeatSourceCatalog(
     instance?.agent_name ?? "",
     instance?.workspace_id || null,
     instance?.profile_name || "default",
-    itemSources.length > 0
+    itemSources.length > 0,
+    computerId
   );
   if (itemSources.length > 0) {
     return (
@@ -122,7 +125,8 @@ export function ProposalReport({
   const inferred = useAuiState(state =>
     picksTracked ? undefined : pickedProposal(state.thread.messages, proposals, data.created_at)
   );
-  const pick = useProposalPick();
+  const computerId = useCurrentComputerId();
+  const pick = useProposalPick(computerId);
   const mine = pick.variables?.reportId === data.report_id;
   const operatorPick = picks.find(item => item.actor === "operator");
   // A pick that just went through holds until the reread shows it.

@@ -1,6 +1,7 @@
+import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 /**
  * Browser-local recents for the composer `@` picker: the files and folders the
- * operator mentioned most recently in one workspace, newest first. A
+ * operator mentioned most recently in one workspace on one computer, newest first. A
  * convenience only — never daemon state — so storage failures are ignored.
  */
 export const SESSION_MENTION_RECENTS_LIMIT = 8;
@@ -13,8 +14,10 @@ export interface SessionMentionRecent {
   kind: "file" | "folder";
 }
 
-export function sessionMentionRecentsKey(workspaceId: string): string {
-  return `${STORAGE_PREFIX}${workspaceId}`;
+export function sessionMentionRecentsKey(workspaceId: string, computerId?: ComputerId): string {
+  return isRemoteComputerId(computerId)
+    ? `${STORAGE_PREFIX}${encodeURIComponent(normalizeComputerId(computerId))}:${workspaceId}`
+    : `${STORAGE_PREFIX}${workspaceId}`;
 }
 
 function recentFrom(value: unknown): SessionMentionRecent | null {
@@ -25,10 +28,13 @@ function recentFrom(value: unknown): SessionMentionRecent | null {
   return { path, kind };
 }
 
-export function readSessionMentionRecents(workspaceId: string): SessionMentionRecent[] {
+export function readSessionMentionRecents(
+  workspaceId: string,
+  computerId?: ComputerId
+): SessionMentionRecent[] {
   if (typeof window === "undefined" || workspaceId === "") return [];
   try {
-    const raw = window.localStorage.getItem(sessionMentionRecentsKey(workspaceId));
+    const raw = window.localStorage.getItem(sessionMentionRecentsKey(workspaceId, computerId));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -56,11 +62,15 @@ export function withSessionMentionRecent(
 
 export function writeSessionMentionRecents(
   workspaceId: string,
-  recents: readonly SessionMentionRecent[]
+  recents: readonly SessionMentionRecent[],
+  computerId?: ComputerId
 ): void {
   if (typeof window === "undefined" || workspaceId === "") return;
   try {
-    window.localStorage.setItem(sessionMentionRecentsKey(workspaceId), JSON.stringify(recents));
+    window.localStorage.setItem(
+      sessionMentionRecentsKey(workspaceId, computerId),
+      JSON.stringify(recents)
+    );
   } catch {
     // Best-effort convenience; quota or private-mode errors leave recents unchanged.
   }

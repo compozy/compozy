@@ -1,4 +1,6 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import {
+  apiClientFor,
   apiClient,
   apiRequestFailed,
   defaultApiErrorMessage,
@@ -23,9 +25,10 @@ export async function beginSettingsMCPAuth(
   name: string,
   filter: SettingsMCPAuthFilter,
   body: SettingsMCPAuthBeginRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SettingsMCPAuthBeginResponse> {
-  const { data, error, response } = await apiClient.POST(
+  const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/settings/mcp-servers/{name}/auth/begin",
     { params: { path: { name }, query: normalizeMCPAuthFilter(filter) }, body, signal }
   );
@@ -44,9 +47,10 @@ export async function exchangeSettingsMCPAuth(
   name: string,
   filter: SettingsMCPAuthFilter,
   body: SettingsMCPAuthExchangeRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SettingsMCPAuthStatusResponse> {
-  const { data, error, response } = await apiClient.POST(
+  const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/settings/mcp-servers/{name}/auth/exchange",
     { params: { path: { name }, query: normalizeMCPAuthFilter(filter) }, body, signal }
   );

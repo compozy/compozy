@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -20,6 +22,7 @@ export interface SessionComposerMCPProps {
  * the stream's `session.mcp_changed` / `session.mcp_reloaded` events reread both.
  */
 export function SessionComposerMCP({ session }: SessionComposerMCPProps) {
+  const remote = isRemoteComputerId(useCurrentComputerId(session.computerId));
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const summary = sessionMCPSummary(session);
@@ -32,6 +35,7 @@ export function SessionComposerMCP({ session }: SessionComposerMCPProps) {
   // of floating detached from a composer that is no longer shown.
   const openSettings = () => {
     setOpen(false);
+    if (remote) return;
     void navigate({ to: MCP_SETTINGS_PATH });
   };
   // Sign in resolves its Settings definition; Review and Not working act on the row itself.
@@ -73,8 +77,10 @@ export function SessionComposerMCP({ session }: SessionComposerMCPProps) {
       actingServer={actions.actingServer}
       actionsDisabled={actions.resolving || actions.allowing}
       activeServer={actions.activeServer}
-      onManage={manage}
-      rowPanel={<SessionComposerMCPPanels actions={actions} onOpenSettings={manage} />}
+      onManage={remote ? undefined : manage}
+      rowPanel={
+        <SessionComposerMCPPanels actions={actions} onOpenSettings={remote ? undefined : manage} />
+      }
       open={open}
       onOpenChange={changeOpen}
     />
