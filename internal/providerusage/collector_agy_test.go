@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godbus/dbus/v5"
 	"github.com/zalando/go-keyring"
+	ss "github.com/zalando/go-keyring/secret_service"
 )
 
 const agyQuotaFixture = `{"groups":[{"displayName":"Claude and GPT models","buckets":[` +
@@ -239,6 +241,44 @@ func TestAgyCollector(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read the same Secret Service collection as go-keyring", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			login   bool
+			locked  bool
+			missing bool
+			expired bool
+			wantErr error
+		}{
+			{name: "Should read the login collection when it exists", login: true},
+			{name: "Should read the default collection when login is absent"},
+			{name: "Should refuse a locked collection", locked: true, wantErr: os.ErrPermission},
+			{name: "Should report a missing item in an unlocked collection", missing: true, wantErr: keyring.ErrNotFound},
+			{name: "Should pass the deadline to the bus", expired: true, wantErr: context.DeadlineExceeded},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := t.Context()
+				if tc.expired {
+					deadlineCtx, cancel := context.WithDeadline(ctx, time.Time{})
+					defer cancel()
+					ctx = deadlineCtx
+				}
+				store := fakeAgySecretService{t: t, login: tc.login, locked: tc.locked, missing: tc.missing}
+				data, err := lookupAgySecret(ctx, store, "fixture-service", "fixture-account")
+				if tc.wantErr != nil {
+					if !errors.Is(err, tc.wantErr) || data != nil {
+						t.Fatalf("read result = (%v, %v), want (nil, %v)", data, err, tc.wantErr)
+					}
+					return
+				}
+				requireNoError(t, err)
+				requireEqual(t, "fixture-login", string(data))
+			})
+		}
+	})
+
 	t.Run("Should read the Keychain interactively only for explicit refreshes", func(t *testing.T) {
 		t.Parallel()
 		var item string
@@ -292,4 +332,90 @@ func TestAgyCollector(t *testing.T) {
 			})
 		}
 	})
+}
+
+const (
+	fakeAgyLoginCollection   = dbus.ObjectPath("/org/freedesktop/secrets/collection/login")
+	fakeAgyDefaultCollection = dbus.ObjectPath("/org/freedesktop/secrets/aliases/default")
+	fakeAgyItem              = dbus.ObjectPath("/org/freedesktop/secrets/collection/test/entry")
+	fakeAgySession           = dbus.ObjectPath("/org/freedesktop/secrets/session/test")
+)
+
+type fakeAgySecretService struct {
+	t                      *testing.T
+	login, locked, missing bool
+}
+
+func (f fakeAgySecretService) collection() dbus.ObjectPath {
+	if f.login {
+		return fakeAgyLoginCollection
+	}
+	return fakeAgyDefaultCollection
+}
+
+func (f fakeAgySecretService) Object(destination string, path dbus.ObjectPath) dbus.BusObject {
+	requireEqual(f.t, "org.freedesktop.secrets", destination)
+	return fakeAgyBusObject{store: f, path: path}
+}
+
+func (f fakeAgySecretService) SearchItems(collection dbus.BusObject, search any) ([]dbus.ObjectPath, error) {
+	requireEqual(f.t, f.collection(), collection.Path())
+	requireEqual(f.t, false, f.locked)
+	attributes, ok := search.(map[string]string)
+	if !ok {
+		f.t.Fatalf("expected Secret Service search attributes, got %T", search)
+	}
+	requireEqual(f.t, "fixture-service", attributes["service"])
+	requireEqual(f.t, "fixture-account", attributes["username"])
+	if f.missing {
+		return nil, nil
+	}
+	return []dbus.ObjectPath{fakeAgyItem}, nil
+}
+
+func (f fakeAgySecretService) GetSecret(item, session dbus.ObjectPath) (*ss.Secret, error) {
+	requireEqual(f.t, fakeAgyItem, item)
+	requireEqual(f.t, fakeAgySession, session)
+	secret := ss.NewSecret(session, "fixture-login")
+	return &secret, nil
+}
+
+type fakeAgyBusObject struct {
+	dbus.BusObject
+	store fakeAgySecretService
+	path  dbus.ObjectPath
+}
+
+func (o fakeAgyBusObject) Path() dbus.ObjectPath { return o.path }
+
+func (o fakeAgyBusObject) CallWithContext(ctx context.Context, method string, _ dbus.Flags, args ...any) *dbus.Call {
+	if err := ctx.Err(); err != nil {
+		return &dbus.Call{Err: err}
+	}
+	switch method {
+	case "org.freedesktop.DBus.Properties.Get":
+		requireEqual(o.store.t, 2, len(args))
+		if args[1] == "Collections" {
+			requireEqual(o.store.t, dbus.ObjectPath("/org/freedesktop/secrets"), o.path)
+			requireEqual(o.store.t, any("org.freedesktop.Secret.Service"), args[0])
+			collections := []dbus.ObjectPath{"/org/freedesktop/secrets/collection/custom"}
+			if o.store.login {
+				collections = append(collections, fakeAgyLoginCollection)
+			}
+			return &dbus.Call{Body: []any{dbus.MakeVariant(collections)}}
+		}
+		requireEqual(o.store.t, any("Locked"), args[1])
+		requireEqual(o.store.t, any("org.freedesktop.Secret.Collection"), args[0])
+		requireEqual(o.store.t, o.store.collection(), o.path)
+		return &dbus.Call{Body: []any{dbus.MakeVariant(o.store.locked)}}
+	case "org.freedesktop.Secret.Service.OpenSession":
+		requireEqual(o.store.t, false, o.store.locked || o.store.missing)
+		requireEqual(o.store.t, 2, len(args))
+		requireEqual(o.store.t, dbus.ObjectPath("/org/freedesktop/secrets"), o.path)
+		requireEqual(o.store.t, any("plain"), args[0])
+		return &dbus.Call{Body: []any{dbus.MakeVariant(""), fakeAgySession}}
+	default:
+		o.store.t.Fatalf("unexpected Secret Service method %q", method)
+		return nil
+	}
 }
