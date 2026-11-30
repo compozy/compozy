@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -1896,7 +1897,7 @@ func mustAwaitingReplySignals(t *testing.T, service ReplyWatchService, id string
 	return signals
 }
 
-// Invariant: a reply wakes a sender the daemon stopped and delivers once; an operator stop is respected.
+// Invariant: a reply wakes an eligible sender and delivers once; other stops defer until resume.
 // Owner: session reply-watch suite (orchestrator inactivity stop, 2026-10-10 report).
 func TestReplyWatchWakesStoppedSender(t *testing.T) {
 	t.Run("Should classify which stops a reply may resume", func(t *testing.T) {
@@ -1986,7 +1987,7 @@ func TestReplyWatchWakesStoppedSender(t *testing.T) {
 			t.Fatalf("watch = %+v, %v; want fired for the next boot", got, err)
 		}
 	})
-	for _, cause := range []StopCause{CauseInactivity, CauseUserRequested} {
+	for _, cause := range []StopCause{CauseInactivity, CauseShutdown, CauseUserRequested, CauseCompleted} {
 		t.Run(fmt.Sprintf("Should handle a sender stopped by %s", cause), func(t *testing.T) {
 			t.Parallel()
 			var nowMu sync.Mutex
@@ -1994,8 +1995,9 @@ func TestReplyWatchWakesStoppedSender(t *testing.T) {
 			clock := func() time.Time { nowMu.Lock(); defer nowMu.Unlock(); return now }
 			cfg := testSupervisionConfig()
 			cfg.QuietAfter, cfg.StopGrace = time.Second, time.Second
+			logs := newCaptureLogHandler()
 			h, db, service, sender, target, w := replyWatchFixtureWith(
-				t, []Option{WithNow(clock), WithSessionSupervision(cfg)},
+				t, []Option{WithNow(clock), WithSessionSupervision(cfg), WithLogger(slog.New(logs))},
 			)
 			h.manager.SetReplyWatchService(service)
 			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
@@ -2031,20 +2033,27 @@ func TestReplyWatchWakesStoppedSender(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			if err := service.Deliver(t.Context(), w.ID); err != nil {
-				t.Fatal(err)
-			}
 			if !h.manager.replySenderResumable(t.Context(), sender.ID) {
 				t.Fatal("a cleanly stopped sender was reported not resumable")
 			}
-			if cause == CauseUserRequested {
+			sweeper := service.(*replyWatchService)
+			sweeper.sweep(t.Context())
+			if cause == CauseUserRequested || cause == CauseCompleted {
+				sweeper.sweep(t.Context())
+				for _, record := range logs.Records() {
+					if record.Message == "reply_watch.delivery_deferred" && record.Attrs["id"] == w.ID {
+						t.Fatalf("periodic delivery deferral for a sender waiting for resume: %+v", record)
+					}
+				}
 				if _, live := h.manager.Get(sender.ID); live {
-					t.Fatal("an operator-stopped sender was resumed by a reply")
+					t.Fatal("a sender waiting for resume was resumed by a reply")
 				}
 				if got, err := db.GetReplyWatch(t.Context(), w.ID); err != nil || got.State != store.ReplyWatchFired {
-					t.Fatalf("operator-stopped watch = %+v, %v; want fired until the operator resumes", got, err)
+					t.Fatalf("watch = %+v, %v; want fired until the operator resumes", got, err)
 				}
-				return
+				if _, err := h.manager.Resume(t.Context(), sender.ID); err != nil {
+					t.Fatal(err)
+				}
 			}
 			waitForCondition(t, "reply resumes and delivers once", func() bool {
 				got, err := db.GetReplyWatch(t.Context(), w.ID)

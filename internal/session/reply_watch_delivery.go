@@ -134,6 +134,10 @@ func (s *replyWatchService) replySenderReady(ctx context.Context, w store.ReplyW
 	if _, live := s.manager.Get(w.SenderSessionID); live && sender.State == StateActive {
 		return sender, true, nil
 	}
+	if replySenderWaitsForResume(sender) {
+		s.manager.logger.DebugContext(ctx, "reply_watch.delivery_deferred", "id", w.ID, "reason", "sender_not_live")
+		return nil, false, nil
+	}
 	if replySenderWakeable(sender) && s.manager.replySenderResumable(ctx, w.SenderSessionID) {
 		s.resumeSender(ctx, w.ID, w.SenderSessionID)
 		return nil, false, nil

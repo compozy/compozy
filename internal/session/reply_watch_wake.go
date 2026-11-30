@@ -64,6 +64,10 @@ func replySenderWakeable(info *Info) bool {
 	}
 }
 
+func replySenderWaitsForResume(info *Info) bool {
+	return info.State == StateStopped && info.ArchivedAt == nil && !replySenderWakeable(info)
+}
+
 // replySenderResumable applies Resume's own attachment guard before a reply tries to resume the sender:
 // a crashed provider whose runtime is dead stays stopped (the operator recovers it, for example with
 // Continue) and the watch stays fired, instead of retrying a resume that can never succeed.
