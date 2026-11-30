@@ -3,6 +3,7 @@
 package procutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -73,6 +75,8 @@ func requireWindowsProcessQueryAccess(t *testing.T, err error) {
 	}
 }
 
+// Invariant: a Windows job belongs to one command and its registration ends with release.
+// Owner: procutil Windows process-group lifecycle; canonical suite: native Windows job tests.
 func TestWindowsProcessJobIdentity(t *testing.T) {
 	t.Parallel()
 
@@ -93,6 +97,159 @@ func TestWindowsProcessJobIdentity(t *testing.T) {
 			t.Fatalf("windowsJobForCommand(reused PID) = (%p, %t), want (nil, false)", got, ok)
 		}
 	})
+
+	t.Run("Should release each registration after repeated natural exits", func(t *testing.T) {
+		t.Parallel()
+
+		for range 16 {
+			cmd, finish := startWindowsJobCommand(t)
+			if err := RegisterCommandProcessGroup(cmd); err != nil {
+				t.Fatal(err)
+			}
+			if err := finish(); err != nil {
+				t.Fatalf("Wait() error = %v", err)
+			}
+			if err := KillCommandProcessGroupAndWait(cmd, time.Second); err != nil {
+				t.Fatalf("KillCommandProcessGroupAndWait() error = %v", err)
+			}
+			if _, registered := windowsJobForCommand(cmd); registered {
+				t.Fatalf("process %d is still registered after exit", cmd.Process.Pid)
+			}
+		}
+	})
+
+	t.Run("Should replace an empty job when the PID is reused", func(t *testing.T) {
+		t.Parallel()
+
+		cmd, finish := startWindowsJobCommand(t)
+		pid := cmd.Process.Pid
+		handle, err := createKillOnCloseJob(pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stale := &windowsProcessJob{pid: pid, handle: handle}
+		windowsProcessJobs.Store(pid, stale)
+		t.Cleanup(func() {
+			if err := stale.close(); err != nil {
+				t.Error(err)
+			}
+		})
+
+		if err := RegisterCommandProcessGroup(cmd); err != nil {
+			t.Fatal(err)
+		}
+		if job, ok := windowsJobForCommand(cmd); !ok || job == stale || !stale.closed {
+			t.Fatalf("process %d did not replace and close the stale job", pid)
+		}
+		if err := finish(); err != nil {
+			t.Fatalf("replacement command failed: %v", err)
+		}
+		if err := ReleaseCommandProcessGroup(cmd); err != nil {
+			t.Fatal(err)
+		}
+		if _, registered := windowsJobForCommand(cmd); registered {
+			t.Fatalf("process %d is still registered after release", pid)
+		}
+	})
+
+	t.Run("Should reject a live collision and preserve its command", func(t *testing.T) {
+		t.Parallel()
+
+		cmd, finish := startWindowsJobCommand(t)
+		if err := RegisterCommandProcessGroup(cmd); err != nil {
+			t.Fatal(err)
+		}
+		if err := RegisterCommandProcessGroup(cmd); err == nil || !strings.Contains(err.Error(), "already registered") {
+			t.Fatalf("duplicate registration error = %v, want live collision", err)
+		}
+		if err := finish(); err != nil {
+			t.Fatalf("duplicate registration affected the live command: %v", err)
+		}
+		if err := WaitForCommandProcessGroupExit(cmd, time.Second); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("Should close and unregister the job when termination fails", func(t *testing.T) {
+		t.Parallel()
+
+		cmd, finish := startWindowsJobCommand(t)
+		if err := RegisterCommandProcessGroup(cmd); err != nil {
+			t.Fatal(err)
+		}
+		job, ok := windowsJobForCommand(cmd)
+		if !ok {
+			t.Fatal("command has no registered job")
+		}
+		const jobObjectQuery = 0x0004
+		var queryHandle windows.Handle
+		self := windows.CurrentProcess()
+		if err := windows.DuplicateHandle(self, job.handle, self, &queryHandle, jobObjectQuery, false, 0); err != nil {
+			t.Fatal(err)
+		}
+		handle := job.handle
+		job.handle = queryHandle
+		if err := windows.CloseHandle(handle); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := KillCommandProcessGroupAndWait(cmd, time.Second); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			t.Fatalf("KillCommandProcessGroupAndWait() error = %v, want access denied", err)
+		}
+		if _, registered := windowsJobForCommand(cmd); registered {
+			t.Fatalf("process %d is still registered after termination failed", cmd.Process.Pid)
+		}
+		var status uint32
+		var probeErr error
+		handleErr := cmd.Process.WithHandle(func(handle uintptr) {
+			status, probeErr = windows.WaitForSingleObject(windows.Handle(handle), 5000)
+		})
+		if status != windows.WAIT_OBJECT_0 || probeErr != nil || handleErr != nil {
+			t.Fatalf(
+				"kill-on-close did not stop the command: status=%d probe=%v handle=%v",
+				status,
+				probeErr,
+				handleErr,
+			)
+		}
+		if err := finish(); cmd.ProcessState == nil {
+			t.Fatalf("could not reap the stopped command: %v", err)
+		}
+	})
+}
+
+func startWindowsJobCommand(t *testing.T) (*exec.Cmd, func() error) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, "cmd.exe", "/d", "/q", "/c", "set /p COMPOZY_TEST_INPUT= & exit /b 0")
+	ConfigureCommandProcessGroup(cmd)
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waited := false
+	t.Cleanup(func() {
+		if err := ReleaseCommandProcessGroup(cmd); err != nil {
+			t.Errorf("release job: %v", err)
+		}
+		if !waited {
+			cancel()
+			if err := cmd.Wait(); err != nil && cmd.ProcessState == nil {
+				t.Errorf("reap command: %v", err)
+			}
+		}
+	})
+	return cmd, func() error {
+		closeErr := input.Close()
+		waitErr := cmd.Wait()
+		waited = true
+		return errors.Join(closeErr, waitErr)
+	}
 }
 
 func TestWindowsStrictProcessGroupSignals(t *testing.T) {

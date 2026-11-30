@@ -42,7 +42,8 @@ func runSubprocessCommand(
 
 	select {
 	case err := <-waitCh:
-		return errors.Join(err, completeSubprocessHookDetached(ctx, registryTimeout, record, cmd, err))
+		runErr := errors.Join(err, procutil.ReleaseCommandProcessGroup(cmd))
+		return errors.Join(runErr, completeSubprocessHookDetached(ctx, registryTimeout, record, cmd, runErr))
 	case <-ctx.Done():
 		checkpointErr := checkpointSubprocessHookDetached(
 			ctx,

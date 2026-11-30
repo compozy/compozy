@@ -29,15 +29,8 @@ func discardSuspendedCommand(cmd *exec.Cmd, failure error) error {
 	if errors.Is(killErr, os.ErrProcessDone) {
 		killErr = nil
 	}
-	releaseErr := releaseParentOwnedCommand(cmd)
+	releaseErr := ReleaseCommandProcessGroup(cmd)
 	return errors.Join(failure, killErr, releaseErr, waitParentOwnedExit(cmd))
-}
-
-func releaseParentOwnedCommand(cmd *exec.Cmd) error {
-	if job, ok := windowsJobForCommand(cmd); ok {
-		return job.close()
-	}
-	return nil
 }
 
 func resumeInitialThread(pid uint32) (err error) {

@@ -8,5 +8,3 @@ func startParentOwnedCommand(cmd *exec.Cmd) error {
 	ConfigureCommandProcessGroup(cmd)
 	return cmd.Start()
 }
-
-func releaseParentOwnedCommand(*exec.Cmd) error { return nil }

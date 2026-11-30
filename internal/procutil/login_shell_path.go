@@ -75,9 +75,11 @@ func ResolveLoginShellPath(
 			waitErr,
 		)
 	}
-	if err := command.Wait(); err != nil {
+	waitErr := command.Wait()
+	releaseErr := ReleaseCommandProcessGroup(command)
+	if err := errors.Join(waitErr, releaseErr); err != nil {
 		if ctxErr := commandCtx.Err(); ctxErr != nil {
-			return "", fmt.Errorf("procutil: resolve login shell PATH: %w", ctxErr)
+			return "", fmt.Errorf("procutil: resolve login shell PATH: %w", errors.Join(ctxErr, releaseErr))
 		}
 		return "", fmt.Errorf("procutil: wait for login shell PATH resolver: %w", err)
 	}

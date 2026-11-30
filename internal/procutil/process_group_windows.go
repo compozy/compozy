@@ -23,6 +23,16 @@ type windowsProcessJob struct {
 	closed  bool
 }
 
+// windowsJobAccounting matches JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.
+type windowsJobAccounting struct {
+	_               [4]int64  // User and kernel times.
+	_               [2]uint32 // Page faults and total processes.
+	activeProcesses uint32
+	_               uint32 // Terminated processes.
+}
+
+const windowsJobPollInterval = 10 * time.Millisecond
+
 var windowsProcessJobs sync.Map
 
 // ConfigureCommandProcessGroup prepares the command for Windows process-tree management.
@@ -42,39 +52,14 @@ func RegisterCommandProcessGroup(cmd *exec.Cmd) error {
 		return nil
 	}
 
-	pid := cmd.Process.Pid
-	job, err := createKillOnCloseJob(pid)
-	if err != nil {
-		return err
-	}
-	process, err := windows.OpenProcess(
-		windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE,
-		false,
-		uint32(pid),
-	)
-	if err != nil {
-		return errors.Join(
-			fmt.Errorf("procutil: open process %d for job assignment: %w", pid, err),
-			closeWindowsHandle(job, fmt.Sprintf("job for process %d", pid)),
-		)
-	}
+	registration := &windowsProcessJob{command: cmd, pid: cmd.Process.Pid}
+	return registration.register()
+}
 
-	if err := windows.AssignProcessToJobObject(job, process); err != nil {
-		return errors.Join(
-			fmt.Errorf("procutil: assign process %d to job: %w", pid, err),
-			closeWindowsHandle(process, fmt.Sprintf("process %d handle", pid)),
-			closeWindowsHandle(job, fmt.Sprintf("job for process %d", pid)),
-		)
-	}
-	if err := closeWindowsHandle(process, fmt.Sprintf("process %d handle", pid)); err != nil {
-		return errors.Join(err, closeWindowsHandle(job, fmt.Sprintf("job for process %d", pid)))
-	}
-	registration := &windowsProcessJob{command: cmd, pid: pid, handle: job}
-	if _, loaded := windowsProcessJobs.LoadOrStore(pid, registration); loaded {
-		return errors.Join(
-			fmt.Errorf("procutil: process group already registered for pid %d", pid),
-			registration.close(),
-		)
+// ReleaseCommandProcessGroup closes the command's job and terminates any remaining processes.
+func ReleaseCommandProcessGroup(cmd *exec.Cmd) error {
+	if job, ok := windowsJobForCommand(cmd); ok {
+		return job.close()
 	}
 	return nil
 }
@@ -192,6 +177,61 @@ func createKillOnCloseJob(pid int) (windows.Handle, error) {
 	return job, nil
 }
 
+func (j *windowsProcessJob) register() error {
+	// Reserve the PID before assignment so a duplicate cannot terminate a live job.
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for {
+		value, loaded := windowsProcessJobs.LoadOrStore(j.pid, j)
+		if !loaded {
+			break
+		}
+		evicted, err := value.(*windowsProcessJob).closeIfStale()
+		if err != nil {
+			return err
+		}
+		if !evicted {
+			return fmt.Errorf("procutil: process group already registered for pid %d", j.pid)
+		}
+	}
+
+	handle, err := createKillOnCloseJob(j.pid)
+	if err != nil {
+		return errors.Join(err, j.closeLocked())
+	}
+	j.handle = handle
+	var assignErr error
+	handleErr := j.command.Process.WithHandle(func(process uintptr) {
+		assignErr = windows.AssignProcessToJobObject(j.handle, windows.Handle(process))
+	})
+	if err := errors.Join(handleErr, assignErr); err != nil {
+		return errors.Join(fmt.Errorf("procutil: assign process %d to job: %w", j.pid, err), j.closeLocked())
+	}
+	return nil
+}
+
+func (j *windowsProcessJob) closeIfStale() (bool, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.closed || j.handle == 0 {
+		return true, j.closeLocked()
+	}
+	if j.command != nil && windowsProcessHandleReleased(j.command.Process) {
+		return true, j.closeLocked()
+	}
+	active, err := j.activeProcessesLocked()
+	if err != nil || active != 0 {
+		return false, err
+	}
+	return true, j.closeLocked()
+}
+
+func windowsProcessHandleReleased(process *os.Process) bool {
+	// Wait releases the handle. Reading exec.Cmd.ProcessState here would race with Wait.
+	err := process.WithHandle(func(uintptr) {})
+	return err != nil && !errors.Is(err, os.ErrNoHandle)
+}
+
 func windowsJobForPID(pid int) (*windowsProcessJob, bool) {
 	value, ok := windowsProcessJobs.Load(pid)
 	if !ok {
@@ -216,10 +256,16 @@ func killWindowsCommandProcess(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
 		return nil
 	}
-	if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		return err
+	err := cmd.Process.Kill()
+	if err == nil || errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.EINVAL) {
+		return nil
 	}
-	return nil
+	// TerminateProcess returns access denied when the target has already exited.
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) &&
+		errors.Is(signalZeroWindowsCommandProcess(cmd), os.ErrProcessDone) {
+		return nil
+	}
+	return err
 }
 
 func signalZeroWindowsCommandProcess(cmd *exec.Cmd) error {
@@ -284,7 +330,10 @@ func (j *windowsProcessJob) wait(timeout time.Duration) error {
 	if j.closed || j.handle == 0 {
 		return nil
 	}
-	return j.waitLocked(windowsWaitTimeout(timeout))
+	if err := j.waitLocked(timeout); err != nil {
+		return err
+	}
+	return j.closeLocked()
 }
 
 func (j *windowsProcessJob) killAndWait(timeout time.Duration) error {
@@ -293,30 +342,62 @@ func (j *windowsProcessJob) killAndWait(timeout time.Duration) error {
 	if j.closed || j.handle == 0 {
 		return nil
 	}
-	var signalErr error
-	if err := windows.TerminateJobObject(j.handle, 1); err != nil {
-		signalErr = fmt.Errorf("terminate windows job (pid %d): %w", j.pid, err)
+	if active, err := j.activeProcessesLocked(); err == nil && active == 0 {
+		return j.closeLocked()
 	}
-	return errors.Join(signalErr, j.waitLocked(windowsWaitTimeout(timeout)))
+	if err := windows.TerminateJobObject(j.handle, 1); err != nil {
+		return errors.Join(fmt.Errorf("terminate windows job (pid %d): %w", j.pid, err), j.closeLocked())
+	}
+	return errors.Join(j.waitLocked(timeout), j.closeLocked())
 }
 
-func (j *windowsProcessJob) waitLocked(timeout uint32) error {
-	event, err := windows.WaitForSingleObject(j.handle, timeout)
-	if err != nil {
-		return fmt.Errorf("wait for windows job exit (pid %d): %w", j.pid, err)
+func (j *windowsProcessJob) waitLocked(timeout time.Duration) error {
+	// A job handle is not signaled when its last process exits normally.
+	active, err := j.activeProcessesLocked()
+	if err != nil || active == 0 {
+		return err
 	}
-	switch event {
-	case windows.WAIT_OBJECT_0:
-		return j.closeLocked()
-	case uint32(syscall.WAIT_TIMEOUT):
-		return fmt.Errorf(
-			"wait for process group exit (pid %d): deadline exceeded after %s",
-			j.pid,
-			windowsTimeoutText(timeout),
-		)
-	default:
-		return fmt.Errorf("wait for windows job exit (pid %d): unexpected wait status %d", j.pid, event)
+	if timeout > 0 {
+		ticker := time.NewTicker(windowsJobPollInterval)
+		defer ticker.Stop()
+		deadline := time.NewTimer(timeout)
+		defer deadline.Stop()
+		for active != 0 {
+			select {
+			case <-ticker.C:
+				active, err = j.activeProcessesLocked()
+				if err != nil {
+					return err
+				}
+			case <-deadline.C:
+				active, err = j.activeProcessesLocked()
+				if err != nil || active == 0 {
+					return err
+				}
+				return j.waitTimeoutError(timeout)
+			}
+		}
+		return nil
 	}
+	return j.waitTimeoutError(timeout)
+}
+
+func (j *windowsProcessJob) waitTimeoutError(timeout time.Duration) error {
+	return fmt.Errorf("wait for process group exit (pid %d): deadline exceeded after %s", j.pid, timeout)
+}
+
+func (j *windowsProcessJob) activeProcessesLocked() (uint32, error) {
+	var info windowsJobAccounting
+	if err := windows.QueryInformationJobObject(
+		j.handle,
+		windows.JobObjectBasicAccountingInformation,
+		uintptr(unsafe.Pointer(&info)),
+		uint32(unsafe.Sizeof(info)),
+		nil,
+	); err != nil {
+		return 0, fmt.Errorf("procutil: query windows job for process %d: %w", j.pid, err)
+	}
+	return info.activeProcesses, nil
 }
 
 func (j *windowsProcessJob) close() error {
@@ -326,16 +407,15 @@ func (j *windowsProcessJob) close() error {
 }
 
 func (j *windowsProcessJob) closeLocked() error {
-	if j.closed || j.handle == 0 {
+	if j.closed {
 		return nil
 	}
-	if err := closeWindowsHandle(j.handle, fmt.Sprintf("job for process %d", j.pid)); err != nil {
-		return err
-	}
+	handle := j.handle
 	j.handle = 0
 	j.closed = true
+	err := closeWindowsHandle(handle, fmt.Sprintf("job for process %d", j.pid))
 	windowsProcessJobs.CompareAndDelete(j.pid, j)
-	return nil
+	return err
 }
 
 func waitForWindowsRootProcessExit(pid int, timeout time.Duration) error {
@@ -345,7 +425,7 @@ func waitForWindowsRootProcessExit(pid int, timeout time.Duration) error {
 		}
 		return nil
 	}
-	ticker := time.NewTicker(10 * time.Millisecond)
+	ticker := time.NewTicker(windowsJobPollInterval)
 	defer ticker.Stop()
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
@@ -357,22 +437,4 @@ func waitForWindowsRootProcessExit(pid int, timeout time.Duration) error {
 		}
 	}
 	return nil
-}
-
-func windowsWaitTimeout(timeout time.Duration) uint32 {
-	if timeout <= 0 {
-		return 0
-	}
-	millis := timeout.Milliseconds()
-	if millis <= 0 {
-		return 1
-	}
-	if millis >= int64(windows.INFINITE) {
-		return windows.INFINITE - 1
-	}
-	return uint32(millis)
-}
-
-func windowsTimeoutText(timeout uint32) time.Duration {
-	return time.Duration(timeout) * time.Millisecond
 }

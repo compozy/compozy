@@ -255,7 +255,8 @@ func (r *RealGitRunner) runCommand(
 	defer timer.Stop()
 
 	select {
-	case err := <-waitCh:
+	case waitErr := <-waitCh:
+		err := errors.Join(waitErr, procutil.ReleaseCommandProcessGroup(cmd))
 		stdout.Flush()
 		stderr.Flush()
 		if err != nil {
