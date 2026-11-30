@@ -10,7 +10,8 @@
 // slot in its loading shape while the first usage read is pending; opening
 // it asks for a background refresh of stale rows, and its footer opens the
 // Usage app and the Provider usage settings (or their routes in a degraded
-// shell).
+// shell). While the runtime resumes sessions after a restart, the tray shows
+// one status pill with the recovery progress, and its tooltip lists the steps.
 // Owning layer: desktop-menubar.tsx. Canonical suite: this file.
 // Boundary: daemon reads and refreshes run over a stubbed `fetch`.
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -37,6 +38,8 @@ import { CmdPaletteRegistryProvider } from "../../contexts/cmd-palette-registry-
 import { paletteRegistryFixture, resolvedPaletteCommand } from "../../mocks/cmd-palette-fixtures";
 import type { ResolvedPaletteCommand } from "../../lib/cmd-palette-types";
 import type { DesktopOverlay } from "../../hooks/use-desktop-overlays";
+import type { RuntimeIdentityPayload } from "@/systems/status";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 import { DesktopMenubar } from "../desktop-menubar";
 
 const shell = vi.hoisted(() => ({
@@ -98,11 +101,17 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-/** The daemon over `fetch`: usage reads and refreshes answer `envelope`. */
-function serveUsage(envelope: ProviderUsageEnvelope) {
+/**
+ * The daemon over `fetch`: usage reads and refreshes answer `envelope`, and the runtime identity
+ * answers `identity` when one is given.
+ */
+function serveUsage(envelope: ProviderUsageEnvelope, identity?: RuntimeIdentityPayload) {
   vi.mocked(globalThis.fetch).mockImplementation(input => {
     const url = input instanceof Request ? input.url : String(input);
     if (url.includes("/api/provider-usage")) return Promise.resolve(jsonResponse(envelope));
+    if (identity && url.includes("/api/status/identity")) {
+      return Promise.resolve(jsonResponse(identity));
+    }
     return Promise.resolve(jsonResponse({ error: "not found", code: "not_found" }, 404));
   });
 }
@@ -464,6 +473,82 @@ describe("DesktopMenubar tray", () => {
     for (const name of ["All desktops", "Attention", "Command palette"]) {
       expect(screen.getByRole("button", { name }).closest('[role="menubar"]')).toBeNull();
     }
+  });
+});
+
+function identityInPhase(phase: string, step?: string): RuntimeIdentityPayload {
+  const readiness = { phase, step, since: "2026-11-30T00:00:00Z" };
+  return { ...runtimeIdentityFixture, daemon: { ...runtimeIdentityFixture.daemon, readiness } };
+}
+
+describe("DesktopMenubar runtime recovery status", () => {
+  it("Should show the recovery progress and list every step while sessions resume", async () => {
+    const user = userEvent.setup();
+    serveUsage(
+      usageEnvelope([], { enabled: false }, NOW),
+      identityInPhase("serving", "resumeBootInterruptedSessions")
+    );
+    renderMenubar();
+
+    const pill = await screen.findByRole("status", {
+      name: "Resuming interrupted sessions, step 3 of 5",
+    });
+    expect(pill).toHaveTextContent("Resuming3/5");
+
+    await user.hover(pill);
+    const details = await screen.findByTestId("daemon-recovery-status-details");
+    expect(details).toHaveTextContent(
+      "You can read your sessions now. Sending opens again when this finishes."
+    );
+    const steps = within(details).getAllByRole("listitem");
+    expect(steps.map(step => step.dataset.state)).toEqual([
+      "done",
+      "done",
+      "running",
+      "idle",
+      "idle",
+    ]);
+    expect(steps[2]).toHaveAttribute("aria-current", "step");
+  });
+
+  it("Should open the recovery steps from the keyboard", async () => {
+    serveUsage(
+      usageEnvelope([], { enabled: false }, NOW),
+      identityInPhase("serving", "recoverBootMonitors")
+    );
+    renderMenubar();
+
+    const pill = await screen.findByRole("status", {
+      name: "Restoring monitors, step 4 of 5",
+    });
+    act(() => pill.focus());
+    expect(pill).toHaveFocus();
+    const details = await screen.findByTestId("daemon-recovery-status-details");
+    expect(within(details).getAllByRole("listitem")[3]).toHaveAttribute("aria-current", "step");
+  });
+
+  it("Should show no count for a recovery step with no name", async () => {
+    serveUsage(usageEnvelope([], { enabled: false }, NOW), identityInPhase("serving"));
+    renderMenubar();
+
+    const pill = await screen.findByRole("status", { name: "Resuming your sessions" });
+    expect(pill).toHaveTextContent(/^Resuming$/);
+  });
+
+  it("Should show no recovery status once the runtime is ready", async () => {
+    serveUsage(usageEnvelope([], { enabled: false }, NOW), identityInPhase("ready"));
+    renderMenubar();
+
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(globalThis.fetch)
+          .mock.calls.some(([input]) =>
+            String(input instanceof Request ? input.url : input).includes("/api/status/identity")
+          )
+      ).toBe(true)
+    );
+    expect(screen.queryByTestId("daemon-recovery-status")).not.toBeInTheDocument();
   });
 });
 

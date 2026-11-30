@@ -7,13 +7,13 @@ export type {
   StatusPayload,
 } from "./types";
 
-export type { DaemonReadiness, DaemonRecovery } from "./lib/daemon-readiness";
+export type { DaemonReadiness, DaemonRecovery, DaemonRecoveryStep } from "./lib/daemon-readiness";
 
 // Adapters
 export { fetchRuntimeIdentity, fetchStatus } from "./adapters/daemon-api";
 
 // Query infrastructure
-export { daemonReadiness, daemonRecovery } from "./lib/daemon-readiness";
+export { DAEMON_RECOVERY_STEPS, daemonReadiness, daemonRecovery } from "./lib/daemon-readiness";
 export { statusKeys } from "./lib/query-keys";
 export { runtimeIdentityOptions, statusOptions } from "./lib/query-options";
 
@@ -31,7 +31,7 @@ export { useRuntimeReconnectRefresh } from "./hooks/use-runtime-reconnect-refres
 
 // Components
 export {
-  DaemonRecoveryNotice,
-  DaemonRecoveryNoticeHost,
-  type DaemonRecoveryNoticeProps,
-} from "./components/daemon-recovery-notice";
+  DaemonRecoveryStatus,
+  type DaemonRecoveryStatusProps,
+} from "./components/daemon-recovery-status";
+export { DaemonRecoveryStatusHost } from "./components/daemon-recovery-status-host";

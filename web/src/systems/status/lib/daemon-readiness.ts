@@ -9,22 +9,33 @@ export interface DaemonReadiness {
   step?: string;
 }
 
+/** A recovery step the runtime runs in its serving phase, in plain words. */
+export interface DaemonRecoveryStep {
+  id: string;
+  label: string;
+}
+
 /** What the shell says while the runtime serves reads and still resumes sessions. */
 export interface DaemonRecovery {
   /** The step in plain words, or the phase's own line for a step with no name here. */
   label: string;
+  /** Index of the current step in `DAEMON_RECOVERY_STEPS`; null for a step with no name here. */
+  stepIndex: number | null;
 }
 
 const DEFAULT_RECOVERY_LABEL = "Resuming your sessions";
 
-/** Plain words for the recovery steps a user can wait on; other steps use the default line. */
-const RECOVERY_STEP_LABELS: Readonly<Record<string, string>> = {
-  reconcileBootInstances: "Restoring your agents",
-  recoverBootDelegatedSessions: "Reconnecting subagents",
-  resumeBootInterruptedSessions: "Resuming interrupted sessions",
-  recoverBootMonitors: "Restoring monitors",
-  bootFinalize: "Checking the session list",
-};
+/**
+ * The serving-phase steps a user can wait on, in the order the runtime runs them
+ * (`internal/daemon/boot_components.go`). Other steps use the default line.
+ */
+export const DAEMON_RECOVERY_STEPS: readonly DaemonRecoveryStep[] = [
+  { id: "reconcileBootInstances", label: "Restoring your agents" },
+  { id: "recoverBootDelegatedSessions", label: "Reconnecting subagents" },
+  { id: "resumeBootInterruptedSessions", label: "Resuming interrupted sessions" },
+  { id: "recoverBootMonitors", label: "Restoring monitors" },
+  { id: "bootFinalize", label: "Checking the session list" },
+];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -52,8 +63,9 @@ export function daemonRecovery(
 ): DaemonRecovery | null {
   const readiness = daemonReadiness(daemon);
   if (readiness?.phase !== "serving") return null;
-  const named = readiness.step ? RECOVERY_STEP_LABELS[readiness.step] : undefined;
-  return { label: named ?? DEFAULT_RECOVERY_LABEL };
+  const index = DAEMON_RECOVERY_STEPS.findIndex(step => step.id === readiness.step);
+  if (index < 0) return { label: DEFAULT_RECOVERY_LABEL, stepIndex: null };
+  return { label: DAEMON_RECOVERY_STEPS[index]!.label, stepIndex: index };
 }
 
 /**

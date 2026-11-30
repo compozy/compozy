@@ -206,16 +206,18 @@ own these rules. Validation for this change is CI-only; the walk has not been ru
 ## Issue 1614 requirement 7: what clients show during the serving phase
 
 QA impact 2026-11-12 (#1614): the web shell reads `daemon.readiness` from `GET /api/status`.
+QA impact 2026-11-30: the desktop notice became a menubar status pill with the step position.
 Validation for this change is CI-only; the walk has not been run.
 
 1. Restart a lab daemon with sessions interrupted mid-turn and keep the web UI (or the desktop
-   app) open. While `daemon.readiness.phase` is `serving`, expect one notice on the desktop:
-   the current step in plain words ("Reconnecting subagents", "Resuming interrupted sessions",
-   "Restoring monitors", "Checking the session list", "Restoring your agents", or "Resuming your
-   sessions" for a step with no name) and "You can read your sessions now. Sending opens again
-   when this finishes." Session lists, transcripts and status load normally.
-2. Expect the notice to clear within about 2 seconds of `phase: "ready"`, with no page reload.
-3. Against a daemon that reports no `daemon.readiness`, expect no notice.
+   app) open. While `daemon.readiness.phase` is `serving`, expect one "Resuming" status pill in
+   the menubar, before the bell, with the step position ("Resuming 3/5" during
+   `resumeBootInterruptedSessions`, or "Resuming" alone for a step with no name). Nothing covers
+   the windows. Point to the pill: the tooltip says "You can read your sessions now. Sending
+   opens again when this finishes." and lists the five steps in order, with the earlier steps
+   done and the current one in progress. Session lists, transcripts and status load normally.
+2. Expect the pill to clear within about 2 seconds of `phase: "ready"`, with no page reload.
+3. Against a daemon that reports no `daemon.readiness`, expect no pill.
 4. After the restart, expect lists and open sessions to show current data without a reload: the
    page marks its cached reads stale when `/api/status/identity` reports a new `pid` or
    `started_at`.

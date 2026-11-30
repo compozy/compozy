@@ -68,6 +68,8 @@ export interface WindowShellProps {
   overlay?: ReactNode;
   /** A notice between the tab bar and the content. */
   notice?: ReactNode;
+  /** The menubar's non-interactive status pill. */
+  status?: ReactNode;
   /** Compact viewport: no rail. */
   compact?: boolean;
   onOpenOverview?: () => void;
@@ -82,6 +84,7 @@ export function WindowShell({
   pager,
   overlay,
   notice,
+  status,
   compact = false,
   onOpenOverview,
   className,
@@ -106,6 +109,7 @@ export function WindowShell({
           </span>
         ))}
         notifications={2}
+        status={status}
         onDesktopsClick={onOpenOverview}
         pager={
           pager ?? (
