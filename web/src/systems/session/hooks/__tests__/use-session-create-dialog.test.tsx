@@ -27,7 +27,7 @@ import {
 } from "../use-session-create-dialog";
 import type { AgentPayload } from "@/systems/agent";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
-import type { DataScope, WorkspacePayload } from "@/systems/workspace";
+import { workspaceKeys, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 import { LAST_SESSION_PROJECT_STORAGE_KEY } from "../../lib/session-create-target";
 import {
   buildWorktreeFixture,
@@ -38,6 +38,7 @@ import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 // Invariant: creation submits only durable session identity and launch context, binds creation
 // outside a project to the home path without a worktree choice, materializes a project environment
 // before binding to it, and hands off to the canonical session route without inventing a prompt.
+// A remote worktree launch keeps its computer, project, and checkout when the agent changes.
 // A prompt already sent from the composer is staged separately while its agent fallback waits.
 // Every exit from a pending environment rolls the worktree back without losing that staged prompt.
 // Owning layer: session-create view model. Canonical suite: this hook test.
@@ -237,7 +238,7 @@ function createWrapper(shell: OsShellHandle | null = null) {
       { value: shell },
       createElement(QueryClientProvider, { client: queryClient }, children)
     );
-  return { wrapper };
+  return { wrapper, queryClient };
 }
 
 interface TestSessionCreateDialogApi extends SessionCreateDialogApi {
@@ -362,6 +363,46 @@ describe("useSessionCreateDialog", () => {
 
     expect(result.current.workspaceId).toBe("ws_alpha");
     expect(result.current.selectedAgentName).toBe("codex-agent");
+  });
+
+  it("Should start in the selected remote worktree after the operator chooses an agent", async () => {
+    const computerId = "cmp_devbox";
+    const remoteWorkspace = { ...activeWorkspace, id: "ws_devbox", root_dir: "/srv/alpha" };
+    const { wrapper: QueryWrapper, queryClient } = createWrapper();
+    const store = createSessionCreateStore();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryWrapper>
+        <SessionCreateProvider store={store}>{children}</SessionCreateProvider>
+      </QueryWrapper>
+    );
+    mockUseAgents.mockReturnValue({ data: agents });
+    mockMutateAsync.mockResolvedValue({ ...createdSession, workspace_id: remoteWorkspace.id });
+    const { result } = renderHook(
+      () => ({
+        actions: useSessionCreateActions(),
+        dialog: useSessionCreateDialogViewModel({ agents, activeWorkspace }, store),
+      }),
+      { wrapper }
+    );
+
+    act(() => result.current.actions.openForWorktree(remoteWorkspace.id, "wt_devbox", computerId));
+    expect(result.current.dialog.computerId).toBe(computerId);
+    expect(result.current.dialog.destinationReady).toBe(false);
+    act(() => {
+      queryClient.setQueryData(workspaceKeys.forComputer(computerId).all, [remoteWorkspace]);
+    });
+    await waitFor(() => expect(result.current.dialog.destinationReady).toBe(true));
+
+    act(() => result.current.dialog.onAgentChange("codex-agent"));
+    await act(async () => result.current.dialog.submit());
+
+    expect(mockMutateAsync).toHaveBeenCalledExactlyOnceWith({
+      agent_name: "codex-agent",
+      workspace: remoteWorkspace.id,
+      computerId,
+      worktree: "wt_devbox",
+    });
+    expect(mockStart).not.toHaveBeenCalled();
   });
 
   it("Should preselect general for an unspecified launch but block when it is unavailable", async () => {

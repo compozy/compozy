@@ -128,8 +128,13 @@ export function useSessionCreateActions() {
             .find(workspace => workspace.id === workspaceId)
             ?.default_agent?.trim() ?? ""),
       workspaceId: remote ? "" : workspaceId,
-      ...(remote ? { computerId, fixedComputer: true, target: { project: workspaceId } } : {}),
-      environment: { kind: "worktree", worktreeId },
+      ...(remote
+        ? {
+            computerId,
+            fixedComputer: true,
+            target: { project: workspaceId, remoteWorktreeId: worktreeId },
+          }
+        : { environment: { kind: "worktree", worktreeId } }),
     });
   };
 

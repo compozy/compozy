@@ -73,6 +73,8 @@ export interface SessionCreateTargetSeed {
   /** Project picker value: a workspace id or `@user`. */
   project: string | null;
   profile: string | null;
+  /** Existing checkout named by the remote worktree launch. */
+  remoteWorktreeId?: string;
 }
 
 const NO_TARGET_SEED: SessionCreateTargetSeed = { project: null, profile: null };
@@ -157,6 +159,9 @@ export const sessionCreateStoreLogic = createStoreLogic<
         target: {
           project: event.target?.project?.trim() || null,
           profile: event.target?.profile?.trim() || null,
+          ...(event.target?.remoteWorktreeId
+            ? { remoteWorktreeId: event.target.remoteWorktreeId }
+            : {}),
         },
         // A preselected environment lives in Advanced, so opening there is the
         // only way the operator can see what was chosen for them.

@@ -94,12 +94,14 @@ function buildTargetProjection({
   const projectAxis = isRemote ? true : activeBreadthMode === "all" && !activePending;
   const profileAxis = !isRemote && profileAggregate;
   const projectOptions = projectAxis ? sessionProjectOptions(projectWorkspaces) : [];
-  const projectValue = resolveProjectPick(
-    projectAxis,
-    projectOptions,
-    current.project,
-    isRemote ? null : focusedBinding
-  );
+  const projectValue =
+    (isRemote ? current.project : null) ??
+    resolveProjectPick(
+      projectAxis,
+      projectOptions,
+      current.project,
+      isRemote ? null : focusedBinding
+    );
   const profileOptions = profileAxis ? sessionProfileOptions(profilesData) : [];
   const profile = isRemote
     ? (current.profile ?? "")

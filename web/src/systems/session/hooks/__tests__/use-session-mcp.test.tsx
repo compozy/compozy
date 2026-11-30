@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { UIProvider } from "@compozy/ui";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import type { SettingsMCPServerEntry } from "@/systems/settings";
 
 import { sessionKeys } from "../../lib/query-keys";
@@ -228,7 +229,10 @@ describe("useSessionMCPActions", () => {
       { wrapper: wrapper() }
     );
 
-    expect(useSettingsMCPServers).toHaveBeenLastCalledWith({ scope: "user" }, { enabled: true });
+    expect(useSettingsMCPServers).toHaveBeenLastCalledWith(
+      { scope: "user" },
+      { computerId: "local", enabled: true }
+    );
   });
 
   it("Should resolve a named profile's User session without a project", () => {
@@ -249,8 +253,38 @@ describe("useSessionMCPActions", () => {
 
     expect(useSettingsMCPServers).toHaveBeenLastCalledWith(
       { scope: "profile", profile: "work" },
-      { enabled: true }
+      { computerId: "local", enabled: true }
     );
+  });
+
+  it("Should scope definition lookup, sign-in and Allow to the session's remote computer", () => {
+    stubSettings();
+    const computerId = "cmp_devbox";
+    const Wrapper = wrapper();
+    renderHook(
+      () =>
+        useSessionMCPActions({
+          ...PROJECT,
+          profile: "work",
+          data: null,
+          enabled: true,
+          onUnresolved: vi.fn(),
+        }),
+      {
+        wrapper: ({ children }) => (
+          <Wrapper>
+            <ComputerScopeContext value={computerId}>{children}</ComputerScopeContext>
+          </Wrapper>
+        ),
+      }
+    );
+
+    expect(useSettingsMCPServers).toHaveBeenLastCalledWith(
+      { scope: "profile", profile: "work", workspace_id: PROJECT.workspaceId },
+      { computerId, enabled: true }
+    );
+    expect(useMCPDefinitionAuthorization).toHaveBeenLastCalledWith({ computerId });
+    expect(useAllowMCPServer).toHaveBeenLastCalledWith(computerId);
   });
 
   it("Should ignore a second Allow while one is in flight instead of opening Settings", () => {
