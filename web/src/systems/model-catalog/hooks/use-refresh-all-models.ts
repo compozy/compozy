@@ -14,12 +14,13 @@ import type { AllModelsRefreshInput, AllModelsRefreshResponse } from "../types";
  */
 export function useRefreshAllModels(computerId?: ComputerId) {
   const queryClient = useQueryClient();
+  const keys = modelCatalogKeys.forComputer(computerId);
   return useMutation<AllModelsRefreshResponse, Error, AllModelsRefreshInput | void>({
+    mutationKey: keys.refreshAll,
     mutationFn: input =>
       isRemoteComputerId(computerId)
         ? refreshAllModels(input ?? {}, undefined, computerId)
         : refreshAllModels(input ?? {}),
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: modelCatalogKeys.forComputer(computerId).all }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.all }),
   });
 }

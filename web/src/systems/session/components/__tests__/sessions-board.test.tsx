@@ -29,7 +29,7 @@
 // a folded column keeps them as hidden; the Archive bar's cards join only while it is open;
 // a toggle re-renders only the cards it changes.
 import type { AgentInstancePayload } from "@/systems/agent";
-import { agentInstanceFixture } from "@/systems/agent/mocks";
+import { agentInstanceFixture, primaryAgentFixture } from "@/systems/agent/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -44,11 +44,13 @@ import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lif
 import type { SessionsBoardColumnView, SessionsBoardView } from "../../hooks/use-sessions-board";
 import type { SessionBoardColumnId } from "../../lib/session-board-contract";
 import { SESSION_LINK_SETS } from "../../mocks/session-links-fixtures";
+import { boardRuntimeFixture } from "../../mocks/sessions-board-view-fixtures";
 import { primarySessionFixture, resetSessionBoardColumnFolds } from "../../testing";
 import type { SessionPayload } from "../../types";
 import { renderWithTopbar } from "@/test/render-with-topbar";
 
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
+import { SessionBoardCardView } from "../session-board/session-board-card-view";
 import { SessionsBoard } from "../session-board/sessions-board";
 import { SessionsBoardSelection } from "../session-board/sessions-board-selection";
 import { SessionsBoardSkeleton } from "../session-board/sessions-board-skeleton";
@@ -194,6 +196,45 @@ describe("SessionsBoard", () => {
     );
     expect(fetchAgents).toHaveBeenCalledTimes(1);
     fetchAgents.mockRestore();
+  });
+
+  // Invariant: the card view uses its resolved computer for title and footer identity.
+  it("Should use the card owner to resolve its agent when the payload has no computer", async () => {
+    const computerId = "cmp_devbox";
+    const session = card("shared", {
+      name: "",
+      agent_name: primaryAgentFixture.name,
+      instance_id: "ainst-shared",
+      computerId: undefined,
+    });
+    const fetchAgents = vi
+      .spyOn(agentApi, "fetchAgents")
+      .mockImplementation(async (_workspace, _signal, _profile, computer) => [
+        {
+          ...primaryAgentFixture,
+          label: computer === computerId ? "Remote Builder" : "Local Builder",
+        },
+      ]);
+    onTestFinished(() => fetchAgents.mockRestore());
+    const props = { session, runtime: boardRuntimeFixture(session), onOpen: vi.fn() };
+    render(
+      <>
+        <SessionBoardCardView {...props} />
+        <SessionBoardCardView {...props} computerId={computerId} />
+      </>,
+      { wrapper: boardWrapper() }
+    );
+
+    const localCard = await screen.findByRole("button", { name: /^Local Builder,/ });
+    const remoteCard = await screen.findByRole("button", { name: /^Remote Builder,/ });
+    expect(within(localCard).getByTestId("session-agent-mark-shared")).toHaveAttribute(
+      "aria-label",
+      "Local Builder"
+    );
+    expect(within(remoteCard).getByTestId("session-agent-mark-shared")).toHaveAttribute(
+      "aria-label",
+      "Remote Builder"
+    );
   });
 
   it("Should name each column region with its facet count", () => {

@@ -1,5 +1,5 @@
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import { useSelector, useStore } from "@xstate/store-react";
+import { useSelector, useStore, type StoreFromStoreLogicCreator } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
@@ -35,13 +35,40 @@ interface MCPAuthorizeOptions {
   onConfirmed?: (server: string, filter: SettingsMCPAuthFilter) => void;
 }
 
+interface MCPAuthorizeModelOptions extends MCPAuthorizeOptions {
+  pollDefinition?: boolean;
+}
+
+function useMCPAuthorizeDefinitionPoll(
+  state: MCPAuthorizeState,
+  store: StoreFromStoreLogicCreator<typeof mcpAuthorizeLogic>,
+  { computerId, pollDefinition = false }: MCPAuthorizeModelOptions,
+  onConfirmed: (server: string) => void
+) {
+  const active = state.phase === "idle" ? null : state;
+  const query = useSettingsMCPServer(active?.server ?? "", active?.filter ?? {}, {
+    enabled: pollDefinition && active !== null,
+    refetchInterval: 2000,
+    computerId,
+  });
+  const server = active ? (query.data?.server ?? null) : null;
+  const status = server?.auth_status;
+  const observeDefinitionStatus = useEffectEvent((status: string, tokenPresent: boolean) => {
+    store.trigger.statusObserved({ onConfirmed, status, tokenPresent });
+  });
+  useEffect(() => {
+    if (pollDefinition && isMCPAuthorizeAwaiting(state.phase) && status) {
+      observeDefinitionStatus(status.status, status.token_present);
+    }
+  }, [pollDefinition, state.phase, status]);
+  return { server, scope: active?.filter.scope ?? "user", query };
+}
+
 export function useMCPAuthorize(options: MCPAuthorizeOptions = {}) {
   return useMCPAuthorizeModel(options).authorize;
 }
 
-export function useMCPAuthorizeModel(
-  options: MCPAuthorizeOptions & { pollDefinition?: boolean } = {}
-) {
+export function useMCPAuthorizeModel(options: MCPAuthorizeModelOptions = {}) {
   const mode = isRemoteComputerId(options.computerId) ? "manual" : "automatic";
   const beginMutation = useBeginMCPAuth(options.computerId);
   const exchangeMutation = useExchangeMCPAuth(options.computerId);
@@ -146,31 +173,14 @@ export function useMCPAuthorizeModel(
   };
 
   const activeState = state.phase === "idle" ? null : state;
-  const serverName = activeState?.server ?? null;
   const filter = activeState?.filter ?? null;
-  const { computerId, pollDefinition = false } = options;
-  const query = useSettingsMCPServer(serverName ?? "", filter ?? {}, {
-    enabled: pollDefinition && filter !== null && serverName !== null,
-    refetchInterval: 2000,
-    computerId,
-  });
-  const server = filter ? (query.data?.server ?? null) : null;
-  const status = server?.auth_status;
-  const observeDefinitionStatus = useEffectEvent((status: string, tokenPresent: boolean) => {
-    store.trigger.statusObserved({ onConfirmed, status, tokenPresent });
-  });
-  useEffect(() => {
-    if (pollDefinition && isMCPAuthorizeAwaiting(state.phase) && status) {
-      observeDefinitionStatus(status.status, status.token_present);
-    }
-  }, [pollDefinition, state.phase, status]);
-
+  const definition = useMCPAuthorizeDefinitionPoll(state, store, options, onConfirmed);
   const beginResponse = "begin" in state ? state.begin : null;
   const error = state.phase === "failed" ? state.error : null;
 
   const authorize = {
     phase: state.phase,
-    server: serverName,
+    server: activeState?.server ?? null,
     filter,
     begin: beginResponse,
     error,
@@ -210,7 +220,7 @@ export function useMCPAuthorizeModel(
       store.trigger.authorizationCancelled();
     },
   };
-  return { authorize, server, scope: filter?.scope ?? "user", query };
+  return { authorize, ...definition };
 }
 
 export type UseMCPAuthorizeReturn = ReturnType<typeof useMCPAuthorize>;

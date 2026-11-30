@@ -53,4 +53,41 @@ describe("useRefreshAllModels", () => {
 
     expect(vi.mocked(refreshAllModels)).toHaveBeenCalledWith({});
   });
+
+  // Invariant: a mounted catalog never shows another computer's refresh result.
+  it("Should clear the previous computer's refresh error and sources on a scope change", async () => {
+    const computerId = "cmp_devbox";
+    const localError = new Error("Local catalog unavailable");
+    const remoteResult = {
+      sources: [{ source_id: "provider_live:codex", provider_id: "codex" }],
+    } as Awaited<ReturnType<typeof refreshAllModels>>;
+    vi.mocked(refreshAllModels)
+      .mockRejectedValueOnce(localError)
+      .mockResolvedValueOnce(remoteResult);
+    const { invalidateSpy, wrapper } = setup();
+    const local: { computerId?: string } = {};
+    const { result, rerender } = renderHook(({ computerId }) => useRefreshAllModels(computerId), {
+      initialProps: local,
+      wrapper,
+    });
+
+    act(() => result.current.mutate({ force: true }));
+    await waitFor(() => expect(result.current.error).toBe(localError));
+
+    rerender({ computerId });
+    await waitFor(() => expect(result.current.isIdle).toBe(true));
+    expect(result.current.error).toBeNull();
+    await act(async () => {
+      await result.current.mutateAsync({ force: true });
+    });
+    await waitFor(() => expect(result.current.data?.sources).toEqual(remoteResult.sources));
+    expect(refreshAllModels).toHaveBeenLastCalledWith({ force: true }, undefined, computerId);
+    expect(invalidateSpy).toHaveBeenLastCalledWith({
+      queryKey: modelCatalogKeys.forComputer(computerId).all,
+    });
+
+    rerender(local);
+    await waitFor(() => expect(result.current.isIdle).toBe(true));
+    expect(result.current.data).toBeUndefined();
+  });
 });

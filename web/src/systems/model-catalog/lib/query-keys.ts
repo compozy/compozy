@@ -6,6 +6,7 @@ function modelCatalogKeysFor(computerId?: ComputerId) {
   const providerRoot = (providerId: string) => [...providers(), providerId.trim()] as const;
   return {
     all,
+    refreshAll: [...all, "refresh", "all"] as const,
     /** One browser-lifetime readiness refresh, separate from catalog invalidation. */
     initialReadiness: computerQueryKey(computerId, "model-catalog-readiness", "initial"),
     /** Aggregate cross-provider list (`GET /api/model-catalog/models`). */

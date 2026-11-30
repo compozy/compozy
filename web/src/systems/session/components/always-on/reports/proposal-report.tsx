@@ -126,8 +126,9 @@ export function ProposalReport({
     picksTracked ? undefined : pickedProposal(state.thread.messages, proposals, data.created_at)
   );
   const computerId = useCurrentComputerId();
-  const pick = useProposalPick(computerId);
-  const mine = pick.variables?.reportId === data.report_id;
+  const pick = useProposalPick();
+  const mine =
+    pick.variables?.computerId === computerId && pick.variables.reportId === data.report_id;
   const operatorPick = picks.find(item => item.actor === "operator");
   // A pick that just went through holds until the reread shows it.
   const justPicked = mine && pick.isSuccess ? proposals[pick.variables.proposal]?.title : undefined;
@@ -152,7 +153,8 @@ export function ProposalReport({
       footnote={proposalFootnote(unsure, allDone, agent.label)}
       onChoose={
         live && instance
-          ? (_choice, index) => pick.mutate({ instance, reportId: data.report_id, proposal: index })
+          ? (_choice, index) =>
+              pick.mutate({ computerId, instance, reportId: data.report_id, proposal: index })
           : undefined
       }
       picking={mine && pick.isPending ? pick.variables?.proposal : undefined}

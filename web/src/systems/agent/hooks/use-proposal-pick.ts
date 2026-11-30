@@ -9,6 +9,7 @@ import {
 import { invalidateAgentInstanceReads } from "./use-agent-instances";
 
 export interface ProposalPickVariables {
+  computerId: ComputerId;
   instance: AgentInstanceRef;
   reportId: string;
   proposal: number;
@@ -30,14 +31,14 @@ export function proposalPickFailure(error: unknown) {
 }
 
 /** One operator pick through the daemon; the report rereads to show it. */
-export function useProposalPick(computerId?: ComputerId) {
+export function useProposalPick() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ instance, reportId, proposal }: ProposalPickVariables) =>
+    mutationFn: ({ computerId, instance, reportId, proposal }: ProposalPickVariables) =>
       isRemoteComputerId(computerId)
         ? pickAgentInstanceProposal(instance, reportId, proposal, computerId)
         : pickAgentInstanceProposal(instance, reportId, proposal),
-    onSettled: (_data, _error, { instance }) =>
+    onSettled: (_data, _error, { computerId, instance }) =>
       invalidateAgentInstanceReads(queryClient, instance.id, computerId),
   });
 }
