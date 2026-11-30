@@ -113,6 +113,10 @@ but reads fall back to the default face with an `agent_appearance_invalid` warni
 unsupported appearance are rejected with a message naming the optional `plate` rule.
 Repeat for both icon and emoji. Picking a supported face repairs the saved block.
 
+Issue 2110 regression on Windows: open the bundled `code_implementer` agent.
+Its `code-xml` icon appears without an `agent_appearance_invalid` warning.
+Create an agent with the `sparkles` icon. Confirm its icon persists after reload.
+
 Large telemetry regression (#1283): use an isolated profile with at least 1,000,000 retained
 `event_summaries`, mostly belonging to another agent, and several Always-on members. Open Agents
 in Cards and Rows. Each visible group fetches its members' pulses with one

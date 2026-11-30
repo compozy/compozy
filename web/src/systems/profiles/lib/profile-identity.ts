@@ -13,7 +13,7 @@ export const PROFILE_EMOJIBASE_URL = "/assets/emojibase";
 /**
  * The full Lucide catalog with search keywords, loaded lazily so no icon data
  * rides the app bundle. The daemon validates stored slugs against the same
- * lucide-static release (internal/profile/lucide_icons.gen.txt).
+ * lucide-static release (internal/config/lucide_icons.gen.txt).
  */
 export async function loadProfileIconCatalog(): Promise<SymbolIconOption[]> {
   // Hand-typed so tsc never infers the 1.8k-entry JSON literal.
