@@ -7,7 +7,7 @@ journey: J-daemon-restart-continuation
 expected: Eligible interrupted sessions preserve partial work, resume once, and finish without falsely reporting an agent failure; unsafe or explicitly stopped work waits for review.
 entry_points: compozy daemon restart; compozy session events; session permalink; HTTP/UDS session reads
 qa_status: untested
-bug_ids: GH-1580; GH-1815; GH-2032; GH-2072; GH-2073
+bug_ids: GH-1580; GH-1815; GH-2032; GH-2072; GH-2073; GH-2085
 fix_status:
 retest_status:
 fix_commits:
@@ -75,8 +75,15 @@ Use a disposable Linux user with systemd and a disposable macOS login with launc
 5. Apply a runtime update from Settings. Check that the update completes and the service manager owns the new PID.
 6. Run `compozy service uninstall`. Check that the replacement daemon stops and the service file disappears.
 
+### Runtime update recovery from an older journal
+
+1. Use an isolated home with a systemd user service. Record the PID of the daemon on the target release.
+2. Recover an interrupted runtime update with phase `restarting` and no `restart_from` in its journal.
+3. Check that the update history reports `finalized`. Check that systemd still reports the same PID.
+
 `TestSystemdServiceRestart` covers the Settings restart route, an interrupted shutdown, and an early boot failure.
 `TestCoordinatorRuntimeLifecycle` checks update recovery when a replacement has a new process identity.
+It also checks that a journal without a restart identity finalizes without restarting a daemon on the target version.
 `TestWriteService` covers replacement of both file types.
 
 ## Session continuation evidence

@@ -97,8 +97,18 @@ func (c *Coordinator) restartAndVerify(
 		return c.retainRuntime(ctx, state, err)
 	}
 	previous := operation.Runtime.RestartFrom
+	recoveringWithoutRestartIdentity := operation.Runtime.Phase == PhaseRestarting && previous.PID == 0 &&
+		identity.PID > 0
+	alreadyOnTargetVersion := false
+	if recoveringWithoutRestartIdentity {
+		runningVersion, probeErr := c.runtime.HealthCheck(ctx)
+		if probeErr == nil {
+			comparison, versionErr := compareVersions(runningVersion, operation.Runtime.ToVersion)
+			alreadyOnTargetVersion = versionErr == nil && comparison == 0
+		}
+	}
 	updated := operation
-	if operation.Runtime.Phase != PhaseRestarting || (previous.PID == 0 && identity.PID > 0) {
+	if !alreadyOnTargetVersion && (operation.Runtime.Phase != PhaseRestarting || recoveringWithoutRestartIdentity) {
 		updated, err = state.transition(ctx, Transition{
 			Kind: TransitionPhase, Actor: operation.Holder.Surface, Target: TargetRuntime,
 			Phase: PhaseRestarting, Percent: -1, Outcome: operationOutcomeStarted,
@@ -114,7 +124,7 @@ func (c *Coordinator) restartAndVerify(
 	// The service manager can stop the previous coordinator with the old daemon.
 	replaced := previous.PID > 0 && identity.PID > 0 &&
 		(identity.PID != previous.PID || !identity.StartedAt.Equal(previous.StartedAt))
-	if !replaced {
+	if !replaced && !alreadyOnTargetVersion {
 		if err := c.runtime.RestartDaemon(WithRestartExecutor(ctx, state.generation)); err != nil {
 			return c.retainRuntime(ctx, state, err)
 		}
