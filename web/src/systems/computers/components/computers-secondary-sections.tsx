@@ -1,23 +1,7 @@
 import { useState } from "react";
-import { Pencil, Plus, Sparkles, Trash2 } from "@compozy/ui/icons";
+import { Plus, Sparkles, Trash2 } from "@compozy/ui/icons";
 
-import {
-  Button,
-  Checkbox,
-  cn,
-  ConfirmDialog,
-  Dialog,
-  DialogContent,
-  dialogShellClass,
-  EntityDialogBody,
-  EntityDialogFooter,
-  EntityDialogHeader,
-  Field,
-  FieldLabel,
-  Input,
-  ListingRow,
-  StatusDot,
-} from "@compozy/ui";
+import { Button, Checkbox, ConfirmDialog, ListingRow, StatusDot } from "@compozy/ui";
 
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
@@ -223,80 +207,6 @@ export function RemoveComputerDialog({
       title={`Remove ${computer.name}?`}
       tone="destructive"
     />
-  );
-}
-
-export interface RenameComputerDialogProps {
-  computer: ComputerFixture | null;
-  isPending?: boolean;
-  onClose: () => void;
-  onConfirm: (computer: ComputerFixture, nextName: string) => void;
-}
-
-export function RenameComputerDialog({
-  computer,
-  isPending = false,
-  onClose,
-  onConfirm,
-}: RenameComputerDialogProps) {
-  const [draft, setDraft] = useState<{ id: string; name: string } | null>(null);
-
-  if (!computer) return null;
-
-  const name = draft && draft.id === computer.id ? draft.name : computer.name;
-  const trimmed = name.trim();
-  const canSave = trimmed.length > 0 && trimmed !== computer.name && !isPending;
-
-  return (
-    <Dialog
-      onOpenChange={open => {
-        if (!open) onClose();
-      }}
-      open
-    >
-      <DialogContent
-        className={cn(dialogShellClass("sm"), "flex flex-col")}
-        showCloseButton={false}
-        unframed
-      >
-        <EntityDialogHeader
-          description="Change the display name shown in your Computers list, Run on picker, and sidebar."
-          eyebrow="Computers"
-          icon={Pencil}
-          onClose={onClose}
-          title={`Rename ${computer.name}`}
-        />
-        <form
-          onSubmit={event => {
-            event.preventDefault();
-            if (canSave) onConfirm(computer, trimmed);
-          }}
-        >
-          <EntityDialogBody>
-            <Field>
-              <FieldLabel htmlFor="rename-computer-name">Display name</FieldLabel>
-              <Input
-                autoFocus
-                id="rename-computer-name"
-                onChange={event => setDraft({ id: computer.id, name: event.target.value })}
-                placeholder={computer.name}
-                value={name}
-              />
-            </Field>
-          </EntityDialogBody>
-          <EntityDialogFooter
-            cancelLabel="Cancel"
-            isSaving={isPending}
-            onCancel={onClose}
-            onPrimary={() => {
-              if (canSave) onConfirm(computer, trimmed);
-            }}
-            primaryDisabled={!canSave}
-            primaryLabel="Save"
-          />
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }
 

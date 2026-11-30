@@ -448,6 +448,64 @@ func TestAccountRefresh(t *testing.T) {
 	})
 }
 
+func TestAccountDeviceRename(t *testing.T) {
+	t.Parallel()
+	rename := func(t *testing.T, id string) (*Service, *accountStoreStub, uint64, remoteproto.AccountDevice) {
+		t.Helper()
+		cloud := &deviceRenameCloudStub{accountCloudStub: accountCloudStub{
+			refresh: func() (remoteproto.DeviceSessionTokens, error) { return testTokens(), nil },
+		}}
+		s, store, _ := newAccountTest(t, cloud, signedInInstallation())
+		s.mu.Lock()
+		before := s.generation.sequence
+		s.mu.Unlock()
+		device, err := s.PatchDevice(t.Context(), id, remoteproto.AccountDevicePatch{Name: new("Studio laptop")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, store, before, device
+	}
+	t.Run("Should refresh the cached name and emit a profile change when renaming this device", func(t *testing.T) {
+		t.Parallel()
+		s, store, before, device := rename(t, "dev_test")
+		if device.Name != "Studio laptop" || s.Status().Profile.Device.Name != "Studio laptop" ||
+			store.current().Profile.Device.Name != "Studio laptop" {
+			t.Fatalf("device %+v, cached %q, persisted %q",
+				device, s.Status().Profile.Device.Name, store.current().Profile.Device.Name)
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.generation.sequence != before+1 ||
+			s.generation.rendered[s.generation.sequence%accountReplayLimit].Data.Kind != changeProfile {
+			t.Fatalf("account events after rename: sequence %d -> %d", before, s.generation.sequence)
+		}
+	})
+	t.Run("Should leave the cached profile unchanged when renaming another device", func(t *testing.T) {
+		t.Parallel()
+		s, store, before, device := rename(t, "dev_other")
+		if device.Name != "Studio laptop" || s.Status().Profile.Device.Name != "" ||
+			store.current().Profile.Device.Name != "" {
+			t.Fatalf("device %+v, cached %q, persisted %q",
+				device, s.Status().Profile.Device.Name, store.current().Profile.Device.Name)
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.generation.sequence != before {
+			t.Fatalf("renaming another device emitted %d account events", s.generation.sequence-before)
+		}
+	})
+}
+
+type deviceRenameCloudStub struct {
+	accountCloudStub
+}
+
+func (*deviceRenameCloudStub) PatchDevice(
+	_ context.Context, _ cloudclient.Credentials, id string, patch remoteproto.AccountDevicePatch,
+) (remoteproto.AccountDevice, error) {
+	return remoteproto.AccountDevice{ID: remoteproto.DeviceID(id), Name: *patch.Name}, nil
+}
+
 func TestLauncherAccountToken(t *testing.T) {
 	t.Parallel()
 

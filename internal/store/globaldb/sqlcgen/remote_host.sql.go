@@ -133,7 +133,7 @@ func (q *Queries) GetRemoteApprovalByID(ctx context.Context, id string) (RemoteD
 }
 
 const getRemoteIdentity = `-- name: GetRemoteIdentity :one
-SELECT id, computer_id, account_id, computer_key_ref, tls_root_ref, tls_root_sha256, tls_leaf_not_after, linked_at, lease_sequence, last_mint_at, last_mint_device_id, last_mint_jkt FROM remote_identity WHERE id = 1
+SELECT id, computer_id, account_id, computer_key_ref, tls_root_ref, tls_root_sha256, tls_leaf_not_after, linked_at, lease_sequence, last_mint_at, last_mint_device_id, last_mint_jkt, name FROM remote_identity WHERE id = 1
 `
 
 func (q *Queries) GetRemoteIdentity(ctx context.Context) (RemoteIdentity, error) {
@@ -152,6 +152,7 @@ func (q *Queries) GetRemoteIdentity(ctx context.Context) (RemoteIdentity, error)
 		&i.LastMintAt,
 		&i.LastMintDeviceID,
 		&i.LastMintJkt,
+		&i.Name,
 	)
 	return i, err
 }
@@ -520,6 +521,23 @@ type UpdateRemoteLeafParams struct {
 func (q *Queries) UpdateRemoteLeaf(ctx context.Context, arg UpdateRemoteLeafParams) error {
 	_, err := q.db.ExecContext(ctx, updateRemoteLeaf, arg.TlsLeafNotAfter, arg.ComputerID)
 	return err
+}
+
+const updateRemoteName = `-- name: UpdateRemoteName :execrows
+UPDATE remote_identity SET name = ?1 WHERE id = 1 AND computer_id = ?2
+`
+
+type UpdateRemoteNameParams struct {
+	Name       string `json:"name"`
+	ComputerID string `json:"computer_id"`
+}
+
+func (q *Queries) UpdateRemoteName(ctx context.Context, arg UpdateRemoteNameParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateRemoteName, arg.Name, arg.ComputerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const useRemoteApprovalDecision = `-- name: UseRemoteApprovalDecision :execrows

@@ -98,11 +98,9 @@ export {
   AccountComputersSection,
   DisableLocalAgentsDialog,
   RemoveComputerDialog,
-  RenameComputerDialog,
   type AccountComputersSectionProps,
   type DisableLocalAgentsDialogProps,
   type RemoveComputerDialogProps,
-  type RenameComputerDialogProps,
 } from "./components/computers-secondary-sections";
 export {
   ComputersThisComputerSection,

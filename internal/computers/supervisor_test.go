@@ -449,6 +449,104 @@ func TestRemoveSSHComputer(t *testing.T) {
 	})
 }
 
+func TestRenameComputer(t *testing.T) {
+	t.Parallel()
+	newRenameRegistry := func(t *testing.T, cloud *renameCloud) (*Registry, *renameStore) {
+		t.Helper()
+		storage := new(renameStore)
+		storage.computers = []store.Computer{{ID: probeComputer, AccountID: probeAccount, Name: "Old name"}}
+		registry := New(t.Context(), storage, newRoutingAccount(t), cloud)
+		t.Cleanup(registry.Close)
+		return registry, storage
+	}
+	t.Run("Should rename at Cloud before storing the Cloud name and emitting a change", func(t *testing.T) {
+		t.Parallel()
+		cloud := &renameCloud{returned: "Studio Cloud"}
+		registry, storage := newRenameRegistry(t, cloud)
+		subscription, err := registry.Subscribe(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(subscription.Close)
+		view, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Name: new("  Studio  ")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cloud.requested != "Studio" || view.Name != "Studio Cloud" ||
+			storage.patch.Name == nil || *storage.patch.Name != "Studio Cloud" {
+			t.Fatalf("cloud request = %q, view = %q, stored = %v", cloud.requested, view.Name, storage.patch.Name)
+		}
+		timeout := time.After(3 * time.Second)
+		for {
+			select {
+			case event := <-subscription.Events:
+				if event.Event == "computer.changed" && event.Data.Computer != nil &&
+					event.Data.Computer.Name == "Studio Cloud" {
+					return
+				}
+			case <-timeout:
+				t.Fatal("no computer.changed event carried the Cloud name")
+			}
+		}
+	})
+	t.Run("Should leave the local computer unchanged when Cloud rejects the rename", func(t *testing.T) {
+		t.Parallel()
+		cloud := &renameCloud{err: &cloudclient.Failure{Status: http.StatusServiceUnavailable, Code: "cloud_unavailable"}}
+		registry, storage := newRenameRegistry(t, cloud)
+		_, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Name: new("Studio")})
+		if !errors.Is(err, ErrRenameUnavailable) {
+			t.Fatalf("rename error = %v, want %v", err, ErrRenameUnavailable)
+		}
+		view, err := registry.Get(t.Context(), probeComputer)
+		if err != nil || view.Name != "Old name" || storage.updates != 0 {
+			t.Fatalf("view = %q, error = %v, store updates = %d", view.Name, err, storage.updates)
+		}
+	})
+	t.Run("Should reject reserved, oversized, and control-character names before calling Cloud", func(t *testing.T) {
+		t.Parallel()
+		cloud := &renameCloud{}
+		registry, _ := newRenameRegistry(t, cloud)
+		for _, name := range []string{"local", " ", strings.Repeat("a", 129), "bad\nname"} {
+			_, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Name: new(name)})
+			if failure, ok := errors.AsType[*Failure](err); !ok || failure.Code != "invalid_computer_request" {
+				t.Fatalf("rename %q error = %v", name, err)
+			}
+		}
+		if cloud.requested != "" {
+			t.Fatalf("cloud received %q for an invalid name", cloud.requested)
+		}
+	})
+}
+
+type renameStore struct {
+	routingStore
+	patch   store.ComputerPatch
+	updates int
+}
+
+func (s *renameStore) UpdateComputer(_ context.Context, _ string, _ remoteproto.ComputerID, patch store.ComputerPatch) error {
+	s.patch = patch
+	s.updates++
+	return nil
+}
+
+type renameCloud struct {
+	routingCloud
+	returned  string
+	requested string
+	err       error
+}
+
+func (c *renameCloud) RenameComputer(
+	_ context.Context, _ cloudclient.Credentials, id remoteproto.ComputerID, name string,
+) (remoteproto.AccountComputer, error) {
+	c.requested = name
+	if c.err != nil {
+		return remoteproto.AccountComputer{}, c.err
+	}
+	return remoteproto.AccountComputer{ID: id, Name: c.returned}, nil
+}
+
 type removalStore struct {
 	routingStore
 	removed bool

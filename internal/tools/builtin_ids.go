@@ -204,7 +204,10 @@ const (
 	ToolIDComputerStatus      ToolID = "compozy__computer_status"
 	ToolIDComputerAdd         ToolID = "compozy__computer_add"
 	ToolIDComputerRemove      ToolID = "compozy__computer_remove"
+	ToolIDComputerRename      ToolID = "compozy__computer_rename"
 	ToolIDAccountStatus       ToolID = "compozy__account_status"
+	ToolIDAccountDeviceList   ToolID = "compozy__account_device_list"
+	ToolIDAccountDeviceRename ToolID = "compozy__account_device_rename"
 	// ToolIDTaskList lists task summaries through the task service.
 	ToolIDTaskList ToolID = "compozy__task_list"
 	// ToolIDTaskRead reads one task view through the task service.

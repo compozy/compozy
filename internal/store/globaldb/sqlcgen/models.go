@@ -1718,6 +1718,7 @@ type RemoteIdentity struct {
 	LastMintAt       int64  `json:"last_mint_at"`
 	LastMintDeviceID string `json:"last_mint_device_id"`
 	LastMintJkt      string `json:"last_mint_jkt"`
+	Name             string `json:"name"`
 }
 
 type RemoteSecurityState struct {

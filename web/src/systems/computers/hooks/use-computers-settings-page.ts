@@ -48,6 +48,7 @@ import type { ComputerSetupStatusPayload } from "../types";
 import { useComputerProviders, type UseComputerProvidersOptions } from "./use-computer-providers";
 import { useComputers } from "./use-computers";
 import { useLiveAddComputer } from "./use-live-add-computer";
+import { useLocalComputerRename } from "./use-local-computer-rename";
 import { useLocalComputerSettings } from "./use-local-computer-settings";
 import { useLocalRemoteControls } from "./use-local-remote-controls";
 
@@ -110,6 +111,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     currentDeviceIsAdmin,
     onPlanRequired: () => openUpgrade(),
   });
+  const localRename = useLocalComputerRename();
   const localSettings = useLocalComputerSettings({
     signedIn,
     localRunAgents: computersQuery.local?.run_agents ?? true,
@@ -412,6 +414,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       void router.navigate({ to: "/sign-in", search: { redirect: "/settings/computers" } });
     },
     local,
+    localRename,
     computers,
     unaddedComputers,
     localDevices: localRemote.localDevices,

@@ -10,7 +10,8 @@ CREATE TABLE remote_identity (
     lease_sequence INTEGER NOT NULL DEFAULT 0,
     last_mint_at INTEGER NOT NULL DEFAULT 0,
     last_mint_device_id TEXT NOT NULL DEFAULT '',
-    last_mint_jkt TEXT NOT NULL DEFAULT ''
+    last_mint_jkt TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE remote_sessions (

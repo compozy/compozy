@@ -76,6 +76,8 @@ export {
 } from "./setting-row";
 export type { SettingActionRowProps, SettingLinkRowProps, SettingRowProps } from "./setting-row";
 export { SettingsGroup } from "./settings-group";
+export { SETTINGS_RENAME_MAX_CHARACTERS } from "../lib/rename-limits";
+export { SettingsRenameDialog, type SettingsRenameDialogProps } from "./settings-rename-dialog";
 export {
   ProviderUsageCollectionSection,
   ProviderUsageKeychainSection,

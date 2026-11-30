@@ -218,6 +218,43 @@ func TestHostedTunnelLifecycle(t *testing.T) {
 	})
 }
 
+func TestHostedComputerRename(t *testing.T) {
+	t.Run("Should rename through device auth and key proof without changing the hosted hostname", func(t *testing.T) {
+		h := newHostedCloudTest(t)
+		computer := h.computer(t, 1)
+		tunnel := h.provision(t, computer)
+		creds := cloudclient.Credentials{Key: h.owner.key, AccessToken: h.owner.access}
+		renamed, err := h.client.RenameComputer(t.Context(), creds, computer.id, "  Studio  ")
+		if err != nil || renamed.Name != "Studio" {
+			t.Fatalf("device rename = %+v, error = %v", renamed, err)
+		}
+		h.assertComputerName(t, computer, "Studio", tunnel.Hostname)
+		renamed, err = h.client.RenameComputerWithKey(t.Context(), computer.id, computer.key, "Studio Mac")
+		if err != nil || renamed.Name != "Studio Mac" {
+			t.Fatalf("key-proof rename = %+v, error = %v", renamed, err)
+		}
+		h.assertComputerName(t, computer, "Studio Mac", tunnel.Hostname)
+	})
+}
+
+func (h hostedCloudTest) assertComputerName(t *testing.T, computer hostedComputer, name, hostname string) {
+	t.Helper()
+	reply := remoteCloudRequest(t, h.f, h.owner, http.MethodGet, "/v1/computers", nil)
+	reply.expect(t, http.StatusOK, string(computer.id))
+	directory := authJSON[struct {
+		Computers []remoteproto.AccountComputer `json:"computers"`
+	}](t, reply)
+	for _, item := range directory.Computers {
+		if item.ID == computer.id {
+			if item.Name != name || item.HostedHostname != hostname {
+				t.Fatalf("computer = %q at %q, want %q at %q", item.Name, item.HostedHostname, name, hostname)
+			}
+			return
+		}
+	}
+	t.Fatalf("computer %s missing from the directory", computer.id)
+}
+
 func (h hostedCloudTest) competeForFinalSlot(t *testing.T) {
 	t.Helper()
 	start, results := make(chan struct{}), make(chan error, 2)

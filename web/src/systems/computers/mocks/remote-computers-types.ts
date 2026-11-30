@@ -274,6 +274,8 @@ export type HostedRouteState = "ready" | "starting" | "unreachable" | "off";
 export interface LocalComputerFixture {
   id: "local";
   name: string;
+  /** True once this computer is linked to CompozyOS Cloud and can be renamed there. */
+  linked?: boolean;
   platform: ComputerPlatform;
   iconKind: ComputerIconKind;
   version: string;

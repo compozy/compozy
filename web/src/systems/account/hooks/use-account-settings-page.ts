@@ -71,6 +71,9 @@ export interface UseAccountSettingsPageResult {
   revokeTarget: AccountDeviceFixture | null;
   revokeApprovalFailure: string | null;
   isRevoking: boolean;
+  renameTarget: AccountDeviceFixture | null;
+  renameError: string | null;
+  isRenaming: boolean;
   signOutOpen: boolean;
   signOutRequiresUnlink: boolean;
   signOutError: string | null;
@@ -88,6 +91,7 @@ export interface UseAccountSettingsPageResult {
   isDeletingAccount: boolean;
   fallbackUpgradeSheet: UpgradeSheetController | null;
   setRevokeTarget: (device: AccountDeviceFixture | null) => void;
+  setRenameTarget: (device: AccountDeviceFixture | null) => void;
   setSignOutOpen: (open: boolean) => void;
   setCreateTokenOpen: (open: boolean) => void;
   setCreatedToken: (token: CreatedAccountTokenFixture | null) => void;
@@ -96,6 +100,7 @@ export interface UseAccountSettingsPageResult {
   handleConfirmRevoke: (device: AccountDeviceFixture, enableApproval: boolean) => void;
   handleRetryEnableApproval: () => void;
   handleCloseRevoke: () => void;
+  handleConfirmRename: (device: AccountDeviceFixture, name: string) => void;
   handleApprove: (approvalId: string) => void;
   handleDeny: (approvalId: string) => void;
   handleConfirmSignOut: () => void;
@@ -412,6 +417,9 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
     revokeTarget: deviceMutations.revokeTarget,
     revokeApprovalFailure: deviceMutations.revokeApprovalFailure,
     isRevoking: deviceMutations.isRevoking,
+    renameTarget: deviceMutations.renameTarget,
+    renameError: deviceMutations.renameError,
+    isRenaming: deviceMutations.isRenaming,
     signOutOpen,
     signOutRequiresUnlink: Boolean(account?.installationLinked || signOutRequiresUnlink),
     signOutError,
@@ -429,6 +437,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
     isDeletingAccount: lifecycle.isDeletingAccount,
     fallbackUpgradeSheet: sharedUpgradeSheet ? null : localUpgradeSheet,
     setRevokeTarget: deviceMutations.setRevokeTarget,
+    setRenameTarget: deviceMutations.setRenameTarget,
     setSignOutOpen: open => {
       setSignOutOpen(open);
       if (!open) {
@@ -443,6 +452,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
     handleConfirmRevoke: deviceMutations.handleConfirmRevoke,
     handleRetryEnableApproval: deviceMutations.handleRetryEnableApproval,
     handleCloseRevoke: deviceMutations.handleCloseRevoke,
+    handleConfirmRename: deviceMutations.handleConfirmRename,
     handleApprove: deviceMutations.handleApprove,
     handleDeny: deviceMutations.handleDeny,
     handleConfirmSignOut: () => signOutMutation.mutate(),

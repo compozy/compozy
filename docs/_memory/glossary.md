@@ -86,6 +86,13 @@ A **CompozyOS account** is the identity used to sign in and enroll devices. **Co
 accounts, devices, computer links, and hosted routes. **Compozy Pro** is the paid plan.
 
 
+### Device
+
+A `dev_…` sign-in identity enrolled on a CompozyOS account: a CLI installation, the app, or a
+browser. A device is not a computer. One installation can be both a device and a linked computer,
+each with its own name; renaming one does not rename the other.
+
+
 ### Control surface
 
 A human/agent-operable surface — CLI, HTTP/SSE, UDS, or web UI — over the same daemon-owned state. The term names the class, not any one surface.

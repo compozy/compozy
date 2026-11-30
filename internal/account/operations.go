@@ -82,10 +82,28 @@ func (s *Service) Devices(ctx context.Context) (devices []remoteproto.AccountDev
 func (s *Service) PatchDevice(ctx context.Context, id string, patch remoteproto.AccountDevicePatch) (
 	result remoteproto.AccountDevice, err error,
 ) {
-	err = s.UseDevice(ctx, func(ctx context.Context, creds cloudclient.Credentials) error {
+	err = s.withDevice(ctx, func(ctx context.Context, g *generation, creds cloudclient.Credentials) error {
 		var callErr error
 		result, callErr = s.cloud.PatchDevice(ctx, creds, id, patch)
-		return callErr
+		if callErr != nil || patch.Name == nil {
+			return callErr
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.closed || s.generation != g || ctx.Err() != nil {
+			return ErrSignInRequired
+		}
+		next := s.installation
+		if string(next.Profile.Device.ID) != id {
+			return nil
+		}
+		next.Profile.Device.Name = result.Name
+		if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, next); err != nil {
+			return err
+		}
+		s.installation = next
+		s.emitLocked(g, Change{Kind: changeProfile})
+		return nil
 	})
 	return result, err
 }

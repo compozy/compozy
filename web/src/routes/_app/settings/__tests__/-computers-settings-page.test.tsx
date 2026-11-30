@@ -1,6 +1,6 @@
 // Suite: Settings → Computers route page composition (S8 / U1, U2, U7)
 // Invariant: ComputersSettingsPage renders loading/error, cloud-unreachable + uninstall banners,
-// This computer controls, Computers list, On your account, Add computer dialog, and Details panel.
+// This computer controls, Computers list, On your account, Add computer, rename dialogs, and Details panel.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -107,6 +107,7 @@ function makeView(overrides: Record<string, unknown> = {}) {
     renameTarget: null,
     setRenameTarget: vi.fn(),
     isRenaming: false,
+    localRename: { open: false, error: null, isPending: false, setOpen: vi.fn(), rename: vi.fn() },
     revokeTarget: null,
     setRevokeTarget: vi.fn(),
     revokeApprovalFailure: null,
@@ -210,6 +211,48 @@ describe("ComputersSettingsPage", () => {
     expect(screen.queryByTestId("computers-load-balancing")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Add computer/i }));
     expect(openAdd).toHaveBeenCalledWith(true);
+  });
+
+  it("renames a computer through the shared rename dialog", () => {
+    const handleConfirmRename = vi.fn();
+    const target = COMPUTERS_PRO[0]!;
+    state.view = makeView({ renameTarget: target, handleConfirmRename });
+
+    renderComputersPage();
+
+    const input = screen.getByLabelText("Display name");
+    expect(input).toHaveValue(target.name);
+    fireEvent.change(input, { target: { value: " Build box " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(handleConfirmRename).toHaveBeenCalledWith(target, "Build box");
+  });
+
+  it("renames this computer on Cloud only once it is linked", () => {
+    const setOpen = vi.fn();
+    const rename = vi.fn();
+    state.view = makeView({
+      local: { ...LOCAL_COMPUTER, name: "Studio Mac", linked: true },
+      localRename: { open: true, error: null, isPending: false, setOpen, rename },
+    });
+
+    renderComputersPage();
+
+    fireEvent.click(screen.getByTestId("rename-this-computer"));
+    expect(setOpen).toHaveBeenCalledWith(true);
+    const dialog = screen.getByTestId("rename-this-computer-dialog");
+    const input = within(dialog).getByLabelText("Computer name");
+    expect(input).toHaveValue("Studio Mac");
+    fireEvent.change(input, { target: { value: " Renan's MacBook " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(rename).toHaveBeenCalledWith("Renan's MacBook");
+  });
+
+  it("hides the Computer name row while this computer is not linked", () => {
+    state.view = makeView({ local: { ...LOCAL_COMPUTER, linked: false } });
+
+    renderComputersPage();
+
+    expect(screen.queryByTestId("rename-this-computer")).not.toBeInTheDocument();
   });
 
   it("renders Load balancing section and Stop running agents confirmation dialog", () => {

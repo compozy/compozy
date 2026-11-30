@@ -23,6 +23,8 @@ type accountCommandClient interface {
 	ListAccountTokens(context.Context) (remoteproto.AccountTokenList, error)
 	CreateAccountToken(context.Context, string) (remoteproto.AccountTokenCreated, error)
 	RevokeAccountToken(context.Context, string) error
+	ListAccountDevices(context.Context) (contract.AccountDevicesResponse, error)
+	RenameAccountDevice(context.Context, string, string) (remoteproto.AccountDevice, error)
 	ReadAccountForDelete(context.Context) (contract.AccountStatusResponse, error)
 	DeleteAccount(context.Context, string) (contract.AccountDeleteResponse, error)
 }
@@ -122,6 +124,19 @@ func (c *daemonClient) CreateAccountToken(
 
 func (c *daemonClient) RevokeAccountToken(ctx context.Context, id string) error {
 	return c.doJSON(ctx, http.MethodDelete, contract.AccountTokensPath+"/"+url.PathEscape(id), nil, nil, nil)
+}
+
+func (c *daemonClient) ListAccountDevices(ctx context.Context) (result contract.AccountDevicesResponse, err error) {
+	err = c.doJSON(ctx, http.MethodGet, contract.AccountDevicesPath, nil, nil, &result)
+	return result, err
+}
+
+func (c *daemonClient) RenameAccountDevice(
+	ctx context.Context, id, name string,
+) (result remoteproto.AccountDevice, err error) {
+	err = c.doJSON(ctx, http.MethodPatch, contract.AccountDevicesPath+"/"+url.PathEscape(id), nil,
+		remoteproto.AccountDevicePatch{Name: &name}, &result)
+	return result, err
 }
 
 func (c *daemonClient) ReadAccountForDelete(ctx context.Context) (result contract.AccountStatusResponse, err error) {

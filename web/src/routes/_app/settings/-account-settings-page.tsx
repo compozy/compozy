@@ -18,7 +18,12 @@ import {
   accountDeleteProInfoFromView,
   useAccountSettingsPage,
 } from "@/systems/account";
-import { SettingsPageFrame, SettingsPageState, useSettingsTopbar } from "@/systems/settings";
+import {
+  SettingsPageFrame,
+  SettingsPageState,
+  SettingsRenameDialog,
+  useSettingsTopbar,
+} from "@/systems/settings";
 
 /**
  * Settings → Account (`_uiux.md` U3, U9):
@@ -123,6 +128,7 @@ export function AccountSettingsPage() {
             <AccountDevicesSection
               currentDeviceIsAdmin={view.currentDeviceIsAdmin}
               devices={view.devices}
+              onRequestRename={view.setRenameTarget}
               onRequestRevoke={view.setRevokeTarget}
               onToggleAdmin={view.handleToggleAdmin}
             />
@@ -159,6 +165,24 @@ export function AccountSettingsPage() {
         onConfirm={view.handleConfirmRevoke}
         onRetryEnableApproval={view.handleRetryEnableApproval}
         requireDeviceApproval={view.requireDeviceApproval}
+      />
+
+      <SettingsRenameDialog
+        description="Change the name shown for this device across your account."
+        eyebrow="Devices"
+        initialName={view.renameTarget?.name ?? ""}
+        label="Device name"
+        onOpenChange={open => {
+          if (!open) view.setRenameTarget(null);
+        }}
+        onSubmit={name => {
+          if (view.renameTarget) view.handleConfirmRename(view.renameTarget, name);
+        }}
+        open={view.renameTarget !== null}
+        pending={view.isRenaming}
+        requestError={view.renameError}
+        testId="rename-device"
+        title={`Rename ${view.renameTarget?.name ?? "device"}`}
       />
 
       <AccountCreateTokenDialog

@@ -27,6 +27,7 @@ const (
 
 type listenerHandler struct {
 	descriptor        remoteproto.Descriptor
+	name              func() string
 	kind              Listener
 	tls               *tls.Config
 	sessions          *Sessions
@@ -42,7 +43,11 @@ type listenerHandler struct {
 func (h listenerHandler) outer() http.Handler {
 	routes := http.NewServeMux()
 	routes.HandleFunc("GET "+DescriptorPath, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, h.descriptor)
+		descriptor := h.descriptor
+		if h.name != nil {
+			descriptor.Name = h.name()
+		}
+		writeJSON(w, http.StatusOK, descriptor)
 	})
 	routes.HandleFunc("GET "+TunnelPath, h.serveTunnel)
 	if h.run != nil && h.kind != ListenerDirect {

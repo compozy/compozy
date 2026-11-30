@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/config"
@@ -88,6 +87,13 @@ func (r *Registry) Update(ctx context.Context, id remoteproto.ComputerID, patch 
 	}
 	ctx, done := s.operation(ctx)
 	defer done()
+	if patch.Name != nil {
+		name, err := s.renameAtCloud(ctx, id, *patch.Name)
+		if err != nil {
+			return View{}, err
+		}
+		patch.Name = &name
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, err := s.entry(ctx, id)
@@ -115,10 +121,14 @@ func (r *Registry) Update(ctx context.Context, id remoteproto.ComputerID, patch 
 
 func validatePatch(patch *store.ComputerPatch) error {
 	if patch.Name != nil {
-		patch.Name = new(strings.TrimSpace(*patch.Name))
-		if *patch.Name == "" || *patch.Name == "local" {
-			return invalidComputerRequest("Enter a name for the computer.")
+		name, ok := remoteproto.NormalizeName(*patch.Name)
+		if !ok {
+			return invalidComputerRequest("Enter a name of 1 to 128 bytes without control characters.")
 		}
+		if name == string(LocalID) {
+			return invalidComputerRequest("The name local is reserved for this computer.")
+		}
+		patch.Name = &name
 	}
 	if patch.Weight != nil && !config.IsComputerWeight(*patch.Weight) {
 		return invalidComputerRequest("Choose a load-balancing weight of 0, 25, 50, or 100.")

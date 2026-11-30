@@ -19,11 +19,15 @@ import {
   GatewayUpgradeNotice,
   LoadBalancingSection,
   RemoveComputerDialog,
-  RenameComputerDialog,
   useComputersSettingsPage,
 } from "@/systems/computers";
 import { OsShellContext } from "@/systems/os";
-import { SettingsPageFrame, SettingsPageState, useSettingsTopbar } from "@/systems/settings";
+import {
+  SettingsPageFrame,
+  SettingsPageState,
+  SettingsRenameDialog,
+  useSettingsTopbar,
+} from "@/systems/settings";
 
 /**
  * Settings → Computers (`_uiux.md` U1, U2, U7, U9):
@@ -156,6 +160,7 @@ export function ComputersSettingsPage() {
           local={view.local}
           onApprovePending={approvalId => view.handleApproveLocalPending(approvalId)}
           onDenyPending={approvalId => view.handleDenyLocalPending(approvalId)}
+          onRequestRename={() => view.localRename.setOpen(true)}
           onRequestRevokeDevice={view.setRevokeTarget}
           onRequestToggleRunAgents={view.handleRequestToggleRunAgents}
           onToggleDeviceScope={view.handleToggleLocalDeviceScope}
@@ -263,11 +268,35 @@ export function ComputersSettingsPage() {
         onConfirm={view.handleConfirmRemove}
       />
 
-      <RenameComputerDialog
-        computer={view.renameTarget}
-        isPending={view.isRenaming}
-        onClose={() => view.setRenameTarget(null)}
-        onConfirm={view.handleConfirmRename}
+      <SettingsRenameDialog
+        description="Change the name shown for this computer on all your devices."
+        eyebrow="Computers"
+        initialName={view.renameTarget?.name ?? ""}
+        label="Display name"
+        onOpenChange={open => {
+          if (!open) view.setRenameTarget(null);
+        }}
+        onSubmit={name => {
+          if (view.renameTarget) view.handleConfirmRename(view.renameTarget, name);
+        }}
+        open={view.renameTarget !== null}
+        pending={view.isRenaming}
+        testId="rename-computer"
+        title={`Rename ${view.renameTarget?.name ?? "computer"}`}
+      />
+
+      <SettingsRenameDialog
+        description="Your other devices, including the hosted browser on your phone, show this name for this computer."
+        eyebrow="This computer"
+        initialName={view.local.name}
+        label="Computer name"
+        onOpenChange={view.localRename.setOpen}
+        onSubmit={view.localRename.rename}
+        open={view.localRename.open}
+        pending={view.localRename.isPending}
+        requestError={view.localRename.error}
+        testId="rename-this-computer"
+        title={`Rename ${view.local.name}`}
       />
 
       <AccountRevokeDeviceDialog

@@ -228,6 +228,7 @@ export function AccountSettingsPage({
             <AccountDevicesSection
               currentDeviceIsAdmin={page.currentDeviceIsAdmin}
               devices={page.devices}
+              onRequestRename={device => toast.message(`Rename ${device.name}`)}
               onRequestRevoke={page.setRevokeTarget}
               onToggleAdmin={page.handleToggleAdmin}
             />

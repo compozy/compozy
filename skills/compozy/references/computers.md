@@ -16,9 +16,10 @@
 - A tool descriptor's `remote_scope` is the scope required for a remote operator invocation. Send `workspace_id` to select a target workspace. The destination applies its operator policy. Supplying `session_id`, `agent_name`, `turn_id`, or `approval_token` returns `remote_caller_override_forbidden`.
 - The controller bridge accepts local operators. It returns `app_token_route_forbidden` for app tokens and `agent_scope_denied` for identified agent callers. The controller renews the device credential five minutes before expiry on the current tunnel.
 - Account, controller registry, agent-kernel, and computer link and unlink routes return `route_not_remote` through a tunnel. A second bridge hop returns `remote_bridge_not_transitive`.
+- `compozy computer rename <name|id> <new-name>` renames an added computer on the account first and then here, through `PATCH /api/computers/{id}` with `name`. If Cloud refuses, the local name stays as it was. `compozy computer rename local <new-name>` renames this computer instead. Names are 1 to 128 bytes without control characters, and `local` is reserved.
 - `compozy computer remove <name|id>` removes the local entry. `--unlink` also frees the account slot. Use `compozy computer routes <name|id> remove <kind:address>` to remove a learned address.
 
-Use `compozy__computer_list` for the registry and local execution settings. Pass `id` to `compozy__computer_status` and `compozy__computer_remove`. Add a linked computer with `compozy__computer_add` using `{"kind":"account","id":"<id>"}`.
+Use `compozy__computer_list` for the registry and local execution settings. Pass `id` to `compozy__computer_status` and `compozy__computer_remove`. Add a linked computer with `compozy__computer_add` using `{"kind":"account","id":"<id>"}`. Rename one with `compozy__computer_rename` using `{"id":"<name|id>","name":"<new name>"}`; `id` `local` renames this computer.
 
 The Web shows linked computers in separate List sections or Kanban bands by default. The operator
 can combine computers in one view or scope a window to one computer. Each folder belongs to one computer.
@@ -63,6 +64,8 @@ Release builds report a local gate of `enforced`, `grace`, or `off` in `GET /api
 
 Use `compozy status --json` to check the local daemon while signed out.
 
+A device is a `dev_…` sign-in identity on the account, separate from a computer. List devices with `compozy account devices list --json`, `compozy__account_device_list`, or `GET /api/account/devices`. Rename one with `compozy account devices rename <device-id> <name>`, `compozy__account_device_rename`, or `PATCH /api/account/devices/{id}` with `name`. A member device can rename only itself; an admin device can rename any device. Renaming a device never renames a computer, and it does not change the security epoch.
+
 On CI, provide a named account token through the launcher's `COMPOZY_ACCOUNT_TOKEN` secret every time the daemon starts. The daemon keeps the token in memory for its own lifetime. Operators create one with `compozy account token create --name ci`. Keep its one-time value out of logs and tool results. The only cloud endpoint that accepts it is `POST /v1/account-tokens/exchange`. Remote and billing operations return `account_token_local_only`.
 
 Local HTTP and UDS expose the same `/api/account` routes for sign-in, status, devices, approvals, and billing. Subscribe to `GET /api/account/sign-in/events` before starting a login. It carries attempt progress and state without account details. Follow `GET /api/account/stream` after sign-in. On `stream_reset`, read current status and approvals before following changes again.
@@ -85,7 +88,8 @@ Use the Google activation page's **Recover admin access** action after losing th
 
 ## Cloud account and computer access
 
-- `GET /v1/devices` lists the account's devices. An admin can promote or demote another device, edit its scopes, or revoke it with the device routes. Each trust change increments the account's security epoch.
+- `GET /v1/devices` lists the account's devices. An admin can promote or demote another device, edit its scopes, or revoke it with the device routes. Each trust change increments the account's security epoch. `PATCH /v1/devices/{id}` with `name` renames a device without an epoch change; members may rename only their own device.
+- `PATCH /v1/computers/{id}` with `name` renames a computer through device auth or the computer's key proof. The hosted hostname does not change.
 - `GET /v1/computers` lists the account's linked computers. Use `POST /v1/computers/reservations` to reserve a slot before SSH setup. On resume, send `previous_reservation_id` again. Release the reservation when setup is cancelled. A link token can be redeemed again by the same computer key to recover the original link result.
 - Request a fresh grant for each connection attempt at `POST /v1/computers/{id}/grants` with the route kind. Use the bound device key. Free grants cover `direct` and `ssh`. Compozy Pro also covers `cloud`.
 - Follow `GET /v1/account/events` for device, computer, plan, and approval changes. After a reconnect, read the current state. A decision accepted for delivery can be checked at `GET /v1/approvals/{id}` until the computer provides its `applied_result`.
@@ -97,7 +101,7 @@ Keep link tokens, grants, computer key proofs and private keys out of logs and t
 
 Use `compozy remote link` to link this computer and turn on its remote access. Use the printed activation URL and user code if sign-in is needed. SSH setup pipes the single-use link token to `compozy remote link --token-stdin`.
 
-Read status with `compozy remote status --json` or `compozy__remote_status`. The tool is local to this computer and has no remote scope. Use `compozy remote disable` to close the listeners and keep the account link, `compozy remote enable` to reopen them, and `compozy remote unlink` to remove the account link and directory entry. A linked host revalidates its account link daily, including when its remote listeners are off.
+Read status with `compozy remote status --json` or `compozy__remote_status`. The tool is local to this computer and has no remote scope. Rename this computer with `compozy computer rename local <new-name>` or `PATCH /api/remote` with `name`. The host renames itself on Cloud with its computer key, keeps the name across restarts, and serves it in its descriptor right away. It must be linked; otherwise the call returns `remote_not_linked`. `GET /api/remote` reports the effective `name`: the custom name, or the hostname before any rename. The hosted route address does not change. Use `compozy remote disable` to close the listeners and keep the account link, `compozy remote enable` to reopen them, and `compozy remote unlink` to remove the account link and directory entry. A linked host revalidates its account link daily, including when its remote listeners are off.
 
 The same operations are available over HTTP and UDS under `/api/remote`. Use `compozy remote devices list --json` to read effective scopes for devices that opened a session or requested approval on this computer. Narrow one device with `compozy remote devices scopes <device> --set <scopes>`. Approve or deny a pending key with `compozy remote devices approve|deny <device>`, using `--approval-id` to choose among multiple pending keys. `compozy remote devices revoke <device>` revokes that device on the account.
 

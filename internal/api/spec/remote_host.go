@@ -27,7 +27,7 @@ func remoteHostOperations() []OperationSpec {
 			http.MethodPatch,
 			contract.RemotePath,
 			"patchRemoteStatus",
-			"Update this computer's remote access",
+			"Update this computer's remote access or rename it on the account",
 			contract.RemotePatchRequest{},
 			ok("Updated remote access", contract.RemoteStatusResponse{}),
 		),

@@ -188,6 +188,9 @@ func asComputerToolError(id toolspkg.ToolID, err error) error {
 	if fault, ok := errors.AsType[*sshsetup.Failure](err); ok {
 		return nativeComputerToolError(id, toolspkg.ErrorCode(fault.Code), fault.Message, fault.HTTPStatus, err)
 	}
+	if fault, ok := errors.AsType[*remotehost.Failure](err); ok {
+		return nativeComputerToolError(id, toolspkg.ErrorCode(fault.Code), fault.Message, fault.Status, err)
+	}
 	if fault, ok := errors.AsType[*cloudclient.Failure](err); ok {
 		return nativeComputerToolError(id, toolspkg.ErrorCode(fault.Code), fault.Message, fault.Status, err)
 	}

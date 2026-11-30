@@ -743,6 +743,59 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		},
 	)
 
+	t.Run("Should preserve the linked identity and store a custom computer name after the upgrade", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00235_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, seedErr := prior.ExecContext(ctx, `INSERT INTO remote_identity
+			(id, computer_id, account_id, computer_key_ref, tls_root_ref, tls_root_sha256, tls_leaf_not_after, linked_at)
+			VALUES (1, 'cmp_named', 'acc_named', 'key', 'root', 'sha', '2026-12-01T00:00:00Z', '2026-11-01T00:00:00Z')`)
+		if seedErr != nil {
+			t.Fatal(errors.Join(seedErr, prior.Close()))
+		}
+		target, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+		if err != nil {
+			t.Fatal(errors.Join(err, prior.Close()))
+		}
+		bindErr := bindTelemetryDestination(ctx, prior, target.DB())
+		if err := errors.Join(bindErr, target.Close(ctx), prior.Close()); err != nil {
+			t.Fatal(err)
+		}
+
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		identity, err := upgraded.RemoteIdentity(ctx)
+		if err != nil || identity.ComputerID != "cmp_named" || identity.AccountID != "acc_named" || identity.Name != "" {
+			t.Fatalf("migrated identity = %+v, error=%v", identity, err)
+		}
+		if err := upgraded.UpdateRemoteName(ctx, "cmp_other", "Elsewhere"); err == nil {
+			t.Fatal("renaming a different computer succeeded")
+		}
+		if err := upgraded.UpdateRemoteName(ctx, "cmp_named", "Studio"); err != nil {
+			t.Fatal(err)
+		}
+		renamed, err := upgraded.RemoteIdentity(ctx)
+		if err != nil || renamed.Name != "Studio" || renamed.ComputerID != "cmp_named" {
+			t.Fatalf("renamed identity = %+v, error=%v", renamed, err)
+		}
+		status, err := store.Status(ctx, upgraded.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+
 	t.Run("Should assign a stable installation identity and preserve pre-account data", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)

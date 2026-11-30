@@ -41,6 +41,14 @@ func controllerComputerDescriptors() []toolspkg.Descriptor {
 			toolspkg.RiskDestructive,
 		),
 		controllerComputerDescriptor(
+			toolspkg.ToolIDComputerRename,
+			"Rename a computer",
+			"Rename an added computer, or this computer with id local, on the account. The hosted route address does not change.",
+			renameInput,
+			`{"type":"object","additionalProperties":false,"required":["id","name","local"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"local":{"type":"boolean"}}}`,
+			toolspkg.RiskOpenWorld,
+		),
+		controllerComputerDescriptor(
 			toolspkg.ToolIDComputerSetupStatus,
 			"Read computer setup",
 			"Read SSH setup progress or wait for a change for up to 30 seconds.",
@@ -64,6 +72,22 @@ func controllerComputerDescriptors() []toolspkg.Descriptor {
 			accountStatusOutput,
 			toolspkg.RiskRead,
 		),
+		controllerComputerDescriptor(
+			toolspkg.ToolIDAccountDeviceList,
+			"List account devices",
+			"List the devices signed in to the account, marking this device.",
+			emptyInputSchema,
+			`{"type":"object","additionalProperties":false,"required":["devices"],"properties":{"devices":{"type":"array","items":`+accountDeviceOutput+`}}}`,
+			toolspkg.RiskRead,
+		),
+		controllerComputerDescriptor(
+			toolspkg.ToolIDAccountDeviceRename,
+			"Rename an account device",
+			"Rename a device on the account. Members can rename only this device; admins can rename any device.",
+			renameInput,
+			accountDeviceOutput,
+			toolspkg.RiskOpenWorld,
+		),
 	}
 }
 
@@ -85,6 +109,13 @@ const computerAddInput = `{"type":"object","additionalProperties":false,"require
 	"host":{"type":"string","minLength":1,"description":"Required when kind is ssh."},
 	"user":{"type":"string"},"port":{"type":"integer","minimum":1,"maximum":65535},"name":{"type":"string"},
 	"trust_host_fingerprint":{"type":"string"}}}`
+
+const renameInput = `{"type":"object","additionalProperties":false,"required":["id","name"],"properties":{
+	"id":{"type":"string","minLength":1},"name":{"type":"string","minLength":1,"maxLength":128}}}`
+
+const accountDeviceOutput = `{"type":"object","required":["id","name","kind","admin","last_seen_at","this_device"],
+	"properties":{"id":{"type":"string"},"name":{"type":"string"},"kind":{"type":"string"},"admin":{"type":"boolean"},
+	"last_seen_at":{"type":"string","format":"date-time"},"this_device":{"type":"boolean"}}}`
 
 const computerStatusOutput = `{"type":"object",
 	"required":["id","name","status","enabled","load_balancing_weight","routes","scopes"],

@@ -10,6 +10,9 @@ ON CONFLICT(id) DO NOTHING;
 -- name: UpdateRemoteLeaf :exec
 UPDATE remote_identity SET tls_leaf_not_after = ? WHERE id = 1 AND computer_id = ?;
 
+-- name: UpdateRemoteName :execrows
+UPDATE remote_identity SET name = sqlc.arg(name) WHERE id = 1 AND computer_id = sqlc.arg(computer_id);
+
 -- name: DeleteRemoteIdentity :exec
 DELETE FROM remote_identity;
 

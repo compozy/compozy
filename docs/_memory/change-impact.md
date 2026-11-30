@@ -7192,3 +7192,29 @@ Owner: [#1887](https://github.com/compozy/compozy/issues/1887).
 - **Web, docs and QA.** The existing working status shows the quiet warning and the stop
   lifecycle carries the inactivity detail. The official runtime guidance and
   `RT-session-native-stop` describe the silence window and the failed-tool case.
+
+## Rename devices and computers — 2026-11-29
+
+- **Native tools.** Adds controller-only `compozy__account_device_list` (read),
+  `compozy__account_device_rename` (open_world), and `compozy__computer_rename` (open_world, `id`
+  `local` renames this computer). Both renames change shared CompozyOS Cloud state, so they ask at
+  `approve-edits` and `auto` like `compozy__computer_add`. They return `tool_not_forwardable` for remote callers like the
+  other computer tools. `compozy__remote_status` output gains `name`.
+- **CLI/HTTP/UDS.** Adds `compozy account devices list|rename` and
+  `compozy computer rename <local|name|id> <new-name>`. `PATCH /api/remote` accepts optional
+  `name`; `GET`/`PATCH /api/remote` return `name`. `PATCH /api/computers/{id}` keeps its shape, but
+  a `name` change now renames the computer on Compozy Cloud before storing it locally and fails with
+  `computer_rename_rejected`, `computer_rename_not_allowed`, or `computer_rename_unavailable`
+  without a local change. Cloud names are 1 to 128 bytes without control characters.
+- **Extensibility, hooks and config.** No new config keys or hooks. Existing `computer.changed` and
+  account profile events carry the new names.
+- **State and isolation.** Global migration `00235` adds `remote_identity.name` (default `''`,
+  lossless). Device renames do not change the account security epoch or add security events.
+  Remote principals keep the `PATCH /api/remote` commit checks.
+- **Web, official skill, docs and QA.** Settings → Account → Devices gains a Rename action
+  (own device, or any device when trusted for admin), Settings → Computers → This computer gains a
+  Computer name row once linked, and both share one `SettingsRenameDialog` with the computer rename.
+  A host renamed from another controller keeps advertising its own name until it is renamed with
+  `compozy computer rename local`; peers and the hosted browser read the Cloud name. The official
+  `computers.md` reference, the controller, remote-host, and account security docs, the glossary
+  Device entry, `RT-computers-rename`, and a release-note fragment describe the behavior.

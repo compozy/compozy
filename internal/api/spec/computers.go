@@ -50,7 +50,8 @@ func computerOperations() []OperationSpec {
 		add,
 		computerOperation(http.MethodGet, id, "getComputer", "Inspect a computer and its routes", nil,
 			computerSuccess(http.StatusOK, "Computer status", contract.Computer{})),
-		computerOperation(http.MethodPatch, id, "patchComputer", "Update a computer in this controller",
+		computerOperation(http.MethodPatch, id, "patchComputer",
+			"Update a computer in this controller; a new name is saved on the account first",
 			contract.PatchComputerRequest{}, computerSuccess(http.StatusOK, "Updated computer", contract.Computer{})),
 		computerOperation(
 			http.MethodPatch,

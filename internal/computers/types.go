@@ -68,6 +68,9 @@ type Cloud interface {
 		remoteproto.RouteKind,
 	) (string, error)
 	UnlinkComputer(context.Context, remoteproto.ComputerID, cloudclient.Credentials) error
+	RenameComputer(
+		context.Context, cloudclient.Credentials, remoteproto.ComputerID, string,
+	) (remoteproto.AccountComputer, error)
 }
 
 // ForwardResolver returns the loopback socket of an established SSH forward.

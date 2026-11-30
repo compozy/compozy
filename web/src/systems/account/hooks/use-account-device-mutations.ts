@@ -21,15 +21,24 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
   const queryClient = useQueryClient();
   const [revokeTarget, setRevokeTarget] = useState<AccountDeviceFixture | null>(null);
   const [revokeApprovalFailure, setRevokeApprovalFailure] = useState<string | null>(null);
+  const [renameTarget, setRenameTargetState] = useState<AccountDeviceFixture | null>(null);
+  const [renameError, setRenameError] = useState<string | null>(null);
 
   useEffect(
     () =>
       onAccountScopeEvicted(() => {
         setRevokeTarget(null);
         setRevokeApprovalFailure(null);
+        setRenameTargetState(null);
+        setRenameError(null);
       }),
     []
   );
+
+  const setRenameTarget = useCallback((device: AccountDeviceFixture | null) => {
+    setRenameTargetState(device);
+    setRenameError(null);
+  }, []);
 
   const toggleAdminMutation = useMutation({
     mutationFn: ({ id, admin }: { id: string; admin: boolean }) =>
@@ -45,6 +54,21 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
     },
     onError: err => {
       toast.error(err instanceof Error ? err.message : "Failed to update device.");
+    },
+  });
+
+  const renameMutation = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => patchAccountDevice(id, { name }),
+    onSuccess: (_data, vars) => {
+      setRenameTargetState(null);
+      setRenameError(null);
+      void queryClient.invalidateQueries({ queryKey: accountKeys.devices() });
+      void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
+      void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteDevices() });
+      toast.success(`Renamed device to ${vars.name}.`);
+    },
+    onError: err => {
+      setRenameError(err instanceof Error ? err.message : "Couldn't rename the device.");
     },
   });
 
@@ -147,6 +171,12 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
   );
 
   return {
+    renameTarget,
+    setRenameTarget,
+    renameError,
+    isRenaming: renameMutation.isPending,
+    handleConfirmRename: (device: AccountDeviceFixture, name: string) =>
+      renameMutation.mutate({ id: device.id, name }),
     revokeTarget,
     setRevokeTarget,
     revokeApprovalFailure,

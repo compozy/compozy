@@ -57,10 +57,12 @@ export function toRemoteDeviceView(
     KNOWN_SCOPES.has(scope as RemoteScope)
   );
   const accountDevice = accountDevicesById?.get(device.id);
+  // The account owns device names; prefer it so a rename shows before the host re-reads it.
+  const name = accountDevice?.name.trim() || device.name;
   return {
     id: device.id,
-    name: device.name,
-    kind: normalizeRemoteDeviceKind(accountDevice?.kind, device.name),
+    name,
+    kind: normalizeRemoteDeviceKind(accountDevice?.kind, name),
     admin: device.admin,
     thisDevice: Boolean(currentDeviceId && device.id === currentDeviceId),
     lastSeenAt: device.last_seen_at ?? "",

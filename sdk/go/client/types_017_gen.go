@@ -164,15 +164,17 @@ type RemoteLinkResponse struct {
 
 // RemotePatchRequest is a daemon API value.
 type RemotePatchRequest struct {
-	Enabled               *bool `json:"enabled,omitempty"`
-	Direct                *bool `json:"direct,omitempty"`
-	CloudRoute            *bool `json:"cloud_route,omitempty"`
-	RequireDeviceApproval *bool `json:"require_device_approval,omitempty"`
+	Name                  *string `json:"name,omitempty"`
+	Enabled               *bool   `json:"enabled,omitempty"`
+	Direct                *bool   `json:"direct,omitempty"`
+	CloudRoute            *bool   `json:"cloud_route,omitempty"`
+	RequireDeviceApproval *bool   `json:"require_device_approval,omitempty"`
 }
 
 // RemoteStatusResponse is a daemon API value.
 type RemoteStatusResponse struct {
 	ComputerID            ComputerID         `json:"computer_id"`
+	Name                  string             `json:"name"`
 	Enabled               bool               `json:"enabled"`
 	Listener              string             `json:"listener"`
 	Direct                DirectStatus       `json:"direct"`

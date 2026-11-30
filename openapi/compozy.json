@@ -25587,6 +25587,10 @@
             "nullable": true,
             "type": "boolean"
           },
+          "name": {
+            "nullable": true,
+            "type": "string"
+          },
           "require_device_approval": {
             "nullable": true,
             "type": "boolean"
@@ -25627,6 +25631,9 @@
           "listener": {
             "type": "string"
           },
+          "name": {
+            "type": "string"
+          },
           "require_device_approval": {
             "type": "boolean"
           }
@@ -25639,6 +25646,7 @@
           "enabled",
           "entitlement",
           "listener",
+          "name",
           "require_device_approval"
         ],
         "type": "object"
@@ -70652,7 +70660,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Update a computer in this controller",
+        "summary": "Update a computer in this controller; a new name is saved on the account first",
         "tags": [
           "computers"
         ],
@@ -80277,7 +80285,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Update this computer's remote access",
+        "summary": "Update this computer's remote access or rename it on the account",
         "tags": [
           "remote"
         ],

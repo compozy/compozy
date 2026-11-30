@@ -14,6 +14,7 @@ const (
 	AccountSignInEventsPath         = AccountPath + "/sign-in/events"
 	AccountCheckoutPath             = AccountPath + "/checkout"
 	AccountTokensPath               = AccountPath + "/tokens"
+	AccountDevicesPath              = AccountPath + "/devices"
 	AccountDismissSignInNoticesPath = AccountPath + "/sign-in-notices/dismiss"
 	SignInProgressEvent             = "sign_in.progress"
 	AccountStateEvent               = "account.state"

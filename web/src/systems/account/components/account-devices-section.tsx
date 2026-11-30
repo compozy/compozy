@@ -22,18 +22,23 @@ export interface AccountDevicesSectionProps {
   currentDeviceIsAdmin: boolean;
   onToggleAdmin: (device: AccountDeviceFixture, nextAdmin: boolean) => void;
   onRequestRevoke: (device: AccountDeviceFixture) => void;
+  onRequestRename: (device: AccountDeviceFixture) => void;
 }
+
+const ADMIN_ONLY_TITLE = "Only a device trusted for admin can do this.";
 
 /**
  * Account-wide devices list (`_uiux.md` U3, US-020):
  * - Pins `This device` first with its status pill (no switch, no self-revoke)
  * - Other devices show a single labeled `Trusted for admin` switch + `Revoke`
+ * - Every row offers `Rename`; a non-admin device may rename only itself
  */
 export function AccountDevicesSection({
   devices,
   currentDeviceIsAdmin,
   onToggleAdmin,
   onRequestRevoke,
+  onRequestRename,
 }: AccountDevicesSectionProps) {
   const ordered = [...devices].sort((a, b) => {
     if (a.thisDevice !== b.thisDevice) return a.thisDevice ? -1 : 1;
@@ -48,7 +53,7 @@ export function AccountDevicesSection({
       description={
         currentDeviceIsAdmin
           ? "Revoking a device closes its live sessions on every connected computer within seconds."
-          : "Only a device trusted for admin can change admin trust or revoke other devices."
+          : "Only a device trusted for admin can change admin trust, rename, or revoke other devices."
       }
       help="Devices trusted for admin can approve new devices, promote or demote other devices, and revoke lost devices across your account."
       title={`Devices (${devices.length})`}
@@ -57,6 +62,19 @@ export function AccountDevicesSection({
         const isLastAdmin = device.admin && adminCount <= 1;
         const canEditAdmin = currentDeviceIsAdmin && !isLastAdmin;
         const canRevoke = currentDeviceIsAdmin && !device.thisDevice;
+        const canRename = currentDeviceIsAdmin || device.thisDevice;
+        const renameButton = (
+          <Button
+            disabled={!canRename}
+            onClick={() => onRequestRename(device)}
+            size="sm"
+            title={canRename ? `Rename ${device.name}` : ADMIN_ONLY_TITLE}
+            type="button"
+            variant="outline"
+          >
+            Rename
+          </Button>
+        );
 
         return (
           <ListingRow
@@ -108,7 +126,9 @@ export function AccountDevicesSection({
             </ListingRow.Main>
 
             <ListingRow.Trail>
-              {!device.thisDevice ? (
+              {device.thisDevice ? (
+                <div className="flex shrink-0 items-center gap-3">{renameButton}</div>
+              ) : (
                 <div className="flex shrink-0 items-center gap-3">
                   <div className="flex items-center gap-2">
                     <label
@@ -126,22 +146,19 @@ export function AccountDevicesSection({
                       size="sm"
                     />
                   </div>
+                  {renameButton}
                   <Button
                     disabled={!canRevoke}
                     onClick={() => onRequestRevoke(device)}
                     size="sm"
-                    title={
-                      canRevoke
-                        ? `Revoke ${device.name}`
-                        : "Only a device trusted for admin can do this."
-                    }
+                    title={canRevoke ? `Revoke ${device.name}` : ADMIN_ONLY_TITLE}
                     type="button"
                     variant="outline"
                   >
                     Revoke
                   </Button>
                 </div>
-              ) : null}
+              )}
             </ListingRow.Trail>
           </ListingRow>
         );

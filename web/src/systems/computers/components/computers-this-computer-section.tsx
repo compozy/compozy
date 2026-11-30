@@ -25,6 +25,7 @@ import {
 } from "../mocks/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { KeyFingerprint } from "./key-fingerprint";
+import { ThisComputerNameRow } from "./this-computer-name-row";
 
 export interface ComputersThisComputerSectionProps {
   account: AccountStateFixture;
@@ -41,6 +42,7 @@ export interface ComputersThisComputerSectionProps {
   onApprovePending: (approvalId: string, deviceId: string) => void;
   onDenyPending: (approvalId: string, deviceId: string) => void;
   onRequestRevokeDevice: (device: AccountDeviceFixture) => void;
+  onRequestRename?: () => void;
   onUpgrade?: () => void;
 }
 
@@ -293,6 +295,7 @@ export function ComputersThisComputerSection({
   onApprovePending,
   onDenyPending,
   onRequestRevokeDevice,
+  onRequestRename,
   onUpgrade,
 }: ComputersThisComputerSectionProps) {
   const localApprovals = pendingApprovals.filter(
@@ -309,6 +312,8 @@ export function ComputersThisComputerSection({
           : "This computer"
       }
     >
+      {local.linked && onRequestRename ? <ThisComputerNameRow onRename={onRequestRename} /> : null}
+
       <SettingRow
         control={
           <Switch
