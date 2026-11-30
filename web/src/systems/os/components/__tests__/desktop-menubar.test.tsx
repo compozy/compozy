@@ -511,6 +511,22 @@ describe("DesktopMenubar runtime recovery status", () => {
     expect(steps[2]).toHaveAttribute("aria-current", "step");
   });
 
+  it("Should open the recovery steps from the keyboard", async () => {
+    serveUsage(
+      usageEnvelope([], { enabled: false }, NOW),
+      identityInPhase("serving", "recoverBootMonitors")
+    );
+    renderMenubar();
+
+    const pill = await screen.findByRole("status", {
+      name: "Restoring monitors, step 4 of 5",
+    });
+    act(() => pill.focus());
+    expect(pill).toHaveFocus();
+    const details = await screen.findByTestId("daemon-recovery-status-details");
+    expect(within(details).getAllByRole("listitem")[3]).toHaveAttribute("aria-current", "step");
+  });
+
   it("Should show no count for a recovery step with no name", async () => {
     serveUsage(usageEnvelope([], { enabled: false }, NOW), identityInPhase("serving"));
     renderMenubar();

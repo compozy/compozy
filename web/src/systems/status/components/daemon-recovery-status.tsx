@@ -39,6 +39,8 @@ export function DaemonRecoveryStatus({ recovery, defaultOpen }: DaemonRecoverySt
       form="plain"
       role="status"
       size="sm"
+      // Focus opens the tooltip, which holds the only line about sending, for keyboard users too.
+      tabIndex={0}
       tone="neutral"
     >
       <Spinner aria-hidden="true" className="size-3.5 text-muted-foreground" role={undefined} />
