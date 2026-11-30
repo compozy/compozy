@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -509,8 +510,17 @@ func TestRenameComputer(t *testing.T) {
 		cloud := &renameCloud{returned: "Studio", entered: make(chan struct{}), release: make(chan struct{})}
 		registry, _ := newRenameRegistry(t, cloud)
 		first := make(chan error, 1)
+		done := make(chan struct{})
+		var releaseOnce sync.Once
+		release := func() { releaseOnce.Do(func() { close(cloud.release) }) }
+		t.Cleanup(func() {
+			release()
+			<-done
+		})
 		go func() {
-			_, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Name: new("Studio")})
+			defer close(done)
+			_, err := registry.Update(context.WithoutCancel(t.Context()), probeComputer,
+				store.ComputerPatch{Name: new("Studio")})
 			first <- err
 		}()
 		<-cloud.entered
@@ -522,7 +532,7 @@ func TestRenameComputer(t *testing.T) {
 		) {
 			t.Fatalf("waiting rename error = %v, want %v", err, context.Canceled)
 		}
-		close(cloud.release)
+		release()
 		if err := <-first; err != nil {
 			t.Fatalf("first rename error = %v", err)
 		}
