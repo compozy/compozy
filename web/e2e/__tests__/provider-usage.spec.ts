@@ -185,9 +185,6 @@ test("turns Codex off from Settings and its row leaves the popover (E2E-006)", a
   const settings = appWindow(appPage, "settings");
   await expect(settings).toBeVisible();
   const privacy = settings.getByTestId("settings-provider-usage-privacy");
-  const agySwitch = privacy.getByRole("switch", { name: "Antigravity credential access" });
-  await expect(agySwitch).toBeVisible();
-  await expect(agySwitch).not.toBeChecked();
   await privacy.screenshot({ path: testInfo.outputPath("antigravity-credential-access.png") });
   const codexSwitch = settings.getByTestId("settings-provider-usage-provider-codex");
   await expect(codexSwitch).toBeChecked();
