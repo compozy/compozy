@@ -1,6 +1,6 @@
 import { Button } from "@compozy/ui";
 
-import { SettingRow } from "@/systems/settings/components/setting-row";
+import { SettingRow } from "@/systems/settings";
 
 export interface ThisComputerNameRowProps {
   onRename: () => void;

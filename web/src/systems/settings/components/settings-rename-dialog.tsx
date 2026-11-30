@@ -15,7 +15,7 @@ import {
   Input,
 } from "@compozy/ui";
 
-import { SETTINGS_RENAME_MAX_CHARACTERS } from "../lib/rename-limits";
+import { renameByteLength, SETTINGS_RENAME_MAX_BYTES } from "../lib/rename-limits";
 
 export interface SettingsRenameDialogProps {
   open: boolean;
@@ -26,20 +26,23 @@ export interface SettingsRenameDialogProps {
   initialName: string;
   /** Validation message shown when the trimmed name is empty. */
   emptyMessage?: string;
-  maxLength?: number;
+  /** Longest accepted name in UTF-8 bytes; CompozyOS Cloud counts bytes, not characters. */
+  maxBytes?: number;
   requestError?: string | null;
   pending?: boolean;
   /** Prefix for `data-testid` attributes on the dialog, input, error, and save button. */
   testId?: string;
   onOpenChange: (open: boolean) => void;
+  /** Called when the draft changes, so the owner can clear a stale `requestError`. */
+  onNameChange?: () => void;
   onSubmit: (name: string) => void;
 }
 
 interface SettingsRenameFormProps extends Omit<
   SettingsRenameDialogProps,
-  "open" | "maxLength" | "pending" | "requestError" | "testId"
+  "open" | "maxBytes" | "pending" | "requestError" | "testId"
 > {
-  maxLength: number;
+  maxBytes: number;
   pending: boolean;
   requestError: string | null;
   testId: string;
@@ -52,11 +55,12 @@ function SettingsRenameForm({
   label,
   initialName,
   emptyMessage = "Enter a name.",
-  maxLength,
+  maxBytes,
   requestError,
   pending,
   testId,
   onOpenChange,
+  onNameChange,
   onSubmit,
 }: SettingsRenameFormProps) {
   const [name, setName] = useState(initialName);
@@ -65,8 +69,8 @@ function SettingsRenameForm({
   const validationError =
     trimmed.length === 0
       ? emptyMessage
-      : Array.from(trimmed).length > maxLength
-        ? `Use ${maxLength} characters or fewer.`
+      : renameByteLength(trimmed) > maxBytes
+        ? `Use a shorter name. Names can be up to ${maxBytes} bytes, and accented letters and emoji count as more than one.`
         : null;
   const unchanged = trimmed === initialName.trim();
   const visibleError = (touched ? validationError : null) ?? requestError;
@@ -101,6 +105,7 @@ function SettingsRenameForm({
               onChange={event => {
                 setTouched(true);
                 setName(event.target.value);
+                onNameChange?.();
               }}
               placeholder={initialName}
               value={name}
@@ -127,11 +132,11 @@ function SettingsRenameForm({
 
 /**
  * Shared Settings rename dialog for named entities (computers, account devices):
- * trims the draft, enforces a character limit, and surfaces server errors inline.
+ * trims the draft, enforces the Cloud byte limit, and surfaces server errors inline.
  */
 export function SettingsRenameDialog({
   open,
-  maxLength = SETTINGS_RENAME_MAX_CHARACTERS,
+  maxBytes = SETTINGS_RENAME_MAX_BYTES,
   requestError = null,
   pending = false,
   testId = "settings-rename",
@@ -156,7 +161,7 @@ export function SettingsRenameDialog({
           <SettingsRenameForm
             {...formProps}
             key={formProps.initialName}
-            maxLength={maxLength}
+            maxBytes={maxBytes}
             onOpenChange={nextOpen => {
               if (pending && !nextOpen) return;
               onOpenChange(nextOpen);

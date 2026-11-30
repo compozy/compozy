@@ -172,6 +172,7 @@ export function AccountSettingsPage() {
         eyebrow="Devices"
         initialName={view.renameTarget?.name ?? ""}
         label="Device name"
+        onNameChange={view.clearRenameError}
         onOpenChange={open => {
           if (!open) view.setRenameTarget(null);
         }}

@@ -29,6 +29,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/remotehost"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	globalschema "github.com/compozy/compozy/internal/store/globaldb/schema"
@@ -780,8 +781,8 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			identity.Name != "" {
 			t.Fatalf("migrated identity = %+v, error=%v", identity, err)
 		}
-		if err := upgraded.UpdateRemoteName(ctx, "cmp_other", "Elsewhere"); err == nil {
-			t.Fatal("renaming a different computer succeeded")
+		if err := upgraded.UpdateRemoteName(ctx, "cmp_other", "Elsewhere"); !errors.Is(err, remotehost.ErrMissing) {
+			t.Fatalf("renaming a different computer error = %v, want remotehost.ErrMissing", err)
 		}
 		if err := upgraded.UpdateRemoteName(ctx, "cmp_named", "Studio"); err != nil {
 			t.Fatal(err)

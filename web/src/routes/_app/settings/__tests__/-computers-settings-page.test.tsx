@@ -106,8 +106,17 @@ function makeView(overrides: Record<string, unknown> = {}) {
     isRemoving: false,
     renameTarget: null,
     setRenameTarget: vi.fn(),
+    renameError: null,
+    clearRenameError: vi.fn(),
     isRenaming: false,
-    localRename: { open: false, error: null, isPending: false, setOpen: vi.fn(), rename: vi.fn() },
+    localRename: {
+      open: false,
+      error: null,
+      isPending: false,
+      setOpen: vi.fn(),
+      clearError: vi.fn(),
+      rename: vi.fn(),
+    },
     revokeTarget: null,
     setRevokeTarget: vi.fn(),
     revokeApprovalFailure: null,
@@ -232,7 +241,14 @@ describe("ComputersSettingsPage", () => {
     const rename = vi.fn();
     state.view = makeView({
       local: { ...LOCAL_COMPUTER, name: "Studio Mac", linked: true },
-      localRename: { open: true, error: null, isPending: false, setOpen, rename },
+      localRename: {
+        open: true,
+        error: null,
+        isPending: false,
+        setOpen,
+        clearError: vi.fn(),
+        rename,
+      },
     });
 
     renderComputersPage();

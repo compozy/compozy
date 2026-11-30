@@ -174,9 +174,12 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
     renameTarget,
     setRenameTarget,
     renameError,
+    clearRenameError: () => setRenameError(null),
     isRenaming: renameMutation.isPending,
-    handleConfirmRename: (device: AccountDeviceFixture, name: string) =>
-      renameMutation.mutate({ id: device.id, name }),
+    handleConfirmRename: (device: AccountDeviceFixture, name: string) => {
+      setRenameError(null);
+      renameMutation.mutate({ id: device.id, name });
+    },
     revokeTarget,
     setRevokeTarget,
     revokeApprovalFailure,

@@ -60,6 +60,7 @@ function makeView(overrides: Record<string, unknown> = {}) {
     isRevoking: false,
     renameTarget: null,
     renameError: null,
+    clearRenameError: vi.fn(),
     isRenaming: false,
     signOutOpen: false,
     signOutRequiresUnlink: true,

@@ -1,11 +1,12 @@
 // Suite: Shared Settings rename dialog (account devices, computers)
-// Invariant: The dialog submits the trimmed name only when it is non-empty, within the character
-//            limit, and different from the current name; validation and server errors render
-//            inline under the field, and the dialog cannot be dismissed while a save is pending.
+// Invariant: The dialog submits the trimmed name only when it is non-empty, within the Cloud
+//            limit measured in UTF-8 bytes, and different from the current name; validation and
+//            server errors render inline under the field, an edit tells the owner to clear a
+//            stale server error, and the dialog cannot be dismissed while a save is pending.
 // Boundary IN: SettingsRenameDialog.
 // Boundary OUT: Rename mutations and their callers (covered by owning hook and route suites).
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -59,7 +60,7 @@ describe("SettingsRenameDialog", () => {
 
   it("shows inline validation for an empty name and for a name past the limit", async () => {
     const user = userEvent.setup();
-    const props = renderDialog({ maxLength: 5 });
+    const props = renderDialog({ maxBytes: 5 });
 
     const input = screen.getByLabelText("Device name");
     await user.clear(input);
@@ -68,18 +69,41 @@ describe("SettingsRenameDialog", () => {
 
     await user.type(input, "Too long");
     expect(screen.getByTestId("rename-device-error")).toHaveTextContent(
-      "Use 5 characters or fewer."
+      "Use a shorter name. Names can be up to 5 bytes"
     );
     await user.type(input, "{Enter}");
     expect(props.onSubmit).not.toHaveBeenCalled();
   });
 
-  it("renders the server error inline", () => {
-    renderDialog({ requestError: "Only a device trusted for admin can rename other devices." });
+  it("measures the limit in UTF-8 bytes like CompozyOS Cloud", () => {
+    const props = renderDialog();
+    const input = screen.getByLabelText("Device name");
+    const save = screen.getByRole("button", { name: "Save" });
+
+    fireEvent.change(input, { target: { value: "a".repeat(128) } });
+    expect(save).toBeEnabled();
+    fireEvent.change(input, { target: { value: "é".repeat(64) } });
+    expect(save).toBeEnabled();
+    fireEvent.change(input, { target: { value: "é".repeat(65) } });
+    expect(save).toBeDisabled();
+    expect(screen.getByTestId("rename-device-error")).toHaveTextContent(
+      "Names can be up to 128 bytes"
+    );
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("renders the server error inline and tells the owner to clear it on edit", async () => {
+    const user = userEvent.setup();
+    const props = renderDialog({
+      onNameChange: vi.fn(),
+      requestError: "Only a device trusted for admin can rename other devices.",
+    });
 
     expect(screen.getByTestId("rename-device-error")).toHaveTextContent(
       "Only a device trusted for admin can rename other devices."
     );
+    await user.type(screen.getByLabelText("Device name"), "x");
+    expect(props.onNameChange).toHaveBeenCalled();
   });
 
   it("closes through Cancel", async () => {

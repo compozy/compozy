@@ -88,6 +88,9 @@ func (r *Registry) Update(ctx context.Context, id remoteproto.ComputerID, patch 
 	ctx, done := s.operation(ctx)
 	defer done()
 	if patch.Name != nil {
+		// Concurrent renames store the name in the order Cloud accepted them.
+		s.renameMu.Lock()
+		defer s.renameMu.Unlock()
 		name, err := s.renameAtCloud(ctx, id, *patch.Name)
 		if err != nil {
 			return View{}, err

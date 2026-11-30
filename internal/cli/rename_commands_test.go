@@ -127,8 +127,12 @@ func TestAccountDevicesCommands(t *testing.T) {
 			"dev_phone",
 			"bad\x07",
 		)
-		if err == nil || len(calls()) != 0 {
-			t.Fatalf("rename error = %v, calls = %+v", err, calls())
+		if err == nil ||
+			!strings.Contains(err.Error(), "the device name must be 1 to 128 bytes without control characters") {
+			t.Fatalf("rename error = %v, want the device name validation error", err)
+		}
+		if len(calls()) != 0 {
+			t.Fatalf("rename calls = %+v, want none", calls())
 		}
 	})
 }

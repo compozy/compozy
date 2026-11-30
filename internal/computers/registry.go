@@ -80,10 +80,12 @@ type registryScope struct {
 	identity  context.Context
 	accountID string
 
-	mu      sync.Mutex
-	workers sync.WaitGroup
-	entries map[remoteproto.ComputerID]*registryEntry
-	events  eventRing
+	// renameMu orders a rename's Cloud call with its local write. Take it before mu.
+	renameMu sync.Mutex
+	mu       sync.Mutex
+	workers  sync.WaitGroup
+	entries  map[remoteproto.ComputerID]*registryEntry
+	events   eventRing
 }
 
 type registryEntry struct {

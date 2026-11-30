@@ -15,6 +15,7 @@ export interface LocalComputerRenameState {
   error: string | null;
   isPending: boolean;
   setOpen: (open: boolean) => void;
+  clearError: () => void;
   rename: (name: string) => void;
 }
 
@@ -59,6 +60,10 @@ export function useLocalComputerRename(): LocalComputerRenameState {
       setOpenState(next);
       if (!next) setError(null);
     },
-    rename: name => mutation.mutate(name),
+    clearError: () => setError(null),
+    rename: name => {
+      setError(null);
+      mutation.mutate(name);
+    },
   };
 }

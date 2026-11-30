@@ -82,6 +82,11 @@ func (s *Service) Devices(ctx context.Context) (devices []remoteproto.AccountDev
 func (s *Service) PatchDevice(ctx context.Context, id string, patch remoteproto.AccountDevicePatch) (
 	result remoteproto.AccountDevice, err error,
 ) {
+	if patch.Name != nil {
+		// Concurrent renames commit locally in the order Cloud accepted them.
+		s.renameMu.Lock()
+		defer s.renameMu.Unlock()
+	}
 	err = s.withDevice(ctx, func(ctx context.Context, g *generation, creds cloudclient.Credentials) error {
 		var callErr error
 		result, callErr = s.cloud.PatchDevice(ctx, creds, id, patch)

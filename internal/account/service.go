@@ -50,6 +50,9 @@ type Service struct {
 	linkedAccountID string
 	linkedEmail     string
 
+	// renameMu orders a device rename's Cloud call with its local commit. Take it
+	// before sessionMu, which device credential refresh takes inside withDevice.
+	renameMu sync.Mutex
 	// Take sessionMu before mu when rotating or committing a credential.
 	sessionMu    sync.Mutex
 	mu           sync.Mutex

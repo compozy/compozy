@@ -308,6 +308,7 @@ function ComputersRenameDialogs({ view }: { view: ComputersSettingsView }) {
         eyebrow="Computers"
         initialName={renameTarget?.name ?? ""}
         label="Display name"
+        onNameChange={view.clearRenameError}
         onOpenChange={open => {
           if (!open) view.setRenameTarget(null);
         }}
@@ -316,6 +317,7 @@ function ComputersRenameDialogs({ view }: { view: ComputersSettingsView }) {
         }}
         open={renameTarget !== null}
         pending={view.isRenaming}
+        requestError={view.renameError}
         testId="rename-computer"
         title={`Rename ${renameTarget?.name ?? "computer"}`}
       />
@@ -325,6 +327,7 @@ function ComputersRenameDialogs({ view }: { view: ComputersSettingsView }) {
         eyebrow="This computer"
         initialName={view.local.name}
         label="Computer name"
+        onNameChange={view.localRename.clearError}
         onOpenChange={view.localRename.setOpen}
         onSubmit={view.localRename.rename}
         open={view.localRename.open}

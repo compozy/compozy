@@ -73,6 +73,7 @@ export interface UseAccountSettingsPageResult {
   isRevoking: boolean;
   renameTarget: AccountDeviceFixture | null;
   renameError: string | null;
+  clearRenameError: () => void;
   isRenaming: boolean;
   signOutOpen: boolean;
   signOutRequiresUnlink: boolean;
@@ -419,6 +420,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
     isRevoking: deviceMutations.isRevoking,
     renameTarget: deviceMutations.renameTarget,
     renameError: deviceMutations.renameError,
+    clearRenameError: deviceMutations.clearRenameError,
     isRenaming: deviceMutations.isRenaming,
     signOutOpen,
     signOutRequiresUnlink: Boolean(account?.installationLinked || signOutRequiresUnlink),
