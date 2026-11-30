@@ -211,13 +211,22 @@ describe("daemon recovery after a restart", () => {
     vi.clearAllMocks();
   });
 
-  it("Should name the recovery step it knows and fall back for the rest", () => {
+  it("Should name the recovery step it knows, with its position, and fall back for the rest", () => {
     const resuming = statusInPhase("serving", "resumeBootInterruptedSessions").daemon;
-    expect(daemonRecovery(resuming)).toEqual({ label: "Resuming interrupted sessions" });
+    expect(daemonRecovery(resuming)).toEqual({
+      label: "Resuming interrupted sessions",
+      stepIndex: 2,
+    });
+    const finalizing = statusInPhase("serving", "bootFinalize").daemon;
+    expect(daemonRecovery(finalizing)).toEqual({
+      label: "Checking the session list",
+      stepIndex: 4,
+    });
     const unnamed = statusInPhase("serving", "bootNewStep").daemon;
-    expect(daemonRecovery(unnamed)).toEqual({ label: "Resuming your sessions" });
+    expect(daemonRecovery(unnamed)).toEqual({ label: "Resuming your sessions", stepIndex: null });
     expect(daemonRecovery(statusInPhase("serving").daemon)).toEqual({
       label: "Resuming your sessions",
+      stepIndex: null,
     });
   });
 
@@ -241,7 +250,7 @@ describe("daemon recovery after a restart", () => {
 
     try {
       await waitFor(() => {
-        expect(result.current).toEqual({ label: "Restoring monitors" });
+        expect(result.current).toEqual({ label: "Restoring monitors", stepIndex: 3 });
         expect(fetchStatus).not.toHaveBeenCalled();
       });
       vi.mocked(fetchRuntimeIdentity).mockResolvedValue(statusInPhase("ready"));
@@ -265,7 +274,7 @@ describe("daemon recovery after a restart", () => {
 
     try {
       await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(result.current).toEqual({ label: "Restoring monitors" });
+      expect(result.current).toEqual({ label: "Restoring monitors", stepIndex: 3 });
 
       // The recovering poll fires after two seconds and its single retry one second later.
       vi.mocked(fetchRuntimeIdentity).mockRejectedValue(new Error("Connection closed"));
@@ -274,7 +283,7 @@ describe("daemon recovery after a restart", () => {
 
       vi.mocked(fetchRuntimeIdentity).mockResolvedValue(serving);
       await act(() => vi.advanceTimersByTimeAsync(3_500));
-      expect(result.current).toEqual({ label: "Restoring monitors" });
+      expect(result.current).toEqual({ label: "Restoring monitors", stepIndex: 3 });
     } finally {
       unmount();
       vi.useRealTimers();

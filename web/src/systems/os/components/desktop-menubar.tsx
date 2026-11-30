@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { ScriptApprovalsBellSection } from "@/systems/agent";
 import { HostedComputerMenu, useHostedBrowserContext } from "@/systems/computers";
+import { DaemonRecoveryStatusHost } from "@/systems/status";
 import type { WorktreeRemovalBatch } from "@/systems/workspace";
 import { Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
 
@@ -247,8 +248,14 @@ function DesktopMenubarChrome({
           </span>
         ) : null
       }
-      // No workspace means no layout stream — there is nothing to be out of sync with.
-      status={<MenubarLayoutStatus unbound={layoutUnbound} />}
+      // Session recovery after a restart, then layout health. No workspace means no layout
+      // stream — there is nothing to be out of sync with.
+      status={
+        <>
+          <DaemonRecoveryStatusHost />
+          <MenubarLayoutStatus unbound={layoutUnbound} />
+        </>
+      }
       updateIndicator={
         <MenubarUpdateIndicator
           onOpenUpdates={actions.openUpdates}

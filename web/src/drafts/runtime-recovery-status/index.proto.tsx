@@ -7,8 +7,8 @@ import type { DraftTab } from "../window-tabs-shared/model";
 import { OsSplitView } from "../window-tabs-shared/os-split-view";
 import { OsTabBar } from "../window-tabs-shared/os-tab-bar";
 import { WindowShell } from "../window-tabs-shared/shell";
-import { RecoveryStatus } from "./recovery-status";
-import type { RecoveryStepId } from "./steps";
+import { DaemonRecoveryStatus } from "@/systems/status/components/daemon-recovery-status";
+import { daemonRecovery } from "@/systems/status/lib/daemon-readiness";
 
 export const meta = definePrototype({
   title: "Runtime recovery status",
@@ -22,20 +22,21 @@ export const meta = definePrototype({
     { id: "unnamed-step", label: "A step with no name" },
     { id: "unnamed-details", label: "Hover on a step with no name" },
     { id: "split", label: "Two windows side by side" },
-    { id: "compact", label: "Small screen" },
+    { id: "compact", label: "Small window" },
     { id: "before", label: "Before: the floating banner" },
   ],
 });
 
 interface Scene {
-  step?: RecoveryStepId;
+  /** The runtime's step id; undefined for a step with no name. */
+  step?: string;
   open?: boolean;
   tab?: DraftTab;
   compact?: boolean;
   before?: boolean;
 }
 
-const RESUMING: RecoveryStepId = "resumeBootInterruptedSessions";
+const RESUMING = "resumeBootInterruptedSessions";
 
 const SCENES: Record<string, Scene> = {
   resuming: { step: RESUMING },
@@ -60,11 +61,7 @@ export default function RuntimeRecoveryStatusDraft({ state }: PrototypeProps) {
       bar={<OsTabBar activeTabId={tab.id} compact={scene.compact} tabs={TABS} windows={WINDOWS} />}
       className={cn(scene.compact && "h-full")}
       compact={scene.compact}
-      status={
-        scene.before ? null : (
-          <RecoveryStatus compact={scene.compact} open={scene.open} step={scene.step} />
-        )
-      }
+      status={scene.before ? null : <RecoveryPill open={scene.open} step={scene.step} />}
     >
       <OsSplitView
         focusedId={tab.id === TAB.auth.id ? "auth" : "tabs"}
@@ -83,7 +80,14 @@ export default function RuntimeRecoveryStatusDraft({ state }: PrototypeProps) {
   );
 }
 
-/** The production notice today (`DaemonRecoveryNotice`), at its desk position, for comparison. */
+/** The production pill, fed the readiness the runtime reports for `step`. */
+function RecoveryPill({ step, open }: { step?: string; open?: boolean }) {
+  const recovery = daemonRecovery({ readiness: { phase: "serving", step, since: "" } });
+  if (recovery === null) return null;
+  return <DaemonRecoveryStatus defaultOpen={open} recovery={recovery} />;
+}
+
+/** The notice before this change (`DaemonRecoveryNotice`), at its desk position, for comparison. */
 function BeforeBanner() {
   return (
     <RestartBanner
