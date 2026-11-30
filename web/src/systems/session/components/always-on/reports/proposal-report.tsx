@@ -1,4 +1,3 @@
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /**
  * A check-in's proposals and its activity. A pick goes through the daemon, which queues it into
  * the main session; the report's live state (picks, auto-accept, tool calls) comes from the
@@ -7,6 +6,8 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useAuiState } from "@assistant-ui/react";
 import { use } from "react";
 
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import type { ComputerId } from "@/lib/computer-scope";
 import {
   ReportToolCalls,
   checkInSourceRefTitle,
@@ -100,6 +101,27 @@ function ProposalFailure({ failure }: { failure: ReturnType<typeof proposalPickF
   );
 }
 
+type ProposalPick = ReturnType<typeof useProposalPick>;
+
+/** This report's own pick on this computer: its pending index, its success title, or its failure. */
+function reportPickState(
+  pick: ProposalPick,
+  computerId: ComputerId,
+  reportId: string,
+  proposals: readonly ReportProposal[]
+) {
+  const variables = pick.variables;
+  if (variables?.computerId !== computerId || variables.reportId !== reportId) {
+    return { picking: undefined, justPicked: undefined, failure: null };
+  }
+  return {
+    picking: pick.isPending ? variables.proposal : undefined,
+    // A pick that just went through holds until the reread shows it.
+    justPicked: pick.isSuccess ? proposals[variables.proposal]?.title : undefined,
+    failure: pick.isError ? proposalPickFailure(pick.error) : null,
+  };
+}
+
 function proposalFootnote(unsure: boolean, allDone: boolean, label: string) {
   if (unsure) return MAYBE_NOT_PICKED(label);
   if (allDone)
@@ -127,15 +149,16 @@ export function ProposalReport({
   );
   const computerId = useCurrentComputerId();
   const pick = useProposalPick();
-  const mine =
-    pick.variables?.computerId === computerId && pick.variables.reportId === data.report_id;
+  const { picking, justPicked, failure } = reportPickState(
+    pick,
+    computerId,
+    data.report_id,
+    proposals
+  );
   const operatorPick = picks.find(item => item.actor === "operator");
-  // A pick that just went through holds until the reread shows it.
-  const justPicked = mine && pick.isSuccess ? proposals[pick.variables.proposal]?.title : undefined;
   const chosen = operatorPick ? proposals[operatorPick.index]?.title : (justPicked ?? inferred);
   const choices = proposals.map((proposal, index) => proposalChoice(proposal, index, picks));
   const allDone = choices.length > 0 && choices.every(choice => choice.autoAccepted);
-  const failure = mine && pick.isError ? proposalPickFailure(pick.error) : null;
   return (
     <ShoulderTap
       agent={agent}
@@ -157,7 +180,7 @@ export function ProposalReport({
               pick.mutate({ computerId, instance, reportId: data.report_id, proposal: index })
           : undefined
       }
-      picking={mine && pick.isPending ? pick.variables?.proposal : undefined}
+      picking={picking}
       source={
         payload.source || payload.itemSources.length > 0 ? (
           <ProposalSource data={data} instance={instance} />

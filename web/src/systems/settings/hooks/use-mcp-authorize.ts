@@ -58,6 +58,7 @@ function useMCPAuthorizeDefinitionPoll(
   });
   useEffect(() => {
     if (pollDefinition && isMCPAuthorizeAwaiting(state.phase) && status) {
+      // oxlint-disable-next-line react-doctor/no-pass-data-to-parent, react-doctor/no-pass-live-state-to-parent -- statusObserved feeds the polled server auth status into the XState sign-in store, an external system, not parent React state: a browser callback finishes outside this window, so only this poll can confirm it.
       observeDefinitionStatus(status.status, status.token_present);
     }
   }, [pollDefinition, state.phase, status]);
