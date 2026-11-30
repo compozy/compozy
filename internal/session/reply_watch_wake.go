@@ -64,8 +64,12 @@ func replySenderWakeable(info *Info) bool {
 	}
 }
 
-func replySenderWaitsForResume(info *Info) bool {
-	return info.State == StateStopped && info.ArchivedAt == nil && !replySenderWakeable(info)
+func (s *replyWatchService) replySenderWaitsForResume(ctx context.Context, id string) bool {
+	sender, err := s.manager.StoredStatus(ctx, id)
+	if err != nil || sender.State != StateStopped || sender.ArchivedAt != nil {
+		return false
+	}
+	return !replySenderWakeable(sender) || !s.manager.replySenderResumable(ctx, id)
 }
 
 // replySenderResumable applies Resume's own attachment guard before a reply tries to resume the sender:

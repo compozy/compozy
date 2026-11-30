@@ -26,8 +26,8 @@ overlaps: RT-session-prompt-cancel; RT-session-spawn-wake
 4. Repeat with B failing, canceling, and producing empty output. Confirm `failed` with its error,
    `canceled`, and `(no reply text)`. Produce more than 12000 Unicode characters and confirm the
    exact rune bound plus the history pointer.
-5. Stop A before B settles. Verify that the watch stays `fired` for two 30-second sweep intervals.
-   Check that daemon logs contain no repeated `reply_watch.delivery_deferred` for the watch.
+5. Enable debug logs. Stop A before B settles. Verify that the watch stays `fired` for two 30-second sweep intervals.
+   Check that the sweep does not log `reply_watch.delivery_deferred` for the watch.
    Resume A and verify one delivery. Repeat with a completed A and across a daemon restart.
    Repeat with A stopped by daemon shutdown. Verify that the reply resumes A and delivers one wake.
    Fill A's queue before B settles. Free a slot and verify that retry delivers one wake.

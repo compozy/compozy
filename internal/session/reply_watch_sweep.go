@@ -59,8 +59,7 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 		if w.State == store.ReplyWatchFired {
 			waiting, known := waitingForResume[w.SenderSessionID]
 			if !known {
-				sender, err := s.manager.StoredStatus(ctx, w.SenderSessionID)
-				waiting = err == nil && replySenderWaitsForResume(sender)
+				waiting = s.replySenderWaitsForResume(ctx, w.SenderSessionID)
 				waitingForResume[w.SenderSessionID] = waiting
 			}
 			if !waiting {

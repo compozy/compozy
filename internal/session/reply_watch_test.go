@@ -1926,7 +1926,8 @@ func TestReplyWatchWakesStoppedSender(t *testing.T) {
 	})
 	t.Run("Should leave a sender whose provider runtime died stopped instead of retrying resume", func(t *testing.T) {
 		t.Parallel()
-		h, db, service, sender, _, w := replyWatchFixture(t)
+		logs := newCaptureLogHandler()
+		h, db, service, sender, _, w := replyWatchFixtureWith(t, []Option{WithLogger(slog.New(logs))})
 		h.manager.SetReplyWatchService(service)
 		if err := h.manager.Stop(t.Context(), sender.ID); err != nil {
 			t.Fatal(err)
@@ -1949,6 +1950,7 @@ func TestReplyWatchWakesStoppedSender(t *testing.T) {
 		if err := service.Deliver(t.Context(), w.ID); err != nil {
 			t.Fatal(err)
 		}
+		requireQuietReplyWatchSweeps(t, service, logs, w.ID)
 		if err := service.Close(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -2036,15 +2038,8 @@ func TestReplyWatchWakesStoppedSender(t *testing.T) {
 			if !h.manager.replySenderResumable(t.Context(), sender.ID) {
 				t.Fatal("a cleanly stopped sender was reported not resumable")
 			}
-			sweeper := service.(*replyWatchService)
-			sweeper.sweep(t.Context())
 			if cause == CauseUserRequested || cause == CauseCompleted {
-				sweeper.sweep(t.Context())
-				for _, record := range logs.Records() {
-					if record.Message == "reply_watch.delivery_deferred" && record.Attrs["id"] == w.ID {
-						t.Fatalf("periodic delivery deferral for a sender waiting for resume: %+v", record)
-					}
-				}
+				requireQuietReplyWatchSweeps(t, service, logs, w.ID)
 				if _, live := h.manager.Get(sender.ID); live {
 					t.Fatal("a sender waiting for resume was resumed by a reply")
 				}
@@ -2054,6 +2049,8 @@ func TestReplyWatchWakesStoppedSender(t *testing.T) {
 				if _, err := h.manager.Resume(t.Context(), sender.ID); err != nil {
 					t.Fatal(err)
 				}
+			} else {
+				service.(*replyWatchService).sweep(t.Context())
 			}
 			waitForCondition(t, "reply resumes and delivers once", func() bool {
 				got, err := db.GetReplyWatch(t.Context(), w.ID)
@@ -2070,6 +2067,19 @@ func TestReplyWatchWakesStoppedSender(t *testing.T) {
 				return err == nil && len(rows) == 1
 			})
 		})
+	}
+}
+
+func requireQuietReplyWatchSweeps(t *testing.T, service ReplyWatchService, logs *captureLogHandler, watchID string) {
+	t.Helper()
+	before := len(logs.Records())
+	for range 2 {
+		service.(*replyWatchService).sweep(t.Context())
+	}
+	for _, record := range logs.Records()[before:] {
+		if record.Message == "reply_watch.delivery_deferred" && record.Attrs["id"] == watchID {
+			t.Fatalf("periodic delivery deferral for a sender waiting for resume: %+v", record)
+		}
 	}
 }
 
