@@ -11,6 +11,8 @@ import (
 	"strings"
 )
 
+const geminiProviderID = "gemini"
+
 type GeminiCollector struct{ collectorHTTP }
 
 var _ Collector = (*GeminiCollector)(nil)
@@ -18,7 +20,7 @@ var _ Collector = (*GeminiCollector)(nil)
 func NewGeminiCollector(options ...CollectorOption) *GeminiCollector {
 	return &GeminiCollector{newCollectorHTTP("https://cloudcode-pa.googleapis.com", options)}
 }
-func (*GeminiCollector) ProviderID() string { return "gemini" }
+func (*GeminiCollector) ProviderID() string { return geminiProviderID }
 
 // SelectorKey implements AccountSelector.
 func (*GeminiCollector) SelectorKey(env []string) string { return homeSelectorKey(env, "") }

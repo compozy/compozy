@@ -1367,14 +1367,12 @@ the process group on timeout, canceling a waiting client. A prompt could briefly
 window; this is not an absolute macOS no-dialog guarantee. `keychain_read_timeout` is an additive
 `needs_consent` diagnostic with an explicit Refresh action.
 CompozyOS never redeems Claude Code refresh tokens or writes its credentials.
-The `agy` collector (macOS only; other hosts and agy aliases report `unsupported`) reads the
-Antigravity CLI's go-keyring login (`gemini`/`antigravity` item) through the same reader and
-preflight on every collection, then posts to Google's `retrieveUserQuotaSummary`. Each enabled quota
-bucket becomes a percent-only window labeled with its group (for example
-`Claude and GPT models · Weekly`; `5h` buckets are `Session`). It never refreshes the CLI's token:
-an expired access token reports `auth_expired` until the CLI runs again and renews it.
-If `agy` is missing on the daemon host, the collector reports `unsupported` with installation
-guidance before attempting a Keychain read.
+The `agy` collector reads the Antigravity CLI's go-keyring login (`gemini`/`antigravity`) after operator consent.
+It uses Keychain on macOS, Secret Service over D-Bus on Linux, and Credential Manager on Windows.
+On Linux, unlock the keyring on the daemon host before collecting usage. An unavailable store reports `provider_unavailable`.
+The collector posts to Google's `retrieveUserQuotaSummary` and labels each percent-only window with its model group.
+A `5h` bucket uses the `Session` label. An expired token reports `auth_expired` until the CLI renews it.
+A missing CLI, an unsupported host, or an `agy` alias reports `unsupported` before any credential store read.
 Foreign-origin app tokens may read but not refresh (`app_token_route_forbidden`). An agent without
 a `profile` reads its own session profile; naming another fails with `profile_session_conflict`.
 

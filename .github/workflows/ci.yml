@@ -1023,6 +1023,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload Antigravity credential access screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: provider-usage-evidence-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/*provider-usage*/antigravity-credential-access.png
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload web E2E artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v7

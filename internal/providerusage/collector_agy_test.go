@@ -7,8 +7,11 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/zalando/go-keyring"
 )
 
 const agyQuotaFixture = `{"groups":[{"displayName":"Claude and GPT models","buckets":[` +
@@ -54,55 +57,67 @@ func agyTestCollector(t *testing.T, url string, keychain KeychainReader, platfor
 }
 
 func TestAgyCollector(t *testing.T) {
-	t.Run("Should translate the quota summary from the CLI Keychain login", func(t *testing.T) {
-		t.Parallel()
-		keychain := &fakeClaudeKeychain{
-			data: agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour)),
-		}
-		server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
-			requireEqual(t, http.MethodPost, r.Method)
-			requireEqual(t, "Bearer fixture-access-secret", r.Header.Get(headerAuthorization))
-			requireEqual(t, agyUserAgent, r.Header.Get("User-Agent"))
-			switch r.URL.Path {
-			case "/v1internal:loadCodeAssist":
-				writeCollectorResponse(t, w, `{"currentTier":{"id":"free-tier"},"paidTier":{"name":"Google AI Pro"}}`)
-			case "/v1internal:retrieveUserQuotaSummary":
-				writeCollectorResponse(t, w, agyQuotaFixture)
-			default:
-				t.Errorf("unexpected path %s", r.URL.Path)
-				w.WriteHeader(http.StatusNotFound)
+	for _, platform := range []string{keychainPlatform, "linux", "windows"} {
+		t.Run("Should translate quota from the CLI login on "+platform, func(t *testing.T) {
+			t.Parallel()
+			item := agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour))
+			keychain := &fakeClaudeKeychain{
+				read: func(_ context.Context, service, account string, _ bool) ([]byte, error) {
+					requireEqual(t, "gemini", service)
+					requireEqual(t, "antigravity", account)
+					return []byte(item), nil
+				},
+			}
+			server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+				requireEqual(t, http.MethodPost, r.Method)
+				requireEqual(t, "Bearer fixture-access-secret", r.Header.Get(headerAuthorization))
+				requireEqual(t, agyUserAgent, r.Header.Get("User-Agent"))
+				switch r.URL.Path {
+				case "/v1internal:loadCodeAssist":
+					writeCollectorResponse(t, w, `{"currentTier":{"id":"free-tier"},"paidTier":{"name":"Google AI Pro"}}`)
+				case "/v1internal:retrieveUserQuotaSummary":
+					writeCollectorResponse(t, w, agyQuotaFixture)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			collector := agyTestCollector(t, server.URL, keychain, platform)
+			for _, intent := range []Intent{IntentBackground, IntentExplicit} {
+				_, err := collector.Identity(t.Context(), agyTestTarget(false), intent)
+				requireEqual(t, ErrorCodeKeychainConsentRequired, AsUsageError(err, agyLabel).Code)
+			}
+			requireEqual(t, int32(0), keychain.calls.Load())
+			snapshot, err := collectorRun(t, collector, agyTestTarget(true))
+			requireNoError(t, err)
+			requireEqual(t, StatusOK, snapshot.Status)
+			requireEqual(t, ConfidencePercentOnly, snapshot.Confidence)
+			requireEqual(t, "fixture@example.test", snapshot.Account.Label)
+			requireEqual(t, "Google AI Pro", snapshot.Account.Plan)
+			requireEqual(t, int32(0), keychain.interactive.Load())
+			requireEqual(t, 3, len(snapshot.Windows))
+			byID := map[string]Window{}
+			for _, window := range snapshot.Windows {
+				byID[window.ID] = window
+			}
+			session := byID["bucket:3p-5h"]
+			requireEqual(t, WindowKindSession, session.Kind)
+			requireEqual(t, "Claude and GPT models · Session", session.Label)
+			requireEqual(t, 60.0, *session.UsedPercent)
+			requireEqual(t, int64(18000), *session.DurationSeconds)
+			requireEqual(t, time.Date(2026, 10, 21, 3, 0, 0, 0, time.UTC), *session.ResetsAt)
+			weekly := byID["bucket:3p-weekly"]
+			requireEqual(t, WindowKindWeekly, weekly.Kind)
+			requireEqual(t, 25.0, *weekly.UsedPercent)
+			burst := byID["bucket:burst"]
+			requireEqual(t, WindowKindOther, burst.Kind)
+			requireEqual(t, "Burst", burst.Label)
+			requireEqual(t, 100.0, *burst.UsedPercent)
+			if _, disabled := byID["bucket:3p-off"]; disabled {
+				t.Fatal("disabled bucket was published")
 			}
 		})
-		collector := agyTestCollector(t, server.URL, keychain, "darwin")
-		snapshot, err := collectorRun(t, collector, agyTestTarget(true))
-		requireNoError(t, err)
-		requireEqual(t, StatusOK, snapshot.Status)
-		requireEqual(t, ConfidencePercentOnly, snapshot.Confidence)
-		requireEqual(t, "fixture@example.test", snapshot.Account.Label)
-		requireEqual(t, "Google AI Pro", snapshot.Account.Plan)
-		requireEqual(t, int32(0), keychain.interactive.Load())
-		requireEqual(t, 3, len(snapshot.Windows))
-		byID := map[string]Window{}
-		for _, window := range snapshot.Windows {
-			byID[window.ID] = window
-		}
-		session := byID["bucket:3p-5h"]
-		requireEqual(t, WindowKindSession, session.Kind)
-		requireEqual(t, "Claude and GPT models · Session", session.Label)
-		requireEqual(t, 60.0, *session.UsedPercent)
-		requireEqual(t, int64(18000), *session.DurationSeconds)
-		requireEqual(t, time.Date(2026, 10, 21, 3, 0, 0, 0, time.UTC), *session.ResetsAt)
-		weekly := byID["bucket:3p-weekly"]
-		requireEqual(t, WindowKindWeekly, weekly.Kind)
-		requireEqual(t, 25.0, *weekly.UsedPercent)
-		burst := byID["bucket:burst"]
-		requireEqual(t, WindowKindOther, burst.Kind)
-		requireEqual(t, "Burst", burst.Label)
-		requireEqual(t, 100.0, *burst.UsedPercent)
-		if _, disabled := byID["bucket:3p-off"]; disabled {
-			t.Fatal("disabled bucket was published")
-		}
-	})
+	}
 
 	t.Run("Should keep the account when the quota summary is refused", func(t *testing.T) {
 		t.Parallel()
@@ -139,9 +154,9 @@ func TestAgyCollector(t *testing.T) {
 			{"Should require consent", agyTestTarget(false), "darwin",
 				&fakeClaudeKeychain{}, ErrorCodeKeychainConsentRequired, 0},
 			{
-				"Should refuse non-macOS hosts",
+				"Should refuse an unsupported host",
 				agyTestTarget(true),
-				"linux",
+				"freebsd",
 				&fakeClaudeKeychain{},
 				ErrorCodeNoCollector,
 				0,
@@ -183,6 +198,37 @@ func TestAgyCollector(t *testing.T) {
 				usage := AsUsageError(err, agyLabel)
 				requireEqual(t, tc.want, usage.Code)
 				requireEqual(t, tc.reads, tc.keychain.calls.Load())
+			})
+		}
+	})
+
+	t.Run("Should classify system keyring failures", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, platform, guidance string
+			err                      error
+			code                     ErrorCode
+			status                   Status
+		}{
+			{"Should report missing D-Bus", "linux", "Check D-Bus and Secret Service",
+				errors.New("no session bus"), ErrorCodeProviderUnavailable, StatusError},
+			{"Should report a locked keyring", "linux", "Unlock the system keyring",
+				os.ErrPermission, ErrorCodeProviderUnavailable, StatusError},
+			{"Should report unavailable Credential Manager", "windows", "Windows Credential Manager",
+				errors.New("backend failed"), ErrorCodeProviderUnavailable, StatusError},
+			{"Should report a missing login", "windows", "Sign in to the Antigravity CLI",
+				keyring.ErrNotFound, ErrorCodeAuthMissing, StatusSignedOut},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				collector := agyTestCollector(t, "http://127.0.0.1:1", &fakeClaudeKeychain{err: tc.err}, tc.platform)
+				_, err := collector.Identity(t.Context(), agyTestTarget(true), IntentBackground)
+				usage := AsUsageError(err, agyLabel)
+				requireEqual(t, tc.code, usage.Code)
+				requireEqual(t, tc.status, usage.Status())
+				if !strings.Contains(usage.Message, tc.guidance) {
+					t.Fatalf("usage message %q does not contain %q", usage.Message, tc.guidance)
+				}
 			})
 		}
 	})

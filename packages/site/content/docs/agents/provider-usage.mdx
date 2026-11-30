@@ -231,7 +231,7 @@ Open **Settings → Provider usage**, or click **Settings** in the popover foote
 - **Providers** has one switch per configured provider that CompozyOS can read. Off stops collecting
   that provider, and it disappears from the usage views.
 - **Claude Keychain access** (macOS only) is the consent from [Step 5](#step-5-allow-claude-on-macos).
-- **Antigravity Keychain access** (macOS only) is the [Antigravity consent](#antigravity-keychain-consent).
+- **Antigravity credential access** is the [Antigravity consent](#antigravity-credential-access).
 
 The same settings are `config.toml` keys. To turn usage off and back on from the terminal:
 
@@ -261,7 +261,7 @@ CompozyOS reads usage for these providers. Every other provider appears with
 | `cursor`            | Monthly included usage, extra usage                   | The `cursor-agent` login (`~/.config/cursor/auth.json`, or under `XDG_CONFIG_HOME`).                                                              |
 | `gemini`            | Per-model quotas                                      | The Gemini CLI login (`~/.gemini/oauth_creds.json`).                                                                                              |
 | `opencode`          | Rolling, weekly, and monthly OpenCode Go limits       | The active OpenCode Console account through the local OpenCode 2 CLI.                                                                             |
-| `agy`               | Session and Weekly limits per model group, plan       | The Antigravity CLI login in the macOS Keychain, with [consent](#antigravity-keychain-consent). macOS only.                                       |
+| `agy`               | Session and Weekly limits per model group, plan       | The Antigravity CLI login on macOS, Linux, or Windows, with [consent](#antigravity-credential-access).                                       |
 
 A custom provider without a collector of its own reads usage through the collector of its
 `runtime_provider`, for example a second Claude account configured with `runtime_provider = "claude"`
@@ -284,31 +284,32 @@ command. Sign in to OpenCode with that same data directory. Each alias needs its
 If the alias sets `OPENCODE_DB`, use an absolute path to its OpenCode database.
 The collector skips databases with active automations or pending automation prompts.
 
-### Antigravity Keychain consent
+### Antigravity credential access
 
-The Antigravity CLI (`agy`) keeps its Google login in the macOS Keychain. With the CLI installed on
-the daemon host, its row reads
-`Needs access` until you click **Allow** or turn on **Antigravity Keychain access** in Settings →
-Provider usage. From the terminal:
+Install the Antigravity CLI (`agy`) on the daemon host and sign in. The row reads `Needs access`
+until you click **Allow** or enable **Antigravity credential access** under
+Settings → Provider usage → Privacy. From the terminal:
 
 ```bash
 compozy config set provider_usage.providers.agy.keychain_access true
 compozy provider usage refresh agy
 ```
 
-CompozyOS then reads that login through `security` on each refresh, after the same metadata checks
-described in [Step 5](#step-5-allow-claude-on-macos). The CLI writes its login with `security`, so
-those background reads do not normally prompt. The row shows one Session (5-hour) and one Weekly
-window for each model group Google reports, for example `Claude and GPT models · Weekly`, plus your
-plan.
+CompozyOS reads the login from the daemon user's credential store after you grant consent. The row
+shows your plan and the Session (5-hour) and Weekly quotas for each model group Google reports.
+
+- On macOS, background refresh applies the Keychain checks in [Step 5](#step-5-allow-claude-on-macos).
+- On Linux, the daemon needs the user's D-Bus session and an unlocked Secret Service keyring.
+  If the keyring is locked, unlock it on the daemon host and retry. WSL2 needs the same service.
+- On Windows, the daemon needs access to the Credential Manager of the user who signed in to `agy`.
+- An unavailable credential store reports `provider_unavailable`. Check the store on the daemon host.
 
 - CompozyOS never renews the Antigravity login. When its access token expires and the CLI is not
   running, the row reads `Signed out · Run agy to refresh your login`; any `agy` run renews it.
-- Without a login the row reads `Sign in with agy to read usage`; run `compozy provider auth login agy`.
+- If the login is missing, run `compozy provider auth login agy`.
 - If the CLI is missing, install it on the daemon host, then refresh usage.
-- Linux, Windows, and custom providers that use `runtime_provider = "agy"` show
-  `Usage not available`.
-- To withdraw consent, turn off **Antigravity Keychain access**.
+- Custom providers that use `runtime_provider = "agy"` show `Usage not available`.
+- To withdraw consent, disable **Antigravity credential access**.
 
 ### Codex: file credential store
 
@@ -363,7 +364,7 @@ enabled = false           # stop collecting one provider
 keychain_access = false   # macOS only: allow reading Claude Code's Keychain login
 
 [provider_usage.providers.agy]
-keychain_access = false   # macOS only: allow reading the Antigravity CLI's Keychain login
+keychain_access = false   # allow reading the Antigravity CLI login from the system credential store
 ```
 
 | Key                                               | Default | Description                                                                             |
@@ -372,7 +373,7 @@ keychain_access = false   # macOS only: allow reading the Antigravity CLI's Keyc
 | `provider_usage.refresh_interval`                 | `"5m"`  | Background refresh cadence, from `1m` to `1h`.                                          |
 | `provider_usage.providers.<id>.enabled`           | `true`  | Per-provider opt-out. `<id>` is a canonical provider ID.                                |
 | `provider_usage.providers.claude.keychain_access` | `false` | Consent to read Claude Code's macOS Keychain login. Ignored on other systems.           |
-| `provider_usage.providers.agy.keychain_access`    | `false` | Consent to read the Antigravity CLI's macOS Keychain login. Ignored on other systems.   |
+| `provider_usage.providers.agy.keychain_access`    | `false` | Consent to read the Antigravity CLI login on macOS, Linux, or Windows.   |
 
 See [`[provider_usage]`](/docs/configuration/config-toml#providerusage) for validation details.
 

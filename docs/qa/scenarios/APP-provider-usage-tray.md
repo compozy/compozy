@@ -90,19 +90,32 @@ Antigravity on macOS (`agy` signed in; its login is the `gemini`/`antigravity` K
 - with consent off the `agy` row reads `Needs access` with **Allow**, and the CLI table ends with
   `Google Antigravity: Needs Keychain access. Allow it with: compozy config set
   provider_usage.providers.agy.keychain_access true`; no macOS prompt appears;
-- **Allow** (or the **Antigravity Keychain access** switch) saves consent and runs one explicit
+- **Allow** (or the **Antigravity credential access** switch) saves consent and runs one explicit
   collection; the row shows the plan and one Session and one Weekly window per model group, labeled
   `<group> · Session`/`<group> · Weekly`, with reset times;
 - background refreshes keep the row fresh without a prompt while `agy` keeps renewing its token;
   with `agy` idle past its token expiry the row reads `Signed out · Run agy to refresh your login`,
   and a later `agy` run recovers it on the next refresh;
 - a custom provider with `runtime_provider = "agy"` reads `Usage not available` and its consent is
-  never used; turning **Antigravity Keychain access** off returns the row to `Needs access`;
+  never used; disabling **Antigravity credential access** returns the row to `Needs access`;
 - without `agy` on the daemon host, the row appears among providers without usage data, gives
   installation guidance, and never requests Keychain authorization;
 - clicking **Allow** on both the Claude and Antigravity rows while the first save is in flight
   preserves both grants, including when the browser reports offline and the local daemon responds;
 - `compozy__config_set provider_usage.providers.agy.keychain_access true` is refused.
+
+Antigravity on Linux and Windows (`agy` signed in as the daemon user):
+
+1. On Linux, use a D-Bus session with an unlocked Secret Service keyring. On Windows, use Credential Manager.
+2. Refresh `agy` with consent off. Confirm `needs_consent` and no credential store read.
+3. Expand the Usage row. Click **Allow** and confirm the plan, usage percentages, and reset times.
+4. In Settings → Provider usage → Privacy, disable **Antigravity credential access**. Confirm `Needs access`.
+5. Enable consent again. On Linux, lock the keyring and refresh. Confirm that the row asks you to unlock it.
+6. On Linux, repeat without a session bus or Secret Service. Check the recovery message in the expanded row and CLI.
+7. On Windows, sign out of `agy` and refresh. Confirm `auth_missing` directs you to the Antigravity CLI.
+8. With a personal Google account and no Gemini CLI login, refresh `gemini`. Confirm the message directs you to Antigravity.
+
+The Linux and Windows live login walk is pending. WSL2 without D-Bus cannot use this collector.
 
 Key-based providers and settings:
 
@@ -113,9 +126,8 @@ Key-based providers and settings:
   off removes its row from the tray, popover, Usage app, and unfiltered CLI list (`list <id>` shows
   `disabled`); **Show provider usage** off removes the meter, and `compozy provider usage list`
   prints the turned-off message while `refresh` exits 1 with `provider_usage_disabled`;
-- on a Linux or Windows host (`keychain_supported: false` in the envelope and settings response)
-  the Settings Keychain rows and every **Allow** button are absent, and the `agy` row reads
-  `Usage not available`.
+- On a Linux or Windows host, `keychain_supported` remains `false`. The Antigravity privacy switch
+  and consent action are available. Claude's macOS consent action stays hidden.
 
 Parity and profile isolation:
 

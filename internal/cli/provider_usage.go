@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/providerusage"
 	"github.com/spf13/cobra"
 )
 
@@ -100,7 +102,6 @@ func renderProviderUsage(envelope contract.ProviderUsageEnvelope, now time.Time)
 		return "Provider usage is turned off. Enable it with: compozy config set provider_usage.enabled true"
 	}
 	rows := [][]string{{"PROVIDER", "STATUS", "TIGHTEST WINDOW", "USED", "RESETS IN", "UPDATED"}}
-	var consent []contract.ProviderUsageTarget
 	for _, target := range envelope.Targets {
 		status := target.Status
 		if target.Refreshing {
@@ -120,10 +121,6 @@ func renderProviderUsage(envelope contract.ProviderUsageEnvelope, now time.Time)
 			row[5] = providerUsageDuration(now.Sub(*target.MeasuredAt)) + " ago"
 		}
 		rows = append(rows, row)
-		if compozyconfig.ProviderUsageKeychainProvider(target.ProviderID) && target.Error != nil &&
-			target.Error.Action == "allow_keychain" {
-			consent = append(consent, target)
-		}
 	}
 	var b strings.Builder
 	widths := humanTableColumnWidths(rows)
@@ -131,12 +128,27 @@ func renderProviderUsage(envelope contract.ProviderUsageEnvelope, now time.Time)
 		writeHumanTableRow(&b, row, widths)
 	}
 	b.WriteByte('\n')
-	for _, target := range consent {
-		fmt.Fprintf(&b, "%s: Needs Keychain access. Allow it with: "+
-			"compozy config set provider_usage.providers.%s.keychain_access true\n", target.ProviderName, target.ProviderID)
+	for _, target := range envelope.Targets {
+		writeProviderUsageDetail(&b, target)
 	}
 	b.WriteString(providerUsageExperimental)
 	return b.String()
+}
+
+func writeProviderUsageDetail(output *strings.Builder, target contract.ProviderUsageTarget) {
+	if target.Error == nil {
+		return
+	}
+	if target.ProviderID == "agy" && target.Error.Code == string(providerusage.ErrorCodeProviderUnavailable) {
+		fmt.Fprintf(output, "%s: %s\n", target.ProviderName, target.Error.Message)
+	}
+	if compozyconfig.ProviderUsageKeychainProvider(target.ProviderID) &&
+		target.Error.Action == string(providerusage.ActionAllowKeychain) {
+		message := cmp.Or(target.Error.Message, "Needs Keychain access")
+		fmt.Fprintf(output,
+			"%s: %s. Allow it with: compozy config set provider_usage.providers.%s.keychain_access true\n",
+			target.ProviderName, message, target.ProviderID)
+	}
 }
 
 func providerUsageDuration(d time.Duration) string {

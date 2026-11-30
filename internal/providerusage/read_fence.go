@@ -163,7 +163,7 @@ func credentialEvidencePaths(target Target) []string {
 			return nil
 		}
 		return []string{filepath.Join(home, "cursor", "auth.json")}
-	case "gemini":
+	case geminiProviderID:
 		home, err := collectorHomePath(target, "", ".gemini")
 		if err != nil {
 			return nil
