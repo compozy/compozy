@@ -11,7 +11,7 @@ bug_ids: "#1881, #2100"
 fix_status: fixed
 retest_status: pending
 fix_commits:
-evidence: internal/mcpbridge/bridge_test.go;internal/acp/client_start_contract_test.go;internal/modelcatalog/live_sources_test.go;internal/config/provider_test.go;internal/cli/provider_test.go;docs/qa/reports/2026-11-03-copilot-acp-provider.md
+evidence: internal/mcpbridge/bridge_test.go;internal/acp/client_start_contract_test.go;internal/acp/config_options_test.go;internal/modelcatalog/live_sources_test.go;internal/modelcatalog/service_integration_test.go;internal/config/provider_test.go;internal/cli/provider_test.go;docs/qa/reports/2026-11-03-copilot-acp-provider.md
 last_report: docs/qa/reports/2026-11-03-copilot-acp-provider.md
 overlaps: RT-provider-full-access-mode; MS-web-provider-auth-gate; RT-agy-acp-provider
 ---
@@ -38,8 +38,9 @@ story: As an operator whose team uses only GitHub Copilot, I sign in once, start
 1. Run `compozy provider models refresh copilot -o json`. On a plan that advertises a `model` option, `provider_live:copilot` publishes the advertised IDs and per-model `reasoning_efforts`. On a single-model plan (Copilot Free) the source fails with `inspected session has no model option` and publishes no rows.
 2. On a single-model plan, `compozy session prompt <id> 'say ok' --provider copilot --model <id>` fails with `model_unavailable`, and `--reasoning-effort high` fails with `reasoning_option_missing`, both before any prompt reaches Copilot. The session stays healthy.
 3. On a paid plan, select an advertised model and effort and confirm the acknowledged `model` and `reasoning_effort` options match.
-4. Use a Copilot CLI that advertises `auto` more than once. Run `compozy provider models refresh copilot --force -o json`.
-5. Confirm that `provider_live:copilot` reports success and a positive `row_count`. Confirm that the model picker lists `auto` once.
+4. Use a Copilot CLI that advertises `auto` more than once. Issue #2100 reports this behavior with Copilot CLI 1.0.117.
+5. Run `compozy provider models refresh copilot --force -o json`. Confirm that `provider_live:copilot` reports success and a positive `row_count`.
+6. Open the model picker. Confirm that the model picker lists `auto` once.
 
 ## Unrestricted options
 
