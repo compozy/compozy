@@ -61,7 +61,7 @@ func RegisterCommandProcessGroup(_ *exec.Cmd) error {
 	return nil
 }
 
-// ReleaseCommandProcessGroup keeps Unix parity with Windows job release.
+// ReleaseCommandProcessGroup has no effect because Unix group registration holds no handle.
 func ReleaseCommandProcessGroup(_ *exec.Cmd) error {
 	return nil
 }

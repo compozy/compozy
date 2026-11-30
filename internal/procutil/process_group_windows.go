@@ -56,7 +56,7 @@ func RegisterCommandProcessGroup(cmd *exec.Cmd) error {
 	return registration.register()
 }
 
-// ReleaseCommandProcessGroup closes the command's job and terminates any remaining processes.
+// ReleaseCommandProcessGroup closes the Windows job and terminates its remaining processes.
 func ReleaseCommandProcessGroup(cmd *exec.Cmd) error {
 	if job, ok := windowsJobForCommand(cmd); ok {
 		return job.close()
@@ -407,15 +407,14 @@ func (j *windowsProcessJob) close() error {
 }
 
 func (j *windowsProcessJob) closeLocked() error {
+	defer windowsProcessJobs.CompareAndDelete(j.pid, j)
 	if j.closed {
 		return nil
 	}
 	handle := j.handle
 	j.handle = 0
 	j.closed = true
-	err := closeWindowsHandle(handle, fmt.Sprintf("job for process %d", j.pid))
-	windowsProcessJobs.CompareAndDelete(j.pid, j)
-	return err
+	return closeWindowsHandle(handle, fmt.Sprintf("job for process %d", j.pid))
 }
 
 func waitForWindowsRootProcessExit(pid int, timeout time.Duration) error {

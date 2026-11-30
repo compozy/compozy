@@ -123,17 +123,7 @@ func TestWindowsProcessJobIdentity(t *testing.T) {
 
 		cmd, finish := startWindowsJobCommand(t)
 		pid := cmd.Process.Pid
-		handle, err := createKillOnCloseJob(pid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		stale := &windowsProcessJob{pid: pid, handle: handle}
-		windowsProcessJobs.Store(pid, stale)
-		t.Cleanup(func() {
-			if err := stale.close(); err != nil {
-				t.Error(err)
-			}
-		})
+		stale := seedWindowsJobCollision(t, pid, nil)
 
 		if err := RegisterCommandProcessGroup(cmd); err != nil {
 			t.Fatal(err)
@@ -149,6 +139,39 @@ func TestWindowsProcessJobIdentity(t *testing.T) {
 		}
 		if _, registered := windowsJobForCommand(cmd); registered {
 			t.Fatalf("process %d is still registered after release", pid)
+		}
+	})
+
+	t.Run("Should replace the reaped owner's job with a member still running", func(t *testing.T) {
+		t.Parallel()
+
+		oldOwner, reapOwner := startWindowsJobCommand(t)
+		if err := reapOwner(); err != nil {
+			t.Fatal(err)
+		}
+		member, reapMember := startWindowsJobCommand(t)
+		cmd, finish := startWindowsJobCommand(t)
+		stale := seedWindowsJobCollision(t, cmd.Process.Pid, oldOwner)
+		var assignErr error
+		handleErr := member.Process.WithHandle(func(handle uintptr) {
+			assignErr = windows.AssignProcessToJobObject(stale.handle, windows.Handle(handle))
+		})
+		if err := errors.Join(handleErr, assignErr); err != nil {
+			t.Fatal(err)
+		}
+		if active, err := stale.activeProcessesLocked(); err != nil || active != 1 {
+			t.Fatalf("stale job active processes = %d, error = %v, want 1", active, err)
+		}
+
+		if err := RegisterCommandProcessGroup(cmd); err != nil {
+			t.Fatal(err)
+		}
+		requireWindowsJobProcessExit(t, member)
+		if err := reapMember(); member.ProcessState == nil {
+			t.Fatalf("could not reap the stale job member: %v", err)
+		}
+		if err := finish(); err != nil {
+			t.Fatalf("replacement command failed: %v", err)
 		}
 	})
 
@@ -199,23 +222,43 @@ func TestWindowsProcessJobIdentity(t *testing.T) {
 		if _, registered := windowsJobForCommand(cmd); registered {
 			t.Fatalf("process %d is still registered after termination failed", cmd.Process.Pid)
 		}
-		var status uint32
-		var probeErr error
-		handleErr := cmd.Process.WithHandle(func(handle uintptr) {
-			status, probeErr = windows.WaitForSingleObject(windows.Handle(handle), 5000)
-		})
-		if status != windows.WAIT_OBJECT_0 || probeErr != nil || handleErr != nil {
-			t.Fatalf(
-				"kill-on-close did not stop the command: status=%d probe=%v handle=%v",
-				status,
-				probeErr,
-				handleErr,
-			)
-		}
+		requireWindowsJobProcessExit(t, cmd)
 		if err := finish(); cmd.ProcessState == nil {
 			t.Fatalf("could not reap the stopped command: %v", err)
 		}
 	})
+}
+
+func seedWindowsJobCollision(t *testing.T, pid int, owner *exec.Cmd) *windowsProcessJob {
+	t.Helper()
+
+	handle, err := createKillOnCloseJob(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := &windowsProcessJob{command: owner, pid: pid, handle: handle}
+	t.Cleanup(func() {
+		if err := stale.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, loaded := windowsProcessJobs.LoadOrStore(pid, stale); loaded {
+		t.Fatalf("test process %d already has a job", pid)
+	}
+	return stale
+}
+
+func requireWindowsJobProcessExit(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
+
+	var status uint32
+	var probeErr error
+	handleErr := cmd.Process.WithHandle(func(handle uintptr) {
+		status, probeErr = windows.WaitForSingleObject(windows.Handle(handle), 5000)
+	})
+	if status != windows.WAIT_OBJECT_0 || probeErr != nil || handleErr != nil {
+		t.Fatalf("job member did not exit: status=%d probe=%v handle=%v", status, probeErr, handleErr)
+	}
 }
 
 func startWindowsJobCommand(t *testing.T) (*exec.Cmd, func() error) {
