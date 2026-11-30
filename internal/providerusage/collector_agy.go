@@ -113,6 +113,10 @@ func agyKeychainError(platform string, err error) *UsageError {
 		return NewUsageError(ErrorCodeAuthMissing, agyProviderID)
 	case platform == keychainPlatform && errors.Is(err, os.ErrPermission):
 		return NewUsageError(ErrorCodeKeychainDenied, agyProviderID)
+	case platform == linuxPlatform && errors.Is(err, context.DeadlineExceeded):
+		usage := NewUsageError(ErrorCodeKeychainReadTimeout, agyProviderID)
+		usage.Message = "System keyring read timed out. Check the Secret Service on the daemon host and refresh."
+		return usage
 	}
 	if usage, ok := errors.AsType[*UsageError](err); ok && usage.Code == ErrorCodeKeychainReadTimeout {
 		return usage
@@ -122,7 +126,7 @@ func agyKeychainError(platform string, err error) *UsageError {
 	case linuxPlatform:
 		usage.Message = "Antigravity cannot read the system keyring. Check D-Bus and Secret Service on the daemon host."
 		if errors.Is(err, os.ErrPermission) {
-			usage.Message = "Unlock the system keyring on the daemon host, then retry."
+			usage.Message = "Unlock the system keyring and allow reads on the daemon host, then retry."
 		}
 	case windowsPlatform:
 		usage.Message = "Antigravity cannot read Windows Credential Manager. Check access on the daemon host."

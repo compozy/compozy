@@ -71,7 +71,7 @@ function describeNeedsConsent(
       messageOr(target, "Refresh to reload your Claude login"),
       REFRESH,
       "solid",
-      options.remoteClient ? REMOTE_CONSENT_NOTE : null
+      options.remoteClient && options.isMacHost ? REMOTE_CONSENT_NOTE : null
     );
   }
   const denied = code === "keychain_denied";

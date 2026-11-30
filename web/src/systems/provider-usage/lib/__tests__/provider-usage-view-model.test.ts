@@ -303,6 +303,20 @@ describe("describeProviderUsageStatus (UT-063)", () => {
     expect(presentation?.action?.kind).toBe("retry");
   });
 
+  it("Should offer a refresh after a Linux keyring timeout without referring to a Mac", () => {
+    const message =
+      "System keyring read timed out. Check the Secret Service on the daemon host and refresh.";
+    const target = usageTarget({
+      provider_id: "agy",
+      status: "needs_consent",
+      error: { code: "keychain_read_timeout", message, action: "refresh", retry_after: null },
+    });
+    const presentation = describeProviderUsageStatus(target, { ...linux, remoteClient: true });
+    expect(presentation?.text).toBe(message);
+    expect(presentation?.action?.kind).toBe("refresh");
+    expect(presentation?.note).toBeNull();
+  });
+
   it("Should keep unsupported and disabled rows text only", () => {
     expect(describeProviderUsageStatus(status.unsupported, mac)?.tone).toBeNull();
     expect(describeProviderUsageStatus(status.disabled, mac)?.tone).toBeNull();

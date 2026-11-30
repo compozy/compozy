@@ -74,7 +74,11 @@ func TestAgyCollector(t *testing.T) {
 				requireEqual(t, agyUserAgent, r.Header.Get("User-Agent"))
 				switch r.URL.Path {
 				case "/v1internal:loadCodeAssist":
-					writeCollectorResponse(t, w, `{"currentTier":{"id":"free-tier"},"paidTier":{"name":"Google AI Pro"}}`)
+					writeCollectorResponse(
+						t,
+						w,
+						`{"currentTier":{"id":"free-tier"},"paidTier":{"name":"Google AI Pro"}}`,
+					)
 				case "/v1internal:retrieveUserQuotaSummary":
 					writeCollectorResponse(t, w, agyQuotaFixture)
 				default:
@@ -214,6 +218,8 @@ func TestAgyCollector(t *testing.T) {
 				errors.New("no session bus"), ErrorCodeProviderUnavailable, StatusError},
 			{"Should report a locked keyring", "linux", "Unlock the system keyring",
 				os.ErrPermission, ErrorCodeProviderUnavailable, StatusError},
+			{"Should report a keyring read timeout", "linux", "System keyring read timed out",
+				context.DeadlineExceeded, ErrorCodeKeychainReadTimeout, StatusNeedsConsent},
 			{"Should report unavailable Credential Manager", "windows", "Windows Credential Manager",
 				errors.New("backend failed"), ErrorCodeProviderUnavailable, StatusError},
 			{"Should report a missing login", "windows", "Sign in to the Antigravity CLI",

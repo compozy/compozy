@@ -2115,6 +2115,7 @@ other than `claude` or `agy` is rejected with `is only valid for agy or claude`,
 operator action. The settings response reports `keychain_supported`, which is `true` only when the
 daemon runs on macOS. This field describes macOS Keychain support. Disabling `keychain_access`
 stops credential store reads and clears the provider's usage snapshot.
+If `providers.agy.keychain_access` was already `true` on Linux or Windows, it now authorizes reads on that host.
 
 ## `[marketplace.catalog]`
 

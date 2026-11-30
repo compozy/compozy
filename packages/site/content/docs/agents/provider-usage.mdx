@@ -300,7 +300,8 @@ shows your plan and the Session (5-hour) and Weekly quotas for each model group 
 
 - On macOS, background refresh applies the Keychain checks in [Step 5](#step-5-allow-claude-on-macos).
 - On Linux, the daemon needs the user's D-Bus session and an unlocked Secret Service keyring.
-  If the keyring is locked, unlock it on the daemon host and retry. WSL2 needs the same service.
+  If the keyring blocks reads, unlock it and allow reads on the daemon host. Then retry.
+  WSL2 needs the same service.
 - On Windows, the daemon needs access to the Credential Manager of the user who signed in to `agy`.
 - An unavailable credential store reports `provider_unavailable`. Check the store on the daemon host.
 

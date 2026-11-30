@@ -139,8 +139,11 @@ func writeProviderUsageDetail(output *strings.Builder, target contract.ProviderU
 	if target.Error == nil {
 		return
 	}
-	if target.ProviderID == "agy" && target.Error.Code == string(providerusage.ErrorCodeProviderUnavailable) {
-		fmt.Fprintf(output, "%s: %s\n", target.ProviderName, target.Error.Message)
+	if target.ProviderID == "agy" {
+		switch providerusage.ErrorCode(target.Error.Code) {
+		case providerusage.ErrorCodeProviderUnavailable, providerusage.ErrorCodeKeychainReadTimeout:
+			fmt.Fprintf(output, "%s: %s\n", target.ProviderName, target.Error.Message)
+		}
 	}
 	if compozyconfig.ProviderUsageKeychainProvider(target.ProviderID) &&
 		target.Error.Action == string(providerusage.ActionAllowKeychain) {
