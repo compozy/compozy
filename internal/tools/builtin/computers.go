@@ -7,7 +7,7 @@ import (
 )
 
 func controllerComputerDescriptors() []toolspkg.Descriptor {
-	return []toolspkg.Descriptor{
+	return append([]toolspkg.Descriptor{
 		controllerComputerDescriptor(
 			toolspkg.ToolIDComputerList,
 			"List computers",
@@ -43,7 +43,7 @@ func controllerComputerDescriptors() []toolspkg.Descriptor {
 		controllerComputerDescriptor(
 			toolspkg.ToolIDComputerRename,
 			"Rename a computer",
-			"Rename an added computer, or this computer with id local, on the account. The hosted route address does not change.",
+			"Rename an added computer, or this computer with id local, on the account. The hosted address stays the same.",
 			renameInput,
 			`{"type":"object","additionalProperties":false,"required":["id","name","local"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"local":{"type":"boolean"}}}`,
 			toolspkg.RiskOpenWorld,
@@ -72,6 +72,12 @@ func controllerComputerDescriptors() []toolspkg.Descriptor {
 			accountStatusOutput,
 			toolspkg.RiskRead,
 		),
+	}, accountDeviceDescriptors()...)
+}
+
+// accountDeviceDescriptors lists the controller-only account device tools.
+func accountDeviceDescriptors() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
 		controllerComputerDescriptor(
 			toolspkg.ToolIDAccountDeviceList,
 			"List account devices",

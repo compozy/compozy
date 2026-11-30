@@ -452,9 +452,8 @@ func TestAccountDeviceRename(t *testing.T) {
 	t.Parallel()
 	rename := func(t *testing.T, id string) (*Service, *accountStoreStub, uint64, remoteproto.AccountDevice) {
 		t.Helper()
-		cloud := &deviceRenameCloudStub{accountCloudStub: accountCloudStub{
-			refresh: func() (remoteproto.DeviceSessionTokens, error) { return testTokens(), nil },
-		}}
+		cloud := &deviceRenameCloudStub{
+			refresh: func() (remoteproto.DeviceSessionTokens, error) { return testTokens(), nil }}
 		s, store, _ := newAccountTest(t, cloud, signedInInstallation())
 		s.mu.Lock()
 		before := s.generation.sequence

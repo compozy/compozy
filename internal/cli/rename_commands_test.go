@@ -87,7 +87,11 @@ func TestAccountDevicesCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 		var listed []map[string]any
-		if err := json.Unmarshal([]byte(stdout), &listed); err != nil || len(listed) != 2 || listed[1]["id"] != "dev_phone" {
+		if err := json.Unmarshal(
+			[]byte(stdout),
+			&listed,
+		); err != nil || len(listed) != 2 ||
+			listed[1]["id"] != "dev_phone" {
 			t.Fatalf("device JSON = %s, error = %v", stdout, err)
 		}
 	})
@@ -114,7 +118,15 @@ func TestAccountDevicesCommands(t *testing.T) {
 	t.Run("Should reject a control-character device name before calling the daemon", func(t *testing.T) {
 		t.Parallel()
 		client, calls := newRenameDaemonClient(t, map[string]string{})
-		_, _, err := executeRootCommand(t, newTestDeps(t, client), "account", "devices", "rename", "dev_phone", "bad\x07")
+		_, _, err := executeRootCommand(
+			t,
+			newTestDeps(t, client),
+			"account",
+			"devices",
+			"rename",
+			"dev_phone",
+			"bad\x07",
+		)
 		if err == nil || len(calls()) != 0 {
 			t.Fatalf("rename error = %v, calls = %+v", err, calls())
 		}
@@ -147,7 +159,15 @@ func TestComputerRenameCommand(t *testing.T) {
 			"GET /api/remote":   `{"computer_id":"cmp_self","name":"hostname"}`,
 			"PATCH /api/remote": `{"computer_id":"cmp_self","name":"Studio"}`,
 		})
-		stdout, _, err := executeRootCommand(t, newTestDeps(t, client), "computer", "rename", "local", "Studio", "--json")
+		stdout, _, err := executeRootCommand(
+			t,
+			newTestDeps(t, client),
+			"computer",
+			"rename",
+			"local",
+			"Studio",
+			"--json",
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

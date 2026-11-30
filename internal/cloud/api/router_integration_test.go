@@ -439,59 +439,78 @@ func TestCloudDeviceTrust(t *testing.T) {
 		assertDeviceSecurityEvents(t, db, owner.AccountID)
 	})
 
-	t.Run("Should let members rename only themselves and admins rename any device without an epoch change", func(t *testing.T) {
-		t.Parallel()
-		db, config := controlDatabase(t)
-		now, signer := config.Now, config.Keys.Signer()
-		owner := db.SeedControlDevice(t, "acc_owner", "dev_owner", true, signer, now())
-		member := db.SeedControlDevice(t, "acc_owner", "dev_member", false, signer, now())
-		replica := startControlReplica(t, db, "device-names", config)
-		epoch := func() int64 {
-			t.Helper()
-			var value int64
-			if err := db.Pool.QueryRow(t.Context(), "SELECT security_epoch FROM "+db.Schema+
-				".accounts WHERE id = $1", owner.AccountID).Scan(&value); err != nil {
-				t.Fatal(err)
+	t.Run(
+		"Should let members rename only themselves and admins rename any device without an epoch change",
+		func(t *testing.T) {
+			t.Parallel()
+			db, config := controlDatabase(t)
+			now, signer := config.Now, config.Keys.Signer()
+			owner := db.SeedControlDevice(t, "acc_owner", "dev_owner", true, signer, now())
+			member := db.SeedControlDevice(t, "acc_owner", "dev_member", false, signer, now())
+			replica := startControlReplica(t, db, "device-names", config)
+			epoch := func() int64 {
+				t.Helper()
+				var value int64
+				if err := db.Pool.QueryRow(t.Context(), "SELECT security_epoch FROM "+db.Schema+
+					".accounts WHERE id = $1", owner.AccountID).Scan(&value); err != nil {
+					t.Fatal(err)
+				}
+				return value
 			}
-			return value
-		}
-		before := epoch()
-		rename := func(name string) remoteproto.AccountDevicePatch {
-			return remoteproto.AccountDevicePatch{Name: new(name)}
-		}
-		var renamed remoteproto.AccountDevice
-		controlRequest(t, replica, now(), member, http.MethodPatch, "/v1/devices/dev_member", rename("  Member laptop ")).
-			decode(t, http.StatusOK, &renamed)
-		if renamed.ID != member.ID || renamed.Name != "Member laptop" || !renamed.ThisDevice {
-			t.Fatalf("member self-rename = %+v", renamed)
-		}
-		controlRequest(t, replica, now(), member, http.MethodPatch, "/v1/devices/dev_owner", rename("Taken over")).
-			requireError(t, http.StatusForbidden, "account_admin_required")
-		controlRequest(t, replica, now(), owner, http.MethodPatch, "/v1/devices/dev_member", rename("Shared tablet")).
-			decode(t, http.StatusOK, &renamed)
-		if renamed.ID != member.ID || renamed.Name != "Shared tablet" || renamed.ThisDevice {
-			t.Fatalf("admin rename = %+v", renamed)
-		}
-		for _, name := range []string{"   ", strings.Repeat("a", 129), "bad\\u0007name"} {
-			controlRequest(t, replica, now(), owner, http.MethodPatch, "/v1/devices/dev_member",
-				[]byte(`{"name":"`+name+`"}`)).requireError(t, http.StatusBadRequest, "invalid_request")
-		}
-		var directory struct {
-			Devices []remoteproto.AccountDevice `json:"devices"`
-		}
-		controlRequest(t, replica, now(), owner, http.MethodGet, "/v1/devices", nil).
-			decode(t, http.StatusOK, &directory)
-		names := make(map[remoteproto.DeviceID]string, len(directory.Devices))
-		for _, device := range directory.Devices {
-			names[device.ID] = device.Name
-		}
-		if names[member.ID] != "Shared tablet" || names[owner.ID] == "Taken over" {
-			t.Fatalf("device names after renames = %v", names)
-		}
-		if after := epoch(); after != before {
-			t.Fatalf("security epoch moved from %d to %d on rename", before, after)
-		}
-	})
+			before := epoch()
+			rename := func(name string) remoteproto.AccountDevicePatch {
+				return remoteproto.AccountDevicePatch{Name: new(name)}
+			}
+			var renamed remoteproto.AccountDevice
+			controlRequest(
+				t,
+				replica,
+				now(),
+				member,
+				http.MethodPatch,
+				"/v1/devices/dev_member",
+				rename("  Member laptop "),
+			).
+				decode(t, http.StatusOK, &renamed)
+			if renamed.ID != member.ID || renamed.Name != "Member laptop" || !renamed.ThisDevice {
+				t.Fatalf("member self-rename = %+v", renamed)
+			}
+			controlRequest(t, replica, now(), member, http.MethodPatch, "/v1/devices/dev_owner", rename("Taken over")).
+				requireError(t, http.StatusForbidden, "account_admin_required")
+			controlRequest(
+				t,
+				replica,
+				now(),
+				owner,
+				http.MethodPatch,
+				"/v1/devices/dev_member",
+				rename("Shared tablet"),
+			).
+				decode(t, http.StatusOK, &renamed)
+			if renamed.ID != member.ID || renamed.Name != "Shared tablet" || renamed.ThisDevice {
+				t.Fatalf("admin rename = %+v", renamed)
+			}
+			for _, name := range []string{"   ", strings.Repeat("a", 129), "bad\\u0007name"} {
+				controlRequest(t, replica, now(), owner, http.MethodPatch, "/v1/devices/dev_member",
+					[]byte(`{"name":"`+name+`"}`)).requireError(t, http.StatusBadRequest, "invalid_request")
+			}
+			var directory struct {
+				Devices []remoteproto.AccountDevice `json:"devices"`
+			}
+			controlRequest(t, replica, now(), owner, http.MethodGet, "/v1/devices", nil).
+				decode(t, http.StatusOK, &directory)
+			names := make(map[remoteproto.DeviceID]string, len(directory.Devices))
+			for _, device := range directory.Devices {
+				names[device.ID] = device.Name
+			}
+			if names[member.ID] != "Shared tablet" || names[owner.ID] == "Taken over" {
+				t.Fatalf("device names after renames = %v", names)
+			}
+			if after := epoch(); after != before {
+				t.Fatalf("security epoch moved from %d to %d on rename", before, after)
+			}
+		},
+	)
 }
 
 // UT-139 also covers the concrete producers of the device audit events.

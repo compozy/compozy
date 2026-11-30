@@ -491,7 +491,9 @@ func TestRenameComputer(t *testing.T) {
 	})
 	t.Run("Should leave the local computer unchanged when Cloud rejects the rename", func(t *testing.T) {
 		t.Parallel()
-		cloud := &renameCloud{err: &cloudclient.Failure{Status: http.StatusServiceUnavailable, Code: "cloud_unavailable"}}
+		cloud := &renameCloud{
+			err: &cloudclient.Failure{Status: http.StatusServiceUnavailable, Code: "cloud_unavailable"},
+		}
 		registry, storage := newRenameRegistry(t, cloud)
 		_, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Name: new("Studio")})
 		if !errors.Is(err, ErrRenameUnavailable) {
@@ -524,7 +526,12 @@ type renameStore struct {
 	updates int
 }
 
-func (s *renameStore) UpdateComputer(_ context.Context, _ string, _ remoteproto.ComputerID, patch store.ComputerPatch) error {
+func (s *renameStore) UpdateComputer(
+	_ context.Context,
+	_ string,
+	_ remoteproto.ComputerID,
+	patch store.ComputerPatch,
+) error {
 	s.patch = patch
 	s.updates++
 	return nil

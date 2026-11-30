@@ -248,6 +248,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"computer enable":  singleArgSpec(kindComputer),
 	"computer disable": singleArgSpec(kindComputer),
 	"computer remove":  singleArgSpec(kindComputer),
+	"computer rename":  singleArgSpec(kindComputer),
 	"computer routes":  singleArgSpec(kindComputer),
 	"computer update":  singleArgSpec(kindComputer),
 
@@ -302,6 +303,7 @@ var completionCommandOptOut = map[string]struct{}{
 	"layout-profile get":                   {}, // window layout profile ID, not an agent profile
 	"layout-profile put":                   {}, // window layout profile ID, not an agent profile
 	"profile ops retry":                    {}, // profile operation ID
+	"account devices rename":               {}, // account device ID
 	"account token revoke":                 {}, // account token ID
 	"agent instance occurrence":            {}, // occurrence ID (not globally listable)
 	"agent skill install-conflict resolve": {}, // install conflict operation ID

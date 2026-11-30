@@ -776,7 +776,8 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		})
 		identity, err := upgraded.RemoteIdentity(ctx)
-		if err != nil || identity.ComputerID != "cmp_named" || identity.AccountID != "acc_named" || identity.Name != "" {
+		if err != nil || identity.ComputerID != "cmp_named" || identity.AccountID != "acc_named" ||
+			identity.Name != "" {
 			t.Fatalf("migrated identity = %+v, error=%v", identity, err)
 		}
 		if err := upgraded.UpdateRemoteName(ctx, "cmp_other", "Elsewhere"); err == nil {
