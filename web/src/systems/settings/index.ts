@@ -1,15 +1,6 @@
 // Types
 export type * from "./public-types";
-
-export {
-  isMCPAuthorizeAwaiting,
-  isMCPAuthorizePending,
-  useMCPAuthorize,
-  type MCPAuthorizePhase,
-  type MCPAuthorizePriorStatus,
-  type MCPAuthorizeState,
-  type UseMCPAuthorizeReturn,
-} from "./hooks/use-mcp-authorize";
+export * from "./mcp";
 
 // Section metadata
 export {
@@ -33,48 +24,6 @@ export {
 } from "./lib/terminal-settings-projection";
 export type { TerminalSettingsProjection } from "./lib/terminal-settings-projection";
 export type { TerminalSettingsKey } from "./lib/terminal-settings-types";
-
-// MCP page models (status matrix + editor draft)
-export {
-  authorizeLabel,
-  composeMCPRowStatus,
-  deriveMCPAuthFilter,
-  formatStatusLabel,
-  isOAuthCapable,
-  isOAuthRepairable,
-  MCP_AUTH_STATUSES,
-  MCP_PROBE_STATES,
-  MCP_RUNTIME_STATES,
-  probeToolLabel,
-} from "./lib/mcp-status-view-model";
-export { deriveMCPManagementFilter, mcpManagementScopeLabel } from "./lib/mcp-management-target";
-export type { MCPManagementFilter } from "./lib/mcp-management-target";
-export type {
-  MCPAuthorizeLabel,
-  MCPAuthStatus,
-  MCPProbeState,
-  MCPRowStatus,
-  MCPRuntimeState,
-  MCPStatusCell,
-} from "./lib/mcp-status-view-model";
-export {
-  emptyDraft,
-  toDraft,
-  toRequest,
-  validateDraft,
-  withoutMCPSecretPreservation,
-} from "./lib/mcp-editor-model";
-export type {
-  MCPDraft,
-  MCPDraftErrors,
-  MCPDraftValidation,
-  MCPEnvPair,
-  MCPOAuthDraft,
-  MCPSecretBinding,
-  MCPSecretEnvEntry,
-  MCPSecretMode,
-  MCPTransport,
-} from "./lib/mcp-editor-model";
 
 // Adapters
 export {
@@ -121,11 +70,6 @@ export {
   updateSettingsRoles,
   updateSettingsSkills,
 } from "./adapters/settings-api";
-export {
-  beginSettingsMCPAuth,
-  exchangeSettingsMCPAuth,
-  logoutSettingsMCPAuth,
-} from "./adapters/settings-mcp-auth-api";
 export {
   applyWindowManagerLayout,
   deleteWindowManagerLayoutProfile,
@@ -369,10 +313,6 @@ export {
   useSettingsProvider,
   useSettingsProviders,
 } from "./hooks/use-settings-collections";
-export { isMCPApprovalWaiting } from "./lib/mcp-runtime-view-model";
-export { mcpAllowPanelLaunch } from "./lib/mcp-allow-launch";
-export { mcpPanelAnchor, type MCPPanelAnchor } from "./lib/mcp-panel-anchor";
-export { useAllowMCPServer } from "./hooks/use-mcp-runtime-mutations";
 // Hooks -- mutations
 export {
   useDeleteSettingsHook,
@@ -449,22 +389,6 @@ export { ROLE_ORDER, type RoleRuntimeValue } from "./lib/roles-config";
 export type { RolesDisclosure } from "./hooks/use-roles-disclosure";
 export type { RolesRuntimeOptions } from "./hooks/use-roles-runtime-options";
 
-export { useMCPEditor } from "./hooks/use-mcp-editor";
-export { useMCPOverrideEditor } from "./hooks/use-mcp-override-editor";
-export {
-  useMCPServerManagement,
-  useSettingsMCPPage,
-  type MCPServerManagement,
-} from "./hooks/use-settings-mcp-page";
-export { mcpDefinitionKey } from "./lib/mcp-management-target";
-export type {
-  MCPOverrideDraft,
-  MCPOverridePair,
-  MCPOverrideErrors,
-} from "./lib/mcp-override-model";
-
-export { useMCPDefinitionAuthorization } from "./hooks/use-mcp-definition-authorization";
-
 export {
   getSettingsMarketplace,
   updateSettingsMarketplace,
@@ -495,8 +419,3 @@ export {
 
 export type { SettingsMarketplaceSection, SettingsUpdateMarketplaceRequest } from "./types";
 export { RuntimeRestartNoticeHost } from "./components/runtime-restart-notice-host";
-export {
-  useBeginMCPAuth,
-  useExchangeMCPAuth,
-  useLogoutMCPAuth,
-} from "./hooks/use-mcp-auth-mutations";
