@@ -197,7 +197,6 @@ export function useSessionCreateDialogViewModel(
   // project (or User) is the destination, otherwise the project the opening named, else the
   // menubar destination.
   const target = useSessionCreateTarget({
-    resetKey: flow.open,
     focusedBinding,
     seed: flow.target,
     computerId: projectSourceComputerId,

@@ -27,7 +27,7 @@ import {
 } from "../use-session-create-dialog";
 import type { AgentPayload } from "@/systems/agent";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
-import type { DataScope, WorkspacePayload } from "@/systems/workspace";
+import { workspaceKeys, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 import { LAST_SESSION_PROJECT_STORAGE_KEY } from "../../lib/session-create-target";
 import {
   buildWorktreeFixture,
@@ -38,6 +38,8 @@ import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 // Invariant: creation submits only durable session identity and launch context, binds creation
 // outside a project to the home path without a worktree choice, materializes a project environment
 // before binding to it, and hands off to the canonical session route without inventing a prompt.
+// A remote worktree launch keeps its computer, project, and checkout when the agent changes.
+// A new opening replaces the previous picks even if the dialog is open on the same computer.
 // A prompt already sent from the composer is staged separately while its agent fallback waits.
 // Every exit from a pending environment rolls the worktree back without losing that staged prompt.
 // Owning layer: session-create view model. Canonical suite: this hook test.
@@ -237,7 +239,7 @@ function createWrapper(shell: OsShellHandle | null = null) {
       { value: shell },
       createElement(QueryClientProvider, { client: queryClient }, children)
     );
-  return { wrapper };
+  return { wrapper, queryClient };
 }
 
 interface TestSessionCreateDialogApi extends SessionCreateDialogApi {
@@ -270,15 +272,13 @@ function useSessionCreateDialog(context: {
   };
 }
 
-function renderCreateQuoteLifecycle() {
+function renderCreateDialog() {
   const store = createSessionCreateStore();
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const { wrapper: QueryWrapper, queryClient } = createWrapper();
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>
+    <QueryWrapper>
       <SessionCreateProvider store={store}>{children}</SessionCreateProvider>
-    </QueryClientProvider>
+    </QueryWrapper>
   );
   const rendered = renderHook(
     () => ({
@@ -287,7 +287,7 @@ function renderCreateQuoteLifecycle() {
     }),
     { wrapper }
   );
-  return { ...rendered, store };
+  return { ...rendered, store, queryClient };
 }
 
 function useSessionCreateControllerPair() {
@@ -362,6 +362,74 @@ describe("useSessionCreateDialog", () => {
 
     expect(result.current.workspaceId).toBe("ws_alpha");
     expect(result.current.selectedAgentName).toBe("codex-agent");
+  });
+
+  it("Should start in the selected remote worktree after the operator chooses an agent", async () => {
+    const computerId = "cmp_devbox";
+    const remoteWorkspace = { ...activeWorkspace, id: "ws_devbox", root_dir: "/srv/alpha" };
+    mockUseAgents.mockReturnValue({ data: agents });
+    mockMutateAsync.mockResolvedValue({ ...createdSession, workspace_id: remoteWorkspace.id });
+    const { result, queryClient } = renderCreateDialog();
+
+    act(() => result.current.actions.openForWorktree(remoteWorkspace.id, "wt_devbox", computerId));
+    expect(result.current.dialog.computerId).toBe(computerId);
+    expect(result.current.dialog.destinationReady).toBe(false);
+    act(() => {
+      queryClient.setQueryData(workspaceKeys.forComputer(computerId).all, [remoteWorkspace]);
+    });
+    await waitFor(() => expect(result.current.dialog.destinationReady).toBe(true));
+
+    act(() => result.current.dialog.onAgentChange("codex-agent"));
+    await act(async () => result.current.dialog.submit());
+
+    expect(mockMutateAsync).toHaveBeenCalledExactlyOnceWith({
+      agent_name: "codex-agent",
+      workspace: remoteWorkspace.id,
+      computerId,
+      worktree: "wt_devbox",
+    });
+    expect(mockStart).not.toHaveBeenCalled();
+  });
+
+  it("Should submit the new project and worktree when reopened on the same computer", async () => {
+    const computerId = "cmp_devbox";
+    const firstProject = { ...activeWorkspace, id: "ws_first", root_dir: "/srv/first" };
+    const nextProject = { ...activeWorkspace, id: "ws_next", root_dir: "/srv/next" };
+    mockUseAgents.mockReturnValue({ data: agents });
+    mockMutateAsync.mockResolvedValue({ ...createdSession, workspace_id: nextProject.id });
+    const { result, queryClient } = renderCreateDialog();
+    queryClient.setQueryData(workspaceKeys.forComputer(computerId).all, [
+      firstProject,
+      nextProject,
+    ]);
+
+    act(() => result.current.actions.openForWorktree(firstProject.id, "wt_first", computerId));
+    expect(result.current.dialog.open).toBe(true);
+    expect(result.current.dialog.workspaceId).toBe(firstProject.id);
+
+    act(() => result.current.actions.openForWorktree(nextProject.id, "wt_next", computerId));
+    act(() => result.current.dialog.onAgentChange("codex-agent"));
+    await act(async () => result.current.dialog.submit());
+
+    expect(mockMutateAsync).toHaveBeenCalledExactlyOnceWith({
+      agent_name: "codex-agent",
+      workspace: nextProject.id,
+      computerId,
+      worktree: "wt_next",
+    });
+  });
+
+  it("Should drop a named remote project that the computer's project list does not offer", async () => {
+    const computerId = "cmp_devbox";
+    const remoteWorkspace = { ...activeWorkspace, id: "ws_devbox", root_dir: "/srv/alpha" };
+    const { result, queryClient } = renderCreateDialog();
+
+    act(() => result.current.actions.openForWorktree("ws_missing", "wt_missing", computerId));
+    act(() => {
+      queryClient.setQueryData(workspaceKeys.forComputer(computerId).all, [remoteWorkspace]);
+    });
+
+    await waitFor(() => expect(result.current.dialog.workspaceId).not.toBe("ws_missing"));
   });
 
   it("Should preselect general for an unspecified launch but block when it is unavailable", async () => {
@@ -642,7 +710,7 @@ describe("useSessionCreateDialog", () => {
           resolveCreate = resolve;
         })
     );
-    const { result, store } = renderCreateQuoteLifecycle();
+    const { result, store } = renderCreateDialog();
 
     act(() => {
       store.trigger.dialogOpened({
@@ -696,7 +764,7 @@ describe("useSessionCreateDialog", () => {
           rejectCreate = reject;
         })
     );
-    const { result, store } = renderCreateQuoteLifecycle();
+    const { result, store } = renderCreateDialog();
 
     act(() => {
       store.trigger.dialogOpened({

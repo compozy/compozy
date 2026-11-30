@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useAuiState } from "@assistant-ui/react";
 import { useIsMutating } from "@tanstack/react-query";
 
@@ -18,12 +19,13 @@ interface CurrentMessageState {
  * decision.
  */
 export function useSessionMessageActionGate() {
+  const computerId = useCurrentComputerId();
   const context = useSessionRuntimeRenderContext();
   const currentMessage = useAuiState(state => state.message as CurrentMessageState);
   const isThreadRunning = useAuiState(state => state.thread.isRunning);
   const workspaceId = context?.workspaceId ?? "";
   const rewindsPending = useIsMutating({
-    mutationKey: sessionKeys.rewindConversation(workspaceId),
+    mutationKey: sessionKeys.forComputer(computerId).rewindConversation(workspaceId),
   });
   const messageId = typeof currentMessage.id === "string" ? currentMessage.id : "";
   const durable =

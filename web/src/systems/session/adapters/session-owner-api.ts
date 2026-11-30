@@ -1,4 +1,4 @@
-import { apiClient, apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
+import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type { SessionOwnerResponse, SessionPayload } from "../types";
@@ -37,12 +37,16 @@ async function fetchSessionByIDWithQuery(
  */
 export async function fetchSessionOwner(
   sessionId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionOwnerResponse> {
-  const { data, error, response } = await apiClient.GET("/api/sessions/{session_id}/owner", {
-    params: { path: { session_id: sessionId } },
-    signal,
-  });
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/sessions/{session_id}/owner",
+    {
+      params: { path: { session_id: sessionId } },
+      signal,
+    }
+  );
   if (apiRequestFailed(response, error)) {
     throwSessionRequestError(
       response,

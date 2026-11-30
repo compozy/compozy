@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { queryOptions } from "@tanstack/react-query";
 
 import { fetchSessionPendingWithDescendants } from "../adapters/session-api";
@@ -15,11 +16,12 @@ export function sessionRelayedInteractionsOptions(
   workspace: string,
   id: string,
   enabled: boolean,
-  streamCovered = false
+  streamCovered = false,
+  computerId?: ComputerId
 ) {
   return queryOptions({
-    queryKey: sessionKeys.interactions(workspace, id, "descendants"),
-    queryFn: ({ signal }) => fetchSessionPendingWithDescendants(workspace, id, signal),
+    queryKey: sessionKeys.forComputer(computerId).interactions(workspace, id, "descendants"),
+    queryFn: ({ signal }) => fetchSessionPendingWithDescendants(workspace, id, signal, computerId),
     enabled,
     refetchInterval: catalogStreamCoveredRefetchInterval(
       streamCovered,

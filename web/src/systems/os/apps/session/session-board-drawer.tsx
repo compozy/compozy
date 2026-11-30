@@ -281,7 +281,12 @@ function SessionBoardDrawerParentCrumb({
   const session = useQuery(boardDrawerSessionOptions(sessionId, computerId, params)).data;
   const parentId = session ? sessionListParentId(session) : "";
   const parent = useQuery(boardDrawerSessionOptions(parentId, computerId, params)).data;
-  const titleOf = useSessionTitleOf();
+  const titleOf = useSessionTitleOf({
+    workspace: parent?.workspace_id ?? null,
+    profile: parent?.profile_name,
+    computerId,
+    enabled: Boolean(parent),
+  });
   if (!parent) return null;
   const title = titleOf(parent);
   return (

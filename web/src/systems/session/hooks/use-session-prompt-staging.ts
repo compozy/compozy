@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import { useState } from "react";
 
@@ -10,6 +11,7 @@ interface UseSessionPromptStagingParams {
   workspaceId: string;
   worktreeId: string;
   enabled?: boolean;
+  computerId?: ComputerId;
 }
 
 export interface SessionPromptStaging {
@@ -36,12 +38,14 @@ export function useSessionPromptStaging({
   workspaceId,
   worktreeId,
   enabled = true,
+  computerId,
 }: UseSessionPromptStagingParams): SessionPromptStaging {
   const [staged, setStaged] = useState(false);
   const { openForWorktree } = useSessionCreateActions();
   const sessions = useSessions(workspaceId || null, {
     enabled: enabled && workspaceId !== "" && worktreeId !== "",
     filters: { worktree: worktreeId },
+    computerId,
   });
   const session = sessions.data?.at(0);
 
@@ -59,7 +63,7 @@ export function useSessionPromptStaging({
     return {
       session: undefined,
       stagePrompt: undefined,
-      startSession: () => openForWorktree(workspaceId, worktreeId),
+      startSession: () => openForWorktree(workspaceId, worktreeId, computerId),
       staged: false,
       reset: () => setStaged(false),
     };

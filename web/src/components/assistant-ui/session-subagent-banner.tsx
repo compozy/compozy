@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQueryClient } from "@tanstack/react-query";
 import { use } from "react";
 
@@ -21,6 +23,7 @@ import {
  * while a settled result waits to wake the parent.
  */
 export function SessionSubagentBanner({ parentTurnRunning }: { parentTurnRunning: boolean }) {
+  const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
   const { workspaceId, sessionId, onOpen } = useSubagentRosterContext();
   const roster = useSessionSubagentRoster();
@@ -35,11 +38,15 @@ export function SessionSubagentBanner({ parentTurnRunning }: { parentTurnRunning
       onShowAll={navigation?.showSubagents}
       onStop={async () => {
         const parent = await queryClient.fetchQuery({
-          ...sessionDetailOptions(workspaceId, sessionId),
+          ...sessionDetailOptions(workspaceId, sessionId, computerId),
           staleTime: 0,
         });
         return Promise.all(
-          waiting.map(subagent => cancelSubagent(workspaceId, subagent.id, parent.profile_name))
+          waiting.map(subagent =>
+            isRemoteComputerId(computerId)
+              ? cancelSubagent(workspaceId, subagent.id, parent.profile_name, "", computerId)
+              : cancelSubagent(workspaceId, subagent.id, parent.profile_name)
+          )
         );
       }}
     />

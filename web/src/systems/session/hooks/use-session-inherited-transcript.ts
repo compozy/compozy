@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ThreadMessage } from "@assistant-ui/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
@@ -40,8 +41,9 @@ export function useSessionInheritedTranscript(
   view: SessionInheritedView,
   expanded: boolean
 ): SessionInheritedTranscriptState {
+  const computerId = useCurrentComputerId();
   const query = useInfiniteQuery({
-    ...sessionInheritedTranscriptOptions(view.workspaceId, view.sessionId),
+    ...sessionInheritedTranscriptOptions(view.workspaceId, view.sessionId, computerId),
     enabled: expanded && view.sessionId !== "",
   });
   const loaded = query.data !== undefined && query.data.pages.length > 0;

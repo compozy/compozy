@@ -1,3 +1,5 @@
+import { primaryAgentFixture } from "@/systems/agent/mocks";
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 // Suite: Session prompt runtime availability
 // Invariants: Keep requested intent across provider observations; enable only workspace models with authenticated providers.
 // Boundary IN: Session runtime hook plus its real TanStack Query projections and model-catalog mapper.
@@ -142,6 +144,86 @@ describe("useSessionPromptRuntime", () => {
     expect(getSessionPromptRuntimeSnapshot(result.current.store)).toEqual(requested);
     expect(session.runtime.effective?.speed).toBe("normal");
     expect(runtimeSelectionMutation.mutate).not.toHaveBeenCalled();
+  });
+
+  it("Reads the owning computer's runtime data when both computers use the same IDs", async () => {
+    const workspaceId = workspaceDetailFixture.workspace.id;
+    const agentName = "general";
+    const session: SessionPayload = {
+      ...primarySessionFixture,
+      workspace_id: workspaceId,
+      agent_name: agentName,
+      runtime: {
+        status: "ready",
+        transition: "initial_bind",
+        selection_revision: 0,
+      },
+    };
+    const { queryClient } = createHarness();
+    const remote = "cmp_runtime";
+    for (const [computerId, label] of [
+      ["local", "Local"],
+      [remote, "Remote"],
+    ] as const) {
+      queryClient.setQueryData<WorkspaceDetailPayload>(
+        workspaceKeys.forComputer(computerId).detail(workspaceId),
+        {
+          ...workspaceDetailFixture,
+          providers: [
+            {
+              display_name: `${label} provider`,
+              harness: "acp",
+              name: "codex",
+              runtime_provider: "codex",
+            },
+          ],
+        }
+      );
+      queryClient.setQueryData<AgentPayload[]>(
+        agentKeys.forComputer(computerId).list(workspaceId),
+        [
+          {
+            ...primaryAgentFixture,
+            name: agentName,
+            model: `${label.toLowerCase()}-default`,
+            provider: "codex",
+            effective_runtime: undefined,
+          },
+        ]
+      );
+      queryClient.setQueryData<ProviderListResponse>(providerKeys.forComputer(computerId).lists(), {
+        providers: [
+          provider("codex", computerId === remote ? "authenticated" : "missing_credential"),
+        ],
+      });
+      queryClient.setQueryData<AllModelsListResponse>(
+        modelCatalogKeys.forComputer(computerId).allModels("all", undefined, undefined, true),
+        { models: [{ ...model("codex", "gpt-shared"), display_name: `${label} model` }] }
+      );
+      queryClient.setQueryData(modelCatalogKeys.forComputer(computerId).sourceStatus, {
+        sources: [],
+      });
+    }
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <ComputerScopeContext value={remote}>
+          <SessionPromptRuntimeProvider canPrompt session={session}>
+            {children}
+          </SessionPromptRuntimeProvider>
+        </ComputerScopeContext>
+      </QueryClientProvider>
+    );
+    const { result } = renderHook(() => useSessionPromptRuntime(useSessionPromptRuntimeContext()), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.catalog.models).toHaveLength(1));
+    expect(result.current.canSelectRuntime).toBe(true);
+    expect(result.current.catalog.providers).toEqual([
+      expect.objectContaining({ name: "Remote provider", needs_auth: false }),
+    ]);
+    expect(result.current.catalog.models[0]?.name).toBe("Remote model");
+    expect(result.current.value.model).toBe("remote-default");
   });
 
   it("Should combine workspace scope with global provider authentication", async () => {

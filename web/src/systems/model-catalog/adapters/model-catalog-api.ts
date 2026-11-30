@@ -1,4 +1,6 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import {
+  apiClientFor,
   apiClient,
   apiRequestFailed,
   defaultApiErrorMessage,
@@ -59,13 +61,17 @@ export async function listProviderModels(
 
 export async function listAllModels(
   input: AllModelsQuery,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<AllModelsListResponse> {
   const query = buildAllModelsQuery(input);
-  const { data, error, response } = await apiClient.GET("/api/model-catalog/models", {
-    params: { query },
-    signal,
-  });
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/model-catalog/models",
+    {
+      params: { query },
+      signal,
+    }
+  );
   if (apiRequestFailed(response, error)) {
     throw new ModelCatalogApiError(
       defaultApiErrorMessage("Failed to load the model catalog", response, error),
@@ -77,13 +83,17 @@ export async function listAllModels(
 
 export async function refreshAllModels(
   input: AllModelsRefreshInput,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<AllModelsRefreshResponse> {
   const body = buildAllModelsRefreshBody(input);
-  const { data, error, response } = await apiClient.POST("/api/model-catalog/models/refresh", {
-    body,
-    signal,
-  });
+  const { data, error, response } = await apiClientFor(computerId).POST(
+    "/api/model-catalog/models/refresh",
+    {
+      body,
+      signal,
+    }
+  );
   if (apiRequestFailed(response, error)) {
     throw new ModelCatalogApiError(
       "Could not refresh the model list. Try again.",
@@ -95,11 +105,15 @@ export async function refreshAllModels(
 }
 
 export async function getModelSourceStatus(
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<ProviderModelStatusResponse> {
-  const { data, error, response } = await apiClient.GET("/api/model-catalog/sources/status", {
-    signal,
-  });
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/model-catalog/sources/status",
+    {
+      signal,
+    }
+  );
   if (apiRequestFailed(response, error)) {
     throw new ModelCatalogApiError("Could not load model list status. Try again.", response.status);
   }

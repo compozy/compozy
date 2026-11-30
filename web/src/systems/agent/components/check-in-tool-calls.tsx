@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /** What a check-in's tools did: one line of counts, and the calls behind it on request. */
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -72,8 +73,9 @@ function OccurrenceRows({
   instance: AgentInstanceRef;
   occurrence: string;
 }) {
+  const computerId = useCurrentComputerId();
   const { data, isError, isPending } = useQuery(
-    agentInstanceOccurrenceCheckInOptions(instance, occurrence)
+    agentInstanceOccurrenceCheckInOptions(instance, occurrence, computerId)
   );
   if (isPending) return <p className="text-small-body text-subtle">Loading tool calls…</p>;
   if (isError || !data || data.tool_calls.length === 0) {

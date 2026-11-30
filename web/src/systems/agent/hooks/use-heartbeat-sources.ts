@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
@@ -15,10 +16,11 @@ export function useHeartbeatSourceCatalogQuery(
   name: string,
   workspace: string | null,
   profile: string,
-  enabled: boolean
+  enabled: boolean,
+  computerId?: ComputerId
 ) {
   return useQuery({
-    ...agentHeartbeatSourcesOptions(name, workspace, profile),
+    ...agentHeartbeatSourcesOptions(name, workspace, profile, computerId),
     enabled: enabled && name !== "",
   });
 }
@@ -31,9 +33,10 @@ export function useHeartbeatSourceCatalog(
   name: string,
   workspace: string | null,
   profile: string,
-  enabled: boolean
+  enabled: boolean,
+  computerId?: ComputerId
 ) {
-  return useHeartbeatSourceCatalogQuery(name, workspace, profile, enabled).data ?? null;
+  return useHeartbeatSourceCatalogQuery(name, workspace, profile, enabled, computerId).data ?? null;
 }
 
 function approvalProblem(error: unknown) {

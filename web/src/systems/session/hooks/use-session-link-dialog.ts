@@ -1,3 +1,6 @@
+import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import { sessionRowKey } from "../lib/session-row-ref";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useId } from "react";
@@ -36,8 +39,11 @@ export const sessionLinkDialogStore = sessionLinkDialogLogic.createStore();
  * Opens one session's link dialog. Every entry calls this (list, chip menu, composer environment
  * menu, palette), so they share the one dialog the session window hosts.
  */
-export function requestSessionLinkDialog(sessionId: string): void {
-  if (sessionId) sessionLinkDialogStore.trigger.opened({ sessionId });
+export function requestSessionLinkDialog(sessionId: string, computerId?: ComputerId): void {
+  if (sessionId)
+    sessionLinkDialogStore.trigger.opened({
+      sessionId: sessionRowKey({ sessionId, computerId: normalizeComputerId(computerId) }),
+    });
 }
 
 /**
@@ -45,10 +51,12 @@ export function requestSessionLinkDialog(sessionId: string): void {
  * on it, and keeps the dialog until it closes.
  */
 export function useSessionLinkDialogOpen(sessionId: string, focused: boolean): boolean {
+  const computerId = useCurrentComputerId();
+  const sessionKey = sessionRowKey({ sessionId, computerId });
   const host = useId();
   const requested = useSelector(
     sessionLinkDialogStore,
-    snapshot => snapshot.context.sessionId === sessionId
+    snapshot => snapshot.context.sessionId === sessionKey
   );
   useEffect(() => {
     if (requested && focused) sessionLinkDialogStore.trigger.claimed({ host });

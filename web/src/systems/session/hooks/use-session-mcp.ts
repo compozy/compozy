@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { SessionMCPResponse } from "../adapters/session-mcp-api";
@@ -31,8 +32,9 @@ export function useSessionMCP(
   profile: string | undefined,
   gate: SessionMCPReadGate
 ): SessionMCPModel {
+  const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
-  const options = sessionMCPOptions(workspaceId, sessionId, profile);
+  const options = sessionMCPOptions(workspaceId, sessionId, profile, computerId);
   const queryEnabled = options.enabled === true && (gate.open || gate.pendingReload);
   const query = useQuery({ ...options, enabled: queryEnabled });
   return {

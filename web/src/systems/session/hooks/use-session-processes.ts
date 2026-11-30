@@ -1,8 +1,11 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "../adapters/session-api-errors";
 import {
   terminateSessionProcesses,
+  type TerminateSessionProcessesRequest,
   type SessionProcessPayload,
   type SessionProcessTarget,
   type TerminateSessionProcessesResponse,
@@ -50,27 +53,28 @@ export function useSessionProcesses(
   profile: string,
   enabled: boolean
 ): SessionProcessesModel {
+  const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
-  const options = sessionProcessesOptions(workspaceId, sessionId, profile);
+  const options = sessionProcessesOptions(workspaceId, sessionId, profile, computerId);
   const queryEnabled = options.enabled === true && enabled;
   const query = useQuery({ ...options, enabled: queryEnabled });
   const mutation = useMutation({
-    mutationFn: (request: SessionProcessStopRequest) =>
-      terminateSessionProcesses(
-        workspaceId,
-        sessionId,
-        profile,
+    mutationFn: (request: SessionProcessStopRequest) => {
+      const body: TerminateSessionProcessesRequest =
         "all" in request
           ? { all: true }
           : {
               targets: request.targets.map(({ pid, started_at }) => ({ pid, started_at })),
-            }
-      ),
+            };
+      return isRemoteComputerId(computerId)
+        ? terminateSessionProcesses(workspaceId, sessionId, profile, body, computerId)
+        : terminateSessionProcesses(workspaceId, sessionId, profile, body);
+    },
     onSettled: () =>
       Promise.all([
-        invalidateSessionProcessesQueries(queryClient, workspaceId, sessionId),
+        invalidateSessionProcessesQueries(queryClient, workspaceId, sessionId, computerId),
         queryClient.invalidateQueries({
-          queryKey: sessionKeys.detail(workspaceId, sessionId),
+          queryKey: sessionKeys.forComputer(computerId).detail(workspaceId, sessionId),
           exact: true,
         }),
       ]),

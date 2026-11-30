@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { createStoreLogic } from "@xstate/store";
 
 import {
@@ -11,6 +12,7 @@ import type { SessionMentionTrigger } from "./session-mention-model";
 
 interface SessionMentionTriggerState {
   workspaceId: string;
+  computerId?: ComputerId;
   /** The `@` occurrence before the caret, as the editor last reported it. */
   observed: SessionMentionTrigger | null;
   /** The composer text the dismissed offsets refer to. */
@@ -78,14 +80,15 @@ export const sessionMentionTriggerLogic = createStoreLogic<
   SessionMentionTriggerState,
   SessionMentionTriggerEvents,
   never,
-  { workspaceId: string }
+  { workspaceId: string; computerId?: ComputerId }
 >({
-  context: ({ workspaceId }) => ({
+  context: ({ workspaceId, computerId }) => ({
     workspaceId,
+    computerId,
     observed: null,
     text: "",
     dismissedOffsets: [],
-    recents: readSessionMentionRecents(workspaceId),
+    recents: readSessionMentionRecents(workspaceId, computerId),
   }),
   on: {
     observed: (context, { trigger, text }) => {
@@ -113,7 +116,9 @@ export const sessionMentionTriggerLogic = createStoreLogic<
           },
     picked: (context, { recent }, enqueue) => {
       const recents = withSessionMentionRecent(context.recents, recent);
-      enqueue.effect(() => writeSessionMentionRecents(context.workspaceId, recents));
+      enqueue.effect(() =>
+        writeSessionMentionRecents(context.workspaceId, recents, context.computerId)
+      );
       return { ...context, recents };
     },
   },

@@ -1,17 +1,21 @@
 // Invariant: a report starts nothing. Picking a proposal goes through the daemon's pick route;
 // its state (picked, auto-accepted, tool calls) reads from the instance's projected reports.
+// A pending pick settles against the computer where it started.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import type { AgentInstanceAway, AgentInstancePayload, AgentInstanceReport } from "@/systems/agent";
-import { invalidateAgentInstanceReads } from "@/systems/agent";
+import { agentKeys, invalidateAgentInstanceReads } from "@/systems/agent";
 import { AgentInstanceApiError } from "@/systems/agent/adapters/agent-instance-api";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
+import { profilesListOptions } from "@/systems/profiles";
+import { defaultProfileFixture } from "@/systems/profiles/mocks";
 
 import { newestUnattendedPauses } from "../../../../lib/session-report";
 import { SessionReportSendContext } from "../../../../lib/session-report-send";
@@ -178,6 +182,55 @@ describe("SessionReportPart", () => {
     expect(send).not.toHaveBeenCalled();
     expect(await screen.findByText("Close the stale design issue")).toBeInTheDocument();
     expect(screen.getByText(/You picked/)).toBeInTheDocument();
+  });
+
+  it("Should route and settle a pending pick on its original computer after a scope change", async () => {
+    const original = "cmp_original";
+    const next = "cmp_next";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const originalKeys = agentKeys.forComputer(original);
+    const nextKeys = agentKeys.forComputer(next);
+    const originalReports = originalKeys.instanceProjectedReports(INSTANCE.id);
+    const originalCheckIns = originalKeys.instanceDayCheckIns(INSTANCE.id);
+    const nextReports = nextKeys.instanceProjectedReports(INSTANCE.id);
+    const nextCheckIns = nextKeys.instanceDayCheckIns(INSTANCE.id);
+    for (const computerId of [original, next]) {
+      client.setQueryData(profilesListOptions(true, computerId).queryKey, [defaultProfileFixture]);
+    }
+    for (const key of [originalReports, originalCheckIns, nextReports, nextCheckIns]) {
+      client.setQueryData(key, []);
+    }
+    let resolvePick!: (value: unknown) => void;
+    reads.pick.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolvePick = resolve;
+      })
+    );
+    const report = (computerId: string) => (
+      <ComputerScopeContext value={computerId}>
+        <SessionReportPart data={PROPOSAL} />
+      </ComputerScopeContext>
+    );
+    const { rerender } = render(report(original), { wrapper: harness(vi.fn(), client) });
+    const choice = () => screen.getByRole("button", { name: /Close the stale design issue/ });
+    await waitFor(() => expect(choice()).toBeEnabled());
+    await userEvent.click(choice());
+    expect(reads.pick).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: INSTANCE.id }),
+      PROPOSAL.report_id,
+      1,
+      original
+    );
+
+    rerender(report(next));
+    await waitFor(() => expect(choice()).toBeEnabled());
+    await act(async () => resolvePick({}));
+
+    await waitFor(() => expect(client.getQueryState(originalReports)?.isInvalidated).toBe(true));
+    expect(client.getQueryState(originalCheckIns)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(nextReports)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(nextCheckIns)?.isInvalidated).toBe(false);
+    expect(screen.queryByText(/You picked/)).toBeNull();
   });
 
   it("Should offer no way to send from a conversation that moved on", async () => {

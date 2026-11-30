@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
 
 import { ownerDataScope } from "@/systems/workspace";
@@ -36,12 +37,14 @@ export function useSessionMentionSessions({
   query: string;
   enabled: boolean;
 }): SessionMentionSessionsView {
+  const computerId = useCurrentComputerId();
   const trimmed = query.trim();
   const debounced = useDebouncedValue(trimmed, SESSION_MENTION_DEBOUNCE_MS);
   const catalog = useSessionCatalog(
     ownerDataScope(workspaceId),
     { q: debounced, limit: SESSION_MENTION_SESSION_LIMIT + 1 },
-    enabled
+    enabled,
+    { computerId }
   );
   const sessions = catalog.sessions
     .filter(session => session.id !== sessionId)

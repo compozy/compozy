@@ -1,3 +1,5 @@
+import { sessionWindowRouteComputer } from "../lib/session-window-identity";
+import type { ComputerId } from "@/lib/computer-scope";
 import {
   KindIcon,
   Pill,
@@ -24,7 +26,7 @@ import type { SessionPayload } from "@/systems/session";
 import { TAB_TILE_PEEK, TAB_TILE_STACK_MAX, TAB_TILE_WIDTH } from "../hooks/use-os-tab-bar";
 import { useOsTabPlate } from "../hooks/use-os-tab-plate";
 import type { TabRovingProps } from "../hooks/use-tab-bar-roving";
-import { getOsAppDescriptor } from "../lib/app-catalog";
+import { getOsAppDescriptor, matchSessionInstance } from "../lib/app-catalog";
 import type { OsWindow } from "../lib/os-types";
 import type { TabSignal } from "../lib/tab-signal";
 import type { TabPresentation } from "../lib/tab-width";
@@ -66,8 +68,15 @@ function GenericTileMark({ win, session }: TileMarkProps) {
 const TILE_AGENT_MARK_SIZE = 16;
 
 /** A defined agent's face from the cached catalog, scoped to the session's recorded owner. */
-function AgentTileMark({ session }: { session: SessionPayload }) {
+function AgentTileMark({
+  session,
+  computerId,
+}: {
+  session: SessionPayload;
+  computerId: ComputerId;
+}) {
   const agent = useAgentIdentityView(session.agent_name ?? "", {
+    computerId,
     workspace: session.workspace_id,
     profile: session.profile_name,
   });
@@ -89,7 +98,9 @@ function AgentTileMark({ session }: { session: SessionPayload }) {
  * Both reads share the instance and catalog queries the shell already holds, never one per tab.
  */
 function SessionTileMark({ win, session }: TileMarkProps) {
-  const instance = alwaysOnMainInstance(useAgentInstances(), win.instanceKey ?? "");
+  const computerId = sessionWindowRouteComputer(win.route);
+  const sessionId = matchSessionInstance(win.route.pathname);
+  const instance = alwaysOnMainInstance(useAgentInstances(computerId), sessionId ?? "");
   if (instance) {
     return (
       <AgentMark
@@ -102,7 +113,7 @@ function SessionTileMark({ win, session }: TileMarkProps) {
       />
     );
   }
-  if (session?.agent_name) return <AgentTileMark session={session} />;
+  if (session?.agent_name) return <AgentTileMark session={session} computerId={computerId} />;
   return <GenericTileMark win={win} session={session} />;
 }
 

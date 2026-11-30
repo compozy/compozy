@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /** S2: the lesson a skill proposal carries, with links to the sessions that show it. */
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -16,6 +18,7 @@ const CONFIDENCE_LABEL: Readonly<Record<string, string>> = {
 
 /** A session the daemon no longer knows reads as unavailable; any other session stays a link. */
 function EvidenceSession({ id, unavailable }: { id: string; unavailable: boolean }) {
+  const computerId = useCurrentComputerId();
   if (unavailable) {
     return (
       <span className="font-mono text-small-body text-muted-foreground">
@@ -27,6 +30,7 @@ function EvidenceSession({ id, unavailable }: { id: string; unavailable: boolean
     <Link
       className="rounded-xs font-mono text-small-body text-fg underline outline-none focus-visible:shadow-focus-ring"
       params={{ id }}
+      search={isRemoteComputerId(computerId) ? { computer: computerId } : undefined}
       to="/session/$id"
     >
       {id}

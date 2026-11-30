@@ -16,6 +16,7 @@ import { resolveAgentIdentity } from "../lib/agent-identity";
 export function useAgentIdentityCatalog({
   workspace,
   profile,
+  computerId,
   enabled = true,
 }: AgentIdentityScope) {
   const selectedWorkspace = useSelectedWorkspaceId();
@@ -23,7 +24,7 @@ export function useAgentIdentityCatalog({
   const target = workspace === undefined ? selectedWorkspace : workspace;
   const layer = target === GLOBAL_SCOPE ? null : target;
   const query = useQuery({
-    ...agentsListOptions(layer || null, profile || currentProfile),
+    ...agentsListOptions(layer || null, profile || currentProfile, computerId),
     enabled,
   });
   return enabled ? query.data : undefined;

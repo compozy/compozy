@@ -86,13 +86,17 @@ export function useSessionCreateComputerTarget({
   const [lastConcreteComputerId, setLastConcreteComputerId] =
     useState<ComputerId>(LOCAL_COMPUTER_ID);
   const computers = useComputers({ enabled: open, withHostResources: open });
-  const computerId = resolveEffectiveRunOnTarget({
-    requested: normalizeComputerId(requested),
-    local: computers.localView,
-    computers: computers.computerViews,
-    loadBalancingEnabled: computers.loadBalancingEnabled,
-    allowAuto: !fixedComputer,
-  });
+  const requestedComputerId = normalizeComputerId(requested);
+  const computerId =
+    fixedComputer && isRemoteComputerId(requestedComputerId)
+      ? requestedComputerId
+      : resolveEffectiveRunOnTarget({
+          requested: requestedComputerId,
+          local: computers.localView,
+          computers: computers.computerViews,
+          loadBalancingEnabled: computers.loadBalancingEnabled,
+          allowAuto: !fixedComputer,
+        });
   const projectSourceComputerId = sessionProjectComputer({
     computerId,
     lastConcreteComputerId,

@@ -9,7 +9,7 @@ import { SessionCreateContext } from "../contexts/session-create-context-value";
 import { clearPendingTerminalQuote, holdPendingTerminalQuote } from "../lib/session-terminal-quote";
 import type { SessionCreateOpenOptions } from "../lib/session-create-target";
 import type { SessionCreateStore } from "../stores/session-create-store";
-import { isRemoteComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 import { useActiveWorkspace, useScopedWorktreeFilter } from "@/systems/workspace";
 
@@ -110,23 +110,31 @@ export function useSessionCreateActions() {
    * Starts session creation already pointed at one worktree, so the operator is
    * never asked to re-pick the environment they just came from.
    */
-  const openForWorktree = (workspaceId: string, worktreeId: string) => {
+  const openForWorktree = (workspaceId: string, worktreeId: string, computerId?: ComputerId) => {
     if (workspaceId.trim() === "") {
       toast.error("Choose a workspace before starting a session.");
       return;
     }
     if (isSessionCreateSubmitting(store)) return;
     clearPendingTerminalQuote();
-    if (runtimeWorkspaceId !== workspaceId) {
+    const remote = isRemoteComputerId(computerId);
+    if (!remote && runtimeWorkspaceId !== workspaceId) {
       setActiveWorkspaceId(workspaceId);
     }
     store.trigger.dialogOpened({
-      agentName:
-        registeredWorkspaces
-          .find(workspace => workspace.id === workspaceId)
-          ?.default_agent?.trim() ?? "",
-      workspaceId,
-      environment: { kind: "worktree", worktreeId },
+      agentName: remote
+        ? ""
+        : (registeredWorkspaces
+            .find(workspace => workspace.id === workspaceId)
+            ?.default_agent?.trim() ?? ""),
+      workspaceId: remote ? "" : workspaceId,
+      ...(remote
+        ? {
+            computerId,
+            fixedComputer: true,
+            target: { project: workspaceId, remoteWorktreeId: worktreeId },
+          }
+        : { environment: { kind: "worktree", worktreeId } }),
     });
   };
 

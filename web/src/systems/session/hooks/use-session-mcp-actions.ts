@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useState } from "react";
@@ -131,12 +132,16 @@ export function useSessionMCPActions({
   enabled,
   onUnresolved,
 }: SessionMCPActionsInput) {
+  const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
-  const definitions = useSettingsMCPServers(settingsFilter(workspaceId, profile), { enabled });
+  const definitions = useSettingsMCPServers(settingsFilter(workspaceId, profile), {
+    enabled,
+    computerId,
+  });
   // The sign-in polls its own definition while it runs, apart from the definitions read above
   // (which only runs while a Sign in row is on screen); closing the popover cancels it.
-  const authorization = useMCPDefinitionAuthorization();
-  const allowMutation = useAllowMCPServer();
+  const authorization = useMCPDefinitionAuthorization({ computerId });
+  const allowMutation = useAllowMCPServer(computerId);
   const checkMutation = useCheckSessionMCPServer({ workspaceId, sessionId, profile });
   const [allowingServer, setAllowingServer] = useState<SessionMCPServerTarget | null>(null);
   const [opened, setOpened] = useState<OpenPanel | null>(null);
@@ -162,10 +167,10 @@ export function useSessionMCPActions({
   const rereadSession = () =>
     Promise.all([
       queryClient.invalidateQueries({
-        queryKey: sessionKeys.mcp(workspaceId, sessionId),
+        queryKey: sessionKeys.forComputer(computerId).mcp(workspaceId, sessionId),
         exact: true,
       }),
-      invalidateSessionMCPSummary(queryClient, workspaceId, sessionId),
+      invalidateSessionMCPSummary(queryClient, workspaceId, sessionId, computerId),
     ]);
 
   const allow = (row: SessionMCPServerRow) => {

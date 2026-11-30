@@ -32,7 +32,12 @@ import {
   invalidateWorkspaceSessionCatalog,
 } from "../lib/session-query-invalidation";
 import type { SessionPayload } from "../types";
-import { useActiveWorkspace, workspaceBadgeIdentity } from "@/systems/workspace";
+import {
+  useActiveWorkspace,
+  workspaceBadgeIdentity,
+  workspaceKeys,
+  type WorkspacePayload,
+} from "@/systems/workspace";
 import { useProfileReadScope } from "@/systems/profiles";
 import { sessionStartedToast } from "../lib/session-create-target";
 import {
@@ -129,9 +134,14 @@ export function useCreateSession() {
       // session is, so announcing it there would be noise. Here it is the
       // guardrail that makes a misfile visible immediately (ADR-003).
       if (aggregate || breadthMode === "all") {
+        const workspaces = isRemoteComputerId(scopedComputerId)
+          ? (queryClient.getQueryData<WorkspacePayload[]>(
+              workspaceKeys.forComputer(scopedComputerId).list()
+            ) ?? [])
+          : registeredWorkspaces;
         const projectLabel = workspaceBadgeIdentity(
           session.workspace_id,
-          new Map(registeredWorkspaces.map(workspace => [workspace.id, workspace.name]))
+          new Map(workspaces.map(workspace => [workspace.id, workspace.name]))
         ).name;
         notifyUser({
           message: sessionStartedToast(projectLabel, session.profile_name),

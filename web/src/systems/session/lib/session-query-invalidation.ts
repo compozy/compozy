@@ -147,21 +147,28 @@ export function invalidateSessionUsageQueries(
 export function invalidateSessionMonitorsQueries(
   queryClient: QueryClient,
   workspaceId: string,
-  sessionId: string
+  sessionId: string,
+  computerId?: ComputerId
 ): Promise<void> {
-  return invalidateSessionReads(queryClient, [], [sessionKeys.monitors(workspaceId, sessionId)]);
+  return invalidateSessionReads(
+    queryClient,
+    [],
+    [sessionKeys.forComputer(computerId).monitors(workspaceId, sessionId)]
+  );
 }
 
 /** The session's process list and the operator's left-running aggregate it feeds. */
 export function invalidateSessionProcessesQueries(
   queryClient: QueryClient,
   workspaceId: string,
-  sessionId: string
+  sessionId: string,
+  computerId?: ComputerId
 ): Promise<void> {
+  const keys = sessionKeys.forComputer(computerId);
   return invalidateSessionReads(
     queryClient,
-    [sessionKeys.processes(workspaceId, sessionId), sessionKeys.byIdRoot(sessionId)],
-    [sessionKeys.processesLeftRunning()]
+    [keys.processes(workspaceId, sessionId), keys.byIdRoot(sessionId)],
+    [keys.processesLeftRunning()]
   );
 }
 

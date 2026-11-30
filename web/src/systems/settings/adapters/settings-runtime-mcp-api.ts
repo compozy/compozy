@@ -1,4 +1,6 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import {
+  apiClientFor,
   apiClient,
   apiRequestFailed,
   defaultApiErrorMessage,
@@ -77,9 +79,10 @@ export async function importRuntimeMCPServer(
 export async function putSettingsMCPApproval(
   name: string,
   body: SettingsMCPApprovalRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SettingsMCPApprovalResult> {
-  const { data, error, response } = await apiClient.PUT(
+  const { data, error, response } = await apiClientFor(computerId).PUT(
     "/api/settings/mcp-servers/{name}/approval",
     { params: { path: { name } }, body, signal }
   );

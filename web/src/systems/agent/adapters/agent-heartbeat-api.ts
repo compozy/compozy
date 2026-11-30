@@ -1,4 +1,6 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import {
+  apiClientFor,
   apiClient,
   apiErrorCode,
   apiRequestFailed,
@@ -234,15 +236,19 @@ export async function fetchAgentHeartbeatSources(
   name: string,
   workspaceId?: string | null,
   signal?: AbortSignal,
-  profile?: string
+  profile?: string,
+  computerId?: ComputerId
 ): Promise<AgentHeartbeatSourceCatalog> {
-  const { data, error, response } = await apiClient.GET("/api/agents/{name}/heartbeat/sources", {
-    params: {
-      path: { name },
-      query: { ...workspaceIdQuery(workspaceId), ...(profile ? { profile } : {}) },
-    },
-    signal,
-  });
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/agents/{name}/heartbeat/sources",
+    {
+      params: {
+        path: { name },
+        query: { ...workspaceIdQuery(workspaceId), ...(profile ? { profile } : {}) },
+      },
+      signal,
+    }
+  );
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
       defaultApiErrorMessage(`Failed to fetch check-in sources for "${name}"`, response, error),

@@ -11,11 +11,7 @@ import { SessionReplyCard } from "@/systems/session/components/session-messages/
 import { useSessionLabel } from "@/systems/session/components/session-messages/use-session-label";
 import { useSessionMessageOpen } from "@/systems/session/components/session-messages/use-session-message-open";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
-import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
-import {
-  userMessageAttachmentItems,
-  userMessageHasText,
-} from "@/systems/session/lib/session-attachment-items";
+import { userMessageHasText } from "@/systems/session/lib/session-attachment-items";
 import type {
   SessionMessageOrigin,
   SessionMonitorWakeMeta,
@@ -24,6 +20,7 @@ import type {
 } from "@/systems/session/lib/session-message-payload";
 import type { SteerMarkerKind } from "@/systems/session/lib/steer-marker";
 
+import { useSessionAgentMessage } from "./hooks/use-session-agent-message";
 import { deriveMessageActions } from "./message-actions.logic";
 import { UserMessageParts } from "./session-user-message";
 
@@ -61,24 +58,7 @@ function messageTimestampMs(message: { content?: unknown; metadata?: unknown }):
  * left-aligned card.
  */
 export function SessionAgentMessage({ origin }: { origin: SessionMessageOrigin }) {
-  const message = useAuiState(state => state.message);
-  const context = useSessionRuntimeRenderContext();
-  const workspaceId = context?.workspaceId ?? "";
-  const sender = useSessionLabel({
-    sessionId: origin.sessionId,
-    workspaceId: origin.workspaceId,
-    currentWorkspaceId: workspaceId,
-    agentName: origin.agentName,
-    titleAtSend: origin.titleAtSend,
-  });
-  const onOpen = useSessionMessageOpen();
-  const steer = useSteerProvenance().forMessage(message);
-  const attachments = userMessageAttachmentItems(
-    message.content,
-    message.metadata,
-    workspaceId,
-    context?.sessionId ?? ""
-  );
+  const { message, sender, onOpen, steer, attachments } = useSessionAgentMessage(origin);
   return (
     <MessagePrimitive.Root
       className="group/message flex w-full min-w-0 justify-start pt-1 pb-transcript-turn-gap"

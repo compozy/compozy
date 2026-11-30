@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { useQuery } from "@tanstack/react-query";
 
 import { terminalCatalogQuery, terminalScope } from "../lib/query-options";
@@ -10,11 +11,12 @@ import { terminalCatalogQuery, terminalScope } from "../lib/query-options";
 export function useKnownTerminalTitle(
   workspaceId: string,
   profile: string | undefined,
-  terminalId: string | null
+  terminalId: string | null,
+  computerId?: ComputerId
 ): string | undefined {
   const enabled = Boolean(workspaceId && profile && terminalId);
   const query = useQuery({
-    ...terminalCatalogQuery(terminalScope(workspaceId, profile ?? "", false)),
+    ...terminalCatalogQuery(terminalScope(workspaceId, profile ?? "", false, computerId)),
     enabled,
   });
   if (!terminalId || !query.data) return undefined;

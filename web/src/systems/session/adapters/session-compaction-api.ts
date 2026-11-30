@@ -1,4 +1,5 @@
-import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
+import type { ComputerId } from "@/lib/computer-scope";
+import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
 import type { SessionCompactionReceipt } from "../types";
 import { throwSessionRequestError } from "./session-api-errors";
@@ -14,9 +15,10 @@ import { sessionWorkspacePath } from "./session-workspace-path";
 export async function compactSession(
   workspaceId: string,
   id: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionCompactionReceipt> {
-  const { data, error, response } = await apiClient.POST(
+  const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/compact",
     {
       params: { path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id } },

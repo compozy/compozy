@@ -1,3 +1,4 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -8,6 +9,7 @@ import {
 import { invalidateAgentInstanceReads } from "./use-agent-instances";
 
 export interface ProposalPickVariables {
+  computerId: ComputerId;
   instance: AgentInstanceRef;
   reportId: string;
   proposal: number;
@@ -32,9 +34,11 @@ export function proposalPickFailure(error: unknown) {
 export function useProposalPick() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ instance, reportId, proposal }: ProposalPickVariables) =>
-      pickAgentInstanceProposal(instance, reportId, proposal),
-    onSettled: (_data, _error, { instance }) =>
-      invalidateAgentInstanceReads(queryClient, instance.id),
+    mutationFn: ({ computerId, instance, reportId, proposal }: ProposalPickVariables) =>
+      isRemoteComputerId(computerId)
+        ? pickAgentInstanceProposal(instance, reportId, proposal, computerId)
+        : pickAgentInstanceProposal(instance, reportId, proposal),
+    onSettled: (_data, _error, { computerId, instance }) =>
+      invalidateAgentInstanceReads(queryClient, instance.id, computerId),
   });
 }

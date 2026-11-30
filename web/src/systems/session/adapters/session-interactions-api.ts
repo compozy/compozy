@@ -1,4 +1,5 @@
-import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
+import type { ComputerId } from "@/lib/computer-scope";
+import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
 import type {
   SessionInteractionRecord,
@@ -12,6 +13,7 @@ export interface FetchSessionInteractionsOptions {
   /** Daemon status filter; the daemon defaults to the actionable set (`pending` + `orphaned`). */
   status?: SessionInteractionStatus;
   signal?: AbortSignal;
+  computerId?: ComputerId;
 }
 
 /**
@@ -25,7 +27,7 @@ export async function fetchSessionInteractions(
   id: string,
   options: FetchSessionInteractionsOptions = {}
 ): Promise<SessionInteractionRecord[]> {
-  const { data, error, response } = await apiClient.GET(
+  const { data, error, response } = await apiClientFor(options.computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions",
     {
       params: {
@@ -51,9 +53,10 @@ export async function fetchSessionInteractions(
 export async function fetchSessionPendingWithDescendants(
   workspaceId: string,
   id: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionPendingInteraction[]> {
-  const { data, error, response } = await apiClient.GET(
+  const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/pending-interactions",
     {
       params: {

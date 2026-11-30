@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { useQuery } from "@tanstack/react-query";
 
 import { allModelsListOptions } from "@/systems/model-catalog";
@@ -29,13 +30,14 @@ export function useSessionRuntimeLabel(
   effective:
     | Pick<SessionRuntimeEffective, "provider" | "model" | "reasoning_effort">
     | null
-    | undefined
+    | undefined,
+  computerId?: ComputerId
 ): Omit<SessionRuntimeLabel, "next"> | null {
   const provider = effective?.provider.trim() ?? "";
   const model = effective?.model?.trim() ?? "";
   const effort = effective?.reasoning_effort?.trim() ?? "";
   const providerName = useQuery({
-    ...providerListOptions(),
+    ...providerListOptions({ computerId }),
     enabled: provider !== "",
     select: data =>
       data.providers.find(entry => entry.name === provider)?.display_name?.trim() ?? "",
@@ -43,6 +45,7 @@ export function useSessionRuntimeLabel(
   const modelName = useQuery({
     ...allModelsListOptions({
       view: "all",
+      computerId,
       includeStale: true,
       enabled: provider !== "" && model !== "",
     }),

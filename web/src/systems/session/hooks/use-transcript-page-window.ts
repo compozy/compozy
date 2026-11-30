@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -46,12 +47,13 @@ export function useTranscriptPageWindow({
   enabled = true,
   keepPages = TRANSCRIPT_KEEP_PAGES,
 }: UseTranscriptPageWindowOptions): void {
+  const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
 
   useEffect(() => {
     const element = viewport.current;
     if (!enabled || !element || workspaceId === "" || sessionId === "") return undefined;
-    const queryKey = sessionKeys.transcript(workspaceId, sessionId);
+    const queryKey = sessionKeys.forComputer(computerId).transcript(workspaceId, sessionId);
     let lastSampleAt = 0;
 
     const sample = () => {
@@ -80,6 +82,7 @@ export function useTranscriptPageWindow({
       element.removeEventListener("scroll", handleScroll);
     };
   }, [
+    computerId,
     enabled,
     keepPages,
     onBeforeRelease,

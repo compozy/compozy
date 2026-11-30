@@ -1,3 +1,4 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
 import {
@@ -48,17 +49,25 @@ export function providerModelsListOptions(args: ProviderModelsListOptionsArgs) {
 }
 
 export interface AllModelsListOptionsArgs extends Omit<AllModelsQuery, "refresh"> {
+  computerId?: ComputerId;
   enabled?: boolean;
 }
 
-export function initialModelCatalogReadinessOptions(queryClient: QueryClient, enabled: boolean) {
+export function initialModelCatalogReadinessOptions(
+  queryClient: QueryClient,
+  enabled: boolean,
+  computerId?: ComputerId
+) {
   return queryOptions({
-    queryKey: modelCatalogKeys.initialReadiness,
+    queryKey: modelCatalogKeys.forComputer(computerId).initialReadiness,
     queryFn: async ({ signal }) => {
       try {
-        await refreshAllModels({}, signal);
+        if (isRemoteComputerId(computerId)) await refreshAllModels({}, signal, computerId);
+        else await refreshAllModels({}, signal);
       } finally {
-        await queryClient.invalidateQueries({ queryKey: modelCatalogKeys.all });
+        await queryClient.invalidateQueries({
+          queryKey: modelCatalogKeys.forComputer(computerId).all,
+        });
       }
       return true;
     },
@@ -75,7 +84,9 @@ export function initialModelCatalogReadinessOptions(queryClient: QueryClient, en
 export function allModelsListOptions(args: AllModelsListOptionsArgs = {}) {
   const providerId = args.providerId?.trim();
   return queryOptions({
-    queryKey: modelCatalogKeys.allModels(args.view, providerId, args.sourceId, args.includeStale),
+    queryKey: modelCatalogKeys
+      .forComputer(args.computerId)
+      .allModels(args.view, providerId, args.sourceId, args.includeStale),
     queryFn: ({ signal }) =>
       listAllModels(
         {
@@ -84,7 +95,8 @@ export function allModelsListOptions(args: AllModelsListOptionsArgs = {}) {
           includeStale: args.includeStale,
           view: args.view,
         },
-        signal
+        signal,
+        args.computerId
       ),
     enabled: args.enabled ?? true,
     staleTime: STALE_TIME,
@@ -110,10 +122,10 @@ export function providerModelStatusOptions(args: ProviderModelStatusOptionsArgs)
   });
 }
 
-export function modelSourceStatusOptions(enabled = true) {
+export function modelSourceStatusOptions(enabled = true, computerId?: ComputerId) {
   return queryOptions({
-    queryKey: modelCatalogKeys.sourceStatus,
-    queryFn: ({ signal }) => getModelSourceStatus(signal),
+    queryKey: modelCatalogKeys.forComputer(computerId).sourceStatus,
+    queryFn: ({ signal }) => getModelSourceStatus(signal, computerId),
     enabled,
     staleTime: STALE_TIME,
     refetchInterval: REFETCH_INTERVAL,

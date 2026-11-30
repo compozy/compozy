@@ -1,41 +1,47 @@
-import { computerQueryKey, LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { computerQueryKey, type ComputerId } from "@/lib/computer-scope";
 
-export const modelCatalogKeys = {
-  all: computerQueryKey(LOCAL_COMPUTER_ID, "model-catalog"),
-  /** One browser-lifetime readiness refresh, separate from catalog invalidation. */
-  initialReadiness: computerQueryKey(LOCAL_COMPUTER_ID, "model-catalog-readiness", "initial"),
-  /** Aggregate cross-provider list (`GET /api/model-catalog/models`). */
-  allModels: (
-    view?: "curated" | "all",
-    providerId?: string,
-    sourceId?: string,
-    includeStale?: boolean
-  ) =>
-    [
-      ...modelCatalogKeys.all,
-      "models",
-      view ?? "curated",
-      providerId ?? "",
-      sourceId ?? "",
-      Boolean(includeStale),
-    ] as const,
-  sourceStatus: computerQueryKey(LOCAL_COMPUTER_ID, "model-catalog", "sources", "status"),
-  providers: () => [...modelCatalogKeys.all, "providers"] as const,
-  providerRoot: (providerId: string) =>
-    [...modelCatalogKeys.providers(), providerId.trim()] as const,
-  providerModels: (
-    providerId: string,
-    sourceId?: string,
-    includeStale?: boolean,
-    view?: "curated" | "all"
-  ) =>
-    [
-      ...modelCatalogKeys.providerRoot(providerId),
-      "models",
-      sourceId ?? "",
-      Boolean(includeStale),
-      view ?? "curated",
-    ] as const,
-  providerStatus: (providerId: string) =>
-    [...modelCatalogKeys.providerRoot(providerId), "status"] as const,
-};
+function modelCatalogKeysFor(computerId?: ComputerId) {
+  const all = computerQueryKey(computerId, "model-catalog");
+  const providers = () => [...all, "providers"] as const;
+  const providerRoot = (providerId: string) => [...providers(), providerId.trim()] as const;
+  return {
+    all,
+    refreshAll: [...all, "refresh", "all"] as const,
+    /** One browser-lifetime readiness refresh, separate from catalog invalidation. */
+    initialReadiness: computerQueryKey(computerId, "model-catalog-readiness", "initial"),
+    /** Aggregate cross-provider list (`GET /api/model-catalog/models`). */
+    allModels: (
+      view?: "curated" | "all",
+      providerId?: string,
+      sourceId?: string,
+      includeStale?: boolean
+    ) =>
+      [
+        ...all,
+        "models",
+        view ?? "curated",
+        providerId ?? "",
+        sourceId ?? "",
+        Boolean(includeStale),
+      ] as const,
+    sourceStatus: computerQueryKey(computerId, "model-catalog", "sources", "status"),
+    providers,
+    providerRoot,
+    providerModels: (
+      providerId: string,
+      sourceId?: string,
+      includeStale?: boolean,
+      view?: "curated" | "all"
+    ) =>
+      [
+        ...providerRoot(providerId),
+        "models",
+        sourceId ?? "",
+        Boolean(includeStale),
+        view ?? "curated",
+      ] as const,
+    providerStatus: (providerId: string) => [...providerRoot(providerId), "status"] as const,
+  };
+}
+
+export const modelCatalogKeys = { ...modelCatalogKeysFor(), forComputer: modelCatalogKeysFor };

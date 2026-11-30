@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /** S2's containers: the pause report resumes in place and settles into a record once it runs. */
 import { useAuiState } from "@assistant-ui/react";
 
@@ -15,7 +16,8 @@ import { PauseNotice, PauseRecord, ResumeButton, ResumedReceipt } from "./pause-
 
 /** Resume with its pending and failed states; the failure reads in place, not as a toast. */
 export function ResumeAction({ instances }: { instances: readonly AgentInstancePayload[] }) {
-  const resume = useResumeAgentInstances({ inline: true });
+  const computerId = useCurrentComputerId();
+  const resume = useResumeAgentInstances({ inline: true, computerId });
   return (
     <ResumeButton
       disabled={instances.length === 0}

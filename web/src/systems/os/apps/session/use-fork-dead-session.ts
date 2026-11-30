@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { toast } from "@compozy/ui";
 
 import { useCreateSession, type SessionPayload } from "@/systems/session";
@@ -9,6 +11,8 @@ export function useForkDeadSession(
   workspaceId: string,
   onForked: (forked: SessionPayload) => void
 ) {
+  const computerId = useCurrentComputerId(session.computerId);
+  const remote = isRemoteComputerId(computerId);
   const forkSession = useCreateSession();
   const fork = () => {
     forkSession.mutate(
@@ -17,12 +21,13 @@ export function useForkDeadSession(
         parent_session_id: sessionId,
         lineage_kind: "recovery",
         workspace: workspaceId,
+        ...(remote ? { computerId, profile: session.profile_name } : {}),
       },
       {
         onError: error => {
           toast.error(error instanceof Error ? error.message : "Failed to fork session.");
         },
-        onSuccess: onForked,
+        onSuccess: forked => onForked(remote ? { ...forked, computerId } : forked),
       }
     );
   };

@@ -1,3 +1,5 @@
+import { workspaceDetailFixture } from "@/systems/workspace/mocks";
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 // Suite: session document topbar publisher
 // Invariant: one session publisher exposes self-title, state mark and the List | Kanban toggle
 // (no per-session `…` menu: those verbs live in the session list row menus), then the PR chip
@@ -39,11 +41,15 @@ import {
   type SessionTransportState,
 } from "../../lib/session-transcript-thread-context-value";
 
-const agentInstances = vi.hoisted(() => ({ rows: [] as AgentInstancePayload[] }));
+const agentInstances = vi.hoisted(() => ({
+  rows: [] as AgentInstancePayload[],
+  remoteRows: [] as AgentInstancePayload[],
+}));
 
 vi.mock("@/systems/agent", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent")>()),
-  useAgentInstances: () => agentInstances.rows,
+  useAgentInstances: (computerId = "local") =>
+    computerId === "local" ? agentInstances.rows : agentInstances.remoteRows,
 }));
 
 // The always-on `…` menu navigates to the agent's pages; no route renders here.
@@ -687,6 +693,8 @@ describe("useSessionTopbarSlot", () => {
   describe("always-on main session (#1303)", () => {
     afterEach(() => {
       agentInstances.rows = [];
+      agentInstances.remoteRows = [];
+      vi.unstubAllGlobals();
     });
 
     const linkedWork: SessionLinkedWorkModel = {
@@ -732,6 +740,37 @@ describe("useSessionTopbarSlot", () => {
       );
       expect(screen.getByRole("button", { name: "Stop session" })).toBeInTheDocument();
       expect(screen.queryByTestId("session-review-toggle")).toBeNull();
+    });
+
+    it("Shows the remote workspace and main instance when local IDs match", async () => {
+      const computerId = "cmp_remote_head";
+      const workspaceId = workspaceDetailFixture.workspace.id;
+      const session = { ...primarySessionFixture, workspace_id: workspaceId, computerId };
+      const instance = agentInstanceFixture({ main_session_id: session.id, label: "Local main" });
+      agentInstances.rows = [instance];
+      agentInstances.remoteRows = [{ ...instance, label: "Remote main" }];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (request: Request) => {
+          const { pathname } = new URL(request.url);
+          if (pathname.endsWith("/api/workspaces")) {
+            const name = pathname.startsWith("/c/") ? "Remote project" : "Local project";
+            return Response.json({
+              workspaces: [{ ...workspaceDetailFixture.workspace, id: workspaceId, name }],
+            });
+          }
+          return Response.json({}, { status: 404 });
+        })
+      );
+      renderWithTopbar(
+        <ComputerScopeContext value={computerId}>
+          <SessionPublisher session={session} onStop={vi.fn()} />
+        </ComputerScopeContext>
+      );
+
+      expect(screen.getByRole("heading", { level: 1, name: "Remote main" })).toBeInTheDocument();
+      expect(await screen.findByText("Remote project")).toBeInTheDocument();
+      expect(screen.queryByText("Local project")).toBeNull();
     });
 
     it("Should keep only the Always-on label and the agent's menu, without a divider, on the agent's main", () => {

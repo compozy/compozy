@@ -1,6 +1,6 @@
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
-import { sessionComputerOf, sessionRowKey } from "../../lib/session-row-ref";
+import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
 import { SessionListPinButton } from "./session-list-pin-button";
@@ -16,7 +16,7 @@ export type { SessionListRowProps } from "./session-list-row-view";
  */
 export function SessionListRow(props: SessionListRowProps) {
   const {
-    session,
+    session: row,
     computerId,
     current = false,
     selection,
@@ -24,6 +24,7 @@ export function SessionListRow(props: SessionListRowProps) {
     layoutMenu,
     onSelect,
   } = props;
+  const session = withSessionComputer(row, computerId ?? sessionComputerOf(row));
   const runtime = useSessionRowRuntimeLabel(session);
   const preloadHandlers = useSessionEntryPreload(session, !current && !selection?.mode);
   const rowKey = sessionRowKey({
@@ -36,6 +37,7 @@ export function SessionListRow(props: SessionListRowProps) {
   return (
     <SessionListRowView
       {...props}
+      session={session}
       preloadHandlers={preloadHandlers}
       rowActions={
         <span className="flex items-center">

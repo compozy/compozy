@@ -270,11 +270,12 @@ export async function fetchAgentInstanceReports(
   ref: AgentInstanceRef,
   limit = REPORTS_READ_LIMIT,
   signal?: AbortSignal,
-  state?: AgentInstanceReportState
+  state?: AgentInstanceReportState,
+  computerId?: ComputerId
 ): Promise<AgentInstanceReport[]> {
   const { reports } = await request<AgentInstanceReportsResponse>(
     instancePath(ref, "/reports", { limit: String(limit), ...(state ? { state } : {}) }),
-    { signal, fallback: "Failed to fetch this agent's reports" }
+    { signal, computerId, fallback: "Failed to fetch this agent's reports" }
   );
   return reports;
 }
@@ -285,13 +286,15 @@ const PROJECTED_REPORT_PAGES = 10;
 /** Every kept report with its live projection (picks, tool calls), following the cursor. */
 export async function fetchAgentInstanceProjectedReports(
   ref: AgentInstanceRef,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<AgentInstanceReport[]> {
   const readPage = async (cursor: string, page: number): Promise<AgentInstanceReport[]> => {
     const query: Record<string, string> = { limit: String(REPORTS_READ_LIMIT) };
     if (cursor) query.cursor = cursor;
     const read = await request<AgentInstanceReportsResponse>(instancePath(ref, "/reports", query), {
       signal,
+      computerId,
       fallback: "Failed to fetch this agent's reports",
     });
     if (!read.next_cursor || page + 1 >= PROJECTED_REPORT_PAGES) return read.reports;
@@ -304,11 +307,12 @@ export async function fetchAgentInstanceProjectedReports(
 export function pickAgentInstanceProposal(
   ref: AgentInstanceRef,
   reportId: string,
-  proposal: number
+  proposal: number,
+  computerId?: ComputerId
 ) {
   return request<{ pick: AgentInstanceProposalPick }>(
     instancePath(ref, `/reports/${encodeURIComponent(reportId)}/pick`),
-    { method: "POST", body: { proposal }, fallback: "Couldn't pick this" }
+    { method: "POST", computerId, body: { proposal }, fallback: "Couldn't pick this" }
   );
 }
 
@@ -316,11 +320,12 @@ export function pickAgentInstanceProposal(
 export async function fetchAgentInstanceOccurrenceCheckIn(
   ref: AgentInstanceRef,
   occurrence: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ) {
   const { check_ins } = await request<AgentInstanceCheckInsResponse>(
     instancePath(ref, "/check-ins", { occurrence }),
-    { signal, fallback: "Failed to read this check-in" }
+    { signal, computerId, fallback: "Failed to read this check-in" }
   );
   return check_ins[0] ?? null;
 }
@@ -372,11 +377,13 @@ export async function fetchAgentActivity(
 /** `null` until the daemon serves away reads: no route means no digest, never a made-up one. */
 export async function fetchAgentInstanceAway(
   ref: AgentInstanceRef,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<AgentInstanceAway | null> {
   try {
     return await request<AgentInstanceAway>(instancePath(ref, "/away"), {
       signal,
+      computerId,
       fallback: "Failed to fetch what happened while you were away",
     });
   } catch (error) {

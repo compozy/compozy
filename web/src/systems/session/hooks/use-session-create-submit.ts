@@ -201,6 +201,11 @@ export function useSessionCreateSubmit({
             : {}),
         }
       : validated.request;
+    const destinationWorktreeId = isRemote
+      ? flow.fixedComputer && runtimeWorkspaceId === flow.target.project
+        ? flow.target.remoteWorktreeId
+        : undefined
+      : worktreeId;
     store.trigger.submissionRequested({
       agentName: validated.agentName,
       workspaceId: runtimeWorkspaceId ?? "",
@@ -209,8 +214,8 @@ export function useSessionCreateSubmit({
           createSessionAsync({
             ...requestPayload,
             ...(isRemote ? { computerId: scopedComputerId } : {}),
-            ...(scope === "project" && !isRemote && !isAuto && worktreeId
-              ? { worktree: worktreeId }
+            ...(scope === "project" && !isAuto && destinationWorktreeId
+              ? { worktree: destinationWorktreeId }
               : {}),
             ...(profile ? { profile } : {}),
           }),

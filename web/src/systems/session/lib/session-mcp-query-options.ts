@@ -1,3 +1,4 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { queryOptions } from "@tanstack/react-query";
 
 import { fetchSessionMCP } from "../adapters/session-mcp-api";
@@ -13,10 +14,18 @@ export const SESSION_MCP_STALE_TIME_MS = 5_000;
  * session belongs to exactly one profile. A User session reports an empty `workspaceId`; the
  * adapter reads it under `@user`, so only the session ID gates the read.
  */
-export function sessionMCPOptions(workspaceId: string, sessionId: string, profile?: string) {
+export function sessionMCPOptions(
+  workspaceId: string,
+  sessionId: string,
+  profile?: string,
+  computerId?: ComputerId
+) {
   return queryOptions({
-    queryKey: sessionKeys.mcp(workspaceId, sessionId),
-    queryFn: ({ signal }) => fetchSessionMCP(workspaceId, sessionId, profile, signal),
+    queryKey: sessionKeys.forComputer(computerId).mcp(workspaceId, sessionId),
+    queryFn: ({ signal }) =>
+      isRemoteComputerId(computerId)
+        ? fetchSessionMCP(workspaceId, sessionId, profile, signal, computerId)
+        : fetchSessionMCP(workspaceId, sessionId, profile, signal),
     enabled: sessionId !== "",
     staleTime: SESSION_MCP_STALE_TIME_MS,
     refetchOnWindowFocus: false,

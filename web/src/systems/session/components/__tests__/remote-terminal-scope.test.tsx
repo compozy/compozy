@@ -10,6 +10,7 @@ import { Topbar, TopbarSlotProvider, UIProvider } from "@compozy/ui";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
+import { defaultProfileFixture } from "@/systems/profiles/mocks";
 
 import { SessionTerminalToolRow } from "../session-terminal-tool-row";
 import { useSessionTopbarSlot } from "../../hooks/use-session-topbar-slot";
@@ -107,8 +108,19 @@ function stubRemoteComputer(scopes: string[], status = "connected") {
       if (url.pathname === "/api/workspaces") {
         return Response.json({ workspaces: [] });
       }
-      if (url.pathname === "/api/agents/instances") {
-        return Response.json({ instances: [] });
+      if (url.pathname === `/c/${DEVBOX_ID}/api/workspaces`) {
+        return Response.json({ workspaces: [] });
+      }
+      if (url.pathname === `/c/${DEVBOX_ID}/api/profiles`) {
+        return Response.json([defaultProfileFixture]);
+      }
+      if (url.pathname === `/c/${DEVBOX_ID}/api/agent-instances`) {
+        return Response.json({
+          instances: [],
+          next_cursor: null,
+          active_count: 0,
+          max_active_instances: 1,
+        });
       }
       return Response.json({});
     })

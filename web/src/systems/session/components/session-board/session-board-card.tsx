@@ -18,7 +18,7 @@ import {
   SessionListComputerContext,
   SessionWritableComputersContext,
 } from "../../lib/session-list-computer";
-import { sessionComputerOf, sessionRowKey } from "../../lib/session-row-ref";
+import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
 import { AlwaysOnCreatorBadge } from "../always-on/always-on-signals";
@@ -64,8 +64,8 @@ type CardSelection = NonNullable<ReturnType<typeof useSessionBoardCardSelection>
  * several opens the selection's "N sessions" menu instead of its own.
  */
 export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
-  const { session, computerId } = props;
-  const effectiveComputerId = computerId ?? sessionComputerOf(session);
+  const effectiveComputerId = props.computerId ?? sessionComputerOf(props.session);
+  const session = withSessionComputer(props.session, effectiveComputerId);
   const rowKey = sessionRowKey({ computerId: effectiveComputerId, sessionId: session.id });
   const computer = lookupSessionComputer(
     useContext(SessionListComputerContext),
@@ -80,7 +80,7 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
       !writable.has(effectiveComputerId));
   const cardSelection = useSessionBoardCardSelection(rowKey);
   const selection = readOnly ? null : cardSelection;
-  const button = <SessionBoardCardButton {...props} selection={selection} />;
+  const button = <SessionBoardCardButton {...props} selection={selection} session={session} />;
   const checkbox = selection ? (
     <SessionBoardCardCheckbox selection={selection} session={session} />
   ) : null;

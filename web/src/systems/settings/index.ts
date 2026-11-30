@@ -373,11 +373,8 @@ export { mcpPanelAnchor, type MCPPanelAnchor } from "./lib/mcp-panel-anchor";
 export { useAllowMCPServer } from "./hooks/use-mcp-runtime-mutations";
 // Hooks -- mutations
 export {
-  useBeginMCPAuth,
   useDeleteSettingsHook,
   useDeleteSettingsMCPServer,
-  useExchangeMCPAuth,
-  useLogoutMCPAuth,
   useDeleteSettingsProvider,
   usePutSettingsHook,
   usePutSettingsMCPServer,
@@ -496,3 +493,8 @@ export {
 
 export type { SettingsMarketplaceSection, SettingsUpdateMarketplaceRequest } from "./types";
 export { RuntimeRestartNoticeHost } from "./components/runtime-restart-notice-host";
+export {
+  useBeginMCPAuth,
+  useExchangeMCPAuth,
+  useLogoutMCPAuth,
+} from "./hooks/use-mcp-auth-mutations";

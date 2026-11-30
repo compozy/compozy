@@ -73,8 +73,6 @@ import { resetSettingsRestartStore } from "../../stores/use-settings-restart-sto
 import {
   useDeleteSettingsMCPServer,
   useDeleteSettingsProvider,
-  useExchangeMCPAuth,
-  useLogoutMCPAuth,
   usePutSettingsMCPServer,
   useReloadSettings,
   useSetProviderEnabled,
@@ -87,6 +85,7 @@ import {
   useUpdateSettingsRoles,
   useUpdateSettingsSkills,
 } from "../use-settings-mutations";
+import { useExchangeMCPAuth, useLogoutMCPAuth } from "../use-mcp-auth-mutations";
 
 function createWrapper() {
   const queryClient = new QueryClient({

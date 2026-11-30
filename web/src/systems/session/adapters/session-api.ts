@@ -4,6 +4,7 @@ import {
   apiErrorCode,
   apiErrorMessage,
   apiRequestFailed,
+  computerApiPath,
   daemonFetch,
   requireResponseData,
   type ComputerId,
@@ -152,11 +153,15 @@ export async function fetchSession(
 export async function cancelSessionPrompt(
   workspaceId: string,
   id: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionPromptCancelResult | null> {
   const request = new Request(
     new URL(
-      `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(id)}/prompt/cancel`,
+      computerApiPath(
+        computerId,
+        `/api/workspaces/${encodeURIComponent(sessionWorkspacePath(workspaceId))}/sessions/${encodeURIComponent(id)}/prompt/cancel`
+      ),
       typeof window === "undefined" ? "http://localhost" : window.location.origin
     ),
     {
@@ -242,9 +247,10 @@ export async function setSessionRuntime(
   workspaceId: string,
   id: string,
   params: SetSessionRuntimeRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionPayload> {
-  const { data, error, response } = await apiClient.PUT(
+  const { data, error, response } = await apiClientFor(computerId).PUT(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/runtime",
     {
       params: { path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id } },
@@ -345,9 +351,10 @@ export async function approveSession(
   workspaceId: string,
   id: string,
   params: ApproveSessionParams,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<void> {
-  const { error, response } = await apiClient.POST(
+  const { error, response } = await apiClientFor(computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/approve",
     {
       params: { path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id } },

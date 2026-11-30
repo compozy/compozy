@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -20,6 +21,7 @@ interface QueryEnabledOptions {
 }
 
 interface MCPQueryOptions extends QueryEnabledOptions {
+  computerId?: ComputerId;
   refetchInterval?: number;
 }
 
@@ -41,7 +43,13 @@ export function useSettingsMCPServer(
   options: MCPQueryOptions = {}
 ) {
   return useQuery(
-    settingsMCPServerDetailOptions(name, filter, options.enabled ?? true, options.refetchInterval)
+    settingsMCPServerDetailOptions(
+      name,
+      filter,
+      options.enabled ?? true,
+      options.refetchInterval,
+      options.computerId
+    )
   );
 }
 
@@ -50,7 +58,12 @@ export function useSettingsMCPServers(
   options: MCPQueryOptions = {}
 ) {
   return useQuery(
-    settingsMCPServersListOptions(filter, options.enabled ?? true, options.refetchInterval)
+    settingsMCPServersListOptions(
+      filter,
+      options.enabled ?? true,
+      options.refetchInterval,
+      options.computerId
+    )
   );
 }
 

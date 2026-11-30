@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -44,18 +45,21 @@ export function useSessionTranscriptOutline({
   refreshKey,
   enabled = true,
 }: SessionNavigationScope & { enabled?: boolean }) {
-  const deletionPending = useSessionDeletionPending(sessionId);
-  const deleted = useSessionDeletedByOperator(sessionId);
+  const computerId = useCurrentComputerId();
+  const deletionPending = useSessionDeletionPending(sessionId, computerId);
+  const deleted = useSessionDeletedByOperator(sessionId, computerId);
   const canRead = enabled && !deletionPending && !deleted;
   const queryClient = useQueryClient();
-  const query = useQuery(sessionTranscriptOutlineOptions(workspaceId, sessionId, canRead));
+  const query = useQuery(
+    sessionTranscriptOutlineOptions(workspaceId, sessionId, canRead, computerId)
+  );
   useEffect(() => {
     if (refreshKey === undefined || !canRead) return;
     void queryClient.invalidateQueries({
-      queryKey: sessionKeys.transcriptOutline(workspaceId, sessionId),
+      queryKey: sessionKeys.forComputer(computerId).transcriptOutline(workspaceId, sessionId),
       exact: true,
     });
-  }, [canRead, queryClient, refreshKey, sessionId, workspaceId]);
+  }, [canRead, computerId, queryClient, refreshKey, sessionId, workspaceId]);
   return query;
 }
 
@@ -70,18 +74,25 @@ export function useSessionTranscriptSearch({
   query,
   refreshKey,
 }: SessionNavigationScope & { query: string }) {
-  const deletionPending = useSessionDeletionPending(sessionId);
-  const deleted = useSessionDeletedByOperator(sessionId);
+  const computerId = useCurrentComputerId();
+  const deletionPending = useSessionDeletionPending(sessionId, computerId);
+  const deleted = useSessionDeletedByOperator(sessionId, computerId);
   const canRead = !deletionPending && !deleted;
   const queryClient = useQueryClient();
-  const options = sessionTranscriptSearchOptions(workspaceId, sessionId, query);
+  const options = sessionTranscriptSearchOptions(
+    workspaceId,
+    sessionId,
+    query,
+    undefined,
+    computerId
+  );
   const search = useQuery({ ...options, enabled: options.enabled && canRead });
   useEffect(() => {
     if (refreshKey === undefined || !canRead) return;
     void queryClient.invalidateQueries({
-      queryKey: sessionKeys.transcriptSearchRoot(workspaceId, sessionId),
+      queryKey: sessionKeys.forComputer(computerId).transcriptSearchRoot(workspaceId, sessionId),
     });
-  }, [canRead, queryClient, refreshKey, sessionId, workspaceId]);
+  }, [canRead, computerId, queryClient, refreshKey, sessionId, workspaceId]);
   return search;
 }
 
@@ -108,8 +119,9 @@ export function useSessionFind({
   refreshKey,
   handlers,
 }: UseSessionFindOptions) {
-  const deletionPending = useSessionDeletionPending(sessionId);
-  const deleted = useSessionDeletedByOperator(sessionId);
+  const computerId = useCurrentComputerId();
+  const deletionPending = useSessionDeletionPending(sessionId, computerId);
+  const deleted = useSessionDeletedByOperator(sessionId, computerId);
   const canRead = !deletionPending && !deleted;
   const store = useStore(sessionFindLogic);
   const input = useDebouncedInput({

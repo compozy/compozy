@@ -1,3 +1,5 @@
+import { agentInstanceFixture } from "@/systems/agent/mocks";
+import type { AgentInstancePayload } from "@/systems/agent";
 // Suite: OS session-window controller
 // Invariant: context reads run whenever the window is live or the context sidebar is open.
 // Invariant: runtime snapshot projection remains render-stable while the runtime store is unchanged.
@@ -17,6 +19,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   inspectorOpen: false,
+  instances: new Map<string, AgentInstancePayload[]>(),
   hasLiveGoal: undefined as boolean | undefined,
   sessionCommands: vi.fn(),
   sessionTopbar: vi.fn(),
@@ -37,7 +40,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/systems/agent", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent")>()),
-  useAgentInstances: () => [],
+  useAgentInstances: (computerId = "local") => mocks.instances.get(computerId) ?? [],
 }));
 
 vi.mock("@/hooks/routes/use-session-clear-dialog", () => ({
@@ -136,6 +139,7 @@ const session: SessionPayload = {
 describe("useSessionWindowController", () => {
   beforeEach(() => {
     mocks.inspectorOpen = false;
+    mocks.instances.clear();
     mocks.hasLiveGoal = undefined;
     mocks.sessionCommands.mockReset();
     mocks.sessionTopbar.mockReset();
@@ -256,6 +260,34 @@ describe("useSessionWindowController", () => {
       model: "gpt-5.6-terra",
       provider: "codex",
     });
+  });
+
+  it.each([
+    { computerId: "local", expectedMain: true },
+    { computerId: "cmp_ordinary", expectedMain: false },
+    { computerId: "cmp_main", expectedMain: true },
+  ])("Uses only $computerId instances to classify its session", ({ computerId, expectedMain }) => {
+    const instance = agentInstanceFixture({ main_session_id: session.id, label: "Local agent" });
+    mocks.instances.set("local", [instance]);
+    mocks.instances.set("cmp_main", [{ ...instance, label: "Remote agent" }]);
+    mocks.instances.set("cmp_ordinary", [{ ...instance, main_session_id: "sess-other" }]);
+
+    const { result } = renderHook(
+      () =>
+        useSessionWindowController({
+          windowId: "window:sess-1",
+          sessionId: session.id,
+          workspaceId: "ws-1",
+          session,
+          liveDataEnabled: true,
+        }),
+      {
+        wrapper: ({ children }) => (
+          <ComputerScopeContext value={computerId}>{children}</ComputerScopeContext>
+        ),
+      }
+    );
+    expect(result.current.alwaysOnMain).toBe(expectedMain);
   });
 
   // Regression test for AST-008: remote session windows must forward their owning computer ID

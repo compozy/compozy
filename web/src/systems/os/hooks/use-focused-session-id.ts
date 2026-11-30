@@ -1,3 +1,4 @@
+import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import { use, useSyncExternalStore } from "react";
 
 import { OsShellContext } from "../contexts/os-shell-context";
@@ -14,14 +15,23 @@ import { useDesktop } from "./use-desktop";
  * watched through the presence lease, and this is what stops the shell
  * announcing something already on screen.
  */
-export function selectFocusedSessionId(state: OsDesktopRuntimeStore): string | null {
+function selectFocusedSessionRoute(state: OsDesktopRuntimeStore) {
   const windowId = state.focusedId;
   if (windowId === null) return null;
   const focused = state.windows[windowId];
   if (focused === undefined || focused.desktopId !== state.activeDesktopId || !focused.shown) {
     return null;
   }
-  return matchSessionInstance(focused.route.pathname);
+  return focused.route;
+}
+
+export function selectFocusedSessionId(state: OsDesktopRuntimeStore): string | null {
+  const route = selectFocusedSessionRoute(state);
+  return route ? matchSessionInstance(route.pathname) : null;
+}
+
+export function selectFocusedSessionComputer(state: OsDesktopRuntimeStore) {
+  return sessionWindowRouteComputer(selectFocusedSessionRoute(state) ?? undefined);
 }
 
 export function useFocusedSessionId(): string | null {

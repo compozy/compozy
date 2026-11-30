@@ -1,5 +1,6 @@
-import { useSelector, useStore } from "@xstate/store-react";
-import { useEffect, useRef, useState } from "react";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { useSelector, useStore, type StoreFromStoreLogicCreator } from "@xstate/store-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
   createMCPAuthorizeLogic,
@@ -12,7 +13,8 @@ import { mcpScopeEscalationScopes, normalizeMCPAuthScopes } from "../lib/mcp-aut
 import { mcpPanelAnchor, type MCPPanelAnchor } from "../lib/mcp-panel-anchor";
 import { openMCPSignInWindow, type MCPSignInWindow } from "../lib/mcp-sign-in-window";
 import type { SettingsMCPAuthFilter, SettingsMCPServerEntry } from "../types";
-import { useBeginMCPAuth, useExchangeMCPAuth } from "./use-settings-mutations";
+import { useBeginMCPAuth, useExchangeMCPAuth } from "./use-mcp-auth-mutations";
+import { useSettingsMCPServer } from "./use-settings-collections";
 
 export type { MCPAuthorizePriorStatus, MCPAuthorizeState };
 export type MCPAuthorizePhase = MCPAuthorizeState["phase"];
@@ -28,13 +30,49 @@ export function isMCPAuthorizePending(phase: MCPAuthorizePhase): boolean {
 const mcpAuthorizeLogic = createMCPAuthorizeLogic();
 
 interface MCPAuthorizeOptions {
+  computerId?: ComputerId;
   dismissOnConfirmation?: boolean;
   onConfirmed?: (server: string, filter: SettingsMCPAuthFilter) => void;
 }
 
+interface MCPAuthorizeModelOptions extends MCPAuthorizeOptions {
+  pollDefinition?: boolean;
+}
+
+function useMCPAuthorizeDefinitionPoll(
+  state: MCPAuthorizeState,
+  store: StoreFromStoreLogicCreator<typeof mcpAuthorizeLogic>,
+  { computerId, pollDefinition = false }: MCPAuthorizeModelOptions,
+  onConfirmed: (server: string) => void
+) {
+  const active = state.phase === "idle" ? null : state;
+  const query = useSettingsMCPServer(active?.server ?? "", active?.filter ?? {}, {
+    enabled: pollDefinition && active !== null,
+    refetchInterval: 2000,
+    computerId,
+  });
+  const server = active ? (query.data?.server ?? null) : null;
+  const status = server?.auth_status;
+  const observeDefinitionStatus = useEffectEvent((status: string, tokenPresent: boolean) => {
+    store.trigger.statusObserved({ onConfirmed, status, tokenPresent });
+  });
+  useEffect(() => {
+    if (pollDefinition && isMCPAuthorizeAwaiting(state.phase) && status) {
+      // oxlint-disable-next-line react-doctor/no-pass-data-to-parent, react-doctor/no-pass-live-state-to-parent -- statusObserved feeds the polled server auth status into the XState sign-in store, an external system, not parent React state: a browser callback finishes outside this window, so only this poll can confirm it.
+      observeDefinitionStatus(status.status, status.token_present);
+    }
+  }, [pollDefinition, state.phase, status]);
+  return { server, scope: active?.filter.scope ?? "user", query };
+}
+
 export function useMCPAuthorize(options: MCPAuthorizeOptions = {}) {
-  const beginMutation = useBeginMCPAuth();
-  const exchangeMutation = useExchangeMCPAuth();
+  return useMCPAuthorizeModel(options).authorize;
+}
+
+export function useMCPAuthorizeModel(options: MCPAuthorizeModelOptions = {}) {
+  const mode = isRemoteComputerId(options.computerId) ? "manual" : "automatic";
+  const beginMutation = useBeginMCPAuth(options.computerId);
+  const exchangeMutation = useExchangeMCPAuth(options.computerId);
   const store = useStore(mcpAuthorizeLogic);
   const state = useSelector(store, snapshot => snapshot.context);
   const [anchor, setAnchor] = useState<MCPPanelAnchor | null>(null);
@@ -118,30 +156,33 @@ export function useMCPAuthorize(options: MCPAuthorizeOptions = {}) {
         approvedScopes,
         dismissOnConfirmation: options.dismissOnConfirmation ?? false,
         server: server.name,
+        mode,
         prior,
         filter,
       });
       return;
     }
-    reserveSignInWindow();
+    if (mode === "automatic") reserveSignInWindow();
     store.trigger.authorizeRequested({
       begin: beginExecution,
       dismissOnConfirmation: options.dismissOnConfirmation ?? false,
       server: server.name,
       prior,
       filter,
-      mode: "automatic",
+      mode,
     });
   };
 
   const activeState = state.phase === "idle" ? null : state;
+  const filter = activeState?.filter ?? null;
+  const definition = useMCPAuthorizeDefinitionPoll(state, store, options, onConfirmed);
   const beginResponse = "begin" in state ? state.begin : null;
   const error = state.phase === "failed" ? state.error : null;
 
-  return {
+  const authorize = {
     phase: state.phase,
     server: activeState?.server ?? null,
-    filter: activeState?.filter ?? null,
+    filter,
     begin: beginResponse,
     error,
     prior: activeState?.prior ?? null,
@@ -151,8 +192,9 @@ export function useMCPAuthorize(options: MCPAuthorizeOptions = {}) {
     anchor: activeState ? anchor : null,
     requestAuthorize,
     confirmScopeEscalation: () => {
-      if (store.getSnapshot().context.phase !== "reviewing_scopes") return;
-      reserveSignInWindow();
+      const current = store.getSnapshot().context;
+      if (current.phase !== "reviewing_scopes") return;
+      if (current.mode === "automatic") reserveSignInWindow();
       store.trigger.scopeEscalationConfirmed({ begin: beginExecution });
     },
     retryBegin: () => {
@@ -179,6 +221,7 @@ export function useMCPAuthorize(options: MCPAuthorizeOptions = {}) {
       store.trigger.authorizationCancelled();
     },
   };
+  return { authorize, ...definition };
 }
 
 export type UseMCPAuthorizeReturn = ReturnType<typeof useMCPAuthorize>;

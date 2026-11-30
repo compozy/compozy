@@ -1,3 +1,5 @@
+import { computerApiPath } from "@/lib/api-client";
+import type { ComputerId } from "@/lib/computer-scope";
 const SESSION_ATTACHMENT_URI_PATTERN = /^compozy:\/\/session-attachments\/([^/?#]+)$/;
 
 export function sessionAttachmentIdFromURI(uri: string): string | null {
@@ -14,7 +16,8 @@ export function sessionAttachmentIdFromURI(uri: string): string | null {
 export function sessionAttachmentBytesURL(
   workspaceId: string,
   sessionId: string,
-  uri: string
+  uri: string,
+  computerId?: ComputerId
 ): string | null {
   const attachmentId = sessionAttachmentIdFromURI(uri);
   const workspace = workspaceId.trim();
@@ -22,5 +25,8 @@ export function sessionAttachmentBytesURL(
   if (!attachmentId || workspace.length === 0 || session.length === 0) {
     return null;
   }
-  return `/api/workspaces/${encodeURIComponent(workspace)}/sessions/${encodeURIComponent(session)}/attachments/${encodeURIComponent(attachmentId)}/bytes`;
+  return computerApiPath(
+    computerId,
+    `/api/workspaces/${encodeURIComponent(workspace)}/sessions/${encodeURIComponent(session)}/attachments/${encodeURIComponent(attachmentId)}/bytes`
+  );
 }

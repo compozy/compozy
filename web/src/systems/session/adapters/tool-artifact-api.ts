@@ -1,5 +1,6 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import {
-  apiClient,
+  apiClientFor,
   apiRequestFailed,
   defaultApiErrorMessage,
   requireResponseData,
@@ -33,10 +34,11 @@ export async function fetchToolArtifactPage(
   artifactURI: string,
   offset: number,
   limit: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<ToolArtifactPage> {
   const artifactID = artifactIDFromURI(artifactURI);
-  const { data, error, response } = await apiClient.GET(
+  const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/workspaces/{workspace_id}/tool-artifacts/{artifact_id}",
     {
       params: {

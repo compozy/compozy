@@ -1,3 +1,4 @@
+import { fetchSessionTranscriptOutline, searchSessionTranscript } from "../session-navigation-api";
 import { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
@@ -1762,7 +1763,7 @@ describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () 
   const scope = { workspaceId: WORKSPACE_ID, profile: "default" };
   const layout = { folders: [], placements: [] };
 
-  it("routes each folder, layout, pin, Later and lifecycle adapter through /c/{id} for remote computers and keeps local calls unprefixed", async () => {
+  it("Routes session adapters through their owning computer", async () => {
     const cases: ReadonlyArray<{
       name: string;
       method: string;
@@ -1956,6 +1957,36 @@ describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () 
         response: { session: mockSession },
         call: computerId =>
           clearSessionParent(WORKSPACE_ID, "sess-001", "default", undefined, computerId),
+      },
+      {
+        name: "setSessionRuntime",
+        method: "PUT",
+        path: `/api/workspaces/${WORKSPACE_ID}/sessions/sess-001/runtime`,
+        response: { session: mockSession },
+        call: computerId =>
+          setSessionRuntime(
+            WORKSPACE_ID,
+            "sess-001",
+            { expected_revision: 4, runtime: { provider: "codex" } },
+            undefined,
+            computerId
+          ),
+      },
+      {
+        name: "fetchSessionTranscriptOutline",
+        method: "GET",
+        path: `/api/workspaces/${WORKSPACE_ID}/sessions/sess-001/transcript/outline`,
+        response: { entries: [] },
+        call: computerId =>
+          fetchSessionTranscriptOutline(WORKSPACE_ID, "sess-001", undefined, computerId),
+      },
+      {
+        name: "searchSessionTranscript",
+        method: "GET",
+        path: "/api/sessions/sess-001/transcript/search?q=needle&all_profiles=true",
+        response: { matches: [], truncated: false },
+        call: computerId =>
+          searchSessionTranscript("", "sess-001", { q: "needle" }, undefined, computerId),
       },
       {
         name: "stopSession",

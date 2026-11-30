@@ -71,10 +71,10 @@ export function agentInstancesOptions(
 }
 
 /** One read per visit: the digest holds still until the operator leaves and it's marked seen. */
-export function agentInstanceAwayOptions(ref: AgentInstanceRef) {
+export function agentInstanceAwayOptions(ref: AgentInstanceRef, computerId?: ComputerId) {
   return queryOptions({
-    queryKey: agentKeys.instanceAway(ref.id),
-    queryFn: ({ signal }) => fetchAgentInstanceAway(ref, signal),
+    queryKey: agentKeys.forComputer(computerId).instanceAway(ref.id),
+    queryFn: ({ signal }) => fetchAgentInstanceAway(ref, signal, computerId),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
@@ -126,10 +126,14 @@ export function agentInstanceReportsOptions(ref: AgentInstanceRef) {
 }
 
 /** Every report that may not have reached the agent, however old: state is filtered server-side. */
-export function agentInstanceIndeterminateReportsOptions(ref: AgentInstanceRef) {
+export function agentInstanceIndeterminateReportsOptions(
+  ref: AgentInstanceRef,
+  computerId?: ComputerId
+) {
   return queryOptions({
-    queryKey: agentKeys.instanceIndeterminateReports(ref.id),
-    queryFn: ({ signal }) => fetchAgentInstanceReports(ref, undefined, signal, "indeterminate"),
+    queryKey: agentKeys.forComputer(computerId).instanceIndeterminateReports(ref.id),
+    queryFn: ({ signal }) =>
+      fetchAgentInstanceReports(ref, undefined, signal, "indeterminate", computerId),
     staleTime: 30_000,
     retry: false,
   });
@@ -139,20 +143,30 @@ export function agentInstanceIndeterminateReportsOptions(ref: AgentInstanceRef) 
  * One shared read per instance of its kept reports, projected live. `agent_instance.updated`
  * marks it stale after a pick, an auto pick or a finished check-in.
  */
-export function agentInstanceProjectedReportsOptions(ref: AgentInstanceRef) {
+export function agentInstanceProjectedReportsOptions(
+  ref: AgentInstanceRef,
+  computerId?: ComputerId
+) {
   return queryOptions({
-    queryKey: agentKeys.instanceProjectedReports(ref.id),
-    queryFn: ({ signal }) => fetchAgentInstanceProjectedReports(ref, signal),
+    queryKey: agentKeys.forComputer(computerId).instanceProjectedReports(ref.id),
+    queryFn: ({ signal }) => fetchAgentInstanceProjectedReports(ref, signal, computerId),
     staleTime: 30_000,
     retry: false,
   });
 }
 
 /** One check-in's audited tool calls, read when its list opens. */
-export function agentInstanceOccurrenceCheckInOptions(ref: AgentInstanceRef, occurrence: string) {
+export function agentInstanceOccurrenceCheckInOptions(
+  ref: AgentInstanceRef,
+  occurrence: string,
+  computerId?: ComputerId
+) {
   return queryOptions({
-    queryKey: agentKeys.instanceOccurrenceCheckIn(ref.id, occurrence),
-    queryFn: ({ signal }) => fetchAgentInstanceOccurrenceCheckIn(ref, occurrence, signal),
+    queryKey: agentKeys.forComputer(computerId).instanceOccurrenceCheckIn(ref.id, occurrence),
+    queryFn: ({ signal }) =>
+      isRemoteComputerId(computerId)
+        ? fetchAgentInstanceOccurrenceCheckIn(ref, occurrence, signal, computerId)
+        : fetchAgentInstanceOccurrenceCheckIn(ref, occurrence, signal),
     staleTime: 30_000,
     retry: false,
   });
@@ -161,7 +175,7 @@ export function agentInstanceOccurrenceCheckInOptions(ref: AgentInstanceRef, occ
 /** One proposed skill with its exact contents (S9); a decision rereads it. */
 export function agentSkillReviewOptions(ref: AgentSkillReviewRef) {
   return queryOptions({
-    queryKey: agentKeys.skillReview(ref.id, ref.profile),
+    queryKey: agentKeys.forComputer(ref.computerId).skillReview(ref.id, ref.profile),
     queryFn: ({ signal }) => fetchAgentSkillReview(ref, signal),
     staleTime: 30_000,
     // Revert eligibility changes with other reviews and the skill on disk: reread on focus.
@@ -389,11 +403,15 @@ export function agentHeartbeatHistoryOptions(
 export function agentHeartbeatSourcesOptions(
   name: string,
   workspace?: string | null,
-  profile = "default"
+  profile = "default",
+  computerId?: ComputerId
 ) {
   return queryOptions({
-    queryKey: agentKeys.heartbeatSources(name, workspace, profile),
-    queryFn: ({ signal }) => fetchAgentHeartbeatSources(name, workspace, signal, profile),
+    queryKey: agentKeys.forComputer(computerId).heartbeatSources(name, workspace, profile),
+    queryFn: ({ signal }) =>
+      isRemoteComputerId(computerId)
+        ? fetchAgentHeartbeatSources(name, workspace, signal, profile, computerId)
+        : fetchAgentHeartbeatSources(name, workspace, signal, profile),
     staleTime: 30_000,
     enabled: !!name,
   });

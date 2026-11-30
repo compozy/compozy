@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { sessionToolArtifactOptions } from "../lib/query-options";
@@ -33,7 +34,10 @@ function decodeArtifactPages(pages: readonly ToolArtifactPage[]): {
 }
 
 export function useToolArtifact(workspaceId: string, artifactURI: string, opened: boolean) {
-  const query = useInfiniteQuery(sessionToolArtifactOptions(workspaceId, artifactURI, opened));
+  const computerId = useCurrentComputerId();
+  const query = useInfiniteQuery(
+    sessionToolArtifactOptions(workspaceId, artifactURI, opened, computerId)
+  );
   const decoded = decodeArtifactPages(query.data?.pages ?? []);
   const lastPage = query.data?.pages.at(-1);
 

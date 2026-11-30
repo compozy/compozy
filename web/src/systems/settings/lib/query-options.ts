@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import {
   getSettingsAttention,
@@ -261,12 +261,16 @@ export function settingsMCPServerDetailOptions(
   name: string,
   filter: SettingsMCPServerGetFilter = {},
   enabled = true,
-  refetchInterval = COLLECTION_REFETCH_INTERVAL
+  refetchInterval = COLLECTION_REFETCH_INTERVAL,
+  computerId?: ComputerId
 ) {
   const normalizedName = name.trim();
   return queryOptions({
-    queryKey: settingsKeys.mcpDetail(normalizedName, filter),
-    queryFn: ({ signal }) => getSettingsMCPServer(normalizedName, filter, signal),
+    queryKey: settingsKeys.mcpDetail(normalizedName, filter, computerId),
+    queryFn: ({ signal }) =>
+      isRemoteComputerId(computerId)
+        ? getSettingsMCPServer(normalizedName, filter, signal, computerId)
+        : getSettingsMCPServer(normalizedName, filter, signal),
     staleTime: COLLECTION_STALE_TIME,
     refetchInterval,
     enabled: enabled && normalizedName !== "",
@@ -277,11 +281,15 @@ export function settingsMCPServerDetailOptions(
 export function settingsMCPServersListOptions(
   filter: SettingsMCPServerListFilter = {},
   enabled = true,
-  refetchInterval = COLLECTION_REFETCH_INTERVAL
+  refetchInterval = COLLECTION_REFETCH_INTERVAL,
+  computerId?: ComputerId
 ) {
   return queryOptions({
-    queryKey: settingsKeys.mcpList(filter),
-    queryFn: ({ signal }) => listSettingsMCPServers(filter, signal),
+    queryKey: settingsKeys.mcpList(filter, computerId),
+    queryFn: ({ signal }) =>
+      isRemoteComputerId(computerId)
+        ? listSettingsMCPServers(filter, signal, computerId)
+        : listSettingsMCPServers(filter, signal),
     staleTime: COLLECTION_STALE_TIME,
     refetchInterval,
     enabled,

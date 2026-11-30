@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { compactSession } from "../adapters/session-compaction-api";
@@ -17,14 +19,18 @@ import type { SessionCompactionReceipt } from "../types";
  * rail that closes mid-flight never leaves the outcome unknown.
  */
 export function useCompactSession(workspaceId: string, sessionId: string) {
+  const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
 
   return useMutation<SessionCompactionReceipt, Error>({
-    mutationFn: () => compactSession(workspaceId, sessionId),
+    mutationFn: () =>
+      isRemoteComputerId(computerId)
+        ? compactSession(workspaceId, sessionId, undefined, computerId)
+        : compactSession(workspaceId, sessionId),
     onSettled: () =>
       Promise.all([
-        invalidateSessionLiveQueries(queryClient, workspaceId, sessionId),
-        invalidateSessionUsageQueries(queryClient, workspaceId, sessionId),
+        invalidateSessionLiveQueries(queryClient, workspaceId, sessionId, computerId),
+        invalidateSessionUsageQueries(queryClient, workspaceId, sessionId, computerId),
       ]),
   });
 }

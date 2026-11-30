@@ -1,3 +1,4 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useNavigate } from "@tanstack/react-router";
 import { Archive, Bot, HeartPulse, Pause, Play } from "@compozy/ui/icons";
 
@@ -20,9 +21,15 @@ import {
 } from "@/systems/agent";
 
 /** What you can do to the agent itself, from its session. */
-export function AlwaysOnAgentMenu({ instance }: { instance: AgentInstancePayload }) {
+export function AlwaysOnAgentMenu({
+  instance,
+  computerId,
+}: {
+  instance: AgentInstancePayload;
+  computerId?: ComputerId;
+}) {
   const navigate = useNavigate();
-  const { archive, pause, resume } = useAgentInstanceActions();
+  const { archive, pause, resume } = useAgentInstanceActions(computerId);
   const paused = instance.state === "paused";
   const search = agentInstanceBinding(instance);
   const name = instance.agent_name;
@@ -52,7 +59,7 @@ export function AlwaysOnAgentMenu({ instance }: { instance: AgentInstancePayload
             Pause
           </DropdownMenuItem>
         )}
-        {agentInstanceDefinitionGone(instance) ? null : (
+        {isRemoteComputerId(computerId) || agentInstanceDefinitionGone(instance) ? null : (
           <>
             <DropdownMenuItem onClick={openAgent}>
               <Bot aria-hidden="true" />

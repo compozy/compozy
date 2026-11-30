@@ -60,11 +60,9 @@ vi.mock("../../adapters/session-owner-api", () => ({
   fetchSessionById: vi.fn(),
 }));
 
-function createWrapper() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-
+function createWrapper(
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+) {
   return ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client: queryClient }, children);
 }
@@ -300,6 +298,38 @@ function createWrapperWithClient(queryClient: QueryClient) {
 }
 
 describe("useSession", () => {
+  it("Reads the focused remote session across its profiles with the same ID as a local session", async () => {
+    const id = "sess-001";
+    const computerId = "cmp_focused";
+    const local = makeSession({ id, name: "Local session", state: "stopped" });
+    const remote = makeSession({
+      id,
+      name: "Remote session",
+      profile_name: "remote-profile",
+      state: "stopped",
+    });
+    vi.mocked(fetchSessionById).mockImplementation(async (_id, _scope, _signal, computer) =>
+      computer === computerId ? remote : local
+    );
+    const { result } = renderHook(
+      () => ({
+        local: useSession(id).data,
+        remote: useSession(id, computerId).data,
+      }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() =>
+      expect(result.current).toEqual({ local, remote: { ...remote, computerId } })
+    );
+    expect(fetchSessionById).toHaveBeenCalledWith(
+      id,
+      { all_profiles: true },
+      expect.any(AbortSignal),
+      computerId
+    );
+  });
+
   it("Should suspend shared detail readers until a pending deletion rolls back", async () => {
     vi.mocked(fetchSessionById).mockResolvedValue({ ...primarySessionFixture, id: "sess-001" });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

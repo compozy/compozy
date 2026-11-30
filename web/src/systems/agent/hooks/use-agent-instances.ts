@@ -88,31 +88,37 @@ function useAgentInstancesRead(computerId?: ComputerId) {
   const remoteProfiles = useProfiles(remote, remote ? computerId : undefined);
   const names = remote ? (remoteProfiles.data ?? []).map(profile => profile.name) : localNames;
   const viewKey = remote ? "remote-all" : key;
-  return useQuery({
+  const query = useQuery({
     ...agentInstancesOptions(viewKey, names, computerId),
     enabled: names.length > 0,
-  }).data;
+  });
+  return {
+    query,
+    settled:
+      !query.isPending ||
+      (names.length === 0 &&
+        (!remote || remoteProfiles.data !== undefined || remoteProfiles.isError)),
+  };
 }
 
 /**
  * The instances with whether their read has settled: answered, failed, or never enabled. Surfaces
  * that act on an instance's profile wait for this rather than treating "not loaded" as "none".
  */
-export function useAgentInstancesState(): {
+export function useAgentInstancesState(computerId?: ComputerId): {
   instances: readonly AgentInstancePayload[];
   settled: boolean;
 } {
-  const { key, names } = useProfilePerProfileScope();
-  const query = useQuery(agentInstancesOptions(key, names));
+  const { query, settled } = useAgentInstancesRead(computerId);
   return {
     instances: query.data?.instances ?? NO_INSTANCES,
-    settled: !query.isPending || names.length === 0,
+    settled,
   };
 }
 
 /** Every always-on instance of the active view (or owning remote computer); no route behind it yet reads as none. */
 export function useAgentInstances(computerId?: ComputerId): readonly AgentInstancePayload[] {
-  return useAgentInstancesRead(computerId)?.instances ?? NO_INSTANCES;
+  return useAgentInstancesRead(computerId).query.data?.instances ?? NO_INSTANCES;
 }
 
 /**
@@ -121,7 +127,9 @@ export function useAgentInstances(computerId?: ComputerId): readonly AgentInstan
  */
 export function useAgentInstanceCapacity(profile?: string) {
   const { destination } = useProfilePerProfileScope();
-  return agentInstanceCapacity(useAgentInstancesRead()?.capacity[profile ?? destination]);
+  return agentInstanceCapacity(
+    useAgentInstancesRead().query.data?.capacity[profile ?? destination]
+  );
 }
 
 /** The always-on agents a scope can start; `""` is Global. Reads only while a picker is open. */

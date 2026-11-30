@@ -816,10 +816,14 @@ describe("OsTabBar", () => {
   });
 
   it("Should mark each session tab with its agent's face and keep the generic mark without one [#1709]", async () => {
-    const sessionWindow = (id: string, sessionId: string): WindowManagerWindow => ({
+    const sessionWindow = (
+      id: string,
+      sessionId: string,
+      agentName = "reviewer"
+    ): WindowManagerWindow => ({
       ...win(id, "session", `tab:${id}`),
       instanceKey: sessionId,
-      route: { pathname: `/sessions/${sessionId}`, search: {} },
+      route: { pathname: `/agents/${agentName}/sessions/${sessionId}`, search: {} },
     });
     const session = (id: string, agentName: string): SessionPayload => ({
       ...primarySessionFixture,
@@ -867,9 +871,9 @@ describe("OsTabBar", () => {
       },
     ];
     const sessionWindows = [
-      sessionWindow("w-main", "sess-main"),
+      sessionWindow("w-main", "sess-main", "maestro"),
       sessionWindow("w-review-session", "sess-review"),
-      sessionWindow("w-plain", "sess-plain"),
+      sessionWindow("w-plain", "sess-plain", "general"),
       sessionWindow("w-old", "sess-old"),
       sessionWindow("w-cold", "sess-cold"),
     ];

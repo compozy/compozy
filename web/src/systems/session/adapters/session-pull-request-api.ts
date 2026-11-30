@@ -1,4 +1,5 @@
-import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
+import type { ComputerId } from "@/lib/computer-scope";
+import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
 import type { SessionPullRequestRefreshResult } from "../lib/session-pull-request";
 import { throwSessionRequestError } from "./session-api-errors";
@@ -11,10 +12,11 @@ import { throwSessionRequestError } from "./session-api-errors";
 export async function refreshSessionPullRequest(
   sessionId: string,
   profile: string | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionPullRequestRefreshResult> {
   const fallback = `Failed to refresh the pull request of session "${sessionId}"`;
-  const { data, error, response } = await apiClient.POST(
+  const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/sessions/{session_id}/pull-request/refresh",
     {
       params: { path: { session_id: sessionId }, ...(profile ? { query: { profile } } : {}) },

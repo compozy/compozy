@@ -1,3 +1,4 @@
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
 
 import { sessionExpiredInteractionsOptions } from "../lib/query-options";
@@ -24,10 +25,15 @@ export function useSessionExpiredInteractions(
     profileName?: string;
   } = {}
 ): ReadonlyMap<string, SessionInteractionRecord> {
+  const computerId = useCurrentComputerId();
   const { profileName, ...readOptions } = options;
   const streamCovered = useSessionCatalogStreamLive(profileName);
   const query = useQuery(
-    sessionExpiredInteractionsOptions(workspaceId, sessionId, { ...readOptions, streamCovered })
+    sessionExpiredInteractionsOptions(workspaceId, sessionId, {
+      ...readOptions,
+      streamCovered,
+      computerId,
+    })
   );
   return query.data ? expiredInteractionsByRequest(query.data) : NO_EXPIRED_INTERACTIONS;
 }

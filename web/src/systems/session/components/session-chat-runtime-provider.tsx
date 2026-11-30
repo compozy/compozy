@@ -143,6 +143,7 @@ function SessionRuntimeExtensions({
   liveTailEnabled: boolean;
   children: ReactNode;
 }) {
+  const computerId = useCurrentComputerId();
   const {
     expiredInteractions,
     resolvedInteractions,
@@ -162,6 +163,7 @@ function SessionRuntimeExtensions({
   return (
     <AgentIdentityScopeContext
       value={{
+        computerId,
         workspace: workspaceId || null,
         profile: profileName,
         enabled: Boolean(profileName),

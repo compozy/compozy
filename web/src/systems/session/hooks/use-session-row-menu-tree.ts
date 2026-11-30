@@ -54,7 +54,7 @@ function linkedWorkMenu(
           // The link dialog lives in the session's window: open it, then ask for the dialog.
           onLink: () => {
             onOpen();
-            requestSessionLinkDialog(session.id);
+            requestSessionLinkDialog(session.id, computerId);
           },
           onShowAll: onOpen,
         }

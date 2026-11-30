@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { use } from "react";
 import { AgentAvatar, Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
 
@@ -24,7 +25,7 @@ import {
   itemBindingSearch,
   USER_SCOPE_SELECTOR,
   WorkspaceBadge,
-  useActiveWorkspace,
+  useWorkspaces,
   workspaceBadgeIdentity,
 } from "@/systems/workspace";
 
@@ -150,7 +151,13 @@ function useLinkedWorkList(
   workspaceNames: ReadonlyMap<string, string>
 ): SessionLinkedWorkListProps {
   const { session, worktreeBinding, linkedWork, pullRequestRefresh } = input;
-  const { label: agentLabel } = useAgentIdentityView(session.agent_name);
+  const computerId = useCurrentComputerId();
+  const { label: agentLabel } = useAgentIdentityView(session.agent_name, {
+    enabled: Boolean(session.agent_name),
+    workspace: session.workspace_id,
+    profile: session.profile_name,
+    computerId,
+  });
   return {
     items: linkedWork.items,
     runsIn: worktreeBinding
@@ -168,7 +175,7 @@ function useLinkedWorkList(
       controllable,
       isOwn: item => isOwnBranch(item, session),
       refreshing: linkedWork.refreshing,
-      onLink: () => requestSessionLinkDialog(session.id),
+      onLink: () => requestSessionLinkDialog(session.id, computerId),
       onUnlink: linkedWork.unlink,
       onOpenSession: id => input.onOpenSession?.(id),
       onRefresh: item => {
@@ -261,11 +268,15 @@ function sessionActions(
  * composer has no context control, so a panel that is still open (a kept preference, or the
  * inspector a subagent link opened) keeps its toggle as the way to close it.
  */
-function alwaysOnMainActions(input: UseSessionTopbarSlotInput, instance: AgentInstancePayload) {
+function alwaysOnMainActions(
+  input: UseSessionTopbarSlotInput,
+  instance: AgentInstancePayload,
+  computerId: ComputerId
+) {
   return (
     <>
       <Pill size="sm">Always-on</Pill>
-      <AlwaysOnAgentMenu instance={instance} />
+      <AlwaysOnAgentMenu instance={instance} computerId={computerId} />
       <SessionMarkSeenAction session={input.session} />
       {input.reviewOpen ? (
         <SessionPanelToggle panel="review" open onToggle={input.onReviewToggle} />
@@ -409,9 +420,10 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
 
   // A main session is the agent's own conversation, so the agent names it. It accumulates linked
   // work indefinitely, so its head carries no linked chip (#1303).
-  const instance = alwaysOnMainInstance(useAgentInstances(), session.id);
-  const { registeredWorkspaces } = useActiveWorkspace();
-  const workspaceNames = new Map(registeredWorkspaces.map(row => [row.id, row.name]));
+  const computerId = useCurrentComputerId();
+  const instance = alwaysOnMainInstance(useAgentInstances(computerId), session.id);
+  const workspaces = useWorkspaces({ computerId });
+  const workspaceNames = new Map((workspaces.data ?? []).map(row => [row.id, row.name]));
   const linkedList = useLinkedWorkList(input, actions.lifecycleControllable, workspaceNames);
   const remote = useRemoteSessionTopbar(session);
   const title = useSessionDisplayTitle(session);
@@ -455,7 +467,7 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
     }),
     // The run verbs lead; the Changes toggle trails as a quiet icon.
     actions: instance
-      ? alwaysOnMainActions(input, instance)
+      ? alwaysOnMainActions(input, instance, computerId)
       : sessionActions(input, actions, linkedList, remote.controls),
     actionsDivider: !instance,
     // Per-session verbs live in the session list row menus; the head keeps only the view toggle.

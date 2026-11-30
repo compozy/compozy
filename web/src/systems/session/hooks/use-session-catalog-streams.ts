@@ -1,3 +1,5 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useStore, useSelector } from "@xstate/store-react";
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
@@ -436,8 +438,9 @@ export function useSessionCatalogStreams({
  * owner, or a connecting, stale or disabled stream leaves the read on its fallback poll.
  */
 export function useSessionCatalogStreamLive(ownerProfile: string | undefined): boolean {
+  const computerId = useCurrentComputerId();
   const params = useProfileReadScopeParams();
   const { data } = useQuery(sessionCatalogStreamStatusOptions(sessionCatalogStreamURL(params)));
-  if (data !== "live" || !ownerProfile) return false;
+  if (isRemoteComputerId(computerId) || data !== "live" || !ownerProfile) return false;
   return "all_profiles" in params || params.profile === ownerProfile;
 }

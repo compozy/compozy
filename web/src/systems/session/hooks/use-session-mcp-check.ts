@@ -1,3 +1,5 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { checkSessionMCPServer, type SessionMCPServerTarget } from "../adapters/session-mcp-api";
@@ -14,14 +16,15 @@ interface SessionMCPCheckInput {
 export function invalidateSessionMCPSummary(
   queryClient: QueryClient,
   workspaceId: string,
-  sessionId: string
+  sessionId: string,
+  computerId?: ComputerId
 ): Promise<unknown> {
   return Promise.all([
     queryClient.invalidateQueries({
-      queryKey: sessionKeys.detail(workspaceId, sessionId),
+      queryKey: sessionKeys.forComputer(computerId).detail(workspaceId, sessionId),
       exact: true,
     }),
-    invalidateSessionByIdReads(queryClient, sessionId),
+    invalidateSessionByIdReads(queryClient, sessionId, { computerId }),
   ]);
 }
 
@@ -60,14 +63,17 @@ export function useCheckSessionMCPServer({
   sessionId,
   profile,
 }: SessionMCPCheckInput) {
+  const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
-  const queryKey = sessionKeys.mcp(workspaceId, sessionId);
+  const queryKey = sessionKeys.forComputer(computerId).mcp(workspaceId, sessionId);
   const mutationKey = [...queryKey, "check"];
   const overlapKey = hashKey(queryKey);
   return useMutation({
     mutationKey,
     mutationFn: (target: SessionMCPServerTarget) =>
-      checkSessionMCPServer(workspaceId, sessionId, profile, target),
+      isRemoteComputerId(computerId)
+        ? checkSessionMCPServer(workspaceId, sessionId, profile, target, undefined, computerId)
+        : checkSessionMCPServer(workspaceId, sessionId, profile, target),
     onMutate: () => {
       const checks = checksFor(queryClient, overlapKey);
       checks.running += 1;
@@ -86,7 +92,7 @@ export function useCheckSessionMCPServer({
       const overlapped = checks.overlapped;
       sessionChecks.get(queryClient)?.delete(overlapKey);
       if (overlapped) void queryClient.invalidateQueries({ queryKey, exact: true });
-      void invalidateSessionMCPSummary(queryClient, workspaceId, sessionId);
+      void invalidateSessionMCPSummary(queryClient, workspaceId, sessionId, computerId);
     },
   });
 }

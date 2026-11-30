@@ -1,9 +1,11 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { createContext } from "react";
 
 import type { AgentIdentitySource } from "./agent-identity";
 
 export interface AgentIdentityScope {
   enabled?: boolean;
+  computerId?: ComputerId;
   /** The agent's workspace; `null` reads the user layer, absent reads the selected project. */
   workspace?: string | null;
   /** The owning profile when the surface knows it, e.g. a session row's. */

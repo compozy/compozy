@@ -1,4 +1,5 @@
-import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
+import type { ComputerId } from "@/lib/computer-scope";
+import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
 
 import { throwSessionRequestError } from "./session-api-errors";
@@ -17,9 +18,10 @@ export async function fetchSessionMCP(
   workspaceId: string,
   sessionId: string,
   profile: string | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionMCPResponse> {
-  const { data, error, response } = await apiClient.GET(
+  const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/mcp",
     {
       params: {
@@ -50,11 +52,12 @@ export async function checkSessionMCPServer(
   sessionId: string,
   profile: string | undefined,
   target: SessionMCPServerTarget,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<SessionMCPResponse> {
   const owner = target.owner.trim();
   const named = profile?.trim();
-  const { data, error, response } = await apiClient.POST(
+  const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/mcp/servers/{name}/check",
     {
       params: {

@@ -1,3 +1,5 @@
+import { sessionWindowRouteComputer } from "../lib/session-window-identity";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { shallowEqual } from "@xstate/store";
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -182,6 +184,10 @@ export function usePaletteFocus(open: boolean) {
         ? {
             worktreeScopeId: state.focusedId ?? SHELL_WORKTREE_SCOPE,
             sessionId: focusedSessionId(state),
+            ...(state.focusedId &&
+            isRemoteComputerId(sessionWindowRouteComputer(state.windows[state.focusedId]?.route))
+              ? { remote: true }
+              : {}),
           }
         : null,
     shallowEqual
@@ -278,9 +284,9 @@ export function useOsPaletteEntities({
   const focusedCommand = (command: { label: string; keywords: string[] }) =>
     paletteFocusedSessionCommand(focus?.sessionId ?? null, command, query, destination, signals);
   const linkSessionId = focusedCommand(LINK_COMMAND);
-  const moveSessionId = focusedCommand(MOVE_UNDER_COMMAND);
+  const moveSessionId = focus?.remote ? null : focusedCommand(MOVE_UNDER_COMMAND);
   // Only a focused window that can start it listens (a live, local user session).
-  const sameSetupCandidate = focusedCommand(SAME_SETUP_COMMAND);
+  const sameSetupCandidate = focus?.remote ? null : focusedCommand(SAME_SETUP_COMMAND);
   const sameSetupOffered = useSessionSameSetupOffered(sameSetupCandidate);
   const sameSetupSessionId = sameSetupOffered ? sameSetupCandidate : null;
   const tabs = usePaletteTabs(open, destinationWindowId, sessions.sessions);
