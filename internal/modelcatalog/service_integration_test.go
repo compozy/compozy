@@ -56,8 +56,13 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx := t.Context()
+		execution := modelcatalog.CatalogExecutionContext{
+			Scope:     modelcatalog.ExecutionScopeProfile,
+			ProfileID: "copilot-discovery-test",
+		}
 		statuses, err := service.Refresh(ctx, modelcatalog.RefreshOptions{
-			ProviderID: providerID, SourceID: source.ID(), Force: true, Now: integrationTime(0),
+			ProviderID: providerID, SourceID: source.ID(), ExecutionContext: execution,
+			Force: true, Now: integrationTime(0),
 		})
 		if err != nil {
 			t.Fatalf("Refresh(copilot) error = %v", err)
@@ -67,8 +72,8 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			t.Fatalf("refresh statuses = %#v, want two persisted live models", statuses)
 		}
 		models, err := service.ListModels(ctx, modelcatalog.ListOptions{
-			ProviderID: providerID, SourceID: source.ID(), View: modelcatalog.CatalogViewAll,
-			SkipRefreshIfEmpty: true, Now: integrationTime(0),
+			ProviderID: providerID, SourceID: source.ID(), ExecutionContext: execution,
+			View: modelcatalog.CatalogViewAll, SkipRefreshIfEmpty: true, Now: integrationTime(0),
 		})
 		if err != nil {
 			t.Fatalf("ListModels(copilot) error = %v", err)
