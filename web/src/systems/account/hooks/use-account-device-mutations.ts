@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
@@ -23,10 +23,13 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
   const [revokeApprovalFailure, setRevokeApprovalFailure] = useState<string | null>(null);
   const [renameTarget, setRenameTargetState] = useState<AccountDeviceFixture | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
+  // Bumped on account scope eviction so a late rename result from the old account is dropped.
+  const renameScope = useRef(0);
 
   useEffect(
     () =>
       onAccountScopeEvicted(() => {
+        renameScope.current += 1;
         setRevokeTarget(null);
         setRevokeApprovalFailure(null);
         setRenameTargetState(null);
@@ -58,8 +61,10 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
   });
 
   const renameMutation = useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) => patchAccountDevice(id, { name }),
+    mutationFn: ({ id, name }: { id: string; name: string; scope: number }) =>
+      patchAccountDevice(id, { name }),
     onSuccess: (_data, vars) => {
+      if (vars.scope !== renameScope.current) return;
       setRenameTargetState(null);
       setRenameError(null);
       void queryClient.invalidateQueries({ queryKey: accountKeys.devices() });
@@ -67,7 +72,8 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteDevices() });
       toast.success(`Renamed device to ${vars.name}.`);
     },
-    onError: err => {
+    onError: (err, vars) => {
+      if (vars.scope !== renameScope.current) return;
       setRenameError(err instanceof Error ? err.message : "Couldn't rename the device.");
     },
   });
@@ -178,7 +184,7 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
     isRenaming: renameMutation.isPending,
     handleConfirmRename: (device: AccountDeviceFixture, name: string) => {
       setRenameError(null);
-      renameMutation.mutate({ id: device.id, name });
+      renameMutation.mutate({ id: device.id, name, scope: renameScope.current });
     },
     revokeTarget,
     setRevokeTarget,

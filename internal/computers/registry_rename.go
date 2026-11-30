@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
+
+// renameCommitTimeout bounds the local write that follows a rename Cloud already accepted.
+const renameCommitTimeout = 5 * time.Second
 
 var (
 	ErrRenameRejected = &Failure{

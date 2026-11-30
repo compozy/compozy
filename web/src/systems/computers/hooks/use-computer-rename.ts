@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
@@ -26,10 +26,13 @@ export function useComputerRename(): ComputerRenameState {
   const queryClient = useQueryClient();
   const [target, setTargetState] = useState<ComputerFixture | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Bumped on account scope eviction so a late result from the old account is dropped.
+  const scope = useRef(0);
 
   useEffect(
     () =>
       onAccountScopeEvicted(() => {
+        scope.current += 1;
         setTargetState(null);
         setError(null);
       }),
@@ -37,14 +40,17 @@ export function useComputerRename(): ComputerRenameState {
   );
 
   const mutation = useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) => patchComputer(id, { name }),
+    mutationFn: ({ id, name }: { id: string; name: string; scope: number }) =>
+      patchComputer(id, { name }),
     onSuccess: (_data, vars) => {
+      if (vars.scope !== scope.current) return;
       setTargetState(null);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
       toast.success(`Renamed computer to ${vars.name}.`);
     },
-    onError: err => {
+    onError: (err, vars) => {
+      if (vars.scope !== scope.current) return;
       setError(err instanceof Error ? err.message : "Couldn't rename the computer.");
     },
   });
@@ -60,7 +66,7 @@ export function useComputerRename(): ComputerRenameState {
     clearError: () => setError(null),
     confirm: (computer, name) => {
       setError(null);
-      mutation.mutate({ id: computer.id, name });
+      mutation.mutate({ id: computer.id, name, scope: scope.current });
     },
   };
 }

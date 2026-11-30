@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/vault"
@@ -50,9 +52,9 @@ type Service struct {
 	linkedAccountID string
 	linkedEmail     string
 
-	// renameMu orders a device rename's Cloud call with its local commit. Take it
+	// renames orders a device rename's Cloud call with its local commit. Acquire it
 	// before sessionMu, which device credential refresh takes inside withDevice.
-	renameMu sync.Mutex
+	renames *semaphore.Weighted
 	// Take sessionMu before mu when rotating or committing a credential.
 	sessionMu    sync.Mutex
 	mu           sync.Mutex
@@ -83,7 +85,7 @@ func New(ctx context.Context, store Store, cloud Cloud, home string, opts ...Opt
 		store: store, cloud: cloud, clock: clockwork.NewRealClock(), logger: slog.Default(),
 		name: name, platform: runtime.GOOS + "_" + runtime.GOARCH,
 		wakeRefresh: make(chan struct{}, 1), progress: make(map[chan SignInEvent]struct{}),
-		signInRequired: version.SignInRequired == "true",
+		signInRequired: version.SignInRequired == "true", renames: semaphore.NewWeighted(1),
 	}
 	for _, opt := range opts {
 		opt(s)

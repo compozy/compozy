@@ -88,14 +88,21 @@ func (r *Registry) Update(ctx context.Context, id remoteproto.ComputerID, patch 
 	ctx, done := s.operation(ctx)
 	defer done()
 	if patch.Name != nil {
-		// Concurrent renames store the name in the order Cloud accepted them.
-		s.renameMu.Lock()
-		defer s.renameMu.Unlock()
+		// Concurrent renames store the name in the order Cloud accepted them; a waiting
+		// rename still returns when its context ends.
+		if err := s.renames.Acquire(ctx, 1); err != nil {
+			return View{}, err
+		}
+		defer s.renames.Release(1)
 		name, err := s.renameAtCloud(ctx, id, *patch.Name)
 		if err != nil {
 			return View{}, err
 		}
 		patch.Name = &name
+		// Cloud already committed the name, so a late cancellation must not skip the local write.
+		commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), renameCommitTimeout)
+		defer cancel()
+		ctx = commit
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

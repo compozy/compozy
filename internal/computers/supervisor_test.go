@@ -504,6 +504,29 @@ func TestRenameComputer(t *testing.T) {
 			t.Fatalf("view = %q, error = %v, store updates = %d", view.Name, err, storage.updates)
 		}
 	})
+	t.Run("Should return a waiting rename when its context ends while another rename holds Cloud", func(t *testing.T) {
+		t.Parallel()
+		cloud := &renameCloud{returned: "Studio", entered: make(chan struct{}), release: make(chan struct{})}
+		registry, _ := newRenameRegistry(t, cloud)
+		first := make(chan error, 1)
+		go func() {
+			_, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Name: new("Studio")})
+			first <- err
+		}()
+		<-cloud.entered
+		waiting, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := registry.Update(waiting, probeComputer, store.ComputerPatch{Name: new("Other")}); !errors.Is(
+			err,
+			context.Canceled,
+		) {
+			t.Fatalf("waiting rename error = %v, want %v", err, context.Canceled)
+		}
+		close(cloud.release)
+		if err := <-first; err != nil {
+			t.Fatalf("first rename error = %v", err)
+		}
+	})
 	t.Run("Should reject reserved, oversized, and control-character names before calling Cloud", func(t *testing.T) {
 		t.Parallel()
 		cloud := &renameCloud{}
@@ -542,11 +565,18 @@ type renameCloud struct {
 	returned  string
 	requested string
 	err       error
+	// entered and release, when set, hold the Cloud call open until the test releases it.
+	entered chan struct{}
+	release chan struct{}
 }
 
 func (c *renameCloud) RenameComputer(
 	_ context.Context, _ cloudclient.Credentials, id remoteproto.ComputerID, name string,
 ) (remoteproto.AccountComputer, error) {
+	if c.entered != nil {
+		close(c.entered)
+		<-c.release
+	}
 	c.requested = name
 	if c.err != nil {
 		return remoteproto.AccountComputer{}, c.err

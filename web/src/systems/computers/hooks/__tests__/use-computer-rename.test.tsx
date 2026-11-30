@@ -2,7 +2,7 @@
 // Invariant: Renaming an added computer PATCHes /api/computers/{id} with { name }, closes the
 //            dialog, rereads the computer registry, and toasts the new name; a Cloud refusal
 //            stays in the dialog as the inline error and clears when the name is retried or the
-//            owner clears it; account scope eviction drops the target.
+//            owner clears it; account scope eviction drops the target and any late result.
 // Boundary IN: useComputerRename over the computers-api adapter.
 // Boundary OUT: Cloud-first rename ordering and name rules, covered by the Go registry suites.
 
@@ -70,6 +70,27 @@ describe("useComputerRename", () => {
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(2));
 
     act(() => result.current.clearError());
+    expect(result.current.error).toBeNull();
+  });
+
+  it("drops a late refusal that belongs to an evicted account", async () => {
+    let reject: (reason: Error) => void = () => {};
+    vi.spyOn(computersApi, "patchComputer").mockImplementation(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail;
+        })
+    );
+    const { result, queryClient } = setup();
+
+    act(() => result.current.setTarget(TARGET));
+    act(() => result.current.confirm(TARGET, "Build box"));
+    await waitFor(() => expect(result.current.isPending).toBe(true));
+    act(() => evictAccountScopedState(queryClient));
+    act(() => result.current.setTarget(COMPUTERS_PRO[1] ?? TARGET));
+    await act(async () => reject(new Error("Old account refusal.")));
+
+    await waitFor(() => expect(result.current.isPending).toBe(false));
     expect(result.current.error).toBeNull();
   });
 
