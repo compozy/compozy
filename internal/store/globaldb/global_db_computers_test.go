@@ -158,3 +158,13 @@ func (c *computerStoreCloud) Computers(
 ) ([]remoteproto.AccountComputer, error) {
 	return c.rows, nil
 }
+
+// RenameComputer accepts every rename, as Cloud does for a computer the account owns.
+func (*computerStoreCloud) RenameComputer(
+	_ context.Context,
+	_ cloudclient.Credentials,
+	id remoteproto.ComputerID,
+	name string,
+) (remoteproto.AccountComputer, error) {
+	return remoteproto.AccountComputer{ID: id, Name: name}, nil
+}

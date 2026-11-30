@@ -285,7 +285,7 @@ type PatchComputerParams struct {
 	ID string `url:"id"`
 }
 
-// PatchComputer Update a computer in this controller
+// PatchComputer Update a computer in this controller; a new name is saved on the account first
 func (c *Client) PatchComputer(ctx context.Context, params PatchComputerParams, body PatchComputerRequest) (*Computer, error) {
 	path := "/api/computers/{id}"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
@@ -348,7 +348,7 @@ func (c *Client) PatchRemoteDevice(ctx context.Context, params PatchRemoteDevice
 	return &out, nil
 }
 
-// PatchRemoteStatus Update this computer's remote access
+// PatchRemoteStatus Update this computer's remote access or rename it on the account
 func (c *Client) PatchRemoteStatus(ctx context.Context, body RemotePatchRequest) (*RemoteStatusResponse, error) {
 	path := "/api/remote"
 	var out RemoteStatusResponse

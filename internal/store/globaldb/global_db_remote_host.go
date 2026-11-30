@@ -33,7 +33,7 @@ func (r *RemoteHostRepo) RemoteIdentity(ctx context.Context) (remotehost.Identit
 	return remotehost.Identity{
 		ComputerID: remoteproto.ComputerID(row.ComputerID), AccountID: row.AccountID,
 		ComputerKeyRef: row.ComputerKeyRef, TLSRootRef: row.TlsRootRef, TLSRootSHA256: row.TlsRootSha256,
-		TLSLeafNotAfter: leaf, LinkedAt: linked,
+		TLSLeafNotAfter: leaf, LinkedAt: linked, Name: row.Name,
 	}, nil
 }
 
@@ -45,6 +45,19 @@ func (r *RemoteHostRepo) SaveRemoteIdentity(ctx context.Context, identity remote
 			TlsRootSha256: identity.TLSRootSHA256, LinkedAt: store.FormatTimestamp(identity.LinkedAt),
 			TlsLeafNotAfter: store.FormatTimestamp(identity.TLSLeafNotAfter),
 		})
+	})
+}
+
+func (r *RemoteHostRepo) UpdateRemoteName(ctx context.Context, id remoteproto.ComputerID, name string) error {
+	return r.executeWriteQuery(ctx, "globaldb.UpdateRemoteName", func(ctx context.Context, q *sqlcgen.Queries) error {
+		updated, err := q.UpdateRemoteName(ctx, sqlcgen.UpdateRemoteNameParams{Name: name, ComputerID: string(id)})
+		if err != nil {
+			return err
+		}
+		if updated == 0 {
+			return remotehost.ErrMissing
+		}
+		return nil
 	})
 }
 

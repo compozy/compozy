@@ -13,6 +13,16 @@ compozy remote devices scopes dev_5k1p9z --set sessions:operate,files:read
 
 Use `compozy remote disable` to close the listeners and free the remote computer slot while keeping the account link. `compozy remote enable` reopens remote access. To remove the computer from the account directory, sign in to that account and run `compozy remote unlink`.
 
+## Rename this computer
+
+A linked computer starts with its hostname as its name. To change the name other devices see, run:
+
+```sh
+compozy computer rename local "Studio"
+```
+
+The computer saves the new name on your account with its own key, keeps it across restarts, and shows it to browsers and controllers right away. `GET /api/remote` and `compozy remote status --json` report the current `name`; send `name` to `PATCH /api/remote` to rename it over local HTTP or UDS. The computer must be linked first, otherwise the request returns `409 remote_not_linked`. The hosted route address stays the same.
+
 ## Listeners
 
 The SSH forward targets the loopback listener at `127.0.0.1:47823` by default. To also accept connections on your local network or tailnet, set `remote.direct.enabled = true`. You can restrict it to individual addresses in `remote.direct.addresses`. The computer verifies device grants and proof of possession inside the encrypted tunnel on both routes.

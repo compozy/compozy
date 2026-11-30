@@ -16,7 +16,10 @@ var singleResultRemoteHost = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDComputerStatus:      SingleResultMinimal,
 	toolspkg.ToolIDComputerAdd:         SingleResultMinimal,
 	toolspkg.ToolIDComputerRemove:      SingleResultMinimal,
+	toolspkg.ToolIDComputerRename:      SingleResultMinimal,
 	toolspkg.ToolIDAccountStatus:       SingleResultMinimal,
+	toolspkg.ToolIDAccountDeviceList:   SingleResultMinimal,
+	toolspkg.ToolIDAccountDeviceRename: SingleResultMinimal,
 }
 
 func remoteHostDescriptors() []toolspkg.Descriptor {
@@ -56,10 +59,11 @@ func remoteHostDescriptors() []toolspkg.Descriptor {
 
 const remoteStatusOutput = `{
 	"type":"object","additionalProperties":false,
-	"required":["computer_id","enabled","listener","direct","cloud_route",
+	"required":["computer_id","name","enabled","listener","direct","cloud_route",
 		"entitlement","control_link","require_device_approval"],
 	"properties":{
 		"computer_id":{"type":"string"},
+		"name":{"type":"string"},
 		"enabled":{"type":"boolean"},
 		"listener":{"type":"string"},
 		"direct":{"type":"object","required":["enabled"],"additionalProperties":false,

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jonboulle/clockwork"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/cloudclient"
@@ -80,6 +81,8 @@ type registryScope struct {
 	identity  context.Context
 	accountID string
 
+	// renames orders a rename's Cloud call with its local write. Acquire it before mu.
+	renames *semaphore.Weighted
 	mu      sync.Mutex
 	workers sync.WaitGroup
 	entries map[remoteproto.ComputerID]*registryEntry
@@ -202,6 +205,7 @@ func (r *Registry) activate(lifetime context.Context, identity account.Installat
 	s := &registryScope{
 		registry: r, ctx: ctx, cancel: cancel, identity: lifetime, accountID: identity.AccountID,
 		entries: make(map[remoteproto.ComputerID]*registryEntry), events: newEventRing(identity.AuthGeneration),
+		renames: semaphore.NewWeighted(1),
 	}
 	stored, err := r.store.ControllerComputers(ctx, s.accountID)
 	if err != nil {

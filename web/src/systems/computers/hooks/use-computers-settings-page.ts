@@ -46,8 +46,10 @@ import type {
 } from "../mocks/remote-computers-types";
 import type { ComputerSetupStatusPayload } from "../types";
 import { useComputerProviders, type UseComputerProvidersOptions } from "./use-computer-providers";
+import { useComputerRename } from "./use-computer-rename";
 import { useComputers } from "./use-computers";
 import { useLiveAddComputer } from "./use-live-add-computer";
+import { useLocalComputerRename } from "./use-local-computer-rename";
 import { useLocalComputerSettings } from "./use-local-computer-settings";
 import { useLocalRemoteControls } from "./use-local-remote-controls";
 
@@ -110,6 +112,8 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     currentDeviceIsAdmin,
     onPlanRequired: () => openUpgrade(),
   });
+  const computerRename = useComputerRename();
+  const localRename = useLocalComputerRename();
   const localSettings = useLocalComputerSettings({
     signedIn,
     localRunAgents: computersQuery.local?.run_agents ?? true,
@@ -119,7 +123,6 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
   const [selectedComputerId, setSelectedComputerId] = useState<string | null>(null);
   const [detailsTab, setDetailsTab] = useState<ComputerDetailsTabId>("status");
   const [removeTarget, setRemoveTarget] = useState<ComputerFixture | null>(null);
-  const [renameTarget, setRenameTarget] = useState<ComputerFixture | null>(null);
   const [uninstallWarning, setUninstallWarning] = useState<string | null>(null);
   const [addingAccountId, setAddingAccountId] = useState<string | null>(null);
   const [updateSetupId, setUpdateSetupId] = useState<string | null>(null);
@@ -241,16 +244,6 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       );
     },
     onError: err => toast.error(err instanceof Error ? err.message : "Failed to update computer."),
-  });
-
-  const renameMutation = useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) => patchComputer(id, { name }),
-    onSuccess: (_data, vars) => {
-      setRenameTarget(null);
-      void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
-      toast.success(`Renamed computer to ${vars.name}.`);
-    },
-    onError: err => toast.error(err instanceof Error ? err.message : "Failed to rename computer."),
   });
 
   const removeMutation = useMutation({
@@ -412,6 +405,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       void router.navigate({ to: "/sign-in", search: { redirect: "/settings/computers" } });
     },
     local,
+    localRename,
     computers,
     unaddedComputers,
     localDevices: localRemote.localDevices,
@@ -438,9 +432,11 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     removeTarget,
     setRemoveTarget,
     isRemoving: removeMutation.isPending,
-    renameTarget,
-    setRenameTarget,
-    isRenaming: renameMutation.isPending,
+    renameTarget: computerRename.target,
+    setRenameTarget: computerRename.setTarget,
+    renameError: computerRename.error,
+    clearRenameError: computerRename.clearError,
+    isRenaming: computerRename.isPending,
     revokeTarget: localRemote.revokeTarget,
     setRevokeTarget: localRemote.setRevokeTarget,
     revokeApprovalFailure: localRemote.revokeApprovalFailure,
@@ -474,8 +470,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     handleRetryEnableApproval: localRemote.handleRetryEnableApproval,
     handleToggleEnabled: (computer: ComputerFixture, nextEnabled: boolean) =>
       toggleEnabledMutation.mutate({ id: computer.id, enabled: nextEnabled }),
-    handleConfirmRename: (computer: ComputerFixture, nextName: string) =>
-      renameMutation.mutate({ id: computer.id, name: nextName }),
+    handleConfirmRename: computerRename.confirm,
     handleConfirmRemove: (
       computer: ComputerFixture,
       options: { unlink: boolean; uninstall: boolean }

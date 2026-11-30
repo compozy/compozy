@@ -33,6 +33,7 @@ func newAccountCommand(deps commandDeps) *cobra.Command {
 		newAccountUpgradeCommand(deps),
 		newAccountEmailCommand(deps),
 		newAccountTokenCommand(deps),
+		newAccountDevicesCommand(deps),
 		newAccountDeleteCommand(deps),
 	)
 	return cmd

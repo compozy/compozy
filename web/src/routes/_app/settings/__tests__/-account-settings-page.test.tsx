@@ -2,9 +2,9 @@
 // Invariant: AccountSettingsPage renders profile, plan & billing controls (Upgrade on Free,
 //            Manage billing on Stripe Pro, absent Manage billing on complimentary Pro, past_due
 //            payment issue banner, downgraded needs_pro usage), pending approvals, devices with
-//            admin promotion & Q3 revoke dialog, sign-out dialog, and signed-out / link-only /
+//            admin promotion, rename & Q3 revoke dialogs, sign-out dialog, and signed-out / link-only /
 //            account-token states cleanly.
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -58,6 +58,10 @@ function makeView(overrides: Record<string, unknown> = {}) {
     revokeTarget: null,
     revokeApprovalFailure: null,
     isRevoking: false,
+    renameTarget: null,
+    renameError: null,
+    clearRenameError: vi.fn(),
+    isRenaming: false,
     signOutOpen: false,
     signOutRequiresUnlink: true,
     signOutError: null,
@@ -75,6 +79,7 @@ function makeView(overrides: Record<string, unknown> = {}) {
     isDeletingAccount: false,
     fallbackUpgradeSheet: null,
     setRevokeTarget: vi.fn(),
+    setRenameTarget: vi.fn(),
     setSignOutOpen: vi.fn(),
     setCreateTokenOpen: vi.fn(),
     setCreatedToken: vi.fn(),
@@ -83,6 +88,7 @@ function makeView(overrides: Record<string, unknown> = {}) {
     handleConfirmRevoke: vi.fn(),
     handleRetryEnableApproval: vi.fn(),
     handleCloseRevoke: vi.fn(),
+    handleConfirmRename: vi.fn(),
     handleApprove: vi.fn(),
     handleDeny: vi.fn(),
     handleConfirmSignOut: vi.fn(),
@@ -293,6 +299,30 @@ describe("AccountSettingsPage", () => {
     expect(
       screen.getByRole("button", { name: "Delete account and cancel Pro" })
     ).toBeInTheDocument();
+  });
+
+  it("opens the device rename dialog from a device row and confirms the trimmed name", () => {
+    const setRenameTarget = vi.fn();
+    const handleConfirmRename = vi.fn();
+    const target = ACCOUNT_DEVICES[1]!;
+    state.view = makeView({ setRenameTarget, handleConfirmRename });
+
+    const { rerender } = render(<AccountSettingsPage />);
+    const row = document.querySelector<HTMLElement>(`[data-device-id="${target.id}"]`)!;
+    fireEvent.click(within(row).getByRole("button", { name: "Rename" }));
+    expect(setRenameTarget).toHaveBeenCalledWith(target);
+
+    state.view = makeView({
+      setRenameTarget,
+      handleConfirmRename,
+      renameTarget: target,
+      renameError: "Name is too long.",
+    });
+    rerender(<AccountSettingsPage />);
+    expect(screen.getByTestId("rename-device-error")).toHaveTextContent("Name is too long.");
+    fireEvent.change(screen.getByLabelText("Device name"), { target: { value: "  Work phone " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(handleConfirmRename).toHaveBeenCalledWith(target, "Work phone");
   });
 
   it("UT-138: renders Sign in to use this prompt during grace mode instead of account content", () => {

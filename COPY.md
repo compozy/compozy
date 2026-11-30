@@ -417,6 +417,18 @@ A mention is an `@` token that points the agent at a file, folder, or session; t
 - Chips: the file name, the folder name ending in `/`, or the session title (its id when untitled); the tooltip shows the full relative path or the session id. In the transcript a session chip opens that session; file and folder chips are not interactive.
 - Never in this feature's copy: "tag", "reference chip", "attach" (attachments send contents; mentions send a link), or "thread" (a session is never a thread).
 
+### Device and Computer Rename Terms
+
+Settings → Account → **Devices** and Settings → Computers share one rename dialog. A device's name follows it across the account, so a rename also shows in Settings → Computers → This computer → **Devices**. Any device may rename itself; only a device trusted for admin may rename other devices.
+
+- Row action: **Rename** (outline button on a device row, including **This device**; a computer row's `…` menu). When this device is not trusted for admin, other devices' **Rename** is disabled with the title "Only a device trusted for admin can do this."
+- Device dialog: eyebrow "Devices", title "Rename {name}", description "Change the name shown for this device across your account.", field "Device name", buttons **Cancel** and **Save**.
+- Computer dialog: eyebrow "Computers", title "Rename {name}", description "Change the name shown for this computer on all your devices.", field "Display name", buttons **Cancel** and **Save**. The rename reaches CompozyOS Cloud, so your other devices and the hosted browser see it too.
+- This computer: row **Computer name** in Settings → Computers → This computer (shown once this computer is linked), description "Your other devices, including your phone, show this name for this computer.", action **Rename**. Dialog: eyebrow "This computer", title "Rename {name}", description "Your other devices, including the hosted browser on your phone, show this name for this computer.", field "Computer name". Fallback error "Couldn't rename this computer."
+- Validation: "Enter a name." when the trimmed name is empty; "Use a shorter name. Names can be up to 128 bytes, and accented letters and emoji count as more than one." past the CompozyOS Cloud limit, which counts UTF-8 bytes. A server refusal shows inline under the field and clears when you edit the name or save again; the fallbacks read "Couldn't rename the device.", "Couldn't rename the computer." and "Couldn't rename this computer."
+- Success toast: "Renamed device to {name}." · "Renamed computer to {name}." · "Renamed this computer to {name}."
+- Never in this feature's copy: "label", "alias", or "nickname" for the name.
+
 ### Surface Aliases
 
 Some canonical nouns are precise in the runtime and opaque on an end-user surface. A surface alias lets the UI use the plain word without renaming anything. **canonical values stay in code, payloads, CLI, API, and reference docs; the alias is a UI label only, never a rename.**

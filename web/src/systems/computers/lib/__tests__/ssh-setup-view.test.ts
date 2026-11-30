@@ -246,6 +246,7 @@ describe("computer-view enrichments", () => {
         remote: {
           enabled: true,
           computer_id: "cmp_local",
+          name: "MacBook Pro",
           control_link: "connected",
           listener: "0.0.0.0:47823",
           require_device_approval: true,

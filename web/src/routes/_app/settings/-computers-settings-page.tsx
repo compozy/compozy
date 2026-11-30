@@ -19,11 +19,15 @@ import {
   GatewayUpgradeNotice,
   LoadBalancingSection,
   RemoveComputerDialog,
-  RenameComputerDialog,
   useComputersSettingsPage,
 } from "@/systems/computers";
 import { OsShellContext } from "@/systems/os";
-import { SettingsPageFrame, SettingsPageState, useSettingsTopbar } from "@/systems/settings";
+import {
+  SettingsPageFrame,
+  SettingsPageState,
+  SettingsRenameDialog,
+  useSettingsTopbar,
+} from "@/systems/settings";
 
 /**
  * Settings → Computers (`_uiux.md` U1, U2, U7, U9):
@@ -156,6 +160,7 @@ export function ComputersSettingsPage() {
           local={view.local}
           onApprovePending={approvalId => view.handleApproveLocalPending(approvalId)}
           onDenyPending={approvalId => view.handleDenyLocalPending(approvalId)}
+          onRequestRename={() => view.localRename.setOpen(true)}
           onRequestRevokeDevice={view.setRevokeTarget}
           onRequestToggleRunAgents={view.handleRequestToggleRunAgents}
           onToggleDeviceScope={view.handleToggleLocalDeviceScope}
@@ -263,12 +268,7 @@ export function ComputersSettingsPage() {
         onConfirm={view.handleConfirmRemove}
       />
 
-      <RenameComputerDialog
-        computer={view.renameTarget}
-        isPending={view.isRenaming}
-        onClose={() => view.setRenameTarget(null)}
-        onConfirm={view.handleConfirmRename}
-      />
+      <ComputersRenameDialogs view={view} />
 
       <AccountRevokeDeviceDialog
         approvalFailure={view.revokeApprovalFailure}
@@ -292,6 +292,50 @@ export function ComputersSettingsPage() {
       {view.fallbackUpgradeSheet ? (
         <ConnectedUpgradeSheet sheet={view.fallbackUpgradeSheet} />
       ) : null}
+    </>
+  );
+}
+
+type ComputersSettingsView = ReturnType<typeof useComputersSettingsPage>;
+
+/** Rename dialogs for added computers and for this computer, which both reach CompozyOS Cloud. */
+function ComputersRenameDialogs({ view }: { view: ComputersSettingsView }) {
+  const renameTarget = view.renameTarget;
+  return (
+    <>
+      <SettingsRenameDialog
+        description="Change the name shown for this computer on all your devices."
+        eyebrow="Computers"
+        initialName={renameTarget?.name ?? ""}
+        label="Display name"
+        onNameChange={view.clearRenameError}
+        onOpenChange={open => {
+          if (!open) view.setRenameTarget(null);
+        }}
+        onSubmit={name => {
+          if (renameTarget) view.handleConfirmRename(renameTarget, name);
+        }}
+        open={renameTarget !== null}
+        pending={view.isRenaming}
+        requestError={view.renameError}
+        testId="rename-computer"
+        title={`Rename ${renameTarget?.name ?? "computer"}`}
+      />
+
+      <SettingsRenameDialog
+        description="Your other devices, including the hosted browser on your phone, show this name for this computer."
+        eyebrow="This computer"
+        initialName={view.local.name}
+        label="Computer name"
+        onNameChange={view.localRename.clearError}
+        onOpenChange={view.localRename.setOpen}
+        onSubmit={view.localRename.rename}
+        open={view.localRename.open}
+        pending={view.localRename.isPending}
+        requestError={view.localRename.error}
+        testId="rename-this-computer"
+        title={`Rename ${view.local.name}`}
+      />
     </>
   );
 }

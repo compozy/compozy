@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -118,8 +117,8 @@ func (s *Service) applyDevicePatch(
 	event *store.ControlEvent,
 ) error {
 	if patch.Name != nil {
-		name := strings.TrimSpace(*patch.Name)
-		if name == "" || len(name) > 128 {
+		name, err := normalizeName(*patch.Name)
+		if err != nil {
 			return ErrInvalidInput
 		}
 		if name != device.Name {

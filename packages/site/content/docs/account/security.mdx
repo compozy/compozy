@@ -9,6 +9,17 @@ The activation page shows the computer, platform, code, and the request's approx
 
 When a new device first signs in, Compozy Cloud sends an email and lists the device in **Settings → Account** for seven days. You can revoke the device from Settings. The email also offers **Revoke this device** after a fresh Google sign-in with the account's verified email. **Dismiss** clears the currently displayed notices on that installation.
 
+## Name your devices
+
+Each device signed in to your account has its own name, separate from the name of any computer. List devices and rename one from the CLI:
+
+```sh
+compozy account devices list
+compozy account devices rename dev_5k1p9z "Work laptop"
+```
+
+A member device can rename only itself. An admin device can rename any device on the account. Renaming a device never renames a computer and does not sign anyone out. Over local HTTP or UDS, use `GET /api/account/devices` and `PATCH /api/account/devices/{id}` with `name`.
+
 ## Choose whether to get product news
 
 Product news is off by default. You can opt in when you sign in or change your preference in **Settings → Account → Email**. An unsubscribe link opens a page where you can confirm. If your mail app offers a one-click unsubscribe action, it can apply the change directly. Security and account notices are sent independently of this preference.

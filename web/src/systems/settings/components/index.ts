@@ -76,6 +76,7 @@ export {
 } from "./setting-row";
 export type { SettingActionRowProps, SettingLinkRowProps, SettingRowProps } from "./setting-row";
 export { SettingsGroup } from "./settings-group";
+export { SettingsRenameDialog, type SettingsRenameDialogProps } from "./settings-rename-dialog";
 export {
   ProviderUsageCollectionSection,
   ProviderUsageKeychainSection,

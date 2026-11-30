@@ -55,6 +55,9 @@ type HostCloud interface {
 		ed25519.PrivateKey,
 		remoteproto.RemoteDeviceMutation,
 	) error
+	RenameComputerWithKey(
+		context.Context, remoteproto.ComputerID, ed25519.PrivateKey, string,
+	) (remoteproto.AccountComputer, error)
 }
 
 type hostedCloud interface {
@@ -79,14 +82,16 @@ type HostOptions struct {
 }
 
 type Patch struct {
-	Enabled               *bool `json:"enabled,omitempty"`
-	Direct                *bool `json:"direct,omitempty"`
-	CloudRoute            *bool `json:"cloud_route,omitempty"`
-	RequireDeviceApproval *bool `json:"require_device_approval,omitempty"`
+	Name                  *string `json:"name,omitempty"`
+	Enabled               *bool   `json:"enabled,omitempty"`
+	Direct                *bool   `json:"direct,omitempty"`
+	CloudRoute            *bool   `json:"cloud_route,omitempty"`
+	RequireDeviceApproval *bool   `json:"require_device_approval,omitempty"`
 }
 
 type Status struct {
 	ComputerID            remoteproto.ComputerID `json:"computer_id"`
+	Name                  string                 `json:"name"`
 	Enabled               bool                   `json:"enabled"`
 	Listener              string                 `json:"listener"`
 	Direct                DirectStatus           `json:"direct"`
@@ -114,16 +119,17 @@ type EntitlementStatus struct {
 }
 
 type Host struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	store    Store
-	cloud    HostCloud
-	account  HostAccount
-	opts     HostOptions
-	name     string
-	platform string
-	version  string
-	webhook  atomic.Pointer[http.Handler]
+	ctx        context.Context
+	cancel     context.CancelFunc
+	store      Store
+	cloud      HostCloud
+	account    HostAccount
+	opts       HostOptions
+	hostname   string
+	customName atomic.Pointer[string]
+	platform   string
+	version    string
+	webhook    atomic.Pointer[http.Handler]
 
 	linkMu         sync.Mutex // Serializes link and unlink through the config commit.
 	mu             sync.Mutex
@@ -196,10 +202,11 @@ func NewHost(
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	host := &Host{
 		ctx: lifetime, cancel: cancel, store: storage, cloud: cloud, account: account, opts: opts,
-		name: cmp.Or(name, "CompozyOS"), platform: runtimePlatform(), version: version.Current().Version,
+		hostname: cmp.Or(name, "CompozyOS"), platform: runtimePlatform(), version: version.Current().Version,
 		config: cfg.Clone(), identity: identity,
 		revalidateWake: make(chan struct{}, 1),
 	}
+	host.setCustomName(identity.Name)
 	if host.config.Enabled && identity.ComputerID == "" {
 		host.config.Enabled = false
 		opts.Logger.WarnContext(ctx, ErrNotLinked.Message, "code", ErrNotLinked.Code)
@@ -239,6 +246,7 @@ func (h *Host) Status() Status {
 	defer h.mu.Unlock()
 	status := Status{
 		ComputerID:  h.identity.ComputerID,
+		Name:        h.Name(),
 		Listener:    h.config.Listener,
 		ControlLink: "disconnected",
 		Direct: DirectStatus{
@@ -253,6 +261,7 @@ func (h *Host) Status() Status {
 	}
 	if run.unlinked.Load() {
 		status.ComputerID = ""
+		status.Name = h.hostname
 		return status
 	}
 	status.Enabled = true
@@ -279,6 +288,14 @@ func (h *Host) Status() Status {
 }
 
 func (h *Host) Patch(ctx context.Context, patch Patch) (Status, error) {
+	if patch.Name != nil {
+		if err := h.rename(ctx, *patch.Name); err != nil {
+			return Status{}, err
+		}
+		if !patch.configChanged() {
+			return h.Status(), nil
+		}
+	}
 	apply := func(cfg config.RemoteConfig) error { return h.ApplyConfig(ctx, cfg) }
 	if h.opts.Persist != nil {
 		if err := h.opts.Persist(ctx, patch, apply); err != nil {
@@ -368,6 +385,7 @@ func (h *Host) forgetUnlinkedLocked() {
 	if h.run != nil && h.run.unlinked.Load() {
 		h.stopLocked()
 		h.identity = Identity{}
+		h.setCustomName("")
 		h.config.Enabled = false
 	}
 }

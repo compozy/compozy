@@ -24,9 +24,14 @@ func (n *daemonNativeTools) controllerComputerBindings() map[toolspkg.ToolID]nat
 		toolspkg.ToolIDComputerStatus:      {call: controllerComputerCall(n.computerStatus), availability: registry},
 		toolspkg.ToolIDComputerAdd:         {call: controllerComputerCall(n.computerAdd), availability: registry},
 		toolspkg.ToolIDComputerRemove:      {call: controllerComputerCall(n.computerRemove), availability: registry},
+		toolspkg.ToolIDComputerRename:      {call: controllerComputerCall(n.computerRename), availability: registry},
 		toolspkg.ToolIDComputerSetupStatus: {call: controllerComputerCall(n.computerSetupStatus), availability: setup},
 		toolspkg.ToolIDComputerSetupAnswer: {call: controllerComputerCall(n.computerSetupAnswer), availability: setup},
 		toolspkg.ToolIDAccountStatus:       {call: controllerComputerCall(n.accountStatus), availability: account},
+		toolspkg.ToolIDAccountDeviceList:   {call: controllerComputerCall(n.accountDeviceList), availability: account},
+		toolspkg.ToolIDAccountDeviceRename: {
+			call: controllerComputerCall(n.accountDeviceRename), availability: account,
+		},
 	}
 }
 

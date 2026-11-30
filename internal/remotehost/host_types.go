@@ -38,6 +38,7 @@ type Identity struct {
 	TLSRootSHA256   string
 	TLSLeafNotAfter time.Time
 	LinkedAt        time.Time
+	Name            string
 }
 
 type Session struct {
@@ -110,6 +111,7 @@ type Store interface {
 	RemoteIdentity(context.Context) (Identity, error)
 	SaveRemoteIdentity(context.Context, Identity) error
 	UpdateRemoteLeaf(context.Context, remoteproto.ComputerID, time.Time) error
+	UpdateRemoteName(context.Context, remoteproto.ComputerID, string) error
 	RemoteSnapshot(context.Context, Identity) (remoteproto.SecuritySnapshot, error)
 	RemoteLeaseSequence(context.Context) (uint64, error)
 	RemoteLastMint(context.Context) (remoteproto.SessionMinted, error)

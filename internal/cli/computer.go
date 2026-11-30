@@ -36,6 +36,7 @@ func newComputerCommand(deps commandDeps) *cobra.Command {
 		newComputerStatusCommand(deps), newComputerToggleCommand(deps, "enable", true),
 		newComputerToggleCommand(deps, "disable", false), newComputerRemoveCommand(deps),
 		newComputerRoutesCommand(deps), newComputerUpdateCommand(deps), newComputerSetupCommand(deps),
+		newComputerRenameCommand(deps),
 	)
 	return cmd
 }

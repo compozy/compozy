@@ -78,6 +78,8 @@ func TestNativeEntryMatchesBuiltinDescriptorInventory(t *testing.T) {
 
 func expectedNativeEntries() map[string]toolmeta.Entry {
 	return map[string]toolmeta.Entry{
+		"compozy__account_device_list":               expectedNativeEntry("Reading", " ", false, "🖥️", "auto"),
+		"compozy__account_device_rename":             expectedNativeEntry("Renaming", " ", false, "🖥️", "auto"),
 		"compozy__account_status":                    expectedNativeEntry("Reading", " ", false, "🖥️", "auto"),
 		"compozy__agent_activity":                    expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__agent_draft_instructions":          expectedNativeEntry("Drafting", " ", false, "🤖", "auto"),
@@ -144,6 +146,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__computer_add":          expectedNativeEntry("Adding", " ", false, "🖥️", "auto"),
 		"compozy__computer_list":         expectedNativeEntry("Reading", " ", false, "🖥️", "auto"),
 		"compozy__computer_remove":       expectedNativeEntry("Removing", " ", false, "🖥️", "auto"),
+		"compozy__computer_rename":       expectedNativeEntry("Renaming", " ", false, "🖥️", "auto"),
 		"compozy__computer_setup_answer": expectedNativeEntry("Answering", " ", false, "🖥️", "auto"),
 		"compozy__computer_setup_cancel": expectedNativeEntry("Canceling", " ", false, "🖥️", "auto"),
 		"compozy__computer_setup_status": expectedNativeEntry("Reading", " ", false, "🖥️", "auto"),

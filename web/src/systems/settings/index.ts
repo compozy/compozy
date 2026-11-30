@@ -297,6 +297,7 @@ export {
   SettingsPageFrame,
   SettingsPageState,
   SettingsProvChip,
+  SettingsRenameDialog,
   SettingsRestartNotice,
   SettingsRuntimeUnavailable,
   SettingsInlineSaveControls,
@@ -317,6 +318,7 @@ export {
 } from "./components";
 export type {
   MarketplaceSourceRowProps,
+  SettingsRenameDialogProps,
   SettingsMarketplaceCatalogConfig,
   SettingsMarketplaceCatalogSectionProps,
   SettingsMarketplaceSourcesSectionProps,

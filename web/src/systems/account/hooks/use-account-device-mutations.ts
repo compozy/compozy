@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
@@ -21,15 +21,27 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
   const queryClient = useQueryClient();
   const [revokeTarget, setRevokeTarget] = useState<AccountDeviceFixture | null>(null);
   const [revokeApprovalFailure, setRevokeApprovalFailure] = useState<string | null>(null);
+  const [renameTarget, setRenameTargetState] = useState<AccountDeviceFixture | null>(null);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  // Bumped on account scope eviction so a late rename result from the old account is dropped.
+  const renameScope = useRef(0);
 
   useEffect(
     () =>
       onAccountScopeEvicted(() => {
+        renameScope.current += 1;
         setRevokeTarget(null);
         setRevokeApprovalFailure(null);
+        setRenameTargetState(null);
+        setRenameError(null);
       }),
     []
   );
+
+  const setRenameTarget = useCallback((device: AccountDeviceFixture | null) => {
+    setRenameTargetState(device);
+    setRenameError(null);
+  }, []);
 
   const toggleAdminMutation = useMutation({
     mutationFn: ({ id, admin }: { id: string; admin: boolean }) =>
@@ -45,6 +57,24 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
     },
     onError: err => {
       toast.error(err instanceof Error ? err.message : "Failed to update device.");
+    },
+  });
+
+  const renameMutation = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string; scope: number }) =>
+      patchAccountDevice(id, { name }),
+    onSuccess: (_data, vars) => {
+      if (vars.scope !== renameScope.current) return;
+      setRenameTargetState(null);
+      setRenameError(null);
+      void queryClient.invalidateQueries({ queryKey: accountKeys.devices() });
+      void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
+      void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteDevices() });
+      toast.success(`Renamed device to ${vars.name}.`);
+    },
+    onError: (err, vars) => {
+      if (vars.scope !== renameScope.current) return;
+      setRenameError(err instanceof Error ? err.message : "Couldn't rename the device.");
     },
   });
 
@@ -147,6 +177,15 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
   );
 
   return {
+    renameTarget,
+    setRenameTarget,
+    renameError,
+    clearRenameError: () => setRenameError(null),
+    isRenaming: renameMutation.isPending,
+    handleConfirmRename: (device: AccountDeviceFixture, name: string) => {
+      setRenameError(null);
+      renameMutation.mutate({ id: device.id, name, scope: renameScope.current });
+    },
     revokeTarget,
     setRevokeTarget,
     revokeApprovalFailure,

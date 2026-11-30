@@ -1922,7 +1922,7 @@ export interface paths {
     delete: operations["removeComputer"];
     options?: never;
     head?: never;
-    /** Update a computer in this controller */
+    /** Update a computer in this controller; a new name is saved on the account first */
     patch: operations["patchComputer"];
     trace?: never;
   };
@@ -3330,7 +3330,7 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Update this computer's remote access */
+    /** Update this computer's remote access or rename it on the account */
     patch: operations["patchRemoteStatus"];
     trace?: never;
   };
@@ -16212,6 +16212,7 @@ export interface components {
       cloud_route?: boolean | null;
       direct?: boolean | null;
       enabled?: boolean | null;
+      name?: string | null;
       require_device_approval?: boolean | null;
     };
     RemoteStatusResponse: {
@@ -16222,6 +16223,7 @@ export interface components {
       enabled: boolean;
       entitlement: components["schemas"]["EntitlementStatus"] | null;
       listener: string;
+      name: string;
       require_device_approval: boolean;
     };
     RemoveComputerResponse: {

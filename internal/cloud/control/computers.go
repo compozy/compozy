@@ -354,10 +354,11 @@ func applyComputerPatch(
 	ctx context.Context, q *store.Queries, computer store.ControlComputer, patch ComputerPatch, now time.Time,
 ) (store.ControlComputer, error) {
 	if patch.Name != nil {
-		computer.Name = strings.TrimSpace(*patch.Name)
-		if computer.Name == "" || len(computer.Name) > 128 {
+		name, err := normalizeName(*patch.Name)
+		if err != nil {
 			return store.ControlComputer{}, ErrInvalidInput
 		}
+		computer.Name = name
 	}
 	if patch.RemoteEnabled != nil {
 		computer.RemoteEnabled = *patch.RemoteEnabled

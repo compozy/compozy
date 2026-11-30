@@ -7150,6 +7150,7 @@ export type RemotePatchRequest = {
   cloud_route?: boolean | null;
   direct?: boolean | null;
   enabled?: boolean | null;
+  name?: string | null;
   require_device_approval?: boolean | null;
 };
 
@@ -7161,6 +7162,7 @@ export type RemoteStatusResponse = {
   enabled: boolean;
   entitlement: EntitlementStatus | null;
   listener: string;
+  name: string;
   require_device_approval: boolean;
 };
 

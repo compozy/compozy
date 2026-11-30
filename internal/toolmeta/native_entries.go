@@ -1,6 +1,8 @@
 package toolmeta
 
 var nativeEntries = map[string]Entry{
+	"compozy__account_device_list":               nativeEntry("Reading", " ", false, "🖥️", "auto"),
+	"compozy__account_device_rename":             nativeEntry("Renaming", " ", false, "🖥️", "auto"),
 	"compozy__account_status":                    nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__agent_activity":                    nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__agent_draft_instructions":          nativeEntry("Drafting", " ", false, "🤖", "auto"),
@@ -67,6 +69,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__computer_add":          nativeEntry("Adding", " ", false, "🖥️", "auto"),
 	"compozy__computer_list":         nativeEntry("Reading", " ", false, "🖥️", "auto"),
 	"compozy__computer_remove":       nativeEntry("Removing", " ", false, "🖥️", "auto"),
+	"compozy__computer_rename":       nativeEntry("Renaming", " ", false, "🖥️", "auto"),
 	"compozy__computer_setup_answer": nativeEntry("Answering", " ", false, "🖥️", "auto"),
 	"compozy__computer_setup_cancel": nativeEntry("Canceling", " ", false, "🖥️", "auto"),
 	"compozy__computer_setup_status": nativeEntry("Reading", " ", false, "🖥️", "auto"),

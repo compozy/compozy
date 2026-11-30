@@ -87,7 +87,7 @@ func (h *Host) link(ctx context.Context, token string) (LinkResult, error) {
 			return LinkResult{}, err
 		}
 	}
-	return LinkResult{ComputerID: identity.ComputerID, Name: h.name, Enabled: status.Enabled}, nil
+	return LinkResult{ComputerID: identity.ComputerID, Name: h.Name(), Enabled: status.Enabled}, nil
 }
 
 func (h *Host) registerComputer(ctx context.Context, token string) (Identity, error) {
@@ -117,7 +117,7 @@ func (h *Host) registerComputer(ctx context.Context, token string) (Identity, er
 		return Identity{}, err
 	}
 	request := cloudclient.ComputerLinkRequest{
-		Name: h.name, Platform: h.platform, Version: h.version, ComputerJWK: jwk,
+		Name: h.Name(), Platform: h.platform, Version: h.version, ComputerJWK: jwk,
 		TLSRootSHA256: keys.ca.fingerprint(), LinkToken: token, InstallationID: h.account.Status().InstallationID,
 	}
 	reply, err := h.submitLink(ctx, request, keys)
@@ -262,6 +262,7 @@ func (h *Host) clearLinkedComputer(ctx context.Context, identity Identity, reaso
 	}
 	h.deleteKeys(save, identity)
 	h.identity = Identity{}
+	h.setCustomName("")
 	h.wakeRevalidation()
 	return nil
 }

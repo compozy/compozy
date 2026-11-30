@@ -35,6 +35,7 @@ See [View sessions by computer](/docs/sessions#view-sessions-by-computer) for th
 
 - Run `compozy computer routes devbox` to see available routes. Remove a learned address with `compozy computer routes devbox remove direct:10.0.0.42:47823`.
 - Run `compozy computer disable devbox` to pause connections from this controller. Run `compozy computer enable devbox` to resume them.
+- Run `compozy computer rename devbox "Build box"` to rename a computer. The new name is saved on your account first, so every controller and device sees it. If Compozy Cloud refuses the name, the local entry keeps its old name. Names are 1 to 128 bytes without control characters, and `local` is reserved. Run `compozy computer rename local "Studio"` to rename this computer.
 - Run `compozy computer remove devbox` to remove the entry and its routes from this controller. Add `--unlink` to unlink the computer from the account and free its slot. Agents already running there keep running.
 
 Use `--computer local` to target the local daemon. The `account`, `computer`, `daemon`, `install`, `remote`, `service`, `uninstall`, and `update` commands act on the local installation.
@@ -73,7 +74,7 @@ For operator tool calls, inspect `descriptor.remote_scope` in the tool catalog. 
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /api/host/resources`                          | Logical CPU count, normalized CPU load, total and available physical memory in bytes, and the sample timestamp. Unavailable CPU or memory readings are `null`. The tunnel requires `sessions:operate`. |
 | `PATCH /api/computers/local`                       | Updates `run_agents`, `load_balancing`, or `load_balancing_weight` on the controller. `GET /api/computers` returns these values in `local`.                                                            |
-| `PATCH /api/computers/{id}`                        | Updates `load_balancing_weight` for an added computer.                                                                                                                                                 |
+| `PATCH /api/computers/{id}`                        | Updates `load_balancing_weight`, `enabled`, or `name` for an added computer. A `name` change renames the computer on your account before it is stored here.                                            |
 | `POST /api/computers/placement`                    | Resolves a draft's `workspace` to `{computer_id, name, workspace_id}`. Pass `project_computer_id` when the draft workspace belongs to a linked computer.                                               |
 | `POST /api/sessions` with `computer` set to `auto` | Resolves placement again and creates the session in the selected workspace. The response includes `computer_id`.                                                                                       |
 
@@ -81,6 +82,6 @@ When Auto has no eligible computer, placement returns `409 no_eligible_computer`
 
 ### Native tools
 
-Use `compozy__computer_list` to list the controller's computers, `compozy__computer_status` with `id` to inspect one, and `compozy__computer_add` or `compozy__computer_remove` to manage entries. `compozy__remote_status` and `compozy__account_status` report this installation's remote and account state.
+Use `compozy__computer_list` to list the controller's computers, `compozy__computer_status` with `id` to inspect one, and `compozy__computer_add` or `compozy__computer_remove` to manage entries. `compozy__computer_rename` takes `id` and `name`; use `id` `local` for this computer. `compozy__account_device_list` and `compozy__account_device_rename` list and rename the devices signed in to your account. `compozy__remote_status` and `compozy__account_status` report this installation's remote and account state.
 
 A native tool with `remote_scope` accepts a computer name or ID in `computer`. Call `compozy__session_list` with `{"computer":"devbox"}` to list sessions in User on the destination. To list a project, pass its workspace name or ID on that computer in `workspace`. The controller applies the source session's tool policy, hooks, and approvals. The destination applies the device scopes and its operator policy. The tool result keeps its original shape and `_meta.computer_id` identifies the destination.

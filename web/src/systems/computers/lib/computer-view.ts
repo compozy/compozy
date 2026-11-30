@@ -322,7 +322,8 @@ export function toLocalComputerView(
 
   return {
     id: "local",
-    name: options.name ?? "This computer",
+    name: remote?.name?.trim() || options.name || "This computer",
+    linked: Boolean(remote?.computer_id),
     platform,
     iconKind: platform.startsWith("darwin") ? "laptop" : iconKindForPlatform(platform),
     version: "",

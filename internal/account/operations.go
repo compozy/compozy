@@ -79,13 +79,45 @@ func (s *Service) Devices(ctx context.Context) (devices []remoteproto.AccountDev
 	return devices, err
 }
 
+// renameCommitTimeout bounds the local write that follows a rename Cloud already accepted.
+const renameCommitTimeout = 5 * time.Second
+
 func (s *Service) PatchDevice(ctx context.Context, id string, patch remoteproto.AccountDevicePatch) (
 	result remoteproto.AccountDevice, err error,
 ) {
-	err = s.UseDevice(ctx, func(ctx context.Context, creds cloudclient.Credentials) error {
+	if patch.Name != nil {
+		// Concurrent renames commit locally in the order Cloud accepted them; a waiting
+		// rename still returns when its context ends.
+		if err := s.renames.Acquire(ctx, 1); err != nil {
+			return result, err
+		}
+		defer s.renames.Release(1)
+	}
+	err = s.withDevice(ctx, func(ctx context.Context, g *generation, creds cloudclient.Credentials) error {
 		var callErr error
 		result, callErr = s.cloud.PatchDevice(ctx, creds, id, patch)
-		return callErr
+		if callErr != nil || patch.Name == nil {
+			return callErr
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.closed || s.generation != g {
+			return ErrSignInRequired
+		}
+		next := s.installation
+		if string(next.Profile.Device.ID) != id {
+			return nil
+		}
+		next.Profile.Device.Name = result.Name
+		// Cloud already committed the name, so a late cancellation must not skip the local copy.
+		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), renameCommitTimeout)
+		defer cancel()
+		if err := s.store.SaveInstallationAccount(save, next.AuthGeneration, next); err != nil {
+			return err
+		}
+		s.installation = next
+		s.emitLocked(g, Change{Kind: changeProfile})
+		return nil
 	})
 	return result, err
 }

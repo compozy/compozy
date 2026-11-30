@@ -5145,7 +5145,7 @@ export class computers extends HeyApiClient {
   }
 
   /**
-   * Update a computer in this controller
+   * Update a computer in this controller; a new name is saved on the account first
    */
   public patchComputer<ThrowOnError extends boolean = true>(
     options: Options<PatchComputerData, ThrowOnError>
@@ -11647,7 +11647,7 @@ export class remote extends HeyApiClient {
   }
 
   /**
-   * Update this computer's remote access
+   * Update this computer's remote access or rename it on the account
    */
   public patchRemoteStatus<ThrowOnError extends boolean = true>(
     options: Options<PatchRemoteStatusData, ThrowOnError>
