@@ -268,36 +268,7 @@ export function ComputersSettingsPage() {
         onConfirm={view.handleConfirmRemove}
       />
 
-      <SettingsRenameDialog
-        description="Change the name shown for this computer on all your devices."
-        eyebrow="Computers"
-        initialName={view.renameTarget?.name ?? ""}
-        label="Display name"
-        onOpenChange={open => {
-          if (!open) view.setRenameTarget(null);
-        }}
-        onSubmit={name => {
-          if (view.renameTarget) view.handleConfirmRename(view.renameTarget, name);
-        }}
-        open={view.renameTarget !== null}
-        pending={view.isRenaming}
-        testId="rename-computer"
-        title={`Rename ${view.renameTarget?.name ?? "computer"}`}
-      />
-
-      <SettingsRenameDialog
-        description="Your other devices, including the hosted browser on your phone, show this name for this computer."
-        eyebrow="This computer"
-        initialName={view.local.name}
-        label="Computer name"
-        onOpenChange={view.localRename.setOpen}
-        onSubmit={view.localRename.rename}
-        open={view.localRename.open}
-        pending={view.localRename.isPending}
-        requestError={view.localRename.error}
-        testId="rename-this-computer"
-        title={`Rename ${view.local.name}`}
-      />
+      <ComputersRenameDialogs view={view} />
 
       <AccountRevokeDeviceDialog
         approvalFailure={view.revokeApprovalFailure}
@@ -321,6 +292,47 @@ export function ComputersSettingsPage() {
       {view.fallbackUpgradeSheet ? (
         <ConnectedUpgradeSheet sheet={view.fallbackUpgradeSheet} />
       ) : null}
+    </>
+  );
+}
+
+type ComputersSettingsView = ReturnType<typeof useComputersSettingsPage>;
+
+/** Rename dialogs for added computers and for this computer, which both reach CompozyOS Cloud. */
+function ComputersRenameDialogs({ view }: { view: ComputersSettingsView }) {
+  const renameTarget = view.renameTarget;
+  return (
+    <>
+      <SettingsRenameDialog
+        description="Change the name shown for this computer on all your devices."
+        eyebrow="Computers"
+        initialName={renameTarget?.name ?? ""}
+        label="Display name"
+        onOpenChange={open => {
+          if (!open) view.setRenameTarget(null);
+        }}
+        onSubmit={name => {
+          if (renameTarget) view.handleConfirmRename(renameTarget, name);
+        }}
+        open={renameTarget !== null}
+        pending={view.isRenaming}
+        testId="rename-computer"
+        title={`Rename ${renameTarget?.name ?? "computer"}`}
+      />
+
+      <SettingsRenameDialog
+        description="Your other devices, including the hosted browser on your phone, show this name for this computer."
+        eyebrow="This computer"
+        initialName={view.local.name}
+        label="Computer name"
+        onOpenChange={view.localRename.setOpen}
+        onSubmit={view.localRename.rename}
+        open={view.localRename.open}
+        pending={view.localRename.isPending}
+        requestError={view.localRename.error}
+        testId="rename-this-computer"
+        title={`Rename ${view.local.name}`}
+      />
     </>
   );
 }
