@@ -98,7 +98,8 @@ function buildTargetProjection({
   const profileAxis = !isRemote && profileAggregate;
   const projectOptions = projectAxis ? sessionProjectOptions(projectWorkspaces) : [];
   const projectValue =
-    (isRemote ? current.project : null) ??
+    // A named remote project holds only until that computer's project list arrives.
+    (isRemote && remoteWorkspaces === undefined ? current.project : null) ??
     resolveProjectPick(
       projectAxis,
       projectOptions,

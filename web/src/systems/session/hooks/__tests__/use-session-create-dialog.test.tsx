@@ -419,6 +419,19 @@ describe("useSessionCreateDialog", () => {
     });
   });
 
+  it("Should drop a named remote project that the computer's project list does not offer", async () => {
+    const computerId = "cmp_devbox";
+    const remoteWorkspace = { ...activeWorkspace, id: "ws_devbox", root_dir: "/srv/alpha" };
+    const { result, queryClient } = renderCreateDialog();
+
+    act(() => result.current.actions.openForWorktree("ws_missing", "wt_missing", computerId));
+    act(() => {
+      queryClient.setQueryData(workspaceKeys.forComputer(computerId).all, [remoteWorkspace]);
+    });
+
+    await waitFor(() => expect(result.current.dialog.workspaceId).not.toBe("ws_missing"));
+  });
+
   it("Should preselect general for an unspecified launch but block when it is unavailable", async () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSessionCreateDialog({ agents, activeWorkspace }), {
