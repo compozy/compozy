@@ -123,25 +123,28 @@ func trimConfigOptionCategory(value *acpsdk.SessionConfigOptionCategory) string 
 }
 
 func sessionConfigValuesFromSDK(options acpsdk.SessionConfigSelectOptions) []SessionConfigOptionValue {
-	values := make([]SessionConfigOptionValue, 0)
+	var values []SessionConfigOptionValue
+	seen := make(map[string]struct{})
+	appendValue := func(value SessionConfigOptionValue) {
+		if _, exists := seen[value.Value]; exists {
+			return
+		}
+		seen[value.Value] = struct{}{}
+		values = append(values, value)
+	}
 	if options.Ungrouped != nil {
 		for _, value := range *options.Ungrouped {
-			values = append(values, sessionConfigValueFromSDK(value, "", ""))
+			appendValue(sessionConfigValueFromSDK(value, "", ""))
 		}
 	}
 	if options.Grouped != nil {
 		for _, group := range *options.Grouped {
+			groupID := strings.TrimSpace(string(group.Group))
+			groupLabel := strings.TrimSpace(group.Name)
 			for _, value := range group.Options {
-				values = append(values, sessionConfigValueFromSDK(
-					value,
-					strings.TrimSpace(string(group.Group)),
-					strings.TrimSpace(group.Name),
-				))
+				appendValue(sessionConfigValueFromSDK(value, groupID, groupLabel))
 			}
 		}
-	}
-	if len(values) == 0 {
-		return nil
 	}
 	return values
 }

@@ -26,12 +26,64 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	shellquote "github.com/kballard/go-shellquote"
 	_ "modernc.org/sqlite"
 )
 
 // TestCatalogServiceGlobalDBIntegration verifies source replacement, account isolation, and persisted capability recovery.
 func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should persist Copilot live models when ACP repeats the Auto option", func(t *testing.T) {
+		t.Parallel()
+		const providerID = "copilot"
+		binary, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		provider := compozyconfig.BuiltinProviders()[providerID]
+		provider.Command = shellquote.Join(binary, "-test.run=^TestLiveDiscoveryHelperProcess$")
+		source, err := modelcatalog.NewLiveProviderSource(providerID, provider, &modelcatalog.LiveProviderSourcesConfig{
+			BaseEnv:    append(os.Environ(), "COMPOZY_LIVE_DISCOVERY_HELPER=copilot-duplicate-model"),
+			WorkingDir: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		store, _ := openCatalogGlobalDB(t)
+		service, err := modelcatalog.NewService(store, []modelcatalog.Source{source}, modelcatalog.MergeOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := t.Context()
+		statuses, err := service.Refresh(ctx, modelcatalog.RefreshOptions{
+			ProviderID: providerID, SourceID: source.ID(), Force: true, Now: integrationTime(0),
+		})
+		if err != nil {
+			t.Fatalf("Refresh(copilot) error = %v", err)
+		}
+		if len(statuses) != 1 || statuses[0].RefreshState != modelcatalog.RefreshStateSucceeded ||
+			statuses[0].RowCount != 2 {
+			t.Fatalf("refresh statuses = %#v, want two persisted live models", statuses)
+		}
+		models, err := service.ListModels(ctx, modelcatalog.ListOptions{
+			ProviderID: providerID, SourceID: source.ID(), View: modelcatalog.CatalogViewAll,
+			SkipRefreshIfEmpty: true, Now: integrationTime(0),
+		})
+		if err != nil {
+			t.Fatalf("ListModels(copilot) error = %v", err)
+		}
+		if got, want := integrationModelIDs(models), []string{"auto", "claude-sonnet-5"}; !slices.Equal(got, want) {
+			t.Fatalf("persisted models = %v, want %v", got, want)
+		}
+		for _, model := range models {
+			options := model.ConfigOptions
+			if len(options) != 1 || options[0].ID != "model" || options[0].CurrentValueID != model.ModelID ||
+				len(options[0].Values) != 2 || options[0].Values[0].ValueID != "auto" {
+				t.Fatalf("persisted model options for %s = %#v", model.ModelID, options)
+			}
+		}
+	})
 
 	t.Run("Should discover account scoped Claude overlays through ACP subprocesses and SQLite", func(t *testing.T) {
 		t.Parallel()

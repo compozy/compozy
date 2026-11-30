@@ -7,7 +7,7 @@ journey: J-15
 expected: With the official Copilot CLI on PATH and no [providers.copilot] block, login runs `copilot login` and updates the daemon's sign-in verdict. A session runs a CompozyOS native tool through the loopback MCP bridge, raises Copilot permission requests as CompozyOS interactions, cancels cleanly, and resumes with its context. Models and effort follow what the account advertises. An account without a model option fails explicit model or effort requests before the first prompt. Unrestricted Copilot options require approve-all.
 entry_points: compozy provider auth login copilot; compozy provider list; compozy provider auth status copilot --remote; compozy provider models refresh copilot; compozy session new; compozy session prompt; compozy session approve; compozy session prompt-cancel; compozy session stop
 qa_status: pass
-bug_ids: "#1881"
+bug_ids: "#1881, #2100"
 fix_status: fixed
 retest_status: pending
 fix_commits:
@@ -38,6 +38,8 @@ story: As an operator whose team uses only GitHub Copilot, I sign in once, start
 1. Run `compozy provider models refresh copilot -o json`. On a plan that advertises a `model` option, `provider_live:copilot` publishes the advertised IDs and per-model `reasoning_efforts`. On a single-model plan (Copilot Free) the source fails with `inspected session has no model option` and publishes no rows.
 2. On a single-model plan, `compozy session prompt <id> 'say ok' --provider copilot --model <id>` fails with `model_unavailable`, and `--reasoning-effort high` fails with `reasoning_option_missing`, both before any prompt reaches Copilot. The session stays healthy.
 3. On a paid plan, select an advertised model and effort and confirm the acknowledged `model` and `reasoning_effort` options match.
+4. Use a Copilot CLI that advertises `auto` more than once. Run `compozy provider models refresh copilot --force -o json`.
+5. Confirm that `provider_live:copilot` reports success and a positive `row_count`. Confirm that the model picker lists `auto` once.
 
 ## Unrestricted options
 
