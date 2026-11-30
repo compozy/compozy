@@ -2087,7 +2087,7 @@ agents and scripts can use `compozy config set provider_usage.<key> <value>`. Se
 | `refresh_interval`                 | duration | `5m`    | `1m` to `1h`                | Background refresh cadence per provider. Popover open and explicit refreshes are not bound by it.                |
 | `providers.<id>.enabled`           | boolean  | `true`  | Known canonical provider ID | Per-provider opt-out. A turned-off provider is not collected and leaves the usage views.                         |
 | `providers.claude.keychain_access` | boolean  | `false` | Only valid under `claude`   | macOS consent to read Claude Code's Keychain login, only on an explicit local refresh. Ignored on other systems. |
-| `providers.agy.keychain_access`    | boolean  | `false` | Only valid under `agy`      | Consent to read the Antigravity CLI login on macOS, Linux, or Windows.            |
+| `providers.agy.keychain_access`    | boolean  | `false` | Only valid under `agy`      | Consent to read the Antigravity CLI login on macOS, Linux, or Windows.                                           |
 
 ```toml
 [provider_usage]

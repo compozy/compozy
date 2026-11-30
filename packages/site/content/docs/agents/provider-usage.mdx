@@ -261,7 +261,7 @@ CompozyOS reads usage for these providers. Every other provider appears with
 | `cursor`            | Monthly included usage, extra usage                   | The `cursor-agent` login (`~/.config/cursor/auth.json`, or under `XDG_CONFIG_HOME`).                                                              |
 | `gemini`            | Per-model quotas                                      | The Gemini CLI login (`~/.gemini/oauth_creds.json`).                                                                                              |
 | `opencode`          | Rolling, weekly, and monthly OpenCode Go limits       | The active OpenCode Console account through the local OpenCode 2 CLI.                                                                             |
-| `agy`               | Session and Weekly limits per model group, plan       | The Antigravity CLI login on macOS, Linux, or Windows, with [consent](#antigravity-credential-access).                                       |
+| `agy`               | Session and Weekly limits per model group, plan       | The Antigravity CLI login on macOS, Linux, or Windows, with [consent](#antigravity-credential-access).                                            |
 
 A custom provider without a collector of its own reads usage through the collector of its
 `runtime_provider`, for example a second Claude account configured with `runtime_provider = "claude"`
@@ -373,7 +373,7 @@ keychain_access = false   # allow reading the Antigravity CLI login from the sys
 | `provider_usage.refresh_interval`                 | `"5m"`  | Background refresh cadence, from `1m` to `1h`.                                          |
 | `provider_usage.providers.<id>.enabled`           | `true`  | Per-provider opt-out. `<id>` is a canonical provider ID.                                |
 | `provider_usage.providers.claude.keychain_access` | `false` | Consent to read Claude Code's macOS Keychain login. Ignored on other systems.           |
-| `provider_usage.providers.agy.keychain_access`    | `false` | Consent to read the Antigravity CLI login on macOS, Linux, or Windows.   |
+| `provider_usage.providers.agy.keychain_access`    | `false` | Consent to read the Antigravity CLI login on macOS, Linux, or Windows.                  |
 
 See [`[provider_usage]`](/docs/configuration/config-toml#providerusage) for validation details.
 

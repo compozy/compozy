@@ -293,12 +293,11 @@ describe("describeProviderUsageStatus (UT-063)", () => {
   it("Should show the Antigravity keyring failure and offer a retry", () => {
     const message =
       "Antigravity cannot read the system keyring. Check D-Bus and Secret Service on the daemon host.";
-    const target = {
-      ...status.needsConsent,
+    const target = usageTarget({
       provider_id: "agy",
       status: "error",
-      error: { code: "provider_unavailable", message, action: "retry" },
-    } as const;
+      error: { code: "provider_unavailable", message, action: "retry", retry_after: null },
+    });
     const presentation = describeProviderUsageStatus(target, linux);
     expect(presentation?.text).toBe(message);
     expect(presentation?.action?.kind).toBe("retry");

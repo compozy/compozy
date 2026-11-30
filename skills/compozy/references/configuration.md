@@ -718,7 +718,7 @@ sets it fails to load (`provider_usage settings are global-only`) and profile ov
 | `provider_usage.refresh_interval`                 | `5m`    | Background cadence, `1m`–`1h`.                                                                          |
 | `provider_usage.providers.<id>.enabled`           | `true`  | Canonical built-in or configured provider ID; `false` hides that provider.                              |
 | `provider_usage.providers.claude.keychain_access` | `false` | macOS consent for Keychain reads; interactive authorization is local-only; revocation clears the token. |
-| `provider_usage.providers.agy.keychain_access`    | `false` | Consent to read the Antigravity CLI login on macOS, Linux, or Windows.                     |
+| `provider_usage.providers.agy.keychain_access`    | `false` | Consent to read the Antigravity CLI login on macOS, Linux, or Windows.                                  |
 
 Use `compozy config set provider_usage.<key> <value>` or `GET/PATCH /api/settings/provider-usage`
 (the PATCH body carries the complete `config` section; the response adds read-only
