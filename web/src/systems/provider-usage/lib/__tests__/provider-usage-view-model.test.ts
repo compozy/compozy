@@ -295,6 +295,7 @@ describe("describeProviderUsageStatus (UT-063)", () => {
       "Antigravity cannot read the system keyring. Check D-Bus and Secret Service on the daemon host.";
     const target = usageTarget({
       provider_id: "agy",
+      provider_name: "Google Antigravity",
       status: "error",
       error: { code: "provider_unavailable", message, action: "retry", retry_after: null },
     });
@@ -308,6 +309,7 @@ describe("describeProviderUsageStatus (UT-063)", () => {
       "System keyring read timed out. Check the Secret Service on the daemon host and refresh.";
     const target = usageTarget({
       provider_id: "agy",
+      provider_name: "Google Antigravity",
       status: "needs_consent",
       error: { code: "keychain_read_timeout", message, action: "refresh", retry_after: null },
     });
