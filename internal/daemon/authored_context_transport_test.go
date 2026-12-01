@@ -299,17 +299,31 @@ func TestAuthoredContextTransportParity(t *testing.T) {
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
 			Workspaces: workspaces, WorkspaceResolver: workspaces,
 			HeartbeatStatus: status, WakeEvents: db, Sessions: authoredContextSessionManager(),
+			AgentResolver: new(resourceAgentCatalog),
 		}, nativeApproveAllPolicyInputs())
-		result, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
-			ToolID: toolspkg.ToolIDAgentHeartbeatStatus,
-			Input:  json.RawMessage(`{"agent_name":"coder","include_recent_wake_events":true,"result_view":"full"}`),
-		})
-		if err != nil {
-			t.Fatal(err)
+		userCaller := toolspkg.Scope{SessionID: "sess-user", ProfileID: store.DefaultProfileID, AgentName: agent.Name}
+		for _, caller := range []toolspkg.Scope{{Operator: true}, userCaller} {
+			result, err := registry.Call(t.Context(), caller, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDAgentHeartbeatStatus,
+				Input: json.RawMessage(
+					`{"agent_name":"coder","include_recent_wake_events":true,"result_view":"full"}`,
+				),
+			})
+			if err != nil {
+				t.Fatalf("Heartbeat status for caller %+v: %v", caller, err)
+			}
+			requireNativeStructuredContains(t, result, []byte(`"summary":"User heartbeat"`))
+			requireNativeStructuredContains(t, result, []byte(`"id":"wake-sess-user"`))
+			requireNativeStructuredExcludes(t, result, []byte(`"sess-1"`))
 		}
-		requireNativeStructuredContains(t, result, []byte(`"summary":"User heartbeat"`))
-		requireNativeStructuredContains(t, result, []byte(`"id":"wake-sess-user"`))
-		requireNativeStructuredExcludes(t, result, []byte(`"sess-1"`))
+		_, err = registry.Call(t.Context(), userCaller, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDAgentHeartbeatStatus,
+			Input:  json.RawMessage(`{"agent_name":"workspace-only"}`),
+		})
+		requireToolCode(t, err, toolspkg.ErrorCodeInvalidInput)
+		if !strings.Contains(err.Error(), "workspace") {
+			t.Fatalf("Heartbeat status error = %v, want workspace guidance", err)
+		}
 	})
 
 	t.Run("Should return equivalent stale expected digest errors over HTTP and UDS", func(t *testing.T) {
@@ -634,6 +648,11 @@ func authoredContextSessionManager() *testutil.StubSessionManager {
 		StatusFn: func(ctx context.Context, id string) (*session.Info, error) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
+			}
+			if strings.TrimSpace(id) == "sess-user" {
+				return &session.Info{
+					ID: "sess-user", ProfileID: store.DefaultProfileID, AgentName: "coder", State: session.StateActive,
+				}, nil
 			}
 			if strings.TrimSpace(id) != "sess-1" {
 				return nil, session.ErrSessionNotFound
