@@ -4112,6 +4112,11 @@ func TestRequestLoggingOmitsTerminalTicket(t *testing.T) {
 		http.NoBody,
 	)
 	engine.ServeHTTP(httptest.NewRecorder(), req)
+	// A log line that was never written would also "not contain" the ticket, so the
+	// regression only proves something once the request is known to have been logged.
+	if !strings.Contains(logs.String(), `"path":"/api/terminals/:id/stream"`) {
+		t.Fatalf("ticket-bearing request produced no log entry: %s", logs.String())
+	}
 	if strings.Contains(logs.String(), "secret-ticket-value") {
 		t.Fatal("ticket appeared in request log")
 	}

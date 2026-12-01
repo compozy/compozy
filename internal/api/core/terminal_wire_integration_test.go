@@ -228,7 +228,9 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/workspaces/" + registered.ID + "/terminals/" +
 			createResponse.Terminal.ID + "/stream?mode=write&flow=ack&ticket=" + ticketResponse.Ticket
 		dialer := websocket.Dialer{Subprotocols: []string{terminalwire.Subprotocol}}
-		headers := http.Header{"Host": []string{"10.0.2.2"}}
+		// gorilla injects an Origin derived from the URL unless the caller supplies the header,
+		// so an empty value is what makes this a genuinely native request with no browser metadata.
+		headers := http.Header{"Host": []string{"10.0.2.2"}, "Origin": []string{""}}
 		// Rejections before claim must leave the same ticket usable by the next request.
 		for _, tc := range []struct {
 			name      string

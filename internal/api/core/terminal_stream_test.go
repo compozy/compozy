@@ -22,31 +22,45 @@ import (
 func TestTerminalRequestAdmission(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name, transport, host, origin, fetch string
-		allowed                              bool
+		name, transport, host, origin, fetch, bound string
+		allowed                                     bool
 	}{
-		{"native loopback", "httpapi", "localhost:8080", "", "", true},
-		{"native emulator", "httpapi", "10.0.2.2:8080", "", "", true},
-		{"same origin", "httpapi", "localhost:8080", "http://localhost:8080", "", true},
-		{"cross origin", "httpapi", "localhost:8080", "http://localhost:8081", "", false},
-		{"null origin", "httpapi", "localhost:8080", "null", "", false},
-		{"spoofed host", "httpapi", "attacker:8080", "http://attacker:8080", "", false},
-		{"fetch metadata allowed", "httpapi", "localhost:8080", "", "same-origin", true},
-		{"fetch metadata rejected", "httpapi", "attacker:8080", "", "same-origin", false},
-		{"wrong port", "httpapi", "localhost:8081", "", "same-origin", false},
-		{"uds native", "udsapi", "localhost", "", "", true},
-		{"uds same origin", "udsapi", "localhost", "http://localhost", "", true},
-		{"uds cross origin", "udsapi", "localhost", "http://other", "", false},
-		{"empty browser host", "httpapi", "", "http://localhost", "", false},
-		{"invalid browser port", "httpapi", "localhost:bad", "http://localhost:bad", "", false},
+		{"native loopback", "httpapi", "localhost:8080", "", "", "", true},
+		{"native emulator", "httpapi", "10.0.2.2:8080", "", "", "", true},
+		{"same origin", "httpapi", "localhost:8080", "http://localhost:8080", "", "", true},
+		{"cross origin", "httpapi", "localhost:8080", "http://localhost:8081", "", "", false},
+		{"null origin", "httpapi", "localhost:8080", "null", "", "", false},
+		{"spoofed host", "httpapi", "attacker:8080", "http://attacker:8080", "", "", false},
+		{"fetch metadata allowed", "httpapi", "localhost:8080", "", "same-origin", "", true},
+		{"fetch metadata rejected", "httpapi", "attacker:8080", "", "same-origin", "", false},
+		{"wrong port", "httpapi", "localhost:8081", "", "same-origin", "", false},
+		{"uds native", "udsapi", "localhost", "", "", "", true},
+		{"uds same origin", "udsapi", "localhost", "http://localhost", "", "", true},
+		{"uds cross origin", "udsapi", "localhost", "http://other", "", "", false},
+		{"empty browser host", "httpapi", "", "http://localhost", "", "", false},
+		{"invalid browser port", "httpapi", "localhost:bad", "http://localhost:bad", "", "", false},
+		// Production hands the core a bound host without a port, so the matrix must match it.
+		{"native loopback against a portless bound host", "httpapi", "localhost:8080", "", "", "localhost", true},
+		{
+			"same origin against a portless bound host",
+			"httpapi", "localhost:8080", "http://localhost:8080", "", "localhost", true,
+		},
+		{
+			"cross origin against a portless bound host",
+			"httpapi", "localhost:8080", "http://localhost:8081", "", "localhost", false,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			bound := tc.bound
+			if bound == "" {
+				bound = "localhost:8080"
+			}
 			h := NewBaseHandlers(
 				&BaseHandlerConfig{
 					TransportName: tc.transport,
-					Config:        compozyconfig.Config{HTTP: compozyconfig.HTTPConfig{Host: "localhost:8080"}},
+					Config:        compozyconfig.Config{HTTP: compozyconfig.HTTPConfig{Host: bound}},
 				},
 			)
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/stream", http.NoBody)
