@@ -29,8 +29,9 @@ type stdioChild struct {
 	stderr *tailBuffer
 	stop   context.CancelFunc
 	waited chan struct{}
-	// exitErr is the child's exit status; read only after waited is closed.
-	exitErr error
+	// The exit and release results are available after waited closes.
+	exitErr    error
+	releaseErr error
 }
 
 func startStdioChild(ctx context.Context, name string, spec Spec) (_ *stdioChild, err error) {
@@ -82,12 +83,14 @@ func startStdioChild(ctx context.Context, name string, spec Spec) (_ *stdioChild
 		stop:   stop,
 		waited: make(chan struct{}),
 	}
+	registerErr := procutil.RegisterCommandProcessGroup(cmd)
 	go func() {
 		defer close(child.waited)
 		// Failures surface through the MCP session; the status is kept for diagnosis.
 		child.exitErr = cmd.Wait()
+		child.releaseErr = procutil.ReleaseCommandProcessGroup(cmd)
 	}()
-	if err := errors.Join(closeErr, procutil.RegisterCommandProcessGroup(cmd)); err != nil {
+	if err := errors.Join(closeErr, registerErr); err != nil {
 		return nil, errors.Join(
 			fmt.Errorf("mcpbridge: register stdio server %q process group: %w", name, err),
 			child.close(),
@@ -117,7 +120,7 @@ func (c *stdioChild) close() error {
 	}
 	c.stop()
 	<-c.waited
-	errs = append(errs, ignoreClosed(c.stdout.Close()))
+	errs = append(errs, c.releaseErr, ignoreClosed(c.stdout.Close()))
 	return errors.Join(errs...)
 }
 

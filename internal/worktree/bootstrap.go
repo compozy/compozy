@@ -216,6 +216,7 @@ func (s *Service) runWorktreeCommand(
 	var runErr error
 	select {
 	case runErr = <-waitCh:
+		runErr = errors.Join(runErr, procutil.ReleaseCommandProcessGroup(cmd))
 	case <-setupCtx.Done():
 		killErr := procutil.KillCommandProcessGroupAndWait(cmd, time.Second)
 		runErr = errors.Join(setupCtx.Err(), killErr, <-waitCh)

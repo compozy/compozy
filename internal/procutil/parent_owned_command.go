@@ -27,7 +27,7 @@ func waitParentOwnedCommand(cmd *exec.Cmd, started, done chan<- error) {
 	err := startParentOwnedCommand(cmd)
 	started <- err
 	if err == nil {
-		done <- errors.Join(waitParentOwnedExit(cmd), releaseParentOwnedCommand(cmd))
+		done <- errors.Join(waitParentOwnedExit(cmd), ReleaseCommandProcessGroup(cmd))
 	}
 }
 

@@ -61,6 +61,11 @@ func RegisterCommandProcessGroup(_ *exec.Cmd) error {
 	return nil
 }
 
+// ReleaseCommandProcessGroup has no effect because Unix group registration holds no handle.
+func ReleaseCommandProcessGroup(_ *exec.Cmd) error {
+	return nil
+}
+
 // SignalCommandProcessGroup delivers sig to the command's process group.
 func SignalCommandProcessGroup(cmd *exec.Cmd, sig syscall.Signal) error {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {

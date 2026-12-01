@@ -36,6 +36,7 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
    The interrupted worker continues once after its parent, and its monitor remains recoverable.
    Repeat with both worker and parent idle and only the worker owning a monitor: the monitor
    reopens their eligible saved bindings without replaying either completed turn.
+   After boot, check that the worker and parent both show `waiting` on HTTP and UDS.
    Controls with an expired TTL, an archived or explicitly stopped worker, a stopped auto-stop
    parent, or an exhausted spawn budget stay stopped. A delegated subagent uses its own recovery
    path and receives no second continuation from the ordinary resume pool.

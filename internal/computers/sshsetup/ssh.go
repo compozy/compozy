@@ -163,7 +163,7 @@ func runProcess(cmd *exec.Cmd) error {
 	if err := procutil.RegisterCommandProcessGroup(cmd); err != nil {
 		return errors.Join(err, cmd.Cancel(), cmd.Wait())
 	}
-	return cmd.Wait()
+	return errors.Join(cmd.Wait(), procutil.ReleaseCommandProcessGroup(cmd))
 }
 
 type sshOutput struct {

@@ -75,3 +75,8 @@ session while the held-permission work-signal source is installed. Both operatio
 must preserve the stopped state and must not launch a provider. The owning case is
 `TestManagerIntegrationWorktreeBindingLifecycle/Should_bind_stopped_sessions_and_leave_a_removed_checkout`.
 Focused integration passed with `CGO_ENABLED=1 go test -race -tags=integration ./internal/session -run TestManagerIntegrationWorktreeBindingLifecycle/Should_bind_stopped -count=1` (6.794s), with `COMPOZY_*` unset and an isolated build cache. This verifies stopped-session binding with real SQLite and worktrees; the broader scenario verdict is unchanged.
+
+Issue #2103 adds a native Windows regression. Let the model catalog complete several discovery cycles.
+Then create a managed worktree and start a session in it. Verify both operations succeed without
+restarting the daemon. Check the daemon log for process group registration errors.
+`TestWindowsProcessJobIdentity` covers repeated command exits and PID collisions in Windows CI.
