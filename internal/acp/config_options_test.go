@@ -2,6 +2,7 @@ package acp
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -76,6 +77,43 @@ func TestSessionConfigOptionsFromSDK(t *testing.T) {
 		if boolean.ID != "verbose" || boolean.Kind != SessionConfigOptionKindBoolean || boolean.CurrentBool == nil ||
 			!*boolean.CurrentBool || boolean.CurrentValueID != "" || boolean.Description != booleanDescription {
 			t.Fatalf("boolean option = %#v", boolean)
+		}
+	})
+
+	t.Run("Should keep the first occurrence of each select value ID in order", func(t *testing.T) {
+		t.Parallel()
+
+		options := acpsdk.SessionConfigSelectOptions{
+			Ungrouped: new(acpsdk.SessionConfigSelectOptionsUngrouped{
+				{Value: " auto ", Name: "Auto", Description: new("Provider selects the model")},
+				{Value: "auto", Name: "Duplicate Auto"},
+			}),
+			Grouped: new(acpsdk.SessionConfigSelectOptionsGrouped{
+				{
+					Group: "recommended",
+					Name:  "Recommended",
+					Options: []acpsdk.SessionConfigSelectOption{
+						{Value: "auto", Name: "Grouped Auto"},
+						{Value: "model-b", Name: "Model B"},
+					},
+				},
+				{
+					Group: "all",
+					Name:  "All",
+					Options: []acpsdk.SessionConfigSelectOption{
+						{Value: "model-a", Name: "Model A"},
+						{Value: "model-b", Name: "Duplicate Model B"},
+					},
+				},
+			}),
+		}
+		want := []SessionConfigOptionValue{
+			{Value: "auto", Label: "Auto", Description: "Provider selects the model"},
+			{Value: "model-b", Label: "Model B", GroupID: "recommended", GroupLabel: "Recommended"},
+			{Value: "model-a", Label: "Model A", GroupID: "all", GroupLabel: "All"},
+		}
+		if got := sessionConfigValuesFromSDK(options); !slices.Equal(got, want) {
+			t.Fatalf("sessionConfigValuesFromSDK() = %#v, want %#v", got, want)
 		}
 	})
 

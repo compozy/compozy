@@ -3036,15 +3036,22 @@ func TestLiveDiscoverySupportTypes(t *testing.T) {
 }
 
 func TestLiveDiscoveryHelperProcess(t *testing.T) {
-	t.Run("Should refuse session creation when signed out", func(t *testing.T) {
-		if os.Getenv("COMPOZY_LIVE_DISCOVERY_HELPER") != "auth-required" {
+	t.Run("Should serve ACP discovery responses", func(t *testing.T) {
+		mode := os.Getenv("COMPOZY_LIVE_DISCOVERY_HELPER")
+		if mode != "auth-required" && mode != "copilot-duplicate-model" {
 			return
 		}
+		const copilotModelOptions = `[{"id":"model","name":"Model","category":"model","type":"select",` +
+			`"currentValue":%q,"options":[` +
+			`{"group":"recommended","name":"Recommended","options":[{"value":"auto","name":"Auto"}]},` +
+			`{"group":"all","name":"All","options":[{"value":"auto","name":"Duplicate Auto"},` +
+			`{"value":"claude-sonnet-5","name":"Claude Sonnet 5"}]}]}]`
 		scanner := bufio.NewScanner(os.Stdin)
 		for scanner.Scan() {
 			var request struct {
 				ID     json.RawMessage
 				Method string
+				Params struct{ Value string }
 			}
 			if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
 				t.Fatal(err)
@@ -3054,7 +3061,14 @@ func TestLiveDiscoveryHelperProcess(t *testing.T) {
 			case "initialize":
 				payload = `"result":{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}`
 			case "session/new":
-				payload = `"error":{"code":-32000,"message":"Authentication required"}`
+				if mode == "auth-required" {
+					payload = `"error":{"code":-32000,"message":"Authentication required"}`
+				} else {
+					payload = `"result":{"sessionId":"inspection","configOptions":` +
+						fmt.Sprintf(copilotModelOptions, "auto") + `}`
+				}
+			case "session/set_config_option":
+				payload = `"result":{"configOptions":` + fmt.Sprintf(copilotModelOptions, request.Params.Value) + `}`
 			default:
 				continue
 			}
