@@ -3,6 +3,7 @@ package extensionpkg
 import (
 	"context"
 	"encoding/json"
+	"sync"
 
 	"time"
 
@@ -127,6 +128,8 @@ type HostAPIHandler struct {
 	rateLimit        int
 	rateBurst        int
 	clarify          *hostAPIClarifyRuntime
+	verdictMu        sync.Mutex
+	verdictActive    map[string]int
 
 	methods map[string]hostAPIMethodFunc
 }
