@@ -49,6 +49,7 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 		return
 	}
 	active := make(map[string]bool)
+	waitingForResume := make(map[string]bool)
 	pending := make(map[string]bool, len(rows))
 	for _, w := range rows {
 		if ctx.Err() != nil {
@@ -56,7 +57,14 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 		}
 		pending[w.ID] = true
 		if w.State == store.ReplyWatchFired {
-			s.logWatchError(ctx, w, s.Deliver(ctx, w.ID))
+			waiting, known := waitingForResume[w.SenderSessionID]
+			if !known {
+				waiting = s.replySenderWaitsForResume(ctx, w.SenderSessionID)
+				waitingForResume[w.SenderSessionID] = waiting
+			}
+			if !waiting {
+				s.logWatchError(ctx, w, s.Deliver(ctx, w.ID))
+			}
 			continue
 		}
 		if s.replyWatchExpired(w, s.manager.now()) {
