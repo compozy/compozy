@@ -36,7 +36,11 @@ type Result struct {
 	CleanupErr     error
 }
 
-type Runner struct{ Sessions Manager }
+type Runner struct {
+	Sessions Manager
+	// CleanupTimeout bounds stopping and archiving; zero or negative uses 10 seconds.
+	CleanupTimeout time.Duration
+}
 
 func (r Runner) Run(ctx context.Context, req Request) (result Result, err error) {
 	if ctx == nil || r.Sessions == nil {
@@ -45,12 +49,15 @@ func (r Runner) Run(ctx context.Context, req Request) (result Result, err error)
 	created, createErr := r.Sessions.Create(ctx, &req.Create)
 	if created == nil {
 		if createErr != nil {
-			return result, createErr
+			return result, fmt.Errorf("verdict: create session: %w", createErr)
 		}
 		return result, errors.New("verdict: create returned nil session")
 	}
 	id := strings.TrimSpace(created.ID)
 	if id == "" {
+		if createErr != nil {
+			createErr = fmt.Errorf("verdict: create session: %w", createErr)
+		}
 		return result, errors.Join(createErr, errors.New("verdict: create returned empty session id"))
 	}
 	info := created.Info()
@@ -64,23 +71,36 @@ func (r Runner) Run(ctx context.Context, req Request) (result Result, err error)
 			terminal = ctx.Err()
 		}
 		cause, detail := stopCause(terminal)
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		if result.Status == "budget_exceeded" {
+			cause, detail = session.CauseFailed, "verdict budget exceeded"
+		}
+		timeout := r.CleanupTimeout
+		if timeout <= 0 {
+			timeout = 10 * time.Second
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer cancel()
 		stopErr := r.Sessions.StopWithCause(cleanupCtx, id, cause, detail)
 		if errors.Is(stopErr, session.ErrSessionNotActive) || errors.Is(stopErr, session.ErrSessionNotFound) {
 			stopErr = nil
 		}
 		_, archiveErr := r.Sessions.Archive(cleanupCtx, workspace, id)
+		if stopErr != nil {
+			stopErr = fmt.Errorf("verdict: stop session: %w", stopErr)
+		}
+		if archiveErr != nil {
+			archiveErr = fmt.Errorf("verdict: archive session: %w", archiveErr)
+		}
 		result.CleanupErr = errors.Join(stopErr, archiveErr)
 		err = errors.Join(err, result.CleanupErr)
 	}()
 	if req.OnCreated != nil {
 		if bindErr := req.OnCreated(id); bindErr != nil {
-			return result, bindErr
+			return result, fmt.Errorf("verdict: bind session: %w", bindErr)
 		}
 	}
 	if createErr != nil {
-		return result, createErr
+		return result, fmt.Errorf("verdict: create session: %w", createErr)
 	}
 	if info == nil {
 		return result, errors.New("verdict: create returned nil info")
@@ -88,8 +108,17 @@ func (r Runner) Run(ctx context.Context, req Request) (result Result, err error)
 	req.Prompt.TurnSource = session.TurnSourceUser
 	events, promptErr := r.Sessions.PromptWithOpts(ctx, id, req.Prompt)
 	if promptErr != nil {
-		return result, promptErr
+		return result, fmt.Errorf("verdict: prompt session: %w", promptErr)
 	}
+	return r.consume(ctx, id, events, req.TokenLimit)
+}
+
+func (r Runner) consume(
+	ctx context.Context,
+	id string,
+	events <-chan acp.AgentEvent,
+	limit int64,
+) (result Result, err error) {
 	var text strings.Builder
 	for {
 		select {
@@ -97,23 +126,41 @@ func (r Runner) Run(ctx context.Context, req Request) (result Result, err error)
 			return result, ctx.Err()
 		case event, ok := <-events:
 			if !ok {
-				result.Text = text.String()
-				result.Status = "completed"
+				result.Text, result.Status = text.String(), "completed"
 				return result, nil
 			}
-			if event.Type == acp.EventTypeToolCall || event.Type == acp.EventTypeToolResult {
-				activityErr := fmt.Errorf("verdict: verdict-only judge attempted tool activity %q", strings.TrimSpace(event.ToolCallID))
+			switch event.Type {
+			case acp.EventTypeError:
+				return result, fmt.Errorf("verdict: prompt stream failed: %s", event.Error)
+			case acp.EventTypeDone:
+				reason := event.PromptStopReason
+				if reason == "" {
+					reason = acp.PromptStopReason(event.StopReason)
+				}
+				if reason != acp.PromptStopReasonEndTurn {
+					return result, fmt.Errorf("verdict: prompt stopped with reason %q", reason)
+				}
+			case acp.EventTypeToolCall, acp.EventTypeToolResult:
+				activityErr := fmt.Errorf(
+					"verdict: verdict-only judge attempted tool activity %q",
+					strings.TrimSpace(event.ToolCallID),
+				)
 				_, cancelErr := r.Sessions.CancelPrompt(ctx, id)
+				if cancelErr != nil {
+					cancelErr = fmt.Errorf("verdict: cancel prompt: %w", cancelErr)
+				}
 				return result, errors.Join(activityErr, cancelErr)
-			}
-			if event.Type == acp.EventTypeAgentMessage {
+			case acp.EventTypeAgentMessage:
 				text.WriteString(event.Text)
 			}
 			if tokens, ok := tokensUsed(event.Usage); ok {
 				result.TokensUsed, result.TokensReported = tokens, true
-				if req.TokenLimit > 0 && tokens > req.TokenLimit {
+				if limit > 0 && tokens > limit {
 					result.Status, result.StopReason = "budget_exceeded", "budget"
 					_, cancelErr := r.Sessions.CancelPrompt(ctx, id)
+					if cancelErr != nil {
+						cancelErr = fmt.Errorf("verdict: cancel prompt: %w", cancelErr)
+					}
 					return result, cancelErr
 				}
 			}

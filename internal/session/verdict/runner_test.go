@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,20 +16,27 @@ type fakeManager struct {
 	events     chan acp.AgentEvent
 	calls      []string
 	cause      session.StopCause
+	createErr  error
+	promptErr  error
 	stopErr    error
 	archiveErr error
 }
 
 func (m *fakeManager) Create(_ context.Context, opts *session.CreateOpts) (*session.Session, error) {
 	m.calls = append(m.calls, "create")
-	return &session.Session{ID: "verdict-1", WorkspaceID: opts.Workspace}, nil
+	return &session.Session{ID: "verdict-1", WorkspaceID: opts.Workspace}, m.createErr
 }
-func (m *fakeManager) PromptWithOpts(_ context.Context, _ string, opts session.PromptOpts) (<-chan acp.AgentEvent, error) {
+
+func (m *fakeManager) PromptWithOpts(
+	_ context.Context,
+	_ string,
+	opts session.PromptOpts,
+) (<-chan acp.AgentEvent, error) {
 	m.calls = append(m.calls, "prompt")
 	if opts.TurnSource != session.TurnSourceUser {
 		return nil, errors.New("unexpected turn source")
 	}
-	return m.events, nil
+	return m.events, m.promptErr
 }
 func (m *fakeManager) CancelPrompt(context.Context, string) (session.PromptCancelResult, error) {
 	m.calls = append(m.calls, "cancel")
@@ -61,23 +69,45 @@ func TestRunnerLifecycle(t *testing.T) {
 	t.Parallel()
 	t.Run("success collects text and last usage then archives", func(t *testing.T) {
 		t.Parallel()
-		m := &fakeManager{events: events(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "a"}, acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "b", Usage: &acp.TokenUsage{TotalTokens: new(int64(4))}})}
+		m := &fakeManager{
+			events: events(
+				acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "a"},
+				acp.AgentEvent{
+					Type:  acp.EventTypeAgentMessage,
+					Text:  "b",
+					Usage: &acp.TokenUsage{TotalTokens: new(int64(4))},
+				},
+			),
+		}
 		got, err := (Runner{Sessions: m}).Run(t.Context(), Request{Create: session.CreateOpts{Workspace: "ws"}})
 		if err != nil || got.Text != "ab" || got.TokensUsed != 4 || !got.TokensReported {
 			t.Fatalf("result = %+v, error = %v", got, err)
 		}
-		if !reflect.DeepEqual(m.calls, []string{"create", "prompt", "stop", "archive"}) || m.cause != session.CauseCompleted {
+		if !reflect.DeepEqual(m.calls, []string{"create", "prompt", "stop", "archive"}) ||
+			m.cause != session.CauseCompleted {
 			t.Fatalf("calls = %v, cause = %v", m.calls, m.cause)
 		}
 	})
 	t.Run("budget cancels and discards text", func(t *testing.T) {
 		t.Parallel()
-		m := &fakeManager{events: events(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "partial", Usage: &acp.TokenUsage{TotalTokens: new(int64(5))}})}
-		got, err := (Runner{Sessions: m}).Run(t.Context(), Request{Create: session.CreateOpts{Workspace: "ws"}, TokenLimit: 4})
+		m := &fakeManager{
+			events: events(
+				acp.AgentEvent{
+					Type:  acp.EventTypeAgentMessage,
+					Text:  "partial",
+					Usage: &acp.TokenUsage{TotalTokens: new(int64(5))},
+				},
+			),
+		}
+		got, err := (Runner{Sessions: m}).Run(
+			t.Context(),
+			Request{Create: session.CreateOpts{Workspace: "ws"}, TokenLimit: 4},
+		)
 		if err != nil || got.Status != "budget_exceeded" || got.StopReason != "budget" || got.Text != "" {
 			t.Fatalf("result = %+v, error = %v", got, err)
 		}
-		if !reflect.DeepEqual(m.calls, []string{"create", "prompt", "cancel", "stop", "archive"}) {
+		if m.cause != session.CauseFailed ||
+			!reflect.DeepEqual(m.calls, []string{"create", "prompt", "cancel", "stop", "archive"}) {
 			t.Fatalf("calls = %v", m.calls)
 		}
 	})
@@ -127,4 +157,50 @@ func TestRunnerLifecycle(t *testing.T) {
 			t.Fatalf("error = %v", err)
 		}
 	})
+}
+
+func TestRunnerFailures(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		event acp.AgentEvent
+	}{
+		{"error event", acp.AgentEvent{Type: acp.EventTypeError, Error: "provider failed"}},
+		{"unsuccessful done", acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonMaxTokens}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := &fakeManager{
+				events: events(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "partial"}, tc.event),
+			}
+			got, err := (Runner{Sessions: m}).Run(t.Context(), Request{Create: session.CreateOpts{Workspace: "ws"}})
+			if err == nil || got.Status == "completed" || got.Text != "" || m.cause != session.CauseFailed {
+				t.Fatalf("result = %+v, error = %v, cause = %v", got, err, m.cause)
+			}
+		})
+	}
+	for _, operation := range []string{"create", "bind", "prompt", "stop", "archive"} {
+		t.Run(operation, func(t *testing.T) {
+			t.Parallel()
+			sentinel := errors.New("sentinel")
+			m := &fakeManager{events: events()}
+			req := Request{Create: session.CreateOpts{Workspace: "ws"}}
+			switch operation {
+			case "create":
+				m.createErr = sentinel
+			case "bind":
+				req.OnCreated = func(string) error { return sentinel }
+			case "prompt":
+				m.promptErr = sentinel
+			case "stop":
+				m.stopErr = sentinel
+			case "archive":
+				m.archiveErr = sentinel
+			}
+			_, err := (Runner{Sessions: m}).Run(t.Context(), req)
+			if !errors.Is(err, sentinel) || !strings.Contains(err.Error(), operation) {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
 }
