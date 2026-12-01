@@ -6044,6 +6044,9 @@
             },
             "type": "array"
           },
+          "choices_only": {
+            "type": "boolean"
+          },
           "deadline": {
             "format": "date-time",
             "nullable": true,
@@ -6062,6 +6065,7 @@
         "required": [
           "agent_name",
           "asked_at",
+          "choices_only",
           "deadline",
           "question",
           "request_id",

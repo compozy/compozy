@@ -71,6 +71,7 @@ function clarification(overrides: Partial<ClarificationPending> = {}): Clarifica
     request_id: "clarify-1",
     question: "Where should the marker stories live?",
     choices: ["packages/ui (shared primitive)", "web/src/systems/session"],
+    choices_only: true,
     asked_at: "2026-07-19T20:00:00Z",
     deadline: "2026-07-19T20:05:00Z",
     ...overrides,

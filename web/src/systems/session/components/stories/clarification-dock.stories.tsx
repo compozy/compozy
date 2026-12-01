@@ -12,6 +12,7 @@ const boundedClarification: ClarificationPending = {
   request_id: "req-release-path",
   question: "Which release path should the payout migration use?",
   choices: ["Canary", "Immediate", "Hold for review"],
+  choices_only: true,
   asked_at: "2026-07-19T20:00:00Z",
   deadline: "2026-07-19T20:05:00Z",
 };
@@ -22,6 +23,7 @@ const freeTextClarification: ClarificationPending = {
   request_id: "req-release-name",
   question: "What should the release be called?",
   choices: [],
+  choices_only: false,
   asked_at: "2026-07-19T20:00:00Z",
   deadline: "2026-07-19T20:10:00Z",
 };
@@ -50,6 +52,7 @@ const multilineClarification: ClarificationPending = {
     "Confirm?",
   ].join("\n"),
   choices: ["Yes, create it", "Change settings", "Cancel"],
+  choices_only: true,
   asked_at: "2026-07-19T20:00:00Z",
   deadline: "2026-07-19T20:05:00Z",
 };

@@ -169,3 +169,8 @@ The provider-specific 30-second return in the original report remains a Codex re
 daemon's 30-second keepalive interval does not expire the card. If the provider stops waiting for
 the tool before the daemon settles the issuing run, an answer in that interval still takes the tool
 result path. The daemon has no acknowledgment of whether the provider used that result.
+
+QA impact 2026-12-01 — clarify-text: verify the pending GET always includes a boolean
+`choices_only`, and answer a question with choices using custom text when false. Verify a
+choices-only provider rejects text, and durable clarification events do not expose the field.
+Integration QA owns this walk.
