@@ -222,6 +222,19 @@
         }
     },
     {
+        "constant": "HostAPIMethodConversationsDay",
+        "wire": "conversations/day",
+        "family": "core",
+        "params": {
+            "name": "ConversationsDayParams",
+            "value": "apicontract.ConversationsDayParams{}"
+        },
+        "result": {
+            "name": "ConversationsDayResult",
+            "value": "apicontract.ConversationsDayResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodObserveHealth",
         "wire": "observe/health",
         "family": "core",

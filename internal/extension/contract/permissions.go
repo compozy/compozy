@@ -96,6 +96,7 @@ var consentByHostAPIMethod = map[string]string{
 	"sessions/soul/refresh":      "soul.write",
 	"sessions/status":            permissionSessionRead,
 	"sessions/status/get":        permissionSessionRead,
+	"conversations/day":          permissionSessionRead,
 	"sessions/stop":              permissionSessionWrite,
 	"sessions/archive":           permissionSessionWrite,
 	"sessions/unarchive":         permissionSessionWrite,

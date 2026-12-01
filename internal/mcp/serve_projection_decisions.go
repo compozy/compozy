@@ -28,6 +28,7 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 	extensionprotocol.HostAPIMethodSessionsSoulRefresh:   {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsHealthGet:     {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsStatusGet:     {Publish: true},
+	extensionprotocol.HostAPIMethodConversationsDay:      {Publish: true},
 	extensionprotocol.HostAPIMethodObserveHealth: {
 		Reason: "observe is outside the approved MCP families",
 	},
