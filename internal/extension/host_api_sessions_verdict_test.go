@@ -1,0 +1,207 @@
+package extensionpkg
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/config"
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+)
+
+type verdictTestManager struct {
+	recordingHostAPISessionManager
+	mu                sync.Mutex
+	creates           []session.CreateOpts
+	prompts           []session.PromptOpts
+	stopped, archived int
+	events            chan acp.AgentEvent
+	promptErr         error
+	entered           chan struct{}
+}
+
+func (m *verdictTestManager) Create(_ context.Context, opts *session.CreateOpts) (*session.Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.creates = append(m.creates, *opts)
+	return &session.Session{ID: "verdict", WorkspaceID: opts.Workspace}, nil
+}
+func (m *verdictTestManager) PromptWithOpts(_ context.Context, _ string, opts session.PromptOpts) (<-chan acp.AgentEvent, error) {
+	m.mu.Lock()
+	m.prompts = append(m.prompts, opts)
+	m.mu.Unlock()
+	if m.entered != nil {
+		m.entered <- struct{}{}
+	}
+	return m.events, m.promptErr
+}
+func (m *verdictTestManager) CancelPrompt(context.Context, string) (session.PromptCancelResult, error) {
+	return session.PromptCancelResult{}, nil
+}
+func (m *verdictTestManager) StopWithCause(context.Context, string, session.StopCause, string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stopped++
+	return nil
+}
+func (m *verdictTestManager) Archive(context.Context, string, string) (*session.Info, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.archived++
+	return &session.Info{}, nil
+}
+func verdictEvents(events ...acp.AgentEvent) chan acp.AgentEvent {
+	ch := make(chan acp.AgentEvent, len(events))
+	for _, event := range events {
+		ch <- event
+	}
+	close(ch)
+	return ch
+}
+
+func TestHostAPISessionsVerdict(t *testing.T) {
+	env := newHostAPITestEnv(t)
+	env.grant("judge", []string{"sessions/verdict"}, nil)
+	env.grant("denied", nil, nil)
+	m := &verdictTestManager{}
+	env.handler.sessions = m
+	params := map[string]any{"agent": "coder", "prompt": "review", "contract": "contract"}
+	t.Run("consent", func(t *testing.T) {
+		_, err := env.call(t, "denied", "sessions/verdict", params)
+		assertRPCErrorCode(t, err, CapabilityDeniedCode)
+		if len(m.creates) != 0 {
+			t.Fatal("denied call created a session")
+		}
+	})
+	t.Run("validation", func(t *testing.T) {
+		for _, p := range []map[string]any{{"prompt": "x"}, {"agent": "x"}, {"agent": "x", "prompt": strings.Repeat("x", 1<<20+1)}, {"agent": "x", "prompt": "x", "timeout_ms": -1}, {"agent": "x", "prompt": "x", "timeout_ms": 1800001}, {"agent": "x", "prompt": "x", "max_tokens": -1}} {
+			_, err := env.call(t, "judge", "sessions/verdict", p)
+			assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+		}
+		if len(m.creates) != 0 {
+			t.Fatal("invalid call created a session")
+		}
+	})
+	t.Run("provenance", func(t *testing.T) {
+		env.handler.clarify = &hostAPIClarifyRuntime{invocations: map[string]hostAPIClarifyInvocation{"foreign": {extensionName: "other", sessionID: "parent"}, "valid": {extensionName: "judge", sessionID: "parent"}}}
+		for _, id := range []string{"unknown", "foreign"} {
+			_, err := env.call(t, "judge", "sessions/verdict", map[string]any{"agent": "coder", "prompt": "x", "invocation_id": id})
+			assertRPCErrorCode(t, err, HostAPINotFoundCode)
+		}
+		if len(m.creates) != 0 {
+			t.Fatal("invalid provenance created a session")
+		}
+		m.events = verdictEvents()
+		_, err := env.call(t, "judge", "sessions/verdict", map[string]any{"agent": "coder", "prompt": "x", "invocation_id": "valid"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.creates[0].ProvenanceParentSessionID != "parent" {
+			t.Fatalf("creation: %+v", m.creates[0])
+		}
+	})
+	t.Run("result and creation", func(t *testing.T) {
+		m.events = verdictEvents(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "a"}, acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "b", Usage: &acp.TokenUsage{TotalTokens: new(int64(4))}})
+		result, err := env.call(t, "judge", "sessions/verdict", params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got extensioncontract.SessionsVerdictResult
+		decodeResult(t, result, &got)
+		if got.Text != "ab" || got.Tokens == nil || *got.Tokens != 4 || !got.TokensReported || got.Status != "completed" || got.StopReason != "completed" || got.DurationMS < 0 {
+			t.Fatalf("result: %+v", got)
+		}
+		c := m.creates[len(m.creates)-1]
+		p := m.prompts[len(m.prompts)-1]
+		if c.Type != session.SessionTypeSystem || c.RuntimeMode != session.RuntimeModeVerdictOnly || c.Permissions != config.PermissionModeDenyAll || c.Origin.Kind != workspaceaccess.ActorExtension || c.Origin.ID != "judge" || c.PromptOverlay != "contract" || c.ContractOverlay != "contract" || p.Message != "review" || p.TurnSource != session.TurnSourceUser {
+			t.Fatalf("create: %+v prompt: %+v", c, p)
+		}
+	})
+	t.Run("no usage and budget", func(t *testing.T) {
+		m.events = verdictEvents()
+		result, err := env.call(t, "judge", "sessions/verdict", params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got extensioncontract.SessionsVerdictResult
+		decodeResult(t, result, &got)
+		if got.Tokens != nil || got.TokensReported {
+			t.Fatalf("result: %+v", got)
+		}
+		m.events = verdictEvents(acp.AgentEvent{Usage: &acp.TokenUsage{TotalTokens: new(int64(5))}})
+		result, err = env.call(t, "judge", "sessions/verdict", map[string]any{"agent": "coder", "prompt": "x", "max_tokens": 4})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decodeResult(t, result, &got)
+		if got.Status != "budget_exceeded" || got.StopReason != "budget" {
+			t.Fatalf("result: %+v", got)
+		}
+	})
+	t.Run("teardown", func(t *testing.T) {
+		for _, mode := range []string{"error", "cancel", "timeout"} {
+			beforeStop, beforeArchive := m.stopped, m.archived
+			m.events = make(chan acp.AgentEvent)
+			m.entered = make(chan struct{}, 1)
+			m.promptErr = nil
+			ctx, cancel := context.WithCancel(t.Context())
+			p := map[string]any{"agent": "coder", "prompt": "x"}
+			if mode == "timeout" {
+				p["timeout_ms"] = 1
+			}
+			if mode == "error" {
+				m.promptErr = errors.New("prompt failed")
+			}
+			if mode == "cancel" {
+				go func() { <-m.entered; cancel() }()
+			}
+			_, err := env.callWithContext(ctx, t, "judge", "sessions/verdict", p)
+			cancel()
+			if err == nil {
+				t.Fatalf("%s: expected error", mode)
+			}
+			if m.stopped != beforeStop+1 || m.archived != beforeArchive+1 {
+				t.Fatalf("%s: cleanup %d %d", mode, m.stopped, m.archived)
+			}
+		}
+	})
+	t.Run("concurrency", func(t *testing.T) {
+		m.promptErr = nil
+		m.events = make(chan acp.AgentEvent)
+		m.entered = make(chan struct{}, 2)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 2)
+		for range 2 {
+			go func() { _, err := env.callWithContext(ctx, t, "judge", "sessions/verdict", params); done <- err }()
+		}
+		for range 2 {
+			select {
+			case <-m.entered:
+			case <-time.After(5 * time.Second):
+				cancel()
+				t.Fatal("calls did not enter")
+			}
+		}
+		third := make(chan error, 1)
+		go func() { _, err := env.callWithContext(ctx, t, "judge", "sessions/verdict", params); third <- err }()
+		select {
+		case err := <-third:
+			assertRPCErrorCode(t, err, HostAPIRateLimitedCode)
+			if data := decodeRPCData(t, err); data["reason"] != "resource_exhausted" {
+				t.Fatalf("backpressure data: %v", data)
+			}
+		case <-time.After(time.Second):
+			cancel()
+			t.Fatal("third call queued")
+		}
+		cancel()
+		<-done
+		<-done
+	})
+}
