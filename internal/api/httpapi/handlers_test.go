@@ -4098,6 +4098,18 @@ func TestRequestLoggingClientIdentity(t *testing.T) {
 	}
 }
 
+func TestRequestLoggingOmitsTerminalTicket(t *testing.T) {
+	var logs bytes.Buffer
+	engine := gin.New()
+	engine.Use(requestLoggingMiddleware(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+	engine.GET("/api/terminals/:id/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
+	req := httptest.NewRequest(http.MethodGet, "/api/terminals/example/stream?ticket=secret-ticket-value", http.NoBody)
+	engine.ServeHTTP(httptest.NewRecorder(), req)
+	if strings.Contains(logs.String(), "secret-ticket-value") {
+		t.Fatal("ticket appeared in request log")
+	}
+}
+
 func TestRequestLoggingLevels(t *testing.T) {
 	t.Parallel()
 	t.Run("Should record a disconnected HTTP client as 499", func(t *testing.T) {

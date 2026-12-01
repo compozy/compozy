@@ -132,7 +132,7 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/workspaces/" + registered.ID + "/terminals/" +
 			createResponse.Terminal.ID + "/stream?mode=write&flow=ack&ticket=" + ticketResponse.Ticket
 		dialer := websocket.Dialer{Subprotocols: []string{terminalwire.Subprotocol}}
-		headers := http.Header{"Origin": []string{server.URL}}
+		headers := http.Header{"Host": []string{"10.0.2.2"}}
 		conn, response, err := dialer.Dial(wsURL, headers)
 		if err != nil {
 			if response != nil && response.Body != nil {
@@ -147,6 +147,9 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 				t.Errorf("websocket Close() error = %v", err)
 			}
 		})
+		if response.StatusCode != http.StatusSwitchingProtocols {
+			t.Fatalf("upgrade status = %d, want 101", response.StatusCode)
+		}
 		if conn.Subprotocol() != terminalwire.Subprotocol {
 			t.Fatalf("negotiated subprotocol = %q, want %q", conn.Subprotocol(), terminalwire.Subprotocol)
 		}

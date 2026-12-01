@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/compozy/compozy/internal/api/requestorigin"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -55,7 +56,7 @@ func (s *Server) appTokenAuthMiddleware() gin.HandlerFunc {
 
 func (s *Server) admitAppTokenRequest(c *gin.Context, limiter *remotehost.AuthFailureLimiter) {
 	origin := strings.TrimSpace(c.GetHeader("Origin"))
-	_, ownOrigin := resolveAllowedOrigin(origin, requestSchemeForTarget(c.Request, false), c.Request.Host, s.host)
+	_, ownOrigin := resolveAllowedOrigin(origin, requestorigin.RequestSchemeForTarget(c.Request, false), c.Request.Host, s.host)
 	foreign := origin != "" && !ownOrigin
 	secret := appTokenBearer(c.Request)
 	if !foreign && !apptoken.HasPrefix(secret) {

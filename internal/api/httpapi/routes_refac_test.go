@@ -18,6 +18,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func TestHandlerBoundHostReachesCore(t *testing.T) {
+	t.Parallel()
+	cfg := &handlerConfig{boundHost: "127.0.0.1:4321", config: compozyconfig.Config{HTTP: compozyconfig.HTTPConfig{Host: "localhost"}}}
+	handlers := newHandlers(cfg)
+	if handlers.boundHost != handlerBoundHost(cfg) || handlers.Config.HTTP.Host != handlers.boundHost {
+		t.Fatalf("bound host %q, core host %q", handlers.boundHost, handlers.Config.HTTP.Host)
+	}
+}
+
 // UT-039. Safety Invariants 5, 11 and 20.
 // The HTTP route table owns scope enforcement and remote rejection before the SPA.
 func TestRemoteOperatorRoutes(t *testing.T) {
