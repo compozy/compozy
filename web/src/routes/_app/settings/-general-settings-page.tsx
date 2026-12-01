@@ -39,6 +39,7 @@ import {
   EditorCommandSection,
   MemoryReportRow,
   RedactionSection,
+  TimezoneSection,
 } from "./-general-daemon-sections";
 import { SessionDefaultsGroup } from "./-general-session-defaults";
 import { generalUpdateNeedsAttention } from "./-general-update-attention";
@@ -438,6 +439,12 @@ export function GeneralSettingsPage() {
           }
         />
       </SettingsGroup>
+
+      <TimezoneSection
+        draft={draft}
+        setDraft={setDraft}
+        hostTimezone={envelope.runtime.host_timezone}
+      />
 
       <RedactionSection draft={draft} setDraft={setDraft} />
 

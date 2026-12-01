@@ -117,6 +117,7 @@ func (s *service) buildAutomationSection(
 	}
 
 	runtime.HostTimezone = compozyconfig.HostTimezone()
+	runtime.InheritedTimezone = (&compozyconfig.Config{Defaults: cfg.Defaults}).AutomationTimezone()
 	return AutomationSection{
 		Config: AutomationSettings{
 			Enabled:           cfg.Automation.Enabled,

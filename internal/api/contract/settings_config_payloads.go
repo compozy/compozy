@@ -27,6 +27,9 @@ type SettingsGeneralConfigPayload struct {
 	Terminal         SettingsTerminalPayload `json:"terminal"`
 	// Desktop mirrors the machine-only [desktop] block. Omitted on update to keep the current value.
 	Desktop *SettingsDesktopPayload `json:"desktop,omitzero"`
+	// Timezone mirrors defaults.timezone, the user's IANA zone. Omitted on update to keep the
+	// current value; "" removes it so the zone resolves from the host.
+	Timezone *string `json:"timezone,omitempty"`
 }
 
 // SettingsDesktopPayload projects the [desktop] block read by the desktop app.
@@ -137,7 +140,8 @@ type SettingsSkillsConfigPayload struct {
 }
 
 type SettingsAutomationConfigPayload struct {
-	Enabled           bool                            `json:"enabled"`
+	Enabled bool `json:"enabled"`
+	// Timezone is the explicit automation.timezone override; "" inherits defaults.timezone.
 	Timezone          string                          `json:"timezone"`
 	MaxConcurrentJobs int                             `json:"max_concurrent_jobs"`
 	DefaultFireLimit  automationmodel.FireLimitConfig `json:"default_fire_limit"`
@@ -197,19 +201,22 @@ type SettingsDaemonRuntimePayload struct {
 	ActiveAgents   int        `json:"active_agents"`
 	TotalSessions  int        `json:"total_sessions"`
 	Version        string     `json:"version,omitempty"`
+	HostTimezone   string     `json:"host_timezone,omitempty"`
 }
 
 type SettingsAutomationRuntimePayload struct {
-	HostTimezone     string     `json:"host_timezone,omitempty"`
-	Available        bool       `json:"available"`
-	Running          bool       `json:"running"`
-	SchedulerRunning bool       `json:"scheduler_running"`
-	JobTotal         int        `json:"job_total"`
-	JobEnabled       int        `json:"job_enabled"`
-	TriggerTotal     int        `json:"trigger_total"`
-	TriggerEnabled   int        `json:"trigger_enabled"`
-	NextFire         *time.Time `json:"next_fire,omitempty"`
-	LastSyncedAt     *time.Time `json:"last_synced_at,omitempty"`
+	HostTimezone string `json:"host_timezone,omitempty"`
+	// InheritedTimezone is the schedule zone used while automation.timezone is unset.
+	InheritedTimezone string     `json:"inherited_timezone,omitempty"`
+	Available         bool       `json:"available"`
+	Running           bool       `json:"running"`
+	SchedulerRunning  bool       `json:"scheduler_running"`
+	JobTotal          int        `json:"job_total"`
+	JobEnabled        int        `json:"job_enabled"`
+	TriggerTotal      int        `json:"trigger_total"`
+	TriggerEnabled    int        `json:"trigger_enabled"`
+	NextFire          *time.Time `json:"next_fire,omitempty"`
+	LastSyncedAt      *time.Time `json:"last_synced_at,omitempty"`
 }
 
 type SettingsObservabilityRuntimePayload struct {

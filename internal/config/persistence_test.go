@@ -19,15 +19,26 @@ import (
 func TestEditConfigOverlayInitialTimezone(t *testing.T) {
 	// not parallel: each case controls the process TZ environment for first-config detection.
 	for _, tc := range []struct {
-		name     string
-		tz       string
-		existing *string
-		want     string
+		name         string
+		tz           string
+		existing     *string
+		wantUser     string
+		wantSchedule string
 	}{
-		{name: "Should persist the host zone for a new user config", tz: "America/Sao_Paulo", want: "America/Sao_Paulo"},
-		{name: "Should fall back to UTC for an invalid host zone", tz: "Invalid/Zone", want: "UTC"},
-		{name: "Should preserve UTC for an existing empty config", tz: "America/Sao_Paulo", existing: new(""), want: "UTC"},
-		{name: "Should preserve an explicit zone on reinstall", tz: "America/Sao_Paulo", existing: new("[automation]\ntimezone = \"Europe/London\"\n"), want: "Europe/London"},
+		{
+			name: "Should persist the host zone as the global zone for a new user config", tz: "America/Sao_Paulo",
+			wantUser: "America/Sao_Paulo", wantSchedule: "America/Sao_Paulo",
+		},
+		{name: "Should fall back to UTC for an invalid host zone", tz: "Invalid/Zone", wantUser: "UTC", wantSchedule: "UTC"},
+		{
+			name: "Should keep UTC schedules for an existing empty config", tz: "America/Sao_Paulo", existing: new(""),
+			wantUser: "America/Sao_Paulo", wantSchedule: "UTC",
+		},
+		{
+			name: "Should preserve an explicit automation zone on reinstall", tz: "America/Sao_Paulo",
+			existing: new("[automation]\ntimezone = \"Europe/London\"\n"),
+			wantUser: "Europe/London", wantSchedule: "Europe/London",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("TZ", tc.tz)
@@ -42,27 +53,36 @@ func TestEditConfigOverlayInitialTimezone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.Automation.Timezone != tc.want {
-				t.Fatalf("timezone = %q, want %q", cfg.Automation.Timezone, tc.want)
+			if cfg.UserTimezone() != tc.wantUser || cfg.AutomationTimezone() != tc.wantSchedule {
+				t.Fatalf("zones = %q/%q, want %q/%q", cfg.UserTimezone(), cfg.AutomationTimezone(), tc.wantUser, tc.wantSchedule)
 			}
 			reloaded, err := LoadGlobalConfig(homePaths)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if reloaded.Automation.Timezone != tc.want {
-				t.Fatalf("persisted timezone = %q, want %q", reloaded.Automation.Timezone, tc.want)
+			if reloaded.UserTimezone() != tc.wantUser || reloaded.AutomationTimezone() != tc.wantSchedule {
+				t.Fatalf(
+					"persisted zones = %q/%q, want %q/%q",
+					reloaded.UserTimezone(), reloaded.AutomationTimezone(), tc.wantUser, tc.wantSchedule,
+				)
 			}
 			if tc.existing == nil {
 				contents, err := os.ReadFile(homePaths.ConfigFile)
 				if err != nil {
 					t.Fatal(err)
 				}
-				var persisted struct{ Automation struct{ Timezone string } }
+				var persisted struct {
+					Defaults   struct{ Timezone string }
+					Automation struct{ Timezone *string }
+				}
 				if _, err := burnttoml.Decode(string(contents), &persisted); err != nil {
 					t.Fatal(err)
 				}
-				if persisted.Automation.Timezone != tc.want {
-					t.Fatalf("explicit timezone = %q, want %q", persisted.Automation.Timezone, tc.want)
+				if persisted.Defaults.Timezone != tc.wantUser {
+					t.Fatalf("defaults.timezone = %q, want %q", persisted.Defaults.Timezone, tc.wantUser)
+				}
+				if persisted.Automation.Timezone != nil {
+					t.Fatalf("automation.timezone = %q, want it unwritten", *persisted.Automation.Timezone)
 				}
 			}
 		})

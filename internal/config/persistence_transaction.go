@@ -50,9 +50,10 @@ func EditConfigOverlayAndApply(
 	if err != nil {
 		return Config{}, err
 	}
-	// Existing overlays retain the UTC loader default so scheduled jobs never shift on upgrade.
+	// A new global config records the host zone as the user zone; automation inherits it. Existing
+	// overlays are never rewritten, so their schedules keep the zone they resolved to before.
 	if !existed && target.kind == WriteTargetGlobalConfig {
-		if err := editor.SetValue([]string{"automation", "timezone"}, cmp.Or(HostTimezone(), "UTC")); err != nil {
+		if err := editor.SetValue([]string{"defaults", "timezone"}, cmp.Or(HostTimezone(), "UTC")); err != nil {
 			return Config{}, err
 		}
 	}

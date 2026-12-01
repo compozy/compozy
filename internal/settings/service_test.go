@@ -4413,6 +4413,55 @@ func TestUpdateSectionRestartRequiredSections(t *testing.T) {
 	}
 }
 
+// Invariant: General writes defaults.timezone, and an empty Automation zone removes the
+// automation.timezone override so schedules inherit the global zone the section reports.
+// Owning layer: settings section update/read service.
+func TestUpdateSectionTimezones(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should write the global zone and let a cleared automation zone inherit it", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		service := testService(t, homePaths, Dependencies{})
+		cfg, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() error = %v", err)
+		}
+		general := generalSettingsFromConfig(&cfg)
+		general.Timezone = new("Europe/Paris")
+		if _, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
+			Section: SectionGeneral, General: &general,
+		}); err != nil {
+			t.Fatalf("UpdateSection(general) error = %v", err)
+		}
+		automation := automationSettingsFromConfig(&cfg)
+		automation.Timezone = ""
+		if _, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
+			Section: SectionAutomation, Automation: &automation,
+		}); err != nil {
+			t.Fatalf("UpdateSection(automation) error = %v", err)
+		}
+
+		reloaded, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() after saves error = %v", err)
+		}
+		if reloaded.Defaults.Timezone != "Europe/Paris" || reloaded.Automation.Timezone != "" {
+			t.Fatalf("zones = defaults %q, automation %q; want Europe/Paris and unset",
+				reloaded.Defaults.Timezone, reloaded.Automation.Timezone)
+		}
+		envelope, err := service.GetSection(t.Context(), SectionRequest{Section: SectionAutomation})
+		if err != nil {
+			t.Fatalf("GetSection(automation) error = %v", err)
+		}
+		if got := envelope.Automation.Runtime.InheritedTimezone; got != "Europe/Paris" {
+			t.Fatalf("InheritedTimezone = %q, want Europe/Paris", got)
+		}
+	})
+}
+
 func TestUpdateSectionObservabilityPreservesOTelExportBlock(t *testing.T) {
 	t.Parallel()
 

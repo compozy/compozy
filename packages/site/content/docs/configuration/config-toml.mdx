@@ -80,7 +80,7 @@ CompozyOS archives them on load instead of failing; see
 | `[extensions.sources.*]`             | Published extension source availability and endpoints.                                 | GitHub and git enabled, `https://api.github.com`                                                      |
 | `[extensions.dev]`                   | CLI-side extension dev-loop poll cadence.                                              | `watch_interval = "2s"`                                                                               |
 | `[extensions.resources]`             | Resource kinds, scope ceiling, and rate limits for extension-published resources.      | unrestricted kinds and scope, rate limits off                                                         |
-| `[automation]`                       | Automation scheduler defaults.                                                         | enabled, host time zone for new configs, 5 concurrent jobs                                            |
+| `[automation]`                       | Automation scheduler defaults.                                                         | enabled, schedules in `defaults.timezone` unless overridden, 5 concurrent jobs                        |
 | `[[automation.jobs]]`                | Scheduled automation jobs.                                                             | empty list                                                                                            |
 | `[[automation.triggers]]`            | Event-driven automation triggers.                                                      | empty list                                                                                            |
 | `[loops]`                            | Daemon reconciliation cadence for terminal Loop execution records.                     | `reconcile_interval = "1m"`                                                                           |
@@ -290,6 +290,8 @@ provider = "claude"
 # Optional: model and reasoning effort for sessions that resolve that provider.
 model = "claude-opus-5"
 reasoning_effort = "high"
+# Your IANA time zone. Agents show times in it and schedules inherit it.
+timezone = "America/Sao_Paulo"
 
 [roles.coordinator]
 # Coordinator is a virtual builtin when agent is omitted. It is disabled by default.
@@ -622,7 +624,8 @@ max_scope = "workspace"
 
 [automation]
 enabled = true
-timezone = "America/Sao_Paulo" # Example: choose your local IANA zone
+# Optional: run schedules in a zone other than defaults.timezone.
+# timezone = "UTC"
 max_concurrent_jobs = 5
 default_fire_limit = { max = 12, window = "1h" }
 
@@ -1145,6 +1148,12 @@ browser-mode behavior.
 | `provider`         | string | empty     | Built-in provider name or configured provider key.                                   | Provider selected when an `AGENT.md` omits `provider`. Empty is valid until an agent without provider is resolved.                                                       |
 | `model`            | string | empty     | A model ID of `provider`. Requires `provider`.                                       | Model for sessions whose provider comes from `defaults.provider` and whose agent omits `model`. Empty uses the provider's `models.default`.                              |
 | `reasoning_effort` | string | empty     | An effort identifier such as `low`, `medium`, `high`, or `max`. Requires `provider`. | Reasoning for those same sessions when the model is not agent-authored. Empty uses the model's curated default. Skipped for a provider that applies no reasoning effort. |
+| `timezone`         | string | Host zone for new configs; `UTC` fallback | IANA timezone loadable by Go, such as `UTC` or `America/Sao_Paulo`.                  | Your time zone. Agents receive it in the situation context `clock` block, and automation schedules inherit it unless `automation.timezone` is set.                         |
+
+`timezone` is the user's time zone for CompozyOS as a whole. When it is unset, agents use an explicit
+`automation.timezone`, then the detected host zone, then `UTC`. Set it in **Settings → General → Time
+zone** or with `compozy config set defaults.timezone America/Sao_Paulo`. Agents see every other
+timestamp in UTC and convert it with the zone and offset in the `clock` block.
 
 `model` and `reasoning_effort` belong to `provider`. An agent that names its own provider never
 inherits them, and an explicit session runtime (`--provider`, `--model`, `--reasoning-effort`, or the
@@ -2434,16 +2443,20 @@ requires positive `requests` and `window`, and a non-negative `queue`.
 | Field                 | Type    | Default                                   | Valid values                                                        | Description                                                                         |
 | --------------------- | ------- | ----------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `enabled`             | boolean | `true`                                    | `true` or `false`                                                   | Enables config-defined automation jobs and triggers.                                |
-| `timezone`            | string  | Host zone for new configs; `UTC` fallback | IANA timezone loadable by Go, such as `UTC` or `America/Sao_Paulo`. | Schedule timezone for automation.                                                   |
+| `timezone`            | string  | `defaults.timezone`, else `UTC`           | IANA timezone loadable by Go, such as `UTC` or `America/Sao_Paulo`. | Optional schedule timezone override.                                                |
 | `max_concurrent_jobs` | integer | `5`                                       | Positive integer.                                                   | Global automation concurrency cap.                                                  |
 | `default_fire_limit`  | object  | `{ max = 12, window = "1h" }`             | `max` positive, `window` positive Go duration.                      | Default rolling fire limit copied into jobs and triggers that omit their own limit. |
 
-New user configs persist the detected IANA time zone of the machine running CompozyOS. If detection
-fails, they persist `UTC`. Existing configs without `automation.timezone` continue using `UTC`;
-upgrading or running the installer again does not shift existing schedules.
+Schedules use `automation.timezone` when it is set, otherwise `defaults.timezone`, otherwise `UTC`.
+New user configs persist the detected IANA time zone of the machine running CompozyOS in
+`defaults.timezone` (or `UTC` if detection fails) and leave `automation.timezone` unset, so schedules
+follow your time zone. Existing configs without either key continue using `UTC`, and configs with an
+explicit `automation.timezone` keep it; upgrading or running the installer again does not shift
+existing schedules.
 
-Choose **Settings → Automation → Schedule time zone**, or run
-`compozy config set automation.timezone America/Sao_Paulo` with your local IANA zone. The Settings
+Choose **Settings → Automation → Schedule time zone** to override the zone, or **Use your CompozyOS
+time zone** to clear the override. The CLI equivalent is
+`compozy config set automation.timezone America/Sao_Paulo`. The Settings
 shortcut uses the machine running CompozyOS, including when you connect remotely; it does not use
 the browser's zone. The shortcut is absent when host detection is unavailable. Detection checks
 `TZ`, the system zone name, the `/etc/localtime` zoneinfo link, and `/etc/timezone`; unrecognized

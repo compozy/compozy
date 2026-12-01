@@ -21,14 +21,23 @@ New in the Automations spec (task 07; US-028–US-031). Covers the shell registr
 ## Schedule time zone regression
 
 - In a fresh isolated home with `TZ=America/Sao_Paulo`, create the first user config and confirm
-  `automation.timezone` is explicitly persisted as `America/Sao_Paulo`. A daily `30 8 * * *`
-  schedule must resolve to 08:30 in that zone.
-- Repeat with an invalid host zone and confirm an explicit `UTC` fallback without startup failure.
+  `defaults.timezone` is explicitly persisted as `America/Sao_Paulo` and `automation.timezone` is
+  not written. A daily `30 8 * * *` schedule must resolve to 08:30 in that zone.
+- Repeat with an invalid host zone and confirm an explicit `defaults.timezone = "UTC"` fallback
+  without startup failure.
 - On a host whose `/etc/localtime` links to an IANA zoneinfo file, repeat with `TZ=/etc/localtime`
   and `TZ=:/etc/localtime`: both must persist that zone. A nonexistent absolute zoneinfo path
   must fall back to UTC rather than infer a zone from its filename.
-- Open an existing config without the key, including an empty file, and repeat installation:
-  its effective zone must remain UTC. Preserve an explicit pre-existing zone as well.
+- Open an existing config without either key, including an empty file, and repeat installation:
+  its effective schedule zone must remain UTC while agents receive the detected host zone. Preserve
+  an explicit pre-existing `automation.timezone` as well; agents receive that zone too.
+- In Settings → General → Time zone, pick a zone and save: `config.toml` gains `defaults.timezone`,
+  and the next prompt's situation context carries `clock` with that zone, its UTC offset, and local
+  `now` while `session.created_at` stays UTC. CLI `config set defaults.timezone Mars/Olympus` must
+  fail validation.
+- In Settings → Automation with an override, choose **Use your CompozyOS time zone**: the picker
+  reads `<zone> (inherited)`, saving removes `automation.timezone`, and schedules use
+  `defaults.timezone` after restart.
 - In Settings → Automation, search for `Tokyo`, select `Asia/Tokyo`, save, and reopen. Verify the
   config read and automation sentence/preview use the saved zone.
 - Search the full IANA name `Etc/GMT+3`, which browsers omit from their standard zone list;

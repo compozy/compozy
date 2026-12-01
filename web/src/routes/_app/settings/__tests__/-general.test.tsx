@@ -109,6 +109,7 @@ const envelope = {
     desktop: { editor_command: "" } as { editor_command: string } | undefined,
     session_timeout: "0s",
     idle_release_after: "30m0s" as string | undefined,
+    timezone: "" as string | undefined,
     terminal: {
       default_shell: "",
       shell_integration: true,
@@ -138,6 +139,7 @@ const envelope = {
     socket: "~/.compozy/daemon.sock",
     total_sessions: 12,
     uptime_seconds: 3600,
+    host_timezone: "America/Sao_Paulo",
   },
 };
 
@@ -504,6 +506,23 @@ describe("GeneralSettingsPage", () => {
 
     fireEvent.change(input, { target: { value: "10m" } });
     expect(pageState.setDraft).toHaveBeenCalledTimes(1);
+  });
+
+  // Invariant: the global time zone row edits `defaults.timezone` (draft `timezone`) and offers
+  // the daemon host zone as a shortcut while the setting is unset.
+  it("Should write the machine time zone to the draft from the Time zone row", () => {
+    let nextDraft: Envelope["config"] = envelope.config;
+    pageState.setDraft.mockImplementation((update: SetStateAction<Envelope["config"] | null>) => {
+      const updated = typeof update === "function" ? update(envelope.config) : update;
+      if (updated !== null) nextDraft = updated;
+    });
+    render(<GeneralSettingsPage />);
+
+    expect(screen.getByRole("button", { name: "Your time zone" })).toHaveTextContent("Not set");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use this machine’s time zone (America/Sao_Paulo)" })
+    );
+    expect(nextDraft.timezone).toBe("America/Sao_Paulo");
   });
 
   it("shows the disabled sampling value when the interval is 0s", () => {

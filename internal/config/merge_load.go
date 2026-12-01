@@ -257,6 +257,9 @@ func (o defaultsOverlay) Apply(dst *DefaultsConfig) {
 	if o.ReasoningEffort != nil {
 		dst.ReasoningEffort = *o.ReasoningEffort
 	}
+	if o.Timezone != nil {
+		dst.Timezone = *o.Timezone
+	}
 }
 
 func (o agentsOverlay) Apply(dst *AgentsConfig) {

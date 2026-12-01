@@ -29,6 +29,28 @@ Owner: Windows desktop implementation, branch `feat/windows-desktop`.
 
 # Compozy Change Impact
 
+## Global time zone and agent clock (GH-2126)
+
+- **CLI / native tools:** `compozy config get|set|unset defaults.timezone` and `compozy__config_*`
+  accept the new key; it and `automation.timezone` validate through `time.LoadLocation`.
+  `config get automation.timezone` now reports the key as unset when it is not written, instead of
+  the former `UTC` loader default.
+- **HTTP / UDS:** additive only. `/agent/context` gains optional `clock`; `GET|PATCH
+  /api/settings/general` gains optional `config.timezone` (omit keeps, `""` clears) and
+  `runtime.host_timezone`; `GET /api/settings/automation` gains `runtime.inherited_timezone`, and an
+  empty `config.timezone` now clears the override. OpenAPI and generated clients co-ship.
+- **Configuration and compatibility:** `defaults.timezone` is restart-required like `defaults.*`.
+  Schedules resolve `automation.timezone`, then `defaults.timezone`, then `UTC`; agents resolve
+  `defaults.timezone`, then `automation.timezone`, then the host zone, then `UTC`. New user configs
+  write `defaults.timezone`; existing files are never rewritten, so no schedule shifts on upgrade.
+  Hooks and extension contracts are unchanged.
+- **Isolation:** the zone is global user config read from the daemon's live config; no workspace or
+  profile data crosses scopes.
+- **Web, docs, official skill:** Settings › General gains Time zone; Settings › Automation shows the
+  inherited zone and clears overrides with the shared `TimezonePicker`. The config reference,
+  automation schedules page, and `skills/compozy/references/{configuration,tools-and-skills}.md`
+  describe the keys and the clock block. QA owner: `TA-web-automations-shell-entry`.
+
 ## Sessions by computer
 
 - **CLI, HTTP, and UDS.** `compozy config get|set shell.sessions.computers` manages the global default.

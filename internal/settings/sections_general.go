@@ -16,6 +16,7 @@ func (s *service) buildGeneralSection(ctx context.Context, cfg *compozyconfig.Co
 		}
 		runtime = status
 	}
+	runtime.HostTimezone = compozyconfig.HostTimezone()
 
 	return GeneralSection{
 		Runtime: runtime,

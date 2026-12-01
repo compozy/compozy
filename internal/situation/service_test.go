@@ -132,6 +132,72 @@ func TestRenderPromptProvenanceCacheStability(t *testing.T) {
 	})
 }
 
+// Invariant: the clock section carries the user's zone, offset, and local time beside UTC session
+// timestamps, falls back to UTC for an unloadable zone, renders after provenance, and is absent
+// without a zone source. Owning layer: situation service and prompt renderer.
+func TestContextForSessionReportsUserClock(t *testing.T) {
+	t.Parallel()
+
+	info := &session.Info{
+		ID: "sess-1", AgentName: "coder", Provider: "codex", Type: session.SessionTypeUser,
+		State: session.StateActive, CreatedAt: fixedTime(), UpdatedAt: fixedTime(),
+	}
+	contextFor := func(t *testing.T, timezone func() string) contract.AgentContextPayload {
+		t.Helper()
+		payload, err := NewService(Deps{Now: fixedNow, Timezone: timezone}).ContextForSession(t.Context(), info)
+		if err != nil {
+			t.Fatalf("ContextForSession() error = %v", err)
+		}
+		return payload
+	}
+
+	t.Run("Should report the user zone and local time while keeping UTC timestamps", func(t *testing.T) {
+		t.Parallel()
+
+		payload := contextFor(t, func() string { return "America/Sao_Paulo" })
+		want := contract.AgentClockPayload{
+			Timezone: "America/Sao_Paulo", UTCOffset: "-03:00", Now: "2026-04-26T09:00:00-03:00",
+		}
+		if payload.Clock == nil || *payload.Clock != want {
+			t.Fatalf("Clock = %#v, want %#v", payload.Clock, want)
+		}
+		if payload.Session.CreatedAt.Location() != time.UTC {
+			t.Fatalf("Session.CreatedAt = %s, want UTC", payload.Session.CreatedAt)
+		}
+		rendered, err := RenderPrompt(&payload)
+		if err != nil {
+			t.Fatalf("RenderPrompt() error = %v", err)
+		}
+		assertOrder(t, rendered, []string{`"provenance"`, `"clock": {"timezone":"America/Sao_Paulo"`})
+	})
+
+	t.Run("Should fall back to UTC for an unloadable zone", func(t *testing.T) {
+		t.Parallel()
+
+		payload := contextFor(t, func() string { return "Mars/Olympus" })
+		want := contract.AgentClockPayload{Timezone: "UTC", UTCOffset: "+00:00", Now: "2026-04-26T12:00:00Z"}
+		if payload.Clock == nil || *payload.Clock != want {
+			t.Fatalf("Clock = %#v, want %#v", payload.Clock, want)
+		}
+	})
+
+	t.Run("Should omit the clock without a zone source", func(t *testing.T) {
+		t.Parallel()
+
+		payload := contextFor(t, nil)
+		if payload.Clock != nil {
+			t.Fatalf("Clock = %#v, want nil", payload.Clock)
+		}
+		rendered, err := RenderPrompt(&payload)
+		if err != nil {
+			t.Fatalf("RenderPrompt() error = %v", err)
+		}
+		if strings.Contains(rendered, `"clock"`) {
+			t.Fatalf("RenderPrompt() = %s, want no clock section", rendered)
+		}
+	})
+}
+
 func TestContextForSessionRuntimeIdentity(t *testing.T) {
 	t.Parallel()
 

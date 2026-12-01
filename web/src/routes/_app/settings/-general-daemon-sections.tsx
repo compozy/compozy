@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 
 import { SettingRow, SettingsGroup, type SettingsGeneralSection } from "@/systems/settings";
+import { TimezonePicker } from "@/systems/settings/components/timezone-picker";
 import { Input, Switch } from "@compozy/ui";
 
 type GeneralConfig = SettingsGeneralSection["config"];
@@ -93,6 +94,37 @@ export function EditorCommandSection({
               setDraft(prev => {
                 const current = prev ?? draft;
                 return { ...current, desktop: { editor_command: event.target.value } };
+              })
+            }
+          />
+        }
+      />
+    </SettingsGroup>
+  );
+}
+
+/** `defaults.timezone`: the zone agents present times in; schedules inherit it unless Automation overrides. */
+export function TimezoneSection({
+  draft,
+  setDraft,
+  hostTimezone,
+}: DraftSectionProps & { hostTimezone?: string }) {
+  return (
+    <SettingsGroup data-testid="settings-page-general-timezone" title="Time zone">
+      <SettingRow
+        data-testid="settings-page-general-timezone-row"
+        description="Agents show times in this zone. Scheduled automations use it unless Automation sets its own."
+        label="Your time zone"
+        control={
+          <TimezonePicker
+            aria-label="Your time zone"
+            data-testid="settings-page-general-timezone-picker"
+            value={draft.timezone ?? ""}
+            hostTimezone={hostTimezone}
+            onChange={timezone =>
+              setDraft(prev => {
+                const current = prev ?? draft;
+                return { ...current, timezone };
               })
             }
           />

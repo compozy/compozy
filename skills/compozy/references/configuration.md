@@ -311,11 +311,23 @@ choice shared by every workspace. `daemon`, `doctor`, and `update` ignore both i
 choice with `compozy profile use`; read `references/profiles.md` for the complete precedence and
 lifecycle contract.
 
+## Time Zone
+
+`defaults.timezone` is the user's IANA zone for CompozyOS as a whole. First creation of the user
+config writes the host's detected, loadable IANA zone there, or `UTC` if detection fails. Agents
+receive the zone in the situation context `clock` block (`timezone`, `utc_offset`, local `now`);
+every other context timestamp stays UTC, so convert those with the clock block and show times to
+the user in their zone. The agent zone resolves `defaults.timezone`, then an explicit
+`automation.timezone`, then the detected host zone, then `UTC`. Set it with
+`compozy config set defaults.timezone America/Sao_Paulo` or Settings → General → Time zone; both
+reject names Go cannot load.
+
 ## Automation Schedules
 
-Schedules use the single shared `automation.timezone`. First creation of the user config writes the
-host's detected, loadable IANA zone, or `UTC` if detection fails. Existing configs without the key
-retain UTC on upgrade and reinstall. Set a local IANA zone with
+Schedules use `automation.timezone` when it is set, else `defaults.timezone`, else `UTC`. The key is
+an optional override; Settings → Automation shows the inherited zone and can clear an override.
+Existing configs without either key retain UTC schedules on upgrade and reinstall, and an explicit
+`automation.timezone` written by an earlier release keeps its schedules. Set an override with
 `compozy config set automation.timezone America/Sao_Paulo` or the searchable Settings picker.
 Settings offers the daemon host zone (not the browser zone) and signals a mismatch; detection failure
 omits the shortcut. Review existing schedules before changing the shared zone. Keep cron in local

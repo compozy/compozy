@@ -116,6 +116,7 @@ func settingsDaemonRuntimePayload(value settingspkg.DaemonRuntimeStatus) contrac
 		ActiveAgents:   value.ActiveAgents,
 		TotalSessions:  value.TotalSessions,
 		Version:        strings.TrimSpace(value.Version),
+		HostTimezone:   value.HostTimezone,
 	}
 	if startedAt := optionalTime(value.StartedAt); startedAt != nil {
 		payload.StartedAt = startedAt
@@ -127,16 +128,17 @@ func settingsAutomationRuntimePayload(
 	value settingspkg.AutomationRuntimeStatus,
 ) contract.SettingsAutomationRuntimePayload {
 	return contract.SettingsAutomationRuntimePayload{
-		HostTimezone:     value.HostTimezone,
-		Available:        value.Available,
-		Running:          value.Running,
-		SchedulerRunning: value.SchedulerRunning,
-		JobTotal:         value.JobTotal,
-		JobEnabled:       value.JobEnabled,
-		TriggerTotal:     value.TriggerTotal,
-		TriggerEnabled:   value.TriggerEnabled,
-		NextFire:         cloneTimePointer(value.NextFire),
-		LastSyncedAt:     cloneTimePointer(value.LastSyncedAt),
+		HostTimezone:      value.HostTimezone,
+		InheritedTimezone: value.InheritedTimezone,
+		Available:         value.Available,
+		Running:           value.Running,
+		SchedulerRunning:  value.SchedulerRunning,
+		JobTotal:          value.JobTotal,
+		JobEnabled:        value.JobEnabled,
+		TriggerTotal:      value.TriggerTotal,
+		TriggerEnabled:    value.TriggerEnabled,
+		NextFire:          cloneTimePointer(value.NextFire),
+		LastSyncedAt:      cloneTimePointer(value.LastSyncedAt),
 	}
 }
 
