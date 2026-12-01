@@ -33,7 +33,9 @@ func reapBootVerdictSessions(ctx context.Context, sessions SessionManager, logge
 		// own stop detail identifies it, so the archive is retried instead of lost.
 		switch info.State {
 		case session.StateStopped:
-			if info.StopCause != session.CauseFailed || info.StopDetail != verdictReaperStopDetail {
+			// Persisted session metadata carries the stop detail but not the stop
+			// cause, so the detail is the only thing a restart can match on.
+			if info.StopDetail != verdictReaperStopDetail {
 				continue
 			}
 		case session.StateStarting, session.StateActive, session.StateStopping:

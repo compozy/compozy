@@ -53,10 +53,13 @@ func TestReapBootVerdictSessions(t *testing.T) {
 		{ID: "failure", VerdictOnly: true, State: session.StateActive},
 		{ID: "active", WorkspaceID: "ws", VerdictOnly: true, State: session.StateActive},
 		{ID: "stopped", WorkspaceID: "ws", VerdictOnly: true, State: session.StateStopped},
+		// Persisted metadata keeps the detail and drops the cause, so this mirrors a
+		// restart that stopped the session but could not archive it.
 		{
 			ID: "unarchived", WorkspaceID: "ws", VerdictOnly: true, State: session.StateStopped,
-			StopCause: session.CauseFailed, StopDetail: verdictReaperStopDetail,
+			StopDetail: verdictReaperStopDetail,
 		},
+		{ID: "completed-judge", WorkspaceID: "ws", VerdictOnly: true, State: session.StateStopped, StopDetail: "loop judge completed"},
 		{ID: "other", State: session.StateActive},
 		{ID: "terminal", VerdictOnly: true, State: "failed"},
 	}}
