@@ -15,6 +15,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/gate"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/session/verdict"
 	"github.com/compozy/compozy/internal/store"
 	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/toolruntime"
@@ -36,6 +37,18 @@ type loopJudgeSessionManager interface {
 	loopPromptSessionManager
 	PromptWithOpts(ctx context.Context, id string, opts session.PromptOpts) (<-chan acp.AgentEvent, error)
 	StopWithCause(ctx context.Context, id string, cause session.StopCause, detail string) error
+}
+
+type loopVerdictSessions struct{ loopJudgeSessionManager }
+
+func (s loopVerdictSessions) Archive(ctx context.Context, workspaceID, id string) (*session.Info, error) {
+	archiver, ok := s.loopJudgeSessionManager.(interface {
+		Archive(context.Context, string, string) (*session.Info, error)
+	})
+	if !ok {
+		return nil, errors.New("daemon: session archive is unavailable")
+	}
+	return archiver.Archive(ctx, workspaceID, id)
 }
 
 type loopCancellationSessionManager interface {
@@ -103,38 +116,13 @@ func (r *loopGateJudgeRunner) Judge(
 	}
 	opts.RuntimeMode = session.RuntimeModeVerdictOnly
 	opts.Permissions = compozyconfig.PermissionModeDenyAll
-	created, createErr := r.sessions.Create(ctx, &(opts))
-	if created == nil {
-		if createErr != nil {
-			return gate.JudgeResponse{}, createErr
-		}
-		return gate.JudgeResponse{}, errors.New("daemon: loop judge session create returned nil")
-	}
-	sessionID := strings.TrimSpace(created.ID)
-	if sessionID == "" {
-		return gate.JudgeResponse{}, errors.New("daemon: loop judge session create returned an empty id")
-	}
-	defer func() {
-		executionCleanupErr = r.stopJudgeSession(ctx, sessionID, err)
-		err = errors.Join(err, executionCleanupErr)
-	}()
-	if err := r.bindExecution(req.CorrelationID, sessionID, looppkg.RunID(req.LoopRunID)); err != nil {
-		return gate.JudgeResponse{}, err
-	}
-	if createErr != nil {
-		return gate.JudgeResponse{}, createErr
-	}
-	info := created.Info()
-	if info == nil {
-		return gate.JudgeResponse{}, errors.New("daemon: loop judge session create returned nil info")
-	}
-	result, err := collectLoopJudgeResult(ctx, r.sessions, sessionID, req)
-	if err != nil {
-		return gate.JudgeResponse{}, err
-	}
-	return gate.JudgeResponse{
-		Raw: result.Text, TokensUsed: result.TokensUsed, TokensReported: result.TokensReported,
-	}, nil
+	judgeMeta := acp.PromptJudgeMeta{Role: acp.PromptJudgeRoleAgent, Attempt: req.Attempt, CorrelationID: req.CorrelationID, GateID: req.GateID, CriterionID: req.CriterionID}
+	result, runErr := (verdict.Runner{Sessions: loopVerdictSessions{r.sessions}}).Run(ctx, verdict.Request{
+		Create: opts, Prompt: session.PromptOpts{Message: req.Rubric, PromptMeta: acp.PromptMeta{Judge: &judgeMeta}},
+		OnCreated: func(id string) error { return r.bindExecution(req.CorrelationID, id, looppkg.RunID(req.LoopRunID)) },
+	})
+	executionCleanupErr = result.CleanupErr
+	return gate.JudgeResponse{Raw: result.Text, TokensUsed: result.TokensUsed, TokensReported: result.TokensReported}, runErr
 }
 
 func (r *loopGateJudgeRunner) judgeCreateOptions(
@@ -168,32 +156,6 @@ func (r *loopGateJudgeRunner) judgeCreateOptions(
 	}
 	opts.Scope = workspacepkg.ScopeUser
 	return opts
-}
-
-func (r *loopGateJudgeRunner) stopJudgeSession(ctx context.Context, sessionID string, terminalErr error) error {
-	if terminalErr == nil {
-		terminalErr = ctx.Err()
-	}
-	stopCause, detail := loopJudgeStopCause(terminalErr)
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultShutdownTimeout)
-	defer cancel()
-	if err := r.sessions.StopWithCause(stopCtx, sessionID, stopCause, detail); err != nil {
-		return fmt.Errorf("daemon: stop loop judge session %q: %w", sessionID, err)
-	}
-	return nil
-}
-
-func loopJudgeStopCause(err error) (session.StopCause, string) {
-	if err == nil {
-		return session.CauseCompleted, "loop judge completed"
-	}
-	if errors.Is(err, context.Canceled) {
-		return session.CauseUserRequested, "loop judge canceled"
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return session.CauseTimeout, "loop judge timed out"
-	}
-	return session.CauseFailed, "loop judge failed"
 }
 
 type loopGateCommandRunner struct {
