@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// AgentMemoryValidateRequest is a daemon API value.
+type AgentMemoryValidateRequest struct {
+	Content string `json:"content"`
+}
+
+// AgentMemoryValidateResponse is a daemon API value.
+type AgentMemoryValidateResponse struct {
+	Valid       bool     `json:"valid"`
+	Diagnostics []string `json:"diagnostics"`
+}
+
 // AgentMemoryWriteRequest is a daemon API value.
 type AgentMemoryWriteRequest struct {
 	Content        string `json:"content"`
@@ -435,15 +446,4 @@ type AgentTaskContextPayload struct {
 	Task      *TaskReferencePayload       `json:"task,omitzero"`
 	Lease     *TaskRunLeaseSummaryPayload `json:"lease,omitzero"`
 	Bundle    *ContextBundle              `json:"bundle,omitzero"`
-}
-
-// AgentTaskFailRequest is a daemon API value.
-type AgentTaskFailRequest struct {
-	Error    string          `json:"error"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-}
-
-// AgentTaskHeartbeatRequest is a daemon API value.
-type AgentTaskHeartbeatRequest struct {
-	LeaseSeconds int64 `json:"lease_seconds,omitzero"`
 }

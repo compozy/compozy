@@ -4,6 +4,17 @@ package client
 
 import "time"
 
+// SessionPresenceRequest is a daemon API value.
+type SessionPresenceRequest struct {
+	Visible bool   `json:"visible"`
+	LeaseID string `json:"lease_id,omitempty"`
+}
+
+// SessionPresenceResponse is a daemon API value.
+type SessionPresenceResponse struct {
+	LeaseID string `json:"lease_id"`
+}
+
 // SessionProcessAttribution is a daemon API value.
 type SessionProcessAttribution string
 
@@ -435,15 +446,4 @@ type SessionWorkTimePayload struct {
 	ActiveDurationMS    int64  `json:"active_duration_ms"`
 	TurnCount           int64  `json:"turn_count"`
 	LastCompletedTurnID string `json:"last_completed_turn_id,omitempty"`
-}
-
-// SessionWorkspaceFacetsPayload is a daemon API value.
-type SessionWorkspaceFacetsPayload struct {
-	WorkspaceID string                      `json:"workspace_id"`
-	Facets      SessionCatalogFacetsPayload `json:"facets"`
-}
-
-// SessionsResponse is a daemon API value.
-type SessionsResponse struct {
-	Sessions []SessionPayload `json:"sessions"`
 }

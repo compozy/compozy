@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// SettingsMCPApprovalRequest is a daemon API value.
+type SettingsMCPApprovalRequest struct {
+	WorkspaceID      string `json:"workspace_id"`
+	Profile          string `json:"profile,omitempty"`
+	DefinitionDigest string `json:"definition_digest"`
+}
+
+// SettingsMCPApprovalResponse is a daemon API value.
+type SettingsMCPApprovalResponse struct {
+	Approval SettingsMCPApprovalPayload `json:"approval"`
+}
+
 // SettingsMCPApprovalStatePayload is a daemon API value.
 type SettingsMCPApprovalStatePayload struct {
 	Reason           string `json:"reason,omitempty"`
@@ -434,17 +446,4 @@ type SettingsProviderWritePayload struct {
 	AuthLoginCmd      *string                                 `json:"auth_login_command,omitzero"`
 	AuthACPMethod     *string                                 `json:"auth_acp_method,omitzero"`
 	CredentialSlots   []SettingsProviderCredentialSlotPayload `json:"credential_slots,omitempty"`
-}
-
-// SettingsProvidersResponse is a daemon API value.
-type SettingsProvidersResponse struct {
-	Collection      SettingsCollectionName        `json:"collection"`
-	Scope           SettingsUserScopeKind         `json:"scope"`
-	AvailableScopes []SettingsUserScopeKind       `json:"available_scopes"`
-	Providers       []SettingsProviderItemPayload `json:"providers"`
-}
-
-// SettingsRedactPayload is a daemon API value.
-type SettingsRedactPayload struct {
-	Enabled bool `json:"enabled"`
 }

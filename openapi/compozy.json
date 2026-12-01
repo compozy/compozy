@@ -1158,10 +1158,42 @@
         ],
         "type": "object"
       },
+      "AgentClockPayload": {
+        "properties": {
+          "now": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "utc_offset": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "now",
+          "timezone",
+          "utc_offset"
+        ],
+        "type": "object"
+      },
       "AgentContextPayload": {
         "properties": {
           "capabilities": {
             "$ref": "#/components/schemas/AgentCapabilitySectionPayload"
+          },
+          "clock": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentClockPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "limits": {
             "$ref": "#/components/schemas/AgentLimitsPayload"
@@ -34478,6 +34510,9 @@
           "host_timezone": {
             "type": "string"
           },
+          "inherited_timezone": {
+            "type": "string"
+          },
           "job_enabled": {
             "type": "integer"
           },
@@ -34730,6 +34765,9 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "host_timezone": {
+            "type": "string"
           },
           "http_host": {
             "type": "string"
@@ -35002,6 +35040,10 @@
           },
           "terminal": {
             "$ref": "#/components/schemas/SettingsTerminalPayload"
+          },
+          "timezone": {
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [

@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// IngressBindRequest is a daemon API value.
+type IngressBindRequest struct {
+	SubjectKind string `json:"subject_kind"`
+	SubjectID   string `json:"subject_id"`
+	Confirmed   bool   `json:"confirmed"`
+}
+
+// IngressBindingResponse is a daemon API value.
+type IngressBindingResponse struct {
+	Binding IngressPayload `json:"binding"`
+	Changed bool           `json:"changed"`
+}
+
 // IngressPayload is a daemon API value.
 type IngressPayload struct {
 	SubjectKind                 string     `json:"subject_kind"`
@@ -430,11 +443,4 @@ type LoopDiffValue struct {
 	Inline json.RawMessage `json:"inline,omitempty"`
 	Size   int             `json:"size,omitzero"`
 	Hash   string          `json:"hash,omitempty"`
-}
-
-// LoopEffectSpec is a daemon API value.
-type LoopEffectSpec struct {
-	Emit *LoopEmitSpec  `json:"emit,omitzero"`
-	Tool string         `json:"tool,omitempty"`
-	With map[string]any `json:"with,omitempty"`
 }
