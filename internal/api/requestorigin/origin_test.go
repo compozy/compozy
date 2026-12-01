@@ -17,6 +17,7 @@ func TestRequestTargetAndOriginRegression(t *testing.T) {
 		{"default port", "localhost", "localhost:80", "http://localhost:80", false, true, true},
 		{"different port", "localhost:8081", "localhost:8080", "http://localhost:8081", false, false, false},
 		{"cross origin", "localhost:8080", "localhost:8080", "http://localhost:8081", false, true, false},
+		{"app token foreign origin", "localhost:8080", "localhost:8080", "https://app.example", false, true, false},
 		{"different scheme", "localhost", "localhost", "https://localhost", false, true, false},
 		{"null", "localhost", "localhost", "null", false, true, false},
 		{"forwarded target", "external.example", "localhost", "http://external.example", true, true, true},

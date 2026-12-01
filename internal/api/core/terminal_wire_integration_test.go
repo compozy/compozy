@@ -9,9 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -80,7 +83,9 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var clockOffset atomic.Int64
 		manager, err := terminalpkg.NewManager(
+			terminalpkg.WithClock(func() time.Time { return time.Now().Add(time.Duration(clockOffset.Load())) }),
 			terminalpkg.WithJournal(journal),
 			terminalpkg.WithWorkspaceResolver(resolver),
 		)
@@ -129,6 +134,74 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		if err := json.Unmarshal(ticketBody, &ticketResponse); err != nil {
 			t.Fatalf("decode ticket response: %v", err)
 		}
+		// A separately minted ticket expires according to the service clock before claim.
+		expiredBody := terminalTestJSONRequest(t, server.Client(), http.MethodPost,
+			server.URL+"/api/workspaces/"+registered.ID+"/terminals/"+createResponse.Terminal.ID+"/attach-ticket", `{"mode":"write"}`)
+		var expiredTicket struct {
+			Ticket string `json:"ticket"`
+		}
+		if err := json.Unmarshal(expiredBody, &expiredTicket); err != nil {
+			t.Fatal(err)
+		}
+		clockOffset.Store(int64(31 * time.Second))
+		expiredURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/workspaces/" + registered.ID + "/terminals/" + createResponse.Terminal.ID + "/stream?mode=write&ticket=" + expiredTicket.Ticket
+		expiredConn, expiredResponse, expiredErr := (&websocket.Dialer{Subprotocols: []string{terminalwire.Subprotocol}}).Dial(expiredURL, nil)
+		clockOffset.Store(0)
+		if expiredErr == nil {
+			_ = expiredConn.Close()
+			t.Fatal("expired ticket upgraded")
+		}
+		if expiredResponse == nil {
+			t.Fatalf("expired ticket response missing: %v", expiredErr)
+		}
+		var expiredPayload contract.TerminalErrorResponse
+		if err := json.NewDecoder(expiredResponse.Body).Decode(&expiredPayload); err != nil {
+			t.Fatal(err)
+		}
+		_ = expiredResponse.Body.Close()
+		if expiredResponse.StatusCode != http.StatusForbidden || expiredPayload.Error.Code != string(terminalpkg.ErrorCodeTicketExpired) {
+			t.Fatalf("expired ticket status/code = %d/%s", expiredResponse.StatusCode, expiredPayload.Error.Code)
+		}
+
+		// Exercise the same handler over an actual Unix socket, including ticket claim.
+		udsHandlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: manager})
+		udsRouter := gin.New()
+		udsRouter.GET("/api/workspaces/:workspace_id/terminals/:id/stream", udsHandlers.StreamTerminal)
+		listener, err := net.Listen("unix", filepath.Join(t.TempDir(), "terminal.sock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		udsServer := httptest.NewUnstartedServer(udsRouter)
+		_ = udsServer.Listener.Close()
+		udsServer.Listener = listener
+		udsServer.Start()
+		t.Cleanup(udsServer.Close)
+		udsTicketBody := terminalTestJSONRequest(t, server.Client(), http.MethodPost,
+			server.URL+"/api/workspaces/"+registered.ID+"/terminals/"+createResponse.Terminal.ID+"/attach-ticket", `{"mode":"read"}`)
+		var udsTicket struct {
+			Ticket string `json:"ticket"`
+		}
+		if err := json.Unmarshal(udsTicketBody, &udsTicket); err != nil {
+			t.Fatal(err)
+		}
+		udsDialer := websocket.Dialer{Subprotocols: []string{terminalwire.Subprotocol}, NetDialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", listener.Addr().String())
+		}}
+		udsURL := "ws://localhost/api/workspaces/" + registered.ID + "/terminals/" + createResponse.Terminal.ID + "/stream?mode=read&ticket=" + udsTicket.Ticket
+		udsConn, udsResponse, err := udsDialer.DialContext(t.Context(), udsURL, nil)
+		if err != nil {
+			t.Fatalf("UDS dial: %v, response: %v", err, udsResponse)
+		}
+		if udsResponse.StatusCode != http.StatusSwitchingProtocols {
+			t.Fatalf("UDS status = %d", udsResponse.StatusCode)
+		}
+		if frame := terminalReadServerFrame(t, udsConn); frame.Op != terminalwire.ServerOpAttached {
+			t.Fatalf("UDS first opcode = %d", frame.Op)
+		}
+		if err := udsConn.Close(); err != nil {
+			t.Fatal(err)
+		}
+
 		wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/workspaces/" + registered.ID + "/terminals/" +
 			createResponse.Terminal.ID + "/stream?mode=write&flow=ack&ticket=" + ticketResponse.Ticket
 		dialer := websocket.Dialer{Subprotocols: []string{terminalwire.Subprotocol}}

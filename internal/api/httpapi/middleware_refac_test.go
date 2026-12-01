@@ -331,6 +331,12 @@ func TestLoopbackGuardsHandleBoundHostPorts(t *testing.T) {
 			wantStatus: http.StatusNoContent,
 		},
 		{
+			name:       "Should block non-loopback bind",
+			boundHost:  "192.0.2.1:2123",
+			wantStatus: http.StatusForbidden,
+			wantError:  errLoopbackAPIRequired.Error(),
+		},
+		{
 			name:       "Should block wildcard host with port",
 			boundHost:  "0.0.0.0:2123",
 			wantStatus: http.StatusForbidden,
