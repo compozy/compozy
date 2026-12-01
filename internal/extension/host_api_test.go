@@ -6090,9 +6090,10 @@ func (d *hostAPIFakeDriver) Prompt(
 			events <- acp.AgentEvent{Type: acp.EventTypeUsage, TurnID: req.TurnID, Usage: d.usage}
 		}
 		events <- acp.AgentEvent{
-			Type:      acp.EventTypeDone,
-			TurnID:    req.TurnID,
-			Timestamp: time.Now().UTC(),
+			Type:             acp.EventTypeDone,
+			TurnID:           req.TurnID,
+			Timestamp:        time.Now().UTC(),
+			PromptStopReason: acp.PromptStopReasonEndTurn,
 		}
 	}()
 	return events, nil

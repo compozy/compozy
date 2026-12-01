@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/session/verdict"
 	"github.com/compozy/compozy/internal/subprocess"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -46,6 +47,9 @@ func (h *HostAPIHandler) handleSessionsVerdict(ctx context.Context, raw json.Raw
 	opts, err := verdictCreateOpts(ctx, p, name, parent)
 	if err != nil {
 		return nil, err
+	}
+	if opts.Workspace == "" {
+		opts.Scope = workspacepkg.ScopeUser
 	}
 	start := time.Now()
 	id := ""
@@ -127,6 +131,14 @@ func verdictCreateOpts(
 	p extensioncontract.SessionsVerdictParams,
 	name, parent string,
 ) (session.CreateOpts, error) {
+	workspace := strings.TrimSpace(p.Workspace)
+	if workspace == "" {
+		if boundID, bound, err := hostAPIBoundWorkspaceID(ctx); err != nil {
+			return session.CreateOpts{}, err
+		} else if bound {
+			workspace = boundID
+		}
+	}
 	opts := session.CreateOpts{
 		ProfileID: hostAPIProfileID(
 			ctx,
@@ -135,7 +147,7 @@ func verdictCreateOpts(
 		AgentName: strings.TrimSpace(
 			p.Agent,
 		),
-		Workspace:                 strings.TrimSpace(p.Workspace),
+		Workspace:                 workspace,
 		Type:                      session.SessionTypeSystem,
 		RuntimeMode:               session.RuntimeModeVerdictOnly,
 		Permissions:               config.PermissionModeDenyAll,

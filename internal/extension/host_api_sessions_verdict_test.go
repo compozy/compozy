@@ -320,7 +320,12 @@ func TestHostAPIVerdictRealSessionManager(t *testing.T) {
 		{InputTokens: new(int64(10)), TotalTokens: new(int64(10)), TurnCount: 1},
 		{InputTokens: new(int64(3)), TotalTokens: new(int64(3)), TurnCount: 1},
 	}}
-	result, err := env.call(t, "judge", "sessions/verdict", map[string]any{"agent": "coder", "prompt": "review"})
+	result, err := env.callFromWorkspace(
+		t,
+		"judge",
+		"sessions/verdict",
+		map[string]any{"agent": "coder", "prompt": "review"},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
