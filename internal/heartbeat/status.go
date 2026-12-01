@@ -8,6 +8,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const diagnosticSessionHealthUnsupported = "session_health_unsupported"
@@ -63,6 +64,7 @@ type StatusRequest struct {
 	Target               AuthoringTarget
 	SessionID            string
 	IncludeSessionHealth bool
+	UserScope            bool
 }
 
 // StatusResult is the transport-neutral heartbeat status payload.
@@ -174,7 +176,7 @@ func (s *ManagedHeartbeatStatusService) Status(
 	if err != nil {
 		return StatusResult{}, err
 	}
-	wakeState, err := s.wakeStateForStatus(ctx, target, req.SessionID, req.Target.ProfileID)
+	wakeState, err := s.wakeStateForStatus(ctx, target, &req)
 	if err != nil {
 		return StatusResult{}, err
 	}
@@ -299,10 +301,9 @@ func (s *ManagedHeartbeatStatusService) snapshotForPolicy(
 func (s *ManagedHeartbeatStatusService) wakeStateForStatus(
 	ctx context.Context,
 	target resolvedAuthoringTarget,
-	sessionID string,
-	profileID string,
+	req *StatusRequest,
 ) (*WakeState, error) {
-	trimmedSessionID := strings.TrimSpace(sessionID)
+	trimmedSessionID := strings.TrimSpace(req.SessionID)
 	if trimmedSessionID != "" {
 		state, err := s.store.GetHeartbeatWakeState(ctx, target.workspaceID, target.agentName, trimmedSessionID)
 		if err != nil {
@@ -313,9 +314,13 @@ func (s *ManagedHeartbeatStatusService) wakeStateForStatus(
 		}
 		return &state, nil
 	}
+	workspaceID := target.workspaceID
+	if req.UserScope {
+		workspaceID = workspaceaccess.UserSelector
+	}
 	states, err := s.store.ListHeartbeatWakeState(ctx, WakeStateListQuery{
-		WorkspaceID: target.workspaceID,
-		ProfileID:   profileID,
+		WorkspaceID: workspaceID,
+		ProfileID:   req.Target.ProfileID,
 		AgentName:   target.agentName,
 		Limit:       1,
 	})

@@ -89,7 +89,7 @@ func (g *HeartbeatRepo) ListHeartbeatWakeState(
 			coalesced_count, last_result, last_reason, updated_at
 		FROM agent_heartbeat_wake_state`
 	where, args := store.BuildClauses(
-		store.StringClause("workspace_id", query.WorkspaceID),
+		store.SessionWorkspaceClause(query.WorkspaceID),
 		store.StringClause("agent_name", query.AgentName),
 		store.StringClause("session_id", query.SessionID),
 	)
@@ -285,7 +285,7 @@ func (g *HeartbeatRepo) ListHeartbeatWakeEvents(
 			detail, synthetic_prompt_id, created_at, expires_at
 		FROM agent_heartbeat_wake_events`
 	where, args := store.BuildClauses(
-		store.StringClause("workspace_id", query.WorkspaceID),
+		store.SessionWorkspaceClause(query.WorkspaceID),
 		store.StringClause("agent_name", query.AgentName),
 		store.StringClause("session_id", query.SessionID),
 		store.StringClause("source", string(query.Source)),

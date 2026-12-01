@@ -8,6 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/gin-gonic/gin"
 )
@@ -258,12 +259,23 @@ func (h *BaseHandlers) GetAgentHeartbeatStatus(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	target, err := h.resolveAuthoredAgentTargetForRequest(
-		c,
-		authoredWorkspaceRefFromQuery(c),
-		pathAgentName(c),
-	)
+	query := c.Request.URL.Query()
+	defaultUser := !query.Has("workspace_id") && !query.Has("workspace")
+	workspaceRef := authoredWorkspaceRefFromQuery(c)
+	if defaultUser {
+		workspaceRef = workspaceaccess.UserSelector
+	}
+	target, err := h.resolveAuthoredAgentTargetForRequest(c, workspaceRef, pathAgentName(c))
 	if err != nil {
+		h.respondError(c, StatusForHeartbeatError(err), err)
+		return
+	}
+	userScope := target.storageWorkspaceID() == ""
+	if userScope && !target.agentFound {
+		err := heartbeat.ErrAuthoringAgentNotFound
+		if defaultUser {
+			err = newAuthoredValidationError("workspace_id is required")
+		}
 		h.respondError(c, StatusForHeartbeatError(err), err)
 		return
 	}
@@ -282,6 +294,7 @@ func (h *BaseHandlers) GetAgentHeartbeatStatus(c *gin.Context) {
 		Target:               target.heartbeatAuthoringTarget(),
 		SessionID:            sessionID,
 		IncludeSessionHealth: includeHealth,
+		UserScope:            userScope,
 	})
 	if err != nil {
 		h.respondError(c, StatusForHeartbeatError(err), err)

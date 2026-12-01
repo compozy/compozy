@@ -65,11 +65,11 @@ type sessionEventQueryInput struct {
 }
 
 type agentHeartbeatStatusInput struct {
-	WorkspaceID             string `json:"workspace"`
-	AgentName               string `json:"agent_name"`
-	SessionID               string `json:"session_id,omitempty"`
-	IncludeSessionHealth    bool   `json:"include_session_health,omitzero"`
-	IncludeRecentWakeEvents bool   `json:"include_recent_wake_events,omitzero"`
+	WorkspaceID             *string `json:"workspace,omitempty"`
+	AgentName               string  `json:"agent_name"`
+	SessionID               string  `json:"session_id,omitempty"`
+	IncludeSessionHealth    bool    `json:"include_session_health,omitzero"`
+	IncludeRecentWakeEvents bool    `json:"include_recent_wake_events,omitzero"`
 }
 
 type agentHeartbeatWakeInput struct {
