@@ -6,8 +6,6 @@ type HostAPIMethod string
 
 const (
 	HostAPIMethodSessionsList             HostAPIMethod = "sessions/list"
-	HostAPIMethodSessionsVerdict          HostAPIMethod = "sessions/verdict"
-	HostAPIMethodSessionsUsage            HostAPIMethod = "sessions/usage"
 	HostAPIMethodSessionsCreate           HostAPIMethod = "sessions/create"
 	HostAPIMethodSessionsPrompt           HostAPIMethod = "sessions/prompt"
 	HostAPIMethodSessionsRuntimeSet       HostAPIMethod = "sessions/runtime/set"
@@ -24,6 +22,8 @@ const (
 	HostAPIMethodSessionsSoulRefresh      HostAPIMethod = "sessions/soul/refresh"
 	HostAPIMethodSessionsHealthGet        HostAPIMethod = "sessions/health/get"
 	HostAPIMethodSessionsStatusGet        HostAPIMethod = "sessions/status/get"
+	HostAPIMethodSessionsVerdict          HostAPIMethod = "sessions/verdict"
+	HostAPIMethodSessionsUsage            HostAPIMethod = "sessions/usage"
 	HostAPIMethodObserveHealth            HostAPIMethod = "observe/health"
 	HostAPIMethodLogsList                 HostAPIMethod = "logs/list"
 	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"

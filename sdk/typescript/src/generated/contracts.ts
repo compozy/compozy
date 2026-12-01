@@ -7173,14 +7173,6 @@ export interface HostAPIMethodMap {
     params: SessionsListParams | undefined;
     result: SessionSummary[];
   };
-  "sessions/verdict": {
-    params: SessionsVerdictParams;
-    result: SessionsVerdictResult;
-  };
-  "sessions/usage": {
-    params: SessionTargetParams;
-    result: SessionUsage;
-  };
   "sessions/create": {
     params: SessionsCreateParams;
     result: SessionCreateResult;
@@ -7244,6 +7236,14 @@ export interface HostAPIMethodMap {
   "sessions/status/get": {
     params: SessionStatusGetParams;
     result: SessionStatusResponse;
+  };
+  "sessions/verdict": {
+    params: SessionsVerdictParams;
+    result: SessionsVerdictResult;
+  };
+  "sessions/usage": {
+    params: SessionTargetParams;
+    result: SessionUsage;
   };
   "observe/health": {
     params: undefined;

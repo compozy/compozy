@@ -11,8 +11,6 @@ var HostAPISessionsListContract = HostAPIMethodContract[SessionsListParams, []Se
 	Method:         HostAPIMethodSessionsList,
 	OptionalParams: true,
 }
-var HostAPISessionsVerdictContract = HostAPIMethodContract[SessionsVerdictParams, SessionsVerdictResult]{Method: HostAPIMethodSessionsVerdict}
-var HostAPISessionsUsageContract = HostAPIMethodContract[SessionTargetParams, SessionUsage]{Method: HostAPIMethodSessionsUsage}
 var HostAPISessionsCreateContract = HostAPIMethodContract[SessionsCreateParams, SessionCreateResult]{Method: HostAPIMethodSessionsCreate}
 var HostAPISessionsPromptContract = HostAPIMethodContract[SessionsPromptParams, SessionPromptResult]{Method: HostAPIMethodSessionsPrompt}
 var HostAPISessionsRuntimeSetContract = HostAPIMethodContract[SessionRuntimeSetParams, SessionStatus]{Method: HostAPIMethodSessionsRuntimeSet}
@@ -29,6 +27,8 @@ var HostAPISessionsEventsContract = HostAPIMethodContract[SessionEventsParams, [
 var HostAPISessionsSoulRefreshContract = HostAPIMethodContract[SessionSoulRefreshParams, AgentSoulPayload]{Method: HostAPIMethodSessionsSoulRefresh}
 var HostAPISessionsHealthGetContract = HostAPIMethodContract[SessionHealthGetParams, SessionHealthResponse]{Method: HostAPIMethodSessionsHealthGet}
 var HostAPISessionsStatusGetContract = HostAPIMethodContract[SessionStatusGetParams, SessionStatusResponse]{Method: HostAPIMethodSessionsStatusGet}
+var HostAPISessionsVerdictContract = HostAPIMethodContract[SessionsVerdictParams, SessionsVerdictResult]{Method: HostAPIMethodSessionsVerdict}
+var HostAPISessionsUsageContract = HostAPIMethodContract[SessionTargetParams, SessionUsage]{Method: HostAPIMethodSessionsUsage}
 var HostAPIObserveHealthContract = HostAPIMethodContract[EmptyResult, ObserveHealth]{
 	Method:         HostAPIMethodObserveHealth,
 	OptionalParams: true,
