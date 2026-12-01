@@ -22,6 +22,9 @@ func reapBootVerdictSessions(ctx context.Context, sessions SessionManager, logge
 		logger.WarnContext(ctx, "daemon: verdict session archive unavailable")
 		return
 	}
+	// Boot reconciliation can stop an interrupted verdict session before this sweep
+	// sees it, which persists the shutdown detail instead of this sweep's own.
+	_, restartDetail := session.DaemonShutdownStopCause(true)
 	for _, info := range infos {
 		if info == nil || !info.VerdictOnly || info.ArchivedAt != nil {
 			continue
@@ -35,7 +38,7 @@ func reapBootVerdictSessions(ctx context.Context, sessions SessionManager, logge
 		case session.StateStopped:
 			// Persisted session metadata carries the stop detail but not the stop
 			// cause, so the detail is the only thing a restart can match on.
-			if info.StopDetail != verdictReaperStopDetail {
+			if info.StopDetail != verdictReaperStopDetail && info.StopDetail != restartDetail {
 				continue
 			}
 		case session.StateStarting, session.StateActive, session.StateStopping:

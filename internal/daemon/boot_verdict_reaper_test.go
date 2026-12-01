@@ -53,6 +53,12 @@ func TestReapBootVerdictSessions(t *testing.T) {
 		{ID: "failure", VerdictOnly: true, State: session.StateActive},
 		{ID: "active", WorkspaceID: "ws", VerdictOnly: true, State: session.StateActive},
 		{ID: "stopped", WorkspaceID: "ws", VerdictOnly: true, State: session.StateStopped},
+		// Boot reconciliation stops an interrupted session through the shutdown path,
+		// which persists a different detail than this sweep writes itself.
+		{
+			ID: "shutdown-stopped", WorkspaceID: "ws", VerdictOnly: true, State: session.StateStopped,
+			StopDetail: shutdownRestartDetailForTest(),
+		},
 		// Persisted metadata keeps the detail and drops the cause, so this mirrors a
 		// restart that stopped the session but could not archive it.
 		{
@@ -71,7 +77,9 @@ func TestReapBootVerdictSessions(t *testing.T) {
 	}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	reapBootVerdictSessions(t.Context(), m, logger, m.infos)
-	want := []string{"stop:failure", "stop:active", "archive:active", "archive:unarchived"}
+	want := []string{
+		"stop:failure", "stop:active", "archive:active", "archive:shutdown-stopped", "archive:unarchived",
+	}
 	if !reflect.DeepEqual(m.calls, want) {
 		t.Fatalf("calls = %v, want %v", m.calls, want)
 	}
@@ -81,4 +89,11 @@ func TestReapBootVerdictSessions(t *testing.T) {
 	if !reflect.DeepEqual(m.calls, []string{"stop:failure"}) {
 		t.Fatalf("second pass calls = %v", m.calls)
 	}
+}
+
+// shutdownRestartDetailForTest reads the detail boot reconciliation persists for a
+// session it stopped during a restart.
+func shutdownRestartDetailForTest() string {
+	_, detail := session.DaemonShutdownStopCause(true)
+	return detail
 }
