@@ -122,7 +122,8 @@ type SessionSubagent struct {
 	Isolation string
 	Worktree  *SubagentWorktreeState
 	// Usage is nil until the provider reports usage for the run.
-	Usage *SubagentUsage
+	Usage  *SubagentUsage
+	Labels map[string]string `json:"labels,omitempty"`
 
 	ID                 string
 	WorkspaceID        string

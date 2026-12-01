@@ -123,6 +123,9 @@ func subagentPayload(s *session.Subagent) map[string]any {
 	if full.Worktree != nil {
 		p["worktree"] = full.Worktree
 	}
+	if len(full.Labels) > 0 {
+		p["labels"] = full.Labels
+	}
 	if s.ResultTruncated {
 		p["hint"] = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
 	}

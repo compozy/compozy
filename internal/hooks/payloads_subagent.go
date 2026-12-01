@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"context"
+	"maps"
 	"time"
 )
 
@@ -18,6 +19,11 @@ type SubagentRuntimePayload struct {
 	Model    string `json:"model"`
 }
 
+type SubagentUsagePayload struct {
+	TotalTokens *int64 `json:"total_tokens,omitempty"`
+	ToolUses    *int64 `json:"tool_uses,omitempty"`
+}
+
 type SubagentSettledPayload struct {
 	PayloadBase
 	Isolation       string                   `json:"isolation"`
@@ -31,6 +37,12 @@ type SubagentSettledPayload struct {
 	Status          string                   `json:"status"`
 	Runtime         SubagentRuntimePayload   `json:"runtime"`
 	DurationMS      int64                    `json:"duration_ms"`
+	Role            string                   `json:"role"`
+	Depth           int                      `json:"depth"`
+	TaskChars       int                      `json:"task_chars"`
+	ResultTruncated bool                     `json:"result_truncated"`
+	Usage           *SubagentUsagePayload    `json:"usage,omitempty"`
+	Labels          map[string]string        `json:"labels,omitempty"`
 }
 
 type SubagentWorktreePayload struct {
@@ -111,6 +123,19 @@ func (p SubagentSettledPayload) cloneForAsync() SubagentSettledPayload {
 			wt.PullRequest = new(*wt.PullRequest)
 		}
 		p.Worktree = &wt
+	}
+	if p.Usage != nil {
+		usage := *p.Usage
+		if usage.TotalTokens != nil {
+			usage.TotalTokens = new(*usage.TotalTokens)
+		}
+		if usage.ToolUses != nil {
+			usage.ToolUses = new(*usage.ToolUses)
+		}
+		p.Usage = &usage
+	}
+	if len(p.Labels) > 0 {
+		p.Labels = maps.Clone(p.Labels)
 	}
 	return p
 }

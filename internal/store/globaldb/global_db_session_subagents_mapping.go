@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -62,6 +63,9 @@ func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error
 	}
 	out.Usage = subagentUsage(row.UsageTotalTokens, row.UsageToolUses)
 	var err error
+	if out.Labels, err = unmarshalSubagentLabels(row.LabelsJson); err != nil {
+		return out, err
+	}
 	if out.ChildActivity, err = store.ParseSubagentChildActivity(row.ChildActivity); err != nil {
 		return out, err
 	}
@@ -184,7 +188,33 @@ func subagentInsertParams(row store.SessionSubagent) sqlcgen.ReserveSubagentPara
 		SettledAt:              subagentNullTime(row.SettledAt),
 		CreatedAt:              store.FormatTimestamp(row.CreatedAt),
 		UpdatedAt:              store.FormatTimestamp(row.UpdatedAt),
+		LabelsJson:             marshalSubagentLabels(row.Labels),
 	}
+}
+
+func marshalSubagentLabels(labels map[string]string) sql.NullString {
+	if len(labels) == 0 {
+		return sql.NullString{}
+	}
+	raw, err := json.Marshal(labels)
+	if err != nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: string(raw), Valid: true}
+}
+
+func unmarshalSubagentLabels(raw sql.NullString) (map[string]string, error) {
+	if !raw.Valid || raw.String == "" {
+		return nil, nil
+	}
+	var labels map[string]string
+	if err := json.Unmarshal([]byte(raw.String), &labels); err != nil {
+		return nil, fmt.Errorf("store: subagent labels: %w", err)
+	}
+	if len(labels) == 0 {
+		return nil, nil
+	}
+	return labels, nil
 }
 
 func subagentUsage(tokens, tools sql.NullInt64) *store.SubagentUsage {
