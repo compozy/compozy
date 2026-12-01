@@ -113,6 +113,7 @@ export function TimezoneSection({
     <SettingsGroup data-testid="settings-page-general-timezone" title="Time zone">
       <SettingRow
         data-testid="settings-page-general-timezone-row"
+        help="Applies after CompozyOS restarts."
         description="Agents show times in this zone. Scheduled automations use it unless Automation sets its own."
         label="Your time zone"
         control={

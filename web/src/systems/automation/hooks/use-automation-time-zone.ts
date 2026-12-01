@@ -2,9 +2,8 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { type SettingsAutomationSection, useSettingsAutomation } from "@/systems/settings";
 
 /**
- * The effective schedule zone of an Automation settings section: the `automation.timezone`
- * override, else the zone it inherits (`defaults.timezone`, else UTC), else the host zone a
- * daemon without `inherited_timezone` reports.
+ * The effective schedule zone of an Automation settings section: `config.timezone`, which the
+ * daemon reports resolved, else the zone an unset override inherits, else the host zone.
  */
 export function automationTimeZoneOf(
   section: Pick<SettingsAutomationSection, "config" | "runtime"> | undefined

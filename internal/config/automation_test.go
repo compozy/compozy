@@ -332,7 +332,9 @@ prompt = "Review {{ .Kind }}"
 
 // Invariant: agents get defaults.timezone, else an explicit automation.timezone, else the host
 // zone, else UTC; schedules get an explicit automation.timezone, else defaults.timezone, else UTC,
-// so a config without either key keeps evaluating schedules in UTC after upgrade.
+// so a config without either key keeps evaluating schedules in UTC after upgrade. Reads through the
+// admin projection (CLI `config get`, native `compozy__config_get`) report the effective schedule
+// zone at automation.timezone, and a profile or workspace defaults.timezone is ignored.
 // Owning layer: config loader boundary; canonical automation load/validation suite.
 func TestLoadResolvesUserAndScheduleTimezones(t *testing.T) {
 	// not parallel: each case controls TZ and COMPOZY_HOME.
@@ -340,6 +342,7 @@ func TestLoadResolvesUserAndScheduleTimezones(t *testing.T) {
 		name         string
 		hostTZ       string
 		contents     string
+		workspace    string
 		wantUser     string
 		wantSchedule string
 	}{
@@ -370,6 +373,14 @@ func TestLoadResolvesUserAndScheduleTimezones(t *testing.T) {
 			wantSchedule: "Europe/Paris",
 		},
 		{
+			name:         "Should ignore a workspace global zone the daemon never reads",
+			hostTZ:       "Asia/Tokyo",
+			contents:     "[defaults]\ntimezone = \"Europe/Paris\"\n",
+			workspace:    "[defaults]\ntimezone = \"America/Sao_Paulo\"\n",
+			wantUser:     "Europe/Paris",
+			wantSchedule: "Europe/Paris",
+		},
+		{
 			name:         "Should keep an automation override beside the global zone",
 			hostTZ:       "Asia/Tokyo",
 			contents:     "[defaults]\ntimezone = \"Europe/Paris\"\n\n[automation]\ntimezone = \"America/Sao_Paulo\"\n",
@@ -381,6 +392,9 @@ func TestLoadResolvesUserAndScheduleTimezones(t *testing.T) {
 			t.Setenv("TZ", tc.hostTZ)
 			workspaceRoot, homePaths := prepareAutomationConfigTestEnv(t)
 			writeFile(t, homePaths.ConfigFile, tc.contents)
+			if tc.workspace != "" {
+				writeFile(t, filepath.Join(workspaceRoot, DirName, ConfigName), tc.workspace)
+			}
 
 			cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
 			if err != nil {
@@ -391,6 +405,10 @@ func TestLoadResolvesUserAndScheduleTimezones(t *testing.T) {
 			}
 			if got := cfg.AutomationTimezone(); got != tc.wantSchedule {
 				t.Fatalf("AutomationTimezone() = %q, want %q", got, tc.wantSchedule)
+			}
+			automation, _ := RedactedConfigMap(&cfg)["automation"].(map[string]any)
+			if got := automation["timezone"]; got != tc.wantSchedule {
+				t.Fatalf("projected automation.timezone = %#v, want %q", got, tc.wantSchedule)
 			}
 		})
 	}

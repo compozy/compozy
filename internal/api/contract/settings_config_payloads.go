@@ -141,8 +141,12 @@ type SettingsSkillsConfigPayload struct {
 
 type SettingsAutomationConfigPayload struct {
 	Enabled bool `json:"enabled"`
-	// Timezone is the explicit automation.timezone override; "" inherits defaults.timezone.
-	Timezone          string                          `json:"timezone"`
+	// Timezone is the effective schedule zone. On update, an unchanged value keeps an inherited
+	// zone inherited; a different value becomes the automation.timezone override.
+	Timezone string `json:"timezone"`
+	// TimezoneInherited reports that automation.timezone is unset and follows defaults.timezone.
+	// On update, true removes the override.
+	TimezoneInherited bool                            `json:"timezone_inherited,omitempty"`
 	MaxConcurrentJobs int                             `json:"max_concurrent_jobs"`
 	DefaultFireLimit  automationmodel.FireLimitConfig `json:"default_fire_limit"`
 }

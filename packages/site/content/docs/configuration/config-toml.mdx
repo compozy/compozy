@@ -1152,8 +1152,10 @@ browser-mode behavior.
 
 `timezone` is the user's time zone for CompozyOS as a whole. When it is unset, agents use an explicit
 `automation.timezone`, then the detected host zone, then `UTC`. Set it in **Settings → General → Time
-zone** or with `compozy config set defaults.timezone America/Sao_Paulo`. Agents see every other
-timestamp in UTC and convert it with the zone and offset in the `clock` block.
+zone** or with `compozy config set --scope user defaults.timezone America/Sao_Paulo`, then restart
+CompozyOS. It belongs to the user config only: CompozyOS refuses to write it at profile or workspace
+scope and ignores it, with a warning, in those overlays. Agents see every other timestamp in UTC and
+convert it with the zone and offset in the `clock` block.
 
 `model` and `reasoning_effort` belong to `provider`. An agent that names its own provider never
 inherits them, and an explicit session runtime (`--provider`, `--model`, `--reasoning-effort`, or the
@@ -2456,7 +2458,9 @@ existing schedules.
 
 Choose **Settings → Automation → Schedule time zone** to override the zone, or **Use your CompozyOS
 time zone** to clear the override. The CLI equivalent is
-`compozy config set automation.timezone America/Sao_Paulo`. The Settings
+`compozy config set automation.timezone America/Sao_Paulo`, and `compozy config unset
+automation.timezone` clears it. `compozy config get automation.timezone` reports the effective
+schedule zone whether or not the override is set. The Settings
 shortcut uses the machine running CompozyOS, including when you connect remotely; it does not use
 the browser's zone. The shortcut is absent when host detection is unavailable. Detection checks
 `TZ`, the system zone name, the `/etc/localtime` zoneinfo link, and `/etc/timezone`; unrecognized

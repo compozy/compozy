@@ -83,6 +83,7 @@ func settingsAutomationConfigPayload(value settingspkg.AutomationSettings) contr
 	return contract.SettingsAutomationConfigPayload{
 		Enabled:           value.Enabled,
 		Timezone:          strings.TrimSpace(value.Timezone),
+		TimezoneInherited: value.TimezoneInherited,
 		MaxConcurrentJobs: value.MaxConcurrentJobs,
 		DefaultFireLimit:  value.DefaultFireLimit,
 	}

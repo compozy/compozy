@@ -64,6 +64,9 @@ func EditConfigOverlayAndApply(
 	if err != nil {
 		return Config{}, err
 	}
+	if err := validateTimezoneWrite(target, contents, rendered); err != nil {
+		return Config{}, err
+	}
 	finalCfg, err := validateEffectiveConfigWriteLocked(homePaths, workspaceRoot, target, rendered)
 	if err != nil {
 		return Config{}, err

@@ -6,8 +6,12 @@ import (
 	"strings"
 	"time"
 
+	burnttoml "github.com/BurntSushi/toml"
+
 	automationpkg "github.com/compozy/compozy/internal/automation/model"
 )
+
+const configAutomationTimezonePath = "automation.timezone"
 
 // UserTimezone returns the IANA zone agents and clients present times in:
 // defaults.timezone, else an explicit automation.timezone, else the detected
@@ -49,4 +53,65 @@ func ValidateTimezone(path, value string) error {
 		return ValidationError{Path: path, Message: fmt.Sprintf("is invalid: %v", err)}
 	}
 	return nil
+}
+
+type timezoneKeys struct {
+	Defaults struct {
+		Timezone *string `toml:"timezone"`
+	} `toml:"defaults"`
+	Automation struct {
+		Timezone *string `toml:"timezone"`
+	} `toml:"automation"`
+}
+
+func decodeTimezoneKeys(contents []byte) (timezoneKeys, error) {
+	var keys timezoneKeys
+	if _, err := burnttoml.Decode(string(contents), &keys); err != nil {
+		return timezoneKeys{}, fmt.Errorf("config: read time zone keys: %w", err)
+	}
+	return keys, nil
+}
+
+// validateTimezoneWrite checks the zone values of the document being written before layers merge,
+// so a valid higher layer cannot hide an invalid value, and keeps a new or changed
+// defaults.timezone in the user config, the only layer the daemon reads it from.
+func validateTimezoneWrite(target WriteTarget, before []byte, rendered []byte) error {
+	written, err := decodeTimezoneKeys(rendered)
+	if err != nil {
+		return err
+	}
+	if zone := written.Defaults.Timezone; zone != nil {
+		if err := ValidateTimezone(configDefaultsTimezonePath, *zone); err != nil {
+			return err
+		}
+	}
+	if zone := written.Automation.Timezone; zone != nil {
+		if err := ValidateTimezone(configAutomationTimezonePath, *zone); err != nil {
+			return err
+		}
+	}
+	if target.kind == WriteTargetGlobalConfig || written.Defaults.Timezone == nil {
+		return nil
+	}
+	previous, err := decodeTimezoneKeys(before)
+	if err != nil {
+		return err
+	}
+	if previous.Defaults.Timezone != nil && *previous.Defaults.Timezone == *written.Defaults.Timezone {
+		return nil
+	}
+	return ValidationError{
+		Path:    configDefaultsTimezonePath,
+		Message: "is a user setting; set it at user scope (--scope user)",
+	}
+}
+
+// addAutomationTimezoneView reports the effective schedule zone at automation.timezone, as
+// releases before defaults.timezone did, even when the key is unset and inherits.
+func addAutomationTimezoneView(cfg *Config, values map[string]any) {
+	automation, ok := values["automation"].(map[string]any)
+	if !ok {
+		return
+	}
+	automation["timezone"] = cfg.AutomationTimezone()
 }

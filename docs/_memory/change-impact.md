@@ -32,19 +32,24 @@ Owner: Windows desktop implementation, branch `feat/windows-desktop`.
 ## Global time zone and agent clock (GH-2126)
 
 - **CLI / native tools:** `compozy config get|set|unset defaults.timezone` and `compozy__config_*`
-  accept the new key; it and `automation.timezone` validate through `time.LoadLocation`.
-  `config get automation.timezone` now reports the key as unset when it is not written, instead of
-  the former `UTC` loader default.
+  accept the new key at user scope only; a profile or workspace write is refused with `--scope user`.
+  Both zone keys validate the written document's own value before layers merge, so a valid higher
+  layer cannot hide an invalid user value. `config get automation.timezone` keeps reporting the
+  effective schedule zone (`UTC` for a config without either key), translated in the admin projection.
 - **HTTP / UDS:** additive only. `/agent/context` gains optional `clock`; `GET|PATCH
   /api/settings/general` gains optional `config.timezone` (omit keeps, `""` clears) and
-  `runtime.host_timezone`; `GET /api/settings/automation` gains `runtime.inherited_timezone`, and an
-  empty `config.timezone` now clears the override. OpenAPI and generated clients co-ship.
-- **Configuration and compatibility:** `defaults.timezone` is restart-required like `defaults.*`.
+  `runtime.host_timezone`; `/api/settings/automation` keeps `config.timezone` as the effective zone
+  and gains `config.timezone_inherited` (true clears the override on update) and
+  `runtime.inherited_timezone`. An older client that sends back an unchanged zone keeps it inherited;
+  a different zone becomes the override. OpenAPI and generated clients co-ship.
+- **Configuration and compatibility:** `defaults.timezone` is restart-required like `defaults.*`: the
+  agent clock and schedules both pick it up when the daemon restarts. A profile or workspace overlay
+  value is ignored with a warning.
   Schedules resolve `automation.timezone`, then `defaults.timezone`, then `UTC`; agents resolve
   `defaults.timezone`, then `automation.timezone`, then the host zone, then `UTC`. New user configs
   write `defaults.timezone`; existing files are never rewritten, so no schedule shifts on upgrade.
   Hooks and extension contracts are unchanged.
-- **Isolation:** the zone is global user config read from the daemon's live config; no workspace or
+- **Isolation:** the zone is user-scope config read from the daemon's active config; no workspace or
   profile data crosses scopes.
 - **Web, docs, official skill:** Settings › General gains Time zone; Settings › Automation shows the
   inherited zone and clears overrides with the shared `TimezonePicker`. The config reference,

@@ -3,6 +3,7 @@ package settings
 import (
 	"maps"
 	"reflect"
+	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
@@ -44,7 +45,7 @@ func diffAutomationSettings(cfg *compozyconfig.Config, desired AutomationSetting
 	if cfg.Automation.Enabled != desired.Enabled {
 		changed = append(changed, "automation.enabled")
 	}
-	if cfg.Automation.Timezone != desired.Timezone {
+	if cfg.Automation.Timezone != automationTimezoneOverride(cfg, desired) {
 		changed = append(changed, "automation.timezone")
 	}
 	if cfg.Automation.MaxConcurrentJobs != desired.MaxConcurrentJobs {
@@ -122,4 +123,19 @@ func diffObservabilityOTelSettings(
 		changed = append(changed, "observability.otel.forward_to_providers")
 	}
 	return changed
+}
+
+// automationTimezoneOverride is the automation.timezone value a request persists; "" keeps the key
+// unset so schedules inherit defaults.timezone. A client that predates timezone_inherited sends
+// back the effective zone it read; while the key is unset, that unchanged value keeps inheriting
+// instead of becoming an explicit override.
+func automationTimezoneOverride(cfg *compozyconfig.Config, desired AutomationSettings) string {
+	zone := strings.TrimSpace(desired.Timezone)
+	if desired.TimezoneInherited {
+		return ""
+	}
+	if strings.TrimSpace(cfg.Automation.Timezone) == "" && zone == cfg.AutomationTimezone() {
+		return ""
+	}
+	return zone
 }

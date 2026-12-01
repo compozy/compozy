@@ -92,6 +92,75 @@ func TestEditConfigOverlayInitialTimezone(t *testing.T) {
 	}
 }
 
+// Invariant: a written document's own zone values validate before layers merge, and
+// defaults.timezone is written only to the user config the daemon reads it from.
+// Owning layer: config overlay write transaction.
+func TestEditConfigOverlayTimezoneWrites(t *testing.T) {
+	t.Parallel()
+
+	setup := func(t *testing.T) (HomePaths, string) {
+		t.Helper()
+		homePaths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := EnsureHomeLayout(homePaths); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, homePaths.ConfigFile, "[defaults]\ntimezone = \"Europe/Paris\"\n")
+		return homePaths, t.TempDir()
+	}
+	setZone := func(key string, zone string) func(*OverlayEditor) error {
+		return func(editor *OverlayEditor) error {
+			return editor.SetValue([]string{key, "timezone"}, zone)
+		}
+	}
+
+	t.Run("Should refuse the global zone at profile and workspace scope", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, workspaceRoot := setup(t)
+		for _, scope := range []WriteScope{WriteScopeProfile, WriteScopeWorkspace} {
+			target, err := ResolveConfigWriteTarget(homePaths, workspaceRoot, scope, "work")
+			if err != nil {
+				t.Fatalf("ResolveConfigWriteTarget(%s) error = %v", scope, err)
+			}
+			_, err = EditConfigOverlay(homePaths, workspaceRoot, target, setZone("defaults", "Asia/Tokyo"))
+			if err == nil || !strings.Contains(err.Error(), "--scope user") {
+				t.Fatalf("EditConfigOverlay(%s) error = %v, want a --scope user refusal", scope, err)
+			}
+			if _, statErr := os.Stat(target.Path()); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("%s overlay stat = %v, want it unwritten", scope, statErr)
+			}
+		}
+	})
+
+	t.Run("Should reject an invalid user zone that a valid workspace zone hides", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, workspaceRoot := setup(t)
+		writeFile(t, filepath.Join(workspaceRoot, DirName, ConfigName), "[automation]\ntimezone = \"Europe/Paris\"\n")
+		before, err := os.ReadFile(homePaths.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := ResolveConfigWriteTarget(homePaths, workspaceRoot, WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"automation", "defaults"} {
+			_, err = EditConfigOverlay(homePaths, workspaceRoot, target, setZone(key, "Mars/Olympus"))
+			if err == nil || !strings.Contains(err.Error(), key+".timezone is invalid") {
+				t.Fatalf("EditConfigOverlay(%s.timezone) error = %v, want invalid zone", key, err)
+			}
+		}
+		after, err := os.ReadFile(homePaths.ConfigFile)
+		if err != nil || !bytes.Equal(after, before) {
+			t.Fatalf("user config = %q, %v; want it unchanged %q", after, err, before)
+		}
+	})
+}
+
 func TestHostTimezoneDetection(t *testing.T) {
 	t.Run("Should accept only loadable IANA zone names", func(t *testing.T) {
 		t.Parallel()

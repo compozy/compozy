@@ -19,6 +19,7 @@ const envelope: SettingsAutomationSection = {
   config: {
     enabled: true,
     timezone: "UTC",
+    timezone_inherited: false,
     max_concurrent_jobs: 4,
     default_fire_limit: { max: 5, window: "1m" },
   },

@@ -106,7 +106,7 @@ func (c AutomationConfig) Validate() error {
 }
 
 func (c AutomationConfig) validateWithEnv(lookup envLookup) error {
-	if err := ValidateTimezone("automation.timezone", c.Timezone); err != nil {
+	if err := ValidateTimezone(configAutomationTimezonePath, c.Timezone); err != nil {
 		return err
 	}
 	if c.MaxConcurrentJobs <= 0 {

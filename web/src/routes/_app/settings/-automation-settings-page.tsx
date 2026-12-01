@@ -211,6 +211,8 @@ function EngineSection({
   hostTimezone,
   inheritedTimezone,
 }: DraftSectionProps & { hostTimezone?: string; inheritedTimezone: string }) {
+  // The daemon reports the effective zone; an inherited zone shows as no override.
+  const override = draft.timezone_inherited ? "" : draft.timezone;
   return (
     <SettingsGroup title="Engine">
       <SettingsFieldRow
@@ -233,20 +235,22 @@ function EngineSection({
         data-testid="settings-page-automation-timezone"
         label="Schedule time zone"
         help="Scheduled automations use this time zone"
-        description={scheduleZoneDescription(draft.timezone, inheritedTimezone, hostTimezone)}
+        description={scheduleZoneDescription(override, inheritedTimezone, hostTimezone)}
         className="flex-wrap"
         control={
           <TimezonePicker
             aria-label="Schedule time zone"
             data-testid="settings-page-automation-timezone-picker"
-            value={draft.timezone}
+            value={override}
             hostTimezone={hostTimezone}
             inheritedTimezone={inheritedTimezone}
             inheritLabel="Use your CompozyOS time zone"
             onChange={timezone =>
               setDraft(prev => {
                 const current = prev ?? draft;
-                return { ...current, timezone };
+                return timezone
+                  ? { ...current, timezone, timezone_inherited: false }
+                  : { ...current, timezone: inheritedTimezone, timezone_inherited: true };
               })
             }
           />

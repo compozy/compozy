@@ -147,7 +147,8 @@ func (s *service) collectionItemExistsBeforeMutation(
 func automationSettingsFromConfig(cfg *compozyconfig.Config) AutomationSettings {
 	return AutomationSettings{
 		Enabled:           cfg.Automation.Enabled,
-		Timezone:          cfg.Automation.Timezone,
+		Timezone:          cfg.AutomationTimezone(),
+		TimezoneInherited: strings.TrimSpace(cfg.Automation.Timezone) == "",
 		MaxConcurrentJobs: cfg.Automation.MaxConcurrentJobs,
 		DefaultFireLimit:  cfg.Automation.DefaultFireLimit,
 	}

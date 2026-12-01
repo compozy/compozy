@@ -170,6 +170,7 @@ func RedactedConfigMap(cfg *Config) map[string]any {
 		return map[string]any{}
 	}
 	addQuietCompatibilityView(cfg, values)
+	addAutomationTimezoneView(cfg, values)
 	return values
 }
 

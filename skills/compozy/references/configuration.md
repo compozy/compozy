@@ -318,9 +318,11 @@ config writes the host's detected, loadable IANA zone there, or `UTC` if detecti
 receive the zone in the situation context `clock` block (`timezone`, `utc_offset`, local `now`);
 every other context timestamp stays UTC, so convert those with the clock block and show times to
 the user in their zone. The agent zone resolves `defaults.timezone`, then an explicit
-`automation.timezone`, then the detected host zone, then `UTC`. Set it with
-`compozy config set defaults.timezone America/Sao_Paulo` or Settings → General → Time zone; both
-reject names Go cannot load.
+`automation.timezone`, then the detected host zone, then `UTC`. Set it at user scope with
+`compozy config set --scope user defaults.timezone America/Sao_Paulo` or Settings → General → Time
+zone, then restart the daemon; profile and workspace writes are refused and overlay values ignored.
+Both zone keys reject names Go cannot load in the file being written, even when a higher layer
+overrides them.
 
 ## Automation Schedules
 
@@ -328,7 +330,10 @@ Schedules use `automation.timezone` when it is set, else `defaults.timezone`, el
 an optional override; Settings → Automation shows the inherited zone and can clear an override.
 Existing configs without either key retain UTC schedules on upgrade and reinstall, and an explicit
 `automation.timezone` written by an earlier release keeps its schedules. Set an override with
-`compozy config set automation.timezone America/Sao_Paulo` or the searchable Settings picker.
+`compozy config set automation.timezone America/Sao_Paulo` or the searchable Settings picker; clear
+it with `compozy config unset automation.timezone`. `config get automation.timezone` and the
+Automation settings `config.timezone` report the effective zone; `config.timezone_inherited` tells
+whether it inherits.
 Settings offers the daemon host zone (not the browser zone) and signals a mismatch; detection failure
 omits the shortcut. Review existing schedules before changing the shared zone. Keep cron in local
 time: manually converting it to a fixed UTC offset breaks where daylight saving time changes.

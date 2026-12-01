@@ -119,12 +119,7 @@ func (s *service) buildAutomationSection(
 	runtime.HostTimezone = compozyconfig.HostTimezone()
 	runtime.InheritedTimezone = (&compozyconfig.Config{Defaults: cfg.Defaults}).AutomationTimezone()
 	return AutomationSection{
-		Config: AutomationSettings{
-			Enabled:           cfg.Automation.Enabled,
-			Timezone:          cfg.Automation.Timezone,
-			MaxConcurrentJobs: cfg.Automation.MaxConcurrentJobs,
-			DefaultFireLimit:  cfg.Automation.DefaultFireLimit,
-		},
+		Config:  automationSettingsFromConfig(cfg),
 		Runtime: runtime,
 		Links: []OperationalLink{
 			{Label: string(SectionAutomation), Path: "/automation"},

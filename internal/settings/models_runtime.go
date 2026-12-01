@@ -12,8 +12,11 @@ import (
 // AutomationSettings groups the editable automation-engine settings.
 type AutomationSettings struct {
 	Enabled bool
-	// Timezone is the explicit automation.timezone; "" inherits defaults.timezone.
-	Timezone          string
+	// Timezone is the effective schedule zone on read and the requested zone on write.
+	Timezone string
+	// TimezoneInherited reports, or on write requests, an unset automation.timezone that follows
+	// defaults.timezone.
+	TimezoneInherited bool
 	MaxConcurrentJobs int
 	DefaultFireLimit  automationmodel.FireLimitConfig
 }
