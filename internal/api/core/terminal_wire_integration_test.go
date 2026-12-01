@@ -243,7 +243,7 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				d := websocket.Dialer{Subprotocols: tc.protocols}
-				h := headers.Clone()
+				h := http.Header{}
 				if tc.origin != "" {
 					h.Set("Origin", tc.origin)
 				}
@@ -284,6 +284,32 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		attached := terminalReadServerFrame(t, conn)
 		if attached.Op != terminalwire.ServerOpAttached {
 			t.Fatalf("first opcode = 0x%02x, want ATTACHED", attached.Op)
+		}
+		browserTicketBody := terminalTestJSONRequest(
+			t, server.Client(), http.MethodPost,
+			server.URL+"/api/workspaces/"+registered.ID+"/terminals/"+createResponse.Terminal.ID+"/attach-ticket",
+			`{"mode":"read"}`,
+		)
+		var browserTicket struct {
+			Ticket string `json:"ticket"`
+		}
+		if err := json.Unmarshal(browserTicketBody, &browserTicket); err != nil {
+			t.Fatalf("decode browser ticket response: %v", err)
+		}
+		browserURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/workspaces/" + registered.ID +
+			"/terminals/" + createResponse.Terminal.ID + "/stream?mode=read&ticket=" + browserTicket.Ticket
+		browserConn, browserResponse, err := dialer.Dial(browserURL, http.Header{"Origin": []string{server.URL}})
+		if err != nil {
+			t.Fatalf("same-origin browser dial: %v, response: %v", err, browserResponse)
+		}
+		if browserResponse.StatusCode != http.StatusSwitchingProtocols {
+			t.Fatalf("same-origin browser status = %d, want 101", browserResponse.StatusCode)
+		}
+		if frame := terminalReadServerFrame(t, browserConn); frame.Op != terminalwire.ServerOpAttached {
+			t.Fatalf("same-origin browser first opcode = 0x%02x, want ATTACHED", frame.Op)
+		}
+		if err := browserConn.Close(); err != nil {
+			t.Fatalf("close same-origin browser connection: %v", err)
 		}
 		reused, reusedResponse, reuseErr := dialer.Dial(wsURL, headers)
 		if reuseErr == nil {
