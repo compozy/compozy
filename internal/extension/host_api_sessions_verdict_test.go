@@ -2,6 +2,7 @@ package extensionpkg
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -107,10 +108,25 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 		}
 	})
 	t.Run("result and creation", func(t *testing.T) {
+		beforePrompt, beforeStop, beforeArchive := len(m.prompts), m.stopped, m.archived
 		m.events = verdictEvents(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "a"}, acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "b", Usage: &acp.TokenUsage{TotalTokens: new(int64(4))}})
 		result, err := env.call(t, "judge", "sessions/verdict", params)
 		if err != nil {
 			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(encoded, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := fields["duration_ms"]; !ok {
+			t.Fatal("duration_ms missing")
+		}
+		if len(m.prompts) != beforePrompt+1 || m.stopped != beforeStop+1 || m.archived != beforeArchive+1 {
+			t.Fatal("expected one prompt and successful teardown")
 		}
 		var got extensioncontract.SessionsVerdictResult
 		decodeResult(t, result, &got)
