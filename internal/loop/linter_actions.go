@@ -40,6 +40,9 @@ func (c *lintContext) lintRunAgentNode(node dsl.Node) {
 	if strings.TrimSpace(params.Prompt) == "" {
 		c.add(node.ID, refs.CodeUnresolvablePath, "run-agent params.prompt is required")
 	}
+	if params.AwaitTimeoutMS < 0 {
+		c.add(node.ID, refs.CodeUnresolvablePath, "run-agent params.await_timeout_ms must be non-negative")
+	}
 }
 
 func (c *lintContext) lintRunLoopNode(node dsl.Node) {

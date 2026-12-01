@@ -102,7 +102,11 @@ func (c *lintContext) actionOutputSchema(node dsl.Node) (refs.Schema, bool) {
 		if err != nil || len(params.OutputSchema) == 0 {
 			return nil, false
 		}
-		return convertSchema(params.OutputSchema), true
+		schema := convertSchema(params.OutputSchema)
+		if params.AwaitSubagents {
+			addAwaitSubagentReferenceFields(schema)
+		}
+		return schema, true
 	case dsl.ActionRunLoop:
 		if c.legacyRunLoopOutputSchema {
 			return refs.Schema{
@@ -150,6 +154,40 @@ func (c *lintContext) toolOutputSchema(node dsl.Node) (refs.Schema, bool) {
 		return nil, false
 	}
 	return schema, true
+}
+
+func addAwaitSubagentReferenceFields(schema refs.Schema) {
+	if len(schema) == 0 {
+		return
+	}
+	target := map[string]any(schema)
+	if isFullJSONSchema(target) {
+		props, ok := target[jsonSchemaPropertiesKey].(map[string]any)
+		if !ok {
+			props = map[string]any{}
+			target[jsonSchemaPropertiesKey] = props
+		}
+		target = props
+	}
+	if _, exists := target["subagents"]; !exists {
+		target["subagents"] = map[string]any{
+			"type": "array",
+			"items": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id":          map[string]any{"type": "string"},
+					"status":      map[string]any{"type": "string"},
+					"tokens_used": map[string]any{"type": "integer"},
+				},
+			},
+		}
+	}
+	if _, exists := target["subagents_complete"]; !exists {
+		target["subagents_complete"] = jsonSchemaBooleanType
+	}
+	if _, exists := target["await_timed_out"]; !exists {
+		target["await_timed_out"] = jsonSchemaBooleanType
+	}
 }
 
 func convertSchema(schema dsl.Schema) refs.Schema {
