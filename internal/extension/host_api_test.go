@@ -88,6 +88,35 @@ func TestHostAPIHandlerSessionsListReturnsAuthorizedSessions(t *testing.T) {
 	}
 }
 
+// TestVerdictAndUsageWorkspaceBindings checks the Host API binding boundary.
+func TestVerdictAndUsageWorkspaceBindings(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		method  protocol.HostAPIMethod
+		binding HostAPIWorkspaceBinding
+		field   string
+	}{
+		{protocol.HostAPIMethodSessionsVerdict, HostAPIWorkspaceBindingPath, "workspace"},
+		{protocol.HostAPIMethodSessionsUsage, HostAPIWorkspaceBindingID, "workspace_id"},
+	} {
+		t.Run(string(tc.method), func(t *testing.T) {
+			t.Parallel()
+			binding, ok := HostAPIWorkspaceBindingFor(tc.method)
+			if !ok || binding != tc.binding {
+				t.Fatalf("binding = %v, %v; want %v", binding, ok, tc.binding)
+			}
+			raw, err := json.Marshal(map[string]string{tc.field: "foreign"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = BindHostAPIWorkspaceParams(t.Context(), raw, binding, "bound", "/bound", nil)
+			if err == nil || !strings.Contains(err.Error(), "conflicts with the bound workspace") {
+				t.Fatalf("foreign workspace error = %v", err)
+			}
+		})
+	}
+}
+
 func TestHostAPIHandlerBindsWorkspaceScopedExtensionCalls(t *testing.T) {
 	t.Parallel()
 

@@ -6,6 +6,8 @@ import extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 
 const (
 	HostAPIMethodSessionsList             = extensionprotocol.HostAPIMethodSessionsList
+	HostAPIMethodSessionsVerdict          = extensionprotocol.HostAPIMethodSessionsVerdict
+	HostAPIMethodSessionsUsage            = extensionprotocol.HostAPIMethodSessionsUsage
 	HostAPIMethodSessionsCreate           = extensionprotocol.HostAPIMethodSessionsCreate
 	HostAPIMethodSessionsPrompt           = extensionprotocol.HostAPIMethodSessionsPrompt
 	HostAPIMethodSessionsRuntimeSet       = extensionprotocol.HostAPIMethodSessionsRuntimeSet
