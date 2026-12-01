@@ -193,6 +193,36 @@ func TestWindowsProcessJobIdentity(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep a live job available after a passive wait timeout", func(t *testing.T) {
+		t.Parallel()
+
+		cmd, reap := startWindowsJobCommand(t)
+		if err := RegisterCommandProcessGroup(cmd); err != nil {
+			t.Fatal(err)
+		}
+		err := WaitForCommandProcessGroupExit(cmd, 50*time.Millisecond)
+		if err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
+			t.Fatalf("WaitForCommandProcessGroupExit() error = %v, want deadline exceeded", err)
+		}
+		if _, registered := windowsJobForCommand(cmd); !registered {
+			t.Fatal("passive wait removed the live job")
+		}
+		if err := SignalCommandProcessGroup(cmd, 0); err != nil {
+			t.Fatalf("command exited during passive wait: %v", err)
+		}
+
+		if err := KillCommandProcessGroupAndWait(cmd, time.Second); err != nil {
+			t.Fatal(err)
+		}
+		requireWindowsJobProcessExit(t, cmd)
+		if _, registered := windowsJobForCommand(cmd); registered {
+			t.Fatal("forced cleanup left the job registered")
+		}
+		if err := reap(); cmd.ProcessState == nil {
+			t.Fatalf("could not reap the stopped command: %v", err)
+		}
+	})
+
 	t.Run("Should close and unregister the job when termination fails", func(t *testing.T) {
 		t.Parallel()
 
