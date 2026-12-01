@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
@@ -28,12 +29,19 @@ func (h *HostAPIHandler) handleSessionsUsage(ctx context.Context, raw json.RawMe
 	}
 	stats, err := h.observer.QueryTokenStats(ctx, store.TokenStatsQuery{SessionID: info.ID})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("extension: query session token stats: %w", err)
 	}
 	usage := observe.AggregateSessionTokenUsage(stats)
 	return extensioncontract.SessionUsage{
-		InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, CacheReadTokens: usage.CacheReadTokens,
-		CacheWriteTokens: usage.CacheWriteTokens, TotalTokens: usage.TotalTokens, TotalCost: usage.TotalCost,
-		CostCurrency: usage.CostCurrency, CostStatus: usage.CostStatus, CostSource: usage.CostSource, TurnCount: usage.TurnCount,
+		InputTokens:      usage.InputTokens,
+		OutputTokens:     usage.OutputTokens,
+		CacheReadTokens:  usage.CacheReadTokens,
+		CacheWriteTokens: usage.CacheWriteTokens,
+		TotalTokens:      usage.TotalTokens,
+		TotalCost:        usage.TotalCost,
+		CostCurrency:     usage.CostCurrency,
+		CostStatus:       usage.CostStatus,
+		CostSource:       usage.CostSource,
+		TurnCount:        usage.TurnCount,
 	}, nil
 }

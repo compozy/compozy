@@ -11,6 +11,8 @@ const (
 
 // Every Host API method must appear here. This table is deliberately explicit so registry drift fails closed.
 var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionDecision{
+	extensionprotocol.HostAPIMethodSessionsVerdict:       {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsUsage:         {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsList:          {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsCreate:        {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsArchive:       {Publish: true},

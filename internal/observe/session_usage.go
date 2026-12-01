@@ -30,8 +30,8 @@ func AggregateSessionTokenUsage(stats []store.TokenStats) SessionTokenUsage {
 	if cost.Currency != nil {
 		payload.CostCurrency = *cost.Currency
 	}
-	payload.CostStatus = string(cost.Status)
-	payload.CostSource = string(cost.Source)
+	payload.CostStatus = cost.Status
+	payload.CostSource = cost.Source
 	return payload
 }
 

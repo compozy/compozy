@@ -14,16 +14,6 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		OptionalParams: true,
 	},
 	{
-		Method: HostAPIMethod("sessions/verdict"),
-		Params: NamedType{Name: "SessionsVerdictParams", Value: SessionsVerdictParams{}},
-		Result: NamedType{Name: "SessionsVerdictResult", Value: SessionsVerdictResult{}},
-	},
-	{
-		Method: HostAPIMethod("sessions/usage"),
-		Params: NamedType{Name: "SessionTargetParams", Value: SessionTargetParams{}},
-		Result: NamedType{Name: "SessionUsage", Value: SessionUsage{}},
-	},
-	{
 		Method: HostAPIMethod("sessions/create"),
 		Params: NamedType{Name: "SessionsCreateParams", Value: SessionsCreateParams{}},
 		Result: NamedType{Name: "SessionCreateResult", Value: SessionCreateResult{}},
@@ -102,6 +92,16 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Method: HostAPIMethod("sessions/status/get"),
 		Params: NamedType{Name: "SessionStatusGetParams", Value: SessionStatusGetParams{}},
 		Result: NamedType{Name: "SessionStatusResponse", Value: apicontract.SessionStatusResponse{}},
+	},
+	{
+		Method: HostAPIMethod("sessions/verdict"),
+		Params: NamedType{Name: "SessionsVerdictParams", Value: SessionsVerdictParams{}},
+		Result: NamedType{Name: "SessionsVerdictResult", Value: SessionsVerdictResult{}},
+	},
+	{
+		Method: HostAPIMethod("sessions/usage"),
+		Params: NamedType{Name: "SessionTargetParams", Value: SessionTargetParams{}},
+		Result: NamedType{Name: "SessionUsage", Value: SessionUsage{}},
 	},
 	{
 		Method:         HostAPIMethod("observe/health"),
