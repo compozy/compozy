@@ -100,9 +100,11 @@ func (r managerSubagentRuntime) resolvePinned(
 		// A pin with no provider, or a pinned provider that cannot resolve a model,
 		// is an unpinned runtime: the caller asked for the configured runtime and
 		// there is none, which is not the provider being unavailable.
-		if errors.Is(err, compozyconfig.ErrAgentProviderRequired) ||
-			errors.Is(err, compozyconfig.ErrRuntimeModelRequired) {
+		if errors.Is(err, compozyconfig.ErrAgentProviderRequired) {
 			return SubagentTarget{}, runtimeUnpinnedError(requested.Agent)
+		}
+		if errors.Is(err, compozyconfig.ErrRuntimeModelRequired) {
+			return SubagentTarget{}, runtimeUnpinnedModelError(requested.Agent)
 		}
 		return SubagentTarget{}, err
 	}
@@ -247,6 +249,21 @@ func runtimeUnpinnedError(agent string) error {
 		Code: "runtime_unpinned",
 		Message: fmt.Sprintf(
 			"agent %s has no pinned provider; set agents.overrides.%s.provider or defaults.provider",
+			agent,
+			agent,
+		),
+		Err: ErrSubagentTargetUnavailable,
+	}
+}
+
+// runtimeUnpinnedModelError keeps the runtime_unpinned code but names the missing
+// piece, so a configured provider without a resolvable model does not send the
+// caller to fix a provider that is already set.
+func runtimeUnpinnedModelError(agent string) error {
+	return &SubagentError{
+		Code: "runtime_unpinned",
+		Message: fmt.Sprintf(
+			"agent %s has no pinned model; set agents.overrides.%s.model or a default model on its provider",
 			agent,
 			agent,
 		),
