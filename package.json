@@ -1,6 +1,6 @@
 {
     "name": "compozy",
-    "version": "0.8.1",
+    "version": "0.8.2",
     "private": true,
     "workspaces": [
         "packages/ui",
