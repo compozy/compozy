@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
@@ -256,11 +257,13 @@ func (r *RealGitRunner) runCommand(
 
 	select {
 	case waitErr := <-waitCh:
-		err := errors.Join(waitErr, procutil.ReleaseCommandProcessGroup(cmd))
+		if err := procutil.ReleaseCommandProcessGroup(cmd); err != nil {
+			slog.WarnContext(ctx, "worktree: release git process group failed", "pid", cmd.Process.Pid, "error", err)
+		}
 		stdout.Flush()
 		stderr.Flush()
-		if err != nil {
-			return stdout.Bytes(), stderr.Bytes(), gitCommandError(args, stderr.String(), err)
+		if waitErr != nil {
+			return stdout.Bytes(), stderr.Bytes(), gitCommandError(args, stderr.String(), waitErr)
 		}
 		return stdout.Bytes(), stderr.Bytes(), nil
 	case <-ctx.Done():
