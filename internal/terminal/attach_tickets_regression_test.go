@@ -11,7 +11,12 @@ import (
 func TestAttachTicketRegistryScopeExpiryAndConcurrency(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	ticket := AttachTicket{Token: "tkt-" + strings.Repeat("ab", 24), Binding: AttachTicketBinding{WorkspaceID: "ws", ProfileID: "profile", TerminalID: "term", Mode: "write"}, Actor: Actor{ID: "actor", ProfileID: "profile"}, ExpiresAt: now.Add(time.Minute)}
+	ticket := AttachTicket{
+		Token:     "tkt-" + strings.Repeat("ab", 24),
+		Binding:   AttachTicketBinding{WorkspaceID: "ws", ProfileID: "profile", TerminalID: "term", Mode: "write"},
+		Actor:     Actor{ID: "actor", ProfileID: "profile"},
+		ExpiresAt: now.Add(time.Minute),
+	}
 	t.Run("scope mismatch does not consume", func(t *testing.T) {
 		r := newAttachTicketRegistry()
 		r.mint(ticket, now)
@@ -20,7 +25,16 @@ func TestAttachTicketRegistryScopeExpiryAndConcurrency(t *testing.T) {
 			terminal  ID
 			mode      string
 		}{{"other", "term", "write"}, {"ws", "other", "write"}, {"ws", "term", "read"}} {
-			if _, err := r.claimStream(ticket.Token, tc.workspace, tc.terminal, tc.mode, now); !errors.Is(err, ErrTicketInvalid) {
+			if _, err := r.claimStream(
+				ticket.Token,
+				tc.workspace,
+				tc.terminal,
+				tc.mode,
+				now,
+			); !errors.Is(
+				err,
+				ErrTicketInvalid,
+			) {
 				t.Fatalf("scope error = %v", err)
 			}
 		}
@@ -46,7 +60,16 @@ func TestAttachTicketRegistryScopeExpiryAndConcurrency(t *testing.T) {
 	t.Run("expiration at deadline", func(t *testing.T) {
 		r := newAttachTicketRegistry()
 		r.mint(ticket, now)
-		if _, err := r.claimStream(ticket.Token, "ws", "term", "write", ticket.ExpiresAt); !errors.Is(err, ErrTicketExpired) {
+		if _, err := r.claimStream(
+			ticket.Token,
+			"ws",
+			"term",
+			"write",
+			ticket.ExpiresAt,
+		); !errors.Is(
+			err,
+			ErrTicketExpired,
+		) {
 			t.Fatalf("expired error = %v", err)
 		}
 	})
@@ -57,12 +80,10 @@ func TestAttachTicketRegistryScopeExpiryAndConcurrency(t *testing.T) {
 		results := make(chan error, count)
 		var wg sync.WaitGroup
 		for range count {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				_, err := r.claimStream(ticket.Token, "ws", "term", "write", now)
 				results <- err
-			}()
+			})
 		}
 		wg.Wait()
 		close(results)

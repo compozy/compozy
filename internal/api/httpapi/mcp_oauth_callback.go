@@ -2,8 +2,9 @@ package httpapi
 
 import (
 	"errors"
-	"github.com/compozy/compozy/internal/api/requestorigin"
 	"net/http"
+
+	"github.com/compozy/compozy/internal/api/requestorigin"
 
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/gin-gonic/gin"

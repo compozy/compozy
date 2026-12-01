@@ -25,7 +25,7 @@ func TestRequestTargetAndOriginRegression(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			r := httptest.NewRequest(http.MethodGet, "http://localhost/", http.NoBody)
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/", http.NoBody)
 			r.Host = tc.host
 			if got := RequestTargetAllowedForMode(r, tc.bound, tc.forwarded); got != tc.target {
 				t.Fatalf("target = %v, want %v", got, tc.target)
@@ -40,7 +40,7 @@ func TestRequestTargetAndOriginRegression(t *testing.T) {
 
 func TestForwardedSchemeRequiresLoopbackPeer(t *testing.T) {
 	t.Parallel()
-	r := httptest.NewRequest(http.MethodGet, "http://localhost/", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/", http.NoBody)
 	r.Header.Set("X-Forwarded-Proto", "https")
 	r.RemoteAddr = "127.0.0.1:1234"
 	if got := RequestSchemeForTarget(r, true); got != "https" {

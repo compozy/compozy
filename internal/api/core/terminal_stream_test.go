@@ -43,8 +43,13 @@ func TestTerminalRequestAdmission(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h := NewBaseHandlers(&BaseHandlerConfig{TransportName: tc.transport, Config: compozyconfig.Config{HTTP: compozyconfig.HTTPConfig{Host: "localhost:8080"}}})
-			req := httptest.NewRequest(http.MethodGet, "http://localhost/stream", http.NoBody)
+			h := NewBaseHandlers(
+				&BaseHandlerConfig{
+					TransportName: tc.transport,
+					Config:        compozyconfig.Config{HTTP: compozyconfig.HTTPConfig{Host: "localhost:8080"}},
+				},
+			)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/stream", http.NoBody)
 			req.Host = tc.host
 			req.Header.Set("Origin", tc.origin)
 			req.Header.Set("Sec-Fetch-Site", tc.fetch)

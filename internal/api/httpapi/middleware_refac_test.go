@@ -1,11 +1,12 @@
 package httpapi
 
 import (
-	"github.com/compozy/compozy/internal/api/requestorigin"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/compozy/compozy/internal/api/requestorigin"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
@@ -40,10 +41,20 @@ func TestCanonicalHostNormalizesBoundHostPorts(t *testing.T) {
 					t.Fatalf("requestorigin.CanonicalHost(%q) = %q, want %q", tt.raw, got, tt.want)
 				}
 				if requestorigin.IsLoopbackHost(got) != tt.loopback {
-					t.Fatalf("requestorigin.IsLoopbackHost(%q) = %v, want %v", got, requestorigin.IsLoopbackHost(got), tt.loopback)
+					t.Fatalf(
+						"requestorigin.IsLoopbackHost(%q) = %v, want %v",
+						got,
+						requestorigin.IsLoopbackHost(got),
+						tt.loopback,
+					)
 				}
 				if requestorigin.IsWildcardHost(got) != tt.wildcard {
-					t.Fatalf("requestorigin.IsWildcardHost(%q) = %v, want %v", got, requestorigin.IsWildcardHost(got), tt.wildcard)
+					t.Fatalf(
+						"requestorigin.IsWildcardHost(%q) = %v, want %v",
+						got,
+						requestorigin.IsWildcardHost(got),
+						tt.wildcard,
+					)
 				}
 			})
 		}

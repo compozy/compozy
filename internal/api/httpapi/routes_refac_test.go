@@ -20,7 +20,10 @@ import (
 
 func TestHandlerBoundHostReachesCore(t *testing.T) {
 	t.Parallel()
-	cfg := &handlerConfig{boundHost: "127.0.0.1:4321", config: compozyconfig.Config{HTTP: compozyconfig.HTTPConfig{Host: "localhost"}}}
+	cfg := &handlerConfig{
+		boundHost: "127.0.0.1:4321",
+		config:    compozyconfig.Config{HTTP: compozyconfig.HTTPConfig{Host: "localhost"}},
+	}
 	handlers := newHandlers(cfg)
 	if handlers.boundHost != handlerBoundHost(cfg) || handlers.Config.HTTP.Host != handlers.boundHost {
 		t.Fatalf("bound host %q, core host %q", handlers.boundHost, handlers.Config.HTTP.Host)
