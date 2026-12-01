@@ -32,6 +32,17 @@ func TestAttachTicketRegistryScopeExpiryAndConcurrency(t *testing.T) {
 			t.Fatalf("reuse error = %v", err)
 		}
 	})
+	t.Run("claim preserves issued actor and profile", func(t *testing.T) {
+		r := newAttachTicketRegistry()
+		r.mint(ticket, now)
+		claimed, err := r.claimStream(ticket.Token, "ws", "term", "write", now)
+		if err != nil {
+			t.Fatalf("claim: %v", err)
+		}
+		if claimed.Actor != ticket.Actor || claimed.Binding.ProfileID != ticket.Binding.ProfileID {
+			t.Fatalf("claim changed issued identity: actor=%#v profile=%q", claimed.Actor, claimed.Binding.ProfileID)
+		}
+	})
 	t.Run("expiration at deadline", func(t *testing.T) {
 		r := newAttachTicketRegistry()
 		r.mint(ticket, now)
