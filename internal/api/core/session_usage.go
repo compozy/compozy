@@ -37,10 +37,18 @@ func (h *BaseHandlers) SessionUsage(c *gin.Context) {
 	}
 	usage := observe.AggregateSessionTokenUsage(stats)
 	payload := contract.SessionUsagePayload{
-		InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens,
-		CacheReadTokens: usage.CacheReadTokens, CacheWriteTokens: usage.CacheWriteTokens,
-		TotalTokens: usage.TotalTokens, TotalCost: usage.TotalCost, CostCurrency: usage.CostCurrency,
-		CostStatus: contract.CostStatus(usage.CostStatus), CostSource: contract.CostSource(usage.CostSource), TurnCount: usage.TurnCount,
+		InputTokens:      usage.InputTokens,
+		OutputTokens:     usage.OutputTokens,
+		CacheReadTokens:  usage.CacheReadTokens,
+		CacheWriteTokens: usage.CacheWriteTokens,
+		TotalTokens:      usage.TotalTokens,
+		TotalCost:        usage.TotalCost,
+		CostCurrency:     usage.CostCurrency,
+		CostStatus: contract.CostStatus(
+			usage.CostStatus,
+		),
+		CostSource: contract.CostSource(usage.CostSource),
+		TurnCount:  usage.TurnCount,
 	}
 	input, err := h.sessionContextInput(c.Request.Context(), sessionID, info)
 	if err != nil {

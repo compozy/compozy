@@ -116,13 +116,24 @@ func (r *loopGateJudgeRunner) Judge(
 	}
 	opts.RuntimeMode = session.RuntimeModeVerdictOnly
 	opts.Permissions = compozyconfig.PermissionModeDenyAll
-	judgeMeta := acp.PromptJudgeMeta{Role: acp.PromptJudgeRoleAgent, Attempt: req.Attempt, CorrelationID: req.CorrelationID, GateID: req.GateID, CriterionID: req.CriterionID}
-	result, runErr := (verdict.Runner{Sessions: loopVerdictSessions{r.sessions}}).Run(ctx, verdict.Request{
-		Create: opts, Prompt: session.PromptOpts{Message: req.Rubric, PromptMeta: acp.PromptMeta{Judge: &judgeMeta}},
+	judgeMeta := acp.PromptJudgeMeta{
+		Role:          acp.PromptJudgeRoleAgent,
+		Attempt:       req.Attempt,
+		CorrelationID: req.CorrelationID,
+		GateID:        req.GateID,
+		CriterionID:   req.CriterionID,
+	}
+	result, runErr := (verdict.Runner{Sessions: loopVerdictSessions{r.sessions}}).Run(ctx, &verdict.Request{
+		Create:    opts,
+		Prompt:    session.PromptOpts{Message: req.Rubric, PromptMeta: acp.PromptMeta{Judge: &judgeMeta}},
 		OnCreated: func(id string) error { return r.bindExecution(req.CorrelationID, id, looppkg.RunID(req.LoopRunID)) },
 	})
 	executionCleanupErr = result.CleanupErr
-	return gate.JudgeResponse{Raw: result.Text, TokensUsed: result.TokensUsed, TokensReported: result.TokensReported}, runErr
+	return gate.JudgeResponse{
+		Raw:            result.Text,
+		TokensUsed:     result.TokensUsed,
+		TokensReported: result.TokensReported,
+	}, runErr
 }
 
 func (r *loopGateJudgeRunner) judgeCreateOptions(

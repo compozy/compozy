@@ -24,7 +24,12 @@ func reapBootVerdictSessions(ctx context.Context, sessions SessionManager, logge
 		}
 		switch info.State {
 		case session.StateStarting, session.StateActive, session.StateStopping:
-			if err := manager.StopWithCause(ctx, info.ID, session.CauseFailed, "verdict session interrupted by daemon restart"); err != nil {
+			if err := manager.StopWithCause(
+				ctx,
+				info.ID,
+				session.CauseFailed,
+				"verdict session interrupted by daemon restart",
+			); err != nil {
 				logger.WarnContext(ctx, "daemon: stop interrupted verdict session", "session_id", info.ID, "error", err)
 				continue
 			}

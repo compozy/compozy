@@ -51,7 +51,7 @@ func (h *HostAPIHandler) handleSessionsVerdict(ctx context.Context, raw json.Raw
 	id := ""
 	result, err := (verdict.Runner{Sessions: manager}).Run(
 		runCtx,
-		verdict.Request{
+		&verdict.Request{
 			Create:     opts,
 			Prompt:     session.PromptOpts{Message: p.Prompt},
 			TokenLimit: p.MaxTokens,

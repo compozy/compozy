@@ -18,7 +18,12 @@ type verdictReaperTestManager struct {
 	calls []string
 }
 
-func (m *verdictReaperTestManager) StopWithCause(_ context.Context, id string, cause session.StopCause, detail string) error {
+func (m *verdictReaperTestManager) StopWithCause(
+	_ context.Context,
+	id string,
+	cause session.StopCause,
+	detail string,
+) error {
 	m.calls = append(m.calls, "stop:"+id)
 	if cause != session.CauseFailed || detail != "verdict session interrupted by daemon restart" {
 		return errors.New("wrong stop cause")

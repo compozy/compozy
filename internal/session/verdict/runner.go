@@ -42,9 +42,9 @@ type Runner struct {
 	CleanupTimeout time.Duration
 }
 
-func (r Runner) Run(ctx context.Context, req Request) (result Result, err error) {
-	if ctx == nil || r.Sessions == nil {
-		return result, errors.New("verdict: context and session manager are required")
+func (r Runner) Run(ctx context.Context, req *Request) (result Result, err error) {
+	if err := r.validate(ctx, req); err != nil {
+		return result, err
 	}
 	created, createErr := r.Sessions.Create(ctx, &req.Create)
 	if created == nil {
@@ -111,6 +111,14 @@ func (r Runner) Run(ctx context.Context, req Request) (result Result, err error)
 		return result, fmt.Errorf("verdict: prompt session: %w", promptErr)
 	}
 	return r.consume(ctx, id, events, req.TokenLimit)
+}
+
+// validate keeps the guards out of Run so its cyclomatic complexity stays bounded.
+func (r Runner) validate(ctx context.Context, req *Request) error {
+	if ctx == nil || r.Sessions == nil || req == nil {
+		return errors.New("verdict: context, session manager and request are required")
+	}
+	return nil
 }
 
 func (r Runner) consume(
