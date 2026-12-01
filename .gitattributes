@@ -6,4 +6,4 @@ extensions/open-design/lint.gen.mjs linguist-generated=true
 atlas.sum text eol=lf
 
 # Keep the embedded Lucide catalog identical in source builds on every platform.
-internal/profile/lucide_icons.gen.txt text eol=lf
+internal/config/lucide_icons.gen.txt text eol=lf

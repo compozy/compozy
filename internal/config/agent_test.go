@@ -1894,6 +1894,24 @@ func TestAgentWorkspaceAccess(t *testing.T) {
 
 func TestAgentIdentityContract(t *testing.T) {
 	t.Parallel()
+	t.Run("Should recognize the entire catalog with either LF or CRLF line endings", func(t *testing.T) {
+		t.Parallel()
+		lf := strings.ReplaceAll(lucideIconData, "\r\n", "\n")
+		want := parseLucideIconCatalog(lf)
+		crlfIcons := parseLucideIconCatalog(strings.ReplaceAll(lf, "\n", "\r\n"))
+		if !maps.Equal(crlfIcons, want) {
+			t.Fatal("CRLF catalog differs from LF catalog")
+		}
+		for _, icon := range []string{"code-xml", "palette", "sparkles"} {
+			t.Run("Should accept "+icon, func(t *testing.T) {
+				t.Parallel()
+				appearance := map[string]any{"version": 1, "avatar": "icon", "icon": icon, "color": "#8a8f98"}
+				if err := validateAgentAppearance(appearance, crlfIcons); err != nil {
+					t.Fatalf("validate icon %q against CRLF catalog: %v", icon, err)
+				}
+			})
+		}
+	})
 	t.Run("Should preserve identity and future appearance through authored round trips", func(t *testing.T) {
 		t.Parallel()
 		a, err := ParseAgentDef(

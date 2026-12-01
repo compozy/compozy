@@ -2,7 +2,6 @@ package config
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json/v2"
 	"errors"
 	"maps"
@@ -151,6 +150,10 @@ func (a AgentDef) ValidateIdentity() error {
 }
 
 func ValidateAgentAppearance(a map[string]any) error {
+	return validateAgentAppearance(a, lucideIcons)
+}
+
+func validateAgentAppearance(a map[string]any, icons map[string]struct{}) error {
 	if a == nil {
 		return nil
 	}
@@ -172,8 +175,8 @@ func ValidateAgentAppearance(a map[string]any) error {
 		if strings.TrimSpace(seed) == "" || !appearanceVersionOne(a["generation"]) || icon != "" || emoji != "" {
 			return ErrAgentAppearanceInvalid
 		}
-	case "icon":
-		if strings.ContainsAny(icon, "\r\n") || !strings.Contains("\n"+LucideIconData, "\n"+icon+"\n") || emoji != "" {
+	case appearanceIcon:
+		if _, found := icons[icon]; !found || emoji != "" {
 			return ErrAgentAppearanceInvalid
 		}
 	case "emoji":
@@ -199,9 +202,6 @@ func validAppearanceBackground(a map[string]any) bool {
 		return false
 	}
 }
-
-//go:embed lucide_icons.gen.txt
-var LucideIconData string
 
 func validAgentEmoji(value string) bool {
 	if len(value) > 64 || !utf8.ValidString(value) || strings.ContainsFunc(value, unicode.IsControl) ||
