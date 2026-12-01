@@ -781,6 +781,9 @@ OS authorization, and
 operator. CLI fallbacks are `compozy provider usage list|refresh`; statuses and recovery are
 in `references/runtime-operations.md#provider-usage-experimental`.
 
+With operator consent, Antigravity can also read the daemon user's unlocked Linux Secret Service keyring
+or Windows Credential Manager during a background refresh.
+
 Vault catalog tool: `compozy__vault_list`. It returns global reference names and redacted metadata,
 optionally filtered by prefix. It never returns secret values.
 

@@ -399,20 +399,33 @@ func TestProviderUsageRendering(t *testing.T) {
 	t.Run("Should render the consent command for each Keychain provider", func(t *testing.T) {
 		t.Parallel()
 		consent := &contract.ProviderUsageError{Action: "allow_keychain"}
+		agyConsent := &contract.ProviderUsageError{Action: "allow_keychain", Message: "Needs credential access"}
 		envelope := contract.ProviderUsageEnvelope{Enabled: true, Targets: []contract.ProviderUsageTarget{
 			{ProviderID: "claude", ProviderName: "Claude Code", Status: "needs_consent", Error: consent},
-			{ProviderID: "agy", ProviderName: "Google Antigravity", Status: "needs_consent", Error: consent},
+			{ProviderID: "agy", ProviderName: "Google Antigravity", Status: "needs_consent", Error: agyConsent},
 		}}
 		output := renderProviderUsage(envelope, time.Date(2026, 10, 20, 22, 10, 0, 0, time.UTC))
 		for _, want := range []string{
 			"Claude Code: Needs Keychain access. Allow it with: " +
 				"compozy config set provider_usage.providers.claude.keychain_access true",
-			"Google Antigravity: Needs Keychain access. Allow it with: " +
+			"Google Antigravity: Needs credential access. Allow it with: " +
 				"compozy config set provider_usage.providers.agy.keychain_access true",
 		} {
 			if !strings.Contains(output, want) {
 				t.Fatalf("missing %q in %s", want, output)
 			}
+		}
+	})
+	t.Run("Should show Antigravity keyring recovery in the usage table", func(t *testing.T) {
+		t.Parallel()
+		const message = "Check D-Bus and Secret Service on the daemon host."
+		envelope := contract.ProviderUsageEnvelope{Enabled: true, Targets: []contract.ProviderUsageTarget{
+			{ProviderID: "agy", ProviderName: "Google Antigravity", Status: "error",
+				Error: &contract.ProviderUsageError{Code: "provider_unavailable", Message: message, Action: "retry"}},
+		}}
+		output := renderProviderUsage(envelope, time.Date(2026, 10, 20, 22, 10, 0, 0, time.UTC))
+		if !strings.Contains(output, message) {
+			t.Fatalf("missing %q in %s", message, output)
 		}
 	})
 	t.Run("Should render the disabled feature message", func(t *testing.T) {

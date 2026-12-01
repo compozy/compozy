@@ -158,15 +158,14 @@ const KEYCHAIN_PROVIDER_COPY: Record<string, { label: string; description: strin
       "Reads Claude Code's login from your Keychain only when you refresh; macOS asks first.",
   },
   agy: {
-    label: "Antigravity Keychain access",
-    description: "Reads the Antigravity CLI's login from your Keychain to show its quota.",
+    label: "Antigravity credential access",
+    description: "Reads the Antigravity CLI login from the system credential store to show quota.",
   },
 };
 
 /**
- * macOS only: consent to read a CLI login from the Keychain, one row per
- * Keychain provider. A row shows when the daemon reports Keychain support, or
- * while its consent is on so it can be withdrawn.
+ * Consent to read a stored CLI login. Claude uses the macOS Keychain.
+ * Show saved consent on any host so the operator can withdraw it.
  */
 export function ProviderUsageKeychainSection({
   draft,
@@ -176,11 +175,11 @@ export function ProviderUsageKeychainSection({
 }: DraftProps & { keychainSupported: boolean }) {
   if (!draft.enabled) return null;
   const rows = PROVIDER_USAGE_KEYCHAIN_PROVIDERS.filter(
-    id => keychainSupported || providerUsageKeychainAccess(draft, id)
+    id => id === "agy" || keychainSupported || providerUsageKeychainAccess(draft, id)
   );
   if (rows.length === 0) return null;
   return (
-    <SettingsGroup title="Privacy">
+    <SettingsGroup title="Privacy" data-testid="settings-provider-usage-privacy">
       {rows.map(id => {
         const copy = KEYCHAIN_PROVIDER_COPY[id] ?? {
           label: `${id} Keychain access`,

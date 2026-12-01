@@ -13,22 +13,26 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/zalando/go-keyring"
 )
 
 const (
 	agyProviderID = "agy"
 	agyLabel      = "Antigravity"
-	// The Antigravity CLI stores its Google login through go-keyring under this generic-password item.
+	// The Antigravity CLI uses these go-keyring service and account identifiers.
 	agyKeychainService = "gemini"
 	agyKeychainAccount = "antigravity"
 	agyKeyringPrefix   = "go-keyring-base64:"
+	linuxPlatform      = "linux"
+	windowsPlatform    = "windows"
 	// The Code Assist backend serves quota only to Antigravity clients; the suffix names this reader.
 	agyUserAgent = "antigravity compozy-provider-usage"
 )
 
 type AgyOption func(*AgyCollector)
 
-// AgyCollector reads the Antigravity CLI quota summary with the CLI's own Keychain login.
+// AgyCollector reads the Antigravity CLI quota summary with the CLI's stored login.
 // It never refreshes or writes that login: an expired token waits for the CLI to renew it.
 type AgyCollector struct {
 	collectorHTTP
@@ -41,7 +45,7 @@ var _ Collector = (*AgyCollector)(nil)
 func NewAgyCollector(options []CollectorOption, agyOptions ...AgyOption) *AgyCollector {
 	c := &AgyCollector{
 		collectorHTTP: newCollectorHTTP("https://cloudcode-pa.googleapis.com", options),
-		keychain:      defaultClaudeKeychain(),
+		keychain:      defaultAgyKeychain(),
 		platform:      runtime.GOOS,
 	}
 	for _, option := range agyOptions {
@@ -71,16 +75,16 @@ func (c agyCredential) identity() CredentialIdentity {
 	return NewCredentialIdentity(SourceKindOAuthHTTP, []byte(c.token), c.email)
 }
 
-// credential reads the one machine-wide Keychain login; aliases cannot select another account.
+// credential reads the daemon user's login because aliases cannot select another account.
 func (c *AgyCollector) credential(ctx context.Context, t Target, intent Intent) (agyCredential, error) {
 	if t.ProviderID != agyProviderID {
 		usage := NewUsageError(ErrorCodeNoCollector, t.ProviderID)
 		usage.Message = "Usage is available only for the agy provider, not its aliases"
 		return agyCredential{}, usage
 	}
-	if c.platform != keychainPlatform {
+	if !slices.Contains([]string{keychainPlatform, linuxPlatform, windowsPlatform}, c.platform) {
 		usage := NewUsageError(ErrorCodeNoCollector, agyProviderID)
-		usage.Message = "agy usage is available only on macOS"
+		usage.Message = "Antigravity usage requires macOS, Linux, or Windows"
 		return agyCredential{}, usage
 	}
 	if t.Route.NativeCommand == "" {
@@ -89,27 +93,45 @@ func (c *AgyCollector) credential(ctx context.Context, t Target, intent Intent) 
 		return agyCredential{}, usage
 	}
 	if !t.Route.KeychainAccess {
-		return agyCredential{}, NewUsageError(ErrorCodeKeychainConsentRequired, agyProviderID)
+		usage := NewUsageError(ErrorCodeKeychainConsentRequired, agyProviderID)
+		if c.platform != keychainPlatform {
+			usage.Message = "Needs credential access"
+		}
+		return agyCredential{}, usage
 	}
 	data, err := c.keychain.Read(ctx, agyKeychainService, agyKeychainAccount, intent == IntentExplicit)
 	defer clear(data)
 	if err != nil {
-		return agyCredential{}, agyKeychainError(err)
+		return agyCredential{}, agyKeychainError(c.platform, err)
 	}
 	return parseAgyCredential(data, c.now())
 }
 
-func agyKeychainError(err error) *UsageError {
+func agyKeychainError(platform string, err error) *UsageError {
 	switch {
-	case errors.Is(err, os.ErrNotExist):
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, keyring.ErrNotFound):
 		return NewUsageError(ErrorCodeAuthMissing, agyProviderID)
-	case errors.Is(err, os.ErrPermission):
+	case platform == keychainPlatform && errors.Is(err, os.ErrPermission):
 		return NewUsageError(ErrorCodeKeychainDenied, agyProviderID)
+	case platform == linuxPlatform && errors.Is(err, context.DeadlineExceeded):
+		usage := NewUsageError(ErrorCodeKeychainReadTimeout, agyProviderID)
+		usage.Message = "System keyring read timed out. Check the Secret Service on the daemon host and refresh."
+		return usage
 	}
 	if usage, ok := errors.AsType[*UsageError](err); ok && usage.Code == ErrorCodeKeychainReadTimeout {
 		return usage
 	}
-	return NewUsageError(ErrorCodeProviderUnavailable, agyProviderID)
+	usage := NewUsageError(ErrorCodeProviderUnavailable, agyProviderID)
+	switch platform {
+	case linuxPlatform:
+		usage.Message = "Antigravity cannot read the system keyring. Check D-Bus and Secret Service on the daemon host."
+		if errors.Is(err, os.ErrPermission) {
+			usage.Message = "Unlock the system keyring and allow reads on the daemon host, then retry."
+		}
+	case windowsPlatform:
+		usage.Message = "Antigravity cannot read Windows Credential Manager. Check access on the daemon host."
+	}
+	return usage
 }
 
 func parseAgyCredential(data []byte, now time.Time) (agyCredential, error) {

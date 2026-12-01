@@ -68,7 +68,7 @@ export function providerUsageCollectorFamily(
   return mode === "bound_secret" && slots.some(slot => slot.name === "api_key") ? runtime : null;
 }
 
-/** Collectors that read their CLI's login from the macOS Keychain and need consent first. */
+/** Collectors that need consent to read a CLI login from the system credential store. */
 export const PROVIDER_USAGE_KEYCHAIN_PROVIDERS: readonly string[] = ["claude", "agy"];
 
 /**

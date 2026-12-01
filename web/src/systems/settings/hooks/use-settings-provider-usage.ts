@@ -72,10 +72,12 @@ export function useAllowProviderUsageKeychain(
     try {
       await mutation.mutateAsync({ consentProviderId: providerId, collectionProfile: profile });
     } catch (error) {
+      const message =
+        providerId === "agy"
+          ? "Couldn't allow credential access"
+          : "Couldn't allow Keychain access";
       toast.error(
-        error instanceof Error && error.message
-          ? `Couldn't allow Keychain access: ${error.message}`
-          : "Couldn't allow Keychain access"
+        error instanceof Error && error.message ? `${message}: ${error.message}` : message
       );
       throw error;
     }

@@ -283,6 +283,42 @@ describe("describeProviderUsageStatus (UT-063)", () => {
     expect(describeProviderUsageStatus(status.keychainDenied, mac)?.action?.kind).toBe("retry");
   });
 
+  it("Should offer Antigravity consent on a non-Mac host without a Mac approval note", () => {
+    const target = { ...status.needsConsent, provider_id: "agy" };
+    const presentation = describeProviderUsageStatus(target, { ...linux, remoteClient: true });
+    expect(presentation?.action?.kind).toBe("allow_keychain");
+    expect(presentation?.note).toBeNull();
+  });
+
+  it("Should show the Antigravity keyring failure and offer a retry", () => {
+    const message =
+      "Antigravity cannot read the system keyring. Check D-Bus and Secret Service on the daemon host.";
+    const target = usageTarget({
+      provider_id: "agy",
+      provider_name: "Google Antigravity",
+      status: "error",
+      error: { code: "provider_unavailable", message, action: "retry", retry_after: null },
+    });
+    const presentation = describeProviderUsageStatus(target, linux);
+    expect(presentation?.text).toBe(message);
+    expect(presentation?.action?.kind).toBe("retry");
+  });
+
+  it("Should offer a refresh after a Linux keyring timeout without referring to a Mac", () => {
+    const message =
+      "System keyring read timed out. Check the Secret Service on the daemon host and refresh.";
+    const target = usageTarget({
+      provider_id: "agy",
+      provider_name: "Google Antigravity",
+      status: "needs_consent",
+      error: { code: "keychain_read_timeout", message, action: "refresh", retry_after: null },
+    });
+    const presentation = describeProviderUsageStatus(target, { ...linux, remoteClient: true });
+    expect(presentation?.text).toBe(message);
+    expect(presentation?.action?.kind).toBe("refresh");
+    expect(presentation?.note).toBeNull();
+  });
+
   it("Should keep unsupported and disabled rows text only", () => {
     expect(describeProviderUsageStatus(status.unsupported, mac)?.tone).toBeNull();
     expect(describeProviderUsageStatus(status.disabled, mac)?.tone).toBeNull();

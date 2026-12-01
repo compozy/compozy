@@ -45,7 +45,7 @@ func DefaultRegistry(options RegistryOptions) Registry {
 		NewKimiCollector(collectorOptions("moonshot")...),
 		NewKimiCLICollector(collectorOptions("kimi-cli")...),
 		NewCursorCollector(collectorOptions("cursor")...),
-		NewGeminiCollector(collectorOptions("gemini")...),
+		NewGeminiCollector(collectorOptions(geminiProviderID)...),
 		NewAgyCollector(collectorOptions(agyProviderID), WithAgyKeychain(options.Keychain)),
 		newOpenCodeCollector(now),
 	}

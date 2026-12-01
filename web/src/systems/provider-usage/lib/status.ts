@@ -30,7 +30,7 @@ export interface ProviderUsageStatusPresentation {
 
 export interface DescribeStatusOptions {
   now: number;
-  /** The daemon runs on macOS: Keychain consent can be granted at all. */
+  /** The daemon runs on macOS, where Claude uses the Keychain. */
   isMacHost: boolean;
   /** This client reaches the daemon remotely (gateway): consent prompts happen on the host. */
   remoteClient?: boolean;
@@ -71,13 +71,15 @@ function describeNeedsConsent(
       messageOr(target, "Refresh to reload your Claude login"),
       REFRESH,
       "solid",
-      options.remoteClient ? REMOTE_CONSENT_NOTE : null
+      options.remoteClient && options.isMacHost ? REMOTE_CONSENT_NOTE : null
     );
   }
   const denied = code === "keychain_denied";
   const label = denied ? "Access denied" : "Needs access";
   const text = denied ? "Keychain access denied" : messageOr(target, "Needs Keychain access");
-  if (!options.isMacHost) return presentation("warning", label, text);
+  if (!options.isMacHost && target.provider_id !== "agy") {
+    return presentation("warning", label, text);
+  }
   const action: ProviderUsageStatusAction = {
     kind: denied ? "retry" : "allow_keychain",
     label: denied ? "Try again" : "Allow",
@@ -88,7 +90,7 @@ function describeNeedsConsent(
     text,
     action,
     "solid",
-    options.remoteClient ? REMOTE_CONSENT_NOTE : null
+    options.remoteClient && options.isMacHost ? REMOTE_CONSENT_NOTE : null
   );
 }
 
@@ -141,8 +143,13 @@ export function describeProviderUsageStatus(
       return describeNeedsConsent(target, options);
     case "rate_limited":
       return describeRateLimited(target, options.now);
-    case "error":
-      return presentation("destructive", "Couldn't load", "Couldn't load usage", RETRY);
+    case "error": {
+      const text =
+        target.provider_id === "agy" && target.error?.code === "provider_unavailable"
+          ? messageOr(target, "Couldn't load usage")
+          : "Couldn't load usage";
+      return presentation("destructive", "Couldn't load", text, RETRY);
+    }
     case "unsupported":
       return presentation(
         null,

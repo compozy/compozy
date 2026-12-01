@@ -1,8 +1,8 @@
 // Suite: Settings › Provider usage route page (UT-066)
 // Invariant: a provider switch saves `provider_usage.providers.<id>.enabled`
 // with the whole config through PATCH /api/settings/provider-usage; a rejected
-// apply shows the daemon's message and keeps the draft; the Claude Keychain row
-// exists only for a macOS daemon host; the feature switch hides the cadence but providers stay
+// apply shows the daemon's message and keeps the draft; Antigravity offers credential access on
+// every supported host, while Claude asks for a new grant on macOS; the feature switch hides the cadence but providers stay
 // editable; aliases eligible by config are listed with their collector family's logo.
 // Boundary IN: the route page, its page hook, and the settings/usage adapters
 // over a stubbed `fetch`. Boundary OUT: the router (only route matching).
@@ -291,11 +291,12 @@ describe("ProviderUsageSettingsPage", () => {
     expect(codex).not.toBeChecked();
   });
 
-  it("Should show each Keychain provider's access only when the daemon supports it", async () => {
+  it("Should offer Antigravity consent on both host types and new Claude consent only on macOS", async () => {
     const view = renderPage();
-    await screen.findByTestId("settings-provider-usage-provider-codex");
+    expect(
+      await screen.findByRole("switch", { name: "Antigravity credential access" })
+    ).not.toBeChecked();
     expect(screen.queryByTestId("settings-provider-usage-keychain-claude")).toBeNull();
-    expect(screen.queryByTestId("settings-provider-usage-keychain-agy")).toBeNull();
     view.unmount();
 
     const mac = renderPage({ section: { ...SECTION, keychain_supported: true } });

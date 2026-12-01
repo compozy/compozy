@@ -176,7 +176,7 @@ test("opens the Usage app from the popover with Codex collapsed until expanded (
 test("turns Codex off from Settings and its row leaves the popover (E2E-006)", async ({
   appPage,
   runtime,
-}) => {
+}, testInfo) => {
   await openShell(appPage, runtime);
   await usageControl(appPage).click();
   await expect(usagePopover(appPage).getByRole("button", { name: /^Codex/ })).toBeVisible();
@@ -184,6 +184,8 @@ test("turns Codex off from Settings and its row leaves the popover (E2E-006)", a
 
   const settings = appWindow(appPage, "settings");
   await expect(settings).toBeVisible();
+  const privacy = settings.getByTestId("settings-provider-usage-privacy");
+  await privacy.screenshot({ path: testInfo.outputPath("antigravity-credential-access.png") });
   const codexSwitch = settings.getByTestId("settings-provider-usage-provider-codex");
   await expect(codexSwitch).toBeChecked();
   await codexSwitch.click();

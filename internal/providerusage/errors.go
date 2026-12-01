@@ -73,6 +73,14 @@ func NewUsageError(code ErrorCode, provider string) *UsageError {
 			message = "This Claude login can't read usage. Run claude /login to sign in again."
 		}
 	}
+	if code == ErrorCodeAuthMissing {
+		switch strings.ToLower(provider) {
+		case agyProviderID:
+			message = "Sign in to the Antigravity CLI to read usage"
+		case geminiProviderID:
+			message = "Sign in to Gemini CLI with a work or school account. For a personal Google account, use Antigravity."
+		}
+	}
 	return &UsageError{Code: code, Message: message, Action: description.action}
 }
 

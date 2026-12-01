@@ -7,8 +7,13 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/godbus/dbus/v5"
+	"github.com/zalando/go-keyring"
+	ss "github.com/zalando/go-keyring/secret_service"
 )
 
 const agyQuotaFixture = `{"groups":[{"displayName":"Claude and GPT models","buckets":[` +
@@ -54,55 +59,71 @@ func agyTestCollector(t *testing.T, url string, keychain KeychainReader, platfor
 }
 
 func TestAgyCollector(t *testing.T) {
-	t.Run("Should translate the quota summary from the CLI Keychain login", func(t *testing.T) {
-		t.Parallel()
-		keychain := &fakeClaudeKeychain{
-			data: agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour)),
-		}
-		server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
-			requireEqual(t, http.MethodPost, r.Method)
-			requireEqual(t, "Bearer fixture-access-secret", r.Header.Get(headerAuthorization))
-			requireEqual(t, agyUserAgent, r.Header.Get("User-Agent"))
-			switch r.URL.Path {
-			case "/v1internal:loadCodeAssist":
-				writeCollectorResponse(t, w, `{"currentTier":{"id":"free-tier"},"paidTier":{"name":"Google AI Pro"}}`)
-			case "/v1internal:retrieveUserQuotaSummary":
-				writeCollectorResponse(t, w, agyQuotaFixture)
-			default:
-				t.Errorf("unexpected path %s", r.URL.Path)
-				w.WriteHeader(http.StatusNotFound)
+	for _, platform := range []string{keychainPlatform, "linux", "windows"} {
+		t.Run("Should translate quota from the CLI login on "+platform, func(t *testing.T) {
+			t.Parallel()
+			item := agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour))
+			keychain := &fakeClaudeKeychain{
+				read: func(_ context.Context, service, account string, _ bool) ([]byte, error) {
+					requireEqual(t, "gemini", service)
+					requireEqual(t, "antigravity", account)
+					return []byte(item), nil
+				},
+			}
+			server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+				requireEqual(t, http.MethodPost, r.Method)
+				requireEqual(t, "Bearer fixture-access-secret", r.Header.Get(headerAuthorization))
+				requireEqual(t, agyUserAgent, r.Header.Get("User-Agent"))
+				switch r.URL.Path {
+				case "/v1internal:loadCodeAssist":
+					writeCollectorResponse(
+						t,
+						w,
+						`{"currentTier":{"id":"free-tier"},"paidTier":{"name":"Google AI Pro"}}`,
+					)
+				case "/v1internal:retrieveUserQuotaSummary":
+					writeCollectorResponse(t, w, agyQuotaFixture)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			collector := agyTestCollector(t, server.URL, keychain, platform)
+			for _, intent := range []Intent{IntentBackground, IntentExplicit} {
+				_, err := collector.Identity(t.Context(), agyTestTarget(false), intent)
+				requireEqual(t, ErrorCodeKeychainConsentRequired, AsUsageError(err, agyLabel).Code)
+			}
+			requireEqual(t, int32(0), keychain.calls.Load())
+			snapshot, err := collectorRun(t, collector, agyTestTarget(true))
+			requireNoError(t, err)
+			requireEqual(t, StatusOK, snapshot.Status)
+			requireEqual(t, ConfidencePercentOnly, snapshot.Confidence)
+			requireEqual(t, "fixture@example.test", snapshot.Account.Label)
+			requireEqual(t, "Google AI Pro", snapshot.Account.Plan)
+			requireEqual(t, int32(0), keychain.interactive.Load())
+			requireEqual(t, 3, len(snapshot.Windows))
+			byID := map[string]Window{}
+			for _, window := range snapshot.Windows {
+				byID[window.ID] = window
+			}
+			session := byID["bucket:3p-5h"]
+			requireEqual(t, WindowKindSession, session.Kind)
+			requireEqual(t, "Claude and GPT models · Session", session.Label)
+			requireEqual(t, 60.0, *session.UsedPercent)
+			requireEqual(t, int64(18000), *session.DurationSeconds)
+			requireEqual(t, time.Date(2026, 10, 21, 3, 0, 0, 0, time.UTC), *session.ResetsAt)
+			weekly := byID["bucket:3p-weekly"]
+			requireEqual(t, WindowKindWeekly, weekly.Kind)
+			requireEqual(t, 25.0, *weekly.UsedPercent)
+			burst := byID["bucket:burst"]
+			requireEqual(t, WindowKindOther, burst.Kind)
+			requireEqual(t, "Burst", burst.Label)
+			requireEqual(t, 100.0, *burst.UsedPercent)
+			if _, disabled := byID["bucket:3p-off"]; disabled {
+				t.Fatal("disabled bucket was published")
 			}
 		})
-		collector := agyTestCollector(t, server.URL, keychain, "darwin")
-		snapshot, err := collectorRun(t, collector, agyTestTarget(true))
-		requireNoError(t, err)
-		requireEqual(t, StatusOK, snapshot.Status)
-		requireEqual(t, ConfidencePercentOnly, snapshot.Confidence)
-		requireEqual(t, "fixture@example.test", snapshot.Account.Label)
-		requireEqual(t, "Google AI Pro", snapshot.Account.Plan)
-		requireEqual(t, int32(0), keychain.interactive.Load())
-		requireEqual(t, 3, len(snapshot.Windows))
-		byID := map[string]Window{}
-		for _, window := range snapshot.Windows {
-			byID[window.ID] = window
-		}
-		session := byID["bucket:3p-5h"]
-		requireEqual(t, WindowKindSession, session.Kind)
-		requireEqual(t, "Claude and GPT models · Session", session.Label)
-		requireEqual(t, 60.0, *session.UsedPercent)
-		requireEqual(t, int64(18000), *session.DurationSeconds)
-		requireEqual(t, time.Date(2026, 10, 21, 3, 0, 0, 0, time.UTC), *session.ResetsAt)
-		weekly := byID["bucket:3p-weekly"]
-		requireEqual(t, WindowKindWeekly, weekly.Kind)
-		requireEqual(t, 25.0, *weekly.UsedPercent)
-		burst := byID["bucket:burst"]
-		requireEqual(t, WindowKindOther, burst.Kind)
-		requireEqual(t, "Burst", burst.Label)
-		requireEqual(t, 100.0, *burst.UsedPercent)
-		if _, disabled := byID["bucket:3p-off"]; disabled {
-			t.Fatal("disabled bucket was published")
-		}
-	})
+	}
 
 	t.Run("Should keep the account when the quota summary is refused", func(t *testing.T) {
 		t.Parallel()
@@ -139,9 +160,9 @@ func TestAgyCollector(t *testing.T) {
 			{"Should require consent", agyTestTarget(false), "darwin",
 				&fakeClaudeKeychain{}, ErrorCodeKeychainConsentRequired, 0},
 			{
-				"Should refuse non-macOS hosts",
+				"Should refuse an unsupported host",
 				agyTestTarget(true),
-				"linux",
+				"freebsd",
 				&fakeClaudeKeychain{},
 				ErrorCodeNoCollector,
 				0,
@@ -183,6 +204,77 @@ func TestAgyCollector(t *testing.T) {
 				usage := AsUsageError(err, agyLabel)
 				requireEqual(t, tc.want, usage.Code)
 				requireEqual(t, tc.reads, tc.keychain.calls.Load())
+			})
+		}
+	})
+
+	t.Run("Should classify system keyring failures", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, platform, guidance string
+			err                      error
+			code                     ErrorCode
+			status                   Status
+		}{
+			{"Should report missing D-Bus", "linux", "Check D-Bus and Secret Service",
+				errors.New("no session bus"), ErrorCodeProviderUnavailable, StatusError},
+			{"Should report a locked keyring", "linux", "Unlock the system keyring",
+				os.ErrPermission, ErrorCodeProviderUnavailable, StatusError},
+			{"Should report a keyring read timeout", "linux", "System keyring read timed out",
+				context.DeadlineExceeded, ErrorCodeKeychainReadTimeout, StatusNeedsConsent},
+			{"Should report unavailable Credential Manager", "windows", "Windows Credential Manager",
+				errors.New("backend failed"), ErrorCodeProviderUnavailable, StatusError},
+			{"Should report a missing login", "windows", "Sign in to the Antigravity CLI",
+				keyring.ErrNotFound, ErrorCodeAuthMissing, StatusSignedOut},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				collector := agyTestCollector(t, "http://127.0.0.1:1", &fakeClaudeKeychain{err: tc.err}, tc.platform)
+				_, err := collector.Identity(t.Context(), agyTestTarget(true), IntentBackground)
+				usage := AsUsageError(err, agyLabel)
+				requireEqual(t, tc.code, usage.Code)
+				requireEqual(t, tc.status, usage.Status())
+				if !strings.Contains(usage.Message, tc.guidance) {
+					t.Fatalf("usage message %q does not contain %q", usage.Message, tc.guidance)
+				}
+			})
+		}
+	})
+
+	t.Run("Should read the same Secret Service collection as go-keyring", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			login   bool
+			locked  bool
+			missing bool
+			expired bool
+			wantErr error
+		}{
+			{name: "Should read the login collection when it exists", login: true},
+			{name: "Should read the default collection when login is absent"},
+			{name: "Should refuse a locked collection", locked: true, wantErr: os.ErrPermission},
+			{name: "Should report a missing item in an unlocked collection", missing: true, wantErr: keyring.ErrNotFound},
+			{name: "Should pass the deadline to the bus", expired: true, wantErr: context.DeadlineExceeded},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := t.Context()
+				if tc.expired {
+					deadlineCtx, cancel := context.WithDeadline(ctx, time.Time{})
+					defer cancel()
+					ctx = deadlineCtx
+				}
+				store := fakeAgySecretService{t: t, login: tc.login, locked: tc.locked, missing: tc.missing}
+				data, err := lookupAgySecret(ctx, store, "fixture-service", "fixture-account")
+				if tc.wantErr != nil {
+					if !errors.Is(err, tc.wantErr) || data != nil {
+						t.Fatalf("read result = (%v, %v), want (nil, %v)", data, err, tc.wantErr)
+					}
+					return
+				}
+				requireNoError(t, err)
+				requireEqual(t, "fixture-login", string(data))
 			})
 		}
 	})
@@ -240,4 +332,90 @@ func TestAgyCollector(t *testing.T) {
 			})
 		}
 	})
+}
+
+const (
+	fakeAgyLoginCollection   = dbus.ObjectPath("/org/freedesktop/secrets/collection/login")
+	fakeAgyDefaultCollection = dbus.ObjectPath("/org/freedesktop/secrets/aliases/default")
+	fakeAgyItem              = dbus.ObjectPath("/org/freedesktop/secrets/collection/test/entry")
+	fakeAgySession           = dbus.ObjectPath("/org/freedesktop/secrets/session/test")
+)
+
+type fakeAgySecretService struct {
+	t                      *testing.T
+	login, locked, missing bool
+}
+
+func (f fakeAgySecretService) collection() dbus.ObjectPath {
+	if f.login {
+		return fakeAgyLoginCollection
+	}
+	return fakeAgyDefaultCollection
+}
+
+func (f fakeAgySecretService) Object(destination string, path dbus.ObjectPath) dbus.BusObject {
+	requireEqual(f.t, "org.freedesktop.secrets", destination)
+	return fakeAgyBusObject{store: f, path: path}
+}
+
+func (f fakeAgySecretService) SearchItems(collection dbus.BusObject, search any) ([]dbus.ObjectPath, error) {
+	requireEqual(f.t, f.collection(), collection.Path())
+	requireEqual(f.t, false, f.locked)
+	attributes, ok := search.(map[string]string)
+	if !ok {
+		f.t.Fatalf("expected Secret Service search attributes, got %T", search)
+	}
+	requireEqual(f.t, "fixture-service", attributes["service"])
+	requireEqual(f.t, "fixture-account", attributes["username"])
+	if f.missing {
+		return nil, nil
+	}
+	return []dbus.ObjectPath{fakeAgyItem}, nil
+}
+
+func (f fakeAgySecretService) GetSecret(item, session dbus.ObjectPath) (*ss.Secret, error) {
+	requireEqual(f.t, fakeAgyItem, item)
+	requireEqual(f.t, fakeAgySession, session)
+	secret := ss.NewSecret(session, "fixture-login")
+	return &secret, nil
+}
+
+type fakeAgyBusObject struct {
+	dbus.BusObject
+	store fakeAgySecretService
+	path  dbus.ObjectPath
+}
+
+func (o fakeAgyBusObject) Path() dbus.ObjectPath { return o.path }
+
+func (o fakeAgyBusObject) CallWithContext(ctx context.Context, method string, _ dbus.Flags, args ...any) *dbus.Call {
+	if err := ctx.Err(); err != nil {
+		return &dbus.Call{Err: err}
+	}
+	switch method {
+	case "org.freedesktop.DBus.Properties.Get":
+		requireEqual(o.store.t, 2, len(args))
+		if args[1] == "Collections" {
+			requireEqual(o.store.t, dbus.ObjectPath("/org/freedesktop/secrets"), o.path)
+			requireEqual(o.store.t, any("org.freedesktop.Secret.Service"), args[0])
+			collections := []dbus.ObjectPath{"/org/freedesktop/secrets/collection/custom"}
+			if o.store.login {
+				collections = append(collections, fakeAgyLoginCollection)
+			}
+			return &dbus.Call{Body: []any{dbus.MakeVariant(collections)}}
+		}
+		requireEqual(o.store.t, any("Locked"), args[1])
+		requireEqual(o.store.t, any("org.freedesktop.Secret.Collection"), args[0])
+		requireEqual(o.store.t, o.store.collection(), o.path)
+		return &dbus.Call{Body: []any{dbus.MakeVariant(o.store.locked)}}
+	case "org.freedesktop.Secret.Service.OpenSession":
+		requireEqual(o.store.t, false, o.store.locked || o.store.missing)
+		requireEqual(o.store.t, 2, len(args))
+		requireEqual(o.store.t, dbus.ObjectPath("/org/freedesktop/secrets"), o.path)
+		requireEqual(o.store.t, any("plain"), args[0])
+		return &dbus.Call{Body: []any{dbus.MakeVariant(""), fakeAgySession}}
+	default:
+		o.store.t.Fatalf("unexpected Secret Service method %q", method)
+		return nil
+	}
 }
