@@ -140,23 +140,32 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 		t.Parallel()
 
 		for _, test := range []struct {
-			name          string
-			phase         OperationPhase
-			backupPresent bool
-			replacement   bool
-			legacyJournal bool
-			healthVersion string
-			wantRestore   int
-			wantRestart   int
-			wantHealth    int
-			wantFinalized bool
-			wantRetained  bool
-			wantError     string
+			name                 string
+			phase                OperationPhase
+			backupPresent        bool
+			replacement          bool
+			legacyJournal        bool
+			versionBeforeRestart string
+			healthVersion        string
+			wantRestore          int
+			wantRestart          int
+			wantHealth           int
+			wantFinalized        bool
+			wantRetained         bool
+			wantError            string
 		}{
 			{name: "swap with backup", phase: PhaseSwapping, backupPresent: true, wantRetained: true},
 			{name: "swap without backup", phase: PhaseSwapping, wantRestart: 1, wantHealth: 1, wantFinalized: true},
 			{name: "daemon restart", phase: PhaseRestarting, backupPresent: true, wantRestart: 1, wantHealth: 1, wantFinalized: true},
-			{name: "daemon restart from a legacy journal", phase: PhaseRestarting, backupPresent: true, legacyJournal: true, wantRestart: 1, wantHealth: 1, wantFinalized: true},
+			{
+				name: "daemon restart from a legacy journal", phase: PhaseRestarting, backupPresent: true,
+				legacyJournal: true, versionBeforeRestart: "v1.0.0", wantRestart: 1, wantHealth: 2, wantFinalized: true,
+			},
+			{
+				name:  "a legacy journal when the daemon already runs the target version",
+				phase: PhaseRestarting, backupPresent: true, legacyJournal: true,
+				versionBeforeRestart: "v1.1.0", wantHealth: 2, wantFinalized: true,
+			},
 			{name: "managed daemon replacement", phase: PhaseRestarting, backupPresent: true, replacement: true, wantHealth: 1, wantFinalized: true},
 			{name: "managed daemon replacement with a mismatched version", phase: PhaseRestarting, backupPresent: true, replacement: true, healthVersion: "v1.0.0", wantHealth: 1, wantError: "does not match"},
 			{name: "health check", phase: PhaseHealthChecking, backupPresent: true, wantHealth: 1, wantFinalized: true},
@@ -185,7 +194,11 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 				}
 				operation = advanceRuntimeForRecovery(t, store, operation, test.phase, backupPath, journalIdentity)
 				manager := &coordinatorManagerStub{}
-				runtime := &coordinatorRuntimeStub{identity: previous, healthVersion: test.healthVersion}
+				runtime := &coordinatorRuntimeStub{
+					identity:             previous,
+					versionBeforeRestart: test.versionBeforeRestart,
+					healthVersion:        test.healthVersion,
+				}
 				if test.replacement {
 					runtime.identity.PID++
 				}
@@ -217,8 +230,18 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 				}
 				if test.wantFinalized {
 					archived := assertArchivedOperationPhase(t, paths.UpdateHistoryFile, operation.ID, PhaseFinalized)
-					if test.legacyJournal && archived.Runtime.RestartFrom != previous {
-						t.Fatalf("archived restart identity = %+v, want %+v", archived.Runtime.RestartFrom, previous)
+					if test.legacyJournal {
+						wantIdentity := journalIdentity
+						if test.wantRestart > 0 {
+							wantIdentity = previous
+						}
+						if archived.Runtime.RestartFrom != wantIdentity {
+							t.Fatalf(
+								"archived restart identity = %+v, want %+v",
+								archived.Runtime.RestartFrom,
+								wantIdentity,
+							)
+						}
 					}
 				}
 			})
@@ -276,16 +299,17 @@ func (s *coordinatorManagerStub) Finalize(AppliedBinary) error {
 }
 
 type coordinatorRuntimeStub struct {
-	lock              coordinatorMutationLockStub
-	lockAcquireCalls  int
-	restartCalls      int
-	restartGeneration string
-	healthCalls       int
-	restartErr        error
-	healthErr         error
-	installedApp      InstalledApp
-	identity          DaemonIdentity
-	healthVersion     string
+	lock                 coordinatorMutationLockStub
+	lockAcquireCalls     int
+	restartCalls         int
+	restartGeneration    string
+	healthCalls          int
+	restartErr           error
+	healthErr            error
+	installedApp         InstalledApp
+	identity             DaemonIdentity
+	versionBeforeRestart string
+	healthVersion        string
 }
 
 func (s *coordinatorRuntimeStub) AcquireMutationLock(context.Context) (MutationLock, error) {
@@ -305,6 +329,9 @@ func (s *coordinatorRuntimeStub) DaemonIdentity(context.Context) (DaemonIdentity
 
 func (s *coordinatorRuntimeStub) HealthCheck(context.Context) (string, error) {
 	s.healthCalls++
+	if s.restartCalls == 0 && s.versionBeforeRestart != "" {
+		return s.versionBeforeRestart, s.healthErr
+	}
 	return cmp.Or(s.healthVersion, "v1.1.0"), s.healthErr
 }
 
