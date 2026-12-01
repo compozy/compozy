@@ -59,7 +59,13 @@ func TestReapBootVerdictSessions(t *testing.T) {
 			ID: "unarchived", WorkspaceID: "ws", VerdictOnly: true, State: session.StateStopped,
 			StopDetail: verdictReaperStopDetail,
 		},
-		{ID: "completed-judge", WorkspaceID: "ws", VerdictOnly: true, State: session.StateStopped, StopDetail: "loop judge completed"},
+		{
+			ID:          "completed-judge",
+			WorkspaceID: "ws",
+			VerdictOnly: true,
+			State:       session.StateStopped,
+			StopDetail:  "loop judge completed",
+		},
 		{ID: "other", State: session.StateActive},
 		{ID: "terminal", VerdictOnly: true, State: "failed"},
 	}}
