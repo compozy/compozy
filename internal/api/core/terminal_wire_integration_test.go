@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -182,7 +183,14 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		udsHandlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: manager})
 		udsRouter := gin.New()
 		udsRouter.GET("/api/workspaces/:workspace_id/terminals/:id/stream", udsHandlers.StreamTerminal)
-		listener, err := net.Listen("unix", filepath.Join(t.TempDir(), "terminal.sock"))
+		// Linux caps a Unix socket path at 108 bytes, and CI's GOTMPDIR makes a nested
+		// t.TempDir() too long for it, so the socket gets a short direct path instead.
+		socketDir, err := os.MkdirTemp("", "ct")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(socketDir) })
+		listener, err := net.Listen("unix", filepath.Join(socketDir, "t.sock"))
 		if err != nil {
 			t.Fatal(err)
 		}
