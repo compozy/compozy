@@ -1,15 +1,26 @@
 import type { ComputerId } from "@/lib/computer-scope";
-import { useSettingsAutomation } from "@/systems/settings";
+import { type SettingsAutomationSection, useSettingsAutomation } from "@/systems/settings";
 
 /**
- * The effective automation time zone for a computer (`automation.timezone`, else its
- * host zone, `_uiux.md` U4); undefined until settings load, which sentence grammar renders as UTC.
+ * The effective schedule zone of an Automation settings section: the `automation.timezone`
+ * override, else the zone it inherits (`defaults.timezone`, else UTC), else the host zone a
+ * daemon without `inherited_timezone` reports.
  */
-export function useAutomationTimeZone(computerId?: ComputerId): string | undefined {
-  const settings = useSettingsAutomation(computerId);
+export function automationTimeZoneOf(
+  section: Pick<SettingsAutomationSection, "config" | "runtime"> | undefined
+): string | undefined {
   return (
-    settings.data?.config?.timezone?.trim() ||
-    settings.data?.runtime?.host_timezone?.trim() ||
+    section?.config?.timezone?.trim() ||
+    section?.runtime?.inherited_timezone?.trim() ||
+    section?.runtime?.host_timezone?.trim() ||
     undefined
   );
+}
+
+/**
+ * The effective automation time zone for a computer (`_uiux.md` U4); undefined until settings
+ * load, which sentence grammar renders as UTC.
+ */
+export function useAutomationTimeZone(computerId?: ComputerId): string | undefined {
+  return automationTimeZoneOf(useSettingsAutomation(computerId).data);
 }
