@@ -498,6 +498,7 @@ func (d *memorySubagents) ListOrphanSubagentSessions(context.Context) ([]string,
 type subagentTestRuntime struct {
 	permissionLimit                 *SubagentPermissionLimit
 	permissionLimitErr              error
+	resolveErr                      error
 	stopDescendants                 func(context.Context, string) error
 	deleteSettles                   func(context.Context, string) error
 	terminationBudget               time.Duration
@@ -538,6 +539,9 @@ func (r *subagentTestRuntime) Snapshot(_ context.Context, id string) (subagentSn
 	return snap, nil
 }
 func (r *subagentTestRuntime) Resolve(_ context.Context, info *Info, target SubagentTarget) (SubagentTarget, error) {
+	if r.resolveErr != nil {
+		return SubagentTarget{}, r.resolveErr
+	}
 	return resolveSubagentTarget(subagentInherited(info), target, SubagentTarget{Model: "default"}, false), nil
 }
 

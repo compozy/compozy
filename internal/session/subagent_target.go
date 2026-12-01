@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/modelcatalog"
@@ -52,6 +53,9 @@ func (m *Manager) SubagentPermissionLimit(
 	}
 	resolved, _, err := m.resolveSubagentAgent(&workspace, subagentInherited(parent), requested)
 	if err != nil {
+		if errors.Is(err, compozyconfig.ErrAgentProviderRequired) {
+			return inherited, nil
+		}
 		return SubagentPermissionLimit{}, err
 	}
 	return SubagentPermissionLimit{Mode: m.startPermissions(resolved.Permissions), ChildOwnsLevel: true}, nil
@@ -73,34 +77,60 @@ func (r managerSubagentRuntime) Resolve(
 	if err != nil {
 		return SubagentTarget{}, err
 	}
+	if requested.RuntimePolicy == RuntimePolicyPinned {
+		return r.resolvePinned(ctx, &workspace, requested)
+	}
+	return r.resolveInherited(ctx, &workspace, parent, requested)
+}
+
+func (r managerSubagentRuntime) resolvePinned(
+	ctx context.Context,
+	workspace *workspacepkg.ResolvedWorkspace,
+	requested SubagentTarget,
+) (SubagentTarget, error) {
+	resolved, _, err := r.m.resolveSubagentAgent(workspace, SubagentTarget{}, requested)
+	if err != nil {
+		if errors.Is(err, compozyconfig.ErrAgentProviderRequired) {
+			return SubagentTarget{}, runtimeUnpinnedError(requested.Agent)
+		}
+		return SubagentTarget{}, err
+	}
+	if strings.TrimSpace(resolved.Provider) == "" {
+		return SubagentTarget{}, runtimeUnpinnedError(requested.Agent)
+	}
+	option, err := r.validateSubagentProvider(ctx, &workspace.Config, resolved.Provider)
+	if err != nil {
+		return SubagentTarget{}, err
+	}
+	target := SubagentTarget{
+		Agent:           requested.Agent,
+		Provider:        resolved.Provider,
+		Model:           resolved.Model,
+		ReasoningEffort: resolved.ReasoningEffort,
+		Speed:           string(resolved.SpeedValue()),
+		ACPOptions:      acp.CloneSessionConfigOptionSelections(requested.ACPOptions),
+		RuntimePolicy:   RuntimePolicyPinned,
+	}
+	if err := validateSubagentModel(target.Model, target.Provider, option.Models); err != nil {
+		return SubagentTarget{}, err
+	}
+	return target, nil
+}
+
+func (r managerSubagentRuntime) resolveInherited(
+	ctx context.Context,
+	workspace *workspacepkg.ResolvedWorkspace,
+	parent *Info,
+	requested SubagentTarget,
+) (SubagentTarget, error) {
 	inherited := subagentInherited(parent)
-	resolved, namedRuntime, err := r.m.resolveSubagentAgent(&workspace, inherited, requested)
+	resolved, namedRuntime, err := r.m.resolveSubagentAgent(workspace, inherited, requested)
 	if err != nil {
 		return SubagentTarget{}, err
 	}
-	// Gate before probes and delegation reservation, so a disabled target is refused with
-	// provider_disabled instead of provider_unavailable or a settled failed child (BR-4).
-	if err := workspace.Config.RequireEnabledProvider(resolved.Provider); err != nil {
-		return SubagentTarget{}, &SubagentError{
-			Code:    diagnosticcontract.CodeProviderDisabled,
-			Message: err.Error(),
-			Err:     err,
-		}
-	}
-	option, err := r.providerOption(ctx, &workspace.Config, resolved.Provider)
+	option, err := r.validateSubagentProvider(ctx, &workspace.Config, resolved.Provider)
 	if err != nil {
 		return SubagentTarget{}, err
-	}
-	if !option.CanDelegate {
-		return SubagentTarget{}, &SubagentError{
-			Code: subagentProviderUnavailable,
-			Message: fmt.Sprintf(
-				"Provider %s is unavailable: %s",
-				resolved.Provider,
-				strings.Join(option.Constraints, " "),
-			),
-			Err: ErrSubagentTargetUnavailable,
-		}
 	}
 	target := resolveSubagentTarget(
 		inherited,
@@ -117,6 +147,38 @@ func (r managerSubagentRuntime) Resolve(
 		return SubagentTarget{}, err
 	}
 	return target, nil
+}
+
+func (r managerSubagentRuntime) validateSubagentProvider(
+	ctx context.Context,
+	cfg *compozyconfig.Config,
+	provider string,
+) (SubagentProviderOption, error) {
+	// Gate before probes and delegation reservation, so a disabled target is refused with
+	// provider_disabled instead of provider_unavailable or a settled failed child (BR-4).
+	if err := cfg.RequireEnabledProvider(provider); err != nil {
+		return SubagentProviderOption{}, &SubagentError{
+			Code:    diagnosticcontract.CodeProviderDisabled,
+			Message: err.Error(),
+			Err:     err,
+		}
+	}
+	option, err := r.providerOption(ctx, cfg, provider)
+	if err != nil {
+		return SubagentProviderOption{}, err
+	}
+	if !option.CanDelegate {
+		return SubagentProviderOption{}, &SubagentError{
+			Code: subagentProviderUnavailable,
+			Message: fmt.Sprintf(
+				"Provider %s is unavailable: %s",
+				provider,
+				strings.Join(option.Constraints, " "),
+			),
+			Err: ErrSubagentTargetUnavailable,
+		}
+	}
+	return option, nil
 }
 
 func (m *Manager) resolveSubagentAgent(
@@ -159,7 +221,19 @@ func subagentResolveError(agent string, err error) error {
 	return &SubagentError{
 		Code:    subagentProviderUnavailable,
 		Message: err.Error(),
-		Err:     ErrSubagentTargetUnavailable,
+		Err:     errors.Join(ErrSubagentTargetUnavailable, err),
+	}
+}
+
+func runtimeUnpinnedError(agent string) error {
+	return &SubagentError{
+		Code: "runtime_unpinned",
+		Message: fmt.Sprintf(
+			"agent %s has no pinned provider; set agents.overrides.%s.provider or defaults.provider",
+			agent,
+			agent,
+		),
+		Err: ErrSubagentTargetUnavailable,
 	}
 }
 
@@ -223,14 +297,18 @@ func (r managerSubagentRuntime) Capabilities(
 		option := SubagentAgentOption{Name: agent.Name, Constraints: []string{}}
 		if err != nil {
 			option.Constraints = []string{err.Error()}
-		} else if disabledErr := workspace.Config.RequireEnabledProvider(resolved.Provider); disabledErr != nil {
-			option.Provider = resolved.Provider
-			option.Constraints = []string{disabledErr.Error()}
 		} else {
-			provider := byName[resolved.Provider]
 			option.Provider = resolved.Provider
-			option.CanDelegate = provider.CanDelegate
-			option.Constraints = slices.Clone(provider.Constraints)
+			option.Model = resolved.Model
+			option.ReasoningEffort = resolved.ReasoningEffort
+			option.Speed = string(resolved.SpeedValue())
+			if disabledErr := workspace.Config.RequireEnabledProvider(resolved.Provider); disabledErr != nil {
+				option.Constraints = []string{disabledErr.Error()}
+			} else {
+				provider := byName[resolved.Provider]
+				option.CanDelegate = provider.CanDelegate
+				option.Constraints = slices.Clone(provider.Constraints)
+			}
 		}
 		agents = append(agents, option)
 	}

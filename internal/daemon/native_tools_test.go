@@ -15949,6 +15949,8 @@ func TestNativeSubagentBindings(t *testing.T) {
 			{&session.SubagentError{Code: "provider_unavailable", Message: "Provider codex is unavailable: Provider is not authenticated."}, "provider_unavailable", "Provider codex is unavailable: Provider is not authenticated."},
 			{&session.SubagentError{Code: "model_unavailable", Message: "Model gpt-9 is not available on codex. Available: gpt-6.1-sol, gpt-6.1-mini."}, "model_unavailable", "Model gpt-9 is not available on codex. Available: gpt-6.1-sol, gpt-6.1-mini."},
 			{&session.SubagentError{Code: "agent_not_found", Message: "Agent reviewer2 not found."}, "agent_not_found", "Agent reviewer2 not found."},
+			{&session.SubagentError{Code: "runtime_unpinned", Message: "agent no-runtime has no pinned provider; set agents.overrides.no-runtime.provider or defaults.provider"}, "runtime_unpinned", "agent no-runtime has no pinned provider; set agents.overrides.no-runtime.provider or defaults.provider"},
+			{fmt.Errorf("%w: target.runtime_policy must be \"inherit\" or \"pinned\"", session.ErrSubagentInvalidRequest), "invalid_request", `target.runtime_policy must be "inherit" or "pinned"`},
 			{&session.SubagentError{Code: "permission_escalation_denied", Message: "Subagent cannot widen permissions: tool compozy__session_stop is outside the caller's budget."}, "permission_escalation_denied", "Subagent cannot widen permissions: tool compozy__session_stop is outside the caller's budget."},
 		} {
 			result, err := subagentFailure(fmt.Errorf("wrapped: %w", tc.err), "sub-1")

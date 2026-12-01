@@ -116,6 +116,16 @@ E2E-008, which use acpmock.
     explicit provider, model, and effort overrides and confirm they take precedence. Omit the target
     and confirm that the child inherits the parent's active runtime. Supply only a different effort
     and confirm the child keeps the parent's active model.
+18. **Pinned runtime policy (`runtime_policy: "pinned"`).** Call `compozy__subagent_capabilities` and
+    confirm each agent entry reports its resolved `model`, `reasoning_effort`, and `speed`. Delegate
+    with `target.agent` and `target.runtime_policy: "pinned"` on a fully pinned agent (including
+    `speed: "fast"`) and confirm the child uses the pinned selection (note: `pinned` governs runtime
+    selection, not launch route if `fallback_chain` reroutes). Repeat with an agent that has no
+    provider, a model-only agent, and a speed-only agent without provider: each fails with
+    `runtime_unpinned` before creating any subagent row. Repeat with `pinned` combined with explicit
+    `provider`, `model`, `reasoning_effort`, or `speed`, or without `target.agent`: each fails with
+    `invalid_request`. Repeat with `pinned` and `acp_options` on a pinned agent and confirm `acp_options`
+    are allowed and applied.
 
 QA impact 2026-10-08 (subagents): new in this change; no prior verdict.
 
