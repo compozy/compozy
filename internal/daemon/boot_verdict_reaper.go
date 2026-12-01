@@ -22,6 +22,9 @@ func reapBootVerdictSessions(ctx context.Context, sessions SessionManager, logge
 		if info == nil || !info.VerdictOnly || info.ArchivedAt != nil {
 			continue
 		}
+		// Only sessions the restart interrupted are swept. A verdict-only session that
+		// already stopped is a completed record the owning loop or extension keeps
+		// visible, so archiving it at boot would erase history rather than repair it.
 		switch info.State {
 		case session.StateStarting, session.StateActive, session.StateStopping:
 			if err := manager.StopWithCause(
@@ -33,7 +36,6 @@ func reapBootVerdictSessions(ctx context.Context, sessions SessionManager, logge
 				logger.WarnContext(ctx, "daemon: stop interrupted verdict session", "session_id", info.ID, "error", err)
 				continue
 			}
-		case session.StateStopped:
 		default:
 			continue
 		}

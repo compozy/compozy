@@ -58,7 +58,7 @@ func TestReapBootVerdictSessions(t *testing.T) {
 	}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	reapBootVerdictSessions(t.Context(), m, logger, m.infos)
-	want := []string{"stop:failure", "stop:active", "archive:active", "archive:stopped"}
+	want := []string{"stop:failure", "stop:active", "archive:active"}
 	if !reflect.DeepEqual(m.calls, want) {
 		t.Fatalf("calls = %v, want %v", m.calls, want)
 	}

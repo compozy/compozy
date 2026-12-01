@@ -129,6 +129,13 @@ func (r *loopGateJudgeRunner) Judge(
 		OnCreated: func(id string) error { return r.bindExecution(req.CorrelationID, id, looppkg.RunID(req.LoopRunID)) },
 	})
 	executionCleanupErr = result.CleanupErr
+	// A revoked judge is a clean join for the Loop contract: the gate has always
+	// treated caller cancellation as an ordinary teardown, not as a judge failure,
+	// and it stops with CauseUserRequested either way. Exact comparison keeps a
+	// joined cleanup failure visible instead of swallowing it.
+	if runErr == context.Canceled || runErr == context.DeadlineExceeded {
+		runErr = nil
+	}
 	return gate.JudgeResponse{
 		Raw:            result.Text,
 		TokensUsed:     result.TokensUsed,

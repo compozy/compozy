@@ -25,6 +25,10 @@ type Request struct {
 	Prompt     session.PromptOpts
 	TokenLimit int64
 	OnCreated  func(string) error
+	// ArchiveOnTeardown hides the session from normal listings after it stops.
+	// The host-visible verdict path needs it; the Loop gate keeps its stopped
+	// judge record, so its callers leave this false.
+	ArchiveOnTeardown bool
 }
 
 type Result struct {
@@ -65,35 +69,7 @@ func (r Runner) Run(ctx context.Context, req *Request) (result Result, err error
 	if info != nil {
 		workspace = info.WorkspaceID
 	}
-	defer func() {
-		terminal := err
-		if terminal == nil {
-			terminal = ctx.Err()
-		}
-		cause, detail := stopCause(terminal)
-		if result.Status == "budget_exceeded" {
-			cause, detail = session.CauseFailed, "verdict budget exceeded"
-		}
-		timeout := r.CleanupTimeout
-		if timeout <= 0 {
-			timeout = 10 * time.Second
-		}
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
-		defer cancel()
-		stopErr := r.Sessions.StopWithCause(cleanupCtx, id, cause, detail)
-		if errors.Is(stopErr, session.ErrSessionNotActive) || errors.Is(stopErr, session.ErrSessionNotFound) {
-			stopErr = nil
-		}
-		_, archiveErr := r.Sessions.Archive(cleanupCtx, workspace, id)
-		if stopErr != nil {
-			stopErr = fmt.Errorf("verdict: stop session: %w", stopErr)
-		}
-		if archiveErr != nil {
-			archiveErr = fmt.Errorf("verdict: archive session: %w", archiveErr)
-		}
-		result.CleanupErr = errors.Join(stopErr, archiveErr)
-		err = errors.Join(err, result.CleanupErr)
-	}()
+	defer func() { err = r.finish(ctx, req, id, workspace, &result, err) }()
 	if req.OnCreated != nil {
 		if bindErr := req.OnCreated(id); bindErr != nil {
 			return result, fmt.Errorf("verdict: bind session: %w", bindErr)
@@ -111,6 +87,53 @@ func (r Runner) Run(ctx context.Context, req *Request) (result Result, err error
 		return result, fmt.Errorf("verdict: prompt session: %w", promptErr)
 	}
 	return r.consume(ctx, id, events, req.TokenLimit)
+}
+
+// finish derives the terminal cause and performs teardown, keeping the branchy
+// cleanup out of Run so its cyclomatic complexity stays inside the lint budget.
+func (r Runner) finish(
+	ctx context.Context,
+	req *Request,
+	id string,
+	workspace string,
+	result *Result,
+	runErr error,
+) error {
+	terminal := runErr
+	if terminal == nil {
+		terminal = ctx.Err()
+	}
+	cause, detail := stopCause(terminal)
+	if result.Status == "budget_exceeded" {
+		cause, detail = session.CauseFailed, "verdict budget exceeded"
+	}
+	timeout := r.CleanupTimeout
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	stopErr := r.Sessions.StopWithCause(cleanupCtx, id, cause, detail)
+	if errors.Is(stopErr, session.ErrSessionNotActive) || errors.Is(stopErr, session.ErrSessionNotFound) {
+		stopErr = nil
+	}
+	var archiveErr error
+	if req.ArchiveOnTeardown {
+		_, archiveErr = r.Sessions.Archive(cleanupCtx, workspace, id)
+	}
+	if stopErr != nil {
+		stopErr = fmt.Errorf("verdict: stop session: %w", stopErr)
+	}
+	if archiveErr != nil {
+		archiveErr = fmt.Errorf("verdict: archive session: %w", archiveErr)
+	}
+	result.CleanupErr = errors.Join(stopErr, archiveErr)
+	// Join only when there is a cleanup failure: errors.Join always wraps a
+	// non-nil error, and callers compare the terminal cause with errors.Is.
+	if result.CleanupErr == nil {
+		return runErr
+	}
+	return errors.Join(runErr, result.CleanupErr)
 }
 
 // validate keeps the guards out of Run so its cyclomatic complexity stays bounded.

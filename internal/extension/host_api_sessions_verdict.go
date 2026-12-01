@@ -60,6 +60,8 @@ func (h *HostAPIHandler) handleSessionsVerdict(ctx context.Context, raw json.Raw
 			Prompt:     session.PromptOpts{Message: p.Prompt},
 			TokenLimit: p.MaxTokens,
 			OnCreated:  func(created string) error { id = created; return nil },
+			// The host-visible verdict must not linger in the session list.
+			ArchiveOnTeardown: true,
 		},
 	)
 	if err != nil {

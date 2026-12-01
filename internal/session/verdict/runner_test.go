@@ -79,13 +79,29 @@ func TestRunnerLifecycle(t *testing.T) {
 				},
 			),
 		}
-		got, err := (Runner{Sessions: m}).Run(t.Context(), &Request{Create: session.CreateOpts{Workspace: "ws"}})
+		got, err := (Runner{Sessions: m}).Run(
+			t.Context(),
+			&Request{Create: session.CreateOpts{Workspace: "ws"}, ArchiveOnTeardown: true},
+		)
 		if err != nil || got.Text != "ab" || got.TokensUsed != 4 || !got.TokensReported {
 			t.Fatalf("result = %+v, error = %v", got, err)
 		}
 		if !reflect.DeepEqual(m.calls, []string{"create", "prompt", "stop", "archive"}) ||
 			m.cause != session.CauseCompleted {
 			t.Fatalf("calls = %v, cause = %v", m.calls, m.cause)
+		}
+	})
+	t.Run("a caller that keeps its stopped record is not archived", func(t *testing.T) {
+		t.Parallel()
+		m := &fakeManager{
+			events: events(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "a"}),
+		}
+		got, err := (Runner{Sessions: m}).Run(t.Context(), &Request{Create: session.CreateOpts{Workspace: "ws"}})
+		if err != nil || got.Text != "a" {
+			t.Fatalf("result = %+v, error = %v", got, err)
+		}
+		if !reflect.DeepEqual(m.calls, []string{"create", "prompt", "stop"}) {
+			t.Fatalf("calls = %v, want no archive", m.calls)
 		}
 	})
 	t.Run("budget cancels and discards text", func(t *testing.T) {
@@ -101,7 +117,7 @@ func TestRunnerLifecycle(t *testing.T) {
 		}
 		got, err := (Runner{Sessions: m}).Run(
 			t.Context(),
-			&Request{Create: session.CreateOpts{Workspace: "ws"}, TokenLimit: 4},
+			&Request{Create: session.CreateOpts{Workspace: "ws"}, TokenLimit: 4, ArchiveOnTeardown: true},
 		)
 		if err != nil || got.Status != "budget_exceeded" || got.StopReason != "budget" || got.Text != "" {
 			t.Fatalf("result = %+v, error = %v", got, err)
@@ -131,7 +147,10 @@ func TestRunnerLifecycle(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
-			got, err := (Runner{Sessions: m}).Run(ctx, &Request{Create: session.CreateOpts{Workspace: "ws"}})
+			got, err := (Runner{Sessions: m}).Run(
+				ctx,
+				&Request{Create: session.CreateOpts{Workspace: "ws"}, ArchiveOnTeardown: true},
+			)
 			if !errors.Is(err, tc.terminal) || got.CleanupErr != nil || m.cause != tc.cause {
 				t.Fatalf("result = %+v, error = %v, cause = %v", got, err, m.cause)
 			}
@@ -143,7 +162,10 @@ func TestRunnerLifecycle(t *testing.T) {
 	t.Run("already stopped still archives", func(t *testing.T) {
 		t.Parallel()
 		m := &fakeManager{events: events(), stopErr: session.ErrSessionNotActive}
-		_, err := (Runner{Sessions: m}).Run(t.Context(), &Request{Create: session.CreateOpts{Workspace: "ws"}})
+		_, err := (Runner{Sessions: m}).Run(
+			t.Context(),
+			&Request{Create: session.CreateOpts{Workspace: "ws"}, ArchiveOnTeardown: true},
+		)
 		if err != nil || !reflect.DeepEqual(m.calls, []string{"create", "prompt", "stop", "archive"}) {
 			t.Fatalf("error = %v, calls = %v", err, m.calls)
 		}
@@ -152,7 +174,10 @@ func TestRunnerLifecycle(t *testing.T) {
 		t.Parallel()
 		stopErr, archiveErr := errors.New("stop"), errors.New("archive")
 		m := &fakeManager{events: events(), stopErr: stopErr, archiveErr: archiveErr}
-		_, err := (Runner{Sessions: m}).Run(t.Context(), &Request{Create: session.CreateOpts{Workspace: "ws"}})
+		_, err := (Runner{Sessions: m}).Run(
+			t.Context(),
+			&Request{Create: session.CreateOpts{Workspace: "ws"}, ArchiveOnTeardown: true},
+		)
 		if !errors.Is(err, stopErr) || !errors.Is(err, archiveErr) {
 			t.Fatalf("error = %v", err)
 		}
@@ -173,7 +198,10 @@ func TestRunnerFailures(t *testing.T) {
 			m := &fakeManager{
 				events: events(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "partial"}, tc.event),
 			}
-			got, err := (Runner{Sessions: m}).Run(t.Context(), &Request{Create: session.CreateOpts{Workspace: "ws"}})
+			got, err := (Runner{Sessions: m}).Run(
+				t.Context(),
+				&Request{Create: session.CreateOpts{Workspace: "ws"}, ArchiveOnTeardown: true},
+			)
 			if err == nil || got.Status == "completed" || got.Text != "" || m.cause != session.CauseFailed {
 				t.Fatalf("result = %+v, error = %v, cause = %v", got, err, m.cause)
 			}
@@ -184,7 +212,7 @@ func TestRunnerFailures(t *testing.T) {
 			t.Parallel()
 			sentinel := errors.New("sentinel")
 			m := &fakeManager{events: events()}
-			req := Request{Create: session.CreateOpts{Workspace: "ws"}}
+			req := Request{Create: session.CreateOpts{Workspace: "ws"}, ArchiveOnTeardown: true}
 			switch operation {
 			case "create":
 				m.createErr = sentinel
