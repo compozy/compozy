@@ -68,6 +68,15 @@ var alwaysOnHardeningAdditions = []struct {
 	// Agent memory add: note (default) or operator rule.
 	{"#/components/schemas/AgentMemoryAddRequest", []string{"kind"}},
 	{"#/paths/~1api~1agents~1{name}~1memory~1entries", []string{"kind"}},
+	// #2126: agent context gains the user clock; settings expose the global zone, the daemon host zone
+	// on General, and the schedule zone an unset automation.timezone inherits.
+	{"#/paths/~1api~1agent~1context", []string{"clock"}},
+	{"#/components/schemas/AgentContextPayload", []string{"clock"}},
+	{"#/paths/~1api~1settings~1general", []string{"timezone", "host_timezone"}},
+	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"timezone"}},
+	{"#/components/schemas/SettingsDaemonRuntimePayload", []string{"host_timezone"}},
+	{"#/paths/~1api~1settings~1automation", []string{"inherited_timezone"}},
+	{"#/components/schemas/SettingsAutomationRuntimePayload", []string{"inherited_timezone"}},
 	// Session catalog stream notifications carry the permission request they announce.
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 }

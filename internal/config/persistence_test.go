@@ -54,7 +54,10 @@ func TestEditConfigOverlayInitialTimezone(t *testing.T) {
 				t.Fatal(err)
 			}
 			if cfg.UserTimezone() != tc.wantUser || cfg.AutomationTimezone() != tc.wantSchedule {
-				t.Fatalf("zones = %q/%q, want %q/%q", cfg.UserTimezone(), cfg.AutomationTimezone(), tc.wantUser, tc.wantSchedule)
+				t.Fatalf(
+					"zones = %q/%q, want %q/%q",
+					cfg.UserTimezone(), cfg.AutomationTimezone(), tc.wantUser, tc.wantSchedule,
+				)
 			}
 			reloaded, err := LoadGlobalConfig(homePaths)
 			if err != nil {
