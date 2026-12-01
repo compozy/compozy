@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,17 +20,34 @@ var errSupervisionActivityResumed = errors.New("session: activity resumed before
 func (m *Manager) Supervise(ctx context.Context, now time.Time) error {
 	m.supervisionMu.Lock()
 	defer m.supervisionMu.Unlock()
+	type supervisionTarget struct {
+		session *Session
+		depth   int
+	}
 	m.mu.RLock()
-	targets := make([]*Session, 0, len(m.sessions))
+	targets := make([]supervisionTarget, 0, len(m.sessions))
 	for _, target := range m.sessions {
-		targets = append(targets, target)
+		targets = append(targets, supervisionTarget{session: target})
 	}
 	m.mu.RUnlock()
+
+	// A parent's work signals use its children's snapshots. Refresh the children first.
+	for i := range targets {
+		entry := &targets[i]
+		entry.session.mu.RLock()
+		if lineage := entry.session.Lineage; lineage != nil {
+			entry.depth = lineage.SpawnDepth
+		}
+		entry.session.mu.RUnlock()
+	}
+	slices.SortFunc(targets, func(a, b supervisionTarget) int { return cmp.Compare(b.depth, a.depth) })
+
 	var errs []error
-	for _, target := range targets {
+	for _, entry := range targets {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(errors.Join(errs...), err)
 		}
+		target := entry.session
 		if target.Info().State != StateActive {
 			continue
 		}

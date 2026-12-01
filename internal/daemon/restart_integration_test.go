@@ -241,7 +241,7 @@ func TestSystemdServiceDaemonProcess(t *testing.T) {
 // Invariant: real daemon replacement preserves three in-flight conversations, resumes each once,
 // reaps their old processes, and never continues explicit stops. Fresh HTTP/UDS reads retain the
 // transcript and never project failed. Owner: composition-root restart suite.
-// Idle worker monitors also survive replacement with their required idle parent, without replay.
+// Idle worker monitors also survive replacement without replay. The worker and parent both report waiting.
 func TestDaemonRestartContinuesSessions(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("subprocess signal scenario requires Unix")
@@ -280,6 +280,9 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 						if got.Continuations != 0 || got.Finished || (got.State == "active") != wantLive ||
 							(i == 4 && got.MonitorActive != wantLive) {
 							t.Fatalf("idle monitor lineage lost or replayed: %#v", got)
+						}
+						if wantLive && got.Badge != string(session.BadgeWaiting) {
+							t.Fatalf("session %s badge = %q, want waiting for the recovered monitor", got.ID, got.Badge)
 						}
 						continue
 					}
@@ -920,7 +923,12 @@ func verifyRestartLabPublicState(t *testing.T, d *Daemon, report []restartLabSes
 				t.Fatalf("restart projected a failure: %+v", got.Failure)
 			}
 			if item.Badge != "" && item.Badge != string(got.Badge) {
-				t.Fatalf("public transports disagree: got=%s previous=%s", got.Badge, item.Badge)
+				t.Fatalf(
+					"public transports disagree for session %s: got=%s previous=%s",
+					item.ID,
+					got.Badge,
+					item.Badge,
+				)
 			}
 			item.Badge = string(got.Badge)
 			var history compozycontract.SessionEventsResponse
