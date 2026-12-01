@@ -133,6 +133,38 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 			createResponse.Terminal.ID + "/stream?mode=write&flow=ack&ticket=" + ticketResponse.Ticket
 		dialer := websocket.Dialer{Subprotocols: []string{terminalwire.Subprotocol}}
 		headers := http.Header{"Host": []string{"10.0.2.2"}}
+		// Rejections before claim must leave the same ticket usable by the next request.
+		for _, tc := range []struct {
+			name      string
+			origin    string
+			protocols []string
+			status    int
+		}{
+			{"cross origin", "http://attacker.example", []string{terminalwire.Subprotocol}, http.StatusForbidden},
+			{"null origin", "null", []string{terminalwire.Subprotocol}, http.StatusForbidden},
+			{"missing protocol", "", nil, http.StatusUpgradeRequired},
+			{"wrong protocol", "", []string{"compozy.terminal.v1"}, http.StatusUpgradeRequired},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				d := websocket.Dialer{Subprotocols: tc.protocols}
+				h := headers.Clone()
+				if tc.origin != "" {
+					h.Set("Origin", tc.origin)
+				}
+				c, resp, dialErr := d.Dial(wsURL, h)
+				if dialErr == nil {
+					_ = c.Close()
+					t.Fatal("unexpected upgrade")
+				}
+				if resp == nil {
+					t.Fatalf("missing response: %v", dialErr)
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode != tc.status {
+					t.Fatalf("status = %d, want %d", resp.StatusCode, tc.status)
+				}
+			})
+		}
 		conn, response, err := dialer.Dial(wsURL, headers)
 		if err != nil {
 			if response != nil && response.Body != nil {

@@ -35,7 +35,10 @@ func TestTerminalRequestAdmission(t *testing.T) {
 		{"fetch metadata rejected", "httpapi", "attacker:8080", "", "same-origin", false},
 		{"wrong port", "httpapi", "localhost:8081", "", "same-origin", false},
 		{"uds native", "udsapi", "localhost", "", "", true},
+		{"uds same origin", "udsapi", "localhost", "http://localhost", "", true},
 		{"uds cross origin", "udsapi", "localhost", "http://other", "", false},
+		{"empty browser host", "httpapi", "", "http://localhost", "", false},
+		{"invalid browser port", "httpapi", "localhost:bad", "http://localhost:bad", "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

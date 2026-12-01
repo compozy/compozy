@@ -16,6 +16,11 @@ last_report: docs/qa/reports/2026-09-04-terminal-shared-control.md
 overlaps:
 ---
 
+QA impact 2026-12-01: re-walk same-origin terminal attachment and cross-origin rejection after
+native TCP admission changed. Integration also needs an authenticated native write attachment without
+browser metadata, including the Android emulator alias when an emulator is available. The alias must
+reach the loopback listener without exposing the API on a non-loopback bind.
+
 QA impact 2026-09-04: the Terminal app removed controller badges/actions and now accepts input as soon
 as its interactive stream connects. Reset for a focused window lifecycle and shared-input re-walk.
 
