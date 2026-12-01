@@ -9437,6 +9437,7 @@ export type SettingsAutomationConfigPayload = {
   enabled: boolean;
   max_concurrent_jobs: number;
   timezone: string;
+  timezone_inherited?: boolean;
 };
 
 export type SettingsAutomationResponse = {

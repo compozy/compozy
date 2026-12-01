@@ -18574,6 +18574,7 @@ export interface components {
       enabled: boolean;
       max_concurrent_jobs: number;
       timezone: string;
+      timezone_inherited?: boolean;
     };
     SettingsAutomationResponse: {
       available_scopes: "user"[];

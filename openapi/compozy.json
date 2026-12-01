@@ -34435,6 +34435,9 @@
           },
           "timezone": {
             "type": "string"
+          },
+          "timezone_inherited": {
+            "type": "boolean"
           }
         },
         "required": [

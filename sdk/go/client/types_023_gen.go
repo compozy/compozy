@@ -114,6 +114,7 @@ type SettingsAttentionResponse struct {
 type SettingsAutomationConfigPayload struct {
 	Enabled           bool            `json:"enabled"`
 	Timezone          string          `json:"timezone"`
+	TimezoneInherited bool            `json:"timezone_inherited,omitempty"`
 	MaxConcurrentJobs int             `json:"max_concurrent_jobs"`
 	DefaultFireLimit  FireLimitConfig `json:"default_fire_limit"`
 }
