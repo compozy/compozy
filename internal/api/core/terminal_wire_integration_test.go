@@ -110,6 +110,9 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		router.DELETE("/api/workspaces/:workspace_id/terminals/:id", handlers.DeleteTerminal)
 		server := httptest.NewServer(router)
 		t.Cleanup(server.Close)
+		// The HTTP composition always hands the core the effective bound host; the harness must
+		// mirror that, or a same-origin browser request has no target to be compatible with.
+		handlers.Config.HTTP.Host = strings.TrimPrefix(server.URL, "http://")
 
 		created := terminalTestJSONRequest(t, server.Client(), http.MethodPost,
 			server.URL+"/api/workspaces/"+registered.ID+"/terminals", `{"shell":"sh","cols":80,"rows":24}`)
