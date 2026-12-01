@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -220,4 +221,60 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 		<-done
 		<-done
 	})
+}
+
+// recordingVerdictMCP detects attempts to launch hosted MCP for a verdict session.
+type recordingVerdictMCP struct {
+	calls int
+}
+
+func (m *recordingVerdictMCP) Launch(context.Context, session.HostedMCPLaunchRequest) (config.MCPServer, error) {
+	m.calls++
+	return config.MCPServer{}, errors.New("unexpected hosted MCP launch")
+}
+func (*recordingVerdictMCP) ArmLaunch(context.Context, string) error              { return nil }
+func (*recordingVerdictMCP) WaitForBind(context.Context, string) error            { return nil }
+func (*recordingVerdictMCP) BindRun(context.Context, string, string, int64) error { return nil }
+func (*recordingVerdictMCP) ReleaseRun(string, string, int64)                     {}
+func (*recordingVerdictMCP) CancelLaunch(string)                                  {}
+func (*recordingVerdictMCP) ReleaseSession(string)                                {}
+
+func TestHostAPIVerdictRealSessionManager(t *testing.T) {
+	mcp := &recordingVerdictMCP{}
+	env := newHostAPITestEnv(t, func(cfg *hostAPITestEnvConfig) { cfg.hostedMCP = mcp })
+	env.grant("judge", []string{"sessions/verdict", "sessions/usage"}, nil)
+	author := env.createSession(t)
+	env.driver.usage = &acp.TokenUsage{TotalTokens: new(int64(7))}
+	env.handler.observer = usageTestObserver{hostAPIObserver: env.observer, stats: []store.TokenStats{
+		{InputTokens: new(int64(10)), TotalTokens: new(int64(10)), TurnCount: 1},
+		{InputTokens: new(int64(3)), TotalTokens: new(int64(3)), TurnCount: 1},
+	}}
+	result, err := env.call(t, "judge", "sessions/verdict", map[string]any{"agent": "coder", "prompt": "review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var verdict extensioncontract.SessionsVerdictResult
+	decodeResult(t, result, &verdict)
+	if verdict.Text != "ack: review" || !verdict.TokensReported || verdict.Tokens == nil || *verdict.Tokens != 7 {
+		t.Fatalf("verdict: %+v", verdict)
+	}
+	info, err := env.sessions.Status(t.Context(), verdict.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.State != session.StateStopped || info.ArchivedAt == nil {
+		t.Fatalf("session: %+v", info)
+	}
+	if mcp.calls != 0 {
+		t.Fatalf("hosted MCP launches = %d, want 0", mcp.calls)
+	}
+	result, err = env.call(t, "judge", "sessions/usage", map[string]string{"workspace_id": env.workspaceID, "session_id": author.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var usage extensioncontract.SessionUsage
+	decodeResult(t, result, &usage)
+	if usage.TotalTokens == nil || *usage.TotalTokens != 13 || usage.TurnCount != 2 {
+		t.Fatalf("usage: %+v", usage)
+	}
 }

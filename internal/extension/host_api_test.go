@@ -5029,6 +5029,7 @@ type hostAPITestEnv struct {
 type hostAPITestEnvConfig struct {
 	hooks       *hookspkg.Hooks
 	loopStarter automationpkg.LoopStarter
+	hostedMCP   session.HostedMCPLauncher
 }
 
 type hostAPITestEnvOption func(*hostAPITestEnvConfig)
@@ -5321,6 +5322,7 @@ Review the workspace changes carefully.
 		session.WithHomePaths(homePaths),
 		session.WithRuntimeMCPReader(runtimemcp.Reader{DigestKey: []byte("session-runtime-mcp-test-key")}),
 		session.WithDriver(driver),
+		session.WithHostedMCPLauncher(cfg.hostedMCP),
 		session.WithNotifier(observer),
 		session.WithWorkspaceResolver(workspaces),
 		session.WithStore(storeSessionDB),
@@ -6020,6 +6022,7 @@ type hostAPIFakeDriver struct {
 	mu        sync.Mutex
 	now       time.Time
 	processes map[*session.AgentProcess]*hostAPIFakeProcess
+	usage     *acp.TokenUsage
 	promptLog []acp.PromptRequest
 	prompts   []acp.PromptRequest
 	startSeq  atomic.Int64
@@ -6074,7 +6077,7 @@ func (d *hostAPIFakeDriver) Prompt(
 	d.prompts = append(d.prompts, req)
 	d.mu.Unlock()
 
-	events := make(chan acp.AgentEvent, 2)
+	events := make(chan acp.AgentEvent, 3)
 	go func() {
 		defer close(events)
 		events <- acp.AgentEvent{
@@ -6082,6 +6085,9 @@ func (d *hostAPIFakeDriver) Prompt(
 			TurnID:    req.TurnID,
 			Timestamp: time.Now().UTC(),
 			Text:      "ack: " + req.Message,
+		}
+		if d.usage != nil {
+			events <- acp.AgentEvent{Type: acp.EventTypeUsage, TurnID: req.TurnID, Usage: d.usage}
 		}
 		events <- acp.AgentEvent{
 			Type:      acp.EventTypeDone,
