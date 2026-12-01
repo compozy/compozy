@@ -3397,6 +3397,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		}
 		// otel-telemetry-export: status reports per-signal OpenTelemetry export health.
 		addOTelStatusSchema(t, baseline)
+		// clarify-text: the pending clarification payload discloses whether free text is accepted.
+		addClarifyChoicesOnlyField(t, baseline)
 		doc, err := Document()
 		if err != nil {
 			t.Fatalf("Document: %v", err)
@@ -3580,6 +3582,35 @@ func addMarketplacePluginCatalogSchemas(value any) {
 		slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		node["required"] = required
 	}
+}
+
+// addClarifyChoicesOnlyField approves the always-present flag that tells the operator
+// whether a pending clarification accepts free text or only a listed choice.
+func addClarifyChoicesOnlyField(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	node := baseline
+	for _, key := range []string{
+		"paths", "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications", "get",
+		"responses", "200", "content", "application/json", "schema", "properties", "clarifications", "items",
+	} {
+		next, ok := node[key].(map[string]any)
+		if !ok {
+			t.Fatalf("approved choices_only addition: missing object %q", key)
+		}
+		node = next
+	}
+	properties, ok := node["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("approved choices_only addition: clarification item has no properties")
+	}
+	if _, exists := properties["choices_only"]; exists {
+		t.Fatal("choices_only already exists in the historical clarification baseline")
+	}
+	properties["choices_only"] = map[string]any{"type": "boolean"}
+	required, _ := node["required"].([]any)
+	required = append(required, "choices_only")
+	slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
+	node["required"] = required
 }
 
 func addBoundarySteerDelivery(value any) int {
