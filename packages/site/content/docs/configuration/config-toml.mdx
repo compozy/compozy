@@ -1142,13 +1142,13 @@ browser-mode behavior.
 
 ## `[defaults]`
 
-| Field              | Type   | Default   | Valid values                                                                         | Description                                                                                                                                                              |
-| ------------------ | ------ | --------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `agent`            | string | `general` | Empty, or after trimming `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).        | Agent selected when a command or API request omits an agent. Empty keeps the next resolution fallback available.                                                         |
-| `provider`         | string | empty     | Built-in provider name or configured provider key.                                   | Provider selected when an `AGENT.md` omits `provider`. Empty is valid until an agent without provider is resolved.                                                       |
-| `model`            | string | empty     | A model ID of `provider`. Requires `provider`.                                       | Model for sessions whose provider comes from `defaults.provider` and whose agent omits `model`. Empty uses the provider's `models.default`.                              |
-| `reasoning_effort` | string | empty     | An effort identifier such as `low`, `medium`, `high`, or `max`. Requires `provider`. | Reasoning for those same sessions when the model is not agent-authored. Empty uses the model's curated default. Skipped for a provider that applies no reasoning effort. |
-| `timezone`         | string | Host zone for new configs; `UTC` fallback | IANA timezone loadable by Go, such as `UTC` or `America/Sao_Paulo`.                  | Your time zone. Agents receive it in the situation context `clock` block, and automation schedules inherit it unless `automation.timezone` is set.                         |
+| Field              | Type   | Default                                   | Valid values                                                                         | Description                                                                                                                                                              |
+| ------------------ | ------ | ----------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `agent`            | string | `general`                                 | Empty, or after trimming `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).        | Agent selected when a command or API request omits an agent. Empty keeps the next resolution fallback available.                                                         |
+| `provider`         | string | empty                                     | Built-in provider name or configured provider key.                                   | Provider selected when an `AGENT.md` omits `provider`. Empty is valid until an agent without provider is resolved.                                                       |
+| `model`            | string | empty                                     | A model ID of `provider`. Requires `provider`.                                       | Model for sessions whose provider comes from `defaults.provider` and whose agent omits `model`. Empty uses the provider's `models.default`.                              |
+| `reasoning_effort` | string | empty                                     | An effort identifier such as `low`, `medium`, `high`, or `max`. Requires `provider`. | Reasoning for those same sessions when the model is not agent-authored. Empty uses the model's curated default. Skipped for a provider that applies no reasoning effort. |
+| `timezone`         | string | Host zone for new configs; `UTC` fallback | IANA timezone loadable by Go, such as `UTC` or `America/Sao_Paulo`.                  | Your time zone. Agents receive it in the situation context `clock` block, and automation schedules inherit it unless `automation.timezone` is set.                       |
 
 `timezone` is the user's time zone for CompozyOS as a whole. When it is unset, agents use an explicit
 `automation.timezone`, then the detected host zone, then `UTC`. Set it in **Settings → General → Time
@@ -2440,12 +2440,12 @@ requires positive `requests` and `window`, and a non-negative `queue`.
 
 ## `[automation]`
 
-| Field                 | Type    | Default                                   | Valid values                                                        | Description                                                                         |
-| --------------------- | ------- | ----------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `enabled`             | boolean | `true`                                    | `true` or `false`                                                   | Enables config-defined automation jobs and triggers.                                |
-| `timezone`            | string  | `defaults.timezone`, else `UTC`           | IANA timezone loadable by Go, such as `UTC` or `America/Sao_Paulo`. | Optional schedule timezone override.                                                |
-| `max_concurrent_jobs` | integer | `5`                                       | Positive integer.                                                   | Global automation concurrency cap.                                                  |
-| `default_fire_limit`  | object  | `{ max = 12, window = "1h" }`             | `max` positive, `window` positive Go duration.                      | Default rolling fire limit copied into jobs and triggers that omit their own limit. |
+| Field                 | Type    | Default                         | Valid values                                                        | Description                                                                         |
+| --------------------- | ------- | ------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `enabled`             | boolean | `true`                          | `true` or `false`                                                   | Enables config-defined automation jobs and triggers.                                |
+| `timezone`            | string  | `defaults.timezone`, else `UTC` | IANA timezone loadable by Go, such as `UTC` or `America/Sao_Paulo`. | Optional schedule timezone override.                                                |
+| `max_concurrent_jobs` | integer | `5`                             | Positive integer.                                                   | Global automation concurrency cap.                                                  |
+| `default_fire_limit`  | object  | `{ max = 12, window = "1h" }`   | `max` positive, `window` positive Go duration.                      | Default rolling fire limit copied into jobs and triggers that omit their own limit. |
 
 Schedules use `automation.timezone` when it is set, otherwise `defaults.timezone`, otherwise `UTC`.
 New user configs persist the detected IANA time zone of the machine running CompozyOS in

@@ -109,7 +109,9 @@ describe("AutomationSettingsPage", () => {
       "Europe/Paris (inherited)"
     );
     expect(
-      screen.getByText("Schedules use your CompozyOS time zone, Europe/Paris. Change it in General.")
+      screen.getByText(
+        "Schedules use your CompozyOS time zone, Europe/Paris. Change it in General."
+      )
     ).toBeInTheDocument();
   });
 
