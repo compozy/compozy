@@ -85,7 +85,36 @@ export function ClarificationDock({
   };
 
   const [expanded, setExpanded] = useState(true);
+  const [freeTextOpen, setFreeTextOpen] = useState(false);
   const hasMeta = Boolean(countLabel || deadlineHint);
+
+  const freeTextForm = (
+    <ChoiceFree id="clarification-dock-free" data-testid="clarification-dock-free">
+      <ChoiceFreeTextarea
+        autoFocus={dock.hasChoices}
+        aria-label="Your answer"
+        data-testid="clarification-dock-text-input"
+        disabled={dock.isSubmitting}
+        onChange={event => dock.setText(event.target.value)}
+        onKeyDown={handleTextareaKeyDown}
+        placeholder="Type your answer…"
+        rows={2}
+        value={dock.text}
+      />
+      <ChoiceFreeBar>
+        <span className="flex-1" />
+        <Button
+          variant="primary"
+          data-testid="clarification-dock-submit"
+          disabled={!dock.canSubmitText}
+          onClick={dock.submitText}
+          kbd="↵"
+        >
+          Send answer
+        </Button>
+      </ChoiceFreeBar>
+    </ChoiceFree>
+  );
 
   return (
     <Dock
@@ -149,46 +178,37 @@ export function ClarificationDock({
         </Dock.Head>
         <CollapsibleContent className="min-h-0 overflow-y-auto">
           {dock.hasChoices ? (
-            <ChoiceList aria-label="Answer choices" data-testid="clarification-dock-choices">
-              {indexedChoices(dock.choices).map(({ choice, index, key }) => (
-                <ChoiceRow
-                  key={key}
-                  data-testid="clarification-dock-choice"
-                  data-choice-index={index}
-                  aria-pressed={dock.submittedChoice === index}
-                  disabled={dock.isSubmitting}
-                  onClick={() => dock.submitChoice(index)}
-                >
-                  {index < dock.choiceKeyLimit ? <ChoiceKey>{index + 1}</ChoiceKey> : null}
-                  {choice}
-                </ChoiceRow>
-              ))}
-            </ChoiceList>
+            <>
+              <ChoiceList aria-label="Answer choices" data-testid="clarification-dock-choices">
+                {indexedChoices(dock.choices).map(({ choice, index, key }) => (
+                  <ChoiceRow
+                    key={key}
+                    data-testid="clarification-dock-choice"
+                    data-choice-index={index}
+                    aria-pressed={dock.submittedChoice === index}
+                    disabled={dock.isSubmitting}
+                    onClick={() => dock.submitChoice(index)}
+                  >
+                    {index < dock.choiceKeyLimit ? <ChoiceKey>{index + 1}</ChoiceKey> : null}
+                    {choice}
+                  </ChoiceRow>
+                ))}
+                {dock.freeTextAllowed ? (
+                  <ChoiceRow
+                    data-testid="clarification-dock-other"
+                    aria-expanded={freeTextOpen}
+                    aria-controls="clarification-dock-free"
+                    disabled={dock.isSubmitting}
+                    onClick={() => setFreeTextOpen(open => !open)}
+                  >
+                    Something else…
+                  </ChoiceRow>
+                ) : null}
+              </ChoiceList>
+              {dock.freeTextAllowed && freeTextOpen ? freeTextForm : null}
+            </>
           ) : (
-            <ChoiceFree data-testid="clarification-dock-free">
-              <ChoiceFreeTextarea
-                aria-label="Your answer"
-                data-testid="clarification-dock-text-input"
-                disabled={dock.isSubmitting}
-                onChange={event => dock.setText(event.target.value)}
-                onKeyDown={handleTextareaKeyDown}
-                placeholder="Type your answer…"
-                rows={2}
-                value={dock.text}
-              />
-              <ChoiceFreeBar>
-                <span className="flex-1" />
-                <Button
-                  variant="primary"
-                  data-testid="clarification-dock-submit"
-                  disabled={!dock.canSubmitText}
-                  onClick={dock.submitText}
-                  kbd="↵"
-                >
-                  Send answer
-                </Button>
-              </ChoiceFreeBar>
-            </ChoiceFree>
+            freeTextForm
           )}
         </CollapsibleContent>
       </Collapsible>

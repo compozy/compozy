@@ -54,6 +54,9 @@ const multilineClarification: ClarificationPending = {
   deadline: "2026-07-19T20:05:00Z",
 };
 
+const freeTextWithChoices: ClarificationPending = { ...boundedClarification, choices_only: false };
+const choicesOnly: ClarificationPending = { ...boundedClarification, choices_only: true };
+
 const meta: Meta<typeof ClarificationDock> = {
   title: "systems/session/components/ClarificationDock",
   component: ClarificationDock,
@@ -91,6 +94,9 @@ type Story = StoryObj<typeof meta>;
 export const BoundedChoices: Story = {
   args: { clarification: boundedClarification },
 };
+
+export const FreeTextWithChoices: Story = { args: { clarification: freeTextWithChoices } };
+export const ChoicesOnly: Story = { args: { clarification: choicesOnly } };
 
 export const FreeText: Story = {
   args: { clarification: freeTextClarification },

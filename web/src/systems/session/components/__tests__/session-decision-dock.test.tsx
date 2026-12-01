@@ -677,6 +677,52 @@ describe("SessionDecisionDock", () => {
     });
   });
 
+  it("Should offer free text with choices and submit a trimmed answer", async () => {
+    const user = userEvent.setup();
+    renderDock({ clarifications: [clarification({ choices_only: false })] });
+    await user.click(await screen.findByTestId("clarification-dock-other"));
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+    const input = screen.getByTestId("clarification-dock-text-input");
+    expect(input).toHaveFocus();
+    await user.type(input, "  Other answer  {Shift>}{Enter}{/Shift}");
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+    await user.type(input, "{Enter}");
+    await waitFor(() =>
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        WORKSPACE_ID,
+        SESSION_ID,
+        "clarify-1",
+        { text: "Other answer" },
+        undefined,
+        "local"
+      )
+    );
+  });
+
+  it("Should hide free text when choices are required", async () => {
+    renderDock({ clarifications: [clarification({ choices_only: true })] });
+    await screen.findByTestId("clarification-dock");
+    expect(screen.queryByTestId("clarification-dock-other")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("clarification-dock-text-input")).not.toBeInTheDocument();
+  });
+
+  it("Should submit a clicked choice without opening free text", async () => {
+    const user = userEvent.setup();
+    renderDock({ clarifications: [clarification({ choices_only: false })] });
+    await user.click((await screen.findAllByTestId("clarification-dock-choice"))[0]);
+    expect(screen.queryByTestId("clarification-dock-text-input")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        WORKSPACE_ID,
+        SESSION_ID,
+        "clarify-1",
+        { choice_index: 0 },
+        undefined,
+        "local"
+      )
+    );
+  });
+
   it("Should prioritize a pending permission over pending clarifications", async () => {
     renderDock({
       messages: [permissionMessage("req-1")],
