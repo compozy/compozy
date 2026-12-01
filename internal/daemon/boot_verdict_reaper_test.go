@@ -53,12 +53,16 @@ func TestReapBootVerdictSessions(t *testing.T) {
 		{ID: "failure", VerdictOnly: true, State: session.StateActive},
 		{ID: "active", WorkspaceID: "ws", VerdictOnly: true, State: session.StateActive},
 		{ID: "stopped", WorkspaceID: "ws", VerdictOnly: true, State: session.StateStopped},
+		{
+			ID: "unarchived", WorkspaceID: "ws", VerdictOnly: true, State: session.StateStopped,
+			StopCause: session.CauseFailed, StopDetail: verdictReaperStopDetail,
+		},
 		{ID: "other", State: session.StateActive},
 		{ID: "terminal", VerdictOnly: true, State: "failed"},
 	}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	reapBootVerdictSessions(t.Context(), m, logger, m.infos)
-	want := []string{"stop:failure", "stop:active", "archive:active"}
+	want := []string{"stop:failure", "stop:active", "archive:active", "archive:unarchived"}
 	if !reflect.DeepEqual(m.calls, want) {
 		t.Fatalf("calls = %v, want %v", m.calls, want)
 	}

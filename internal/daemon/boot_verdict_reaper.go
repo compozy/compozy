@@ -7,6 +7,10 @@ import (
 	"github.com/compozy/compozy/internal/session"
 )
 
+// verdictReaperStopDetail marks a session this sweep interrupted, so a stop that
+// succeeded without its archive is recognized and retried on the next boot.
+const verdictReaperStopDetail = "verdict session interrupted by daemon restart"
+
 type verdictArchiveManager interface {
 	StopWithCause(context.Context, string, session.StopCause, string) error
 	Archive(context.Context, string, string) (*session.Info, error)
@@ -25,13 +29,19 @@ func reapBootVerdictSessions(ctx context.Context, sessions SessionManager, logge
 		// Only sessions the restart interrupted are swept. A verdict-only session that
 		// already stopped is a completed record the owning loop or extension keeps
 		// visible, so archiving it at boot would erase history rather than repair it.
+		// The exception is a session this sweep stopped but could not archive: its
+		// own stop detail identifies it, so the archive is retried instead of lost.
 		switch info.State {
+		case session.StateStopped:
+			if info.StopCause != session.CauseFailed || info.StopDetail != verdictReaperStopDetail {
+				continue
+			}
 		case session.StateStarting, session.StateActive, session.StateStopping:
 			if err := manager.StopWithCause(
 				ctx,
 				info.ID,
 				session.CauseFailed,
-				"verdict session interrupted by daemon restart",
+				verdictReaperStopDetail,
 			); err != nil {
 				logger.WarnContext(ctx, "daemon: stop interrupted verdict session", "session_id", info.ID, "error", err)
 				continue
