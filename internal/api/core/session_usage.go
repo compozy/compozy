@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/session/contextusage"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
@@ -34,7 +35,13 @@ func (h *BaseHandlers) SessionUsage(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	payload := aggregateSessionUsage(stats)
+	usage := observe.AggregateSessionTokenUsage(stats)
+	payload := contract.SessionUsagePayload{
+		InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens,
+		CacheReadTokens: usage.CacheReadTokens, CacheWriteTokens: usage.CacheWriteTokens,
+		TotalTokens: usage.TotalTokens, TotalCost: usage.TotalCost, CostCurrency: usage.CostCurrency,
+		CostStatus: contract.CostStatus(usage.CostStatus), CostSource: contract.CostSource(usage.CostSource), TurnCount: usage.TurnCount,
+	}
 	input, err := h.sessionContextInput(c.Request.Context(), sessionID, info)
 	if err != nil {
 		h.sessionStreamLogger().
@@ -49,41 +56,4 @@ func (h *BaseHandlers) SessionUsage(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, contract.SessionUsageResponse{Usage: payload})
-}
-
-// aggregateSessionUsage folds every per-agent token-stats row for one session into
-// a single session-level summary. Sessions normally carry one agent row, but the
-// stats table is keyed by (session_id, agent_name), so multiple rows are summed
-// defensively. Token/cost fields stay absent unless at least one row reported them.
-func aggregateSessionUsage(stats []store.TokenStats) contract.SessionUsagePayload {
-	payload := contract.SessionUsagePayload{
-		Context: contract.SessionContextPayload{State: contract.SessionContextStateUnknown},
-	}
-	for i := range stats {
-		stat := stats[i]
-		payload.CacheReadTokens = addOptionalInt64(payload.CacheReadTokens, stat.CacheReadTokens)
-		payload.CacheWriteTokens = addOptionalInt64(payload.CacheWriteTokens, stat.CacheWriteTokens)
-		payload.InputTokens = addOptionalInt64(payload.InputTokens, stat.InputTokens)
-		payload.OutputTokens = addOptionalInt64(payload.OutputTokens, stat.OutputTokens)
-		payload.TotalTokens = addOptionalInt64(payload.TotalTokens, stat.TotalTokens)
-		payload.TurnCount += stat.TurnCount
-	}
-	cost := store.AggregateTokenStatsCost(stats)
-	payload.TotalCost = cost.TotalCost
-	if cost.Currency != nil {
-		payload.CostCurrency = *cost.Currency
-	}
-	payload.CostStatus = contract.CostStatus(cost.Status)
-	payload.CostSource = contract.CostSource(cost.Source)
-	return payload
-}
-
-func addOptionalInt64(acc *int64, delta *int64) *int64 {
-	if delta == nil {
-		return acc
-	}
-	if acc == nil {
-		return new(*delta)
-	}
-	return new(*acc + *delta)
 }

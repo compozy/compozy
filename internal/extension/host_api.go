@@ -192,6 +192,7 @@ type hostAPIPendingInputSessionManager interface {
 }
 
 type hostAPIObserver interface {
+	QueryTokenStats(ctx context.Context, query store.TokenStatsQuery) ([]store.TokenStats, error)
 	Health(ctx context.Context) (observepkg.Health, error)
 	QueryEvents(ctx context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error)
 	QueryTaskDashboard(ctx context.Context, query observepkg.TaskDashboardQuery) (observepkg.TaskDashboardView, error)
