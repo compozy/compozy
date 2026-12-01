@@ -51,9 +51,16 @@ func (m *Manager) SubagentPermissionLimit(
 	if err != nil {
 		return SubagentPermissionLimit{}, err
 	}
-	resolved, _, err := m.resolveSubagentAgent(&workspace, subagentInherited(parent), requested)
+	// A pinned request resolves through its own pin, exactly like Resolve, so the
+	// preflight cannot fail on a parent provider the pin never uses.
+	inheritedTarget := subagentInherited(parent)
+	if requested.RuntimePolicy == RuntimePolicyPinned {
+		inheritedTarget = SubagentTarget{}
+	}
+	resolved, _, err := m.resolveSubagentAgent(&workspace, inheritedTarget, requested)
 	if err != nil {
-		if errors.Is(err, compozyconfig.ErrAgentProviderRequired) {
+		if errors.Is(err, compozyconfig.ErrAgentProviderRequired) ||
+			errors.Is(err, compozyconfig.ErrRuntimeModelRequired) {
 			return inherited, nil
 		}
 		return SubagentPermissionLimit{}, err
@@ -90,7 +97,11 @@ func (r managerSubagentRuntime) resolvePinned(
 ) (SubagentTarget, error) {
 	resolved, _, err := r.m.resolveSubagentAgent(workspace, SubagentTarget{}, requested)
 	if err != nil {
-		if errors.Is(err, compozyconfig.ErrAgentProviderRequired) {
+		// A pin with no provider, or a pinned provider that cannot resolve a model,
+		// is an unpinned runtime: the caller asked for the configured runtime and
+		// there is none, which is not the provider being unavailable.
+		if errors.Is(err, compozyconfig.ErrAgentProviderRequired) ||
+			errors.Is(err, compozyconfig.ErrRuntimeModelRequired) {
 			return SubagentTarget{}, runtimeUnpinnedError(requested.Agent)
 		}
 		return SubagentTarget{}, err
@@ -102,12 +113,18 @@ func (r managerSubagentRuntime) resolvePinned(
 	if err != nil {
 		return SubagentTarget{}, err
 	}
+	// An empty speed is filled from the parent at spawn time, which would leak the
+	// caller's fast mode into a pinned child; normal is the real absence of a pin.
+	speed := resolved.SpeedValue()
+	if speed == "" {
+		speed = speedpkg.SpeedNormal
+	}
 	target := SubagentTarget{
 		Agent:           requested.Agent,
 		Provider:        resolved.Provider,
 		Model:           resolved.Model,
 		ReasoningEffort: resolved.ReasoningEffort,
-		Speed:           string(resolved.SpeedValue()),
+		Speed:           string(speed),
 		ACPOptions:      acp.CloneSessionConfigOptionSelections(requested.ACPOptions),
 		RuntimePolicy:   RuntimePolicyPinned,
 	}

@@ -364,12 +364,12 @@ func TestSubagentTargetAndPermissions(t *testing.T) {
 			{
 				"Should use the operator override pin",
 				SubagentTarget{Agent: "operator-override", RuntimePolicy: RuntimePolicyPinned},
-				"reviewer", "override-model", "medium", "",
+				"reviewer", "override-model", "medium", "normal",
 			},
 			{
 				"Should use the pinned provider and its default model when model is omitted",
 				SubagentTarget{Agent: "provider-only", RuntimePolicy: RuntimePolicyPinned},
-				"reviewer", "reviewer-default", "", "",
+				"reviewer", "reviewer-default", "", "normal",
 			},
 			{
 				"Should use the pinned speed when pinned with provider and speed only",
