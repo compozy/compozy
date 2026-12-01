@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/soul"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/gin-gonic/gin"
 )
@@ -181,7 +182,7 @@ func (h *BaseHandlers) heartbeatWakeEvents(
 	}
 	events, err := h.HeartbeatWakeEvents.ListHeartbeatWakeEvents(ctx, heartbeat.WakeEventListQuery{
 		ProfileID:   target.profileID,
-		WorkspaceID: target.storageWorkspaceID(),
+		WorkspaceID: firstNonEmpty(target.storageWorkspaceID(), workspaceaccess.UserSelector),
 		AgentName:   target.agentName,
 		SessionID:   strings.TrimSpace(sessionID),
 		Limit:       defaultWakeEventInspectLimit,

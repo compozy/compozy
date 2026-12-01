@@ -212,6 +212,9 @@ extensions, tools, MCP sidecars, or web code are forbidden.
 | Status   | `compozy agent heartbeat status`   | `GET /api/agents/{name}/heartbeat/status`    | `agent.heartbeat.status`   | `agents/heartbeat/status`   |
 | Wake     | `compozy agent heartbeat wake`     | `POST /api/agents/{name}/heartbeat/wake`     | `agent.heartbeat.wake`     | `agents/heartbeat/wake`     |
 
+For User-scope Heartbeat status, omit the workspace selector or use `@user`.
+For workspace-scoped status, specify the workspace. The response limits User wake history to the selected profile.
+
 CAS contract: every mutating transport carries `expected_digest` in the request body. HTTP
 `If-Match` headers are explicitly rejected with `heartbeat_if_match_header_unsupported` so CLI,
 HTTP, UDS, Host API, and SDKs share one CAS shape. The CLI alias `--if-match` maps to

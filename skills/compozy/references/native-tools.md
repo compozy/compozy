@@ -724,6 +724,8 @@ Authored context tools: `compozy__agent_heartbeat_status`, `compozy__agent_heart
 Wake `source` may be omitted for `manual`; explicit values must be exact documented enum members.
 The native schema rejects empty or padded values before dispatch. A dry run writes nothing and
 reuses a matching persisted policy snapshot ID when available.
+For Heartbeat status in User scope, omit `workspace` or set it to `@user`.
+A workspace session selects its own workspace when it omits `workspace`.
 For heartbeat status, `include_session_health: true` requires a nonblank `session_id`;
 otherwise the tool returns `tool_invalid_input` naming `session_id`.
 

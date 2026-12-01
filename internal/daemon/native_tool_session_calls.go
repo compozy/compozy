@@ -10,6 +10,7 @@ import (
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/heartbeat"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 // sessionStatus projects one authorized session with health and current profile-owner metadata.
@@ -146,10 +147,6 @@ func (n *daemonNativeTools) agentHeartbeatStatus(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	target, err := n.authoredAgentTarget(ctx, req.ToolID, scope.ProfileID, input.WorkspaceID, input.AgentName)
-	if err != nil {
-		return toolspkg.ToolResult{}, err
-	}
 	sessionID := strings.TrimSpace(input.SessionID)
 	if input.IncludeSessionHealth && sessionID == "" {
 		return toolspkg.ToolResult{}, nativeInputError(
@@ -157,8 +154,12 @@ func (n *daemonNativeTools) agentHeartbeatStatus(
 			errors.New("session_id is required when include_session_health is true"),
 		)
 	}
+	target, err := n.heartbeatStatusTarget(ctx, req.ToolID, scope, &input)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	if sessionID != "" {
-		if _, err := n.nativeSessionInWorkspace(ctx, scope, req.ToolID, target.workspaceID, sessionID); err != nil {
+		if err := n.requireHeartbeatStatusSession(ctx, scope, req.ToolID, target, sessionID); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 	}
@@ -166,6 +167,7 @@ func (n *daemonNativeTools) agentHeartbeatStatus(
 		Target:               target.heartbeatAuthoringTarget(),
 		SessionID:            sessionID,
 		IncludeSessionHealth: input.IncludeSessionHealth,
+		UserScope:            target.workspaceID == "",
 	})
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -177,7 +179,7 @@ func (n *daemonNativeTools) agentHeartbeatStatus(
 	if input.IncludeRecentWakeEvents && n.deps.WakeEvents != nil {
 		events, err := n.deps.WakeEvents.ListHeartbeatWakeEvents(ctx, heartbeat.WakeEventListQuery{
 			ProfileID:   target.profileID,
-			WorkspaceID: target.workspaceID,
+			WorkspaceID: firstNonEmpty(target.workspaceID, workspaceaccess.UserSelector),
 			AgentName:   target.agentName,
 			SessionID:   sessionID,
 			Limit:       defaultNativeWakeEventLimit,

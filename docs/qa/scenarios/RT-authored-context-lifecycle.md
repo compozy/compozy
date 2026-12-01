@@ -29,6 +29,11 @@ must return only the caller profile audit, including when no session is selected
 Both `timer` and `instance_check` rows must appear, including quiet, reported, cancelled,
 skipped and failed outcomes. Repeat after reopening the database to cover retained rows.
 
+Create a User-scope always-on instance. Read its Heartbeat status through CLI, HTTP, UDS, and the native tool.
+Omit the workspace selector. Confirm that each read returns the User policy and wake history.
+Confirm that the response excludes wake history from a workspace with the same agent and profile.
+Request status for an agent that exists only in a workspace. Confirm that the request requires a workspace selector.
+
 Start a managed session and inspect its resolved authored context. Refresh Soul, then read it again
 from that session; restarting the daemon must preserve authored bytes and revision history. A foreign
 workspace or profile must not expose those bodies or operate on the session.

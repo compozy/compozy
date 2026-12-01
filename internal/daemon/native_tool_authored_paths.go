@@ -23,6 +23,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const (
@@ -273,6 +274,68 @@ func (n *daemonNativeTools) authoredAgentTarget(
 	if err != nil {
 		return nativeAuthoredAgentTarget{}, err
 	}
+	return n.authoredAgentTargetForWorkspace(resolved, name)
+}
+
+func (n *daemonNativeTools) heartbeatStatusTarget(
+	ctx context.Context,
+	toolID toolspkg.ToolID,
+	scope toolspkg.Scope,
+	input *agentHeartbeatStatusInput,
+) (nativeAuthoredAgentTarget, error) {
+	workspaceRef := strings.TrimSpace(scope.WorkspaceID)
+	if input.WorkspaceID != nil {
+		workspaceRef = firstNonEmpty(*input.WorkspaceID, workspaceRef)
+	}
+	defaultUser := input.WorkspaceID == nil && workspaceRef == "" && (scope.Operator || scope.SessionID != "")
+	if defaultUser {
+		workspaceRef = workspaceaccess.UserSelector
+	}
+	if workspacepkg.ParseRef(workspaceRef).Kind != workspacepkg.RefUser {
+		return n.authoredAgentTarget(ctx, toolID, scope.ProfileID, workspaceRef, input.AgentName)
+	}
+	name, err := requiredNativeString(toolID, "agent_name", input.AgentName)
+	if err != nil {
+		return nativeAuthoredAgentTarget{}, err
+	}
+	if scope.Operator {
+		scope.ProfileID = firstNonEmpty(scope.ProfileID, store.DefaultProfileID)
+	}
+	resolved, err := n.nativeResolvedWorkspace(ctx, toolID, workspaceRef, scope)
+	if err != nil {
+		return nativeAuthoredAgentTarget{}, err
+	}
+	target, err := n.authoredAgentTargetForWorkspace(&resolved, name)
+	if defaultUser && errors.Is(err, heartbeat.ErrAuthoringAgentNotFound) {
+		return nativeAuthoredAgentTarget{}, nativeRequiredInputError(toolID, nativeWorkspaceInputKey)
+	}
+	return target, err
+}
+
+func (n *daemonNativeTools) requireHeartbeatStatusSession(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	toolID toolspkg.ToolID,
+	target nativeAuthoredAgentTarget,
+	sessionID string,
+) error {
+	if scope.Operator {
+		scope.ProfileID = target.profileID
+	}
+	info, err := n.nativeSessionInWorkspace(ctx, scope, toolID, target.workspaceID, sessionID)
+	if err != nil {
+		return err
+	}
+	if target.workspaceID == "" && (info.ProfileID != target.profileID || info.AgentName != target.agentName) {
+		return nativeWorkspaceAccessDeniedError(toolID)
+	}
+	return nil
+}
+
+func (n *daemonNativeTools) authoredAgentTargetForWorkspace(
+	resolved *workspacepkg.ResolvedWorkspace,
+	name string,
+) (nativeAuthoredAgentTarget, error) {
 	root := strings.TrimSpace(resolved.RootDir)
 	if root == "" {
 		return nativeAuthoredAgentTarget{}, workspacepkg.ErrWorkspaceRootMissing
@@ -288,13 +351,29 @@ func (n *daemonNativeTools) authoredAgentTarget(
 			break
 		}
 	}
+	agentPath := nativeAuthoredAgentPath(resolved, name)
+	if resolved.Scope == workspacepkg.ScopeUser {
+		if n.deps.AgentResolver != nil {
+			agent, err := n.deps.AgentResolver.ResolveAgent(name, resolved)
+			if errors.Is(err, workspacepkg.ErrAgentNotAvailable) {
+				return nativeAuthoredAgentTarget{}, heartbeat.ErrAuthoringAgentNotFound
+			}
+			if err != nil {
+				return nativeAuthoredAgentTarget{}, err
+			}
+			agentPath, agentLayer = agent.SourcePath, agent.SourceLayer
+		}
+		if strings.TrimSpace(agentPath) == "" {
+			return nativeAuthoredAgentTarget{}, heartbeat.ErrAuthoringAgentNotFound
+		}
+	}
 	return nativeAuthoredAgentTarget{
 		profileID:       resolved.ProfileID,
 		profileName:     resolved.ProfileName,
 		workspaceID:     resolvedWorkspaceID,
 		workspaceRoot:   root,
 		agentName:       name,
-		agentPath:       nativeAuthoredAgentPath(resolved, name),
+		agentPath:       agentPath,
 		agentLayer:      agentLayer,
 		heartbeatConfig: resolved.Config.Agents.Heartbeat,
 		checkInLimits: heartbeat.CheckInLimits{
@@ -403,6 +482,9 @@ func nativeAuthoredAgentPath(workspace *workspacepkg.ResolvedWorkspace, agentNam
 		if strings.TrimSpace(agent.Name) == name && strings.TrimSpace(agent.SourcePath) != "" {
 			return strings.TrimSpace(agent.SourcePath)
 		}
+	}
+	if workspace.Scope == workspacepkg.ScopeUser {
+		return ""
 	}
 	if root := strings.TrimSpace(workspace.RootDir); root != "" && name != "" {
 		return filepath.Join(root, compozyconfig.DirName, compozyconfig.AgentsDirName, name, "AGENT.md")

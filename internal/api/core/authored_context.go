@@ -42,6 +42,7 @@ type authoredAgentTarget struct {
 	soulConfig          compozyconfig.SoulConfig
 	heartbeatConfig     compozyconfig.HeartbeatConfig
 	checkInLimits       *heartbeat.CheckInLimits
+	agentFound          bool
 	packageOwned        bool
 	soulSourcePath      string
 	soulBody            string
