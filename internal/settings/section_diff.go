@@ -45,7 +45,8 @@ func diffAutomationSettings(cfg *compozyconfig.Config, desired AutomationSetting
 	if cfg.Automation.Enabled != desired.Enabled {
 		changed = append(changed, "automation.enabled")
 	}
-	if cfg.Automation.Timezone != automationTimezoneOverride(cfg, desired) {
+	// Raw comparison: desired.Timezone is the stored automation.timezone value ("" when unset).
+	if cfg.Automation.Timezone != desired.Timezone {
 		changed = append(changed, "automation.timezone")
 	}
 	if cfg.Automation.MaxConcurrentJobs != desired.MaxConcurrentJobs {
@@ -125,10 +126,11 @@ func diffObservabilityOTelSettings(
 	return changed
 }
 
-// automationTimezoneOverride is the automation.timezone value a request persists; "" keeps the key
-// unset so schedules inherit defaults.timezone. A client that predates timezone_inherited sends
-// back the effective zone it read; while the key is unset, that unchanged value keeps inheriting
-// instead of becoming an explicit override.
+// automationTimezoneOverride is the automation.timezone value a Settings request persists; "" keeps
+// the key unset so schedules inherit defaults.timezone. A client that predates timezone_inherited
+// sends back the effective zone it read; while the key is unset, that unchanged value keeps
+// inheriting instead of becoming an explicit override. Only the Settings update boundary applies
+// this rule; config snapshot diffs compare stored values.
 func automationTimezoneOverride(cfg *compozyconfig.Config, desired AutomationSettings) string {
 	zone := strings.TrimSpace(desired.Timezone)
 	if desired.TimezoneInherited {

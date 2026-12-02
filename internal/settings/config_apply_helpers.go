@@ -154,6 +154,14 @@ func automationSettingsFromConfig(cfg *compozyconfig.Config) AutomationSettings 
 	}
 }
 
+// storedAutomationSettings carries the stored automation.timezone ("" when unset) instead of the
+// effective zone Settings reports, so config snapshot diffs compare what the files hold.
+func storedAutomationSettings(cfg *compozyconfig.Config) AutomationSettings {
+	settings := automationSettingsFromConfig(cfg)
+	settings.Timezone = cfg.Automation.Timezone
+	return settings
+}
+
 func cloneActiveConfig(cfg *compozyconfig.Config) compozyconfig.Config {
 	cloned := *cfg
 	cloned.ProviderUsage = cfg.ProviderUsage.Clone()
