@@ -4460,7 +4460,10 @@ func TestUpdateSectionTimezones(t *testing.T) {
 			t.Fatalf("InheritedTimezone = %q, want Europe/Paris", got)
 		}
 		if got := envelope.Automation.Config; got.Timezone != "Europe/Paris" || !got.TimezoneInherited {
-			t.Fatalf("automation config zone = %q inherited %t, want Europe/Paris inherited", got.Timezone, got.TimezoneInherited)
+			t.Fatalf(
+				"automation config zone = %q inherited %t, want Europe/Paris inherited",
+				got.Timezone, got.TimezoneInherited,
+			)
 		}
 	})
 
@@ -4480,7 +4483,10 @@ func TestUpdateSectionTimezones(t *testing.T) {
 		}
 		read := envelope.Automation.Config
 		if read.Timezone != "UTC" || !read.TimezoneInherited {
-			t.Fatalf("automation config zone = %q inherited %t, want UTC inherited", read.Timezone, read.TimezoneInherited)
+			t.Fatalf(
+				"automation config zone = %q inherited %t, want UTC inherited",
+				read.Timezone, read.TimezoneInherited,
+			)
 		}
 
 		// An old client omits timezone_inherited and sends back the zone it read.
