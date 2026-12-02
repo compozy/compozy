@@ -1319,6 +1319,14 @@ func TestMCPCallExecutor(t *testing.T) {
 			if tc.rejected {
 				_, err := executor.ListTools(t.Context(), source)
 				requireReason(t, err, toolspkg.ReasonMCPAuthRequired)
+				if err == nil || !strings.Contains(err.Error(), "ended by the provider (HTTP 400 invalid_grant)") {
+					t.Fatalf("rejected grant error = %v, want the provider's status and code", err)
+				}
+				status, err := executor.Status(t.Context(), source, "")
+				if err != nil || status.LastRefreshFailure == nil || !status.LastRefreshFailure.GrantRejected ||
+					status.LastRefreshFailure.OAuthError != "invalid_grant" {
+					t.Fatalf("rejected grant status = %+v, %v", status, err)
+				}
 				if _, err := store.GetMCPAuthToken(t.Context(), target); !errors.Is(err, mcpauth.ErrTokenNotFound) {
 					t.Fatalf("rejected credential remains stored: %v", err)
 				}

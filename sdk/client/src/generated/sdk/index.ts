@@ -3872,6 +3872,7 @@ export type {
   SettingsMCPAuthConfigPayload,
   SettingsMCPAuthConfigViewPayload,
   SettingsMCPAuthExchangeRequest,
+  SettingsMCPAuthRefreshFailurePayload,
   SettingsMCPAuthStatusPayload,
   SettingsMCPExtensionOverridePayload,
   SettingsMCPSecretPreservationPayload,

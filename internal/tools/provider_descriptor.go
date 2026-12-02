@@ -114,6 +114,16 @@ type MCPToolCallResponse struct {
 	Result ToolResult `json:"result"`
 }
 
+// MCPAuthRefreshFailure is the redacted record of a failed MCP OAuth renewal.
+type MCPAuthRefreshFailure struct {
+	Class         string    `json:"class"`
+	HTTPStatus    int       `json:"http_status,omitempty"`
+	OAuthError    string    `json:"oauth_error,omitempty"`
+	GrantRejected bool      `json:"grant_rejected"`
+	Attempts      int       `json:"attempts"`
+	OccurredAt    time.Time `json:"occurred_at"`
+}
+
 // MCPAuthStatus is a redacted auth diagnostic for external MCP sources.
 type MCPAuthStatus struct {
 	Disabled     bool       `json:"disabled,omitzero"`
@@ -129,6 +139,8 @@ type MCPAuthStatus struct {
 	Refreshable  bool       `json:"refreshable"`
 	TokenPresent bool       `json:"token_present"`
 	Diagnostic   string     `json:"diagnostic,omitempty"`
+	// LastRefreshFailure is the latest failed renewal of the current grant, if any.
+	LastRefreshFailure *MCPAuthRefreshFailure `json:"last_refresh_failure,omitempty"`
 	// Inherited reports that the caller's workspace or profile has no own definition and this
 	// status belongs to the broader scope that declares the server and owns its credential.
 	Inherited bool `json:"inherited,omitempty"`

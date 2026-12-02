@@ -1,0 +1,188 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/redact"
+)
+
+// maxOAuthErrorCodeLength caps the provider-controlled code before it reaches logs or status.
+const maxOAuthErrorCodeLength = 64
+
+// minEchoedSecretLength ignores short form values such as grant_type when detecting echoed secrets.
+const minEchoedSecretLength = 8
+
+// ambiguousRejectionAttempts bounds retries of a 4xx rejection whose code is neither a known grant
+// rejection nor transient. Exponential backoff spreads these attempts over roughly two minutes, so a
+// short provider glitch still recovers while a grant the provider ended stops retrying.
+const ambiguousRejectionAttempts = 8
+
+// RefreshFailure is the redacted record of the latest failed renewal for one credential target.
+type RefreshFailure struct {
+	// Class is the bounded failure class also logged as cause_class.
+	Class string `json:"class"`
+	// HTTPStatus is the token endpoint response status when the endpoint answered.
+	HTTPStatus int `json:"http_status,omitempty"`
+	// OAuthError is the provider's sanitized OAuth error code, including codes outside RFC 6749.
+	OAuthError string `json:"oauth_error,omitempty"`
+	// GrantRejected reports that the provider ended the grant, so only a new sign-in restores access.
+	GrantRejected bool `json:"grant_rejected"`
+	// Attempts counts consecutive failed renewals of the current grant.
+	Attempts   int       `json:"attempts"`
+	OccurredAt time.Time `json:"occurred_at"`
+}
+
+// Reason renders the status and code without provider-supplied descriptions.
+func (f RefreshFailure) Reason() string {
+	code := firstNonEmpty(f.OAuthError, f.Class)
+	if f.HTTPStatus == 0 {
+		return code
+	}
+	return "HTTP " + strconv.Itoa(f.HTTPStatus) + " " + code
+}
+
+func (f *RefreshFailure) clone() *RefreshFailure {
+	if f == nil {
+		return nil
+	}
+	copied := *f
+	return &copied
+}
+
+func newRefreshFailure(err error, attempts int, rejected bool, at time.Time) *RefreshFailure {
+	failure := &RefreshFailure{
+		Class: refreshFailureClass(err), GrantRejected: rejected, Attempts: attempts, OccurredAt: at.UTC(),
+	}
+	if endpoint, ok := errors.AsType[*tokenEndpointError](err); ok {
+		failure.HTTPStatus, failure.OAuthError = endpoint.status, endpoint.code
+	}
+	return failure
+}
+
+type tokenEndpointError struct {
+	status int
+	cause  string
+	// code is the sanitized provider code; empty when absent or withheld as possible secret material.
+	code string
+}
+
+func (e *tokenEndpointError) Error() string {
+	return fmt.Sprintf("mcp auth: token endpoint rejected request with HTTP %d (%s)",
+		e.status, firstNonEmpty(e.code, e.cause))
+}
+
+// newTokenEndpointError keeps unknown codes visible while withholding any code that echoes request secrets.
+func newTokenEndpointError(status int, code string, request url.Values, clientSecret string) error {
+	if strings.TrimSpace(code) == "" {
+		return &tokenEndpointError{status: status, cause: "invalid_response"}
+	}
+	code = sanitizeOAuthErrorCode(code, request, clientSecret)
+	cause := "token_endpoint"
+	switch code {
+	case "invalid_grant", "revoked", "invalid_client", "unauthorized_client", "invalid_request", "invalid_scope",
+		"unsupported_grant_type", "temporarily_unavailable", "server_error":
+		cause = code
+	}
+	return &tokenEndpointError{status: status, cause: cause, code: code}
+}
+
+func sanitizeOAuthErrorCode(code string, request url.Values, clientSecret string) string {
+	code = strings.TrimSpace(code)
+	if code == "" || redact.ContainsRegisteredSecret(code) || echoesSecret(code, clientSecret) {
+		return ""
+	}
+	for _, values := range request {
+		for _, value := range values {
+			if echoesSecret(code, value) {
+				return ""
+			}
+		}
+	}
+	var out strings.Builder
+	for _, r := range code {
+		if out.Len() >= maxOAuthErrorCodeLength {
+			break
+		}
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-', r == '.':
+			out.WriteRune(r)
+		default:
+			out.WriteByte('_')
+		}
+	}
+	return out.String()
+}
+
+func echoesSecret(code string, secret string) bool {
+	secret = strings.TrimSpace(secret)
+	return len(secret) >= minEchoedSecretLength && strings.Contains(code, secret)
+}
+
+// definitiveRefreshFailure reports a rejection that retries cannot repair. Known grant rejections end
+// the grant at once; other non-transient 4xx answers end it after ambiguousRejectionAttempts. 5xx, 408,
+// 429, transient OAuth codes, network failures and timeouts always stay retryable.
+func definitiveRefreshFailure(err error, attempt int) bool {
+	endpoint, ok := errors.AsType[*tokenEndpointError](err)
+	if !ok || endpoint.status >= 500 || endpoint.status == 429 || endpoint.status == 408 {
+		return false
+	}
+	switch endpoint.cause {
+	case "invalid_grant", "revoked", "invalid_client", "unauthorized_client":
+		return true
+	case "temporarily_unavailable", "server_error":
+		return false
+	default:
+		return attempt >= ambiguousRejectionAttempts
+	}
+}
+
+func refreshFailureClass(err error) string {
+	if endpoint, ok := errors.AsType[*tokenEndpointError](err); ok {
+		return endpoint.cause
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, ErrTokenMutationStale):
+		return "superseded"
+	case errors.Is(err, ErrTokenBindingInvalid):
+		return "binding_invalid"
+	default:
+		if _, ok := errors.AsType[net.Error](err); ok {
+			return "network"
+		}
+		return "refresh_unavailable"
+	}
+}
+
+// withRefreshFailure attaches the latest failed renewal and states the action it requires.
+func withRefreshFailure(status Status, failure *RefreshFailure) Status {
+	if failure == nil {
+		return status
+	}
+	status.LastRefreshFailure = failure
+	switch {
+	case failure.GrantRejected && status.Status == StatusNeedsLogin && !status.TokenPresent:
+		status.Diagnostic = "the provider ended this sign-in (" + failure.Reason() + "); sign in again"
+	case status.Status == StatusExpired && status.Refreshable:
+		status.Diagnostic = "renewal failed (" + failure.Reason() + "); retrying"
+	}
+	return status
+}
+
+// RefreshFailureReason renders the redacted status and code of a renewal error for operator diagnostics.
+func RefreshFailureReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	return newRefreshFailure(err, 0, false, time.Time{}).Reason()
+}

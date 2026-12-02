@@ -296,14 +296,14 @@ func (s *Service) postForm(
 	}
 	defer func() { err = errors.Join(err, drainAndCloseResponseBody(resp.Body)) }()
 
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	rejected := resp.StatusCode < 200 || resp.StatusCode >= 300
+	// A non-OAuth error body still carries a status that decides whether retrying can help.
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil && !rejected {
 		return tokenEndpointResponse{}, fmt.Errorf("mcp auth: decode token response: %w", err)
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return tokenEndpointResponse{}, newTokenEndpointError(resp.StatusCode, payload.Error)
-	}
-	if strings.TrimSpace(payload.Error) != "" {
-		return tokenEndpointResponse{}, newTokenEndpointError(resp.StatusCode, payload.Error)
+	if rejected || strings.TrimSpace(payload.Error) != "" {
+		err := newTokenEndpointError(resp.StatusCode, payload.Error, values, cfg.ClientSecret)
+		return tokenEndpointResponse{}, err
 	}
 	return payload, nil
 }

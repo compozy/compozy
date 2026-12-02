@@ -418,6 +418,35 @@ renew a token in the final 10% of its lifetime, up to 30 seconds before expiry. 
 failure leaves a still-valid token usable until expiry. A definitive rejection from the issuer
 clears the token and requires sign-in.
 
+Server errors (5xx), `408`, `429`, `temporarily_unavailable`, `server_error`, network errors and
+timeouts keep retrying with backoff. `invalid_grant`, `revoked`, `invalid_client` and
+`unauthorized_client` end the sign-in at once. Any other 4xx answer, such as a provider-specific
+code, ends it after 8 consecutive failed renewals. Some providers cap a sign-in at a fixed lifetime,
+for example about 24 hours, however often it renews; after that, only a new sign-in helps.
+
+When the provider ends a sign-in, Settings > MCP servers shows **Sign-in ended** with the HTTP
+status and OAuth code, and offers **Reauthorize**. `compozy mcp auth status` and
+`compozy__mcp_auth_status` report `needs_login` with a `last_refresh_failure` record:
+
+```json
+{
+  "status": "needs_login",
+  "diagnostic": "the provider ended this sign-in (HTTP 400 token_inactive); sign in again",
+  "last_refresh_failure": {
+    "class": "token_endpoint",
+    "http_status": 400,
+    "oauth_error": "token_inactive",
+    "grant_rejected": true,
+    "attempts": 8,
+    "occurred_at": "2026-12-02T19:24:10Z"
+  }
+}
+```
+
+While renewal is still retrying, `expired` status carries the same record with
+`grant_rejected=false`. The record never includes tokens or the provider's `error_description`. A
+new sign-in or logout clears it; the daemon does not keep it across restarts.
+
 ```bash
 # Automatic loopback completion.
 compozy mcp auth login linear --scope user

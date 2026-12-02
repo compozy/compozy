@@ -32,6 +32,8 @@ type targetMutationGeneration struct {
 	refreshRetryAt           time.Time
 	refreshCanUseAccessToken bool
 	remoteRejected           bool
+	// refreshFailure is the latest failed renewal of the current grant; a new grant or logout clears it.
+	refreshFailure *RefreshFailure
 }
 
 // NewMutationGeneration constructs a process-wide token mutation coordinator.
@@ -110,6 +112,32 @@ func (g *MutationGeneration) RejectIfCurrent(target Target, revision uint64) err
 	return nil
 }
 
+// recordRefreshFailure publishes a failed renewal unless a login or logout replaced the grant meanwhile.
+func (g *MutationGeneration) recordRefreshFailure(target Target, expected uint64, failure *RefreshFailure) error {
+	generation, err := g.forTarget(target)
+	if err != nil {
+		return err
+	}
+	generation.mu.Lock()
+	defer generation.mu.Unlock()
+	if generation.value == expected {
+		generation.refreshFailure = failure.clone()
+		generation.revision++
+		g.revision.Add(1)
+	}
+	return nil
+}
+
+func (g *MutationGeneration) lastRefreshFailure(target Target) (*RefreshFailure, error) {
+	generation, err := g.forTarget(target)
+	if err != nil {
+		return nil, err
+	}
+	generation.mu.Lock()
+	defer generation.mu.Unlock()
+	return generation.refreshFailure.clone(), nil
+}
+
 func (g *MutationGeneration) remotelyRejected(target Target) (bool, error) {
 	generation, err := g.forTarget(target)
 	if err != nil {
@@ -130,6 +158,7 @@ func (g *MutationGeneration) Advance(target Target) (uint64, error) {
 	defer generation.mu.Unlock()
 	generation.value++
 	generation.revision++
+	generation.refreshFailure = nil
 	g.revision.Add(1)
 	return generation.value, nil
 }
@@ -138,6 +167,7 @@ func (g *MutationGeneration) commitIfCurrent(
 	target Target,
 	expected uint64,
 	replacesAccess bool,
+	failure *RefreshFailure,
 	commit func() error,
 ) (bool, error) {
 	generation, err := g.forTarget(target)
@@ -153,7 +183,9 @@ func (g *MutationGeneration) commitIfCurrent(
 		return false, err
 	}
 	if replacesAccess {
+		// Replacing access material settles the renewal: success clears the failure, rejection records it.
 		generation.remoteRejected = false
+		generation.refreshFailure = failure.clone()
 	}
 	generation.revision++
 	g.revision.Add(1)
@@ -180,6 +212,7 @@ func (g *MutationGeneration) CommitAndAdvanceIfCurrent(
 		return false, err
 	}
 	generation.remoteRejected = false
+	generation.refreshFailure = nil
 	generation.value++
 	generation.revision++
 	g.revision.Add(1)

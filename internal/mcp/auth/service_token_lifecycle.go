@@ -64,7 +64,7 @@ func (s *Service) persistTokenAtGeneration(
 	generation uint64,
 	replacesAccess bool,
 ) (Status, error) {
-	committed, err := s.generation.commitIfCurrent(cfg.Target, generation, replacesAccess, func() error {
+	committed, err := s.generation.commitIfCurrent(cfg.Target, generation, replacesAccess, nil, func() error {
 		return s.store.SaveMCPAuthToken(ctx, token)
 	})
 	if err != nil {
@@ -82,6 +82,7 @@ func (s *Service) refresh(
 	observed TokenRecord,
 	generation uint64,
 	dueOnly bool,
+	attempt int,
 ) (Status, error) {
 	current, err := s.store.GetMCPAuthToken(ctx, cfg.Target)
 	if err != nil {
@@ -127,7 +128,7 @@ func (s *Service) refresh(
 	if !status.Refreshable {
 		return status, nil
 	}
-	return s.renewToken(ctx, cfg, current, generation)
+	return s.renewToken(ctx, cfg, current, generation, attempt)
 }
 
 func (s *Service) renewToken(
@@ -135,6 +136,7 @@ func (s *Service) renewToken(
 	cfg ServerConfig,
 	current TokenRecord,
 	generation uint64,
+	attempt int,
 ) (Status, error) {
 	refreshConfig, metadata, err := s.refreshConfiguration(ctx, cfg)
 	if errors.Is(err, errRefreshRegistrationInvalid) {
@@ -161,16 +163,20 @@ func (s *Service) renewToken(
 	}
 	refreshed, err := s.refreshToken(ctx, refreshConfig, metadata, current)
 	if err != nil {
-		if definitiveRefreshFailure(err) {
-			return s.rejectRefresh(ctx, cfg, generation, err)
+		if definitiveRefreshFailure(err, attempt) {
+			return s.rejectRefresh(ctx, cfg, generation, newRefreshFailure(err, attempt, true, s.now()), err)
 		}
 		return Status{}, err
 	}
 	return s.persistTokenAtGeneration(ctx, cfg, refreshed, generation, true)
 }
 
-func (s *Service) rejectRefresh(ctx context.Context, cfg ServerConfig, generation uint64, cause error) (Status, error) {
-	committed, err := s.generation.commitIfCurrent(cfg.Target, generation, true, func() error {
+// rejectRefresh deletes the ended grant and records why in the same commit, so status never shows
+// a needs-login state without its reason.
+func (s *Service) rejectRefresh(
+	ctx context.Context, cfg ServerConfig, generation uint64, failure *RefreshFailure, cause error,
+) (Status, error) {
+	committed, err := s.generation.commitIfCurrent(cfg.Target, generation, true, failure, func() error {
 		return s.store.DeleteMCPAuthToken(ctx, cfg.Target)
 	})
 	if err != nil {
@@ -179,7 +185,7 @@ func (s *Service) rejectRefresh(ctx context.Context, cfg ServerConfig, generatio
 	if !committed {
 		return Status{}, ErrTokenMutationStale
 	}
-	return statusFromTokenWithDiagnostic(cfg, nil, s.now(), "refresh was rejected; run login again"), cause
+	return withRefreshFailure(statusFromToken(cfg, nil, s.now()), failure), cause
 }
 
 // Status returns redacted durable auth state for one server.
@@ -202,7 +208,12 @@ func (s *Service) Status(ctx context.Context, cfg ServerConfig) (Status, error) 
 		return Status{}, err
 	}
 	status, _, err := s.generation.ReadAtRevision(ctx, cfg.Target, func() (Status, error) {
-		return s.readStoredStatus(ctx, cfg)
+		status, err := s.readStoredStatus(ctx, cfg)
+		if err != nil {
+			return status, err
+		}
+		failure, err := s.generation.lastRefreshFailure(cfg.Target)
+		return withRefreshFailure(status, failure), err
 	})
 	return status, err
 }

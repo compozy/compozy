@@ -2659,6 +2659,143 @@ func TestOAuthFailuresPreserveTokensAndRedactSecrets(t *testing.T) {
 	})
 }
 
+func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
+	t.Parallel()
+	// Invariant: a rejection that retries cannot repair ends in needs_login with its status and code,
+	// while transient answers keep retrying. Owner: OAuth grant lifecycle (#2127).
+	for _, test := range []struct {
+		name      string
+		status    int
+		body      string
+		cause     string
+		code      string
+		endsAfter int
+	}{
+		{
+			name: "Should end the grant after repeated rejections with an unknown code", status: 400,
+			body:  `{"error":"token_inactive","error_description":"sensitive-refresh-token expired"}`,
+			cause: "token_endpoint", code: "token_inactive", endsAfter: ambiguousRejectionAttempts,
+		},
+		{
+			name: "Should end the grant after repeated non-OAuth 4xx answers", status: 403,
+			body: `<html>forbidden</html>`, cause: "invalid_response", endsAfter: ambiguousRejectionAttempts,
+		},
+		{
+			name: "Should end the grant at once on invalid_grant", status: 400,
+			body: `{"error":"invalid_grant"}`, cause: "invalid_grant", code: "invalid_grant", endsAfter: 1,
+		},
+		{
+			name: "Should keep retrying a server error", status: 503,
+			body: `{"error":"server_error"}`, cause: "server_error", code: "server_error",
+		},
+		{
+			name: "Should keep retrying a rate limit", status: 429,
+			body: `{"error":"slow_down"}`, cause: "token_endpoint", code: "slow_down",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/token" {
+					writeOAuthMetadataResponse(t, w, r, false)
+					return
+				}
+				w.WriteHeader(test.status)
+				writeManagerTestResponse(t, w, test.body)
+			}))
+			t.Cleanup(server.Close)
+			now := time.Date(2026, 12, 2, 19, 21, 50, 0, time.UTC)
+			var logs bytes.Buffer
+			store := &adapterTestStore{}
+			service, cfg := newPreRegisteredTestService(t, store, server,
+				WithNow(func() time.Time { return now }), WithLogger(slog.New(slog.NewJSONHandler(&logs, nil))))
+			token := managerBoundToken(t, cfg, "sensitive-access-token")
+			token.RefreshToken, token.ExpiresAt = "sensitive-refresh-token", now
+			if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+				t.Fatal(err)
+			}
+			attempts := ambiguousRejectionAttempts + 2
+			for attempt := 1; attempt <= attempts; attempt++ {
+				now = now.Add(2 * time.Minute)
+				status, err := service.Refresh(t.Context(), cfg)
+				if test.endsAfter != 0 && attempt >= test.endsAfter {
+					if err != nil || status.Status != StatusNeedsLogin || status.TokenPresent {
+						t.Fatalf("attempt %d after the grant ended = %+v, %v", attempt, status, err)
+					}
+					break
+				}
+				endpoint, ok := errors.AsType[*tokenEndpointError](err)
+				if !ok || endpoint.status != test.status || endpoint.cause != test.cause || endpoint.code != test.code {
+					t.Fatalf("attempt %d = %v, want HTTP %d (%s %s)", attempt, err, test.status, test.cause, test.code)
+				}
+				assertAdapterTokenUnchanged(t, store, token)
+				read, err := service.Status(t.Context(), cfg)
+				failure := read.LastRefreshFailure
+				if err != nil || failure == nil || failure.GrantRejected || failure.Attempts != attempt ||
+					failure.HTTPStatus != test.status || failure.OAuthError != test.code {
+					t.Fatalf("status after attempt %d = %+v (%+v), %v", attempt, read, failure, err)
+				}
+				if !strings.Contains(read.Diagnostic, "renewal failed (HTTP ") {
+					t.Fatalf("retrying diagnostic = %q", read.Diagnostic)
+				}
+			}
+			read, err := service.Status(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.endsAfter == 0 {
+				if read.Status != StatusExpired || !read.TokenPresent || read.LastRefreshFailure.Attempts != attempts {
+					t.Fatalf("transient failure ended the grant: %+v", read)
+				}
+				return
+			}
+			failure := read.LastRefreshFailure
+			if read.Status != StatusNeedsLogin || failure == nil || !failure.GrantRejected ||
+				failure.Attempts != test.endsAfter || failure.HTTPStatus != test.status ||
+				!strings.Contains(read.Diagnostic, "the provider ended this sign-in (HTTP ") {
+				t.Fatalf("ended grant status = %+v (%+v)", read, failure)
+			}
+			if _, err := store.GetMCPAuthToken(t.Context(), cfg.Target); !errors.Is(err, ErrTokenNotFound) {
+				t.Fatalf("ended grant remains stored: %v", err)
+			}
+			if !strings.Contains(logs.String(), `"grant_rejected":true`) ||
+				!strings.Contains(logs.String(), fmt.Sprintf(`"http_status":%d`, test.status)) ||
+				!strings.Contains(logs.String(), fmt.Sprintf(`"oauth_error":%q`, test.code)) {
+				t.Fatalf("refresh log lacks the rejection diagnostics: %s", logs.String())
+			}
+			if strings.Contains(logs.String(), "sensitive-") {
+				t.Fatal("refresh logs leaked token material or the provider description")
+			}
+			if _, err := service.Logout(t.Context(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			if read, err = service.Status(t.Context(), cfg); err != nil || read.LastRefreshFailure != nil {
+				t.Fatalf("logout kept the ended-grant record: %+v, %v", read, err)
+			}
+		})
+	}
+	t.Run("Should withhold a code that echoes request secrets", func(t *testing.T) {
+		t.Parallel()
+		values := url.Values{"refresh_token": {"sensitive-refresh-token"}, "grant_type": {"refresh_token"}}
+		for _, code := range []string{"sensitive-refresh-token", "x_sensitive-refresh-token_y", "client-secret-value"} {
+			err := newTokenEndpointError(400, code, values, "client-secret-value")
+			if endpoint, ok := errors.AsType[*tokenEndpointError](err); !ok || endpoint.code != "" ||
+				endpoint.cause != "token_endpoint" {
+				t.Fatalf("code %q = %+v", code, err)
+			}
+		}
+		long := strings.Repeat("a", 2*maxOAuthErrorCodeLength) + " \n\"x"
+		endpoint, _ := errors.AsType[*tokenEndpointError](newTokenEndpointError(400, long, values, ""))
+		if len(endpoint.code) != maxOAuthErrorCodeLength || strings.ContainsAny(endpoint.code, " \n\"") {
+			t.Fatalf("sanitized code = %q", endpoint.code)
+		}
+		endpoint, _ = errors.AsType[*tokenEndpointError](newTokenEndpointError(400, "bad code\n", values, ""))
+		if endpoint.code != "bad_code" {
+			t.Fatalf("sanitized code = %q, want bad_code", endpoint.code)
+		}
+	})
+}
+
 type observedRefreshStore struct {
 	TokenStore
 	reads chan struct{}

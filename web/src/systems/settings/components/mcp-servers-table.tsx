@@ -299,11 +299,24 @@ function MCPServerRowStatus({
       />
     );
   }
-  return (
+  const pill = (
     <Pill form="plain" tone={status.summary.tone}>
       <Pill.Dot />
       {status.summary.label}
     </Pill>
+  );
+  if (!status.summary.code) return pill;
+  return (
+    <div className="min-w-0">
+      {pill}
+      <div
+        className="mt-0.5 truncate text-eyebrow text-subtle"
+        data-testid={`${mcpServerRowTestId(server)}-status-reason`}
+        title={status.summary.code}
+      >
+        {status.summary.code}
+      </div>
+    </div>
   );
 }
 
