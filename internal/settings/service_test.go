@@ -4467,6 +4467,27 @@ func TestUpdateSectionTimezones(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report the Automation zone as the global fallback", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		override := strings.Replace(baseSettingsConfig(), "timezone = \"UTC\"", "timezone = \"Asia/Tokyo\"", 1)
+		writeFile(t, homePaths.ConfigFile, override)
+		service := testService(t, homePaths, Dependencies{})
+		envelope, err := service.GetSection(t.Context(), SectionRequest{Section: SectionGeneral})
+		if err != nil {
+			t.Fatalf("GetSection(general) error = %v", err)
+		}
+		runtime := envelope.General.Runtime
+		if runtime.FallbackTimezone != "Asia/Tokyo" ||
+			runtime.FallbackTimezoneSource != compozyconfig.TimezoneSourceAutomation {
+			t.Fatalf(
+				"fallback = %q from %q, want Asia/Tokyo from automation",
+				runtime.FallbackTimezone, runtime.FallbackTimezoneSource,
+			)
+		}
+	})
+
 	t.Run("Should report UTC to old clients and keep an unchanged round trip inherited", func(t *testing.T) {
 		t.Parallel()
 

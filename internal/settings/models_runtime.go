@@ -195,6 +195,10 @@ type DaemonRuntimeStatus struct {
 	TotalSessions  int
 	Version        string
 	HostTimezone   string
+	// FallbackTimezone is the zone agents use while defaults.timezone is unset, and
+	// FallbackTimezoneSource names where it comes from: automation, host, or utc.
+	FallbackTimezone       string
+	FallbackTimezoneSource string
 }
 
 // AutomationRuntimeStatus summarizes automation runtime state.

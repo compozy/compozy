@@ -208,6 +208,11 @@ type SettingsDaemonRuntimePayload struct {
 	TotalSessions  int        `json:"total_sessions"`
 	Version        string     `json:"version,omitempty"`
 	HostTimezone   string     `json:"host_timezone,omitempty"`
+	// FallbackTimezone is the zone agents use while defaults.timezone is unset: an explicit
+	// automation.timezone, else the host zone, else UTC. FallbackTimezoneSource is automation,
+	// host, or utc.
+	FallbackTimezone       string `json:"fallback_timezone,omitempty"`
+	FallbackTimezoneSource string `json:"fallback_timezone_source,omitempty"`
 }
 
 type SettingsAutomationRuntimePayload struct {

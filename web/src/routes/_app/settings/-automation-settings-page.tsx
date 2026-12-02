@@ -244,7 +244,7 @@ function EngineSection({
             value={override}
             hostTimezone={hostTimezone}
             inheritedTimezone={inheritedTimezone}
-            inheritLabel="Use your CompozyOS time zone"
+            inheritLabel={`Use your CompozyOS time zone (${inheritedTimezone})`}
             onChange={timezone =>
               setDraft(prev => {
                 const current = prev ?? draft;

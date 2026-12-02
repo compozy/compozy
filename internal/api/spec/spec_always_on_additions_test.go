@@ -72,9 +72,13 @@ var alwaysOnHardeningAdditions = []struct {
 	// on General, the schedule zone an unset automation.timezone inherits, and whether it inherits.
 	{"#/paths/~1api~1agent~1context", []string{"clock"}},
 	{"#/components/schemas/AgentContextPayload", []string{"clock"}},
-	{"#/paths/~1api~1settings~1general", []string{"timezone", "host_timezone"}},
+	{"#/paths/~1api~1settings~1general", []string{
+		"timezone", "host_timezone", "fallback_timezone", "fallback_timezone_source",
+	}},
 	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"timezone"}},
-	{"#/components/schemas/SettingsDaemonRuntimePayload", []string{"host_timezone"}},
+	{"#/components/schemas/SettingsDaemonRuntimePayload", []string{
+		"host_timezone", "fallback_timezone", "fallback_timezone_source",
+	}},
 	{"#/paths/~1api~1settings~1automation", []string{"inherited_timezone", "timezone_inherited"}},
 	{"#/components/schemas/SettingsAutomationRuntimePayload", []string{"inherited_timezone"}},
 	{"#/components/schemas/SettingsAutomationConfigPayload", []string{"timezone_inherited"}},

@@ -118,6 +118,9 @@ func settingsDaemonRuntimePayload(value settingspkg.DaemonRuntimeStatus) contrac
 		TotalSessions:  value.TotalSessions,
 		Version:        strings.TrimSpace(value.Version),
 		HostTimezone:   value.HostTimezone,
+
+		FallbackTimezone:       value.FallbackTimezone,
+		FallbackTimezoneSource: value.FallbackTimezoneSource,
 	}
 	if startedAt := optionalTime(value.StartedAt); startedAt != nil {
 		payload.StartedAt = startedAt

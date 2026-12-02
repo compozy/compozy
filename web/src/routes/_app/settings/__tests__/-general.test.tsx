@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderWithTopbar } from "@/test/render-with-topbar";
@@ -140,6 +140,8 @@ const envelope = {
     total_sessions: 12,
     uptime_seconds: 3600,
     host_timezone: "America/Sao_Paulo",
+    fallback_timezone: "America/Sao_Paulo" as string | undefined,
+    fallback_timezone_source: "host" as string | undefined,
   },
 };
 
@@ -550,6 +552,43 @@ describe("GeneralSettingsPage", () => {
       await screen.findByRole("option", {
         name: "Follow this machine’s time zone (America/Sao_Paulo)",
       })
+    );
+    expect(nextDraft.timezone).toBe("");
+  });
+
+  // Invariant: with an automation.timezone override, the unset global zone falls back to that
+  // override, so the row and the clear option name it instead of the machine zone.
+  it("Should name the Automation fallback while the global zone is unset", async () => {
+    const user = userEvent.setup();
+    const runtime = {
+      ...envelope.runtime,
+      fallback_timezone: "Asia/Tokyo",
+      fallback_timezone_source: "automation",
+    };
+    pageState.envelope = { ...envelope, runtime };
+    render(<GeneralSettingsPage />);
+
+    expect(screen.getByRole("button", { name: "Your time zone" })).toHaveTextContent(
+      "Asia/Tokyo (from Automation)"
+    );
+    expect(
+      screen.getByText(
+        "Not set. Agents and scheduled automations use the Automation time zone (Asia/Tokyo)."
+      )
+    ).toBeInTheDocument();
+
+    const saved = { ...structuredClone(envelope.config), timezone: "Europe/Paris" };
+    pageState.draft = saved;
+    let nextDraft: Envelope["config"] = saved;
+    pageState.setDraft.mockImplementation((update: SetStateAction<Envelope["config"] | null>) => {
+      const updated = typeof update === "function" ? update(saved) : update;
+      if (updated !== null) nextDraft = updated;
+    });
+    cleanup();
+    render(<GeneralSettingsPage />);
+    await user.click(screen.getByRole("button", { name: "Your time zone" }));
+    await user.click(
+      await screen.findByRole("option", { name: "Use default (Asia/Tokyo, from Automation)" })
     );
     expect(nextDraft.timezone).toBe("");
   });

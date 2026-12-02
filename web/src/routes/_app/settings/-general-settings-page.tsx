@@ -440,11 +440,7 @@ export function GeneralSettingsPage() {
         />
       </SettingsGroup>
 
-      <TimezoneSection
-        draft={draft}
-        setDraft={setDraft}
-        hostTimezone={envelope.runtime.host_timezone}
-      />
+      <TimezoneSection draft={draft} setDraft={setDraft} runtime={envelope.runtime} />
 
       <RedactionSection draft={draft} setDraft={setDraft} />
 

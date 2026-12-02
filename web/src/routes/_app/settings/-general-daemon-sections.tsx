@@ -5,6 +5,7 @@ import { TimezonePicker } from "@/systems/settings/components/timezone-picker";
 import { Input, Switch } from "@compozy/ui";
 
 type GeneralConfig = SettingsGeneralSection["config"];
+type GeneralRuntime = SettingsGeneralSection["runtime"];
 
 interface DraftSectionProps {
   draft: GeneralConfig;
@@ -103,14 +104,54 @@ export function EditorCommandSection({
   );
 }
 
+type TimezoneFallbackSource = "automation" | "host" | "utc";
+
+interface TimezoneFallback {
+  zone: string;
+  source: TimezoneFallbackSource;
+}
+
+/** The zone agents use while `defaults.timezone` is unset, as the daemon resolves it. */
+function timezoneFallback(runtime: GeneralRuntime): TimezoneFallback {
+  const zone = runtime.fallback_timezone || runtime.host_timezone || "UTC";
+  const source = runtime.fallback_timezone_source;
+  if (source === "automation" || source === "host" || source === "utc") return { zone, source };
+  return { zone, source: runtime.host_timezone ? "host" : "utc" };
+}
+
+const FALLBACK_COPY: Record<
+  TimezoneFallbackSource,
+  { note: string; option: (zone: string) => string; unset: (zone: string) => string }
+> = {
+  automation: {
+    note: "from Automation",
+    option: zone => `Use default (${zone}, from Automation)`,
+    unset: zone =>
+      `Not set. Agents and scheduled automations use the Automation time zone (${zone}).`,
+  },
+  host: {
+    note: "this machine",
+    option: zone => `Follow this machine’s time zone (${zone})`,
+    unset: zone =>
+      `Not set. Agents use this machine’s time zone (${zone}) and scheduled automations use UTC, unless Automation sets a zone.`,
+  },
+  utc: {
+    note: "default",
+    option: () => "Use default (UTC)",
+    unset: () =>
+      "Not set. Agents and scheduled automations use UTC, unless Automation sets a zone.",
+  },
+};
+
 /** `defaults.timezone`: the zone agents present times in; schedules inherit it unless Automation overrides. */
 export function TimezoneSection({
   draft,
   setDraft,
-  hostTimezone,
-}: DraftSectionProps & { hostTimezone?: string }) {
+  runtime,
+}: DraftSectionProps & { runtime: GeneralRuntime }) {
   const timezone = draft.timezone ?? "";
-  const fallbackTimezone = hostTimezone || "UTC";
+  const fallback = timezoneFallback(runtime);
+  const copy = FALLBACK_COPY[fallback.source];
   return (
     <SettingsGroup data-testid="settings-page-general-timezone" title="Time zone">
       <SettingRow
@@ -119,7 +160,7 @@ export function TimezoneSection({
         description={
           timezone
             ? "Agents show times in this zone. Scheduled automations use it unless Automation sets its own."
-            : `Not set. Agents use this machine’s time zone (${fallbackTimezone}) and scheduled automations use UTC, unless Automation sets a zone.`
+            : copy.unset(fallback.zone)
         }
         label="Your time zone"
         control={
@@ -127,14 +168,14 @@ export function TimezoneSection({
             aria-label="Your time zone"
             data-testid="settings-page-general-timezone-picker"
             value={timezone}
-            hostTimezone={hostTimezone}
-            inheritedTimezone={fallbackTimezone}
-            inheritLabel="Follow this machine’s time zone"
-            inheritedNote="this machine"
-            onChange={timezone =>
+            hostTimezone={runtime.host_timezone}
+            inheritedTimezone={fallback.zone}
+            inheritLabel={copy.option(fallback.zone)}
+            inheritedNote={copy.note}
+            onChange={next =>
               setDraft(prev => {
                 const current = prev ?? draft;
-                return { ...current, timezone };
+                return { ...current, timezone: next };
               })
             }
           />

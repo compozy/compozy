@@ -21,7 +21,7 @@ interface TimezonePickerProps {
   hostTimezone?: string;
   /** Zone used while `value` is "", shown on the trigger and as the option that clears `value`. */
   inheritedTimezone?: string;
-  /** Option label that clears `value`; requires `inheritedTimezone`. */
+  /** Full label of the option that clears `value`; requires `inheritedTimezone`. */
   inheritLabel?: string;
   /** Trigger note after the inherited zone while `value` is "". */
   inheritedNote?: string;
@@ -89,7 +89,7 @@ export function TimezonePicker({
                   keywords={[inheritLabel, inheritedTimezone]}
                   onSelect={() => select("")}
                 >
-                  {inheritLabel} ({inheritedTimezone})
+                  {inheritLabel}
                 </CommandItem>
               </CommandGroup>
             ) : null}
