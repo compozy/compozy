@@ -110,12 +110,7 @@ func awaitSubagentSchemaAllowsObject(schema map[string]any) bool {
 	if len(kinds) == 0 {
 		return true
 	}
-	for _, kind := range kinds {
-		if kind == jsonSchemaObjectType {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(kinds, jsonSchemaObjectType)
 }
 
 // awaitSubagentRootKinds returns the root kinds a schema declares.
