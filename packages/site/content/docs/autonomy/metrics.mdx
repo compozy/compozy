@@ -9,10 +9,10 @@ a workspace-bound caller cannot widen `workspace_id`.
 
 Every metric has `value`, `numerator`, `denominator`, `sample`, and `source`.
 
-| Metric | Definition | Source |
-| --- | --- | --- |
-| `rework_rate` | `rework / deliveries` | `events:rework_per_delivery:v1` |
-| `blocked_rate` | `blocked / (deliveries + blocked)` | `events:blocked_per_delivery_or_blocked:v1` |
+| Metric                      | Definition                                                                         | Source                                          |
+| --------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `rework_rate`               | `rework / deliveries`                                                              | `events:rework_per_delivery:v1`                 |
+| `blocked_rate`              | `blocked / (deliveries + blocked)`                                                 | `events:blocked_per_delivery_or_blocked:v1`     |
 | `time_to_first_evidence_ms` | Requires a task-start timestamp, which the current event contract does not record. | `events:first_evidence_duration_unavailable:v1` |
 
 When a denominator is zero, `value` is JSON `null`, never `0`. `sample` is the number of filtered
