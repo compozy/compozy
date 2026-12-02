@@ -66,42 +66,75 @@ func awaitSubagentsOutputSchemaRequiresObject(schema dsl.Schema) bool {
 	if len(schema) == 0 || !isFullJSONSchema(map[string]any(schema)) {
 		return false
 	}
-	acceptsObject := func(kind string) bool {
-		return kind == jsonSchemaObjectType || kind == jsonSchemaNullType
+	if branches, ok := schema[jsonSchemaAllOfKey].([]any); ok {
+		objectLike := false
+		for _, raw := range branches {
+			branch, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			kind, declared := awaitSubagentRootKind(branch)
+			if !declared {
+				if _, hasProperties := branch[jsonSchemaPropertiesKey]; hasProperties {
+					objectLike = true
+				}
+				continue
+			}
+			switch kind {
+			case jsonSchemaObjectType:
+				objectLike = true
+			case jsonSchemaNullType:
+			default:
+				return true
+			}
+		}
+		if objectLike {
+			return false
+		}
 	}
-	switch rootType := schema[jsonSchemaTypeKey].(type) {
-	case string:
-		return !acceptsObject(rootType)
-	case []any:
-		found := false
-		for _, value := range rootType {
-			kind, ok := value.(string)
-			if !ok || !acceptsObject(kind) {
-				return true
-			}
-			if kind == jsonSchemaObjectType {
-				found = true
-			}
-		}
-		return !found
-	case []string:
-		found := false
-		for _, kind := range rootType {
-			if !acceptsObject(kind) {
-				return true
-			}
-			if kind == jsonSchemaObjectType {
-				found = true
-			}
-		}
-		return !found
-	case nil:
+	kind, declared := awaitSubagentRootKind(map[string]any(schema))
+	if !declared {
 		// A schema that only declares properties still describes an object root.
 		_, hasProperties := schema[jsonSchemaPropertiesKey]
 		return !hasProperties
-	default:
-		return true
 	}
+	return kind != jsonSchemaObjectType
+}
+
+// awaitSubagentRootKind reports the root kind a schema declares. A union is
+// reported as object when it admits object and nothing other than object or null.
+func awaitSubagentRootKind(schema map[string]any) (string, bool) {
+	kinds := []string{}
+	switch rootType := schema[jsonSchemaTypeKey].(type) {
+	case string:
+		kinds = append(kinds, rootType)
+	case []any:
+		for _, value := range rootType {
+			kind, ok := value.(string)
+			if !ok {
+				return "", false
+			}
+			kinds = append(kinds, kind)
+		}
+	case []string:
+		kinds = append(kinds, rootType...)
+	default:
+		return "", false
+	}
+	objectLike := false
+	for _, kind := range kinds {
+		switch kind {
+		case jsonSchemaObjectType:
+			objectLike = true
+		case jsonSchemaNullType:
+		default:
+			return kind, true
+		}
+	}
+	if objectLike {
+		return jsonSchemaObjectType, true
+	}
+	return jsonSchemaNullType, true
 }
 
 func awaitSubagentAggregateField(schema dsl.Schema) string {

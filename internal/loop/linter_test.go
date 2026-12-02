@@ -1540,6 +1540,40 @@ func TestLinterShouldWarnForUnknownOutputSchemaReferences(t *testing.T) {
 		)
 	})
 
+	t.Run("Should accept an awaited object root expressed through allOf", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"allOf": []any{
+				map[string]any{
+					"type":       "object",
+					"properties": map[string]any{"summary": map[string]any{"type": "string"}},
+				},
+			},
+		}
+
+		for _, diagnostic := range loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def) {
+			if diagnostic.Severity == loop.SeverityError {
+				t.Fatalf("Lint() = %#v, want an allOf object root to pass", diagnostic)
+			}
+		}
+	})
+
+	t.Run("Should reject an awaited null-only root", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{"type": "null"}
+
+		diagnostics := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def)
+		requireLintDiagnostic(t, diagnostics, refs.CodeUnresolvablePath, loop.SeverityError)
+	})
+
 	t.Run("Should reject an awaited array output schema", func(t *testing.T) {
 		t.Parallel()
 
