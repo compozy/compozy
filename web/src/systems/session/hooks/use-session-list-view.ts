@@ -22,6 +22,7 @@ import {
   sessionListGroupFiltersFor,
   settledSearchCatalog,
 } from "../lib/session-list-view-helpers";
+import { sessionListShelfReadsRows } from "../lib/session-list-shelf";
 import type { SessionListFilters } from "../types";
 import type { SessionListViewModel, UseSessionListViewOptions } from "./session-list-view-types";
 
@@ -299,8 +300,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
 
   const showAutomation = sidebar.showAutomation;
   const shelf = sidebar.shelf;
-  // The Pinned shelf shows the Pinned read alone: the groups and rows below it are not read.
-  const listed = enabled && shelf !== "pinned";
+  const listed = sessionListShelfReadsRows(enabled, shelf);
   const groupFilters = sessionListGroupFiltersFor(
     remoteSearch,
     options.worktreeId,

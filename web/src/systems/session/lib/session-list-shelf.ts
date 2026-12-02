@@ -26,6 +26,11 @@ export function sessionListShelfFilters(
   return showAutomation ? population : { ...population, exclude_automation: true };
 }
 
+/** The Pinned shelf shows the Pinned read alone: the groups and rows below it are not read (#2136). */
+export function sessionListShelfReadsRows(enabled: boolean, shelf: SessionListShelf): boolean {
+  return enabled && shelf !== "pinned";
+}
+
 /** The noun an empty shelf names: "No sessions in Later yet." */
 export function sessionListShelfNoun(shelf: SessionListShelf): string {
   if (shelf === "archive") return "archived sessions";
