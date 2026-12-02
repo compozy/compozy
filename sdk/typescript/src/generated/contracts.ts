@@ -33,6 +33,7 @@ export type HostAPIMethod =
   | "automation/triggers/update"
   | "clarify/ask"
   | "logs/list"
+  | "loops/usage"
   | "models/list"
   | "models/refresh"
   | "models/status"
@@ -2772,6 +2773,29 @@ export interface LoopTerminalPayload {
   cause?: string;
   reason_code?: string;
   details?: JSONValue;
+}
+
+export interface LoopsUsageParams {
+  workspace_id: string;
+  run_id: string;
+  include_children: boolean;
+}
+
+export interface LoopRunUsage {
+  run_id: string;
+  loop_name?: string;
+  tokens_used: number;
+}
+
+export interface LoopsUsageResult {
+  run_id: string;
+  loop_name?: string;
+  tokens_used: number;
+  children: LoopRunUsage[];
+  total_tokens: number;
+  scope: string;
+  complete: boolean;
+  missing: string[];
 }
 
 export interface MessageDeltaPatch {
@@ -7260,6 +7284,10 @@ export interface HostAPIMethodMap {
   "view/patch": {
     params: ViewFrame;
     result: EmptyResult;
+  };
+  "loops/usage": {
+    params: LoopsUsageParams;
+    result: LoopsUsageResult;
   };
   "automation/jobs": {
     params: AutomationJobsParams | undefined;

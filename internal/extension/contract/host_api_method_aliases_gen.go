@@ -43,6 +43,7 @@ const (
 	HostAPIMethodAgentsHeartbeatStatus    = extensionprotocol.HostAPIMethodAgentsHeartbeatStatus
 	HostAPIMethodAgentsHeartbeatWake      = extensionprotocol.HostAPIMethodAgentsHeartbeatWake
 	HostAPIMethodViewPatch                = extensionprotocol.HostAPIMethodViewPatch
+	HostAPIMethodLoopsUsage               = extensionprotocol.HostAPIMethodLoopsUsage
 	HostAPIMethodAutomationJobs           = extensionprotocol.HostAPIMethodAutomationJobs
 	HostAPIMethodAutomationJobsGet        = extensionprotocol.HostAPIMethodAutomationJobsGet
 	HostAPIMethodAutomationJobsCreate     = extensionprotocol.HostAPIMethodAutomationJobsCreate

@@ -467,6 +467,15 @@ It belongs to `task:read` and accepts the workspace, run ID, byte offset, and pa
 `eof`. Keep the same workspace and run while paging, and decode after joining bytes when the result
 is UTF-8 text.
 
+### Loop run usage
+
+Declare `loops/usage` to read a run's measured `tokens_used` and, when `include_children` is true,
+the measured totals of its direct child runs. It belongs to `loop:read` and accepts `workspace_id`,
+`run_id`, and `include_children`. `LoopsUsageResult` returns the queried run, `children`,
+`total_tokens`, `scope` (`self` or `nested`), `complete`, and `missing`. A missing child is omitted
+from the total: usage is never estimated. The caller's workspace binding is applied before the run
+is loaded, so a foreign run returns not found.
+
 ### Ask the operator a question
 
 A tool-provider extension may declare `clarify/ask` and call it only while handling an active

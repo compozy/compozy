@@ -197,12 +197,18 @@ type extensionManagerDeps struct {
 	WakeEvents        core.HeartbeatWakeEventReader
 	CmdPalette        cmdpalette.ViewService
 	ViewPatches       extensionpkg.ViewPatchPublisher
+	LoopRuns          extensionLoopRunReader
 	ProcessRegistry   *toolruntime.Registry
 	SecretResolver    extensionpkg.SecretRefResolver
 	EnvBindings       extensionpkg.EnvBindingStore
 	InputRows         extensionpkg.InputRowReader
 	LifecycleEvents   extensionpkg.LifecycleEventSink
 	CompozyExecutable func() (string, error)
+}
+
+type extensionLoopRunReader interface {
+	GetLoopRun(context.Context, looppkg.WorkspaceID, looppkg.RunID) (looppkg.Run, error)
+	ListLoopRuns(context.Context, looppkg.RunListQuery) ([]looppkg.Run, error)
 }
 
 // Daemon is the sole Compozy composition root.

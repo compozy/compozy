@@ -501,6 +501,19 @@
         }
     },
     {
+        "constant": "HostAPIMethodLoopsUsage",
+        "wire": "loops/usage",
+        "family": "core",
+        "params": {
+            "name": "LoopsUsageParams",
+            "value": "LoopsUsageParams{}"
+        },
+        "result": {
+            "name": "LoopsUsageResult",
+            "value": "LoopsUsageResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodAutomationJobs",
         "wire": "automation/jobs",
         "family": "automation",

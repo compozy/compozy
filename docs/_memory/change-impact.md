@@ -7218,3 +7218,19 @@ Owner: [#1887](https://github.com/compozy/compozy/issues/1887).
   `compozy computer rename local`; peers and the hosted browser read the Cloud name. The official
   `computers.md` reference, the controller, remote-host, and account security docs, the glossary
   Device entry, `RT-computers-rename`, and a release-note fragment describe the behavior.
+
+## Loop run usage Host API — 2026-12-02
+
+Owner: `run-usage`.
+
+- **Extensibility and hooks.** Adds the read-only extension Host API method `loops/usage`, protected
+  by the new `loop:read` consent. It reports the measured usage of a workspace-scoped run and its
+  direct children; no hook, config key, native tool, or CLI surface changes.
+- **Workspace isolation and state.** The handler resolves and binds `workspace_id` before reading.
+  Foreign runs remain not found. It uses the existing `loop_runs.parent_loop_run_id` column through
+  the run-list filter; there is no schema or migration change. Missing child reads make the result
+  incomplete and are not estimated into totals.
+- **SDK, docs and QA.** The Host API catalogue adds `HostAPIMethodLoopsUsage`; code generation must
+  update the protocol constants, method aliases and registry, and generated Go/TypeScript SDK maps.
+  Extension permissions and Loop running docs describe the method. Handler coverage owns self,
+  nested, missing-child, foreign-workspace, and no-children cases.

@@ -38,6 +38,13 @@ func WithHostAPITaskManager(manager hostAPITaskManager) HostAPIOption {
 	}
 }
 
+// WithHostAPILoopRunReader injects workspace-scoped loop usage reads.
+func WithHostAPILoopRunReader(reader hostAPILoopRunReader) HostAPIOption {
+	return func(handler *HostAPIHandler) {
+		handler.loopRuns = reader
+	}
+}
+
 // WithHostAPITaskCatalogFilterMapper injects the API-owned task catalog filter semantics.
 func WithHostAPITaskCatalogFilterMapper(mapper HostAPITaskCatalogFilterMapper) HostAPIOption {
 	return func(handler *HostAPIHandler) {

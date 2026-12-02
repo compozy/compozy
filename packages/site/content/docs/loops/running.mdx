@@ -101,6 +101,19 @@ node or gate, selected forward node, lane index, decision cause, and time. A rou
 `matched_when`; a default selection sets `default: true`. These facts are workspace-scoped and come
 from the durable `route_taken` event, so HTTP, CLI, native-tool status, and SSE replay agree.
 
+## Read run usage from an extension
+
+An extension that declares `loops/usage` receives the `loop:read` consent area and can read measured
+token usage without running the CLI. Call it with `workspace_id`, `run_id`, and
+`include_children`. The response returns the queried run's `tokens_used`, its direct child runs in
+`created_at` then ID order, and `total_tokens` for the returned readings. It reports `scope: "self"`
+when child reads are excluded or none exist, otherwise `scope: "nested"`.
+
+Usage is never estimated. `complete: false` and `missing` identify a child that disappeared or could
+not be read after the child list was loaded; that child is absent from `children` and `total_tokens`.
+The workspace boundary is enforced before the run is read, and a run from another workspace returns
+not found.
+
 ### Human requests
 
 An `ask` node parks the run until someone answers; a `review` block parks an action node until

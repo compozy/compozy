@@ -43,6 +43,7 @@ const (
 	HostAPIMethodAgentsHeartbeatStatus    HostAPIMethod = "agents/heartbeat/status"
 	HostAPIMethodAgentsHeartbeatWake      HostAPIMethod = "agents/heartbeat/wake"
 	HostAPIMethodViewPatch                HostAPIMethod = "view/patch"
+	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"
 	HostAPIMethodAutomationJobs           HostAPIMethod = "automation/jobs"
 	HostAPIMethodAutomationJobsGet        HostAPIMethod = "automation/jobs/get"
 	HostAPIMethodAutomationJobsCreate     HostAPIMethod = "automation/jobs/create"

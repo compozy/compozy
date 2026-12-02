@@ -26,6 +26,8 @@ type hostAPISessionEventsParams = extensioncontract.SessionEventsParams
 
 type hostAPIListLogsParams = extensioncontract.ListLogsParams
 
+type hostAPILoopsUsageParams = extensioncontract.LoopsUsageParams
+
 type hostAPISkillsListParams = extensioncontract.SkillsListParams
 
 type hostAPISessionSummary = extensioncontract.SessionSummary

@@ -204,4 +204,9 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Params: NamedType{Name: "ViewFrame", Value: ViewFrame{}},
 		Result: NamedType{Name: "EmptyResult", Value: EmptyResult{}},
 	},
+	{
+		Method: HostAPIMethod("loops/usage"),
+		Params: NamedType{Name: "LoopsUsageParams", Value: LoopsUsageParams{}},
+		Result: NamedType{Name: "LoopsUsageResult", Value: LoopsUsageResult{}},
+	},
 }
