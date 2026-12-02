@@ -12,6 +12,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -217,9 +218,9 @@ func conversationsDaySession(
 ) (ConversationsDaySession, int, error) {
 	entry := ConversationsDaySession{StartedAt: info.CreatedAt.UTC()}
 	var redactions int
-	entry.SessionID, redactions = redactConversationsDayString(info.ID, redactions)
-	entry.Title, redactions = redactConversationsDayString(info.Name, redactions)
-	entry.Agent, redactions = redactConversationsDayString(info.AgentName, redactions)
+	entry.SessionID, redactions = redactConversationsDayString(info.ID, conversationDayExcerptBytes, redactions)
+	entry.Title, redactions = redactConversationsDayString(info.Name, conversationDayExcerptBytes, redactions)
+	entry.Agent, redactions = redactConversationsDayString(info.AgentName, conversationDayExcerptBytes, redactions)
 	if info.State == StateStopped {
 		entry.EndedAt = info.UpdatedAt.UTC()
 	}
@@ -261,19 +262,15 @@ func appendConversationsDayExcerpt(values []string, value string, redactions int
 	if len(values) >= conversationDayExcerptCount || strings.TrimSpace(value) == "" {
 		return values, redactions
 	}
-	value, redactions = redactConversationsDayString(value, redactions)
-	value = diagnostics.RedactAndBound(value, conversationDayExcerptBytes)
+	value, redactions = redactConversationsDayString(value, conversationDayExcerptBytes, redactions)
 	return append(values, value), redactions
 }
 
-func redactConversationsDayString(value string, redactions int) (string, int) {
-	redacted := diagnostics.Redact(value)
+func redactConversationsDayString(value string, maxBytes, redactions int) (string, int) {
+	redacted := diagnostics.RedactAndBound(value, maxBytes)
 	if redacted == value {
 		return redacted, redactions
 	}
-	spans := strings.Count(redacted, "[REDACTED]")
-	if spans == 0 {
-		spans = 1
-	}
-	return redacted, redactions + spans
+	spans := strings.Count(redacted, redact.Marker) - strings.Count(value, redact.Marker)
+	return redacted, redactions + max(spans, 0)
 }

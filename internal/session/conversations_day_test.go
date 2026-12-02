@@ -24,8 +24,8 @@ func TestConversationsDay(t *testing.T) {
 				ID:          "later",
 				ProfileID:   "profile",
 				WorkspaceID: "workspace",
-				Name:        "Later",
-				AgentName:   "coder",
+				Name:        "token=title-secret",
+				AgentName:   "token=agent-secret",
 				CreatedAt:   from.Add(2 * time.Hour),
 			},
 			{
@@ -57,7 +57,7 @@ func TestConversationsDay(t *testing.T) {
 					t,
 					"first",
 					3,
-					acp.AgentEvent{Type: acp.EventTypePermission, Decision: "allow-once"},
+					acp.AgentEvent{Type: acp.EventTypePermission, Decision: "token=decision-secret"},
 				),
 				{SessionID: "first", Type: acp.EventTypeToolResult, Content: `{"raw":"tool-secret"}`},
 			},
@@ -95,8 +95,8 @@ func TestConversationsDay(t *testing.T) {
 			len(result.Sessions[0].AgentSummary) != 1 {
 			t.Fatalf("first digest = %#v, want bounded message summary", result.Sessions[0])
 		}
-		if got := result.Sessions[0].Decisions; len(got) != 1 || got[0] != "allow-once" {
-			t.Fatalf("digest decisions = %#v, want allow-once", got)
+		if got := result.Sessions[0].Decisions; len(got) != 1 || got[0] != "token=[REDACTED]" {
+			t.Fatalf("digest decisions = %#v, want redacted decision", got)
 		}
 		if len(result.Sessions[0].Artifacts) != 0 {
 			t.Fatalf("digest artifacts = %#v, want no attachment-derived artifacts", result.Sessions[0].Artifacts)
@@ -104,8 +104,11 @@ func TestConversationsDay(t *testing.T) {
 		if strings.Contains(strings.Join(result.Sessions[0].UserMessages, "\n"), "tool-secret") {
 			t.Fatalf("digest leaked a raw tool payload: %#v", result.Sessions[0])
 		}
-		if result.Redactions == 0 ||
-			strings.Contains(strings.Join(result.Sessions[1].UserMessages, "\n"), "super-secret") {
+		if result.Redactions != 4 ||
+			strings.Contains(strings.Join(result.Sessions[1].UserMessages, "\n"), "super-secret") ||
+			strings.Contains(result.Sessions[1].Title, "title-secret") ||
+			strings.Contains(result.Sessions[1].Agent, "agent-secret") ||
+			strings.Contains(strings.Join(result.Sessions[0].Decisions, "\n"), "decision-secret") {
 			t.Fatalf("digest redaction = %#v, want secret removed and redactions counted", result)
 		}
 	})
