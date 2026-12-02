@@ -114,6 +114,13 @@ describe("AutomationSettingsPage", () => {
         "Schedules use your CompozyOS time zone, Europe/Paris. Change it in General."
       )
     ).toBeInTheDocument();
+    // Picking the inherited zone itself keeps inheriting instead of creating an override.
+    await user.click(screen.getByRole("button", { name: "Schedule time zone" }));
+    await user.type(screen.getByRole("combobox", { name: "Search time zones" }), "Paris");
+    await user.click(await screen.findByRole("option", { name: "Europe/Paris" }));
+    expect(screen.getByRole("button", { name: "Schedule time zone" })).toHaveTextContent(
+      "Europe/Paris (inherited)"
+    );
   });
 
   it.each(["Invalid/Zone", "+03:00"])(

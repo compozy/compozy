@@ -248,9 +248,12 @@ function EngineSection({
             onChange={timezone =>
               setDraft(prev => {
                 const current = prev ?? draft;
-                return timezone
-                  ? { ...current, timezone, timezone_inherited: false }
-                  : { ...current, timezone: inheritedTimezone, timezone_inherited: true };
+                // Picking the inherited zone while inheriting keeps inheriting, as the daemon does.
+                const inherit =
+                  !timezone || (current.timezone_inherited && timezone === inheritedTimezone);
+                return inherit
+                  ? { ...current, timezone: inheritedTimezone, timezone_inherited: true }
+                  : { ...current, timezone, timezone_inherited: false };
               })
             }
           />
