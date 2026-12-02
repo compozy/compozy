@@ -106,6 +106,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		OptionalParams: true,
 	},
 	{
+		Method: HostAPIMethod("loops/usage"),
+		Params: NamedType{Name: "LoopsUsageParams", Value: LoopsUsageParams{}},
+		Result: NamedType{Name: "LoopsUsageResult", Value: LoopsUsageResult{}},
+	},
+	{
 		Method:         HostAPIMethod("skills/list"),
 		Params:         NamedType{Name: "SkillsListParams", Value: SkillsListParams{}},
 		Result:         NamedType{Name: "SkillSummary", Value: []SkillSummary{}},
@@ -203,10 +208,5 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Method: HostAPIMethod("view/patch"),
 		Params: NamedType{Name: "ViewFrame", Value: ViewFrame{}},
 		Result: NamedType{Name: "EmptyResult", Value: EmptyResult{}},
-	},
-	{
-		Method: HostAPIMethod("loops/usage"),
-		Params: NamedType{Name: "LoopsUsageParams", Value: LoopsUsageParams{}},
-		Result: NamedType{Name: "LoopsUsageResult", Value: LoopsUsageResult{}},
 	},
 }

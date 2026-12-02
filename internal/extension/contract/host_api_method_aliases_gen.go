@@ -24,6 +24,7 @@ const (
 	HostAPIMethodSessionsStatusGet        = extensionprotocol.HostAPIMethodSessionsStatusGet
 	HostAPIMethodObserveHealth            = extensionprotocol.HostAPIMethodObserveHealth
 	HostAPIMethodListLogs                 = extensionprotocol.HostAPIMethodListLogs
+	HostAPIMethodLoopsUsage               = extensionprotocol.HostAPIMethodLoopsUsage
 	HostAPIMethodSkillsList               = extensionprotocol.HostAPIMethodSkillsList
 	HostAPIMethodModelsList               = extensionprotocol.HostAPIMethodModelsList
 	HostAPIMethodModelsRefresh            = extensionprotocol.HostAPIMethodModelsRefresh
@@ -43,7 +44,6 @@ const (
 	HostAPIMethodAgentsHeartbeatStatus    = extensionprotocol.HostAPIMethodAgentsHeartbeatStatus
 	HostAPIMethodAgentsHeartbeatWake      = extensionprotocol.HostAPIMethodAgentsHeartbeatWake
 	HostAPIMethodViewPatch                = extensionprotocol.HostAPIMethodViewPatch
-	HostAPIMethodLoopsUsage               = extensionprotocol.HostAPIMethodLoopsUsage
 	HostAPIMethodAutomationJobs           = extensionprotocol.HostAPIMethodAutomationJobs
 	HostAPIMethodAutomationJobsGet        = extensionprotocol.HostAPIMethodAutomationJobsGet
 	HostAPIMethodAutomationJobsCreate     = extensionprotocol.HostAPIMethodAutomationJobsCreate

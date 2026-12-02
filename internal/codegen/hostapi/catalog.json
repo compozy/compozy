@@ -250,6 +250,19 @@
         "optional_params": true
     },
     {
+        "constant": "HostAPIMethodLoopsUsage",
+        "wire": "loops/usage",
+        "family": "core",
+        "params": {
+            "name": "LoopsUsageParams",
+            "value": "LoopsUsageParams{}"
+        },
+        "result": {
+            "name": "LoopsUsageResult",
+            "value": "LoopsUsageResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodSkillsList",
         "wire": "skills/list",
         "family": "core",
@@ -498,19 +511,6 @@
         "result": {
             "name": "EmptyResult",
             "value": "EmptyResult{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodLoopsUsage",
-        "wire": "loops/usage",
-        "family": "core",
-        "params": {
-            "name": "LoopsUsageParams",
-            "value": "LoopsUsageParams{}"
-        },
-        "result": {
-            "name": "LoopsUsageResult",
-            "value": "LoopsUsageResult{}"
         }
     },
     {

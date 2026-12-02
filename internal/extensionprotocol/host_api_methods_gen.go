@@ -22,6 +22,7 @@ const (
 	HostAPIMethodSessionsStatusGet        HostAPIMethod = "sessions/status/get"
 	HostAPIMethodObserveHealth            HostAPIMethod = "observe/health"
 	HostAPIMethodListLogs                 HostAPIMethod = "logs/list"
+	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"
 	HostAPIMethodSkillsList               HostAPIMethod = "skills/list"
 	HostAPIMethodModelsList               HostAPIMethod = "models/list"
 	HostAPIMethodModelsRefresh            HostAPIMethod = "models/refresh"
@@ -41,7 +42,6 @@ const (
 	HostAPIMethodAgentsHeartbeatStatus    HostAPIMethod = "agents/heartbeat/status"
 	HostAPIMethodAgentsHeartbeatWake      HostAPIMethod = "agents/heartbeat/wake"
 	HostAPIMethodViewPatch                HostAPIMethod = "view/patch"
-	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"
 	HostAPIMethodAutomationJobs           HostAPIMethod = "automation/jobs"
 	HostAPIMethodAutomationJobsGet        HostAPIMethod = "automation/jobs/get"
 	HostAPIMethodAutomationJobsCreate     HostAPIMethod = "automation/jobs/create"
@@ -101,6 +101,7 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodSessionsStatusGet,
 	HostAPIMethodObserveHealth,
 	HostAPIMethodListLogs,
+	HostAPIMethodLoopsUsage,
 	HostAPIMethodSkillsList,
 	HostAPIMethodModelsList,
 	HostAPIMethodModelsRefresh,
@@ -120,7 +121,6 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodAgentsHeartbeatStatus,
 	HostAPIMethodAgentsHeartbeatWake,
 	HostAPIMethodViewPatch,
-	HostAPIMethodLoopsUsage,
 	HostAPIMethodAutomationJobs,
 	HostAPIMethodAutomationJobsGet,
 	HostAPIMethodAutomationJobsCreate,

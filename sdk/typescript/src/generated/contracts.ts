@@ -7209,6 +7209,10 @@ export interface HostAPIMethodMap {
     params: ListLogsParams | undefined;
     result: SessionEvent[];
   };
+  "loops/usage": {
+    params: LoopsUsageParams;
+    result: LoopsUsageResult;
+  };
   "skills/list": {
     params: SkillsListParams | undefined;
     result: SkillSummary[];
@@ -7284,10 +7288,6 @@ export interface HostAPIMethodMap {
   "view/patch": {
     params: ViewFrame;
     result: EmptyResult;
-  };
-  "loops/usage": {
-    params: LoopsUsageParams;
-    result: LoopsUsageResult;
   };
   "automation/jobs": {
     params: AutomationJobsParams | undefined;

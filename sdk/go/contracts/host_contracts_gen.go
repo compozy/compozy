@@ -35,6 +35,7 @@ var HostAPILogsListContract = HostAPIMethodContract[ListLogsParams, []SessionEve
 	Method:         HostAPIMethodLogsList,
 	OptionalParams: true,
 }
+var HostAPILoopsUsageContract = HostAPIMethodContract[LoopsUsageParams, LoopsUsageResult]{Method: HostAPIMethodLoopsUsage}
 var HostAPISkillsListContract = HostAPIMethodContract[SkillsListParams, []SkillSummary]{
 	Method:         HostAPIMethodSkillsList,
 	OptionalParams: true,
@@ -66,7 +67,6 @@ var HostAPIAgentsHeartbeatRollbackContract = HostAPIMethodContract[AgentHeartbea
 var HostAPIAgentsHeartbeatStatusContract = HostAPIMethodContract[AgentHeartbeatStatusParams, HeartbeatStatusResponse]{Method: HostAPIMethodAgentsHeartbeatStatus}
 var HostAPIAgentsHeartbeatWakeContract = HostAPIMethodContract[AgentHeartbeatWakeParams, HeartbeatWakeResponse]{Method: HostAPIMethodAgentsHeartbeatWake}
 var HostAPIViewPatchContract = HostAPIMethodContract[ViewFrame, EmptyResult]{Method: HostAPIMethodViewPatch}
-var HostAPILoopsUsageContract = HostAPIMethodContract[LoopsUsageParams, LoopsUsageResult]{Method: HostAPIMethodLoopsUsage}
 var HostAPIAutomationJobsContract = HostAPIMethodContract[AutomationJobsParams, AutomationJobsResult]{
 	Method:         HostAPIMethodAutomationJobs,
 	OptionalParams: true,

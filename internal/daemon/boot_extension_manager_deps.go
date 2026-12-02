@@ -22,7 +22,10 @@ func (d *Daemon) extensionManagerDeps(
 			envBindings = store
 		}
 	}
-	loopRuns, _ := any(state.registry).(extensionLoopRunReader)
+	var loopRuns extensionLoopRunReader
+	if reader, ok := any(state.registry).(extensionLoopRunReader); ok {
+		loopRuns = reader
+	}
 	return extensionManagerDeps{
 		Registry:   extRegistry,
 		HomePaths:  d.homePaths,
