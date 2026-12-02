@@ -1574,6 +1574,20 @@ func TestLinterShouldWarnForUnknownOutputSchemaReferences(t *testing.T) {
 		requireLintDiagnostic(t, diagnostics, refs.CodeUnresolvablePath, loop.SeverityError)
 	})
 
+	t.Run("Should reject a oneOf union that cannot be an object", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"oneOf": []any{map[string]any{"type": "array"}},
+		}
+
+		diagnostics := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def)
+		requireLintDiagnostic(t, diagnostics, refs.CodeUnresolvablePath, loop.SeverityError)
+	})
+
 	t.Run("Should reject an awaited array output schema", func(t *testing.T) {
 		t.Parallel()
 

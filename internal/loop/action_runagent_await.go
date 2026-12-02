@@ -17,6 +17,7 @@ var awaitSubagentAggregateFields = []string{subagentSummaryKey, awaitSubagentsCo
 
 type runAgentAwaitOutput struct {
 	Text              string                  `json:"text"`
+	SessionID         string                  `json:"session_id,omitempty"`
 	TokensUsed        int64                   `json:"tokens_used"`
 	Subagents         []ActionSubagentSummary `json:"subagents"`
 	SubagentsComplete bool                    `json:"subagents_complete"`
@@ -174,7 +175,7 @@ func rawFromPromptWithSubagents(
 	if subagents == nil {
 		subagents = []ActionSubagentSummary{}
 	}
-	merged, err := mergeSubagentAwaitOutput(result, structured, subagents, complete, timedOut)
+	merged, err := mergeSubagentAwaitOutput(result, structured, subagents, complete, timedOut, binding.SessionID)
 	if err != nil {
 		return ActionRawResult{}, err
 	}
@@ -187,10 +188,12 @@ func mergeSubagentAwaitOutput(
 	subagents []ActionSubagentSummary,
 	complete bool,
 	timedOut bool,
+	sessionID string,
 ) (json.RawMessage, error) {
 	if len(bytes.TrimSpace(structured)) == 0 {
 		data, err := json.Marshal(runAgentAwaitOutput{
 			Text:              result.Text,
+			SessionID:         sessionID,
 			TokensUsed:        result.TokensUsed,
 			Subagents:         subagents,
 			SubagentsComplete: complete,

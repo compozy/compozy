@@ -183,8 +183,9 @@ func addAwaitSubagentReferenceFields(schema refs.Schema) {
 
 func awaitSubagentReferenceSchema() refs.Schema {
 	return refs.Schema{
-		resultTextKey: map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
-		"tokens_used": map[string]any{jsonSchemaTypeKey: jsonSchemaIntegerType},
+		resultTextKey:             map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
+		watchEventsFieldSessionID: map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
+		"tokens_used":             map[string]any{jsonSchemaTypeKey: jsonSchemaIntegerType},
 		subagentSummaryKey: map[string]any{
 			jsonSchemaTypeKey: jsonSchemaArrayType,
 			jsonSchemaItemsKey: map[string]any{

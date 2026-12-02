@@ -102,6 +102,7 @@ func TestMergeSubagentAwaitStructuredOutput(t *testing.T) {
 		[]ActionSubagentSummary{{ID: "a", Status: "completed", TokensUsed: 7, Terminal: true, Completed: true}},
 		true,
 		false,
+		"",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +127,7 @@ func TestMergeSubagentAwaitStructuredOutput(t *testing.T) {
 
 func TestMergeSubagentAwaitStructuredOutputShouldHandleNull(t *testing.T) {
 	raw, err := mergeSubagentAwaitOutput(
-		ActionPromptResult{}, json.RawMessage(`null`), nil, false, true,
+		ActionPromptResult{}, json.RawMessage(`null`), nil, false, true, "",
 	)
 	if err != nil {
 		t.Fatalf("mergeSubagentAwaitOutput() error = %v", err)
@@ -240,6 +241,9 @@ func TestRunAgentExecuteWithAwaitSubagentsAddsAwaitMetadata(t *testing.T) {
 	var output runAgentAwaitOutput
 	if err := json.Unmarshal(got.Structured, &output); err != nil {
 		t.Fatalf("json.Unmarshal(Structured) error = %v", err)
+	}
+	if output.SessionID != "sess-await" {
+		t.Fatalf("SessionID = %q, want sess-await (plain payload stays additive)", output.SessionID)
 	}
 	if !reflect.DeepEqual(output.Subagents, []ActionSubagentSummary{{
 		ID: "child", Status: "completed", TokensUsed: 4,

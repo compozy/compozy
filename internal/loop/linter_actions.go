@@ -72,6 +72,22 @@ func awaitSubagentsOutputSchemaRequiresObject(schema dsl.Schema) bool {
 			return true
 		}
 	}
+	for _, unionKey := range []string{jsonSchemaAnyOfKey, jsonSchemaOneOfKey} {
+		branches := awaitSubagentBranchSchemas(schema[unionKey])
+		if len(branches) == 0 {
+			continue
+		}
+		allowsObject := false
+		for _, branch := range branches {
+			if awaitSubagentSchemaAllowsObject(branch) {
+				allowsObject = true
+				break
+			}
+		}
+		if !allowsObject {
+			return true
+		}
+	}
 	return !awaitSubagentSchemaAllowsObject(map[string]any(schema))
 }
 
@@ -152,9 +168,11 @@ func awaitSubagentAggregateField(schema dsl.Schema) string {
 			return field
 		}
 	}
-	for _, branch := range awaitSubagentBranchSchemas(schema[jsonSchemaAllOfKey]) {
-		if field := awaitSubagentAggregateField(dsl.Schema(branch)); field != "" {
-			return field
+	for _, unionKey := range []string{jsonSchemaAllOfKey, jsonSchemaAnyOfKey, jsonSchemaOneOfKey} {
+		for _, branch := range awaitSubagentBranchSchemas(schema[unionKey]) {
+			if field := awaitSubagentAggregateField(dsl.Schema(branch)); field != "" {
+				return field
+			}
 		}
 	}
 	return ""
