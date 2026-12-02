@@ -192,12 +192,6 @@ func mergeSubagentAwaitOutput(
 	if err := json.Unmarshal(structured, &payload); err != nil {
 		return nil, fmt.Errorf("decode run-agent structured output for subagent merge: %w", err)
 	}
-	if _, exists := payload["text"]; !exists && result.Text != "" {
-		payload["text"] = result.Text
-	}
-	if _, exists := payload["tokens_used"]; !exists {
-		payload["tokens_used"] = result.TokensUsed
-	}
 	payload["subagents"] = subagents
 	payload["subagents_complete"] = complete
 	payload["await_timed_out"] = timedOut

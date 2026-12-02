@@ -175,7 +175,7 @@ extension, and MCP tool is a Loop action for free.
 
 | Kind        | Params                                                                                                                                         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `run-agent` | `agent` (required), `prompt` (required), `output_schema?`, `cwd?`, `runtime?`, `allowed_tools?`, `max_turns?`                                  |
+| `run-agent` | `agent` (required), `prompt` (required), `output_schema?`, `cwd?`, `runtime?`, `allowed_tools?`, `max_turns?`, `await_subagents?`, `await_timeout_ms?` |
 | `run-loop`  | `loop` (name), `inputs?`, `config_overrides?`, `mode: await` (default, parks in `awaiting_child`) or `detach` (returns `{loop_run_id}`)        |
 | `transform` | `map` — each entry is `{from: <ns path>}`, `{value: <literal>}`, or `{template: "{{ }}"}`                                                      |
 | `goal`      | `agent`, `objective`, `judge`, `max_turns`, `on_exhausted?`, `output_schema`, `runtime?`; see the [Goal node reference](/docs/loops/goal-node) |
@@ -195,6 +195,10 @@ After the child ends successfully, `nodes.<id>.output.loop_run_id` is its exact 
 `nodes.<id>.output.status` is `done` or `no-op`. A detached node may declare only
 `loop_run_id: string`. Validation rejects other `run-loop` output declarations before execution.
 Existing runs keep their pinned definitions and stored results.
+
+Set `await_subagents: true` to keep the node running until its host-mediated subagents settle. The default is `false`. Provider-native subagents are excluded. `await_timeout_ms` defaults to `0`, which uses the node or run timeout; a positive value sets a shorter wait, bounded by that timeout. Negative values are invalid. If neither timeout exists, the wait is bounded to 30 minutes.
+
+When enabled, the result adds `subagents` (an array of objects containing only `id`, `status`, and `tokens_used`), `subagents_complete`, and `await_timed_out`. A failed child makes `subagents_complete` false without failing the node. A timeout returns current states without stopping children. No subagents yields an empty array and `subagents_complete: true`. Structured output retains its fields, except that these three result keys are replaced.
 
 A `run-agent` node with an `output_schema` publishes typed output, so the next node can reference
 `nodes.<id>.output.<field>` — the type-safe chaining pattern.
