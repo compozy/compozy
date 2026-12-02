@@ -18678,6 +18678,8 @@ export interface components {
       active_agents: number;
       active_sessions: number;
       available: boolean;
+      fallback_timezone?: string;
+      fallback_timezone_source?: string;
       host_timezone?: string;
       http_host?: string;
       http_port?: number;

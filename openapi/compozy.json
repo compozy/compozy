@@ -34769,6 +34769,12 @@
           "available": {
             "type": "boolean"
           },
+          "fallback_timezone": {
+            "type": "string"
+          },
+          "fallback_timezone_source": {
+            "type": "string"
+          },
           "host_timezone": {
             "type": "string"
           },
