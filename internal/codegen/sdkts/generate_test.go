@@ -21,6 +21,7 @@ type ContainerJSONFields struct {
 	EmbeddedJSONFields
 	Alias    string          `json:",omitempty"`
 	Optional *string         `json:"optional,omitempty"`
+	Required *float64        `json:"required"`
 	Raw      json.RawMessage `json:"raw"`
 }
 
@@ -216,6 +217,7 @@ func TestStructFieldsFlattensEmbeddedAndRespectsTags(t *testing.T) {
 			{Name: "embedded", Type: "string", Optional: true},
 			{Name: "Alias", Type: "string", Optional: true},
 			{Name: "optional", Type: "string", Optional: true},
+			{Name: "required", Type: "number | null", Optional: false},
 			{Name: "raw", Type: "JSONValue", Optional: false},
 		}
 

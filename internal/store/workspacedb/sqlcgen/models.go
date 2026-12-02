@@ -18,6 +18,7 @@ type AutonomyEvent struct {
 	At          int64          `json:"at"`
 	RunID       sql.NullString `json:"run_id"`
 	Commit      sql.NullString `json:"commit"`
+	SourceID    sql.NullString `json:"source_id"`
 	Reason      sql.NullString `json:"reason"`
 }
 

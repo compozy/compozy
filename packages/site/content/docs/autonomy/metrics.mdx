@@ -13,12 +13,14 @@ Every metric has `value`, `numerator`, `denominator`, `sample`, and `source`.
 | --------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------- |
 | `rework_rate`               | `rework / deliveries`                                                              | `events:rework_per_delivery:v1`                 |
 | `blocked_rate`              | `blocked / (deliveries + blocked)`                                                 | `events:blocked_per_delivery_or_blocked:v1`     |
-| `time_to_first_evidence_ms` | Requires a task-start timestamp, which the current event contract does not record. | `events:first_evidence_duration_unavailable:v1` |
+| `time_to_first_evidence_ms` | Mean milliseconds from `task.Summary.CreatedAt` to each task's first sealed evidence event. Tasks without a creation timestamp, or whose evidence predates it, are excluded. | `task_summary.created_at_to_first_sealed_evidence_ms:v1` |
 
 When a denominator is zero, `value` is JSON `null`, never `0`. `sample` is the number of filtered
 events. Consumers must preserve this distinction and never invent a metric value.
 
-Events are append-only and contain only IDs, timestamps, commit identifiers, kinds, and closed reason
-codes: `gate_rejected`, `review_rework`, or `invalid_output`. Replays are deduplicated by workspace,
-task set, task, kind, run, and commit. Workspace event history follows the workspace database retention
-policy; this API introduces no additional deletion policy.
+Events are append-only and contain only IDs, timestamps, commit identifiers, kinds, a source discriminator
+when needed, and closed reason codes: `gate_rejected`, `review_rework`, or `invalid_output`. Replays are
+deduplicated by workspace, task set, task, kind, run, commit, and source discriminator. Workspace event
+history follows the workspace database retention policy; this API introduces no additional deletion policy.
+Autonomy events are observability facts, not the source of truth for reviews or gates; a transient append
+failure is logged and never reverses the authoritative transition.

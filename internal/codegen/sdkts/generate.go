@@ -217,10 +217,13 @@ func (g *generator) structFields(t reflect.Type) ([]fieldSpec, error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolve field %s.%s: %w", t.Name(), field.Name, err)
 		}
+		if field.Type.Kind() == reflect.Pointer && !optionalJSON {
+			tsType += " | null"
+		}
 		fields = append(fields, fieldSpec{
 			Name:     jsonName,
 			Type:     tsType,
-			Optional: optionalJSON || field.Type.Kind() == reflect.Pointer,
+			Optional: optionalJSON,
 		})
 	}
 	g.fieldSpecs[t] = fields

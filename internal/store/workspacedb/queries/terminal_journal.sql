@@ -102,3 +102,21 @@ SET recording_id = NULL
 WHERE recording_id IN (
   SELECT id FROM terminal_recordings WHERE expires_at <= sqlc.arg(expires_at)
 );
+
+-- name: InsertAutonomyEvent :exec
+INSERT INTO autonomy_events (
+  id, workspace_id, profile_id, task_set, task_id, kind, at, run_id, "commit", source_id, reason
+) VALUES (
+  sqlc.arg(id), sqlc.arg(workspace_id), sqlc.narg(profile_id), sqlc.narg(task_set),
+  sqlc.narg(task_id), sqlc.arg(kind), sqlc.arg(at), sqlc.narg(run_id), sqlc.narg(commit),
+  sqlc.narg(source_id), sqlc.narg(reason)
+) ON CONFLICT DO NOTHING;
+
+-- name: ListAutonomyEvents :many
+SELECT id, workspace_id, profile_id, task_set, task_id, kind, at, run_id, "commit", source_id, reason
+FROM autonomy_events
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND (sqlc.narg(profile_id) IS NULL OR profile_id = sqlc.narg(profile_id))
+  AND (sqlc.narg(from_at) IS NULL OR at >= sqlc.narg(from_at))
+  AND (sqlc.narg(to_at) IS NULL OR at <= sqlc.narg(to_at))
+ORDER BY at ASC, id ASC;

@@ -18,16 +18,36 @@ type workspaceAutonomyRecorder struct {
 }
 
 func (r workspaceAutonomyRecorder) AppendTaskAutonomyEvent(ctx context.Context, event taskpkg.AutonomyEvent) error {
-	return r.append(ctx, event.ID, event.WorkspaceID, event.ProfileID, event.TaskID, event.RunID, event.Kind, event.At)
+	return r.append(
+		ctx,
+		event.ID,
+		event.WorkspaceID,
+		event.ProfileID,
+		event.TaskID,
+		event.RunID,
+		"",
+		event.Kind,
+		event.At,
+	)
 }
 
 func (r workspaceAutonomyRecorder) AppendGateAutonomyEvent(ctx context.Context, event gate.AutonomyEvent) error {
-	return r.append(ctx, event.ID, event.WorkspaceID, event.ProfileID, "", event.RunID, event.Kind, event.At)
+	return r.append(
+		ctx,
+		event.ID,
+		event.WorkspaceID,
+		event.ProfileID,
+		"",
+		event.RunID,
+		event.SourceID,
+		event.Kind,
+		event.At,
+	)
 }
 
 func (r workspaceAutonomyRecorder) append(
 	ctx context.Context,
-	id, workspaceID, profileID, taskID, runID, kind string,
+	id, workspaceID, profileID, taskID, runID, sourceID, kind string,
 	at time.Time,
 ) error {
 	if r.databases == nil {
@@ -51,6 +71,9 @@ func (r workspaceAutonomyRecorder) append(
 	}
 	if value := strings.TrimSpace(runID); value != "" {
 		event.RunID = &value
+	}
+	if value := strings.TrimSpace(sourceID); value != "" {
+		event.SourceID = &value
 	}
 	return db.AppendAutonomyEvent(ctx, event)
 }

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
 )
 
 // AutonomyEventKind identifies one durable consumer-autonomy fact.
@@ -34,7 +36,7 @@ type AutonomyEvent struct {
 	ProfileID, TaskSet, TaskID *string
 	Kind                       AutonomyEventKind
 	At                         time.Time
-	RunID, Commit              *string
+	RunID, Commit, SourceID    *string
 	Reason                     *AutonomyReason
 }
 
@@ -52,23 +54,19 @@ func (d *DB) AppendAutonomyEvent(ctx context.Context, event AutonomyEvent) error
 	if err := validateAutonomyEvent(event); err != nil {
 		return err
 	}
-	_, err := d.db.ExecContext(
-		ctx,
-		`INSERT INTO autonomy_events (id, workspace_id, profile_id, task_set, task_id, kind, at, run_id, commit, reason)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-		event.ID,
-		event.WorkspaceID,
-		nullString(
-			event.ProfileID,
-		),
-		nullString(event.TaskSet),
-		nullString(event.TaskID),
-		event.Kind,
-		event.At.UTC().UnixMilli(),
-		nullString(event.RunID),
-		nullString(event.Commit),
-		nullReason(event.Reason),
-	)
+	err := sqlcgen.New(d.db).InsertAutonomyEvent(ctx, sqlcgen.InsertAutonomyEventParams{
+		ID:          event.ID,
+		WorkspaceID: event.WorkspaceID,
+		ProfileID:   nullableString(event.ProfileID),
+		TaskSet:     nullableString(event.TaskSet),
+		TaskID:      nullableString(event.TaskID),
+		Kind:        string(event.Kind),
+		At:          event.At.UTC().UnixMilli(),
+		RunID:       nullableString(event.RunID),
+		Commit:      nullableString(event.Commit),
+		SourceID:    nullableString(event.SourceID),
+		Reason:      nullableReason(event.Reason),
+	})
 	if err != nil {
 		return fmt.Errorf("store: append autonomy event %q: %w", event.ID, err)
 	}
@@ -82,64 +80,34 @@ func (d *DB) QueryAutonomyEvents(ctx context.Context, query AutonomyQuery) ([]Au
 	if strings.TrimSpace(query.WorkspaceID) == "" {
 		return nil, errors.New("store: autonomy workspace id is required")
 	}
-	args := []any{query.WorkspaceID}
-	where := []string{"workspace_id = ?"}
-	if query.ProfileID != nil {
-		where = append(where, "profile_id = ?")
-		args = append(args, *query.ProfileID)
-	}
-	if !query.From.IsZero() {
-		where = append(where, "at >= ?")
-		args = append(args, query.From.UTC().UnixMilli())
-	}
-	if !query.To.IsZero() {
-		where = append(where, "at <= ?")
-		args = append(args, query.To.UTC().UnixMilli())
-	}
-	rows, err := d.db.QueryContext(
-		ctx,
-		`SELECT id, workspace_id, profile_id, task_set, task_id, kind, at, run_id, commit, reason FROM autonomy_events WHERE `+strings.Join(
-			where,
-			" AND ",
-		)+` ORDER BY at ASC, id ASC`,
-		args...)
+	rows, err := sqlcgen.New(d.db).ListAutonomyEvents(ctx, sqlcgen.ListAutonomyEventsParams{
+		WorkspaceID: query.WorkspaceID,
+		ProfileID:   nullableString(query.ProfileID),
+		FromAt:      nullableTime(query.From),
+		ToAt:        nullableTime(query.To),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("store: query autonomy events: %w", err)
 	}
-	defer rows.Close()
-	result := make([]AutonomyEvent, 0)
-	for rows.Next() {
-		var event AutonomyEvent
-		var profileID, taskSet, taskID, runID, commit, reason sql.NullString
-		var at int64
-		if err := rows.Scan(
-			&event.ID,
-			&event.WorkspaceID,
-			&profileID,
-			&taskSet,
-			&taskID,
-			&event.Kind,
-			&at,
-			&runID,
-			&commit,
-			&reason,
-		); err != nil {
-			return nil, fmt.Errorf("store: scan autonomy event: %w", err)
+	result := make([]AutonomyEvent, 0, len(rows))
+	for _, row := range rows {
+		event := AutonomyEvent{
+			ID:          row.ID,
+			WorkspaceID: row.WorkspaceID,
+			Kind:        AutonomyEventKind(row.Kind),
+			At:          time.UnixMilli(row.At).UTC(),
+			ProfileID:   pointerString(row.ProfileID),
+			TaskSet:     pointerString(row.TaskSet),
+			TaskID:      pointerString(row.TaskID),
+			RunID:       pointerString(row.RunID),
+			Commit:      pointerString(row.Commit),
+			SourceID:    pointerString(row.SourceID),
 		}
-		event.ProfileID = pointerString(profileID)
-		event.TaskSet = pointerString(taskSet)
-		event.TaskID = pointerString(taskID)
-		event.At = time.UnixMilli(at).UTC()
-		event.RunID = pointerString(runID)
-		event.Commit = pointerString(commit)
-		if reason.Valid {
-			value := AutonomyReason(reason.String)
+		if row.Reason.Valid {
+			value := AutonomyReason(row.Reason.String)
 			event.Reason = &value
 		}
 		result = append(result, event)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate autonomy events: %w", err)
 	}
 	return result, nil
 }
@@ -163,18 +131,20 @@ func validateAutonomyEvent(event AutonomyEvent) error {
 	return nil
 }
 
-func nullString(value *string) any {
+func nullableReason(value *AutonomyReason) sql.NullString {
 	if value == nil {
-		return nil
+		return sql.NullString{}
 	}
-	return strings.TrimSpace(*value)
+	return sql.NullString{String: string(*value), Valid: true}
 }
-func nullReason(value *AutonomyReason) any {
-	if value == nil {
-		return nil
+
+func nullableTime(value time.Time) sql.NullInt64 {
+	if value.IsZero() {
+		return sql.NullInt64{}
 	}
-	return string(*value)
+	return sql.NullInt64{Int64: value.UTC().UnixMilli(), Valid: true}
 }
+
 func pointerString(value sql.NullString) *string {
 	if !value.Valid {
 		return nil

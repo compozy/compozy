@@ -15,8 +15,8 @@ type AutonomyEventRecorder interface {
 
 // AutonomyEvent is the gate boundary shape for one autonomy fact.
 type AutonomyEvent struct {
-	ID, WorkspaceID, ProfileID, RunID, Kind string
-	At                                      time.Time
+	ID, WorkspaceID, ProfileID, RunID, SourceID, Kind string
+	At                                                time.Time
 }
 
 func (e *Evaluator) recordBlockedAutonomy(ctx context.Context, gate Gate, in GateInput, verdict Verdict) {
@@ -29,6 +29,7 @@ func (e *Evaluator) recordBlockedAutonomy(ctx context.Context, gate Gate, in Gat
 		WorkspaceID: in.ToolScope.WorkspaceID,
 		ProfileID:   in.ToolScope.ProfileID,
 		RunID:       in.LoopRunID,
+		SourceID:    gate.ID + ":" + fmt.Sprint(in.Revision),
 		Kind:        "blocked",
 		At:          e.now().UTC(),
 	}
