@@ -42,6 +42,7 @@ func hostAPIMethodHandlers(handler *HostAPIHandler) map[string]hostAPIMethodFunc
 		hostAPIResourcesSnapshotPath:                                   handler.handleResourcesSnapshot,
 		hostAPIListLogsPath:                                            handler.handleListLogs,
 		hostAPIObserveHealthPath:                                       handler.handleObserveHealth,
+		string(extensioncontract.HostAPIMethodObserveAutonomy):         handler.handleObserveAutonomy,
 		string(extensioncontract.HostAPIMethodModelsList):              handler.handleModelsList,
 		string(extensioncontract.HostAPIMethodModelsRefresh):           handler.handleModelsRefresh,
 		string(extensioncontract.HostAPIMethodModelsStatus):            handler.handleModelsStatus,

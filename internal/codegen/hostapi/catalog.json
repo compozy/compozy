@@ -236,6 +236,19 @@
         "optional_params": true
     },
     {
+        "constant": "HostAPIMethodObserveAutonomy",
+        "wire": "observe/autonomy",
+        "family": "core",
+        "params": {
+            "name": "AutonomyQuery",
+            "value": "AutonomyQuery{}"
+        },
+        "result": {
+            "name": "AutonomyResult",
+            "value": "AutonomyResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodListLogs",
         "wire": "logs/list",
         "family": "core",

@@ -100,3 +100,6 @@ type SessionInputResult struct {
 
 // ObserveHealth is the host-visible daemon health payload.
 type ObserveHealth = observepkg.Health
+
+// AutonomyResult returns consumer-autonomy metrics derived from immutable events.
+type AutonomyResult = observepkg.AutonomyResult

@@ -82,6 +82,7 @@ var consentByHostAPIMethod = map[string]string{
 	"models/status":              "model.read",
 	"logs/list":                  "logs.read",
 	"observe/health":             "observe.read",
+	"observe/autonomy":           "observe.read",
 	"sessions/create":            permissionSessionWrite,
 	"sessions/events":            permissionSessionRead,
 	"sessions/health/get":        permissionSessionRead,

@@ -1,0 +1,24 @@
+---
+title: Autonomy metrics
+description: Durable, auditable consumer-autonomy metrics derived from workspace events.
+---
+
+`observe/autonomy` is a read-only Host API method for one workspace. It uses the existing
+`observe.read` consent. Optional `profile_id`, `from`, and `to` narrow its immutable event series;
+a workspace-bound caller cannot widen `workspace_id`.
+
+Every metric has `value`, `numerator`, `denominator`, `sample`, and `source`.
+
+| Metric | Definition | Source |
+| --- | --- | --- |
+| `rework_rate` | `rework / deliveries` | `events:rework_per_delivery:v1` |
+| `blocked_rate` | `blocked / (deliveries + blocked)` | `events:blocked_per_delivery_or_blocked:v1` |
+| `time_to_first_evidence_ms` | Requires a task-start timestamp, which the current event contract does not record. | `events:first_evidence_duration_unavailable:v1` |
+
+When a denominator is zero, `value` is JSON `null`, never `0`. `sample` is the number of filtered
+events. Consumers must preserve this distinction and never invent a metric value.
+
+Events are append-only and contain only IDs, timestamps, commit identifiers, kinds, and closed reason
+codes: `gate_rejected`, `review_rework`, or `invalid_output`. Replays are deduplicated by workspace,
+task set, task, kind, run, and commit. Workspace event history follows the workspace database retention
+policy; this API introduces no additional deletion policy.
