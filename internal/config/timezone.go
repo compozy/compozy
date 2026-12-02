@@ -11,21 +11,41 @@ import (
 	automationpkg "github.com/compozy/compozy/internal/automation/model"
 )
 
-const configAutomationTimezonePath = "automation.timezone"
+const (
+	configAutomationTimezonePath = "automation.timezone"
+	// localTimezone loads as the daemon process's zone rather than a named one.
+	localTimezone = "Local"
+)
+
+// Sources of UserTimezoneFallback.
+const (
+	TimezoneSourceAutomation = "automation"
+	TimezoneSourceHost       = "host"
+	TimezoneSourceUTC        = "utc"
+)
 
 // UserTimezone returns the IANA zone agents and clients present times in:
-// defaults.timezone, else an explicit automation.timezone, else the detected
-// host zone, else UTC.
+// defaults.timezone, else UserTimezoneFallback.
 func (c *Config) UserTimezone() string {
+	fallback, _ := c.UserTimezoneFallback()
 	if c == nil {
-		return cmp.Or(HostTimezone(), automationpkg.DefaultTimezone)
+		return fallback
 	}
-	return cmp.Or(
-		strings.TrimSpace(c.Defaults.Timezone),
-		strings.TrimSpace(c.Automation.Timezone),
-		HostTimezone(),
-		automationpkg.DefaultTimezone,
-	)
+	return cmp.Or(strings.TrimSpace(c.Defaults.Timezone), fallback)
+}
+
+// UserTimezoneFallback returns the zone UserTimezone resolves to without defaults.timezone, and
+// its source: an explicit automation.timezone, else the detected host zone, else UTC.
+func (c *Config) UserTimezoneFallback() (string, string) {
+	if c != nil {
+		if zone := strings.TrimSpace(c.Automation.Timezone); zone != "" {
+			return zone, TimezoneSourceAutomation
+		}
+	}
+	if zone := HostTimezone(); zone != "" {
+		return zone, TimezoneSourceHost
+	}
+	return automationpkg.DefaultTimezone, TimezoneSourceUTC
 }
 
 // AutomationTimezone returns the IANA zone automation schedules evaluate in:
@@ -43,15 +63,12 @@ func (c *Config) AutomationTimezone() string {
 	)
 }
 
-// ValidateTimezone accepts an empty (unset) value or a loadable IANA zone. "Local" loads as the
-// daemon process's zone rather than a named one, so it is rejected.
+// ValidateTimezone accepts an empty (unset) value or a zone time.LoadLocation can load. Loading
+// keeps accepting "Local", which earlier releases stored; validateTimezoneWrite refuses new uses.
 func ValidateTimezone(path, value string) error {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return nil
-	}
-	if value == "Local" {
-		return ValidationError{Path: path, Message: `is invalid: "Local" is not an IANA time zone`}
 	}
 	if _, err := time.LoadLocation(value); err != nil {
 		return ValidationError{Path: path, Message: fmt.Sprintf("is invalid: %v", err), Err: err}
@@ -84,22 +101,22 @@ func validateTimezoneWrite(target WriteTarget, before []byte, rendered []byte) e
 	if err != nil {
 		return err
 	}
-	if zone := written.Defaults.Timezone; zone != nil {
-		if err := ValidateTimezone(configDefaultsTimezonePath, *zone); err != nil {
-			return err
-		}
-	}
-	if zone := written.Automation.Timezone; zone != nil {
-		if err := ValidateTimezone(configAutomationTimezonePath, *zone); err != nil {
-			return err
-		}
-	}
-	if target.kind == WriteTargetGlobalConfig || written.Defaults.Timezone == nil {
-		return nil
-	}
 	previous, err := decodeTimezoneKeys(before)
 	if err != nil {
 		return err
+	}
+	if err := validateWrittenTimezone(
+		configDefaultsTimezonePath, written.Defaults.Timezone, previous.Defaults.Timezone,
+	); err != nil {
+		return err
+	}
+	if err := validateWrittenTimezone(
+		configAutomationTimezonePath, written.Automation.Timezone, previous.Automation.Timezone,
+	); err != nil {
+		return err
+	}
+	if target.kind == WriteTargetGlobalConfig || written.Defaults.Timezone == nil {
+		return nil
 	}
 	if previous.Defaults.Timezone != nil && *previous.Defaults.Timezone == *written.Defaults.Timezone {
 		return nil
@@ -108,6 +125,22 @@ func validateTimezoneWrite(target WriteTarget, before []byte, rendered []byte) e
 		Path:    configDefaultsTimezonePath,
 		Message: "is a user setting; set it at user scope (--scope user)",
 	}
+}
+
+// validateWrittenTimezone validates one zone key of a written document. An existing "Local" stays
+// writable so unrelated edits never fail; setting or changing a key to "Local" is refused.
+func validateWrittenTimezone(path string, written *string, previous *string) error {
+	if written == nil {
+		return nil
+	}
+	zone := strings.TrimSpace(*written)
+	if zone == localTimezone {
+		if previous != nil && strings.TrimSpace(*previous) == localTimezone {
+			return nil
+		}
+		return ValidationError{Path: path, Message: `is invalid: "Local" is not an IANA time zone`}
+	}
+	return ValidateTimezone(path, zone)
 }
 
 // addAutomationTimezoneView reports the effective schedule zone at automation.timezone, as

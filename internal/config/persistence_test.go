@@ -135,6 +135,46 @@ func TestEditConfigOverlayTimezoneWrites(t *testing.T) {
 		}
 	})
 
+	t.Run("Should refuse a new process-local zone for both keys", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, workspaceRoot := setup(t)
+		target, err := ResolveConfigWriteTarget(homePaths, workspaceRoot, WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"automation", "defaults"} {
+			_, err = EditConfigOverlay(homePaths, workspaceRoot, target, setZone(key, "Local"))
+			want := key + `.timezone is invalid: "Local" is not an IANA time zone`
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("EditConfigOverlay(%s.timezone = Local) error = %v, want a Local refusal", key, err)
+			}
+		}
+	})
+
+	t.Run("Should keep an existing process-local zone writable for unrelated edits", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, workspaceRoot := setup(t)
+		writeFile(t, homePaths.ConfigFile, "[automation]\ntimezone = \"Local\"\n")
+		target, err := ResolveConfigWriteTarget(homePaths, workspaceRoot, WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := EditConfigOverlay(homePaths, workspaceRoot, target, func(editor *OverlayEditor) error {
+			return editor.SetValue([]string{"log", "level"}, "debug")
+		})
+		if err != nil {
+			t.Fatalf("EditConfigOverlay(log.level) error = %v, want nil beside an existing Local zone", err)
+		}
+		if cfg.Automation.Timezone != "Local" || cfg.Log.Level != "debug" {
+			t.Fatalf(
+				"config = automation.timezone %q log.level %q, want Local and debug",
+				cfg.Automation.Timezone, cfg.Log.Level,
+			)
+		}
+	})
+
 	t.Run("Should reject an invalid user zone that a valid workspace zone hides", func(t *testing.T) {
 		t.Parallel()
 
