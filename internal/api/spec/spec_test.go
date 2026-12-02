@@ -3500,6 +3500,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionCatalogPageWorkingSchema(t, baseline)
 		addDaemonReadinessSchema(t, baseline, current)
 		addSubagentRemovedStreamEvent(t, baseline, current)
+		// #2127: MCP auth status gains the optional last_refresh_failure record.
+		addMCPAuthLastRefreshFailureSchema(t, baseline, newComponents)
 		// #1644: session payloads name the parent a continued child is listed under.
 		if addSessionTreeParentSchema(baseline) == 0 {
 			t.Fatal("approved tree_parent_session_id addition: no historical session schemas found")
@@ -5942,6 +5944,42 @@ func addSessionLaterSchemas(value any) int {
 
 // addSessionTreeParentSchema adds the optional tree_parent_session_id to every session payload
 // (the schemas carrying parent_title); existing fields and required sets stay unchanged.
+func addMCPAuthLastRefreshFailureSchema(t *testing.T, baseline map[string]any, newComponents map[string]any) {
+	t.Helper()
+	const failureSchema = "SettingsMCPAuthRefreshFailurePayload"
+	status, ok := newComponents["SettingsMCPAuthStatusPayload"].(map[string]any)
+	if !ok || newComponents[failureSchema] == nil {
+		t.Fatal("approved last_refresh_failure addition: current MCP auth status schemas not found")
+	}
+	field := status["properties"].(map[string]any)["last_refresh_failure"]
+	baseline["components"].(map[string]any)["schemas"].(map[string]any)[failureSchema] = newComponents[failureSchema]
+	if addMCPAuthStatusField(baseline, field) == 0 {
+		t.Fatal("approved last_refresh_failure addition: no historical MCP auth status schemas found")
+	}
+}
+
+func addMCPAuthStatusField(value any, field any) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addMCPAuthStatusField(child, field)
+		}
+	case map[string]any:
+		for child := range maps.Values(node) {
+			count += addMCPAuthStatusField(child, field)
+		}
+		properties, ok := node["properties"].(map[string]any)
+		if !ok || properties["token_present"] == nil || properties["refreshable"] == nil ||
+			properties["server_name"] == nil {
+			return count
+		}
+		properties["last_refresh_failure"] = field
+		count++
+	}
+	return count
+}
+
 func addSessionTreeParentSchema(value any) int {
 	count := 0
 	switch node := value.(type) {
