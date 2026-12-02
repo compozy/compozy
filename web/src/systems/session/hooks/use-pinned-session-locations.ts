@@ -28,14 +28,19 @@ function distinct<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
 /**
  * The Pinned rows' location lines (#2136), from reads the list already makes: the session
  * folders of each pin's project and the project folders of its profile, on its own computer.
- * Project folders are read only where the project shows (`badgeOf`, All projects). A folder
- * still loading or unreadable is simply absent from the line.
+ * Project folders are read only where the project shows (`badgeOf`, All projects). A computer
+ * that is offline or that this window cannot operate (`readable` false for its pins) is never
+ * asked: its lines keep what the cache already holds, as `useSessionFolders` does (F10, F11). A
+ * folder still loading or unreadable is simply absent from the line.
  */
 export function usePinnedSessionLocations(
   sessions: readonly SessionPayload[],
   badgeOf: ((session: SessionPayload) => WorkspaceBadgeIdentity) | undefined,
-  enabled = true
+  readable: (session: SessionPayload) => boolean = () => true
 ): SessionRowLocationOf {
+  const closed = new Set(
+    sessions.flatMap(session => (readable(session) ? [] : [sessionComputerOf(session)]))
+  );
   const folderScopes = distinct(
     sessions.flatMap((session): FolderScope[] =>
       session.folder_id && session.workspace_id
@@ -65,13 +70,13 @@ export function usePinnedSessionLocations(
         { workspaceId: scope.workspaceId, profile: scope.profile },
         scope.computerId
       ),
-      enabled,
+      enabled: !closed.has(scope.computerId),
     })),
   });
   const layoutReads = useQueries({
     queries: layoutScopes.map(scope => ({
       ...workspaceLayoutOptions(scope.profile, scope.computerId),
-      enabled,
+      enabled: !closed.has(scope.computerId),
     })),
   });
 

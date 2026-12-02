@@ -16,7 +16,10 @@ import {
   type SessionDropLayout,
 } from "../../hooks/use-session-list-dnd";
 import { shiftId } from "../../lib/session-folders";
-import { SessionListComputerContext } from "../../lib/session-list-computer";
+import {
+  SessionListComputerContext,
+  sessionComputerReadable,
+} from "../../lib/session-list-computer";
 import { buildSessionListThreads, type SessionThreadModel } from "../../lib/session-list-threads";
 import {
   SESSION_LIST_PINNED_FOLD_KEY,
@@ -157,7 +160,10 @@ function SessionListPinnedRows({
   });
   const layoutFor = sessionListPinnedLayout(threads, reorder, dnd);
   const badgeOf = pinned.badgeOf ?? view.badgeOf;
-  const locationOf = usePinnedSessionLocations(pinned.sessions, badgeOf);
+  // An offline or read-only computer's pins keep their cached location, with no new reads.
+  const locationOf = usePinnedSessionLocations(pinned.sessions, badgeOf, session =>
+    sessionComputerReadable(pinned.computerBySessionId, session)
+  );
   const listContent = (
     <SessionListLocationContext value={locationOf}>
       <SessionListBadgeContext value={badgeOf}>

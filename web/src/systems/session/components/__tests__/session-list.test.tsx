@@ -2680,8 +2680,9 @@ describe("SessionList Pinned", () => {
 
 // Invariant (#2136): a row in Pinned (the section and the Pinned shelf) carries a location line,
 // project folder › project › session folder, with only the segments that apply and the full path
-// in its tooltip and name; the project gives way last; the regular list keeps its rows as they
-// were. The Pinned toolbar toggle switches to a shelf of pins alone and back, counting pins, and
+// in its tooltip and name (the separators live in the folder segments, never the project; the
+// truncation order is measured in a real browser by `session-pinned-location.spec.ts`); the regular
+// list keeps its rows as they were. The Pinned toolbar toggle switches to a shelf of pins alone and back, counting pins, and
 // an empty shelf says how to pin. Owner: SessionList through its sidebar host.
 describe("SessionList Pinned location and shelf", () => {
   const PROJECT = primarySessionFixture.workspace_id ?? "";
@@ -2763,9 +2764,9 @@ describe("SessionList Pinned location and shelf", () => {
     const line = await screen.findByTestId("session-row-location-pinned");
     await waitFor(() =>
       expect(segments(line)).toEqual([
-        ["workspace-folder", "Clients ›"],
+        ["workspace-folder", "Clients›"],
         ["project", "compozy"],
-        ["session-folder", "› Releases"],
+        ["session-folder", "›Releases"],
       ])
     );
     const target = screen.getByTestId("session-sidebar-session-pinned");
@@ -2775,19 +2776,6 @@ describe("SessionList Pinned location and shelf", () => {
     expect(screen.queryByTestId("session-row-project-pinned")).not.toBeInTheDocument();
     expect(screen.getByTestId(`session-row-project-${regular.id}`)).toBeVisible();
     expect(screen.queryByTestId(`session-row-location-${regular.id}`)).not.toBeInTheDocument();
-  });
-
-  it("Should let the project folder give way first, the session folder next and the project last", async () => {
-    renderList({ sessions: [], view: allProjects({ pinned: pinnedRead([pinned]) }) });
-
-    const line = await screen.findByTestId("session-row-location-pinned");
-    await waitFor(() => expect(segments(line)).toHaveLength(3));
-    const shrink = (segment: string) =>
-      Number(line.querySelector<HTMLElement>(`[data-segment="${segment}"]`)!.style.flexShrink);
-    expect(shrink("workspace-folder")).toBeGreaterThan(shrink("session-folder"));
-    expect(shrink("session-folder")).toBeGreaterThan(shrink("project"));
-    // Each separator lives in the segment that gives way, so the project never strands one.
-    expect(line.querySelector('[data-segment="project"]')).toHaveTextContent(/^compozy$/);
   });
 
   it("Should omit the segments that do not apply and keep a remote pin's computer", async () => {

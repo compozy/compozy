@@ -14,16 +14,6 @@ export interface SessionRowLocation {
   sessionFolder?: string;
 }
 
-/**
- * Each segment's flex-shrink weight on the location line: the project folder gives way first, the
- * session folder next, and the project, the segment that says where the session lives, last.
- */
-export const SESSION_ROW_LOCATION_SHRINK = {
-  workspaceFolder: 1000,
-  sessionFolder: 100,
-  project: 1,
-} as const;
-
 export type SessionRowLocationOf = (session: SessionPayload) => SessionRowLocation | undefined;
 
 /**
