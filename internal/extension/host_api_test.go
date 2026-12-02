@@ -103,7 +103,6 @@ func TestHostAPIHandlerConversationsDay(t *testing.T) {
 		env.grant(extensionName, []string{"conversations/day"}, []string{"session.read"})
 		foreignWorkspace := env.addForeignWorkspace(t)
 		foreign, err := env.sessions.Create(testutil.Context(t), new(session.CreateOpts{
-			ProfileID: env.marketingID,
 			AgentName: "coder",
 			Workspace: foreignWorkspace.ID,
 			Type:      session.SessionTypeSystem,
@@ -146,7 +145,9 @@ func TestHostAPIHandlerConversationsDay(t *testing.T) {
 
 	t.Run("Should deny a missing permission", func(t *testing.T) {
 		const extensionName = "ext-conversations-day-denied"
-		env.grant(extensionName, []string{"conversations/day"}, nil)
+		// The extension is known and may call another Host API method, but it never
+		// holds session.read, so the denial isolates the consent check.
+		env.grant(extensionName, []string{"tasks/create"}, nil)
 
 		_, err := env.callFromWorkspace(t, extensionName, "conversations/day", map[string]any{
 			"from": from, "to": to,
