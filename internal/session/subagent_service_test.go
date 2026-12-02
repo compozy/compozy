@@ -839,23 +839,23 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 		t.Parallel()
 		row := store.SessionSubagent{WakePolicy: "always", ParentTurnID: "turn", Delivery: "none"}
 		parent := subagentSnapshot{Info: &Info{State: StateActive}, TurnID: "turn", Active: true}
-		if planSubagentDelivery(row, parent, false) != "claim" || planSubagentDelivery(row, parent, true) != "pending" {
+		if planSubagentDelivery(&row, parent, false) != "claim" || planSubagentDelivery(&row, parent, true) != "pending" {
 			t.Fatal("async route")
 		}
 		row.WakePolicy = "settled_only"
-		if planSubagentDelivery(row, parent, false) != "none" {
+		if planSubagentDelivery(&row, parent, false) != "none" {
 			t.Fatal("wait route")
 		}
 		parent.Active = false
-		if planSubagentDelivery(row, parent, false) != "claim" {
+		if planSubagentDelivery(&row, parent, false) != "claim" {
 			t.Fatal("settled wait")
 		}
 		parent.Info.State = StateStopped
-		if planSubagentDelivery(row, parent, false) != "dispose" {
+		if planSubagentDelivery(&row, parent, false) != "dispose" {
 			t.Fatal("stop route")
 		}
 		row.Delivery = "disposed"
-		if planSubagentDelivery(row, parent, false) != "none" {
+		if planSubagentDelivery(&row, parent, false) != "none" {
 			t.Fatal("final delivery changed")
 		}
 	})
