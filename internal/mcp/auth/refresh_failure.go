@@ -19,10 +19,41 @@ const maxOAuthErrorCodeLength = 64
 // minEchoedSecretLength ignores short form values such as grant_type when detecting echoed secrets.
 const minEchoedSecretLength = 8
 
-// ambiguousRejectionAttempts bounds retries of a 4xx rejection whose code is neither a known grant
+// ambiguousRejectionAttempts bounds consecutive 4xx rejections whose code is neither a known grant
 // rejection nor transient. Exponential backoff spreads these attempts over roughly two minutes, so a
-// short provider glitch still recovers while a grant the provider ended stops retrying.
+// short provider glitch still recovers while a grant the provider ended stops retrying. Any other
+// outcome in between restarts the count.
 const ambiguousRejectionAttempts = 8
+
+// refreshAttempt numbers one renewal and carries the consecutive limit-eligible rejections before it.
+type refreshAttempt struct {
+	number          int
+	priorRejections int
+}
+
+// rejectionsAfter counts consecutive limit-eligible rejections including err; any other outcome resets it.
+func (a refreshAttempt) rejectionsAfter(err error) int {
+	if limitedRejection(err) {
+		return a.priorRejections + 1
+	}
+	return 0
+}
+
+// limitedRejection reports an HTTP 4xx answer (other than 408 and 429) that neither ends the grant at
+// once nor names a transient condition. Only these answers count toward ambiguousRejectionAttempts.
+func limitedRejection(err error) bool {
+	endpoint, ok := errors.AsType[*tokenEndpointError](err)
+	if !ok || endpoint.status < 400 || endpoint.status >= 500 || endpoint.status == 408 || endpoint.status == 429 {
+		return false
+	}
+	switch endpoint.cause {
+	case "invalid_grant", "revoked", "invalid_client", "unauthorized_client", "temporarily_unavailable",
+		"server_error":
+		return false
+	default:
+		return true
+	}
+}
 
 // RefreshFailure is the redacted record of the latest failed renewal for one credential target.
 type RefreshFailure struct {
@@ -126,9 +157,10 @@ func echoesSecret(code string, secret string) bool {
 }
 
 // definitiveRefreshFailure reports a rejection that retries cannot repair. Known grant rejections end
-// the grant at once; other non-transient 4xx answers end it after ambiguousRejectionAttempts. 5xx, 408,
-// 429, transient OAuth codes, network failures and timeouts always stay retryable.
-func definitiveRefreshFailure(err error, attempt int) bool {
+// the grant at once; other non-transient 4xx answers end it after ambiguousRejectionAttempts consecutive
+// ones. 5xx, 408, 429, transient OAuth codes, non-4xx answers, network failures and timeouts stay
+// retryable.
+func definitiveRefreshFailure(err error, rejections int) bool {
 	endpoint, ok := errors.AsType[*tokenEndpointError](err)
 	if !ok || endpoint.status >= 500 || endpoint.status == 429 || endpoint.status == 408 {
 		return false
@@ -139,7 +171,7 @@ func definitiveRefreshFailure(err error, attempt int) bool {
 	case "temporarily_unavailable", "server_error":
 		return false
 	default:
-		return attempt >= ambiguousRejectionAttempts
+		return limitedRejection(err) && rejections >= ambiguousRejectionAttempts
 	}
 }
 

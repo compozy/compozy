@@ -173,26 +173,28 @@ func (s *Service) serializedRefresh(
 	}
 	if target.refreshGeneration != generation {
 		target.refreshGeneration = generation
-		target.refreshAttempts, target.refreshRetryAt = 0, time.Time{}
+		target.refreshAttempts, target.refreshRejections, target.refreshRetryAt = 0, 0, time.Time{}
 	}
 	if s.now().Before(target.refreshRetryAt) {
 		return Status{}, target.refreshCanUseAccessToken, ErrRefreshBackoff
 	}
 	target.refreshAttempts++
+	attempt := refreshAttempt{number: target.refreshAttempts, priorRejections: target.refreshRejections}
 	off := new(atomic.Bool)
 	refreshCtx = context.WithValue(refreshCtx, renewalOffKey{}, off)
-	status, err := s.refresh(refreshCtx, cfg, observed, generation, dueOnly, target.refreshAttempts)
+	status, err := s.refresh(refreshCtx, cfg, observed, generation, dueOnly, attempt)
+	target.refreshRejections = attempt.rejectionsAfter(err)
 	if off.Load() {
-		target.refreshAttempts, target.refreshRetryAt = 0, time.Time{}
+		target.refreshAttempts, target.refreshRejections, target.refreshRetryAt = 0, 0, time.Time{}
 		return Status{}, false, ErrServerDisabled
 	}
-	definitive := err != nil && definitiveRefreshFailure(err, target.refreshAttempts)
+	definitive := err != nil && definitiveRefreshFailure(err, target.refreshRejections)
 	rejected := definitive && status.Status == StatusNeedsLogin
 	if err != nil {
 		s.logRefreshFailure(ctx, cfg, err, target.refreshAttempts, rejected)
 	}
 	if err == nil || (status.TokenPresent && errors.Is(err, ErrTokenBindingInvalid)) {
-		target.refreshAttempts, target.refreshRetryAt = 0, time.Time{}
+		target.refreshAttempts, target.refreshRejections, target.refreshRetryAt = 0, 0, time.Time{}
 		return status, false, err
 	}
 	if rejected {

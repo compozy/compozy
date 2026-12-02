@@ -23,12 +23,14 @@ type MutationGeneration struct {
 }
 
 type targetMutationGeneration struct {
-	mu                       sync.Mutex
-	value                    uint64
-	revision                 uint64
-	refreshGate              chan struct{}
-	refreshGeneration        uint64
-	refreshAttempts          int
+	mu                sync.Mutex
+	value             uint64
+	revision          uint64
+	refreshGate       chan struct{}
+	refreshGeneration uint64
+	refreshAttempts   int
+	// refreshRejections counts consecutive limit-eligible rejections; see ambiguousRejectionAttempts.
+	refreshRejections        int
 	refreshRetryAt           time.Time
 	refreshCanUseAccessToken bool
 	remoteRejected           bool
@@ -128,6 +130,22 @@ func (g *MutationGeneration) recordRefreshFailure(target Target, expected uint64
 	return nil
 }
 
+// forgetRefreshFailure drops the record after logout or removal; beginning a login keeps it.
+func (g *MutationGeneration) forgetRefreshFailure(target Target) error {
+	generation, err := g.forTarget(target)
+	if err != nil {
+		return err
+	}
+	generation.mu.Lock()
+	defer generation.mu.Unlock()
+	if generation.refreshFailure != nil {
+		generation.refreshFailure = nil
+		generation.revision++
+		g.revision.Add(1)
+	}
+	return nil
+}
+
 func (g *MutationGeneration) lastRefreshFailure(target Target) (*RefreshFailure, error) {
 	generation, err := g.forTarget(target)
 	if err != nil {
@@ -158,7 +176,6 @@ func (g *MutationGeneration) Advance(target Target) (uint64, error) {
 	defer generation.mu.Unlock()
 	generation.value++
 	generation.revision++
-	generation.refreshFailure = nil
 	g.revision.Add(1)
 	return generation.value, nil
 }

@@ -82,12 +82,13 @@ func (s *Service) refresh(
 	observed TokenRecord,
 	generation uint64,
 	dueOnly bool,
-	attempt int,
+	attempt refreshAttempt,
 ) (Status, error) {
 	current, err := s.store.GetMCPAuthToken(ctx, cfg.Target)
 	if err != nil {
 		if errors.Is(err, ErrTokenNotFound) {
-			return statusFromToken(cfg, nil, s.now()), nil
+			// A concurrent renewal may have ended the grant; Status carries its recorded reason.
+			return s.Status(ctx, cfg)
 		}
 		return Status{}, err
 	}
@@ -136,7 +137,7 @@ func (s *Service) renewToken(
 	cfg ServerConfig,
 	current TokenRecord,
 	generation uint64,
-	attempt int,
+	attempt refreshAttempt,
 ) (Status, error) {
 	refreshConfig, metadata, err := s.refreshConfiguration(ctx, cfg)
 	if errors.Is(err, errRefreshRegistrationInvalid) {
@@ -163,8 +164,9 @@ func (s *Service) renewToken(
 	}
 	refreshed, err := s.refreshToken(ctx, refreshConfig, metadata, current)
 	if err != nil {
-		if definitiveRefreshFailure(err, attempt) {
-			return s.rejectRefresh(ctx, cfg, generation, newRefreshFailure(err, attempt, true, s.now()), err)
+		if definitiveRefreshFailure(err, attempt.rejectionsAfter(err)) {
+			failure := newRefreshFailure(err, attempt.number, true, s.now())
+			return s.rejectRefresh(ctx, cfg, generation, failure, err)
 		}
 		return Status{}, err
 	}
@@ -403,5 +405,5 @@ func (s *Service) deleteAuthorizationState(ctx context.Context, target Target) e
 	if err := s.store.DeleteMCPAuthorizationState(ctx, target); err != nil {
 		return fmt.Errorf("mcp auth: delete authorization state: %w", err)
 	}
-	return nil
+	return s.generation.forgetRefreshFailure(target)
 }
