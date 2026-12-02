@@ -42,7 +42,6 @@ func subagentParentAcceptsWake(info *Info) bool {
 		(info.State == StateStopped && (info.StopReason == store.StopShutdown || info.StopReason == store.StopAgentCrashed)))
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) planDelivery(ctx context.Context, row store.SessionSubagent) error {
 	snap, err := s.runtime.Snapshot(ctx, row.ParentSessionID)
 	if err != nil && !errors.Is(err, ErrSessionNotFound) {

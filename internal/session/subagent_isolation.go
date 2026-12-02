@@ -150,7 +150,6 @@ func (s *subagentService) stopUnadmittedIsolationChild(
 	return false, nil
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) rollbackIsolatedWorktree(
 	ctx context.Context,
 	row store.SessionSubagent,
@@ -196,7 +195,6 @@ func (s *subagentService) rollbackIsolatedWorktree(
 	return retained, nil
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) hasIsolatedAdmission(ctx context.Context, row store.SessionSubagent) (bool, error) {
 	if row.ChildSessionID == nil {
 		return false, nil
@@ -208,7 +206,6 @@ func (s *subagentService) hasIsolatedAdmission(ctx context.Context, row store.Se
 	return s.runtime.HasAdmission(ctx, row)
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) failIsolatedDelegation(
 	ctx context.Context,
 	row store.SessionSubagent,
@@ -279,7 +276,6 @@ func (s *subagentService) failIsolatedDelegation(
 	return Subagent{}, errors.Join(public, cleanupErr)
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) recoverIsolation(ctx context.Context, row store.SessionSubagent) error {
 	retained, err := s.compensateIsolation(ctx, &row, "")
 	if err != nil {

@@ -10,8 +10,6 @@ import (
 // updateChildActivity records whether a settled delegation's child session is
 // working, idle, or stopped. The delegation outcome stays terminal: status,
 // settlement, result, and delivery never change here.
-//
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) updateChildActivity(ctx context.Context, row store.SessionSubagent) error {
 	if row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
 		return nil
@@ -28,7 +26,6 @@ func (s *subagentService) updateChildActivity(ctx context.Context, row store.Ses
 	return s.recordChildActivity(ctx, row, subagentChildActivity(child))
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) recordChildActivity(
 	ctx context.Context, row store.SessionSubagent, activity store.SubagentChildActivity,
 ) error {

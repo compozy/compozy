@@ -102,8 +102,6 @@ func (s *subagentService) recoverRunning(ctx context.Context) error {
 // child. A failed rollback must not keep the row running until the next boot:
 // the row still settles and the parent still wakes, while the checkout stays
 // queued for recoverIsolationCleanup, which retries the rollback from disk.
-//
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) recoverOrphanedIsolation(ctx context.Context, row store.SessionSubagent) error {
 	if err := s.recoverIsolation(ctx, row); err != nil {
 		s.recoveryResult(ctx, row.ID, "orphaned_isolation_compensation", err)
@@ -120,7 +118,6 @@ func (s *subagentService) recoverOrphanedIsolation(ctx context.Context, row stor
 	return nil
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) recoverChild(ctx context.Context, row store.SessionSubagent) error {
 	snap, err := s.runtime.Snapshot(ctx, *row.ChildSessionID)
 	if err != nil {
@@ -178,8 +175,6 @@ func (s *subagentService) recoverChild(ctx context.Context, row store.SessionSub
 // failRecovered settles a delegation the previous daemon run abandoned. Unlike a
 // live delegate call, no caller is left to receive the failure, so the parent
 // is told through an ordinary wake (always, whatever the original wait policy).
-//
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) failRecovered(ctx context.Context, row store.SessionSubagent, child string) error {
 	failed, err := s.failDelegation(ctx, row, child, errors.New(subagentRecoveredInterrupted))
 	if err != nil {
@@ -206,8 +201,6 @@ func (s *subagentService) inFlight(id string) bool {
 }
 
 // recoverNative settles the unfinalized native rows of one parent turn.
-//
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) recoverNative(ctx context.Context, rows []store.SessionSubagent) error {
 	parent, turn := rows[0].ParentSessionID, rows[0].ParentTurnID
 	unlock := s.lock(parent)
@@ -338,7 +331,6 @@ func (s *subagentService) recoverPending(ctx context.Context) error {
 	return nil
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) recoverDeletedChildFacts(ctx context.Context, row store.SessionSubagent) error {
 	if row.ChildSessionID != nil || !store.IsSubagentStatusTerminal(row.Status) ||
 		row.WorktreeState().ID == "" || row.WorktreeState().Facts.PRStatus != "" {

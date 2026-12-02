@@ -129,7 +129,6 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Su
 	return s.startDelegation(ctx, req, row, &opts, finishFlight)
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) startDelegation(
 	ctx context.Context,
 	req SubagentRequest,
@@ -214,7 +213,6 @@ func (s *subagentService) startDelegation(
 	return s.Get(ctx, row.WorkspaceID, id)
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) stopCanceledDelegation(
 	ctx context.Context,
 	row, current store.SessionSubagent,
@@ -232,7 +230,6 @@ func (s *subagentService) stopCanceledDelegation(
 	return presentSubagent(&current), nil
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) handleSubagentSpawnFailure(
 	ctx context.Context,
 	row store.SessionSubagent,
@@ -269,7 +266,6 @@ func (s *subagentService) deleteOrphanChild(ctx context.Context, child string) {
 	s.logError(ctx, "delete_orphan_child", s.runtime.DeleteSession(cleanup, child))
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) failDelegation(
 	ctx context.Context,
 	row store.SessionSubagent,
@@ -314,7 +310,6 @@ func (s *subagentService) failDelegation(
 	return presentSubagent(&settled), nil
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) replay(ctx context.Context, row store.SessionSubagent) (Subagent, error) {
 	if row.Status != store.SubagentStatusQueued {
 		return presentSubagent(&row), nil
@@ -339,7 +334,6 @@ func (s *subagentService) replay(ctx context.Context, row store.SessionSubagent)
 	return s.Get(ctx, row.WorkspaceID, row.ID)
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) wait(
 	ctx context.Context,
 	row store.SessionSubagent,

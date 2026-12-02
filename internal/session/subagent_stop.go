@@ -263,7 +263,6 @@ func (s *subagentService) interruptSteerBatches(
 	return protected, nil
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) finalizeCanceled(ctx context.Context, row store.SessionSubagent) error {
 	settled, changed, err := s.store.FinalizeSubagent(ctx, store.SubagentFinalize{
 		ID: row.ID, Status: store.SubagentStatusCanceled,

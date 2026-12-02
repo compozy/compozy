@@ -69,7 +69,6 @@ func (s *subagentService) prepareIsolationOpts(
 	return nil
 }
 
-//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func subagentSpawnOptions(
 	row store.SessionSubagent,
 	target SubagentTarget,
