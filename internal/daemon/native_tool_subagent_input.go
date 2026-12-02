@@ -208,8 +208,9 @@ func validateSubagentLabels(labels map[string]*string) error {
 		if value == nil {
 			return invalid("labels contains an invalid key or value.")
 		}
-		key, value = strings.TrimSpace(key), strings.TrimSpace(*value)
-		if key == "" || len(key) > 32 || len(value) > 256 || seen[key] ||
+		key = strings.TrimSpace(key)
+		*value = strings.TrimSpace(*value)
+		if key == "" || len(key) > 32 || len(*value) > 256 || seen[key] ||
 			slices.Contains(
 				[]string{
 					subagentIDPayloadKey,
@@ -224,7 +225,7 @@ func validateSubagentLabels(labels map[string]*string) error {
 			return invalid("labels contains an invalid key or value.")
 		}
 		seen[key] = true
-		total += len(key) + len(value)
+		total += len(key) + len(*value)
 	}
 	if total > 2048 {
 		return invalid("labels exceeds 2048 bytes.")

@@ -15763,7 +15763,10 @@ func TestNativeSubagentBindings(t *testing.T) {
 			}
 		}
 		var malformed nativeSubagentDelegateInput
-		if err := json.Unmarshal([]byte(`{"task":"work","labels":{"key":null}}`), &malformed); err == nil {
+		if err := json.Unmarshal([]byte(`{"task":"work","labels":{"key":null}}`), &malformed); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := malformed.request(session.SubagentCaller{ToolCallID: "call"}); err == nil {
 			t.Fatal("accepted null label value")
 		}
 	})

@@ -37,7 +37,7 @@ func TestSubagentSettledUsage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := (subagentSettledBridge{state: &bootState{observer: tc.obs}}).settledUsage(t.Context(), tc.row)
+			got := (subagentSettledBridge{state: &bootState{observer: tc.obs}}).settledUsage(t.Context(), &tc.row)
 			if tc.want == nil {
 				if got != nil {
 					t.Fatalf("usage = %#v, want nil", got)
