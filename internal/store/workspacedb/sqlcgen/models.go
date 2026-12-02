@@ -8,6 +8,19 @@ import (
 	"database/sql"
 )
 
+type AutonomyEvent struct {
+	ID          string         `json:"id"`
+	WorkspaceID string         `json:"workspace_id"`
+	ProfileID   sql.NullString `json:"profile_id"`
+	TaskSet     sql.NullString `json:"task_set"`
+	TaskID      sql.NullString `json:"task_id"`
+	Kind        string         `json:"kind"`
+	At          int64          `json:"at"`
+	RunID       sql.NullString `json:"run_id"`
+	Commit      sql.NullString `json:"commit"`
+	Reason      sql.NullString `json:"reason"`
+}
+
 type LegacyImport struct {
 	SourceWorkspaceID string `json:"source_workspace_id"`
 	SourceRowID       string `json:"source_row_id"`

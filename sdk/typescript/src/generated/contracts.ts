@@ -36,6 +36,7 @@ export type HostAPIMethod =
   | "models/list"
   | "models/refresh"
   | "models/status"
+  | "observe/autonomy"
   | "observe/health"
   | "resources/get"
   | "resources/list"
@@ -1146,6 +1147,28 @@ export interface AutonomyMatcher {
 
 export interface AutonomyObservationPatch {
   labels?: Record<string, string>;
+}
+
+export interface AutonomyQuery {
+  workspace_id: string;
+  profile_id?: string;
+  from?: ISODateTime;
+  to?: ISODateTime;
+}
+
+export interface AutonomyMetric {
+  value?: number;
+  numerator: number;
+  denominator: number;
+  sample: number;
+  source: string;
+}
+
+export interface AutonomyResult {
+  rework_rate: AutonomyMetric;
+  blocked_rate: AutonomyMetric;
+  time_to_first_evidence_ms: AutonomyMetric;
+  computed_at: ISODateTime;
 }
 
 export interface ClarifyAnswer {
@@ -7180,6 +7203,10 @@ export interface HostAPIMethodMap {
   "observe/health": {
     params: undefined;
     result: ObserveHealth;
+  };
+  "observe/autonomy": {
+    params: AutonomyQuery;
+    result: AutonomyResult;
   };
   "logs/list": {
     params: ListLogsParams | undefined;

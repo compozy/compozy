@@ -106,13 +106,13 @@ CREATE TABLE autonomy_events (
 	kind TEXT NOT NULL,
 	at INTEGER NOT NULL,
 	run_id TEXT,
-	`commit` TEXT,
+	"commit" TEXT,
 	reason TEXT,
 	CHECK (kind IN ('delivery', 'rework', 'blocked', 'first_evidence')),
 	CHECK (reason IS NULL OR reason IN ('gate_rejected', 'review_rework', 'invalid_output'))
 );
 
 CREATE UNIQUE INDEX idx_autonomy_events_dedupe
-	ON autonomy_events (workspace_id, ifnull(task_set, ''), ifnull(task_id, ''), kind, ifnull(run_id, ''), ifnull(`commit`, ''));
+	ON autonomy_events (workspace_id, ifnull(task_set, ''), ifnull(task_id, ''), kind, ifnull(run_id, ''), ifnull("commit", ''));
 CREATE INDEX idx_autonomy_events_scope_at
 	ON autonomy_events (workspace_id, profile_id, at, id);

@@ -23,6 +23,7 @@ const (
 	HostAPIMethodSessionsHealthGet        HostAPIMethod = "sessions/health/get"
 	HostAPIMethodSessionsStatusGet        HostAPIMethod = "sessions/status/get"
 	HostAPIMethodObserveHealth            HostAPIMethod = "observe/health"
+	HostAPIMethodObserveAutonomy          HostAPIMethod = "observe/autonomy"
 	HostAPIMethodLogsList                 HostAPIMethod = "logs/list"
 	HostAPIMethodSkillsList               HostAPIMethod = "skills/list"
 	HostAPIMethodModelsList               HostAPIMethod = "models/list"

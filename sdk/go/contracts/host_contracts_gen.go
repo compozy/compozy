@@ -31,6 +31,7 @@ var HostAPIObserveHealthContract = HostAPIMethodContract[EmptyResult, ObserveHea
 	Method:         HostAPIMethodObserveHealth,
 	OptionalParams: true,
 }
+var HostAPIObserveAutonomyContract = HostAPIMethodContract[AutonomyQuery, AutonomyResult]{Method: HostAPIMethodObserveAutonomy}
 var HostAPILogsListContract = HostAPIMethodContract[ListLogsParams, []SessionEvent]{
 	Method:         HostAPIMethodLogsList,
 	OptionalParams: true,
