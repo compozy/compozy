@@ -34,6 +34,11 @@ interface ToolbarToggleProps {
   testId: string;
   /** A quiet population count beside the icon; nothing renders at zero or while unknown. */
   count?: number;
+  /**
+   * Whether turning off announces the off words. False while another shelf took over, so a switch
+   * between shelves announces only the destination, through the toggle that turned on.
+   */
+  announceOff?: boolean;
 }
 
 /**
@@ -51,13 +56,14 @@ function ToolbarToggle({
   slot,
   testId,
   count,
+  announceOff = true,
 }: ToolbarToggleProps) {
   const shownCount = count !== undefined && count > 0 ? (count > 99 ? "99+" : String(count)) : null;
   const [prevOn, setPrevOn] = useState(on);
   const [announcement, setAnnouncement] = useState("");
   if (on !== prevOn) {
     setPrevOn(on);
-    setAnnouncement(on ? copy.liveOn : copy.liveOff);
+    setAnnouncement(on ? copy.liveOn : announceOff ? copy.liveOff : "");
   }
 
   const handlePressedChange = (next: boolean) => {
@@ -109,6 +115,8 @@ function ToolbarToggle({
 
 export interface SessionArchivedToggleProps {
   archived: boolean;
+  /** See `ToolbarToggleProps.announceOff`. */
+  announceOff?: boolean;
   onArchivedChange: (archived: boolean) => void;
   testId: string;
 }
@@ -116,6 +124,7 @@ export interface SessionArchivedToggleProps {
 /** Session-list contents: the active catalog, or the archive. */
 export function SessionArchivedToggle({
   archived,
+  announceOff,
   onArchivedChange,
   testId,
 }: SessionArchivedToggleProps) {
@@ -125,6 +134,7 @@ export function SessionArchivedToggle({
       icon={Archive}
       on={archived}
       busy={false}
+      announceOff={announceOff}
       onChange={onArchivedChange}
       slot="session-archived-toggle"
       testId={testId}
@@ -134,6 +144,8 @@ export function SessionArchivedToggle({
 
 export interface SessionLaterToggleProps {
   later: boolean;
+  /** See `ToolbarToggleProps.announceOff`. */
+  announceOff?: boolean;
   onLaterChange: (later: boolean) => void;
   /** Sessions parked in Later across the list's scope; `undefined` until the count loads. */
   count?: number;
@@ -143,6 +155,7 @@ export interface SessionLaterToggleProps {
 /** Session-list contents: the active catalog, or the sessions parked in Later. */
 export function SessionLaterToggle({
   later,
+  announceOff,
   onLaterChange,
   count,
   testId,
@@ -154,6 +167,7 @@ export function SessionLaterToggle({
       icon={Bookmark}
       on={later}
       busy={false}
+      announceOff={announceOff}
       onChange={onLaterChange}
       slot="session-later-toggle"
       testId={testId}
@@ -163,6 +177,8 @@ export function SessionLaterToggle({
 
 export interface SessionPinnedToggleProps {
   pinned: boolean;
+  /** See `ToolbarToggleProps.announceOff`. */
+  announceOff?: boolean;
   onPinnedChange: (pinned: boolean) => void;
   /** Pins the list's Pinned read holds; `undefined` while it is not read (the archive, Later). */
   count?: number;
@@ -172,6 +188,7 @@ export interface SessionPinnedToggleProps {
 /** Session-list contents: the active catalog, or only the pinned sessions (#2136). */
 export function SessionPinnedToggle({
   pinned,
+  announceOff,
   onPinnedChange,
   count,
   testId,
@@ -183,6 +200,7 @@ export function SessionPinnedToggle({
       icon={Pin}
       on={pinned}
       busy={false}
+      announceOff={announceOff}
       onChange={onPinnedChange}
       slot="session-pinned-toggle"
       testId={testId}

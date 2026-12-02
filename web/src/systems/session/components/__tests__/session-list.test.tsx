@@ -2856,6 +2856,11 @@ describe("SessionList Pinned location and shelf", () => {
     await user.click(screen.getByTestId("session-sidebar-archived"));
     expect(setShelf).toHaveBeenLastCalledWith("archive");
     update(sessions, allProjects({ pinned: undefined, setShelf, shelf: "archive" }));
+    // A switch between shelves announces only the destination: Pinned turning off stays quiet.
+    const announced = () =>
+      [...document.querySelectorAll('[aria-live="polite"]')].map(region => region.textContent);
+    expect(announced()).toContain("Archived sessions");
+    expect(announced()).not.toContain("Active sessions");
     expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
       "aria-pressed",
       "false"

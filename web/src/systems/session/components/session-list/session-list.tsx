@@ -230,7 +230,10 @@ function SessionListCore({
   } = useSessionListSearch(view, sessions, revealedSession);
   const projectLayout = view.projectFolders?.layout;
   const grouped = view.groupBy !== "none";
-  const visibleCount = sessionListVisibleCount(view, threads, normalizedFilter);
+  // The read the Pinned rows, the toolbar count and the header count all share: every computer's
+  // pins where several are in view, else the list's own.
+  const pinnedRead = multi?.multiComputerPinned ?? view.pinned;
+  const visibleCount = sessionListVisibleCount(view, pinnedRead, threads, normalizedFilter);
   const filtering = normalizedFilter !== "";
   const { collapsedThreads, subagentThreads } = sessionThreadFolds({
     collapsedThreadIds,
@@ -317,10 +320,7 @@ function SessionListCore({
             computerLayout={computerLayoutOption}
             disableAlwaysOnCreate={isRemoteOrMulti}
             laterCount={effectiveLaterCount}
-            pinnedCount={sessionListPinnedToggleCount(
-              multi?.multiComputerPinned ?? view.pinned,
-              filtering
-            )}
+            pinnedCount={sessionListPinnedToggleCount(pinnedRead, filtering)}
             view={view}
             onNewSession={toolbarNewSession}
             {...toolbarNewFolder}
@@ -471,10 +471,11 @@ function listComputerCounts(
 
 function sessionListVisibleCount(
   view: SessionListViewModel,
+  pinnedRead: SessionListViewModel["pinned"],
   threads: ReturnType<typeof buildSessionListThreads>,
   filter: string
 ): number | null {
-  const pinned = view.pinned?.sessions.length ?? 0;
+  const pinned = pinnedRead?.sessions.length ?? 0;
   if (view.shelf === "pinned") return pinned;
   if (view.groupBy === "none") return countThreadSessions(threads) + pinned;
   if (filter) return null;

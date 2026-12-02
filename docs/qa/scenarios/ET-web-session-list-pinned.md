@@ -90,7 +90,9 @@ mutually exclusive with them; turning it on shows only the pins with their subtr
 with their location lines and the usual reorder verbs, and turning it off returns to the active
 list. With nothing pinned it reads "No pinned sessions in {profile} yet." with "Choose Pin to top on
 a session to keep it here.". The shelf is per window and never persisted, like Archived and Later:
-a reload starts on the active list.
+a reload starts on the active list. The shelf lists pins in the same order as the Pinned section: pin
+order on one computer, the window's sort when several computers are in view (each computer keeps
+its own pin order; an order across computers is a separate product decision).
 
 An archived or parked pin is not listed in the Pinned section, the Pinned shelf or the toggle count
 (the Pinned read asks for the active population), and comes back at its pin position on Unarchive or

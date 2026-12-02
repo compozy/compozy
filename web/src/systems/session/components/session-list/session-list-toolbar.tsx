@@ -90,20 +90,25 @@ export function SessionListToolbar({
   archiveStopped,
   testIdPrefix,
 }: SessionListToolbarProps) {
+  // A toggle that turns off because another shelf turned on stays quiet: only the destination speaks.
+  const announceOff = shelf === "active";
   return (
     <div className={SESSION_LIST_BAR_CLASS}>
       <SessionArchivedToggle
+        announceOff={announceOff}
         archived={shelf === "archive"}
         onArchivedChange={on => onShelfChange(on ? "archive" : "active")}
         testId={`${testIdPrefix}-archived`}
       />
       <SessionLaterToggle
+        announceOff={announceOff}
         count={laterCount}
         later={shelf === "later"}
         onLaterChange={on => onShelfChange(on ? "later" : "active")}
         testId={`${testIdPrefix}-later`}
       />
       <SessionPinnedToggle
+        announceOff={announceOff}
         count={pinnedCount}
         pinned={shelf === "pinned"}
         onPinnedChange={on => onShelfChange(on ? "pinned" : "active")}
