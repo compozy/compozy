@@ -13,7 +13,7 @@ import (
 
 const defaultAwaitSubagentsTimeout = 30 * time.Minute
 
-var awaitSubagentAggregateFields = []string{"subagents", "subagents_complete", "await_timed_out"}
+var awaitSubagentAggregateFields = []string{subagentSummaryKey, awaitSubagentsCompleteKey, awaitTimedOutKey}
 
 type runAgentAwaitOutput struct {
 	Text              string                  `json:"text"`
@@ -214,9 +214,9 @@ func mergeSubagentAwaitOutput(
 		}
 	}
 	for key, value := range map[string]any{
-		"subagents":          subagents,
-		"subagents_complete": complete,
-		"await_timed_out":    timedOut,
+		subagentSummaryKey:        subagents,
+		awaitSubagentsCompleteKey: complete,
+		awaitTimedOutKey:          timedOut,
 	} {
 		encoded, err := json.Marshal(value)
 		if err != nil {
@@ -233,23 +233,23 @@ func mergeSubagentAwaitOutput(
 
 func awaitSubagentAggregateSchema() dsl.Schema {
 	return dsl.Schema{
-		"type": "object",
-		"properties": dsl.Schema{
-			"subagents": dsl.Schema{
-				"type": "array",
-				"items": dsl.Schema{
-					"type": "object",
-					"properties": dsl.Schema{
-						"id":          "string",
-						"status":      "string",
-						"tokens_used": "integer",
+		jsonSchemaTypeKey: jsonSchemaObjectType,
+		jsonSchemaPropertiesKey: dsl.Schema{
+			subagentSummaryKey: dsl.Schema{
+				jsonSchemaTypeKey: jsonSchemaArrayType,
+				jsonSchemaItemsKey: dsl.Schema{
+					jsonSchemaTypeKey: jsonSchemaObjectType,
+					jsonSchemaPropertiesKey: dsl.Schema{
+						"id":                  dsl.Schema{jsonSchemaTypeKey: jsonSchemaStringType},
+						namespaceStatusKey:    dsl.Schema{jsonSchemaTypeKey: jsonSchemaStringType},
+						subagentTokensUsedKey: dsl.Schema{jsonSchemaTypeKey: jsonSchemaIntegerType},
 					},
-					"required": []string{"id", "status", "tokens_used"},
+					jsonSchemaRequiredKey: []string{"id", namespaceStatusKey, subagentTokensUsedKey},
 				},
 			},
-			"subagents_complete": "boolean",
-			"await_timed_out":    "boolean",
+			awaitSubagentsCompleteKey: dsl.Schema{jsonSchemaTypeKey: jsonSchemaBooleanType},
+			awaitTimedOutKey:          dsl.Schema{jsonSchemaTypeKey: jsonSchemaBooleanType},
 		},
-		"required": awaitSubagentAggregateFields,
+		jsonSchemaRequiredKey: awaitSubagentAggregateFields,
 	}
 }

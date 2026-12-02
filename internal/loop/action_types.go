@@ -40,6 +40,10 @@ const (
 	jsonSchemaNullType                = "null"
 	jsonSchemaTitleKey                = "title"
 	jsonSchemaEntityKindKey           = "x-compozy-kind"
+	subagentSummaryKey                = "subagents"
+	subagentTokensUsedKey             = "tokens_used"
+	awaitSubagentsCompleteKey         = "subagents_complete"
+	awaitTimedOutKey                  = "await_timed_out"
 )
 
 var (

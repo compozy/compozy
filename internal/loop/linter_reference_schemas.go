@@ -182,19 +182,19 @@ func addAwaitSubagentReferenceFields(schema refs.Schema) {
 
 func awaitSubagentReferenceSchema() refs.Schema {
 	return refs.Schema{
-		"subagents": map[string]any{
+		subagentSummaryKey: map[string]any{
 			jsonSchemaTypeKey: jsonSchemaArrayType,
 			jsonSchemaItemsKey: map[string]any{
 				jsonSchemaTypeKey: jsonSchemaObjectType,
 				jsonSchemaPropertiesKey: map[string]any{
-					"id":          map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
-					"status":      map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
-					"tokens_used": map[string]any{jsonSchemaTypeKey: jsonSchemaIntegerType},
+					"id":                  map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
+					namespaceStatusKey:    map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
+					subagentTokensUsedKey: map[string]any{jsonSchemaTypeKey: jsonSchemaIntegerType},
 				},
 			},
 		},
-		"subagents_complete": jsonSchemaBooleanType,
-		"await_timed_out":    jsonSchemaBooleanType,
+		awaitSubagentsCompleteKey: map[string]any{jsonSchemaTypeKey: jsonSchemaBooleanType},
+		awaitTimedOutKey:          map[string]any{jsonSchemaTypeKey: jsonSchemaBooleanType},
 	}
 }
 
@@ -259,7 +259,11 @@ func referenceFieldSchema(fields refs.Schema) refs.Schema {
 			properties[key] = shorthandPropertySchema(value)
 		}
 	}
-	return refs.Schema{"type": "object", "properties": properties, "additionalProperties": false}
+	return refs.Schema{
+		jsonSchemaTypeKey:                 jsonSchemaObjectType,
+		jsonSchemaPropertiesKey:           properties,
+		jsonSchemaAdditionalPropertiesKey: false,
+	}
 }
 
 func outputIsJSONSchema(node dsl.Node) bool {
