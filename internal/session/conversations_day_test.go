@@ -271,12 +271,49 @@ func TestConversationsDay(t *testing.T) {
 			t.Fatalf("conversationsDay() error = %v", err)
 		}
 		if !result.Sessions[0].Truncated || cappedReader.query.Limit != conversationDayEventLimit+1 ||
-			!cappedReader.query.Forward || len(cappedReader.query.Types) != 3 {
+			!cappedReader.query.Forward || len(cappedReader.query.Types) != 5 {
 			t.Fatalf(
 				"digest = %#v query = %#v, want capped relevant event query",
 				result.Sessions[0],
 				cappedReader.query,
 			)
+		}
+	})
+
+	t.Run("Should end the agent reply at a tool event", func(t *testing.T) {
+		groupedReader := conversationsDayReaderStub{
+			infos: []*Info{{
+				ID: "grouped", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from,
+			}},
+			events: map[string][]store.SessionEvent{
+				"grouped": {
+					conversationDayStoredEvent(t, "grouped", 1, acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, Text: "Checking.",
+					}),
+					conversationDayStoredEvent(t, "grouped", 2, acp.AgentEvent{
+						Type: acp.EventTypeToolCall, ToolName: "read",
+					}),
+					conversationDayStoredEvent(t, "grouped", 3, acp.AgentEvent{
+						Type: acp.EventTypeToolResult, ToolName: "read",
+					}),
+					conversationDayStoredEvent(t, "grouped", 4, acp.AgentEvent{
+						Type: acp.EventTypeAgentMessage, Text: "Done.",
+					}),
+				},
+			},
+		}
+
+		result, err := conversationsDay(t.Context(), groupedReader, ConversationsDayParams{
+			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("conversationsDay() error = %v", err)
+		}
+		if len(result.Sessions) != 1 || len(result.Sessions[0].AgentSummary) != 2 ||
+			result.Sessions[0].AgentSummary[0] != "Checking." ||
+			result.Sessions[0].AgentSummary[1] != "Done." ||
+			result.Sessions[0].MessageCount != 2 {
+			t.Fatalf("grouped digest = %#v, want two agent replies split by the tool event", result.Sessions)
 		}
 	})
 

@@ -305,6 +305,10 @@ func conversationsDayEvents(
 			acp.EventTypeUserMessage,
 			acp.EventTypeAgentMessage,
 			acp.EventTypePermission,
+			// Tool events are not emitted in the digest, but they end the current
+			// assistant segment, so the reply grouping needs them as boundaries.
+			acp.EventTypeToolCall,
+			acp.EventTypeToolResult,
 		},
 		Forward: true,
 		Limit:   conversationDayEventLimit + 1,
