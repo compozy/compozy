@@ -76,6 +76,7 @@ type SubagentPayload struct {
 	ChildActivity      SubagentChildActivity    `json:"child_activity,omitempty"`
 	Runtime            SubagentRuntimePayload   `json:"runtime"`
 	Usage              *SubagentUsagePayload    `json:"usage,omitempty"`
+	Labels             map[string]string        `json:"labels,omitempty"`
 	Depth              int                      `json:"depth"`
 	Progress           string                   `json:"progress"`
 	Result             *string                  `json:"result"`

@@ -424,6 +424,44 @@ func TestGlobalDBSubagents(t *testing.T) {
 			t.Fatalf("orphans=%v %v", orphans, err)
 		}
 	})
+	t.Run("Should persist optional subagent labels", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, now := subagentFixture(t)
+		row, created, err := db.SessionRepo.ReserveSubagent(t.Context(), store.SessionSubagent{
+			ID:                 "labeled",
+			WorkspaceID:        workspace,
+			ParentSessionID:    parent,
+			ParentTurnID:       "turn",
+			Origin:             store.SubagentOriginDelegated,
+			IdempotencyKey:     "labeled",
+			RequestFingerprint: "fingerprint",
+			Title:              "labeled",
+			Depth:              1,
+			WakePolicy:         store.SubagentWakePolicySettledOnly,
+			PendingTask: new(
+				"perform task",
+			),
+			CreatedAt: now,
+			UpdatedAt: now,
+			Labels:    map[string]string{"team": "runtime"},
+		})
+		if err != nil || !created {
+			t.Fatalf("reserve = %#v, %v, %v", row, created, err)
+		}
+		got, err := db.SessionRepo.GetSubagent(t.Context(), workspace, row.ID)
+		if err != nil || !reflect.DeepEqual(got.Labels, row.Labels) {
+			t.Fatalf("get = %#v, %v", got.Labels, err)
+		}
+		page, err := db.SessionRepo.ListSubagents(t.Context(), store.SubagentListQuery{ParentSessionID: parent})
+		if err != nil || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0].Labels, row.Labels) {
+			t.Fatalf("list = %#v, %v", page.Items, err)
+		}
+		plain := reserveSubagent(t, db.SessionRepo, workspace, parent, "plain", now)
+		plain, err = db.SessionRepo.GetSubagent(t.Context(), workspace, plain.ID)
+		if err != nil || plain.Labels != nil {
+			t.Fatalf("plain = %#v, %v", plain.Labels, err)
+		}
+	})
 	// UT-056: one open batch; cancellation returns rows to a successor batch.
 	t.Run("Should join one open wake and settle or cancel claimed rows atomically", func(t *testing.T) {
 		t.Parallel()

@@ -99,7 +99,10 @@ func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row 
 	return err
 }
 
-func (b subagentSettledBridge) settledUsage(ctx context.Context, row store.SessionSubagent) *hooks.SubagentUsagePayload {
+func (b subagentSettledBridge) settledUsage(
+	ctx context.Context,
+	row store.SessionSubagent,
+) *hooks.SubagentUsagePayload {
 	if row.Usage != nil {
 		return &hooks.SubagentUsagePayload{
 			TotalTokens: new(row.Usage.TotalTokens),

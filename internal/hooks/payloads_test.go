@@ -3,6 +3,7 @@ package hooks
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 
 	"testing"
 	"time"
@@ -737,6 +738,12 @@ func TestSubagentHookPayloads(t *testing.T) {
 			Runtime:         SubagentRuntimePayload{Provider: "codex", Model: "model"},
 			DurationMS:      123,
 			Isolation:       "worktree",
+			Role:            "review",
+			Depth:           2,
+			TaskChars:       42,
+			ResultTruncated: true,
+			Usage:           &SubagentUsagePayload{TotalTokens: new(int64(99)), ToolUses: new(int64(3))},
+			Labels:          map[string]string{"team": "runtime"},
 			Worktree: &SubagentWorktreePayload{
 				ID:                "wt",
 				Name:              "review",
@@ -766,6 +773,30 @@ func TestSubagentHookPayloads(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, settled) {
 			t.Fatalf("round trip = %#v", got)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if string(fields["role"]) != `"review"` || string(fields["depth"]) != "2" ||
+			string(fields["task_chars"]) != "42" || string(fields["result_truncated"]) != "true" {
+			t.Fatalf("settled JSON = %s", raw)
+		}
+		withoutUsage, err := json.Marshal(SubagentSettledPayload{ChildSessionID: new("child")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(withoutUsage), `"usage"`) || strings.Contains(string(withoutUsage), `"tool_uses"`) {
+			t.Fatalf("delegated JSON = %s, want no usage fields", withoutUsage)
+		}
+		var legacy SubagentSettledPayload
+		if err := json.Unmarshal(
+			[]byte(
+				`{"workspace_id":"ws","subagent_id":"sub","parent_session_id":"parent","child_session_id":null,"origin":"delegated","status":"completed","runtime":{"provider":"codex","model":"m"},"isolation":"shared"}`,
+			),
+			&legacy,
+		); err != nil {
+			t.Fatalf("decode old payload: %v", err)
 		}
 		cloned := settled.cloneForAsync()
 		cloned.Worktree.ID = "changed"

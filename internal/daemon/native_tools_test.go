@@ -15725,6 +15725,46 @@ func requireNativeDerivePartial(t *testing.T, err error, want string) {
 
 // The native binding suite owns caller resolution, request translation, and public error mapping.
 func TestNativeSubagentBindings(t *testing.T) {
+	t.Run("Should validate and normalize delegation labels", func(t *testing.T) {
+		t.Parallel()
+		request, err := (nativeSubagentDelegateInput{Task: "work", Labels: map[string]string{" team ": " runtime "}}).request(
+			session.SubagentCaller{ToolCallID: "call"},
+		)
+		if err != nil || !reflect.DeepEqual(request.Labels, map[string]string{"team": "runtime"}) {
+			t.Fatalf("request = %#v, err = %v", request, err)
+		}
+		for _, labels := range []map[string]string{{" ": "value"}, {"status": "value"}, {strings.Repeat("k", 33): "value"}, {"key": strings.Repeat("v", 257)}, {" a ": "one", "a": "two"}} {
+			if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: labels}).request(
+				session.SubagentCaller{ToolCallID: "call"},
+			); err == nil {
+				t.Fatalf("labels %#v accepted", labels)
+			}
+		}
+		tooMany := make(map[string]string, 17)
+		for i := range 17 {
+			tooMany[fmt.Sprintf("key-%d", i)] = "value"
+		}
+		if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: tooMany}).request(
+			session.SubagentCaller{ToolCallID: "call"},
+		); err == nil {
+			t.Fatal("accepted too many labels")
+		}
+		if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: map[string]string{"key": strings.Repeat("v", 2049)}}).request(
+			session.SubagentCaller{ToolCallID: "call"},
+		); err == nil {
+			t.Fatal("accepted oversized labels")
+		}
+		for _, raw := range []string{`{"task":"work"}`, `{"task":"work","labels":null}`} {
+			var input nativeSubagentDelegateInput
+			if err := json.Unmarshal([]byte(raw), &input); err != nil || len(input.Labels) != 0 {
+				t.Fatalf("decode %s = %#v, %v", raw, input.Labels, err)
+			}
+		}
+		var malformed nativeSubagentDelegateInput
+		if err := json.Unmarshal([]byte(`{"task":"work","labels":{"key":null}}`), &malformed); err == nil {
+			t.Fatal("accepted null label value")
+		}
+	})
 	t.Run("Should carry isolation inputs and expose optional worktree facts", func(t *testing.T) {
 		t.Parallel()
 		input := nativeSubagentDelegateInput{Task: "work", Isolation: "worktree", BaseRef: "origin/main"}
@@ -15756,6 +15796,7 @@ func TestNativeSubagentBindings(t *testing.T) {
 		row.Origin, row.Status = store.SubagentOriginDelegated, store.SubagentStatusCompleted
 		row.WorkState, row.Delivery = store.SubagentWorkStateResultAvailable, store.SubagentDeliveryNone
 		row.Usage = &store.SubagentUsage{TotalTokens: 900, ToolUses: 4}
+		row.Labels = map[string]string{"team": "runtime"}
 		encoded, err := json.Marshal(subagentPayload(&row))
 		if err != nil {
 			t.Fatal(err)
@@ -15769,6 +15810,16 @@ func TestNativeSubagentBindings(t *testing.T) {
 		if err := json.Unmarshal(encoded, &emitted); err != nil || emitted.Usage == nil ||
 			emitted.Usage.TotalTokens != 900 || emitted.Usage.ToolUses != 4 {
 			t.Fatalf("usage = %+v, err = %v", emitted.Usage, err)
+		}
+		if !strings.Contains(string(encoded), `"labels":{"team":"runtime"}`) {
+			t.Fatalf("status = %s", encoded)
+		}
+		row.Labels = nil
+		if encoded, err = json.Marshal(
+			subagentPayload(&row),
+		); err != nil ||
+			strings.Contains(string(encoded), `"labels"`) {
+			t.Fatalf("empty labels status = %s, %v", encoded, err)
 		}
 		for _, descriptor := range builtintools.NativeDescriptors() {
 			if descriptor.ID == toolspkg.ToolIDSubagentDelegate || descriptor.ID == toolspkg.ToolIDSubagentStatus {

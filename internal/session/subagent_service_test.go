@@ -5172,6 +5172,19 @@ func TestSubagentFingerprintCompatibility(t *testing.T) {
 			t.Fatalf("explicit inherit must remain distinct from omitted policy")
 		}
 	})
+	t.Run("Should ignore observe-only labels", func(t *testing.T) {
+		t.Parallel()
+		without, err := subagentFingerprint(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		with := base
+		with.Labels = map[string]string{"team": "runtime"}
+		got, err := subagentFingerprint(with)
+		if err != nil || got != without {
+			t.Fatalf("fingerprint = %q, %v; want %q", got, err, without)
+		}
+	})
 }
 
 func TestSubagentCapabilitiesOmitDisabledProviders(t *testing.T) {
