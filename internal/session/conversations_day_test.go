@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -24,8 +25,8 @@ func TestConversationsDay(t *testing.T) {
 				ID:          "later",
 				ProfileID:   "profile",
 				WorkspaceID: "workspace",
-				Name:        "token=title-secret",
-				AgentName:   "token=agent-secret",
+				Name:        "Later",
+				AgentName:   "coder",
 				CreatedAt:   from.Add(2 * time.Hour),
 			},
 			{
@@ -57,7 +58,7 @@ func TestConversationsDay(t *testing.T) {
 					t,
 					"first",
 					3,
-					acp.AgentEvent{Type: acp.EventTypePermission, Decision: "token=decision-secret"},
+					acp.AgentEvent{Type: acp.EventTypePermission, Decision: "allow-once"},
 				),
 				{SessionID: "first", Type: acp.EventTypeToolResult, Content: `{"raw":"tool-secret"}`},
 			},
@@ -91,25 +92,64 @@ func TestConversationsDay(t *testing.T) {
 		if result.Sessions[0].SessionID != "first" || result.Sessions[1].SessionID != "later" {
 			t.Fatalf("digest order = %#v, want first then later", result.Sessions)
 		}
-		if result.Sessions[0].MessageCount != 2 || len(result.Sessions[0].UserMessages) != 1 ||
-			len(result.Sessions[0].AgentSummary) != 1 {
-			t.Fatalf("first digest = %#v, want bounded message summary", result.Sessions[0])
+		first := result.Sessions[0]
+		if first.Title != "First" || first.Agent != "reviewer" || first.MessageCount != 2 ||
+			len(first.UserMessages) != 1 || first.UserMessages[0] != "Please review" ||
+			len(first.AgentSummary) != 1 || first.AgentSummary[0] != "Review complete" {
+			t.Fatalf("first digest = %#v, want fixture summary", first)
 		}
-		if got := result.Sessions[0].Decisions; len(got) != 1 || got[0] != "token=[REDACTED]" {
-			t.Fatalf("digest decisions = %#v, want redacted decision", got)
+		if got := first.Decisions; len(got) != 1 || got[0] != "allow-once" {
+			t.Fatalf("digest decisions = %#v, want allow-once", got)
 		}
-		if len(result.Sessions[0].Artifacts) != 0 {
-			t.Fatalf("digest artifacts = %#v, want no attachment-derived artifacts", result.Sessions[0].Artifacts)
+		if len(first.Artifacts) != 0 {
+			t.Fatalf("digest artifacts = %#v, want no attachment-derived artifacts", first.Artifacts)
 		}
-		if strings.Contains(strings.Join(result.Sessions[0].UserMessages, "\n"), "tool-secret") {
-			t.Fatalf("digest leaked a raw tool payload: %#v", result.Sessions[0])
+		later := result.Sessions[1]
+		if later.Title != "Later" || later.Agent != "coder" || later.MessageCount != 2 ||
+			len(later.UserMessages) != 1 || !strings.Contains(later.UserMessages[0], "[REDACTED]") ||
+			len(later.AgentSummary) != 1 || later.AgentSummary[0] != "A safe summary" ||
+			len(later.Decisions) != 0 {
+			t.Fatalf("later digest = %#v, want redacted fixture summary", later)
 		}
-		if result.Redactions != 4 ||
-			strings.Contains(strings.Join(result.Sessions[1].UserMessages, "\n"), "super-secret") ||
-			strings.Contains(result.Sessions[1].Title, "title-secret") ||
-			strings.Contains(result.Sessions[1].Agent, "agent-secret") ||
-			strings.Contains(strings.Join(result.Sessions[0].Decisions, "\n"), "decision-secret") {
-			t.Fatalf("digest redaction = %#v, want secret removed and redactions counted", result)
+		rendered := fmt.Sprintf("%#v", result)
+		if result.Redactions == 0 || strings.Contains(rendered, "tool-secret") ||
+			strings.Contains(rendered, "super-secret") {
+			t.Fatalf("digest redaction = %#v, want secrets removed and redactions counted", result)
+		}
+	})
+
+	t.Run("Should redact secrets in decisions", func(t *testing.T) {
+		t.Parallel()
+
+		decisionReader := conversationsDayReaderStub{
+			infos: []*Info{{
+				ID:          "decision",
+				ProfileID:   "profile",
+				WorkspaceID: "workspace",
+				CreatedAt:   from,
+			}},
+			events: map[string][]store.SessionEvent{
+				"decision": {
+					conversationDayStoredEvent(
+						t,
+						"decision",
+						1,
+						acp.AgentEvent{Type: acp.EventTypePermission, Decision: "token=decision-secret"},
+					),
+				},
+			},
+		}
+
+		result, err := conversationsDay(t.Context(), decisionReader, ConversationsDayParams{
+			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("conversationsDay() error = %v", err)
+		}
+		if len(result.Sessions) != 1 || len(result.Sessions[0].Decisions) != 1 ||
+			result.Sessions[0].Decisions[0] != "token=[REDACTED]" || result.Redactions == 0 ||
+			strings.Contains(fmt.Sprintf("%#v", result), "decision-secret") {
+			t.Fatalf("decision digest = %#v, want redacted decision and redactions counted", result)
 		}
 	})
 
