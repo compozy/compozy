@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store/workspacedb"
+	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // AutonomyQuery filters workspace autonomy facts. The profile and time bounds are optional.
@@ -29,8 +30,10 @@ type AutonomyMetric struct {
 
 // AutonomyResult is the derived, versioned consumer-autonomy series.
 type AutonomyResult struct {
-	ReworkRate            AutonomyMetric `json:"rework_rate"`
-	BlockedRate           AutonomyMetric `json:"blocked_rate"`
+	ReworkRate  AutonomyMetric `json:"rework_rate"`
+	BlockedRate AutonomyMetric `json:"blocked_rate"`
+	// TimeToFirstEvidenceMS is the mean delay from task.Summary.CreatedAt to
+	// the first sealed evidence event; tasks without a start timestamp are excluded.
 	TimeToFirstEvidenceMS AutonomyMetric `json:"time_to_first_evidence_ms"`
 	ComputedAt            time.Time      `json:"computed_at"`
 }
@@ -64,10 +67,18 @@ func (o *Observer) QueryAutonomy(ctx context.Context, query AutonomyQuery) (Auto
 	if err != nil {
 		return AutonomyResult{}, fmt.Errorf("observe: query autonomy events: %w", err)
 	}
-	return deriveAutonomy(events, o.now().UTC()), nil
+	tasks, err := o.registry.ListTasks(ctx, taskpkg.Query{WorkspaceID: resolved.ID})
+	if err != nil {
+		return AutonomyResult{}, fmt.Errorf("observe: list autonomy task baselines: %w", err)
+	}
+	return deriveAutonomy(events, taskStartTimes(tasks, query.ProfileID), o.now().UTC()), nil
 }
 
-func deriveAutonomy(events []workspacedb.AutonomyEvent, computedAt time.Time) AutonomyResult {
+func deriveAutonomy(
+	events []workspacedb.AutonomyEvent,
+	taskStarts map[string]time.Time,
+	computedAt time.Time,
+) AutonomyResult {
 	var deliveries, rework, blocked, evidence int64
 	for _, event := range events {
 		switch event.Kind {
@@ -89,15 +100,60 @@ func deriveAutonomy(events []workspacedb.AutonomyEvent, computedAt time.Time) Au
 			int64(len(events)),
 			"events:blocked_per_delivery_or_blocked:v1",
 		),
-		// No task-start timestamp is recorded, so the evidence duration is unknown rather than zero.
-		TimeToFirstEvidenceMS: AutonomyMetric{
-			Numerator:   0,
-			Denominator: 0,
-			Sample:      evidence,
-			Source:      "events:first_evidence_duration_unavailable:v1",
-		},
-		ComputedAt: computedAt,
+		TimeToFirstEvidenceMS: metricMeanDuration(firstEvidenceDurations(events, taskStarts), evidence),
+		ComputedAt:            computedAt,
 	}
+}
+
+func taskStartTimes(tasks []taskpkg.Summary, profileID string) map[string]time.Time {
+	starts := make(map[string]time.Time, len(tasks))
+	profileID = strings.TrimSpace(profileID)
+	for _, task := range tasks {
+		if profileID != "" && task.ProfileID != profileID {
+			continue
+		}
+		if !task.CreatedAt.IsZero() {
+			starts[task.ID] = task.CreatedAt.UTC()
+		}
+	}
+	return starts
+}
+
+func firstEvidenceDurations(events []workspacedb.AutonomyEvent, starts map[string]time.Time) []int64 {
+	first := make(map[string]time.Time)
+	for _, event := range events {
+		if event.Kind != workspacedb.AutonomyEventFirstEvidence || event.TaskID == nil || event.At.IsZero() {
+			continue
+		}
+		if existing, ok := first[*event.TaskID]; !ok || event.At.Before(existing) {
+			first[*event.TaskID] = event.At
+		}
+	}
+	durations := make([]int64, 0, len(first))
+	for taskID, evidenceAt := range first {
+		startedAt, ok := starts[taskID]
+		if !ok || evidenceAt.Before(startedAt) {
+			continue
+		}
+		durations = append(durations, evidenceAt.Sub(startedAt).Milliseconds())
+	}
+	return durations
+}
+
+// metricMeanDuration reports the mean first sealed evidence delay from task.Summary.CreatedAt.
+func metricMeanDuration(durations []int64, sample int64) AutonomyMetric {
+	metric := AutonomyMetric{
+		Denominator: int64(len(durations)), Sample: sample,
+		Source: "task_summary.created_at_to_first_sealed_evidence_ms:v1",
+	}
+	for _, duration := range durations {
+		metric.Numerator += duration
+	}
+	if metric.Denominator > 0 {
+		value := float64(metric.Numerator) / float64(metric.Denominator)
+		metric.Value = &value
+	}
+	return metric
 }
 
 func metricRate(numerator, denominator, sample int64, source string) AutonomyMetric {

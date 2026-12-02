@@ -195,7 +195,41 @@ func (m *Service) RecordRunReview(
 	if err := m.recordReviewTaskEvents(ctx, preparedEvents); err != nil {
 		return RunReviewResult{}, err
 	}
+	m.recordReviewAutonomy(ctx, result)
 	return result, nil
+}
+
+func (m *Service) recordReviewAutonomy(ctx context.Context, result RunReviewResult) {
+	if result.Review.Outcome.Normalize() != RunReviewOutcomeApproved &&
+		result.Review.Outcome.Normalize() != RunReviewOutcomeRejected {
+		return
+	}
+	taskRecord, err := m.store.GetTask(ctx, result.Review.TaskID)
+	if err != nil {
+		slog.Error("task: load autonomy review task", "task_id", result.Review.TaskID, "error", err)
+		return
+	}
+	at := result.Review.ReviewedAt.UTC()
+	if at.IsZero() {
+		at = m.now().UTC()
+	}
+	base := AutonomyEvent{
+		WorkspaceID: taskRecord.WorkspaceID, ProfileID: taskRecord.ProfileID, TaskID: taskRecord.ID,
+		RunID: result.Review.RunID, At: at,
+	}
+	switch result.Review.Outcome.Normalize() {
+	case RunReviewOutcomeApproved:
+		if result.Review.DeliveryID == "" {
+			return
+		}
+		base.ID, base.Kind = "autonomy:delivery:"+result.Review.ReviewID, "delivery"
+		m.recordAutonomyEvent(ctx, base)
+		base.ID, base.Kind = "autonomy:first-evidence:"+taskRecord.ID, "first_evidence"
+		m.recordAutonomyEvent(ctx, base)
+	case RunReviewOutcomeRejected:
+		base.ID, base.Kind = "autonomy:rework:"+result.Review.ReviewID, "rework"
+		m.recordAutonomyEvent(ctx, base)
+	}
 }
 
 // BindRunReviewSession binds one persisted review request to a reviewer session.

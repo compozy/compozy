@@ -46,6 +46,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, gate Gate, in GateInput) (Verd
 	}
 	verdict := e.aggregate(gate, in, results)
 	verdict.Route = e.route(gate, verdict, in)
+	e.recordBlockedAutonomy(ctx, gate, in, verdict)
 	return verdict, nil
 }
 

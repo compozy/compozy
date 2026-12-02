@@ -770,6 +770,71 @@ func reviewManagerStoreForTest(status RunStatus) *inMemoryManagerStore {
 	return store
 }
 
+type recordingAutonomyEventRecorder struct{ events []AutonomyEvent }
+
+func (r *recordingAutonomyEventRecorder) AppendAutonomyEvent(_ context.Context, event AutonomyEvent) error {
+	r.events = append(r.events, event)
+	return nil
+}
+
+func TestRecordRunReviewRecordsAutonomyFactsOnce(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should record delivery and first evidence once for an accepted sealed review", func(t *testing.T) {
+		store := reviewManagerStoreForTest(TaskRunStatusCompleted)
+		recorder := new(recordingAutonomyEventRecorder)
+		manager := newTaskManagerForTestWithOptions(t, store, WithAutonomyEventRecorder(recorder))
+		review, _, err := manager.RequestRunReview(t.Context(), RunReviewRequest{
+			TaskID: "task-1", RunID: "run-1", Policy: ReviewPolicyAlways,
+		}, validActorContext())
+		if err != nil {
+			t.Fatalf("RequestRunReview() error = %v", err)
+		}
+		confidence := 1.0
+		req := RecordRunReviewRequest{ReviewID: review.ReviewID, RunID: review.RunID,
+			Verdict: RunReviewVerdict{Outcome: RunReviewOutcomeApproved, Confidence: &confidence,
+				Reason: "accepted", DeliveryID: "delivery-1"}}
+		if _, err := manager.RecordRunReview(t.Context(), req, validActorContext()); err != nil {
+			t.Fatalf("RecordRunReview() error = %v", err)
+		}
+		if _, err := manager.RecordRunReview(t.Context(), req, validActorContext()); err != nil {
+			t.Fatalf("RecordRunReview(replay) error = %v", err)
+		}
+		if got, want := len(recorder.events), 2; got != want {
+			t.Fatalf("autonomy event count = %d, want %d", got, want)
+		}
+		if recorder.events[0].Kind != "delivery" || recorder.events[1].Kind != "first_evidence" {
+			t.Fatalf("autonomy event kinds = %#v, want delivery then first_evidence", recorder.events)
+		}
+	})
+
+	t.Run("Should record rework for a corrected review", func(t *testing.T) {
+		store := reviewManagerStoreForTest(TaskRunStatusCompleted)
+		recorder := new(recordingAutonomyEventRecorder)
+		manager := newTaskManagerForTestWithOptions(t, store, WithAutonomyEventRecorder(recorder))
+		review, _, err := manager.RequestRunReview(t.Context(), RunReviewRequest{
+			TaskID: "task-1", RunID: "run-1", Policy: ReviewPolicyAlways,
+		}, validActorContext())
+		if err != nil {
+			t.Fatalf("RequestRunReview() error = %v", err)
+		}
+		confidence := 0.5
+		_, err = manager.RecordRunReview(
+			t.Context(),
+			RecordRunReviewRequest{ReviewID: review.ReviewID, RunID: review.RunID,
+				Verdict: RunReviewVerdict{Outcome: RunReviewOutcomeRejected, Confidence: &confidence,
+					Reason: "correct this", DeliveryID: "delivery-1", NextRoundGuidance: "correct this"}},
+			validActorContext(),
+		)
+		if err != nil {
+			t.Fatalf("RecordRunReview() error = %v", err)
+		}
+		if got, want := len(recorder.events), 1; got != want || recorder.events[0].Kind != "rework" {
+			t.Fatalf("autonomy events = %#v, want one rework", recorder.events)
+		}
+	})
+}
+
 func countEventType(events []Event, eventType string) int {
 	count := 0
 	for _, event := range events {

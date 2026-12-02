@@ -32,6 +32,7 @@ func newService(options managerOptions) *Service {
 		workAdmission:         options.workAdmission,
 		workspaceAccess:       options.workspaceAccess,
 		actionResultMaxBytes:  int(options.actionResultMaxBytes),
+		autonomyRecorder:      options.autonomyRecorder,
 		forceRateLimiter:      newForceRunRateLimiter(),
 		wakeEventIDs:          make(map[string]struct{}),
 		wakeEventOrder:        make([]string, 0, wakeEventCacheMaxEntries),
