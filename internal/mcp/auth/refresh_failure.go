@@ -136,13 +136,18 @@ func newTokenEndpointError(status int, code string, request url.Values, clientSe
 	return &tokenEndpointError{status: status, cause: cause, code: code}
 }
 
+// secretFormFields are the token request fields that carry credential material.
+var secretFormFields = []string{"refresh_token", "code", "code_verifier", "client_secret", "client_assertion"}
+
 func sanitizeOAuthErrorCode(code string, request url.Values, clientSecret string) string {
 	code = strings.TrimSpace(code)
 	if code == "" || redact.ContainsRegisteredSecret(code) || echoesSecret(code, clientSecret) {
 		return ""
 	}
-	for _, values := range request {
-		for _, value := range values {
+	// Only credential-bearing fields count; public values such as grant_type=refresh_token would
+	// otherwise withhold legitimate codes like invalid_refresh_token.
+	for _, field := range secretFormFields {
+		for _, value := range request[field] {
 			if echoesSecret(code, value) {
 				return ""
 			}

@@ -2972,6 +2972,12 @@ func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
 		if len(endpoint.code) != maxOAuthErrorCodeLength || strings.ContainsAny(endpoint.code, " \n\"") {
 			t.Fatalf("sanitized code = %q", endpoint.code)
 		}
+		for _, code := range []string{"invalid_refresh_token", "refresh_token_expired"} {
+			endpoint, _ := errors.AsType[*tokenEndpointError](newTokenEndpointError(400, code, values, ""))
+			if endpoint.code != code || !limitedRejection(endpoint) {
+				t.Fatalf("public grant_type value withheld code %q: %+v", code, endpoint)
+			}
+		}
 		endpoint, _ = errors.AsType[*tokenEndpointError](newTokenEndpointError(400, "bad code\n", values, ""))
 		if endpoint.code != "bad_code" {
 			t.Fatalf("sanitized code = %q, want bad_code", endpoint.code)
