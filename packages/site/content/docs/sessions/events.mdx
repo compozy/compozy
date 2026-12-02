@@ -14,6 +14,19 @@ Events are the durable record of a session. They drive:
 CompozyOS stores session events in a per-session SQLite database and exposes them through both query and
 SSE surfaces.
 
+## Daily conversation digests
+
+Extensions with the `conversations/day` Host API grant can request a bounded, redacted summary of
+sessions that started in a half-open `[from, to)` window. This is intentionally a digest, not a
+transcript: it includes bounded user-message and agent-summary excerpts plus recorded decisions and
+artifacts when available. It excludes raw tool-call and tool-result payloads, system prompts, SOUL,
+memory content, attachments, and all other raw transcript material.
+
+The digest is scoped to the calling extension's resolved profile and, for a workspace-bound extension,
+its bound workspace. `limit` defaults to 50 and clamps at 200; `max_bytes` defaults to 64 KiB and
+clamps at 256 KiB. The result's `total` precedes either cut, while `truncated` reports a session or
+byte-budget cut. Every included string uses the daemon redactor and `redactions` reports the count.
+
 ## Two event surfaces
 
 CompozyOS exposes two different streaming models for session work:

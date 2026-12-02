@@ -32,6 +32,7 @@ export type HostAPIMethod =
   | "automation/triggers/runs"
   | "automation/triggers/update"
   | "clarify/ask"
+  | "conversations/day"
   | "logs/list"
   | "models/list"
   | "models/refresh"
@@ -1347,6 +1348,38 @@ export interface ContextPreCompactPayload {
 export interface ControlPatch {
   deny?: boolean;
   deny_reason?: string;
+}
+
+export interface ConversationsDayParams {
+  profile_id?: string;
+  workspace_id?: string;
+  from: ISODateTime;
+  to: ISODateTime;
+  limit?: number;
+  max_bytes?: number;
+}
+
+export interface ConversationDaySession {
+  session_id: string;
+  title?: string;
+  agent?: string;
+  started_at: ISODateTime;
+  ended_at: ISODateTime;
+  message_count: number;
+  user_messages: string[];
+  agent_summary: string[];
+  decisions?: string[];
+  artifacts?: string[];
+  truncated: boolean;
+}
+
+export interface ConversationsDayResult {
+  from: ISODateTime;
+  to: ISODateTime;
+  sessions: ConversationDaySession[];
+  total: number;
+  truncated: boolean;
+  redactions: number;
 }
 
 export interface CoordinatorContext {
@@ -7176,6 +7209,10 @@ export interface HostAPIMethodMap {
   "sessions/status/get": {
     params: SessionStatusGetParams;
     result: SessionStatusResponse;
+  };
+  "conversations/day": {
+    params: ConversationsDayParams;
+    result: ConversationsDayResult;
   };
   "observe/health": {
     params: undefined;

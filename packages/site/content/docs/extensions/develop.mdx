@@ -459,6 +459,24 @@ metadata.
 The generated SDK contracts bind these result types, so code that expects an array fails at compile
 time instead of silently dropping pagination metadata.
 
+### `conversations/day` digest
+
+`conversations/day` is a `sessions:read` method for a bounded daily digest, rather than a transcript
+export. It accepts `from` and `to` as a required half-open UTC window (`[from, to)`), with optional
+`limit` and `max_bytes`. `from` must precede `to`. Omitted values default to 50 sessions and 64 KiB;
+larger values are clamped to 200 sessions and 256 KiB.
+
+The result contains `from`, `to`, `sessions`, `total`, `truncated`, and `redactions`. Each session has
+its id, optional title and agent, start/end times, message count, bounded user-message and
+agent-summary excerpts, and any already-recorded decisions or artifacts. `total` is measured
+before the limit or byte budget is applied, so callers can distinguish an empty day from a partial
+digest.
+
+Workspace-bound extensions cannot widen `workspace_id`: CompozyOS supplies their bound workspace and
+rejects a conflicting value. The profile is resolved from the extension instance. Every emitted string
+passes the daemon redactor. The digest never returns a raw tool call/result, system prompt, SOUL or
+memory content, attachment bytes, or a full transcript.
+
 ### Paged task-run results
 
 Declare `tasks/runs/result` when an extension needs the exact bytes behind a task-run `result_ref`.
