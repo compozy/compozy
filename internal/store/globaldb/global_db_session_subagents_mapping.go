@@ -62,19 +62,10 @@ func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error
 		AcknowledgedTurnID: row.AcknowledgedTurnID,
 	}
 	out.Usage = subagentUsage(row.UsageTotalTokens, row.UsageToolUses)
+	if err := hydrateSubagentMetadata(row, &out); err != nil {
+		return out, err
+	}
 	var err error
-	if out.Labels, err = unmarshalSubagentLabels(row.LabelsJson); err != nil {
-		return out, err
-	}
-	if out.ChildActivity, err = store.ParseSubagentChildActivity(row.ChildActivity); err != nil {
-		return out, err
-	}
-	if row.GitObservedAt.Valid {
-		out.Worktree.Facts.ObservedAt, err = store.ParseTimestamp(row.GitObservedAt.String)
-		if err != nil {
-			return out, err
-		}
-	}
 	out.StartedAt, err = parseOptionalSessionInputTimestamp(row.StartedAt)
 	if err != nil {
 		return out, fmt.Errorf("store: subagent StartedAt: %w", err)
@@ -95,6 +86,24 @@ func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error
 		out.Worktree = nil
 	}
 	return out, nil
+}
+
+func hydrateSubagentMetadata(row *sqlcgen.SessionSubagent, out *store.SessionSubagent) error {
+	labels, err := unmarshalSubagentLabels(row.LabelsJson)
+	if err != nil {
+		return err
+	}
+	out.Labels = labels
+	childActivity, err := store.ParseSubagentChildActivity(row.ChildActivity)
+	if err != nil {
+		return err
+	}
+	out.ChildActivity = childActivity
+	if !row.GitObservedAt.Valid {
+		return nil
+	}
+	out.Worktree.Facts.ObservedAt, err = store.ParseTimestamp(row.GitObservedAt.String)
+	return err
 }
 
 func subagentsFromSQL(rows []sqlcgen.SessionSubagent) ([]store.SessionSubagent, error) {
