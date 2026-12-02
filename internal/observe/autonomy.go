@@ -112,7 +112,8 @@ func deriveAutonomy(
 func taskStartTimes(tasks []taskpkg.Summary, profileID string) map[string]time.Time {
 	starts := make(map[string]time.Time, len(tasks))
 	profileID = strings.TrimSpace(profileID)
-	for _, task := range tasks {
+	for i := range tasks {
+		task := &tasks[i]
 		if profileID != "" && task.ProfileID != profileID {
 			continue
 		}
