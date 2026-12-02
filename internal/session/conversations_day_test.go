@@ -258,10 +258,11 @@ func TestConversationsDay(t *testing.T) {
 				Type: acp.EventTypeUserMessage, Text: fmt.Sprintf("message %d", index),
 			})
 		}
-		cappedReader := &conversationsDayRecordingReader{conversationsDayReaderStub{
+		stub := conversationsDayReaderStub{
 			infos:  []*Info{{ID: "capped", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from}},
 			events: map[string][]store.SessionEvent{"capped": events},
-		}}
+		}
+		cappedReader := &conversationsDayRecordingReader{conversationsDayReaderStub: stub}
 
 		result, err := conversationsDay(t.Context(), cappedReader, ConversationsDayParams{
 			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
