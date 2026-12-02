@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -86,16 +87,7 @@ func (h *HostAPIHandler) handleLoopsUsage(ctx context.Context, raw json.RawMessa
 		}
 		return strings.Compare(string(left.ID), string(right.ID))
 	})
-	for _, child := range children {
-		childRun, readErr := h.loopRuns.GetLoopRun(ctx, looppkg.WorkspaceID(workspace.ID), child.ID)
-		if readErr != nil || !readScope.Matches(childRun.ProfileID) {
-			result.Complete = false
-			result.Missing = append(result.Missing, string(child.ID))
-			continue
-		}
-		result.Children = append(result.Children, loopRunUsageFromRun(childRun))
-		result.TotalTokens += childRun.TokensUsed
-	}
+	h.appendLoopUsageChildren(ctx, looppkg.WorkspaceID(workspace.ID), children, readScope, &result)
 	if len(result.Children) > 0 || len(result.Missing) > 0 {
 		result.Scope = "nested"
 	}
@@ -110,25 +102,65 @@ func (h *HostAPIHandler) listLoopUsageChildren(
 ) ([]looppkg.Run, bool, error) {
 	children := make([]looppkg.Run, 0, hostAPILoopUsageChildrenPageLimit)
 	var after *looppkg.RunListPosition
-	for len(children) < hostAPILoopUsageChildrenMax {
+	for {
+		limit := hostAPILoopUsageChildrenPageLimit
+		if remaining := hostAPILoopUsageChildrenMax - len(children); remaining < limit {
+			limit = remaining
+		}
+		if limit == 0 {
+			limit = 1
+		}
 		page, err := h.loopRuns.ListLoopRuns(ctx, looppkg.RunListQuery{
 			ReadScope:       readScope,
 			WorkspaceID:     workspaceID,
 			ParentLoopRunID: parentRunID,
-			Limit:           hostAPILoopUsageChildrenPageLimit,
+			Limit:           limit,
 			After:           after,
 		})
 		if err != nil {
 			return nil, false, err
 		}
+		if len(children) == hostAPILoopUsageChildrenMax {
+			return children, len(page) > 0, nil
+		}
 		children = append(children, page...)
-		if len(page) < hostAPILoopUsageChildrenPageLimit {
+		if len(page) < limit {
 			return children, false, nil
 		}
 		last := page[len(page)-1]
 		after = &looppkg.RunListPosition{CreatedAt: last.CreatedAt, ID: last.ID}
 	}
 	return children, true, nil
+}
+
+func int64AdditionOverflows(left, right int64) bool {
+	return (right > 0 && left > math.MaxInt64-right) || (right < 0 && left < math.MinInt64-right)
+}
+
+func (h *HostAPIHandler) appendLoopUsageChildren(
+	ctx context.Context,
+	workspaceID looppkg.WorkspaceID,
+	children []looppkg.Run,
+	readScope store.ReadScope,
+	result *extensioncontract.LoopsUsageResult,
+) {
+	for index, child := range children {
+		childRun, err := h.loopRuns.GetLoopRun(ctx, workspaceID, child.ID)
+		if err != nil || !readScope.Matches(childRun.ProfileID) {
+			result.Complete = false
+			result.Missing = append(result.Missing, string(child.ID))
+			continue
+		}
+		if int64AdditionOverflows(result.TotalTokens, childRun.TokensUsed) {
+			result.Complete = false
+			for _, remainingChild := range children[index:] {
+				result.Missing = append(result.Missing, string(remainingChild.ID))
+			}
+			return
+		}
+		result.Children = append(result.Children, loopRunUsageFromRun(childRun))
+		result.TotalTokens += childRun.TokensUsed
+	}
 }
 
 func hostAPILoopUsageReadScope(ctx context.Context) store.ReadScope {

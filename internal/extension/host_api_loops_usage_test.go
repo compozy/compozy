@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -246,7 +247,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 		}
 	})
 
-	t.Run("Should mark usage incomplete when the child cap is reached", func(t *testing.T) {
+	t.Run("Should report complete usage when child count equals the cap", func(t *testing.T) {
 		t.Parallel()
 
 		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", 10, baseTime)
@@ -276,8 +277,72 @@ func TestHostAPILoopsUsage(t *testing.T) {
 		}
 		var usage extensioncontract.LoopsUsageResult
 		decodeResult(t, result, &usage)
-		if usage.Complete || !slices.Contains(usage.Missing, hostAPILoopUsageChildrenTruncated) {
+		if !usage.Complete || slices.Contains(usage.Missing, hostAPILoopUsageChildrenTruncated) ||
+			len(usage.Children) != hostAPILoopUsageChildrenMax {
+			t.Fatalf("usage = %#v, want complete usage without a truncated children marker", usage)
+		}
+	})
+
+	t.Run("Should mark usage incomplete when children exceed the cap", func(t *testing.T) {
+		t.Parallel()
+
+		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", 10, baseTime)
+		children := make([]looppkg.Run, 0, hostAPILoopUsageChildrenMax+1)
+		runs := map[string]looppkg.Run{parentKey(parent): parent}
+		for index := range hostAPILoopUsageChildrenMax + 1 {
+			child := hostAPILoopUsageRun(
+				fmt.Sprintf("child-%05d", index),
+				"ws-host-api",
+				"research",
+				1,
+				baseTime.Add(time.Duration(index+1)*time.Minute),
+			)
+			children = append(children, child)
+			runs[parentKey(child)] = child
+		}
+		env := newEnvironment(t, &hostAPILoopUsageReader{runs: runs, children: children})
+
+		result, err := env.call(t, "extension-loops", "loops/usage", map[string]any{
+			"workspace_id": env.workspaceID, "run_id": parent.ID, "include_children": true,
+		})
+		if err != nil {
+			t.Fatalf("Handle(loops/usage) error = %v", err)
+		}
+		var usage extensioncontract.LoopsUsageResult
+		decodeResult(t, result, &usage)
+		if usage.Complete || !slices.Contains(usage.Missing, hostAPILoopUsageChildrenTruncated) ||
+			len(usage.Children) != hostAPILoopUsageChildrenMax {
 			t.Fatalf("usage = %#v, want incomplete usage with a truncated children marker", usage)
+		}
+	})
+
+	t.Run("Should stop before child tokens overflow the total", func(t *testing.T) {
+		t.Parallel()
+
+		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", math.MaxInt64-1, baseTime)
+		first := hostAPILoopUsageRun("child-a", "ws-host-api", "research", 1, baseTime.Add(time.Minute))
+		overflowing := hostAPILoopUsageRun("child-b", "ws-host-api", "research", 1, baseTime.Add(2*time.Minute))
+		reader := &hostAPILoopUsageReader{
+			runs: map[string]looppkg.Run{
+				parentKey(parent):      parent,
+				parentKey(first):       first,
+				parentKey(overflowing): overflowing,
+			},
+			children: []looppkg.Run{first, overflowing},
+		}
+		env := newEnvironment(t, reader)
+
+		result, err := env.call(t, "extension-loops", "loops/usage", map[string]any{
+			"workspace_id": env.workspaceID, "run_id": parent.ID, "include_children": true,
+		})
+		if err != nil {
+			t.Fatalf("Handle(loops/usage) error = %v", err)
+		}
+		var usage extensioncontract.LoopsUsageResult
+		decodeResult(t, result, &usage)
+		if usage.Complete || usage.TotalTokens != math.MaxInt64 || len(usage.Children) != 1 ||
+			usage.Children[0].RunID != string(first.ID) || !slices.Contains(usage.Missing, string(overflowing.ID)) {
+			t.Fatalf("usage = %#v, want incomplete usage without a wrapped total", usage)
 		}
 	})
 }
