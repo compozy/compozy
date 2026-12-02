@@ -9,10 +9,10 @@ a workspace-bound caller cannot widen `workspace_id`.
 
 Every metric has `value`, `numerator`, `denominator`, `sample`, and `source`.
 
-| Metric                      | Definition                                                                         | Source                                          |
-| --------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `rework_rate`               | `rework / deliveries`                                                              | `events:rework_per_delivery:v1`                 |
-| `blocked_rate`              | `blocked / (deliveries + blocked)`                                                 | `events:blocked_per_delivery_or_blocked:v1`     |
+| Metric                      | Definition                                                                                                                                                                   | Source                                                   |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `rework_rate`               | `rework / deliveries`                                                                                                                                                        | `events:rework_per_delivery:v1`                          |
+| `blocked_rate`              | `blocked / (deliveries + blocked)`                                                                                                                                           | `events:blocked_per_delivery_or_blocked:v1`              |
 | `time_to_first_evidence_ms` | Mean milliseconds from `task.Summary.CreatedAt` to each task's first sealed evidence event. Tasks without a creation timestamp, or whose evidence predates it, are excluded. | `task_summary.created_at_to_first_sealed_evidence_ms:v1` |
 
 When a denominator is zero, `value` is JSON `null`, never `0`. `sample` is the number of filtered
