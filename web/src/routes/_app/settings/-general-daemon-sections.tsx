@@ -109,19 +109,28 @@ export function TimezoneSection({
   setDraft,
   hostTimezone,
 }: DraftSectionProps & { hostTimezone?: string }) {
+  const timezone = draft.timezone ?? "";
+  const fallbackTimezone = hostTimezone || "UTC";
   return (
     <SettingsGroup data-testid="settings-page-general-timezone" title="Time zone">
       <SettingRow
         data-testid="settings-page-general-timezone-row"
         help="Applies after CompozyOS restarts."
-        description="Agents show times in this zone. Scheduled automations use it unless Automation sets its own."
+        description={
+          timezone
+            ? "Agents show times in this zone. Scheduled automations use it unless Automation sets its own."
+            : `Not set. Agents use this machine’s time zone (${fallbackTimezone}) and scheduled automations use UTC, unless Automation sets a zone.`
+        }
         label="Your time zone"
         control={
           <TimezonePicker
             aria-label="Your time zone"
             data-testid="settings-page-general-timezone-picker"
-            value={draft.timezone ?? ""}
+            value={timezone}
             hostTimezone={hostTimezone}
+            inheritedTimezone={fallbackTimezone}
+            inheritLabel="Follow this machine’s time zone"
+            inheritedNote="this machine"
             onChange={timezone =>
               setDraft(prev => {
                 const current = prev ?? draft;

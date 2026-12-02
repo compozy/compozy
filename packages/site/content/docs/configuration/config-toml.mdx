@@ -1153,7 +1153,7 @@ browser-mode behavior.
 `timezone` is the user's time zone for CompozyOS as a whole. When it is unset, agents use an explicit
 `automation.timezone`, then the detected host zone, then `UTC`. Set it in **Settings → General → Time
 zone** or with `compozy config set --scope user defaults.timezone America/Sao_Paulo`, then restart
-CompozyOS. It belongs to the user config only: CompozyOS refuses to write it at profile or workspace
+CompozyOS. **Follow this machine’s time zone** in the same picker, or `compozy config unset --scope user defaults.timezone`, clears it. It belongs to the user config only: CompozyOS refuses to write it at profile or workspace
 scope and ignores it, with a warning, in those overlays. Agents see every other timestamp in UTC and
 convert it with the zone and offset in the `clock` block.
 

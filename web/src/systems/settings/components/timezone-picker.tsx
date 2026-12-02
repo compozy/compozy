@@ -23,6 +23,8 @@ interface TimezonePickerProps {
   inheritedTimezone?: string;
   /** Option label that clears `value`; requires `inheritedTimezone`. */
   inheritLabel?: string;
+  /** Trigger note after the inherited zone while `value` is "". */
+  inheritedNote?: string;
   /** Trigger label while `value` is "" and nothing is inherited. */
   placeholder?: string;
   onChange: (zone: string) => void;
@@ -35,6 +37,7 @@ export function TimezonePicker({
   hostTimezone,
   inheritedTimezone,
   inheritLabel,
+  inheritedNote = "inherited",
   placeholder = "Not set",
   onChange,
 }: TimezonePickerProps) {
@@ -50,7 +53,7 @@ export function TimezonePicker({
     ),
   ].sort();
   const inherits = inheritedTimezone !== undefined && inheritLabel !== undefined;
-  const label = value || (inherits ? `${inheritedTimezone} (inherited)` : placeholder);
+  const label = value || (inherits ? `${inheritedTimezone} (${inheritedNote})` : placeholder);
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);

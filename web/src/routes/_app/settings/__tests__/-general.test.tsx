@@ -508,8 +508,8 @@ describe("GeneralSettingsPage", () => {
     expect(pageState.setDraft).toHaveBeenCalledTimes(1);
   });
 
-  // Invariant: the global time zone row edits `defaults.timezone` (draft `timezone`) and offers
-  // the daemon host zone as a shortcut while the setting is unset.
+  // Invariant: the global time zone row edits `defaults.timezone` (draft `timezone`). While it is
+  // unset the row shows the host-zone fallback; the machine shortcut pins the host zone.
   it("Should write the machine time zone to the draft from the Time zone row", () => {
     let nextDraft: Envelope["config"] = envelope.config;
     pageState.setDraft.mockImplementation((update: SetStateAction<Envelope["config"] | null>) => {
@@ -518,11 +518,40 @@ describe("GeneralSettingsPage", () => {
     });
     render(<GeneralSettingsPage />);
 
-    expect(screen.getByRole("button", { name: "Your time zone" })).toHaveTextContent("Not set");
+    expect(screen.getByRole("button", { name: "Your time zone" })).toHaveTextContent(
+      "America/Sao_Paulo (this machine)"
+    );
+    expect(
+      screen.getByText(
+        "Not set. Agents use this machine’s time zone (America/Sao_Paulo) and scheduled automations use UTC, unless Automation sets a zone."
+      )
+    ).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "Use this machine’s time zone (America/Sao_Paulo)" })
     );
     expect(nextDraft.timezone).toBe("America/Sao_Paulo");
+  });
+
+  // Invariant: a saved zone can be cleared from the picker; clearing sends "" so defaults.timezone
+  // is removed and the zone follows the host fallback.
+  it("Should clear the saved time zone to follow this machine", async () => {
+    const user = userEvent.setup();
+    const saved = { ...structuredClone(envelope.config), timezone: "Asia/Tokyo" };
+    pageState.draft = saved;
+    let nextDraft: Envelope["config"] = saved;
+    pageState.setDraft.mockImplementation((update: SetStateAction<Envelope["config"] | null>) => {
+      const updated = typeof update === "function" ? update(saved) : update;
+      if (updated !== null) nextDraft = updated;
+    });
+    render(<GeneralSettingsPage />);
+
+    await user.click(screen.getByRole("button", { name: "Your time zone" }));
+    await user.click(
+      await screen.findByRole("option", {
+        name: "Follow this machine’s time zone (America/Sao_Paulo)",
+      })
+    );
+    expect(nextDraft.timezone).toBe("");
   });
 
   it("shows the disabled sampling value when the interval is 0s", () => {
