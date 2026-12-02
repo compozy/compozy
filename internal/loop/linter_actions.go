@@ -66,13 +66,9 @@ func awaitSubagentsOutputSchemaRequiresObject(schema dsl.Schema) bool {
 	if len(schema) == 0 || !isFullJSONSchema(map[string]any(schema)) {
 		return false
 	}
-	if branches, ok := schema[jsonSchemaAllOfKey].([]any); ok {
+	if branches := awaitSubagentBranchSchemas(schema[jsonSchemaAllOfKey]); len(branches) > 0 {
 		objectLike := false
-		for _, raw := range branches {
-			branch, ok := raw.(map[string]any)
-			if !ok {
-				continue
-			}
+		for _, branch := range branches {
 			kind, declared := awaitSubagentRootKind(branch)
 			if !declared {
 				if _, hasProperties := branch[jsonSchemaPropertiesKey]; hasProperties {
@@ -99,6 +95,31 @@ func awaitSubagentsOutputSchemaRequiresObject(schema dsl.Schema) bool {
 		return !hasProperties
 	}
 	return kind != jsonSchemaObjectType
+}
+
+// awaitSubagentBranchSchemas normalizes the several shapes a decoded schema
+// union can take ([]any, []map[string]any, []dsl.Schema) into branch maps.
+func awaitSubagentBranchSchemas(value any) []map[string]any {
+	switch branches := value.(type) {
+	case []any:
+		out := make([]map[string]any, 0, len(branches))
+		for _, raw := range branches {
+			if branch, ok := raw.(map[string]any); ok {
+				out = append(out, branch)
+			}
+		}
+		return out
+	case []map[string]any:
+		return branches
+	case []dsl.Schema:
+		out := make([]map[string]any, 0, len(branches))
+		for _, branch := range branches {
+			out = append(out, map[string]any(branch))
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 // awaitSubagentRootKind reports the root kind a schema declares. A union is
