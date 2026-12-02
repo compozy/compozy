@@ -38,7 +38,10 @@ import { primaryAgentFixture } from "@/systems/agent/testing";
 import { agentsListOptions } from "@/systems/agent";
 
 import { primarySessionFixture } from "../../testing";
-import type { SessionListViewModel } from "../../hooks/use-session-list-view";
+import type {
+  SessionListPinnedRead,
+  SessionListViewModel,
+} from "../../hooks/use-session-list-view";
 import type { SessionLifecycleAction } from "../../hooks/session-lifecycle-types";
 import {
   profileSessionGroups,
@@ -69,6 +72,7 @@ import { sessionWindowDrawerLogic } from "../../contexts/session-window-drawer-s
 import { sessionParentPickerStore } from "../../hooks/use-session-parent-picker";
 import { sessionScopedDetailOptions, sessionTranscriptOptions } from "../../lib/query-options";
 import { preloadSessionEntry } from "../../lib/session-entry-preload";
+import { sessionRowKey } from "../../lib/session-row-ref";
 import { subagentViewFromPayload } from "../../lib/subagent-payload";
 import { SessionListSubagentBranch } from "../session-list/session-list-subagent-branch";
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
@@ -2673,6 +2677,224 @@ describe("SessionList Pinned", () => {
     await user.click(screen.getByTestId("session-row-actions-sub"));
     expect(await screen.findByRole("menu")).toBeInTheDocument();
     expect(screen.queryByTestId("session-row-pin-sub")).not.toBeInTheDocument();
+  });
+});
+
+// Invariant (#2136): a row in Pinned (the section and the Pinned shelf) carries a location line,
+// project folder › project › session folder, with only the segments that apply and the full path
+// in its tooltip and name; the project gives way last; the regular list keeps its rows as they
+// were. The Pinned toolbar toggle switches to a shelf of pins alone and back, counting pins, and
+// an empty shelf says how to pin. Owner: SessionList through its sidebar host.
+describe("SessionList Pinned location and shelf", () => {
+  const PROJECT = primarySessionFixture.workspace_id;
+  const pinned: SessionPayload = {
+    ...primarySessionFixture,
+    id: "pinned",
+    name: "Launch plan",
+    archived_at: null,
+    state: "stopped",
+    pinned_at: "2026-11-18T09:00:00Z",
+    folder_id: "sf-releases",
+  };
+  const pinnedRead = (rows: SessionPayload[], extra: Partial<SessionListPinnedRead> = {}) => ({
+    sessions: rows,
+    loading: false,
+    failed: false,
+    more: false,
+    retry: vi.fn(),
+    ...extra,
+  });
+  const allProjects = (overrides: Partial<SessionListViewModel>): SessionListViewModel => ({
+    ...view,
+    allProjects: true,
+    badgeOf: session =>
+      workspaceBadgeIdentity(session.workspace_id, new Map([[PROJECT, "compozy"]])),
+    ...overrides,
+  });
+  const segments = (line: HTMLElement) =>
+    [...line.querySelectorAll<HTMLElement>("[data-segment]")].map(segment => [
+      segment.dataset.segment,
+      segment.textContent,
+    ]);
+
+  beforeEach(() => {
+    // The project's session folders and the profile's project folders, on any computer.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const url = new URL(input.url);
+        const json = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { "content-type": "application/json" },
+          });
+        if (url.pathname.endsWith(`/api/workspaces/${PROJECT}/session-folders`)) {
+          return json({
+            folders: [
+              {
+                id: "sf-releases",
+                name: "Releases",
+                position: 0,
+                profile_id: "default",
+                session_count: 1,
+                workspace_id: PROJECT,
+                created_at: "2026-11-18T09:00:00Z",
+                updated_at: "2026-11-18T09:00:00Z",
+              },
+            ],
+          });
+        }
+        if (url.pathname.endsWith("/api/workspace-folders")) {
+          return json({
+            folders: [workspaceFolderFixture("wf-clients", "Clients")],
+            placements: [{ workspace_id: PROJECT, folder_id: "wf-clients", position: 0 }],
+          });
+        }
+        return json({ error: "not found" }, 404);
+      })
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("Should show a pinned row's path on its own line in Pinned only, with the path in its tooltip", async () => {
+    const regular = { ...sessions[0]!, folder_id: "sf-releases" };
+    renderList({ sessions: [regular], view: allProjects({ pinned: pinnedRead([pinned]) }) });
+
+    const line = await screen.findByTestId("session-row-location-pinned");
+    await waitFor(() =>
+      expect(segments(line)).toEqual([
+        ["workspace-folder", "Clients ›"],
+        ["project", "compozy"],
+        ["session-folder", "› Releases"],
+      ])
+    );
+    const target = screen.getByTestId("session-sidebar-session-pinned");
+    expect(target.getAttribute("title")).toMatch(/^Clients › compozy › Releases\n/);
+    expect(target).toHaveAccessibleName(/in Clients › compozy › Releases/);
+    // The project moved up to the location line; the regular row keeps its badge and no line.
+    expect(screen.queryByTestId("session-row-project-pinned")).not.toBeInTheDocument();
+    expect(screen.getByTestId(`session-row-project-${regular.id}`)).toBeVisible();
+    expect(screen.queryByTestId(`session-row-location-${regular.id}`)).not.toBeInTheDocument();
+  });
+
+  it("Should let the project folder give way first, the session folder next and the project last", async () => {
+    renderList({ sessions: [], view: allProjects({ pinned: pinnedRead([pinned]) }) });
+
+    const line = await screen.findByTestId("session-row-location-pinned");
+    await waitFor(() => expect(segments(line)).toHaveLength(3));
+    const shrink = (segment: string) =>
+      Number(line.querySelector<HTMLElement>(`[data-segment="${segment}"]`)!.style.flexShrink);
+    expect(shrink("workspace-folder")).toBeGreaterThan(shrink("session-folder"));
+    expect(shrink("session-folder")).toBeGreaterThan(shrink("project"));
+    // Each separator lives in the segment that gives way, so the project never strands one.
+    expect(line.querySelector('[data-segment="project"]')).toHaveTextContent(/^compozy$/);
+  });
+
+  it("Should omit the segments that do not apply and keep a remote pin's computer", async () => {
+    const remote: SessionPayload = {
+      ...pinned,
+      id: "remote",
+      workspace_id: "ws_elsewhere",
+      folder_id: undefined,
+      computerId: "cmp_devbox",
+    };
+    const { update } = renderList({
+      sessions: [],
+      view: allProjects({
+        pinned: pinnedRead([remote], {
+          computerBySessionId: new Map([
+            [
+              sessionRowKey({ computerId: "cmp_devbox", sessionId: "remote" }),
+              {
+                id: "cmp_devbox",
+                name: "devbox",
+                platform: "linux_x86_64",
+                iconKind: "server",
+                offline: false,
+              },
+            ],
+          ]),
+        }),
+      }),
+    });
+    // Outside any project folder and session folder: the project alone, no separator.
+    const line = await screen.findByTestId("session-row-location-remote");
+    expect(segments(line)).toEqual([["project", "ws_elsewhere"]]);
+    expect(within(screen.getByTestId("session-sidebar-pinned")).getByText("devbox")).toBeVisible();
+
+    // A project's own list implies the project: the session folder alone, or no line.
+    update([], { ...view, pinned: pinnedRead([pinned]) });
+    await waitFor(() =>
+      expect(segments(screen.getByTestId("session-row-location-pinned"))).toEqual([
+        ["session-folder", "Releases"],
+      ])
+    );
+    update([], { ...view, pinned: pinnedRead([{ ...pinned, folder_id: undefined }]) });
+    expect(screen.queryByTestId("session-row-location-pinned")).not.toBeInTheDocument();
+  });
+
+  it("Should switch to the Pinned shelf and back, listing only pins with their place", async () => {
+    const user = userEvent.setup();
+    const setShelf = vi.fn();
+    const second: SessionPayload = { ...pinned, id: "pinned-2", name: "Release notes" };
+    const reorder = vi.fn();
+    const pins = pinnedRead([pinned, second], { reorder });
+    const { update } = renderList({ sessions, view: allProjects({ pinned: pins, setShelf }) });
+
+    const toggle = screen.getByTestId("session-sidebar-pinned-shelf");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("session-sidebar-pinned-shelf-count")).toHaveTextContent("2");
+    await user.click(toggle);
+    expect(setShelf).toHaveBeenLastCalledWith("pinned");
+
+    // The shelf: the pins alone, no fold header, the regular rows gone, the location kept.
+    update(sessions, allProjects({ pinned: pins, setShelf, shelf: "pinned" }));
+    expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.queryByTestId("session-sidebar-pinned-toggle")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("session-row-location-pinned-2")).toBeVisible();
+    // Pins still reorder there.
+    await user.click(screen.getByTestId("session-row-actions-pinned-2"));
+    await openSubmenu(user, await screen.findByTestId("session-row-move-pinned-2"));
+    await chooseItem(user, await screen.findByTestId("session-row-up-pinned-2"));
+    expect(reorder).toHaveBeenCalledExactlyOnceWith(["pinned-2", "pinned"]);
+
+    // Off returns to the active list; Archived or Later replaces the shelf.
+    await user.click(screen.getByTestId("session-sidebar-pinned-shelf"));
+    expect(setShelf).toHaveBeenLastCalledWith("active");
+    await user.click(screen.getByTestId("session-sidebar-archived"));
+    expect(setShelf).toHaveBeenLastCalledWith("archive");
+    update(sessions, allProjects({ pinned: undefined, setShelf, shelf: "archive" }));
+    expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+    expect(screen.queryByTestId("session-sidebar-pinned-shelf-count")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("session-sidebar-pinned-shelf"));
+    expect(setShelf).toHaveBeenLastCalledWith("pinned");
+  });
+
+  it("Should say how to pin on an empty Pinned shelf", () => {
+    renderList({
+      sessions,
+      view: {
+        ...view,
+        shelf: "pinned",
+        pinned: pinnedRead([]),
+        catalog: sessionListCatalogFixture(),
+      },
+    });
+
+    const empty = screen.getByTestId("session-sidebar-pinned-empty");
+    expect(empty).toHaveTextContent(/No pinned sessions/);
+    expect(empty).toHaveTextContent("Choose Pin to top on a session to keep it here.");
+    expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
   });
 });
 

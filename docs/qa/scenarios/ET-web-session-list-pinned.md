@@ -72,3 +72,38 @@ walked: paging past 100 pins, reload and daemon restart persistence (owned by th
 3. Confirm the remote pin displays its computer name.
 4. Scope the window to the remote computer and one project and profile. Confirm eligible pins can be reordered.
 5. Restore **All computers**. Confirm the window disables cross-computer pin reordering.
+
+## Location line and Pinned shelf (#2136)
+
+Issue #2136: a row in Pinned names where it lives on its own small line above the agent/model
+line: project folder › project › session folder (for example `Clients › compozy › Releases`).
+Segments that do not apply are left out with no stray `›`: a project outside any project folder, a
+session outside any session folder, and, in a project's own list, the project itself (the line
+then shows only the session folder, or no line). When the rail is narrow, the project folder elides
+first, then the session folder; the project name truncates last. The row tooltip starts with the
+full path, and the row's accessible name ends with "in {path}". A remote pin keeps its computer
+label on the agent/model line. Rows outside Pinned are unchanged. The folder names come from the
+session-folder and project-folder reads the list already uses; no new API.
+
+The toolbar has a **Pinned** toggle beside Archived and Later, with the pin count when known. It is
+mutually exclusive with them; turning it on shows only the pins with their subtrees, in pin order,
+with their location lines and the usual reorder verbs, and turning it off returns to the active
+list. With nothing pinned it reads "No pinned sessions in {profile} yet." with "Choose Pin to top on
+a session to keep it here.". The shelf is per window and never persisted, like Archived and Later:
+a reload starts on the active list.
+
+An archived or parked pin is not listed in the Pinned section, the Pinned shelf or the toggle count
+(the Pinned read asks for the active population), and comes back at its pin position on Unarchive or
+Back from Later, without a reload; the pin itself is kept.
+
+Walk (#2136): in All projects, put a project in a project folder, a session in a session folder of
+that project, and pin it; confirm the three segments, then narrow the rail and confirm the project
+stays readable while the folders elide; hover for the full path. Pin a session outside any folder
+in a project outside any project folder and confirm only the project shows. Focus one project and
+confirm the line shows only the session folder. Turn on Pinned, reorder two pins with Move up,
+turn it off, then archive a pin and confirm it leaves Pinned and the count, and Unarchive it.
+
+Owning coverage: `session-row-location.test.ts` (segment selection), the SessionList "Pinned location
+and shelf" suite (line, tooltip, truncation order, omission, computer label, shelf switching, empty
+shelf), `use-session-list-pinned-read.test.tsx` (archive and Later leave and return), and the
+SessionSidebar/Pinned stories.

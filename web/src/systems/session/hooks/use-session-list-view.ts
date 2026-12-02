@@ -299,6 +299,8 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
 
   const showAutomation = sidebar.showAutomation;
   const shelf = sidebar.shelf;
+  // The Pinned shelf shows the Pinned read alone: the groups and rows below it are not read.
+  const listed = enabled && shelf !== "pinned";
   const groupFilters = sessionListGroupFiltersFor(
     remoteSearch,
     options.worktreeId,
@@ -315,7 +317,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     search: remoteSearch,
     worktreeId: options.worktreeId,
     pinned: groupFilters.pinned,
-    enabled,
+    enabled: listed,
     computerId,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
   });
@@ -358,7 +360,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     },
     { groupFilters, sort: preferences.sort, shelf },
     folders,
-    enabled && flat,
+    listed && flat,
     search
   );
   const totals = useSessionListTotals({

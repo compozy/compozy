@@ -4,12 +4,17 @@ import {
   Bookmark,
   ChevronsDownUp,
   ChevronsUpDown,
+  Pin,
   type LucideIcon,
 } from "@compozy/ui/icons";
 
 import { Button, Icon, Toggle, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
 
-import { SESSION_ARCHIVED_COPY, SESSION_LATER_COPY } from "../../lib/session-toolbar-copy";
+import {
+  SESSION_ARCHIVED_COPY,
+  SESSION_LATER_COPY,
+  SESSION_PINNED_COPY,
+} from "../../lib/session-toolbar-copy";
 
 interface ToolbarToggleCopy {
   controlName: string;
@@ -151,6 +156,35 @@ export function SessionLaterToggle({
       busy={false}
       onChange={onLaterChange}
       slot="session-later-toggle"
+      testId={testId}
+    />
+  );
+}
+
+export interface SessionPinnedToggleProps {
+  pinned: boolean;
+  onPinnedChange: (pinned: boolean) => void;
+  /** Pins the list's Pinned read holds; `undefined` while it is not read (the archive, Later). */
+  count?: number;
+  testId: string;
+}
+
+/** Session-list contents: the active catalog, or only the pinned sessions (#2136). */
+export function SessionPinnedToggle({
+  pinned,
+  onPinnedChange,
+  count,
+  testId,
+}: SessionPinnedToggleProps) {
+  return (
+    <ToolbarToggle
+      copy={SESSION_PINNED_COPY}
+      count={count}
+      icon={Pin}
+      on={pinned}
+      busy={false}
+      onChange={onPinnedChange}
+      slot="session-pinned-toggle"
       testId={testId}
     />
   );

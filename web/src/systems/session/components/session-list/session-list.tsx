@@ -24,6 +24,7 @@ import type {
   SessionListViewModel,
 } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
+import { sessionListPinnedToggleCount } from "../../lib/session-list-pinned";
 import { buildSessionListThreads, countThreadSessions } from "../../lib/session-list-threads";
 import { SESSION_LIST_NEW_FOLDER_MULTI_COMPUTER_NOTE } from "../../lib/session-list-view-helpers";
 import { sessionThreadFolds } from "../../lib/session-sidebar-scope";
@@ -249,6 +250,7 @@ function SessionListCore({
     computerLayoutOption,
   } = listComputerControls(multi, view);
 
+  const pinnedShelf = view.shelf === "pinned";
   const pinnedSection = (
     <SessionListPinned
       view={view}
@@ -261,6 +263,7 @@ function SessionListCore({
       onSelectSession={onSelectSession}
       sessionActions={sessionActions}
       testIdPrefix={testIdPrefix}
+      shelf={pinnedShelf}
     />
   );
   const folders = useSessionListFolderLayout(view, threads, filtering);
@@ -314,6 +317,10 @@ function SessionListCore({
             computerLayout={computerLayoutOption}
             disableAlwaysOnCreate={isRemoteOrMulti}
             laterCount={effectiveLaterCount}
+            pinnedCount={sessionListPinnedToggleCount(
+              multi?.multiComputerPinned ?? view.pinned,
+              filtering
+            )}
             view={view}
             onNewSession={toolbarNewSession}
             {...toolbarNewFolder}
@@ -338,7 +345,15 @@ function SessionListCore({
             />
           ) : null}
           <SessionListStatus disconnected={disconnected} view={view} />
-          {isRemoteOrMulti && multi ? (
+          {pinnedShelf ? (
+            // The Pinned shelf lists the pins alone, on every computer in scope (#2136).
+            <div
+              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pt-0.5"
+              data-session-list-scroll
+            >
+              {pinnedSection}
+            </div>
+          ) : isRemoteOrMulti && multi ? (
             <SessionListMultiComputerBody
               bulk={bulk}
               collapsedThreads={collapsedThreads}
@@ -460,6 +475,7 @@ function sessionListVisibleCount(
   filter: string
 ): number | null {
   const pinned = view.pinned?.sessions.length ?? 0;
+  if (view.shelf === "pinned") return pinned;
   if (view.groupBy === "none") return countThreadSessions(threads) + pinned;
   if (filter) return null;
   return view.groups.reduce((sum, group) => sum + group.total, pinned);
