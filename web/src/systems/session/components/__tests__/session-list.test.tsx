@@ -38,10 +38,8 @@ import { primaryAgentFixture } from "@/systems/agent/testing";
 import { agentsListOptions } from "@/systems/agent";
 
 import { primarySessionFixture } from "../../testing";
-import type {
-  SessionListPinnedRead,
-  SessionListViewModel,
-} from "../../hooks/use-session-list-view";
+import type { MultiComputerPinnedRead } from "../../hooks/use-multi-computer-pinned";
+import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionLifecycleAction } from "../../hooks/session-lifecycle-types";
 import {
   profileSessionGroups,
@@ -2686,7 +2684,7 @@ describe("SessionList Pinned", () => {
 // were. The Pinned toolbar toggle switches to a shelf of pins alone and back, counting pins, and
 // an empty shelf says how to pin. Owner: SessionList through its sidebar host.
 describe("SessionList Pinned location and shelf", () => {
-  const PROJECT = primarySessionFixture.workspace_id;
+  const PROJECT = primarySessionFixture.workspace_id ?? "";
   const pinned: SessionPayload = {
     ...primarySessionFixture,
     id: "pinned",
@@ -2696,7 +2694,7 @@ describe("SessionList Pinned location and shelf", () => {
     pinned_at: "2026-11-18T09:00:00Z",
     folder_id: "sf-releases",
   };
-  const pinnedRead = (rows: SessionPayload[], extra: Partial<SessionListPinnedRead> = {}) => ({
+  const pinnedRead = (rows: SessionPayload[], extra: Partial<MultiComputerPinnedRead> = {}) => ({
     sessions: rows,
     loading: false,
     failed: false,
