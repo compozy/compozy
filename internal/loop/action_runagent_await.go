@@ -7,9 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/compozy/compozy/internal/loop/dsl"
 )
 
 const defaultAwaitSubagentsTimeout = 30 * time.Minute
+
+var awaitSubagentAggregateFields = []string{"subagents", "subagents_complete", "await_timed_out"}
 
 type runAgentAwaitOutput struct {
 	Text              string                  `json:"text"`
@@ -37,17 +41,18 @@ func (e *RunAgentActionExecutor) awaitSubagents(
 	outerCtx context.Context,
 	workspaceID WorkspaceID,
 	sessionID string,
+	awaiter ActionSubagentAwaiter,
 ) ([]ActionSubagentSummary, bool, bool, error) {
-	updates, unsubscribe, err := e.subagentAwaiter.SubscribeHostSubagents(awaitCtx, sessionID)
+	updates, unsubscribe, err := awaiter.SubscribeHostSubagents(awaitCtx, sessionID)
 	if err != nil {
 		return nil, false, false, fmt.Errorf("subscribe host subagents: %w", err)
 	}
 	defer unsubscribe()
 
-	subagents, err := e.subagentAwaiter.ListHostSubagents(awaitCtx, workspaceID, sessionID)
+	subagents, err := awaiter.ListHostSubagents(awaitCtx, workspaceID, sessionID)
 	if err != nil {
 		if awaitCtx.Err() != nil {
-			return e.finalizeAwaitOnExit(outerCtx, awaitCtx, workspaceID, sessionID, nil)
+			return e.finalizeAwaitOnExit(outerCtx, awaitCtx, workspaceID, sessionID, awaiter, nil, false)
 		}
 		return nil, false, false, fmt.Errorf("list host subagents: %w", err)
 	}
@@ -55,21 +60,21 @@ func (e *RunAgentActionExecutor) awaitSubagents(
 	if allTerminal {
 		return subagents, allCompleted, false, nil
 	}
-	if stopped, stopErr := e.subagentAwaiter.IsSessionStopped(awaitCtx, sessionID); stopErr == nil && stopped {
-		return e.relistStoppedSessionSubagents(awaitCtx, workspaceID, sessionID, subagents)
+	if stopped, stopErr := awaiter.IsSessionStopped(awaitCtx, sessionID); stopErr == nil && stopped {
+		return e.relistStoppedSessionSubagents(awaitCtx, workspaceID, sessionID, awaiter, subagents)
 	}
 
 	for {
 		select {
 		case _, ok := <-updates:
 			if !ok {
-				return e.finalizeAwaitOnExit(outerCtx, awaitCtx, workspaceID, sessionID, subagents)
+				return e.finalizeAwaitOnExit(outerCtx, awaitCtx, workspaceID, sessionID, awaiter, subagents, true)
 			}
 			drainSubagentUpdates(updates)
-			current, listErr := e.subagentAwaiter.ListHostSubagents(awaitCtx, workspaceID, sessionID)
+			current, listErr := awaiter.ListHostSubagents(awaitCtx, workspaceID, sessionID)
 			if listErr != nil {
 				if awaitCtx.Err() != nil {
-					return e.finalizeAwaitOnExit(outerCtx, awaitCtx, workspaceID, sessionID, subagents)
+					return e.finalizeAwaitOnExit(outerCtx, awaitCtx, workspaceID, sessionID, awaiter, subagents, true)
 				}
 				return nil, false, false, fmt.Errorf("list host subagents: %w", listErr)
 			}
@@ -78,11 +83,11 @@ func (e *RunAgentActionExecutor) awaitSubagents(
 			if allTerminal {
 				return subagents, allCompleted, false, nil
 			}
-			if stopped, stopErr := e.subagentAwaiter.IsSessionStopped(awaitCtx, sessionID); stopErr == nil && stopped {
-				return e.relistStoppedSessionSubagents(awaitCtx, workspaceID, sessionID, subagents)
+			if stopped, stopErr := awaiter.IsSessionStopped(awaitCtx, sessionID); stopErr == nil && stopped {
+				return e.relistStoppedSessionSubagents(awaitCtx, workspaceID, sessionID, awaiter, subagents)
 			}
 		case <-awaitCtx.Done():
-			return e.finalizeAwaitOnExit(outerCtx, awaitCtx, workspaceID, sessionID, subagents)
+			return e.finalizeAwaitOnExit(outerCtx, awaitCtx, workspaceID, sessionID, awaiter, subagents, true)
 		}
 	}
 }
@@ -91,9 +96,10 @@ func (e *RunAgentActionExecutor) relistStoppedSessionSubagents(
 	ctx context.Context,
 	workspaceID WorkspaceID,
 	sessionID string,
+	awaiter ActionSubagentAwaiter,
 	fallback []ActionSubagentSummary,
 ) ([]ActionSubagentSummary, bool, bool, error) {
-	if latest, err := e.subagentAwaiter.ListHostSubagents(ctx, workspaceID, sessionID); err == nil {
+	if latest, err := awaiter.ListHostSubagents(ctx, workspaceID, sessionID); err == nil {
 		fallback = latest
 	}
 	_, allCompleted := evaluateSubagents(fallback)
@@ -105,15 +111,22 @@ func (e *RunAgentActionExecutor) finalizeAwaitOnExit(
 	awaitCtx context.Context,
 	workspaceID WorkspaceID,
 	sessionID string,
+	awaiter ActionSubagentAwaiter,
 	fallback []ActionSubagentSummary,
+	observed bool,
 ) ([]ActionSubagentSummary, bool, bool, error) {
 	if outerCtx.Err() != nil && !errors.Is(outerCtx.Err(), context.DeadlineExceeded) {
 		return nil, false, false, outerCtx.Err()
 	}
 	readCtx, cancelRead := context.WithTimeout(context.WithoutCancel(outerCtx), actionCancelMaxWait)
 	defer cancelRead()
-	if latest, err := e.subagentAwaiter.ListHostSubagents(readCtx, workspaceID, sessionID); err == nil {
+	if latest, err := awaiter.ListHostSubagents(readCtx, workspaceID, sessionID); err == nil {
 		fallback = latest
+		observed = true
+	}
+	if !observed {
+		timedOut := errors.Is(awaitCtx.Err(), context.DeadlineExceeded)
+		return fallback, false, timedOut, nil
 	}
 	_, allCompleted := evaluateSubagents(fallback)
 	timedOut := errors.Is(awaitCtx.Err(), context.DeadlineExceeded)
@@ -188,16 +201,55 @@ func mergeSubagentAwaitOutput(
 		}
 		return data, nil
 	}
-	payload := map[string]any{}
+	payload := map[string]json.RawMessage{}
 	if err := json.Unmarshal(structured, &payload); err != nil {
 		return nil, fmt.Errorf("decode run-agent structured output for subagent merge: %w", err)
 	}
-	payload["subagents"] = subagents
-	payload["subagents_complete"] = complete
-	payload["await_timed_out"] = timedOut
+	if payload == nil {
+		payload = map[string]json.RawMessage{}
+	}
+	for _, key := range awaitSubagentAggregateFields {
+		if _, exists := payload[key]; exists {
+			return nil, fmt.Errorf("run-agent structured output declares reserved await-subagents field %q", key)
+		}
+	}
+	for key, value := range map[string]any{
+		"subagents":          subagents,
+		"subagents_complete": complete,
+		"await_timed_out":    timedOut,
+	} {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, fmt.Errorf("marshal run-agent await field %q: %w", key, err)
+		}
+		payload[key] = encoded
+	}
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("marshal run-agent await output: %w", err)
 	}
 	return data, nil
+}
+
+func awaitSubagentAggregateSchema() dsl.Schema {
+	return dsl.Schema{
+		"type": "object",
+		"properties": dsl.Schema{
+			"subagents": dsl.Schema{
+				"type": "array",
+				"items": dsl.Schema{
+					"type": "object",
+					"properties": dsl.Schema{
+						"id":          "string",
+						"status":      "string",
+						"tokens_used": "integer",
+					},
+					"required": []string{"id", "status", "tokens_used"},
+				},
+			},
+			"subagents_complete": "boolean",
+			"await_timed_out":    "boolean",
+		},
+		"required": awaitSubagentAggregateFields,
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
@@ -66,7 +67,10 @@ func (a *loopActionSubagentAwaiter) ListHostSubagents(
 			if !isHostMediatedSubagent(row) {
 				continue
 			}
-			tokensUsed := a.childSessionTokens(ctx, *row.ChildSessionID)
+			tokensUsed := int64(0)
+			if row.ChildSessionID != nil {
+				tokensUsed = a.childSessionTokens(ctx, *row.ChildSessionID)
+			}
 			summaries = append(summaries, summarizeHostSubagent(row, tokensUsed))
 		}
 		if page.NextCursor == "" {
@@ -83,14 +87,29 @@ func (a *loopActionSubagentAwaiter) SubscribeHostSubagents(
 	if a == nil || a.subscriber == nil {
 		return nil, nil, errors.New("daemon: subagent update subscriber is unavailable")
 	}
-	rawCh, cancel, err := a.subscriber.SubscribeSubagentUpdates(ctx, strings.TrimSpace(parentSessionID))
+	adapterCtx, cancelAdapter := context.WithCancel(ctx)
+	rawCh, cancelUpstream, err := a.subscriber.SubscribeSubagentUpdates(adapterCtx, strings.TrimSpace(parentSessionID))
 	if err != nil {
+		cancelAdapter()
 		return nil, nil, err
 	}
 	out := make(chan looppkg.ActionSubagentUpdate)
+	done := make(chan struct{})
+	var cleanupOnce sync.Once
 	go func() {
+		defer close(done)
 		defer close(out)
-		for update := range rawCh {
+		for {
+			var update session.SubagentUpdate
+			var ok bool
+			select {
+			case <-adapterCtx.Done():
+				return
+			case update, ok = <-rawCh:
+				if !ok {
+					return
+				}
+			}
 			if !update.Removed && !isHostMediatedSubagent(update.Subagent.SessionSubagent) {
 				continue
 			}
@@ -100,12 +119,19 @@ func (a *loopActionSubagentAwaiter) SubscribeHostSubagents(
 			}
 			select {
 			case out <- mapped:
-			case <-ctx.Done():
+			case <-adapterCtx.Done():
 				return
 			}
 		}
 	}()
-	return out, cancel, nil
+	cleanup := func() {
+		cleanupOnce.Do(func() {
+			cancelAdapter()
+			cancelUpstream()
+			<-done
+		})
+	}
+	return out, cleanup, nil
 }
 
 func (a *loopActionSubagentAwaiter) IsSessionStopped(
@@ -162,7 +188,7 @@ func isHostMediatedSubagent(row store.SessionSubagent) bool {
 	if row.Origin != store.SubagentOriginDelegated {
 		return false
 	}
-	return row.ChildSessionID != nil && strings.TrimSpace(*row.ChildSessionID) != ""
+	return true
 }
 
 func summarizeHostSubagent(row store.SessionSubagent, tokensUsed int64) looppkg.ActionSubagentSummary {

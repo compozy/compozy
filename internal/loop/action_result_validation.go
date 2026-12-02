@@ -17,7 +17,7 @@ func ValidateActionRunResult(run task.Run, result task.RunResult) error {
 	if err != nil {
 		return err
 	}
-	if len(meta.OutputSchema) == 0 {
+	if len(meta.OutputSchema) == 0 && !meta.AwaitSubagents {
 		return nil
 	}
 	if result.CoordinatorControl != nil {
@@ -27,6 +27,10 @@ func ValidateActionRunResult(run task.Run, result task.RunResult) error {
 	if len(payload) == 0 {
 		return actionInvalidOutputError(fmt.Errorf("run-agent result is empty"))
 	}
-	_, err = ValidateActionStructured(meta.OutputSchema, ActionPromptResult{Structured: payload})
+	schema := meta.OutputSchema
+	if meta.AwaitSubagents {
+		schema = awaitSubagentAggregateSchema()
+	}
+	_, err = ValidateActionStructured(schema, ActionPromptResult{Structured: payload})
 	return err
 }

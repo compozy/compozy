@@ -21,10 +21,14 @@ func completedRunAgentOutputFailure(node dsl.Node, payload json.RawMessage) *Act
 		)
 		return &failure
 	}
-	if len(params.OutputSchema) == 0 {
+	if len(params.OutputSchema) == 0 && !params.AwaitSubagents {
 		return nil
 	}
-	_, err = ValidateActionStructured(params.OutputSchema, ActionPromptResult{Structured: payload})
+	schema := params.OutputSchema
+	if params.AwaitSubagents {
+		schema = awaitSubagentAggregateSchema()
+	}
+	_, err = ValidateActionStructured(schema, ActionPromptResult{Structured: payload})
 	if err == nil {
 		return nil
 	}

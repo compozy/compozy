@@ -12,17 +12,18 @@ import (
 )
 
 type actionRegistryConfig struct {
-	runtime         tools.Registry
-	runAgent        ActionExecutor
-	runLoop         ActionExecutor
-	transform       ActionExecutor
-	goal            ActionExecutor
-	sessionBinder   ActionSessionBinder
-	subagentAwaiter ActionSubagentAwaiter
-	loopStarter     ActionLoopStarter
-	eventReader     ActionEventRangeReader
-	toolWorkspace   ActionToolWorkspaceRootResolver
-	maxResultBytes  int64
+	runtime                 tools.Registry
+	runAgent                ActionExecutor
+	runLoop                 ActionExecutor
+	transform               ActionExecutor
+	goal                    ActionExecutor
+	sessionBinder           ActionSessionBinder
+	subagentAwaiter         ActionSubagentAwaiter
+	subagentAwaiterResolver ActionSubagentAwaiterResolver
+	loopStarter             ActionLoopStarter
+	eventReader             ActionEventRangeReader
+	toolWorkspace           ActionToolWorkspaceRootResolver
+	maxResultBytes          int64
 }
 
 // ActionRegistryOption configures the loop action registry.
@@ -67,6 +68,16 @@ func WithActionSessionBinder(binder ActionSessionBinder) ActionRegistryOption {
 func WithActionSubagentAwaiter(awaiter ActionSubagentAwaiter) ActionRegistryOption {
 	return func(cfg *actionRegistryConfig) {
 		cfg.subagentAwaiter = awaiter
+	}
+}
+
+// ActionSubagentAwaiterResolver resolves host-mediated subagent observation when a run starts.
+type ActionSubagentAwaiterResolver func() ActionSubagentAwaiter
+
+// WithActionSubagentAwaiterResolver wires subagent observation that becomes available after registry boot.
+func WithActionSubagentAwaiterResolver(resolver ActionSubagentAwaiterResolver) ActionRegistryOption {
+	return func(cfg *actionRegistryConfig) {
+		cfg.subagentAwaiterResolver = resolver
 	}
 }
 
@@ -146,8 +157,9 @@ func NewActionRegistry(runtime tools.Registry, opts ...ActionRegistryOption) (*A
 	}
 	if cfg.runAgent == nil {
 		cfg.runAgent = &RunAgentActionExecutor{
-			binder:          cfg.sessionBinder,
-			subagentAwaiter: cfg.subagentAwaiter,
+			binder:                  cfg.sessionBinder,
+			subagentAwaiter:         cfg.subagentAwaiter,
+			subagentAwaiterResolver: cfg.subagentAwaiterResolver,
 		}
 	}
 	return &ActionRegistry{

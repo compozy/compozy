@@ -13,8 +13,9 @@ import (
 
 // RunAgentActionExecutor binds an ACP session and prompts a profile-backed agent.
 type RunAgentActionExecutor struct {
-	binder          ActionSessionBinder
-	subagentAwaiter ActionSubagentAwaiter
+	binder                  ActionSessionBinder
+	subagentAwaiter         ActionSubagentAwaiter
+	subagentAwaiterResolver ActionSubagentAwaiterResolver
 }
 
 type runAgentSessionBindInput struct {
@@ -50,7 +51,8 @@ func (e *RunAgentActionExecutor) Execute(
 	if spec.AwaitTimeoutMS < 0 {
 		return ActionRawResult{}, fmt.Errorf("%w: await_timeout_ms must be non-negative", ErrValidation)
 	}
-	if spec.AwaitSubagents && e.subagentAwaiter == nil {
+	awaiter := e.resolveSubagentAwaiter()
+	if spec.AwaitSubagents && awaiter == nil {
 		return ActionRawResult{}, reasonError(
 			ReasonCodeActionDependencyMissing,
 			ErrActionDependencyMissing,
@@ -97,11 +99,23 @@ func (e *RunAgentActionExecutor) Execute(
 	}
 	awaitCtx, cancelAwait := awaitContextWithTimeout(runCtx, spec.AwaitTimeoutMS)
 	defer cancelAwait()
-	subagents, complete, timedOut, err := e.awaitSubagents(awaitCtx, ctx, in.WorkspaceID, binding.SessionID)
+	subagents, complete, timedOut, err := e.awaitSubagents(
+		awaitCtx, ctx, in.WorkspaceID, binding.SessionID, awaiter,
+	)
 	if err != nil {
 		return ActionRawResult{}, err
 	}
 	return rawFromPromptWithSubagents(binding, promptResult, structured, resolvedRuntime, subagents, complete, timedOut)
+}
+
+func (e *RunAgentActionExecutor) resolveSubagentAwaiter() ActionSubagentAwaiter {
+	if e == nil {
+		return nil
+	}
+	if e.subagentAwaiterResolver != nil {
+		return e.subagentAwaiterResolver()
+	}
+	return e.subagentAwaiter
 }
 
 func (e *RunAgentActionExecutor) executePromptTurn(

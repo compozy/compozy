@@ -99,7 +99,13 @@ func (c *lintContext) actionOutputSchema(node dsl.Node) (refs.Schema, bool) {
 	case dsl.ActionRunAgent:
 		params, err := decodeRunAgentNodeParams(node.Params)
 		// Invalid params expose no trustworthy output schema, so downstream reference checks stop here.
-		if err != nil || len(params.OutputSchema) == 0 {
+		if err != nil {
+			return nil, false
+		}
+		if len(params.OutputSchema) == 0 {
+			if params.AwaitSubagents {
+				return awaitSubagentReferenceSchema(), true
+			}
 			return nil, false
 		}
 		schema := convertSchema(params.OutputSchema)
@@ -169,8 +175,14 @@ func addAwaitSubagentReferenceFields(schema refs.Schema) {
 		}
 		target = props
 	}
-	if _, exists := target["subagents"]; !exists {
-		target["subagents"] = map[string]any{
+	for key, value := range awaitSubagentReferenceSchema() {
+		target[key] = value
+	}
+}
+
+func awaitSubagentReferenceSchema() refs.Schema {
+	return refs.Schema{
+		"subagents": map[string]any{
 			jsonSchemaTypeKey: jsonSchemaArrayType,
 			jsonSchemaItemsKey: map[string]any{
 				jsonSchemaTypeKey: jsonSchemaObjectType,
@@ -180,13 +192,9 @@ func addAwaitSubagentReferenceFields(schema refs.Schema) {
 					"tokens_used": map[string]any{jsonSchemaTypeKey: jsonSchemaIntegerType},
 				},
 			},
-		}
-	}
-	if _, exists := target["subagents_complete"]; !exists {
-		target["subagents_complete"] = jsonSchemaBooleanType
-	}
-	if _, exists := target["await_timed_out"]; !exists {
-		target["await_timed_out"] = jsonSchemaBooleanType
+		},
+		"subagents_complete": jsonSchemaBooleanType,
+		"await_timed_out":    jsonSchemaBooleanType,
 	}
 }
 

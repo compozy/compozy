@@ -306,6 +306,23 @@ func TestActionSchemaAndJSONInternalsShouldCoverStructuredExtraction(t *testing.
 		}
 	})
 
+	t.Run("Should validate the await aggregate separately from a closed agent schema", func(t *testing.T) {
+		t.Parallel()
+
+		metadata := json.RawMessage(
+			`{"generation":1,"node_id":"worker","item_index":0,"attempt":1,"epoch":0,"await_subagents":true,` +
+				`"output_schema":{"type":"object","properties":{"answer":{"type":"string"}},` +
+				`"required":["answer"],"additionalProperties":false}}`,
+		)
+		run := task.Run{ID: "run-worker", RunKind: task.RunKindWorker, LoopRunID: "looprun-worker", Metadata: metadata}
+		result := task.RunResult{Value: json.RawMessage(
+			`{"answer":"done","subagents":[],"subagents_complete":true,"await_timed_out":false}`,
+		)}
+		if err := ValidateActionRunResult(run, result); err != nil {
+			t.Fatalf("ValidateActionRunResult() error = %v", err)
+		}
+	})
+
 	t.Run("Should normalize nested shorthand schema", func(t *testing.T) {
 		t.Parallel()
 

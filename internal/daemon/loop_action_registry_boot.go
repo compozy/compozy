@@ -44,11 +44,15 @@ func newBootLoopActionRegistry(
 			return starter
 		}}),
 	}
-	if state != nil && state.subagents != nil {
-		actionOptions = append(actionOptions, looppkg.WithActionSubagentAwaiter(
-			newLoopActionSubagentAwaiter(state.subagents, state.sessions, state.logger),
-		))
-	}
+	actionOptions = append(
+		actionOptions,
+		looppkg.WithActionSubagentAwaiterResolver(func() looppkg.ActionSubagentAwaiter {
+			if state == nil || state.subagents == nil {
+				return nil
+			}
+			return newLoopActionSubagentAwaiter(state.subagents, state.sessions, state.logger)
+		}),
+	)
 	if goalStore, ok := store.(loopGoalProductionStore); ok && state.sessions != nil {
 		productionRuntime := newLoopGoalProductionRuntime(
 			goalStore,

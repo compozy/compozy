@@ -42,6 +42,43 @@ func TestLoopActionSubagentAwaiterExcludesProviderNativeSubagents(t *testing.T) 
 	}
 }
 
+func TestLoopActionSubagentAwaiterIncludesFailedDelegationWithoutChildSession(t *testing.T) {
+	t.Parallel()
+
+	failed := store.SessionSubagent{
+		ID: "failed-before-session", Origin: store.SubagentOriginDelegated, Status: store.SubagentStatusFailed,
+	}
+	service := &loopActionSubagentServiceStub{page: store.SubagentPage{Items: []store.SessionSubagent{failed}}}
+	awaiter := newLoopActionSubagentAwaiter(service, nil, nil)
+
+	subagents, err := awaiter.ListHostSubagents(t.Context(), looppkg.WorkspaceID("ws-1"), "parent")
+	if err != nil {
+		t.Fatalf("ListHostSubagents() error = %v", err)
+	}
+	if len(subagents) != 1 {
+		t.Fatalf("ListHostSubagents() = %#v, want one failed delegation", subagents)
+	}
+	if !subagents[0].Terminal || subagents[0].Completed || subagents[0].TokensUsed != 0 {
+		t.Fatalf("subagent = %#v, want terminal failed delegation with zero tokens", subagents[0])
+	}
+}
+
+func TestLoopActionSubagentAwaiterCleanupStopsForwarder(t *testing.T) {
+	t.Parallel()
+
+	updates := make(chan session.SubagentUpdate)
+	service := &loopActionSubagentServiceStub{updates: updates}
+	awaiter := newLoopActionSubagentAwaiter(service, nil, nil)
+	observed, cleanup, err := awaiter.SubscribeHostSubagents(t.Context(), "parent")
+	if err != nil {
+		t.Fatalf("SubscribeHostSubagents() error = %v", err)
+	}
+	cleanup()
+	if _, ok := <-observed; ok {
+		t.Fatal("SubscribeHostSubagents() left its forwarding channel open after cleanup")
+	}
+}
+
 type loopActionSubagentServiceStub struct {
 	session.SubagentService
 	page    store.SubagentPage

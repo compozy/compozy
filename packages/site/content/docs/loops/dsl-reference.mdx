@@ -198,7 +198,7 @@ Existing runs keep their pinned definitions and stored results.
 
 Set `await_subagents: true` to keep the node running until its host-mediated subagents settle. The default is `false`. Provider-native subagents are excluded. `await_timeout_ms` defaults to `0`, which uses the node or run timeout; a positive value sets a shorter wait, bounded by that timeout. Negative values are invalid. If neither timeout exists, the wait is bounded to 30 minutes.
 
-When enabled, the result adds `subagents` (an array of objects containing only `id`, `status`, and `tokens_used`), `subagents_complete`, and `await_timed_out`. A failed child makes `subagents_complete` false without failing the node. A timeout returns current states without stopping children. No subagents yields an empty array and `subagents_complete: true`. Structured output retains its fields, except that these three result keys are replaced.
+When enabled, the result adds `subagents` (an array of objects containing only `id`, `status`, and `tokens_used`), `subagents_complete`, and `await_timed_out`. These are reserved result keys and `output_schema` may not declare them. A failed child makes `subagents_complete` false without failing the node. A timeout returns current states; when the node finalizes, its bound parent session stops and that session's governed children stop with it. No subagents yields an empty array and `subagents_complete: true`. Structured output retains its fields alongside the aggregate keys.
 
 A `run-agent` node with an `output_schema` publishes typed output, so the next node can reference
 `nodes.<id>.output.<field>` — the type-safe chaining pattern.

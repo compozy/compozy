@@ -1,8 +1,10 @@
 package loop
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 
 type awaitTestObserver struct {
 	lists         [][]ActionSubagentSummary
+	listErrors    []error
 	updates       chan ActionSubagentUpdate
 	stopped       bool
 	calls         int
@@ -24,9 +27,15 @@ func (f *awaitTestObserver) ListHostSubagents(
 	_ WorkspaceID,
 	_ string,
 ) ([]ActionSubagentSummary, error) {
-	i := min(f.calls, len(f.lists)-1)
+	i := f.calls
 	f.calls++
-	return f.lists[i], nil
+	if i < len(f.listErrors) && f.listErrors[i] != nil {
+		return nil, f.listErrors[i]
+	}
+	if len(f.lists) == 0 {
+		return nil, nil
+	}
+	return f.lists[min(i, len(f.lists)-1)], nil
 }
 
 func (f *awaitTestObserver) SubscribeHostSubagents(
@@ -73,6 +82,7 @@ func TestAwaitSubagentsStates(t *testing.T) {
 				t.Context(),
 				"",
 				"parent",
+				f,
 			)
 			if err != nil || complete != tc.complete || timedOut != tc.timeout {
 				t.Fatalf("await = %v, %v, %v", complete, timedOut, err)
@@ -87,7 +97,7 @@ func TestAwaitSubagentsStates(t *testing.T) {
 func TestMergeSubagentAwaitStructuredOutput(t *testing.T) {
 	raw, err := mergeSubagentAwaitOutput(
 		ActionPromptResult{Text: "ignored", TokensUsed: 99},
-		json.RawMessage(`{"answer":42,"subagents":"old"}`),
+		json.RawMessage(`{"answer":9007199254740993}`),
 		[]ActionSubagentSummary{{ID: "a", Status: "completed", TokensUsed: 7, Terminal: true, Completed: true}},
 		true,
 		false,
@@ -95,18 +105,57 @@ func TestMergeSubagentAwaitStructuredOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !bytes.Contains(raw, []byte(`"answer":9007199254740993`)) {
+		t.Fatalf("output = %s, want exact integer", raw)
+	}
 	var got map[string]any
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]any{
-		"answer":             float64(42),
+		"answer":             float64(9007199254740993),
 		"subagents":          []any{map[string]any{"id": "a", "status": "completed", "tokens_used": float64(7)}},
 		"subagents_complete": true,
 		"await_timed_out":    false,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("output = %#v, want %#v", got, want)
+	}
+}
+
+func TestMergeSubagentAwaitStructuredOutputShouldHandleNull(t *testing.T) {
+	raw, err := mergeSubagentAwaitOutput(
+		ActionPromptResult{}, json.RawMessage(`null`), nil, false, true,
+	)
+	if err != nil {
+		t.Fatalf("mergeSubagentAwaitOutput() error = %v", err)
+	}
+	var output runAgentAwaitOutput
+	if err := json.Unmarshal(raw, &output); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if output.SubagentsComplete || !output.AwaitTimedOut {
+		t.Fatalf("aggregate = %#v, want incomplete timed-out output", output)
+	}
+}
+
+func TestAwaitSubagentsShouldRemainIncompleteWhenNoListSucceeds(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	awaiter := &awaitTestObserver{
+		updates:    make(chan ActionSubagentUpdate),
+		listErrors: []error{errors.New("unavailable"), errors.New("unavailable")},
+	}
+	_, complete, timedOut, err := (&RunAgentActionExecutor{}).awaitSubagents(
+		ctx, t.Context(), "", "parent", awaiter,
+	)
+	if err != nil {
+		t.Fatalf("awaitSubagents() error = %v", err)
+	}
+	if complete || timedOut {
+		t.Fatalf("awaitSubagents() = complete:%v timed_out:%v, want false:false", complete, timedOut)
 	}
 }
 
@@ -164,7 +213,14 @@ func TestRunAgentExecuteWithAwaitSubagentsAddsAwaitMetadata(t *testing.T) {
 		}}},
 		updates: make(chan ActionSubagentUpdate),
 	}
-	executor := &RunAgentActionExecutor{binder: binder, subagentAwaiter: awaiter}
+	resolverCalls := 0
+	executor := &RunAgentActionExecutor{
+		binder: binder,
+		subagentAwaiterResolver: func() ActionSubagentAwaiter {
+			resolverCalls++
+			return awaiter
+		},
+	}
 
 	got, err := executor.Execute(t.Context(), dsl.Node{
 		ID: "agent",
@@ -195,5 +251,8 @@ func TestRunAgentExecuteWithAwaitSubagentsAddsAwaitMetadata(t *testing.T) {
 			output.SubagentsComplete,
 			output.AwaitTimedOut,
 		)
+	}
+	if resolverCalls != 1 {
+		t.Fatalf("awaiter resolver calls = %d, want 1", resolverCalls)
 	}
 }

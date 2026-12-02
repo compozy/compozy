@@ -43,6 +43,34 @@ func (c *lintContext) lintRunAgentNode(node dsl.Node) {
 	if params.AwaitTimeoutMS < 0 {
 		c.add(node.ID, refs.CodeUnresolvablePath, "run-agent params.await_timeout_ms must be non-negative")
 	}
+	if params.AwaitSubagents {
+		if field := awaitSubagentAggregateField(params.OutputSchema); field != "" {
+			c.add(
+				node.ID,
+				refs.CodeUnresolvablePath,
+				"run-agent output_schema may not declare reserved await-subagents field %q",
+				field,
+			)
+		}
+	}
+}
+
+func awaitSubagentAggregateField(schema dsl.Schema) string {
+	if len(schema) == 0 {
+		return ""
+	}
+	fields := map[string]any(schema)
+	if properties, ok := fields[jsonSchemaPropertiesKey].(map[string]any); ok {
+		fields = properties
+	} else if properties, ok := fields[jsonSchemaPropertiesKey].(dsl.Schema); ok {
+		fields = map[string]any(properties)
+	}
+	for _, field := range awaitSubagentAggregateFields {
+		if _, exists := fields[field]; exists {
+			return field
+		}
+	}
+	return ""
 }
 
 func (c *lintContext) lintRunLoopNode(node dsl.Node) {
