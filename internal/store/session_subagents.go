@@ -174,6 +174,8 @@ type SubagentWorktreeState struct {
 }
 
 // WorktreeState returns the optional checkout state as a value, safe for shared rows.
+//
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s SessionSubagent) WorktreeState() SubagentWorktreeState {
 	if s.Worktree == nil {
 		return SubagentWorktreeState{}
