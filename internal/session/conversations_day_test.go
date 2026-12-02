@@ -313,7 +313,10 @@ func TestConversationsDay(t *testing.T) {
 			t.Fatalf("conversationsDay() error = %v", err)
 		}
 		if !slices.Contains(toolBoundaryReader.query.Types, acp.EventTypeToolCall) ||
-			!slices.Contains(toolBoundaryReader.query.Types, acp.EventTypeToolResult) || !toolBoundaryReader.query.Forward {
+			!slices.Contains(
+				toolBoundaryReader.query.Types,
+				acp.EventTypeToolResult,
+			) || !toolBoundaryReader.query.Forward {
 			t.Fatalf("tool-boundary query = %#v, want tool events requested as boundaries", toolBoundaryReader.query)
 		}
 		if len(result.Sessions) != 1 || len(result.Sessions[0].AgentSummary) != 2 ||
