@@ -77,14 +77,7 @@ func awaitSubagentsOutputSchemaRequiresObject(schema dsl.Schema) bool {
 		if len(branches) == 0 {
 			continue
 		}
-		allowsObject := false
-		for _, branch := range branches {
-			if awaitSubagentSchemaAllowsObject(branch) {
-				allowsObject = true
-				break
-			}
-		}
-		if !allowsObject {
+		if !slices.ContainsFunc(branches, awaitSubagentSchemaAllowsObject) {
 			return true
 		}
 	}
