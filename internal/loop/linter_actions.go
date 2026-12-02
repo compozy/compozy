@@ -67,21 +67,91 @@ func awaitSubagentsOutputSchemaRequiresObject(schema dsl.Schema) bool {
 	if len(schema) == 0 || !isFullJSONSchema(map[string]any(schema)) {
 		return false
 	}
-	for _, branch := range awaitSubagentBranchSchemas(schema[jsonSchemaAllOfKey]) {
-		if !awaitSubagentSchemaAllowsObject(branch) {
-			return true
+	return !awaitSubagentSchemaAllowsObject(map[string]any(schema))
+}
+
+// awaitSubagentSchemaAllowsObject reports whether a schema can validate a JSON
+// object, walking compositions: every allOf branch must allow an object, while
+// anyOf and oneOf need at least one branch that can.
+func awaitSubagentSchemaAllowsObject(schema map[string]any) bool {
+	for _, branch := range awaitSubagentComposition(schema[jsonSchemaAllOfKey]) {
+		if !branch.allowsObject() {
+			return false
 		}
 	}
 	for _, unionKey := range []string{jsonSchemaAnyOfKey, jsonSchemaOneOfKey} {
-		branches := awaitSubagentBranchSchemas(schema[unionKey])
+		branches := awaitSubagentComposition(schema[unionKey])
 		if len(branches) == 0 {
 			continue
 		}
-		if !slices.ContainsFunc(branches, awaitSubagentSchemaAllowsObject) {
-			return true
+		allows := slices.ContainsFunc(branches, func(branch awaitSubagentBranch) bool {
+			return branch.allowsObject()
+		})
+		if !allows {
+			return false
 		}
 	}
-	return !awaitSubagentSchemaAllowsObject(map[string]any(schema))
+	kinds := awaitSubagentRootKinds(schema)
+	if len(kinds) == 0 {
+		return true
+	}
+	return slices.Contains(kinds, jsonSchemaObjectType)
+}
+
+// awaitSubagentBranch is one composition branch: a schema or a JSON Schema
+// boolean form, where true admits everything and false admits nothing.
+type awaitSubagentBranch struct {
+	schema  map[string]any
+	boolean *bool
+}
+
+func (b awaitSubagentBranch) allowsObject() bool {
+	if b.boolean != nil {
+		return *b.boolean
+	}
+	return awaitSubagentSchemaAllowsObject(b.schema)
+}
+
+// awaitSubagentComposition normalizes the shapes a decoded composition can take.
+func awaitSubagentComposition(value any) []awaitSubagentBranch {
+	switch branches := value.(type) {
+	case []any:
+		out := make([]awaitSubagentBranch, 0, len(branches))
+		for _, raw := range branches {
+			if branch, ok := awaitSubagentCompositionBranch(raw); ok {
+				out = append(out, branch)
+			}
+		}
+		return out
+	case []map[string]any:
+		out := make([]awaitSubagentBranch, 0, len(branches))
+		for _, branch := range branches {
+			out = append(out, awaitSubagentBranch{schema: branch})
+		}
+		return out
+	case []dsl.Schema:
+		out := make([]awaitSubagentBranch, 0, len(branches))
+		for _, branch := range branches {
+			out = append(out, awaitSubagentBranch{schema: map[string]any(branch)})
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func awaitSubagentCompositionBranch(raw any) (awaitSubagentBranch, bool) {
+	switch value := raw.(type) {
+	case map[string]any:
+		return awaitSubagentBranch{schema: value}, true
+	case dsl.Schema:
+		return awaitSubagentBranch{schema: map[string]any(value)}, true
+	case bool:
+		flag := value
+		return awaitSubagentBranch{boolean: &flag}, true
+	default:
+		return awaitSubagentBranch{}, false
+	}
 }
 
 // awaitSubagentBranchSchemas normalizes the several shapes a decoded schema
@@ -111,16 +181,6 @@ func awaitSubagentBranchSchemas(value any) []map[string]any {
 	default:
 		return nil
 	}
-}
-
-// awaitSubagentSchemaAllowsObject reports whether a schema can validate a JSON
-// object: a declared kind set that admits object, or no declared kind at all.
-func awaitSubagentSchemaAllowsObject(schema map[string]any) bool {
-	kinds := awaitSubagentRootKinds(schema)
-	if len(kinds) == 0 {
-		return true
-	}
-	return slices.Contains(kinds, jsonSchemaObjectType)
 }
 
 // awaitSubagentRootKinds returns the root kinds a schema declares.
