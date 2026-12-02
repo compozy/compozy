@@ -35,7 +35,7 @@ func (h *HostAPIHandler) handleObserveAutonomy(ctx context.Context, raw json.Raw
 		ctx,
 		observepkg.AutonomyQuery{
 			WorkspaceID: workspaceID,
-			ProfileID:   params.ProfileID,
+			ProfileID:   hostAPIProfileID(ctx),
 			From:        params.From,
 			To:          params.To,
 		},

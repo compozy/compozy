@@ -1,9 +1,11 @@
 package observe
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	taskpkg "github.com/compozy/compozy/internal/task"
 )
@@ -51,6 +53,47 @@ func TestDeriveAutonomy(t *testing.T) {
 		assertMetric(t, result.BlockedRate, 1.0/3.0, 1, 3)
 		assertMetric(t, result.TimeToFirstEvidenceMS, 300000, 300000, 1)
 	})
+}
+
+func TestQueryAutonomyProfileScope(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	foreignProfileID := "profile-foreign"
+	seedObserveProfile(t, h.registry, foreignProfileID, h.now)
+	db, err := workspacedb.Open(t.Context(), workspacedb.Options{
+		HomeDir: h.home.HomeDir, WorkspaceID: h.workspaceID, WorkspaceRoot: h.workspace,
+	})
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+	if err := db.AppendAutonomyEvent(t.Context(), workspacedb.AutonomyEvent{
+		ID:          "foreign-delivery",
+		WorkspaceID: h.workspaceID,
+		ProfileID:   &foreignProfileID,
+		Kind:        workspacedb.AutonomyEventDelivery,
+		At:          h.now,
+	}); err != nil {
+		t.Fatalf("AppendAutonomyEvent() error = %v", err)
+	}
+
+	result, err := h.observer.QueryAutonomy(t.Context(), AutonomyQuery{
+		WorkspaceID: h.workspaceID,
+		ProfileID:   store.DefaultProfileID,
+	})
+	if err != nil {
+		t.Fatalf("QueryAutonomy() error = %v", err)
+	}
+	if result.ReworkRate.Sample != 0 || result.ReworkRate.Value != nil ||
+		result.BlockedRate.Sample != 0 || result.BlockedRate.Value != nil ||
+		result.TimeToFirstEvidenceMS.Sample != 0 || result.TimeToFirstEvidenceMS.Value != nil {
+		t.Fatalf("QueryAutonomy() = %#v, want empty metrics for the caller profile", result)
+	}
 }
 
 func assertMetric(t *testing.T, metric AutonomyMetric, want float64, numerator, denominator int64) {

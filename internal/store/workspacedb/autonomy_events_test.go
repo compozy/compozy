@@ -51,10 +51,10 @@ func TestAutonomyEvents(t *testing.T) {
 			HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir(),
 		})
 		for _, event := range []AutonomyEvent{
-			{ID: "before", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at.Add(-time.Hour)},
-			{ID: "inside", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at},
-			{ID: "after", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at.Add(time.Hour)},
-			{ID: "foreign", WorkspaceID: "workspace-b", Kind: AutonomyEventDelivery, At: at},
+			{ID: "before", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at.Add(-time.Hour), RunID: testStringPointer("run-before")},
+			{ID: "inside", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at, RunID: testStringPointer("run-inside")},
+			{ID: "after", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at.Add(time.Hour), RunID: testStringPointer("run-after")},
+			{ID: "foreign", WorkspaceID: "workspace-b", Kind: AutonomyEventDelivery, At: at, RunID: testStringPointer("run-foreign")},
 		} {
 			if err := db.AppendAutonomyEvent(t.Context(), event); err != nil {
 				t.Fatalf("AppendAutonomyEvent(%q) error = %v", event.ID, err)

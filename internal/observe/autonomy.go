@@ -39,7 +39,7 @@ type AutonomyResult struct {
 }
 
 // QueryAutonomy derives auditable metrics from immutable workspace autonomy events.
-func (o *Observer) QueryAutonomy(ctx context.Context, query AutonomyQuery) (AutonomyResult, error) {
+func (o *Observer) QueryAutonomy(ctx context.Context, query AutonomyQuery) (result AutonomyResult, err error) {
 	if o == nil || o.workspaceResolver == nil {
 		return AutonomyResult{}, errors.New("observe: workspace resolver is required")
 	}
@@ -58,7 +58,11 @@ func (o *Observer) QueryAutonomy(ctx context.Context, query AutonomyQuery) (Auto
 	if err != nil {
 		return AutonomyResult{}, fmt.Errorf("observe: open autonomy workspace database: %w", err)
 	}
-	defer db.Close(context.WithoutCancel(ctx))
+	defer func() {
+		if closeErr := db.Close(context.WithoutCancel(ctx)); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("observe: close autonomy workspace database: %w", closeErr))
+		}
+	}()
 	storeQuery := workspacedb.AutonomyQuery{WorkspaceID: resolved.ID, From: query.From, To: query.To}
 	if profileID := strings.TrimSpace(query.ProfileID); profileID != "" {
 		storeQuery.ProfileID = &profileID
