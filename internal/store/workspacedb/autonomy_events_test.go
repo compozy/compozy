@@ -15,10 +15,10 @@ func TestAutonomyEvents(t *testing.T) {
 		})
 		base := AutonomyEvent{
 			WorkspaceID: "workspace-a", Kind: AutonomyEventBlocked, At: at,
-			RunID: testStringPointer("run-1"),
+			RunID: new("run-1"),
 		}
 		first := base
-		first.ID, first.SourceID = "blocked-quality", testStringPointer("quality:1")
+		first.ID, first.SourceID = "blocked-quality", new("quality:1")
 		if err := db.AppendAutonomyEvent(t.Context(), first); err != nil {
 			t.Fatalf("AppendAutonomyEvent(first) error = %v", err)
 		}
@@ -26,7 +26,7 @@ func TestAutonomyEvents(t *testing.T) {
 			t.Fatalf("AppendAutonomyEvent(replay) error = %v", err)
 		}
 		second := base
-		second.ID, second.SourceID = "blocked-security", testStringPointer("security:1")
+		second.ID, second.SourceID = "blocked-security", new("security:1")
 		if err := db.AppendAutonomyEvent(t.Context(), second); err != nil {
 			t.Fatalf("AppendAutonomyEvent(second) error = %v", err)
 		}
@@ -51,10 +51,10 @@ func TestAutonomyEvents(t *testing.T) {
 			HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir(),
 		})
 		for _, event := range []AutonomyEvent{
-			{ID: "before", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at.Add(-time.Hour), RunID: testStringPointer("run-before")},
-			{ID: "inside", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at, RunID: testStringPointer("run-inside")},
-			{ID: "after", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at.Add(time.Hour), RunID: testStringPointer("run-after")},
-			{ID: "foreign", WorkspaceID: "workspace-b", Kind: AutonomyEventDelivery, At: at, RunID: testStringPointer("run-foreign")},
+			{ID: "before", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at.Add(-time.Hour), RunID: new("run-before")},
+			{ID: "inside", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at, RunID: new("run-inside")},
+			{ID: "after", WorkspaceID: "workspace-a", Kind: AutonomyEventDelivery, At: at.Add(time.Hour), RunID: new("run-after")},
+			{ID: "foreign", WorkspaceID: "workspace-b", Kind: AutonomyEventDelivery, At: at, RunID: new("run-foreign")},
 		} {
 			if err := db.AppendAutonomyEvent(t.Context(), event); err != nil {
 				t.Fatalf("AppendAutonomyEvent(%q) error = %v", event.ID, err)
@@ -71,5 +71,3 @@ func TestAutonomyEvents(t *testing.T) {
 		}
 	})
 }
-
-func testStringPointer(value string) *string { return &value }
