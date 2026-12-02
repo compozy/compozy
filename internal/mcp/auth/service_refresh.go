@@ -199,13 +199,20 @@ func (s *Service) serializedRefresh(
 		// rejectRefresh already recorded the failure with the deletion.
 		return status, false, nil
 	}
-	if !errors.Is(err, ErrTokenMutationStale) && !errors.Is(err, context.Canceled) {
-		failure := newRefreshFailure(err, target.refreshAttempts, false, s.now())
-		if recordErr := s.generation.recordRefreshFailure(cfg.Target, generation, failure); recordErr != nil {
-			return Status{}, false, errors.Join(err, recordErr)
-		}
-	}
+	return s.retryLater(cfg, target, generation, err, definitive)
+}
+
+// retryLater records a renewal that may still recover and schedules its backed-off retry.
+func (s *Service) retryLater(
+	cfg ServerConfig, target *targetMutationGeneration, generation uint64, err error, definitive bool,
+) (Status, bool, error) {
 	if !errors.Is(err, ErrTokenMutationStale) {
+		if !errors.Is(err, context.Canceled) {
+			failure := newRefreshFailure(err, target.refreshAttempts, false, s.now())
+			if recordErr := s.generation.recordRefreshFailure(cfg.Target, generation, failure); recordErr != nil {
+				return Status{}, false, errors.Join(err, recordErr)
+			}
+		}
 		delay := s.refreshBackoff
 		for attempt := 1; attempt < target.refreshAttempts && delay < s.refreshBackoffMax; attempt++ {
 			delay = min(delay*2, s.refreshBackoffMax)
