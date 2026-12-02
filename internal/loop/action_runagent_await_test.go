@@ -6,24 +6,38 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/loop/dsl"
 )
 
 type awaitTestObserver struct {
-	lists   [][]ActionSubagentSummary
-	updates chan ActionSubagentUpdate
-	stopped bool
-	calls   int
+	lists         [][]ActionSubagentSummary
+	updates       chan ActionSubagentUpdate
+	stopped       bool
+	calls         int
+	subscriptions int
+	stops         int
 }
 
-func (f *awaitTestObserver) ListHostSubagents(_ context.Context, _ WorkspaceID, _ string) ([]ActionSubagentSummary, error) {
+func (f *awaitTestObserver) ListHostSubagents(
+	_ context.Context,
+	_ WorkspaceID,
+	_ string,
+) ([]ActionSubagentSummary, error) {
 	i := min(f.calls, len(f.lists)-1)
 	f.calls++
 	return f.lists[i], nil
 }
-func (f *awaitTestObserver) SubscribeHostSubagents(_ context.Context, _ string) (<-chan ActionSubagentUpdate, func(), error) {
+
+func (f *awaitTestObserver) SubscribeHostSubagents(
+	_ context.Context,
+	_ string,
+) (<-chan ActionSubagentUpdate, func(), error) {
+	f.subscriptions++
 	return f.updates, func() {}, nil
 }
 func (f *awaitTestObserver) IsSessionStopped(_ context.Context, _ string) (bool, error) {
+	f.stops++
 	return f.stopped, nil
 }
 
@@ -54,7 +68,12 @@ func TestAwaitSubagentsStates(t *testing.T) {
 				ctx, cancel = context.WithTimeout(ctx, time.Millisecond)
 				defer cancel()
 			}
-			got, complete, timedOut, err := (&RunAgentActionExecutor{subagentAwaiter: f}).awaitSubagents(ctx, t.Context(), "", "parent")
+			got, complete, timedOut, err := (&RunAgentActionExecutor{subagentAwaiter: f}).awaitSubagents(
+				ctx,
+				t.Context(),
+				"",
+				"parent",
+			)
 			if err != nil || complete != tc.complete || timedOut != tc.timeout {
 				t.Fatalf("await = %v, %v, %v", complete, timedOut, err)
 			}
@@ -66,7 +85,13 @@ func TestAwaitSubagentsStates(t *testing.T) {
 }
 
 func TestMergeSubagentAwaitStructuredOutput(t *testing.T) {
-	raw, err := mergeSubagentAwaitOutput(ActionPromptResult{Text: "ignored", TokensUsed: 99}, json.RawMessage(`{"answer":42,"subagents":"old"}`), []ActionSubagentSummary{{ID: "a", Status: "completed", TokensUsed: 7, Terminal: true, Completed: true}}, true, false)
+	raw, err := mergeSubagentAwaitOutput(
+		ActionPromptResult{Text: "ignored", TokensUsed: 99},
+		json.RawMessage(`{"answer":42,"subagents":"old"}`),
+		[]ActionSubagentSummary{{ID: "a", Status: "completed", TokensUsed: 7, Terminal: true, Completed: true}},
+		true,
+		false,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +99,101 @@ func TestMergeSubagentAwaitStructuredOutput(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"answer": float64(42), "subagents": []any{map[string]any{"id": "a", "status": "completed", "tokens_used": float64(7)}}, "subagents_complete": true, "await_timed_out": false}
+	want := map[string]any{
+		"answer":             float64(42),
+		"subagents":          []any{map[string]any{"id": "a", "status": "completed", "tokens_used": float64(7)}},
+		"subagents_complete": true,
+		"await_timed_out":    false,
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("output = %#v, want %#v", got, want)
+	}
+}
+
+func TestRunAgentExecuteWithoutAwaitSubagentsPreservesPromptResult(t *testing.T) {
+	t.Parallel()
+
+	binder := &internalSessionBinder{
+		binding: ActionSessionBinding{SessionID: "sess-default"},
+		results: []ActionPromptResult{{
+			Text: "agent result", EventStartSeq: 2, EventEndSeq: 3, TokensUsed: 7,
+		}},
+	}
+	awaiter := &awaitTestObserver{}
+	executor := &RunAgentActionExecutor{binder: binder, subagentAwaiter: awaiter}
+
+	got, err := executor.Execute(t.Context(), dsl.Node{
+		ID: "agent",
+		Params: dsl.NodeParams{
+			"agent":  "planner",
+			"prompt": "Summarize the work",
+		},
+	}, ActionExecutionInput{WorkspaceID: "ws-default"})
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	want := rawFromPromptResult(
+		binder.binding,
+		ActionPromptResult{Text: "agent result", EventStartSeq: 2, EventEndSeq: 3, TokensUsed: 7},
+		nil,
+		ResolvedRuntime{},
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Execute() = %#v, want %#v", got, want)
+	}
+	if awaiter.calls != 0 || awaiter.subscriptions != 0 || awaiter.stops != 0 {
+		t.Fatalf(
+			"awaiter calls = list:%d subscribe:%d stopped:%d, want none",
+			awaiter.calls,
+			awaiter.subscriptions,
+			awaiter.stops,
+		)
+	}
+}
+
+func TestRunAgentExecuteWithAwaitSubagentsAddsAwaitMetadata(t *testing.T) {
+	t.Parallel()
+
+	binder := &internalSessionBinder{
+		binding: ActionSessionBinding{SessionID: "sess-await"},
+		results: []ActionPromptResult{{Text: "agent result", TokensUsed: 7}},
+	}
+	awaiter := &awaitTestObserver{
+		lists: [][]ActionSubagentSummary{{{
+			ID: "child", Status: "completed", TokensUsed: 4, Terminal: true, Completed: true,
+		}}},
+		updates: make(chan ActionSubagentUpdate),
+	}
+	executor := &RunAgentActionExecutor{binder: binder, subagentAwaiter: awaiter}
+
+	got, err := executor.Execute(t.Context(), dsl.Node{
+		ID: "agent",
+		Params: dsl.NodeParams{
+			"agent":           "planner",
+			"prompt":          "Summarize the work",
+			"await_subagents": true,
+		},
+	}, ActionExecutionInput{WorkspaceID: "ws-await"})
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got.Text != "agent result" {
+		t.Fatalf("Text = %q, want agent result", got.Text)
+	}
+	var output runAgentAwaitOutput
+	if err := json.Unmarshal(got.Structured, &output); err != nil {
+		t.Fatalf("json.Unmarshal(Structured) error = %v", err)
+	}
+	if !reflect.DeepEqual(output.Subagents, []ActionSubagentSummary{{
+		ID: "child", Status: "completed", TokensUsed: 4, Terminal: true, Completed: true,
+	}}) {
+		t.Fatalf("Subagents = %#v", output.Subagents)
+	}
+	if !output.SubagentsComplete || output.AwaitTimedOut {
+		t.Fatalf(
+			"await metadata = complete:%v timed_out:%v, want true:false",
+			output.SubagentsComplete,
+			output.AwaitTimedOut,
+		)
 	}
 }
