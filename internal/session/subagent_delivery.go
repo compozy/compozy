@@ -42,6 +42,7 @@ func subagentParentAcceptsWake(info *Info) bool {
 		(info.State == StateStopped && (info.StopReason == store.StopShutdown || info.StopReason == store.StopAgentCrashed)))
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) planDelivery(ctx context.Context, row store.SessionSubagent) error {
 	snap, err := s.runtime.Snapshot(ctx, row.ParentSessionID)
 	if err != nil && !errors.Is(err, ErrSessionNotFound) {
@@ -113,16 +114,18 @@ func (s *subagentService) claim(ctx context.Context, parent string, ids []string
 			return err
 		}
 		var available []string
-		for _, row := range pending {
-			s.publish(ctx, row)
+		for i := range pending {
+			row := &pending[i]
+			s.publish(ctx, *row)
 			if !s.deletingDelivery(row.ID) {
 				available = append(available, row.ID)
 			}
 		}
 		return s.claim(ctx, parent, available)
 	}
-	for _, row := range rows {
-		s.publish(ctx, row)
+	for i := range rows {
+		row := &rows[i]
+		s.publish(ctx, *row)
 	}
 	if wake.InputEntryID != "" {
 		return s.rewriteWake(ctx, wake, rows)
@@ -143,7 +146,8 @@ func subagentWakeText(rows []store.SessionSubagent) string {
 		return cmp.Or(a.SettledAt.Compare(*b.SettledAt), cmp.Compare(a.ID, b.ID))
 	})
 	var lines []string
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		title := strings.Join(strings.Fields(strings.ReplaceAll(row.Title, "\"", "'")), " ")
 		line := fmt.Sprintf("Subagent %q (%s) finished: %s.", title, row.ID, row.Status)
 		if row.Isolation == SubagentIsolationWorktree && row.WorktreeState().Branch != "" {
@@ -167,7 +171,8 @@ func subagentWakeText(rows []store.SessionSubagent) string {
 }
 func subagentWakeMeta(rows []store.SessionSubagent) acp.PromptSyntheticMeta {
 	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		ids = append(ids, row.ID)
 	}
 	return acp.PromptSyntheticMeta{Kind: subagentWakeKind, SubagentIDs: ids, Reason: "subagent_settled"}
@@ -191,7 +196,8 @@ func canSteerSubagentWake(parent subagentSnapshot, rows []store.SessionSubagent)
 	if !parent.Active || !parent.CanSteer || parent.UserSteer {
 		return false
 	}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.WakePolicy != store.SubagentWakePolicyAlways {
 			return false
 		}
