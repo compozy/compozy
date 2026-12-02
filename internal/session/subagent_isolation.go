@@ -275,7 +275,7 @@ func (s *subagentService) failIsolatedDelegation(
 	return Subagent{}, errors.Join(public, cleanupErr)
 }
 func (s *subagentService) recoverIsolation(ctx context.Context, row store.SessionSubagent) error {
-	retained, err := s.compensateIsolation(ctx, &row, "")
+	retained, err := s.compensateIsolation(ctx, row, "")
 	if err != nil {
 		return err
 	}

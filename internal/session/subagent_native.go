@@ -263,7 +263,7 @@ func (s *subagentService) interruptNative(ctx context.Context, parent, turn stri
 			(turn != "" && row.ParentTurnID != turn) {
 			continue
 		}
-		if err := s.finalizeInterruptedNative(ctx, row); err != nil {
+		if err := s.finalizeInterruptedNative(ctx, *row); err != nil {
 			return err
 		}
 		changed = true

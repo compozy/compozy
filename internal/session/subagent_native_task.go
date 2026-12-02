@@ -446,7 +446,7 @@ func groupNativeReplayRows(rows []store.SessionSubagent, perTurn bool) [][]store
 			index[key] = at
 			groups = append(groups, nil)
 		}
-		groups[at] = append(groups[at], row)
+		groups[at] = append(groups[at], *row)
 	}
 	return groups
 }
