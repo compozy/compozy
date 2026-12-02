@@ -1,11 +1,12 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -122,11 +123,11 @@ func conversationsDaySelected(
 			selected = append(selected, info)
 		}
 	}
-	sort.Slice(selected, func(i, j int) bool {
-		if selected[i].CreatedAt.Equal(selected[j].CreatedAt) {
-			return selected[i].ID < selected[j].ID
+	slices.SortFunc(selected, func(a, b *Info) int {
+		if createdAt := a.CreatedAt.Compare(b.CreatedAt); createdAt != 0 {
+			return createdAt
 		}
-		return selected[i].CreatedAt.Before(selected[j].CreatedAt)
+		return cmp.Compare(a.ID, b.ID)
 	})
 	return selected, nil
 }
