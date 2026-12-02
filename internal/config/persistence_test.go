@@ -175,6 +175,36 @@ func TestEditConfigOverlayTimezoneWrites(t *testing.T) {
 		}
 	})
 
+	t.Run("Should repair a mistyped stored zone with set and unset", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, workspaceRoot := setup(t)
+		target, err := ResolveConfigWriteTarget(homePaths, workspaceRoot, WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		const mistyped = "[automation]\ntimezone = 123\n"
+		writeFile(t, homePaths.ConfigFile, mistyped)
+		cfg, err := EditConfigOverlay(homePaths, workspaceRoot, target, setZone("automation", "UTC"))
+		if err != nil || cfg.Automation.Timezone != "UTC" {
+			t.Fatalf("EditConfigOverlay(set UTC) = %q, %v; want the repaired UTC zone", cfg.Automation.Timezone, err)
+		}
+
+		writeFile(t, homePaths.ConfigFile, mistyped)
+		cfg, err = EditConfigOverlay(homePaths, workspaceRoot, target, func(editor *OverlayEditor) error {
+			return editor.Delete([]string{"automation", "timezone"})
+		})
+		if err != nil || cfg.Automation.Timezone != "" {
+			t.Fatalf("EditConfigOverlay(unset) = %q, %v; want the key removed", cfg.Automation.Timezone, err)
+		}
+
+		writeFile(t, homePaths.ConfigFile, mistyped)
+		_, err = EditConfigOverlay(homePaths, workspaceRoot, target, setZone("automation", "Mars/Olympus"))
+		if err == nil || !strings.Contains(err.Error(), "automation.timezone is invalid") {
+			t.Fatalf("EditConfigOverlay(set Mars/Olympus) error = %v, want an invalid zone", err)
+		}
+	})
+
 	t.Run("Should reject an invalid user zone that a valid workspace zone hides", func(t *testing.T) {
 		t.Parallel()
 

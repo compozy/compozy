@@ -93,6 +93,28 @@ func decodeTimezoneKeys(contents []byte) (timezoneKeys, error) {
 	return keys, nil
 }
 
+// previousTimezoneKeys reads the zone keys of the document before the write tolerantly: a value
+// of the wrong type reads as absent, so a write that repairs or removes it is validated as new.
+func previousTimezoneKeys(contents []byte) (timezoneKeys, error) {
+	var document map[string]any
+	if _, err := burnttoml.Decode(string(contents), &document); err != nil {
+		return timezoneKeys{}, fmt.Errorf("config: read previous time zone keys: %w", err)
+	}
+	var keys timezoneKeys
+	keys.Defaults.Timezone = timezoneString(document, "defaults")
+	keys.Automation.Timezone = timezoneString(document, "automation")
+	return keys, nil
+}
+
+func timezoneString(document map[string]any, table string) *string {
+	section, _ := document[table].(map[string]any)
+	value, ok := section["timezone"].(string)
+	if !ok {
+		return nil
+	}
+	return &value
+}
+
 // validateTimezoneWrite checks the zone values of the document being written before layers merge,
 // so a valid higher layer cannot hide an invalid value, and keeps a new or changed
 // defaults.timezone in the user config, the only layer the daemon reads it from.
@@ -101,7 +123,7 @@ func validateTimezoneWrite(target WriteTarget, before []byte, rendered []byte) e
 	if err != nil {
 		return err
 	}
-	previous, err := decodeTimezoneKeys(before)
+	previous, err := previousTimezoneKeys(before)
 	if err != nil {
 		return err
 	}
