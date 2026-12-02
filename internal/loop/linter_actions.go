@@ -104,8 +104,11 @@ func awaitSubagentBranchSchemas(value any) []map[string]any {
 	case []any:
 		out := make([]map[string]any, 0, len(branches))
 		for _, raw := range branches {
-			if branch, ok := raw.(map[string]any); ok {
+			switch branch := raw.(type) {
+			case map[string]any:
 				out = append(out, branch)
+			case dsl.Schema:
+				out = append(out, map[string]any(branch))
 			}
 		}
 		return out
