@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -186,7 +187,8 @@ func TestConversationsDay(t *testing.T) {
 			}},
 		}
 
-		result, err := conversationsDay(t.Context(), groupedReader, ConversationsDayParams{
+		recorder := &conversationsDayRecordingReader{conversationsDayReaderStub: groupedReader}
+		result, err := conversationsDay(t.Context(), recorder, ConversationsDayParams{
 			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
 		})
 		if err != nil {
@@ -303,11 +305,16 @@ func TestConversationsDay(t *testing.T) {
 			},
 		}
 
-		result, err := conversationsDay(t.Context(), groupedReader, ConversationsDayParams{
+		toolBoundaryReader := &conversationsDayRecordingReader{conversationsDayReaderStub: groupedReader}
+		result, err := conversationsDay(t.Context(), toolBoundaryReader, ConversationsDayParams{
 			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
 		})
 		if err != nil {
 			t.Fatalf("conversationsDay() error = %v", err)
+		}
+		if !slices.Contains(toolBoundaryReader.query.Types, acp.EventTypeToolCall) ||
+			!slices.Contains(toolBoundaryReader.query.Types, acp.EventTypeToolResult) || !toolBoundaryReader.query.Forward {
+			t.Fatalf("tool-boundary query = %#v, want tool events requested as boundaries", toolBoundaryReader.query)
 		}
 		if len(result.Sessions) != 1 || len(result.Sessions[0].AgentSummary) != 2 ||
 			result.Sessions[0].AgentSummary[0] != "Checking." ||
