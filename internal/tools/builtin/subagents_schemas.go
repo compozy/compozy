@@ -174,7 +174,7 @@ const subagentDelegateInputSchema = `{
       "additionalProperties": {
         "type": "string"
       },
-      "description": "Optional delegation labels: 16 keys max, 32-byte keys, 256-byte values, 2 KiB total."
+      "description": "Optional labels: 16 keys max, 32/256-byte key/value, 2048 bytes total, no subagent_id."
     },
     "isolation": {
       "type": "string",
