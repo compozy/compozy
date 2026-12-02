@@ -3,6 +3,7 @@ package loop
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
