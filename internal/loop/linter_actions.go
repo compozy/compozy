@@ -66,39 +66,17 @@ func awaitSubagentsOutputSchemaRequiresObject(schema dsl.Schema) bool {
 	if len(schema) == 0 || !isFullJSONSchema(map[string]any(schema)) {
 		return false
 	}
-	if branches := awaitSubagentBranchSchemas(schema[jsonSchemaAllOfKey]); len(branches) > 0 {
-		objectLike := false
-		for _, branch := range branches {
-			kind, declared := awaitSubagentRootKind(branch)
-			if !declared {
-				if _, hasProperties := branch[jsonSchemaPropertiesKey]; hasProperties {
-					objectLike = true
-				}
-				continue
-			}
-			switch kind {
-			case jsonSchemaObjectType:
-				objectLike = true
-			case jsonSchemaNullType:
-			default:
-				return true
-			}
-		}
-		if objectLike {
-			return false
+	for _, branch := range awaitSubagentBranchSchemas(schema[jsonSchemaAllOfKey]) {
+		if !awaitSubagentSchemaAllowsObject(branch) {
+			return true
 		}
 	}
-	kind, declared := awaitSubagentRootKind(map[string]any(schema))
-	if !declared {
-		// A schema that only declares properties still describes an object root.
-		_, hasProperties := schema[jsonSchemaPropertiesKey]
-		return !hasProperties
-	}
-	return kind != jsonSchemaObjectType
+	return !awaitSubagentSchemaAllowsObject(map[string]any(schema))
 }
 
 // awaitSubagentBranchSchemas normalizes the several shapes a decoded schema
-// union can take ([]any, []map[string]any, []dsl.Schema) into branch maps.
+// union can take ([]any of maps or dsl.Schema, []map[string]any, []dsl.Schema)
+// into branch maps.
 func awaitSubagentBranchSchemas(value any) []map[string]any {
 	switch branches := value.(type) {
 	case []any:
@@ -125,40 +103,41 @@ func awaitSubagentBranchSchemas(value any) []map[string]any {
 	}
 }
 
-// awaitSubagentRootKind reports the root kind a schema declares. A union is
-// reported as object when it admits object and nothing other than object or null.
-func awaitSubagentRootKind(schema map[string]any) (string, bool) {
-	kinds := []string{}
+// awaitSubagentSchemaAllowsObject reports whether a schema can validate a JSON
+// object: a declared kind set that admits object, or no declared kind at all.
+func awaitSubagentSchemaAllowsObject(schema map[string]any) bool {
+	kinds := awaitSubagentRootKinds(schema)
+	if len(kinds) == 0 {
+		return true
+	}
+	for _, kind := range kinds {
+		if kind == jsonSchemaObjectType {
+			return true
+		}
+	}
+	return false
+}
+
+// awaitSubagentRootKinds returns the root kinds a schema declares.
+func awaitSubagentRootKinds(schema map[string]any) []string {
 	switch rootType := schema[jsonSchemaTypeKey].(type) {
 	case string:
-		kinds = append(kinds, rootType)
+		return []string{rootType}
 	case []any:
+		kinds := make([]string, 0, len(rootType))
 		for _, value := range rootType {
 			kind, ok := value.(string)
 			if !ok {
-				return "", false
+				return nil
 			}
 			kinds = append(kinds, kind)
 		}
+		return kinds
 	case []string:
-		kinds = append(kinds, rootType...)
+		return rootType
 	default:
-		return "", false
+		return nil
 	}
-	objectLike := false
-	for _, kind := range kinds {
-		switch kind {
-		case jsonSchemaObjectType:
-			objectLike = true
-		case jsonSchemaNullType:
-		default:
-			return kind, true
-		}
-	}
-	if objectLike {
-		return jsonSchemaObjectType, true
-	}
-	return jsonSchemaNullType, true
 }
 
 func awaitSubagentAggregateField(schema dsl.Schema) string {
@@ -174,6 +153,11 @@ func awaitSubagentAggregateField(schema dsl.Schema) string {
 	}
 	for _, field := range awaitSubagentAggregateFields {
 		if _, exists := fields[field]; exists {
+			return field
+		}
+	}
+	for _, branch := range awaitSubagentBranchSchemas(schema[jsonSchemaAllOfKey]) {
+		if field := awaitSubagentAggregateField(dsl.Schema(branch)); field != "" {
 			return field
 		}
 	}
