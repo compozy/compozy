@@ -107,7 +107,10 @@ func previousTimezoneKeys(contents []byte) (timezoneKeys, error) {
 }
 
 func timezoneString(document map[string]any, table string) *string {
-	section, _ := document[table].(map[string]any)
+	section, ok := document[table].(map[string]any)
+	if !ok {
+		return nil
+	}
 	value, ok := section["timezone"].(string)
 	if !ok {
 		return nil
