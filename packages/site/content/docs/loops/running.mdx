@@ -111,8 +111,10 @@ when child reads are excluded or none exist, otherwise `scope: "nested"`.
 
 Usage is never estimated. `complete: false` and `missing` identify a child that disappeared or could
 not be read after the child list was loaded; that child is absent from `children` and `total_tokens`.
-The workspace boundary is enforced before the run is read, and a run from another workspace returns
-not found.
+The response reads at most 10,000 direct children. A larger fan-out sets `complete: false`, puts
+`children_truncated` in `missing`, and reports `total_tokens` only for the returned readings. The
+workspace boundary is enforced before the run is read, and a run from another workspace returns not
+found.
 
 ### Human requests
 

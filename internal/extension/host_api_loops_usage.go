@@ -14,8 +14,13 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
-const hostAPILoopUsageChildrenLimit = 500
+const (
+	hostAPILoopUsageChildrenPageLimit = 500
+	hostAPILoopUsageChildrenMax       = 10_000
+	hostAPILoopUsageChildrenTruncated = "children_truncated"
+)
 
+// handleLoopsUsage reads at most 10,000 direct children; larger results are marked incomplete.
 func (h *HostAPIHandler) handleLoopsUsage(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params hostAPILoopsUsageParams
 	if err := decodeHostAPIParams(raw, &params); err != nil {
@@ -44,6 +49,10 @@ func (h *HostAPIHandler) handleLoopsUsage(ctx context.Context, raw json.RawMessa
 	if err != nil {
 		return nil, mapHostAPILoopUsageRPCError(runID, err)
 	}
+	readScope := hostAPILoopUsageReadScope(ctx)
+	if !readScope.Matches(parent.ProfileID) {
+		return nil, notFoundRPCError("loop_run", runID, looppkg.ErrRunNotFound)
+	}
 	result := extensioncontract.LoopsUsageResult{
 		RunID:       string(parent.ID),
 		LoopName:    parent.LoopName,
@@ -58,15 +67,18 @@ func (h *HostAPIHandler) handleLoopsUsage(ctx context.Context, raw json.RawMessa
 		return result, nil
 	}
 
-	children, err := h.loopRuns.ListLoopRuns(ctx, looppkg.RunListQuery{
-		AllWorkspaces:   false,
-		ReadScope:       store.ReadScope{AllProfiles: true},
-		WorkspaceID:     looppkg.WorkspaceID(workspace.ID),
-		ParentLoopRunID: looppkg.RunID(runID),
-		Limit:           hostAPILoopUsageChildrenLimit,
-	})
+	children, truncated, err := h.listLoopUsageChildren(
+		ctx,
+		looppkg.WorkspaceID(workspace.ID),
+		looppkg.RunID(runID),
+		readScope,
+	)
 	if err != nil {
 		return nil, unavailableRPCError(fmt.Errorf("list child loop runs: %w", err))
+	}
+	if truncated {
+		result.Complete = false
+		result.Missing = append(result.Missing, hostAPILoopUsageChildrenTruncated)
 	}
 	slices.SortFunc(children, func(left, right looppkg.Run) int {
 		if result := left.CreatedAt.Compare(right.CreatedAt); result != 0 {
@@ -76,7 +88,7 @@ func (h *HostAPIHandler) handleLoopsUsage(ctx context.Context, raw json.RawMessa
 	})
 	for _, child := range children {
 		childRun, readErr := h.loopRuns.GetLoopRun(ctx, looppkg.WorkspaceID(workspace.ID), child.ID)
-		if readErr != nil {
+		if readErr != nil || !readScope.Matches(childRun.ProfileID) {
 			result.Complete = false
 			result.Missing = append(result.Missing, string(child.ID))
 			continue
@@ -88,6 +100,43 @@ func (h *HostAPIHandler) handleLoopsUsage(ctx context.Context, raw json.RawMessa
 		result.Scope = "nested"
 	}
 	return result, nil
+}
+
+func (h *HostAPIHandler) listLoopUsageChildren(
+	ctx context.Context,
+	workspaceID looppkg.WorkspaceID,
+	parentRunID looppkg.RunID,
+	readScope store.ReadScope,
+) ([]looppkg.Run, bool, error) {
+	children := make([]looppkg.Run, 0, hostAPILoopUsageChildrenPageLimit)
+	var after *looppkg.RunListPosition
+	for len(children) < hostAPILoopUsageChildrenMax {
+		page, err := h.loopRuns.ListLoopRuns(ctx, looppkg.RunListQuery{
+			ReadScope:       readScope,
+			WorkspaceID:     workspaceID,
+			ParentLoopRunID: parentRunID,
+			Limit:           hostAPILoopUsageChildrenPageLimit,
+			After:           after,
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		children = append(children, page...)
+		if len(page) < hostAPILoopUsageChildrenPageLimit {
+			return children, false, nil
+		}
+		last := page[len(page)-1]
+		after = &looppkg.RunListPosition{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+	return children, true, nil
+}
+
+func hostAPILoopUsageReadScope(ctx context.Context) store.ReadScope {
+	key, ok := hostAPIInstanceKeyFromContext(ctx)
+	if ok && key.IsProfileScoped() {
+		return store.ReadScope{ProfileID: key.ProfileID}
+	}
+	return store.ReadScope{AllProfiles: true}
 }
 
 func loopRunUsageFromRun(run looppkg.Run) extensioncontract.LoopRunUsage {
