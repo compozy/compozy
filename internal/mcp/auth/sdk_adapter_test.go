@@ -2677,8 +2677,12 @@ func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
 			cause: "token_endpoint", code: "token_inactive", endsAfter: ambiguousRejectionAttempts,
 		},
 		{
-			name: "Should end the grant after repeated non-OAuth 4xx answers", status: 403,
-			body: `<html>forbidden</html>`, cause: "invalid_response", endsAfter: ambiguousRejectionAttempts,
+			name: "Should keep retrying a non-OAuth 4xx answer such as a proxy page", status: 403,
+			body: `<html>forbidden</html>`, cause: "invalid_response",
+		},
+		{
+			name: "Should keep retrying a request timeout with an unknown code", status: 408,
+			body: `{"error":"token_inactive"}`, cause: "token_endpoint", code: "token_inactive",
 		},
 		{
 			name: "Should end the grant at once on invalid_grant", status: 400,

@@ -51,7 +51,7 @@ func TestManagerSessionMutationRaces(t *testing.T) {
 			if !committed {
 				return ErrTokenMutationStale
 			}
-			revision, err := generation.Revision(cfg.Target)
+			revision, err := generation.CredentialRevision(cfg.Target)
 			if err != nil {
 				return err
 			}
@@ -67,6 +67,43 @@ func TestManagerSessionMutationRaces(t *testing.T) {
 		}
 	})
 
+	// Invariant: a recorded refresh failure refreshes status readers but cannot hide a resource 401.
+	// Owner: OAuth credential mutation; canonical suite: TestManagerSessionMutationRaces.
+	t.Run("Should record a remote rejection after a concurrent refresh failure", func(t *testing.T) {
+		t.Parallel()
+		manager, cfg, store, _ := newManagerRaceHarness(t, false)
+		if err := store.SaveMCPAuthToken(t.Context(), managerBoundToken(t, cfg, "bearer")); err != nil {
+			t.Fatal(err)
+		}
+		_, credential, err := manager.generation.ReadAtRevision(t.Context(), cfg.Target, func() (TokenRecord, error) {
+			return store.GetMCPAuthToken(t.Context(), cfg.Target)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, err := manager.generation.Revision(cfg.Target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := manager.generation.Snapshot(cfg.Target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		failure := &RefreshFailure{Class: "server_error", HTTPStatus: 503, OAuthError: "server_error", Attempts: 1}
+		if err := manager.generation.recordRefreshFailure(cfg.Target, value, failure); err != nil {
+			t.Fatal(err)
+		}
+		if after, err := manager.generation.Revision(cfg.Target); err != nil || after <= before {
+			t.Fatalf("status revision after a recorded failure = %d -> %d, %v", before, after, err)
+		}
+		if err := manager.generation.RejectIfCurrent(cfg.Target, credential); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := manager.service.AuthorizationToken(t.Context(), cfg); !errors.Is(err, ErrTokenRejected) {
+			t.Fatalf("resource 401 after a refresh failure = %v, want ErrTokenRejected", err)
+		}
+	})
+
 	// Invariant: a late remote rejection cannot invalidate a new login reissuing the same token.
 	// Owner: OAuth credential mutation; canonical suite: TestManagerSessionMutationRaces.
 	t.Run("Should ignore a stale remote rejection after replacing the credential", func(t *testing.T) {
@@ -75,7 +112,7 @@ func TestManagerSessionMutationRaces(t *testing.T) {
 		if err := store.SaveMCPAuthToken(t.Context(), managerBoundToken(t, cfg, "exchanged-access")); err != nil {
 			t.Fatal(err)
 		}
-		revision, err := manager.generation.Revision(cfg.Target)
+		revision, err := manager.generation.CredentialRevision(cfg.Target)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -280,8 +280,10 @@ backoff (about 1 s, doubling to at most 60 s). Transient failures retain the cre
 tools, and the use of a still-valid access token. 5xx, 408, 429, `temporarily_unavailable`,
 `server_error`, network errors and timeouts always stay retryable. Definitive rejection
 (`invalid_grant`, `revoked`, `invalid_client`, or `unauthorized_client`) ends the grant at once;
-any other 4xx answer, including a provider-specific OAuth code or a non-OAuth body, ends it after
-8 consecutive failed renewals (about two minutes of backoff). An ended grant clears the token and
+any other 4xx answer (not 408/429) that carries an OAuth `error` code, such as a provider-specific
+code, ends it after 8 consecutive such rejections (about two minutes of backoff). A 4xx without an
+OAuth code (an HTML page from a proxy or captive portal), a 2xx/3xx answer, or any transient failure
+never ends the grant and restarts that count. An ended grant clears the token and
 reports `needs_login`. Expiry without a usable refresh path remains blocked. Successful sign-in or
 renewal clears that server's authentication-related dead mark without clearing health-only failures.
 `last_refresh_failure` on auth status (`compozy mcp auth status`, `compozy__mcp_auth_status`,

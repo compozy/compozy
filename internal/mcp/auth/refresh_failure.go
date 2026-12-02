@@ -39,11 +39,14 @@ func (a refreshAttempt) rejectionsAfter(err error) int {
 	return 0
 }
 
-// limitedRejection reports an HTTP 4xx answer (other than 408 and 429) that neither ends the grant at
-// once nor names a transient condition. Only these answers count toward ambiguousRejectionAttempts.
+// limitedRejection reports an HTTP 4xx answer (other than 408 and 429) carrying an OAuth error code that
+// neither ends the grant at once nor names a transient condition. Only these answers count toward
+// ambiguousRejectionAttempts. A 4xx without a code, such as an HTML page from a proxy or captive
+// portal, never ends the grant.
 func limitedRejection(err error) bool {
 	endpoint, ok := errors.AsType[*tokenEndpointError](err)
-	if !ok || endpoint.status < 400 || endpoint.status >= 500 || endpoint.status == 408 || endpoint.status == 429 {
+	if !ok || endpoint.code == "" || endpoint.status < 400 || endpoint.status >= 500 || endpoint.status == 408 ||
+		endpoint.status == 429 {
 		return false
 	}
 	return !grantEndingCode(endpoint.cause) && !transientCode(endpoint.cause)

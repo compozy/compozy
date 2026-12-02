@@ -4,7 +4,7 @@ area: ET
 title: MCP OAuth renewal stops when the provider ends the sign-in and says why
 persona: Bruno
 journey: J-mcp-authorize-repair
-expected: A refresh rejected with a non-transient 4xx stops retrying (immediately for invalid_grant/revoked/invalid_client/unauthorized_client, after 8 consecutive failures for any other 4xx code or non-OAuth body) and reports needs_login. CLI status, compozy__mcp_auth_status, Settings → MCP servers and the extension diagnostic show the HTTP status and OAuth code of the last failure; 5xx/408/429/temporarily_unavailable/server_error keep retrying with status expired and the same record; no token or error_description reaches logs or status.
+expected: A refresh rejected with a non-transient 4xx stops retrying (immediately for invalid_grant/revoked/invalid_client/unauthorized_client, after 8 consecutive rejections for any other 4xx OAuth error code; a 4xx without an OAuth code keeps retrying) and reports needs_login. CLI status, compozy__mcp_auth_status, Settings → MCP servers and the extension diagnostic show the HTTP status and OAuth code of the last failure; 5xx/408/429/temporarily_unavailable/server_error keep retrying with status expired and the same record; no token or error_description reaches logs or status.
 entry_points: compozy mcp auth status; compozy__mcp_auth_status; web `/settings/mcp`; extension diagnostics; daemon log `mcp.auth.refresh_failed`
 qa_status: untested
 bug_ids: 2127
@@ -31,7 +31,7 @@ story: As a builder whose remote MCP provider caps a sign-in at a fixed lifetime
 4. `compozy__mcp_auth_status` from a session returns the same `last_refresh_failure`.
 5. Settings → MCP servers row reads **Sign-in ended** with "The provider ended this sign-in (HTTP 400 token_inactive). Sign in again." and a **Reauthorize** action. Reauthorize completes and clears the record.
 6. For an extension-owned server, the extension diagnostics show `extension_mcp_server_unhealthy` naming the same status and code after a tool call or discovery.
-7. Repeat step 3 with the HTML `403`: class `invalid_response`, `http_status=403`, no `oauth_error`; the grant ends after 8 failures.
+7. Repeat step 3 with the HTML `403` (a proxy or captive-portal page): class `invalid_response`, `http_status=403`, no `oauth_error`, `grant_rejected=false`. The grant does not end after 8 or more failures; the token stays and retries continue. Switching back to success renews normally.
 8. Return `400 invalid_grant`: the grant ends on the first failure.
 9. Search the daemon log for `mcp.auth.refresh_failed`: entries carry `cause_class`, `http_status`, `oauth_error`, `grant_rejected` and `attempt`, never token material or `<secret text>`.
 
