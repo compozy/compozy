@@ -59,7 +59,7 @@ func TestQueryAutonomyProfileScope(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	foreignProfileID := "profile-foreign"
+	foreignProfileID := "01J8ZQ0000000000000000000"
 	seedObserveProfile(t, h.registry, foreignProfileID, h.now)
 	db, err := workspacedb.Open(t.Context(), workspacedb.Options{
 		HomeDir: h.home.HomeDir, WorkspaceID: h.workspaceID, WorkspaceRoot: h.workspace,
