@@ -43,14 +43,18 @@ func (c *Config) AutomationTimezone() string {
 	)
 }
 
-// ValidateTimezone accepts an empty (unset) value or a loadable IANA zone.
+// ValidateTimezone accepts an empty (unset) value or a loadable IANA zone. "Local" loads as the
+// daemon process's zone rather than a named one, so it is rejected.
 func ValidateTimezone(path, value string) error {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return nil
 	}
+	if value == "Local" {
+		return ValidationError{Path: path, Message: `is invalid: "Local" is not an IANA time zone`}
+	}
 	if _, err := time.LoadLocation(value); err != nil {
-		return ValidationError{Path: path, Message: fmt.Sprintf("is invalid: %v", err)}
+		return ValidationError{Path: path, Message: fmt.Sprintf("is invalid: %v", err), Err: err}
 	}
 	return nil
 }

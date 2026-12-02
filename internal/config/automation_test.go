@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -301,6 +302,16 @@ fire_limit = { max = 2, window = "later" }
 			wantErr:  "defaults.timezone is invalid",
 		},
 		{
+			name:     "Should reject the process-local automation time zone",
+			contents: "[automation]\ntimezone = \"Local\"\n",
+			wantErr:  `automation.timezone is invalid: "Local" is not an IANA time zone`,
+		},
+		{
+			name:     "Should reject the process-local global time zone",
+			contents: "[defaults]\ntimezone = \"Local\"\n",
+			wantErr:  `defaults.timezone is invalid: "Local" is not an IANA time zone`,
+		},
+		{
 			name: "Should reject a trigger event without an activation producer",
 			contents: `
 [[automation.triggers]]
@@ -412,6 +423,43 @@ func TestLoadResolvesUserAndScheduleTimezones(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: zone keys accept unset, UTC, and loadable IANA names; they reject "Local" and
+// unloadable names, keeping the time.LoadLocation failure as an unwrappable cause.
+// Owning layer: config validation boundary; canonical automation load/validation suite.
+func TestValidateTimezone(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"", "  ", "UTC", "America/Sao_Paulo", "Etc/GMT+3"} {
+		t.Run("Should accept "+strconv.Quote(value), func(t *testing.T) {
+			t.Parallel()
+			if err := ValidateTimezone("defaults.timezone", value); err != nil {
+				t.Fatalf("ValidateTimezone(%q) error = %v, want nil", value, err)
+			}
+		})
+	}
+
+	t.Run("Should reject Local without a load cause", func(t *testing.T) {
+		t.Parallel()
+		err := ValidateTimezone("automation.timezone", "Local")
+		var validation ValidationError
+		if !errors.As(err, &validation) || validation.Path != "automation.timezone" || errors.Unwrap(err) != nil {
+			t.Fatalf("ValidateTimezone(Local) error = %#v, want a path-scoped ValidationError", err)
+		}
+	})
+
+	t.Run("Should keep the load failure as the cause", func(t *testing.T) {
+		t.Parallel()
+		err := ValidateTimezone("defaults.timezone", "Mars/Olympus")
+		var validation ValidationError
+		if !errors.As(err, &validation) || validation.Path != "defaults.timezone" {
+			t.Fatalf("ValidateTimezone(Mars/Olympus) error = %#v, want a ValidationError", err)
+		}
+		if errors.Unwrap(err) == nil {
+			t.Fatalf("errors.Unwrap(%v) = nil, want the time.LoadLocation cause", err)
+		}
+	})
 }
 
 func TestConfigAutomationAgentReferencesValidateAtTheirOwningBoundary(t *testing.T) {

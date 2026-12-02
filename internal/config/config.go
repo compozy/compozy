@@ -48,6 +48,13 @@ type ValidationError struct {
 	Code    string
 	Path    string
 	Message string
+	// Err is the optional underlying cause, exposed through Unwrap.
+	Err error
+}
+
+// Unwrap returns the underlying cause, if any.
+func (e ValidationError) Unwrap() error {
+	return e.Err
 }
 
 func (e ValidationError) Error() string {

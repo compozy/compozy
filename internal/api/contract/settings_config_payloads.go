@@ -28,7 +28,9 @@ type SettingsGeneralConfigPayload struct {
 	// Desktop mirrors the machine-only [desktop] block. Omitted on update to keep the current value.
 	Desktop *SettingsDesktopPayload `json:"desktop,omitzero"`
 	// Timezone mirrors defaults.timezone, the user's IANA zone. Omitted on update to keep the
-	// current value; "" removes it so the zone resolves from the host.
+	// current value; "" removes it. Without it, the user zone resolves to an explicit
+	// automation.timezone, then the detected host zone, then UTC, and schedules resolve to an
+	// explicit automation.timezone, then UTC.
 	Timezone *string `json:"timezone,omitempty"`
 }
 
