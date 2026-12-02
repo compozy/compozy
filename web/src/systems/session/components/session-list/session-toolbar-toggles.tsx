@@ -41,6 +41,12 @@ interface ToolbarToggleProps {
   announceOff?: boolean;
 }
 
+/** The words a toggle's change announces: its on words, its off words, or none while another shelf took over. */
+function toggleAnnouncement(copy: ToolbarToggleCopy, on: boolean, announceOff: boolean): string {
+  if (on) return copy.liveOn;
+  return announceOff ? copy.liveOff : "";
+}
+
 /**
  * One icon button in the list toolbar that always means one mode.
  *
@@ -56,14 +62,14 @@ function ToolbarToggle({
   slot,
   testId,
   count,
-  announceOff = true,
+  announceOff,
 }: ToolbarToggleProps) {
   const shownCount = count !== undefined && count > 0 ? (count > 99 ? "99+" : String(count)) : null;
   const [prevOn, setPrevOn] = useState(on);
   const [announcement, setAnnouncement] = useState("");
   if (on !== prevOn) {
     setPrevOn(on);
-    setAnnouncement(on ? copy.liveOn : announceOff ? copy.liveOff : "");
+    setAnnouncement(toggleAnnouncement(copy, on, announceOff !== false));
   }
 
   const handlePressedChange = (next: boolean) => {
