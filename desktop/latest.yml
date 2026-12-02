@@ -1,6 +1,6 @@
-version: 0.8.1
-releaseDate: 2026-11-29T23:08:49.223Z
+version: 0.8.2
+releaseDate: 2026-12-01T15:32:44.203Z
 files:
-  - url: https://github.com/compozy/compozy/releases/download/v0.8.1/CompozyOS-0.8.1-win-x64.exe
-    sha512: 4sCUdnYRmEjbZotO0zd8dJfgoW57H485tiRRkZQarBCumPwu1aOnbYjz8k8uYDrikhLsxfIw9wevzQBeMCxgEw==
-    size: 207889720
+  - url: https://github.com/compozy/compozy/releases/download/v0.8.2/CompozyOS-0.8.2-win-x64.exe
+    sha512: KTw0j7rc8aEmW7c7f9skLT98OUb+c0JZVh4BhqrO3uOF8ZKda9bL00jGDhnWv3Biw3i12rxTurZyGmbCIt1kXA==
+    size: 208133944
