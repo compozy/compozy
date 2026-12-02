@@ -101,11 +101,11 @@ func deriveAutonomy(
 		}
 	}
 	return AutonomyResult{
-		ReworkRate: metricRate(rework, deliveries, int64(len(events)), "events:rework_per_delivery:v1"),
+		ReworkRate: metricRate(rework, deliveries, deliveries+rework, "events:rework_per_delivery:v1"),
 		BlockedRate: metricRate(
 			blocked,
 			deliveries+blocked,
-			int64(len(events)),
+			deliveries+blocked,
 			"events:blocked_per_delivery_or_blocked:v1",
 		),
 		TimeToFirstEvidenceMS: metricMeanDuration(firstEvidenceDurations(events, taskStarts), evidence),

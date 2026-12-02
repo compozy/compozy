@@ -83,7 +83,7 @@ func (d *DB) QueryAutonomyEvents(ctx context.Context, query AutonomyQuery) ([]Au
 	rows, err := sqlcgen.New(d.db).ListAutonomyEvents(ctx, sqlcgen.ListAutonomyEventsParams{
 		WorkspaceID: query.WorkspaceID,
 		ProfileID:   nullableString(query.ProfileID),
-		FromAt:      nullableTime(query.From),
+		FromAt:      nullableLowerBound(query.From),
 		ToAt:        nullableTime(query.To),
 	})
 	if err != nil {
@@ -151,4 +151,19 @@ func pointerString(value sql.NullString) *string {
 	}
 	result := value.String
 	return &result
+}
+
+// nullableLowerBound converts an inclusive lower bound to milliseconds without
+// widening it: a sub-millisecond bound rounds up so events before the request
+// are not included.
+func nullableLowerBound(value time.Time) sql.NullInt64 {
+	if value.IsZero() {
+		return sql.NullInt64{}
+	}
+	utc := value.UTC()
+	ms := utc.UnixMilli()
+	if utc.Truncate(time.Millisecond).Before(utc) {
+		ms++
+	}
+	return sql.NullInt64{Int64: ms, Valid: true}
 }

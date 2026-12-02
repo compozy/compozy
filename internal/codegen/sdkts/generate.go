@@ -222,14 +222,17 @@ func (g *generator) structFields(t reflect.Type) ([]fieldSpec, error) {
 		nullableRequired := t.Name() == autonomyMetricTypeName && field.Name == "Value"
 		if nullableRequired {
 			// The autonomy metric always carries `value` and sends JSON null when the
-			// denominator is zero. Widening every pointer field would break existing
-			// extension callers, so this contract is the only required nullable here.
+			// denominator is zero, so it is the only required field that admits null.
 			tsType = "number | null"
+		} else if field.Type.Kind() == reflect.Pointer && !optionalJSON {
+			// Other bare pointers are null on the wire when unset. Keep them optional so
+			// existing callers still compile, but let their type admit null.
+			tsType += " | null"
 		}
 		fields = append(fields, fieldSpec{
 			Name:     jsonName,
 			Type:     tsType,
-			Optional: optionalJSON && !nullableRequired,
+			Optional: optionalJSON || (field.Type.Kind() == reflect.Pointer && !nullableRequired),
 		})
 	}
 	g.fieldSpecs[t] = fields

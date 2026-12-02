@@ -217,7 +217,7 @@ func TestStructFieldsFlattensEmbeddedAndRespectsTags(t *testing.T) {
 			{Name: "embedded", Type: "string", Optional: true},
 			{Name: "Alias", Type: "string", Optional: true},
 			{Name: "optional", Type: "string", Optional: true},
-			{Name: "required", Type: "number", Optional: false},
+			{Name: "required", Type: "number | null", Optional: true},
 			{Name: "raw", Type: "JSONValue", Optional: false},
 		}
 
