@@ -68,7 +68,7 @@ func (s *subagentService) Cancel(
 	defer cancel()
 	err = s.dispose(ctx, store.SubagentDisposeFilter{ParentSessionID: row.ParentSessionID, IDs: []string{id}})
 	if err == nil {
-		err = s.finalizeCanceled(ctx, *row)
+		err = s.finalizeCanceled(ctx, row)
 	}
 
 	unlock()
@@ -295,7 +295,7 @@ func (s *subagentService) cancelDescendants(ctx context.Context, parent string) 
 				continue
 			}
 			if !store.IsSubagentStatusTerminal(row.Status) {
-				if err = s.finalizeCanceled(ctx, row); err != nil {
+				if err = s.finalizeCanceled(ctx, *row); err != nil {
 					break
 				}
 			}

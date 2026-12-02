@@ -275,7 +275,7 @@ func (s *subagentService) failIsolatedDelegation(
 	return Subagent{}, errors.Join(public, cleanupErr)
 }
 func (s *subagentService) recoverIsolation(ctx context.Context, row store.SessionSubagent) error {
-	retained, err := s.compensateIsolation(ctx, row, "")
+	retained, err := s.compensateIsolation(ctx, &row, "")
 	if err != nil {
 		return err
 	}
@@ -356,7 +356,7 @@ func (s *subagentService) recoverIsolationCleanup(ctx context.Context) error {
 		if !store.IsSubagentStatusTerminal(row.Status) || s.inFlight(row.ID) {
 			continue
 		}
-		if _, err := s.compensateIsolation(ctx, &row, ""); err != nil {
+		if _, err := s.compensateIsolation(ctx, row, ""); err != nil {
 			s.recoveryResult(ctx, row.ID, "worktree_cleanup", fmt.Errorf("retry rollback: %w", err))
 		}
 	}
