@@ -3,7 +3,6 @@ package loop
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/dsl/refs"
@@ -176,7 +175,15 @@ func addAwaitSubagentReferenceFields(schema refs.Schema) {
 		}
 		target = props
 	}
-	maps.Copy(target, map[string]any(awaitSubagentReferenceSchema()))
+	aggregate := awaitSubagentReferenceSchema()
+	for _, key := range awaitSubagentAggregateFields {
+		target[key] = aggregate[key]
+	}
+	for _, key := range []string{"text", "tokens_used"} {
+		if _, exists := target[key]; !exists {
+			target[key] = aggregate[key]
+		}
+	}
 }
 
 func awaitSubagentReferenceSchema() refs.Schema {

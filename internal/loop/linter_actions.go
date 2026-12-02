@@ -44,6 +44,13 @@ func (c *lintContext) lintRunAgentNode(node dsl.Node) {
 		c.add(node.ID, refs.CodeUnresolvablePath, "run-agent params.await_timeout_ms must be non-negative")
 	}
 	if params.AwaitSubagents {
+		if awaitSubagentsOutputSchemaRequiresObject(params.OutputSchema) {
+			c.add(
+				node.ID,
+				refs.CodeUnresolvablePath,
+				"await_subagents requires output_schema root type object so await metadata can be merged",
+			)
+		}
 		if field := awaitSubagentAggregateField(params.OutputSchema); field != "" {
 			c.add(
 				node.ID,
@@ -53,6 +60,14 @@ func (c *lintContext) lintRunAgentNode(node dsl.Node) {
 			)
 		}
 	}
+}
+
+func awaitSubagentsOutputSchemaRequiresObject(schema dsl.Schema) bool {
+	if len(schema) == 0 || !isFullJSONSchema(map[string]any(schema)) {
+		return false
+	}
+	rootType, ok := schema[jsonSchemaTypeKey].(string)
+	return !ok || rootType != jsonSchemaObjectType
 }
 
 func awaitSubagentAggregateField(schema dsl.Schema) string {

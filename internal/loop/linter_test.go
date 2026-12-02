@@ -1479,6 +1479,82 @@ func TestLinterShouldWarnForUnknownOutputSchemaReferences(t *testing.T) {
 		diagnostics := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def)
 		requireLintMessageContains(t, diagnostics, refs.CodeUnresolvablePath, "reserved await-subagents field")
 	})
+
+	t.Run("Should preserve an authored text object schema", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"text": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"summary": map[string]any{"type": "string"},
+					},
+				},
+			},
+		}
+		def.Graph.Nodes = append(def.Graph.Nodes, dsl.Node{
+			ID: "after_agent", Class: dsl.NodeClassAction, Kind: string(dsl.ActionRunAgent),
+			Params: dsl.NodeParams{
+				"agent": "codex", "prompt": "Use {{ .nodes.agent.output.text.summary }}",
+			},
+		})
+		def.Graph.Edges = append(def.Graph.Edges, dsl.Edge{From: "agent", To: "after_agent"})
+
+		for _, diagnostic := range loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def) {
+			if diagnostic.Severity == loop.SeverityError ||
+				(diagnostic.Severity == loop.SeverityWarning && diagnostic.Code == refs.CodeUnresolvablePath) {
+				t.Fatalf("Lint() = %#v, want authored text.summary reference to resolve", diagnostic)
+			}
+		}
+	})
+
+	t.Run("Should not advertise tokens used when authored output omits it", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"summary": map[string]any{"type": "string"},
+			},
+		}
+		def.Graph.Nodes = append(def.Graph.Nodes, dsl.Node{
+			ID: "after_agent", Class: dsl.NodeClassAction, Kind: string(dsl.ActionRunAgent),
+			Params: dsl.NodeParams{
+				"agent": "codex", "prompt": "Use {{ .nodes.agent.output.tokens_used }}",
+			},
+		})
+		def.Graph.Edges = append(def.Graph.Edges, dsl.Edge{From: "agent", To: "after_agent"})
+
+		requireLintWarning(
+			t,
+			loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def),
+			refs.CodeUnresolvablePath,
+		)
+	})
+
+	t.Run("Should reject an awaited array output schema", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"type":  "array",
+			"items": map[string]any{"type": "string"},
+		}
+
+		diagnostics := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def)
+		requireLintDiagnostic(t, diagnostics, refs.CodeUnresolvablePath, loop.SeverityError)
+		requireLintMessageContains(t, diagnostics, refs.CodeUnresolvablePath, "root type object")
+	})
 }
 
 func TestLinterShouldRejectClosedEnumAndReservedSchemaViolations(t *testing.T) {
