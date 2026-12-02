@@ -58,6 +58,8 @@ func Generate() (string, error) {
 	return out.String(), nil
 }
 
+const autonomyMetricTypeName = "AutonomyMetric"
+
 type generator struct {
 	hostSpecs  []extensioncontract.HostAPIMethodSpec
 	hookSpecs  []extensioncontract.HookContractSpec
@@ -217,13 +219,17 @@ func (g *generator) structFields(t reflect.Type) ([]fieldSpec, error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolve field %s.%s: %w", t.Name(), field.Name, err)
 		}
-		if field.Type.Kind() == reflect.Pointer && !optionalJSON {
-			tsType += " | null"
+		nullableRequired := t.Name() == autonomyMetricTypeName && field.Name == "Value"
+		if nullableRequired {
+			// The autonomy metric always carries `value` and sends JSON null when the
+			// denominator is zero. Widening every pointer field would break existing
+			// extension callers, so this contract is the only required nullable here.
+			tsType = "number | null"
 		}
 		fields = append(fields, fieldSpec{
 			Name:     jsonName,
 			Type:     tsType,
-			Optional: optionalJSON,
+			Optional: optionalJSON && !nullableRequired,
 		})
 	}
 	g.fieldSpecs[t] = fields

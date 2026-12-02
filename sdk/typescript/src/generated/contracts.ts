@@ -1172,7 +1172,7 @@ export interface AutonomyResult {
 }
 
 export interface ClarifyAnswer {
-  choice: number | null;
+  choice: number;
   text: string;
   fallback: boolean;
 }
@@ -3419,7 +3419,7 @@ export interface ProviderModelPayload {
   model_id: string;
   display_name?: string;
   sources: ModelCatalogSourceRefPayload[];
-  available: boolean | null;
+  available: boolean;
   availability_state: string;
   stale: boolean;
   refreshed_at?: string;
@@ -4011,7 +4011,7 @@ export interface SessionPromptResult {
 export interface SessionRuntimeClearParams {
   workspace_id: string;
   session_id: string;
-  expected_revision: number | null;
+  expected_revision: number;
 }
 
 export interface SessionRuntimeRecoveryExhaustedPayload {
@@ -4110,7 +4110,7 @@ export interface SessionRuntimeSetParams {
   workspace_id: string;
   session_id: string;
   runtime: SessionRuntimeSelectionPayload;
-  expected_revision: number | null;
+  expected_revision: number;
 }
 
 export interface SessionSoulRefreshParams {
@@ -4207,7 +4207,7 @@ export interface SessionStatus {
   workspace_id?: string;
   workspace?: string;
   state: State;
-  archived_at: ISODateTime | null;
+  archived_at: ISODateTime;
   stop_reason?: StopReason;
   stop_detail?: string;
   created_at: ISODateTime;
@@ -4352,7 +4352,7 @@ export interface SessionSummary {
   runtime: SessionRuntimePayload;
   workspace?: string;
   state: State;
-  archived_at: ISODateTime | null;
+  archived_at: ISODateTime;
   created_at: ISODateTime;
 }
 
@@ -4562,8 +4562,8 @@ export interface SpawnPreCreatePayload {
   soul_snapshot_id?: string;
   soul_digest?: string;
   parent_soul_digest?: string;
-  parent_permissions: PermissionSet | null;
-  child_permissions: PermissionSet | null;
+  parent_permissions: PermissionSet;
+  child_permissions: PermissionSet;
   denied?: boolean;
   deny_reason?: string;
 }
@@ -4661,7 +4661,7 @@ export interface SubagentSettledPayload {
   workspace_id: string;
   subagent_id: string;
   parent_session_id: string;
-  child_session_id: string | null;
+  child_session_id: string;
   origin: string;
   status: string;
   runtime: SubagentRuntimePayload;

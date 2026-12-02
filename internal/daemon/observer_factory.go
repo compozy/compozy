@@ -37,6 +37,11 @@ func (d *Daemon) applyObserverFactoryDefault() {
 				activeConfig.Observability.AgentProbeTimeoutOrDefault(),
 			),
 		}
+		if deps.WorkspaceDatabases != nil {
+			opts = append(opts, observe.WithAutonomyEventSource(
+				workspaceAutonomyEventSource{databases: deps.WorkspaceDatabases},
+			))
+		}
 		return observe.New(ctx, opts...)
 	}
 }

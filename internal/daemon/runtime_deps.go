@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/situation"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -63,6 +64,7 @@ type RuntimeDeps struct {
 	HostLoad            doctor.HostLoadSnapshotSource
 	TelemetryStatus     core.TelemetryStatusSource
 	DeadEntities        doctor.DeadEntitySource
+	WorkspaceDatabases  *workspacedb.Pool
 	WorkspaceResolver   workspacepkg.RuntimeResolver
 	WorkspaceService    core.WorkspaceService
 	Worktrees           core.WorktreeService

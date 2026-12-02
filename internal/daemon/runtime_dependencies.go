@@ -47,6 +47,7 @@ func (d *Daemon) runtimeDeps(
 		RuntimeMemory:         state.runtimeWorkers.runtimeMemory,
 		HostLoad:              hostLoadSnapshotSource(state.runtimeWorkers.hostLoad),
 		DeadEntities:          state.deadEntities,
+		WorkspaceDatabases:    state.workspaceDatabases,
 		WorkspaceResolver:     state.workspaceResolver,
 		WorkspaceService:      state.workspaceResolver,
 		Worktrees:             worktrees,

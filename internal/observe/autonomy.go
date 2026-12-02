@@ -7,9 +7,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	taskpkg "github.com/compozy/compozy/internal/task"
 )
+
+// AutonomyEventSource reads persisted autonomy events for one workspace without
+// owning the database handle; the daemon supplies the shared pool.
+type AutonomyEventSource interface {
+	QueryAutonomyEvents(
+		ctx context.Context,
+		workspaceID string,
+		query workspacedb.AutonomyQuery,
+	) ([]workspacedb.AutonomyEvent, error)
+}
 
 // AutonomyQuery filters workspace autonomy facts. The profile and time bounds are optional.
 type AutonomyQuery struct {
@@ -51,27 +62,20 @@ func (o *Observer) QueryAutonomy(ctx context.Context, query AutonomyQuery) (resu
 	if err != nil {
 		return AutonomyResult{}, fmt.Errorf("observe: resolve autonomy workspace %q: %w", workspaceID, err)
 	}
-	db, err := workspacedb.Open(
-		ctx,
-		workspacedb.Options{HomeDir: o.homePaths.HomeDir, WorkspaceID: resolved.ID, WorkspaceRoot: resolved.RootDir},
-	)
-	if err != nil {
-		return AutonomyResult{}, fmt.Errorf("observe: open autonomy workspace database: %w", err)
-	}
-	defer func() {
-		if closeErr := db.Close(context.WithoutCancel(ctx)); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("observe: close autonomy workspace database: %w", closeErr))
-		}
-	}()
 	storeQuery := workspacedb.AutonomyQuery{WorkspaceID: resolved.ID, From: query.From, To: query.To}
-	if profileID := strings.TrimSpace(query.ProfileID); profileID != "" {
+	profileID := strings.TrimSpace(query.ProfileID)
+	if profileID != "" {
 		storeQuery.ProfileID = &profileID
 	}
-	events, err := db.QueryAutonomyEvents(ctx, storeQuery)
+	events, err := o.queryAutonomyEvents(ctx, resolved.ID, resolved.RootDir, storeQuery)
 	if err != nil {
-		return AutonomyResult{}, fmt.Errorf("observe: query autonomy events: %w", err)
+		return AutonomyResult{}, err
 	}
-	tasks, err := o.registry.ListTasks(ctx, taskpkg.Query{WorkspaceID: resolved.ID})
+	taskQuery := taskpkg.Query{WorkspaceID: resolved.ID}
+	if profileID != "" {
+		taskQuery.ReadScope = store.ReadScope{ProfileID: profileID}
+	}
+	tasks, err := o.registry.ListTasks(ctx, taskQuery)
 	if err != nil {
 		return AutonomyResult{}, fmt.Errorf("observe: list autonomy task baselines: %w", err)
 	}
@@ -169,4 +173,38 @@ func metricRate(numerator, denominator, sample int64, source string) AutonomyMet
 	value := float64(numerator) / float64(denominator)
 	metric.Value = &value
 	return metric
+}
+
+// queryAutonomyEvents prefers the daemon-owned pool through the injected source.
+// The direct open remains for observers without a pool (tests and embedded use),
+// and owns and closes its handle.
+func (o *Observer) queryAutonomyEvents(
+	ctx context.Context,
+	workspaceID, workspaceRoot string,
+	query workspacedb.AutonomyQuery,
+) (events []workspacedb.AutonomyEvent, err error) {
+	if o.autonomyEvents != nil {
+		events, err = o.autonomyEvents.QueryAutonomyEvents(ctx, workspaceID, query)
+		if err != nil {
+			return nil, fmt.Errorf("observe: query autonomy events: %w", err)
+		}
+		return events, nil
+	}
+	db, err := workspacedb.Open(
+		ctx,
+		workspacedb.Options{HomeDir: o.homePaths.HomeDir, WorkspaceID: workspaceID, WorkspaceRoot: workspaceRoot},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("observe: open autonomy workspace database: %w", err)
+	}
+	defer func() {
+		if closeErr := db.Close(context.WithoutCancel(ctx)); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("observe: close autonomy workspace database: %w", closeErr))
+		}
+	}()
+	events, err = db.QueryAutonomyEvents(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("observe: query autonomy events: %w", err)
+	}
+	return events, nil
 }

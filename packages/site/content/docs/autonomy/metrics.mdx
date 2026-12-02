@@ -4,8 +4,9 @@ description: Durable, auditable consumer-autonomy metrics derived from workspace
 ---
 
 `observe/autonomy` is a read-only Host API method for one workspace. It uses the existing
-`observe.read` consent. Optional `profile_id`, `from`, and `to` narrow its immutable event series;
-a workspace-bound caller cannot widen `workspace_id`.
+`observe.read` consent. Optional `from` and `to` narrow its immutable event series. The caller profile
+always scopes the result: `profile_id` may be omitted, and a value different from the calling profile is
+rejected with `invalid_params`. A workspace-bound caller cannot widen `workspace_id`.
 
 Every metric has `value`, `numerator`, `denominator`, `sample`, and `source`.
 
@@ -15,11 +16,15 @@ Every metric has `value`, `numerator`, `denominator`, `sample`, and `source`.
 | `blocked_rate`              | `blocked / (deliveries + blocked)`                                                                                                                                           | `events:blocked_per_delivery_or_blocked:v1`              |
 | `time_to_first_evidence_ms` | Mean milliseconds from `task.Summary.CreatedAt` to each task's first sealed evidence event. Tasks without a creation timestamp, or whose evidence predates it, are excluded. | `task_summary.created_at_to_first_sealed_evidence_ms:v1` |
 
-When a denominator is zero, `value` is JSON `null`, never `0`. `sample` is the number of filtered
-events. Consumers must preserve this distinction and never invent a metric value.
+When a denominator is zero, `value` is JSON `null`, never `0`. `sample` is the number of events used
+by that metric: filtered delivery and rework events for `rework_rate`, delivery and blocked events for
+`blocked_rate`, and first-evidence events for `time_to_first_evidence_ms`. Consumers must preserve this
+distinction and never invent a metric value.
 
 Events are append-only and contain only IDs, timestamps, commit identifiers, kinds, a source discriminator
-when needed, and closed reason codes: `gate_rejected`, `review_rework`, or `invalid_output`. Replays are
+when needed, and a closed reason enum (`gate_rejected`, `review_rework`, `invalid_output`) that the schema enforces;
+the current producers record events without a reason, so `reason` is reserved for producers that can
+attribute one. Replays are
 deduplicated by workspace, task set, task, kind, run, commit, and source discriminator. Workspace event
 history follows the workspace database retention policy; this API introduces no additional deletion policy.
 Autonomy events are observability facts, not the source of truth for reviews or gates; a transient append
