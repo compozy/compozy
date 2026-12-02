@@ -6,12 +6,12 @@ persona: Bruno
 journey: J-mcp-authorize-repair
 expected: A refresh rejected with a non-transient 4xx stops retrying (immediately for invalid_grant/revoked/invalid_client/unauthorized_client, after 8 consecutive rejections for any other 4xx OAuth error code; a 4xx without an OAuth code keeps retrying) and reports needs_login. CLI status, compozy__mcp_auth_status, Settings → MCP servers and the extension diagnostic show the HTTP status and OAuth code of the last failure; 5xx/408/429/temporarily_unavailable/server_error keep retrying with status expired and the same record; no token or error_description reaches logs or status.
 entry_points: compozy mcp auth status; compozy__mcp_auth_status; web `/settings/mcp`; extension diagnostics; daemon log `mcp.auth.refresh_failed`
-qa_status: untested
+qa_status: partial
 bug_ids: 2127
 fix_status: fixed
-retest_status: pending
-fix_commits: pending
-evidence: pending
+retest_status: pass
+fix_commits: 887cb29ff..6eaea6eea (PR #2140)
+evidence: PR #2140 body (Settings screenshots at fork pr-evidence 140a3d5a9, 2140/6eaea6eea)
 last_report: none
 overlaps: ET-web-mcp-authorize; ET-cli-mcp-authorize; ET-web-mcp-status-matrix; ET-api-mcp-oauth-endpoints
 ---
@@ -38,3 +38,11 @@ story: As a builder whose remote MCP provider caps a sign-in at a fixed lifetime
 ## Notes
 
 The record lives in daemon memory; after a daemon restart status still reads `needs_login` but without `last_refresh_failure`. A proactive notification on the transition is not part of this change (no session-independent operator notification surface exists).
+
+## QA run 2026-12-02 (PR #2140, head 6eaea6eea)
+
+Isolated targeted lab (CLI, API, Web) with a fake OAuth issuer and a 60 s access token; strict audit passed and teardown was clean.
+
+- Steps 1-5 and 7-9: PASS. The grant ended on exactly the 8th consecutive `token_inactive` rejection, after earlier 503 and HTML 403 answers had not counted; ten consecutive HTML 403 answers kept the token; `invalid_grant` ended it on the first failure; recovery and Reauthorize cleared the record; 35 `mcp.auth.refresh_failed` lines carried the new fields and no token or description text.
+- Step 6: PARTIAL. Runtime status on a manual server carried the executor message that feeds `extension_mcp_server_unhealthy`; an extension-owned server was not walked because it needs a built SDK extension with a pre-registered OAuth client.
+- Lab notes: the bootstrap leaves `mcp.oauth.redirect_uri` at the default port 2123, so a lab login reaches the operator daemon's callback until the lab config overrides it; runtime MCP inventory reads agent config files under the operator HOME.
