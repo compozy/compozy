@@ -291,10 +291,10 @@ func TestConversationsDay(t *testing.T) {
 						Type: acp.EventTypeAgentMessage, Text: "Checking.",
 					}),
 					conversationDayStoredEvent(t, "grouped", 2, acp.AgentEvent{
-						Type: acp.EventTypeToolCall, ToolName: "read",
+						Type: acp.EventTypeToolCall,
 					}),
 					conversationDayStoredEvent(t, "grouped", 3, acp.AgentEvent{
-						Type: acp.EventTypeToolResult, ToolName: "read",
+						Type: acp.EventTypeToolResult,
 					}),
 					conversationDayStoredEvent(t, "grouped", 4, acp.AgentEvent{
 						Type: acp.EventTypeAgentMessage, Text: "Done.",
