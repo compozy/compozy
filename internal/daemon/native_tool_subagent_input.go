@@ -53,11 +53,16 @@ type nativeSubagentDelegateInput struct {
 	Skills          []string                    `json:"skills"`
 	MCPServers      []string                    `json:"mcp_servers"`
 	WorkspacePaths  []string                    `json:"workspace_paths"`
+	Labels          map[string]string           `json:"labels"`
 }
 
 func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (session.SubagentRequest, error) {
 	if err := in.validate(); err != nil {
 		return session.SubagentRequest{}, err
+	}
+	labels := make(map[string]string, len(in.Labels))
+	for key, value := range in.Labels {
+		labels[strings.TrimSpace(key)] = strings.TrimSpace(value)
 	}
 	title := in.Title
 	if title == "" {
@@ -96,6 +101,7 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 		BaseRef:         in.BaseRef,
 		Caller:          caller,
 		Task:            in.Task,
+		Labels:          labels,
 		Title:           title,
 		Role:            cmp.Or(in.Role, "general"),
 		Mode:            cmp.Or(in.Mode, session.SubagentModeAsync),
@@ -118,6 +124,9 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 func (in nativeSubagentDelegateInput) validate() error {
 	invalid := func(message string) error {
 		return &session.SubagentError{Code: "invalid_request", Message: message, Err: session.ErrSubagentInvalidRequest}
+	}
+	if err := validateSubagentLabels(in.Labels); err != nil {
+		return err
 	}
 	if strings.TrimSpace(in.Task) == "" {
 		return invalid("task is required.")
@@ -175,6 +184,33 @@ func (in nativeSubagentDelegateInput) validate() error {
 				"target.runtime_policy pinned cannot be combined with explicit provider, model, reasoning_effort, or speed.",
 			)
 		}
+	}
+	return nil
+}
+
+func validateSubagentLabels(labels map[string]string) error {
+	invalid := func(message string) error {
+		return &session.SubagentError{Code: "invalid_request", Message: message, Err: session.ErrSubagentInvalidRequest}
+	}
+	if len(labels) > 16 {
+		return invalid("labels exceeds 16 keys.")
+	}
+	total := 0
+	seen := make(map[string]bool, len(labels))
+	for key, value := range labels {
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if key == "" || len(key) > 32 || len(value) > 256 || seen[key] ||
+			slices.Contains(
+				[]string{"subagent_id", "parent_session_id", "workspace_id", "event", "timestamp", "status"},
+				key,
+			) {
+			return invalid("labels contains an invalid key or value.")
+		}
+		seen[key] = true
+		total += len(key) + len(value)
+	}
+	if total > 2048 {
+		return invalid("labels exceeds 2048 bytes.")
 	}
 	return nil
 }
