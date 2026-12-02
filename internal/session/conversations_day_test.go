@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -118,7 +120,7 @@ func TestConversationsDay(t *testing.T) {
 		}
 	})
 
-	t.Run("Should redact secrets in decisions", func(t *testing.T) {
+	t.Run("Should count redaction markers emitted from stored text and decisions", func(t *testing.T) {
 		t.Parallel()
 
 		decisionReader := conversationsDayReaderStub{
@@ -134,6 +136,12 @@ func TestConversationsDay(t *testing.T) {
 						t,
 						"decision",
 						1,
+						acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: redact.Marker},
+					),
+					conversationDayStoredEvent(
+						t,
+						"decision",
+						2,
 						acp.AgentEvent{Type: acp.EventTypePermission, Decision: "token=decision-secret"},
 					),
 				},
@@ -147,9 +155,127 @@ func TestConversationsDay(t *testing.T) {
 			t.Fatalf("conversationsDay() error = %v", err)
 		}
 		if len(result.Sessions) != 1 || len(result.Sessions[0].Decisions) != 1 ||
-			result.Sessions[0].Decisions[0] != "token=[REDACTED]" || result.Redactions == 0 ||
+			result.Sessions[0].Decisions[0] != "token=[REDACTED]" || result.Redactions != 2 ||
 			strings.Contains(fmt.Sprintf("%#v", result), "decision-secret") {
-			t.Fatalf("decision digest = %#v, want redacted decision and redactions counted", result)
+			t.Fatalf("decision digest = %#v, want two emitted redaction markers", result)
+		}
+	})
+
+	t.Run("Should group consecutive agent message chunks into one reply", func(t *testing.T) {
+		groupedReader := conversationsDayReaderStub{
+			infos: []*Info{{ID: "grouped", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from}},
+			events: map[string][]store.SessionEvent{"grouped": {
+				conversationDayStoredEvent(
+					t,
+					"grouped",
+					1,
+					acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: "Question"},
+				),
+				conversationDayStoredEvent(
+					t,
+					"grouped",
+					2,
+					acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "One "},
+				),
+				conversationDayStoredEvent(
+					t,
+					"grouped",
+					3,
+					acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "reply"},
+				),
+			}},
+		}
+
+		result, err := conversationsDay(t.Context(), groupedReader, ConversationsDayParams{
+			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("conversationsDay() error = %v", err)
+		}
+		entry := result.Sessions[0]
+		if entry.MessageCount != 2 || len(entry.AgentSummary) != 1 || entry.AgentSummary[0] != "One reply" {
+			t.Fatalf("grouped digest = %#v, want one grouped agent reply", entry)
+		}
+	})
+
+	t.Run("Should encode empty digest lists as arrays", func(t *testing.T) {
+		emptyReader := conversationsDayReaderStub{
+			infos: []*Info{{ID: "empty", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from}},
+		}
+
+		result, err := conversationsDay(t.Context(), emptyReader, ConversationsDayParams{
+			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("conversationsDay() error = %v", err)
+		}
+		encoded, err := json.Marshal(result.Sessions[0])
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		for _, field := range []string{"\"user_messages\":[]", "\"agent_summary\":[]", "\"decisions\":[]"} {
+			if !strings.Contains(string(encoded), field) {
+				t.Fatalf("JSON digest = %s, want %s", encoded, field)
+			}
+		}
+	})
+
+	t.Run("Should mark a shortened excerpt as truncated", func(t *testing.T) {
+		shortenedReader := conversationsDayReaderStub{
+			infos: []*Info{{ID: "shortened", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from}},
+			events: map[string][]store.SessionEvent{"shortened": {
+				conversationDayStoredEvent(t, "shortened", 1, acp.AgentEvent{
+					Type: acp.EventTypeUserMessage, Text: strings.Repeat("a", conversationDayExcerptBytes+1),
+				}),
+			}},
+		}
+
+		result, err := conversationsDay(t.Context(), shortenedReader, ConversationsDayParams{
+			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("conversationsDay() error = %v", err)
+		}
+		if !result.Sessions[0].Truncated {
+			t.Fatalf("shortened digest = %#v, want truncated excerpt", result.Sessions[0])
+		}
+	})
+
+	t.Run("Should reject an empty digest that exceeds its byte budget", func(t *testing.T) {
+		emptyReader := conversationsDayReaderStub{}
+		_, err := conversationsDay(t.Context(), emptyReader, ConversationsDayParams{
+			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour), MaxBytes: 1,
+		})
+		if !errors.Is(err, ErrInvalidConversationsDay) {
+			t.Fatalf("conversationsDay() error = %v, want ErrInvalidConversationsDay", err)
+		}
+	})
+
+	t.Run("Should cap relevant event reads and mark the session truncated", func(t *testing.T) {
+		events := make([]store.SessionEvent, conversationDayEventLimit+1)
+		for index := range events {
+			events[index] = conversationDayStoredEvent(t, "capped", int64(index+1), acp.AgentEvent{
+				Type: acp.EventTypeUserMessage, Text: fmt.Sprintf("message %d", index),
+			})
+		}
+		cappedReader := &conversationsDayRecordingReader{conversationsDayReaderStub: conversationsDayReaderStub{
+			infos:  []*Info{{ID: "capped", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from}},
+			events: map[string][]store.SessionEvent{"capped": events},
+		}}
+
+		result, err := conversationsDay(t.Context(), cappedReader, ConversationsDayParams{
+			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("conversationsDay() error = %v", err)
+		}
+		if !result.Sessions[0].Truncated || cappedReader.query.Limit != conversationDayEventLimit+1 ||
+			!cappedReader.query.Forward || len(cappedReader.query.Types) != 3 {
+			t.Fatalf(
+				"digest = %#v query = %#v, want capped relevant event query",
+				result.Sessions[0],
+				cappedReader.query,
+			)
 		}
 	})
 
@@ -200,6 +326,20 @@ func (s conversationsDayReaderStub) Events(
 	_ store.EventQuery,
 ) ([]store.SessionEvent, error) {
 	return s.events[sessionID], nil
+}
+
+type conversationsDayRecordingReader struct {
+	conversationsDayReaderStub
+	query store.EventQuery
+}
+
+func (s *conversationsDayRecordingReader) Events(
+	ctx context.Context,
+	sessionID string,
+	query store.EventQuery,
+) ([]store.SessionEvent, error) {
+	s.query = query
+	return s.conversationsDayReaderStub.Events(ctx, sessionID, query)
 }
 
 func conversationDayStoredEvent(

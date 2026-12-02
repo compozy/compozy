@@ -27,6 +27,7 @@ const (
 	conversationsDayMaxBytes        = 256 * 1024
 	conversationDayExcerptBytes     = 1024
 	conversationDayExcerptCount     = 3
+	conversationDayEventLimit       = 200
 )
 
 // ConversationsDayParams scopes and bounds one daily session digest.
@@ -49,12 +50,12 @@ type ConversationsDaySession struct {
 	MessageCount int       `json:"message_count"`
 	UserMessages []string  `json:"user_messages"`
 	AgentSummary []string  `json:"agent_summary"`
-	Decisions    []string  `json:"decisions,omitempty"`
+	Decisions    []string  `json:"decisions"`
 	Artifacts    []string  `json:"artifacts,omitempty"`
 	Truncated    bool      `json:"truncated"`
 }
 
-// ConversationsDayResult is one daily session digest.
+// ConversationsDayResult is one daily session digest. Redactions counts markers emitted in the digest.
 type ConversationsDayResult struct {
 	From       time.Time                 `json:"from"`
 	To         time.Time                 `json:"to"`
@@ -165,7 +166,7 @@ func buildConversationsDay(
 			break
 		}
 	}
-	if result.Truncated && !conversationsDayFits(result, params.MaxBytes) {
+	if !conversationsDayFits(result, params.MaxBytes) {
 		return ConversationsDayResult{}, fmt.Errorf("%w: max_bytes is too small", ErrInvalidConversationsDay)
 	}
 	return result, nil
@@ -216,61 +217,115 @@ func conversationsDaySession(
 	reader conversationsDayReader,
 	info *Info,
 ) (ConversationsDaySession, int, error) {
-	entry := ConversationsDaySession{StartedAt: info.CreatedAt.UTC()}
-	var redactions int
-	entry.SessionID, redactions = redactConversationsDayString(info.ID, redactions)
-	entry.Title, redactions = redactConversationsDayString(info.Name, redactions)
-	entry.Agent, redactions = redactConversationsDayString(info.AgentName, redactions)
-	if info.State == StateStopped {
-		entry.EndedAt = info.UpdatedAt.UTC()
-	}
-
-	events, err := reader.Events(ctx, info.ID, store.EventQuery{Archive: store.EventArchiveAll})
+	entry, redactions := newConversationsDayEntry(info)
+	events, eventTruncated, err := conversationsDayEvents(ctx, reader, info.ID)
 	if err != nil {
 		return ConversationsDaySession{}, 0, fmt.Errorf("session: read events for %q: %w", info.ID, err)
 	}
+	entry.Truncated = eventTruncated
 	var userMessages, agentSummaries, decisions int
-	for _, stored := range events {
-		if stored.Type == acp.EventTypeToolCall || stored.Type == acp.EventTypeToolResult {
-			continue
+	var agentReply strings.Builder
+	flushAgentReply := func() {
+		if agentReply.Len() == 0 {
+			return
 		}
+		entry.MessageCount++
+		agentSummaries++
+		var shortened bool
+		entry.AgentSummary, redactions, shortened = appendConversationsDayExcerpt(
+			entry.AgentSummary,
+			agentReply.String(),
+			redactions,
+		)
+		entry.Truncated = entry.Truncated || shortened
+		agentReply.Reset()
+	}
+	for _, stored := range events {
 		event, err := transcript.UnmarshalAgentEvent(stored.Content)
 		if err != nil {
 			continue
 		}
 		switch event.Type {
 		case acp.EventTypeUserMessage:
+			flushAgentReply()
 			entry.MessageCount++
 			userMessages++
-			entry.UserMessages, redactions = appendConversationsDayExcerpt(entry.UserMessages, event.Text, redactions)
+			var shortened bool
+			entry.UserMessages, redactions, shortened = appendConversationsDayExcerpt(
+				entry.UserMessages,
+				event.Text,
+				redactions,
+			)
+			entry.Truncated = entry.Truncated || shortened
 		case acp.EventTypeAgentMessage:
-			entry.MessageCount++
-			agentSummaries++
-			entry.AgentSummary, redactions = appendConversationsDayExcerpt(entry.AgentSummary, event.Text, redactions)
+			agentReply.WriteString(event.Text)
+		default:
+			flushAgentReply()
 		}
 		if event.Decision != "" {
 			decisions++
-			entry.Decisions, redactions = appendConversationsDayExcerpt(entry.Decisions, event.Decision, redactions)
+			var shortened bool
+			entry.Decisions, redactions, shortened = appendConversationsDayExcerpt(
+				entry.Decisions,
+				event.Decision,
+				redactions,
+			)
+			entry.Truncated = entry.Truncated || shortened
 		}
 	}
-	entry.Truncated = userMessages > len(entry.UserMessages) || agentSummaries > len(entry.AgentSummary) ||
-		decisions > len(entry.Decisions)
+	flushAgentReply()
+	entry.Truncated = entry.Truncated || userMessages > len(entry.UserMessages) ||
+		agentSummaries > len(entry.AgentSummary) || decisions > len(entry.Decisions)
 	return entry, redactions, nil
 }
 
-func appendConversationsDayExcerpt(values []string, value string, redactions int) ([]string, int) {
-	if len(values) >= conversationDayExcerptCount || strings.TrimSpace(value) == "" {
-		return values, redactions
+func newConversationsDayEntry(info *Info) (ConversationsDaySession, int) {
+	entry := ConversationsDaySession{
+		StartedAt:    info.CreatedAt.UTC(),
+		UserMessages: make([]string, 0),
+		AgentSummary: make([]string, 0),
+		Decisions:    make([]string, 0),
 	}
-	value, redactions = redactConversationsDayString(value, redactions)
-	return append(values, value), redactions
+	entry.SessionID, _, _ = redactConversationsDayString(info.ID)
+	entry.Title, _, _ = redactConversationsDayString(info.Name)
+	entry.Agent, _, _ = redactConversationsDayString(info.AgentName)
+	if info.State == StateStopped {
+		entry.EndedAt = info.UpdatedAt.UTC()
+	}
+	return entry, strings.Count(entry.Title, redact.Marker) + strings.Count(entry.Agent, redact.Marker)
 }
 
-func redactConversationsDayString(value string, redactions int) (string, int) {
-	redacted := diagnostics.RedactAndBound(value, conversationDayExcerptBytes)
-	if redacted == value {
-		return redacted, redactions
+func conversationsDayEvents(
+	ctx context.Context,
+	reader conversationsDayReader,
+	sessionID string,
+) ([]store.SessionEvent, bool, error) {
+	events, err := reader.Events(ctx, sessionID, store.EventQuery{
+		Types: []string{
+			acp.EventTypeUserMessage,
+			acp.EventTypeAgentMessage,
+			acp.EventTypePermission,
+		},
+		Forward: true,
+		Limit:   conversationDayEventLimit + 1,
+		Archive: store.EventArchiveAll,
+	})
+	if err != nil || len(events) <= conversationDayEventLimit {
+		return events, false, err
 	}
-	spans := strings.Count(redacted, redact.Marker) - strings.Count(value, redact.Marker)
-	return redacted, redactions + max(spans, 0)
+	return events[:conversationDayEventLimit], true, nil
+}
+
+func appendConversationsDayExcerpt(values []string, value string, redactions int) ([]string, int, bool) {
+	if len(values) >= conversationDayExcerptCount || strings.TrimSpace(value) == "" {
+		return values, redactions, false
+	}
+	value, count, shortened := redactConversationsDayString(value)
+	return append(values, value), redactions + count, shortened
+}
+
+func redactConversationsDayString(value string) (string, int, bool) {
+	redacted := strings.TrimSpace(diagnostics.Redact(value))
+	bounded := diagnostics.RedactAndBound(value, conversationDayExcerptBytes)
+	return bounded, strings.Count(bounded, redact.Marker), len(redacted) > len(bounded)
 }

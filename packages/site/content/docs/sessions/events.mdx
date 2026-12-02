@@ -25,7 +25,9 @@ memory content, attachments, and all other raw transcript material.
 The digest is scoped to the calling extension's resolved profile and, for a workspace-bound extension,
 its bound workspace. `limit` defaults to 50 and clamps at 200; `max_bytes` defaults to 64 KiB and
 clamps at 256 KiB. The result's `total` precedes either cut, while `truncated` reports a session or
-byte-budget cut. Every included string uses the daemon redactor and `redactions` reports the count.
+byte-budget cut. Each session reads at most 201 relevant event rows (user messages, agent-message
+chunks, and permissions), processes the first 200, and marks a larger result truncated. Every included string uses the daemon
+redactor and `redactions` reports the redaction markers present in the emitted digest.
 
 ## Two event surfaces
 
