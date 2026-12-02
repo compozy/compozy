@@ -215,7 +215,12 @@ export function useSessionListTogetherFlatPages({
   const queries = useQueries({
     queries: slots.map(slot => ({
       ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),
-      enabled: slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
+      // The Pinned shelf lists the pins alone: no computer's rows are read (#2136).
+      enabled:
+        slot.source.read === "ok" &&
+        !slot.emptyRemoteMatch &&
+        scope !== null &&
+        view.shelf !== "pinned",
     })),
   });
 

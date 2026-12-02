@@ -1,3 +1,4 @@
+// Suite: the Pinned read and the per-computer list reads on the Pinned shelf (#2136).
 // Invariant (#2136): the Pinned read (the active list's Pinned section, the Pinned shelf and the
 // Pinned toggle's count) lists only pins the daemon holds in the active population, so a pin that
 // is archived or moved to Later leaves it on the same catalog invalidation the archive and Later
@@ -13,13 +14,22 @@ vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionFacets: vi.fn(),
 }));
 
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import {
+  LOCAL_COMPUTER,
+  makeComputerFixture,
+} from "@/systems/computers/mocks/remote-computers-fixtures";
+
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import type { SessionListShelf } from "../../lib/session-list-shelf";
 import { invalidateSessionMutationQueries } from "../../lib/session-query-invalidation";
 import { sessionListGroupFiltersFor } from "../../lib/session-list-view-helpers";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionPayload } from "../../types";
+import type { ComputerSessionsSource } from "../use-computer-sessions-sources";
+import { useComputerSectionSearch } from "../use-computer-section-search";
 import { useSessionListPinnedRead } from "../use-session-list-pinned-read";
+import { useSessionListTogetherFlatPages } from "../use-session-list-together-flat-pages";
 
 const WORKSPACE = "ws_launch_hq";
 
@@ -43,10 +53,13 @@ describe("useSessionListPinnedRead", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(fetchSessionCatalogPage).mockImplementation(async () => ({
-      sessions: served,
-      page: { has_more: false, next_cursor: "", limit: 100 },
-    }));
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async () =>
+        ({
+          sessions: served,
+          page: { has_more: false, next_cursor: "", limit: 100 },
+        }) as never
+    );
   });
 
   function renderPinnedRead(shelf: SessionListShelf) {
@@ -111,5 +124,95 @@ describe("useSessionListPinnedRead", () => {
     const { result } = renderPinnedRead(shelf);
     expect(result.current).toBeUndefined();
     expect(fetchSessionCatalogPage).not.toHaveBeenCalled();
+  });
+});
+
+// Invariant (#2136): the Pinned shelf lists the pins alone, so no computer's rows are read for
+// it: neither the Together list's per-computer pages nor a Separate section's search probe.
+describe("Per-computer list reads on the Pinned shelf", () => {
+  const local: ComputerSessionsSource = {
+    key: LOCAL_COMPUTER_ID,
+    isLocal: true,
+    name: "MacBook Pro",
+    computer: LOCAL_COMPUTER,
+    read: "ok",
+    detail: "This computer",
+    canOperate: true,
+    canCreate: true,
+    facets: undefined,
+    count: 1,
+    needsYou: 0,
+    working: 0,
+    laterCount: 0,
+    workspaces: [{ id: WORKSPACE, name: "compozy" } as never],
+    workspacesLoading: false,
+    workspacesError: false,
+    matchedWorkspaceIds: null,
+    retry: vi.fn(),
+  };
+  const devbox: ComputerSessionsSource = {
+    ...local,
+    key: "cmp_devbox",
+    isLocal: false,
+    name: "devbox",
+    computer: makeComputerFixture({ id: "cmp_devbox", name: "devbox", status: "connected" }),
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(fetchSessionCatalogPage).mockResolvedValue({
+      sessions: [],
+      page: { has_more: false, next_cursor: "", limit: 50 },
+    } as never);
+  });
+
+  it.each<[SessionListShelf, boolean]>([
+    ["active", true],
+    ["pinned", false],
+  ])("Should read each computer's Together pages on the %s shelf: %s", async (shelf, reads) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [local, devbox],
+          scope: { kind: "all" },
+          view: {
+            sort: "last_activity",
+            shelf,
+            groupFilters: sessionListGroupFiltersFor("", undefined, shelf, false),
+          },
+        }),
+      { wrapper: wrap(client) }
+    );
+    if (reads) {
+      await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(2));
+    } else {
+      await act(async () => {});
+      expect(fetchSessionCatalogPage).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each<[SessionListShelf, boolean]>([
+    ["active", true],
+    ["pinned", false],
+  ])("Should probe a section's search on the %s shelf: %s", async (shelf, reads) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderHook(
+      () =>
+        useComputerSectionSearch({
+          source: devbox,
+          scope: { kind: "all" },
+          search: "launch",
+          shelf,
+          showAutomation: false,
+        }),
+      { wrapper: wrap(client) }
+    );
+    if (reads) {
+      await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalledOnce());
+    } else {
+      await act(async () => {});
+      expect(fetchSessionCatalogPage).not.toHaveBeenCalled();
+    }
   });
 });
