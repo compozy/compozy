@@ -130,7 +130,6 @@ func (h *HostAPIHandler) listLoopUsageChildren(
 		last := page[len(page)-1]
 		after = &looppkg.RunListPosition{CreatedAt: last.CreatedAt, ID: last.ID}
 	}
-	return children, true, nil
 }
 
 func int64AdditionOverflows(left, right int64) bool {
