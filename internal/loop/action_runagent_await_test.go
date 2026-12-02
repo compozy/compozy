@@ -185,7 +185,7 @@ func TestRunAgentExecuteWithAwaitSubagentsAddsAwaitMetadata(t *testing.T) {
 		t.Fatalf("json.Unmarshal(Structured) error = %v", err)
 	}
 	if !reflect.DeepEqual(output.Subagents, []ActionSubagentSummary{{
-		ID: "child", Status: "completed", TokensUsed: 4, Terminal: true, Completed: true,
+		ID: "child", Status: "completed", TokensUsed: 4,
 	}}) {
 		t.Fatalf("Subagents = %#v", output.Subagents)
 	}

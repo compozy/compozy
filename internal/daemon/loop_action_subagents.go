@@ -30,7 +30,10 @@ func newLoopActionSubagentAwaiter(
 	if logger == nil {
 		logger = slog.Default()
 	}
-	subscriber, _ := subagents.(session.SubagentUpdateSubscriber)
+	var subscriber session.SubagentUpdateSubscriber
+	if candidate, ok := subagents.(session.SubagentUpdateSubscriber); ok {
+		subscriber = candidate
+	}
 	return &loopActionSubagentAwaiter{
 		subagents:  subagents,
 		subscriber: subscriber,

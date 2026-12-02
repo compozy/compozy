@@ -416,7 +416,11 @@ type ActionSubagentUpdate struct {
 
 // ActionSubagentAwaiter observes host-mediated subagents of a run-agent session.
 type ActionSubagentAwaiter interface {
-	ListHostSubagents(ctx context.Context, workspaceID WorkspaceID, parentSessionID string) ([]ActionSubagentSummary, error)
+	ListHostSubagents(
+		ctx context.Context,
+		workspaceID WorkspaceID,
+		parentSessionID string,
+	) ([]ActionSubagentSummary, error)
 	SubscribeHostSubagents(ctx context.Context, parentSessionID string) (<-chan ActionSubagentUpdate, func(), error)
 	IsSessionStopped(ctx context.Context, sessionID string) (bool, error)
 }

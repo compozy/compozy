@@ -171,13 +171,13 @@ func addAwaitSubagentReferenceFields(schema refs.Schema) {
 	}
 	if _, exists := target["subagents"]; !exists {
 		target["subagents"] = map[string]any{
-			"type": "array",
-			"items": map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"id":          map[string]any{"type": "string"},
-					"status":      map[string]any{"type": "string"},
-					"tokens_used": map[string]any{"type": "integer"},
+			jsonSchemaTypeKey: jsonSchemaArrayType,
+			jsonSchemaItemsKey: map[string]any{
+				jsonSchemaTypeKey: jsonSchemaObjectType,
+				jsonSchemaPropertiesKey: map[string]any{
+					"id":          map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
+					"status":      map[string]any{jsonSchemaTypeKey: jsonSchemaStringType},
+					"tokens_used": map[string]any{jsonSchemaTypeKey: jsonSchemaIntegerType},
 				},
 			},
 		}

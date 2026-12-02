@@ -167,7 +167,11 @@ func TestNodeParamsShouldDecodePerKindSchemas(t *testing.T) {
 			t.Fatalf("AllowedTools = %#v, want compozy__task_read", agentParams.AllowedTools)
 		}
 		if agentParams.AwaitSubagents || agentParams.AwaitTimeoutMS != 0 {
-			t.Fatalf("Await defaults = (%v, %d), want (false, 0)", agentParams.AwaitSubagents, agentParams.AwaitTimeoutMS)
+			t.Fatalf(
+				"Await defaults = (%v, %d), want (false, 0)",
+				agentParams.AwaitSubagents,
+				agentParams.AwaitTimeoutMS,
+			)
 		}
 
 		awaitParamsMap := dsl.NodeParams{
@@ -181,7 +185,11 @@ func TestNodeParamsShouldDecodePerKindSchemas(t *testing.T) {
 			t.Fatalf("Decode(RunAgentParams await) error = %v", err)
 		}
 		if !awaitParams.AwaitSubagents || awaitParams.AwaitTimeoutMS != 1800000 {
-			t.Fatalf("Await params = (%v, %d), want (true, 1800000)", awaitParams.AwaitSubagents, awaitParams.AwaitTimeoutMS)
+			t.Fatalf(
+				"Await params = (%v, %d), want (true, 1800000)",
+				awaitParams.AwaitSubagents,
+				awaitParams.AwaitTimeoutMS,
+			)
 		}
 	})
 
