@@ -218,9 +218,9 @@ func conversationsDaySession(
 ) (ConversationsDaySession, int, error) {
 	entry := ConversationsDaySession{StartedAt: info.CreatedAt.UTC()}
 	var redactions int
-	entry.SessionID, redactions = redactConversationsDayString(info.ID, conversationDayExcerptBytes, redactions)
-	entry.Title, redactions = redactConversationsDayString(info.Name, conversationDayExcerptBytes, redactions)
-	entry.Agent, redactions = redactConversationsDayString(info.AgentName, conversationDayExcerptBytes, redactions)
+	entry.SessionID, redactions = redactConversationsDayString(info.ID, redactions)
+	entry.Title, redactions = redactConversationsDayString(info.Name, redactions)
+	entry.Agent, redactions = redactConversationsDayString(info.AgentName, redactions)
 	if info.State == StateStopped {
 		entry.EndedAt = info.UpdatedAt.UTC()
 	}
@@ -262,12 +262,12 @@ func appendConversationsDayExcerpt(values []string, value string, redactions int
 	if len(values) >= conversationDayExcerptCount || strings.TrimSpace(value) == "" {
 		return values, redactions
 	}
-	value, redactions = redactConversationsDayString(value, conversationDayExcerptBytes, redactions)
+	value, redactions = redactConversationsDayString(value, redactions)
 	return append(values, value), redactions
 }
 
-func redactConversationsDayString(value string, maxBytes, redactions int) (string, int) {
-	redacted := diagnostics.RedactAndBound(value, maxBytes)
+func redactConversationsDayString(value string, redactions int) (string, int) {
+	redacted := diagnostics.RedactAndBound(value, conversationDayExcerptBytes)
 	if redacted == value {
 		return redacted, redactions
 	}
