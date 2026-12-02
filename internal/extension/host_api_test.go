@@ -101,6 +101,22 @@ func TestHostAPIHandlerConversationsDay(t *testing.T) {
 	t.Run("Should return the bound workspace digest", func(t *testing.T) {
 		extensionName := "ext-conversations-day"
 		env.grant(extensionName, []string{"conversations/day"}, []string{"session.read"})
+		foreignWorkspace := env.addForeignWorkspace(t)
+		foreign, err := env.sessions.Create(testutil.Context(t), new(session.CreateOpts{
+			ProfileID: env.marketingID,
+			AgentName: "coder",
+			Workspace: foreignWorkspace.ID,
+			Type:      session.SessionTypeSystem,
+		}))
+		if err != nil {
+			t.Fatalf("sessions.Create(foreign) error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := env.sessions.Stop(testutil.Context(t), foreign.ID); err != nil {
+				t.Errorf("sessions.Stop(foreign) cleanup error = %v", err)
+			}
+		})
+
 		result, err := env.callFromWorkspace(t, extensionName, "conversations/day", map[string]any{
 			"from": from, "to": to,
 		})
@@ -111,6 +127,11 @@ func TestHostAPIHandlerConversationsDay(t *testing.T) {
 		decodeResult(t, result, &digest)
 		if digest.Total != 1 || len(digest.Sessions) != 1 {
 			t.Fatalf("conversations/day = %#v, want one bound session", digest)
+		}
+		for _, sessionDigest := range digest.Sessions {
+			if sessionDigest.SessionID == foreign.ID {
+				t.Fatalf("conversations/day returned foreign session %q", foreign.ID)
+			}
 		}
 	})
 
@@ -124,7 +145,10 @@ func TestHostAPIHandlerConversationsDay(t *testing.T) {
 	})
 
 	t.Run("Should deny a missing permission", func(t *testing.T) {
-		_, err := env.callFromWorkspace(t, "ext-conversations-day-denied", "conversations/day", map[string]any{
+		const extensionName = "ext-conversations-day-denied"
+		env.grant(extensionName, []string{"conversations/day"}, nil)
+
+		_, err := env.callFromWorkspace(t, extensionName, "conversations/day", map[string]any{
 			"from": from, "to": to,
 		})
 		assertRPCErrorCode(t, err, CapabilityDeniedCode)
