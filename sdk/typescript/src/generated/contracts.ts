@@ -1364,7 +1364,7 @@ export interface ConversationDaySession {
   title?: string;
   agent?: string;
   started_at: ISODateTime;
-  ended_at: ISODateTime;
+  ended_at?: ISODateTime;
   message_count: number;
   user_messages: string[];
   agent_summary: string[];

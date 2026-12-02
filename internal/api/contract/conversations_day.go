@@ -29,17 +29,17 @@ type ConversationsDayParams struct {
 
 // ConversationDaySession is one bounded, redacted session entry in a daily digest.
 type ConversationDaySession struct {
-	SessionID    string    `json:"session_id"`
-	Title        string    `json:"title,omitempty"`
-	Agent        string    `json:"agent,omitempty"`
-	StartedAt    time.Time `json:"started_at"`
-	EndedAt      time.Time `json:"ended_at"`
-	MessageCount int       `json:"message_count"`
-	UserMessages []string  `json:"user_messages"`
-	AgentSummary []string  `json:"agent_summary"`
-	Decisions    []string  `json:"decisions,omitempty"`
-	Artifacts    []string  `json:"artifacts,omitempty"`
-	Truncated    bool      `json:"truncated"`
+	SessionID    string     `json:"session_id"`
+	Title        string     `json:"title,omitempty"`
+	Agent        string     `json:"agent,omitempty"`
+	StartedAt    time.Time  `json:"started_at"`
+	EndedAt      *time.Time `json:"ended_at,omitempty"`
+	MessageCount int        `json:"message_count"`
+	UserMessages []string   `json:"user_messages"`
+	AgentSummary []string   `json:"agent_summary"`
+	Decisions    []string   `json:"decisions,omitempty"`
+	Artifacts    []string   `json:"artifacts,omitempty"`
+	Truncated    bool       `json:"truncated"`
 }
 
 // ConversationsDayResult is the bounded, redacted daily session digest response.

@@ -42,17 +42,17 @@ type ConversationsDayParams struct {
 
 // ConversationsDaySession is a redacted, bounded session digest entry.
 type ConversationsDaySession struct {
-	SessionID    string    `json:"session_id"`
-	Title        string    `json:"title,omitempty"`
-	Agent        string    `json:"agent,omitempty"`
-	StartedAt    time.Time `json:"started_at"`
-	EndedAt      time.Time `json:"ended_at"`
-	MessageCount int       `json:"message_count"`
-	UserMessages []string  `json:"user_messages"`
-	AgentSummary []string  `json:"agent_summary"`
-	Decisions    []string  `json:"decisions"`
-	Artifacts    []string  `json:"artifacts,omitempty"`
-	Truncated    bool      `json:"truncated"`
+	SessionID    string     `json:"session_id"`
+	Title        string     `json:"title,omitempty"`
+	Agent        string     `json:"agent,omitempty"`
+	StartedAt    time.Time  `json:"started_at"`
+	EndedAt      *time.Time `json:"ended_at,omitempty"`
+	MessageCount int        `json:"message_count"`
+	UserMessages []string   `json:"user_messages"`
+	AgentSummary []string   `json:"agent_summary"`
+	Decisions    []string   `json:"decisions"`
+	Artifacts    []string   `json:"artifacts,omitempty"`
+	Truncated    bool       `json:"truncated"`
 }
 
 // ConversationsDayResult is one daily session digest. Redactions counts markers emitted in the digest.
@@ -226,7 +226,8 @@ func conversationsDaySession(
 	var userMessages, agentSummaries, decisions int
 	var agentReply strings.Builder
 	flushAgentReply := func() {
-		if agentReply.Len() == 0 {
+		if strings.TrimSpace(agentReply.String()) == "" {
+			agentReply.Reset()
 			return
 		}
 		entry.MessageCount++
@@ -290,7 +291,8 @@ func newConversationsDayEntry(info *Info) (ConversationsDaySession, int) {
 	entry.Title, _, _ = redactConversationsDayString(info.Name)
 	entry.Agent, _, _ = redactConversationsDayString(info.AgentName)
 	if info.State == StateStopped {
-		entry.EndedAt = info.UpdatedAt.UTC()
+		endedAt := info.UpdatedAt.UTC()
+		entry.EndedAt = &endedAt
 	}
 	return entry, strings.Count(entry.Title, redact.Marker) + strings.Count(entry.Agent, redact.Marker)
 }

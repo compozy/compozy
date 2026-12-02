@@ -63,7 +63,12 @@ func TestConversationsDay(t *testing.T) {
 					3,
 					acp.AgentEvent{Type: acp.EventTypePermission, Decision: "allow-once"},
 				),
-				{SessionID: "first", Type: acp.EventTypeToolResult, Content: `{"raw":"tool-secret"}`},
+				conversationDayStoredEvent(
+					t,
+					"first",
+					4,
+					acp.AgentEvent{Type: acp.EventTypeToolResult, Text: "tool-secret"},
+				),
 			},
 			"later": {
 				conversationDayStoredEvent(
@@ -324,6 +329,37 @@ func TestConversationsDay(t *testing.T) {
 			result.Sessions[0].AgentSummary[1] != "Done." ||
 			result.Sessions[0].MessageCount != 2 {
 			t.Fatalf("grouped digest = %#v, want two agent replies split by the tool event", result.Sessions)
+		}
+	})
+
+	t.Run("Should exclude sessions of another profile", func(t *testing.T) {
+		mixedReader := conversationsDayReaderStub{
+			infos: []*Info{
+				{ID: "bound", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from},
+				{ID: "foreign-profile", ProfileID: "other", WorkspaceID: "workspace", CreatedAt: from},
+			},
+			events: map[string][]store.SessionEvent{
+				"bound": {
+					conversationDayStoredEvent(t, "bound", 1, acp.AgentEvent{
+						Type: acp.EventTypeUserMessage, Text: "keep",
+					}),
+				},
+				"foreign-profile": {
+					conversationDayStoredEvent(t, "foreign-profile", 1, acp.AgentEvent{
+						Type: acp.EventTypeUserMessage, Text: "leak",
+					}),
+				},
+			},
+		}
+
+		result, err := conversationsDay(t.Context(), mixedReader, ConversationsDayParams{
+			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("conversationsDay() error = %v", err)
+		}
+		if result.Total != 1 || len(result.Sessions) != 1 || result.Sessions[0].SessionID != "bound" {
+			t.Fatalf("profile-scoped digest = %#v, want only the bound profile session", result)
 		}
 	})
 
