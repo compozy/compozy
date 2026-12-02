@@ -475,8 +475,9 @@ function sessionListVisibleCount(
   threads: ReturnType<typeof buildSessionListThreads>,
   filter: string
 ): number | null {
+  // The Pinned shelf counts pins, as its toggle does: a carried session lists under its pin.
+  if (view.shelf === "pinned") return sessionListPinnedToggleCount(pinnedRead, false) ?? null;
   const pinned = pinnedRead?.sessions.length ?? 0;
-  if (view.shelf === "pinned") return pinned;
   if (view.groupBy === "none") return countThreadSessions(threads) + pinned;
   if (filter) return null;
   return view.groups.reduce((sum, group) => sum + group.total, pinned);
