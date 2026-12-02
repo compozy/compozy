@@ -217,6 +217,7 @@ func (s *subagentService) suppressDeletingDelivery(id string) func() {
 	}
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) deletingDelivery(id string) bool {
 	s.deletingChildrenMu.Lock()
 	defer s.deletingChildrenMu.Unlock()
@@ -225,6 +226,8 @@ func (s *subagentService) deletingDelivery(id string) bool {
 
 // prepareDeletingDelivery serializes the delivery guard with wake claims. A failed
 // removal reconciles its retained row through the same owner as session deletion.
+//
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) prepareDeletingDelivery(ctx context.Context, row store.SessionSubagent) func(bool) {
 	unlock := s.lock(row.ParentSessionID)
 	release := s.suppressDeletingDelivery(row.ID)

@@ -296,6 +296,7 @@ func (s *subagentService) interruptNative(ctx context.Context, parent, turn stri
 	return nil
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) finalizeInterruptedNative(ctx context.Context, row store.SessionSubagent) error {
 	updated, changed, err := s.store.FinalizeSubagent(ctx, store.SubagentFinalize{
 		ID: row.ID, Status: store.SubagentStatusInterrupted, WorkState: store.SubagentWorkStateResultAvailable,
