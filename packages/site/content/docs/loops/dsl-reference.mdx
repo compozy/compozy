@@ -173,13 +173,13 @@ Four action kinds are reserved; every other action `kind` is a literal **tool ID
 (`compozy__*`, `ext__*`, or `mcp__*`) resolved through the runtime tool registry — so every native,
 extension, and MCP tool is a Loop action for free.
 
-| Kind        | Params                                                                                                                                         |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kind        | Params                                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `run-agent` | `agent` (required), `prompt` (required), `output_schema?`, `cwd?`, `runtime?`, `allowed_tools?`, `max_turns?`, `await_subagents?`, `await_timeout_ms?` |
-| `run-loop`  | `loop` (name), `inputs?`, `config_overrides?`, `mode: await` (default, parks in `awaiting_child`) or `detach` (returns `{loop_run_id}`)        |
-| `transform` | `map` — each entry is `{from: <ns path>}`, `{value: <literal>}`, or `{template: "{{ }}"}`                                                      |
-| `goal`      | `agent`, `objective`, `judge`, `max_turns`, `on_exhausted?`, `output_schema`, `runtime?`; see the [Goal node reference](/docs/loops/goal-node) |
-| any tool ID | `params` = the tool's own input schema, template-interpolated; optional `harvest`                                                              |
+| `run-loop`  | `loop` (name), `inputs?`, `config_overrides?`, `mode: await` (default, parks in `awaiting_child`) or `detach` (returns `{loop_run_id}`)                |
+| `transform` | `map` — each entry is `{from: <ns path>}`, `{value: <literal>}`, or `{template: "{{ }}"}`                                                              |
+| `goal`      | `agent`, `objective`, `judge`, `max_turns`, `on_exhausted?`, `output_schema`, `runtime?`; see the [Goal node reference](/docs/loops/goal-node)         |
+| any tool ID | `params` = the tool's own input schema, template-interpolated; optional `harvest`                                                                      |
 
 A detached `run-loop` returns `{loop_run_id}`. An awaited `run-loop` without `produces` keeps
 the existing scalar terminal output (`child_loop_status:done` or `child_loop_status:no-op`). To
