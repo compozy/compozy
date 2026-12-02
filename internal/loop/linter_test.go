@@ -1448,13 +1448,18 @@ func TestLinterShouldWarnForUnknownOutputSchemaReferences(t *testing.T) {
 		def.Graph.Nodes = append(def.Graph.Nodes, dsl.Node{
 			ID: "after_agent", Class: dsl.NodeClassAction, Kind: string(dsl.ActionRunAgent),
 			Params: dsl.NodeParams{
-				"agent": "codex", "prompt": "Wait: {{ .nodes.agent.output.subagents_complete }}",
+				"agent": "codex",
+				"prompt": "Wait: {{ .nodes.agent.output.text }} ({{ .nodes.agent.output.tokens_used }}) " +
+					"{{ .nodes.agent.output.subagents_complete }}",
 			},
 		})
 		def.Graph.Edges = append(def.Graph.Edges, dsl.Edge{From: "agent", To: "after_agent"})
 
 		diagnostics := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def)
 		for _, diagnostic := range diagnostics {
+			if diagnostic.Severity == loop.SeverityError {
+				t.Fatalf("Lint() emitted blocking error: %#v", diagnostics)
+			}
 			if diagnostic.Severity == loop.SeverityWarning && diagnostic.Code == refs.CodeUnresolvablePath {
 				t.Fatalf("Lint() = %#v, want aggregate reference to resolve", diagnostics)
 			}

@@ -2,8 +2,10 @@ package loop
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 
+	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/task"
 )
 
@@ -27,10 +29,42 @@ func ValidateActionRunResult(run task.Run, result task.RunResult) error {
 	if len(payload) == 0 {
 		return actionInvalidOutputError(fmt.Errorf("run-agent result is empty"))
 	}
-	schema := meta.OutputSchema
-	if meta.AwaitSubagents {
-		schema = awaitSubagentAggregateSchema()
+	return validateRunAgentOutput(payload, meta.OutputSchema, meta.AwaitSubagents)
+}
+
+func validateRunAgentOutput(payload json.RawMessage, outputSchema dsl.Schema, awaitSubagents bool) error {
+	if awaitSubagents && len(outputSchema) > 0 {
+		authored, err := withoutAwaitSubagentAggregateFields(payload)
+		if err != nil {
+			return err
+		}
+		if _, err := ValidateActionStructured(outputSchema, ActionPromptResult{Structured: authored}); err != nil {
+			return err
+		}
 	}
-	_, err = ValidateActionStructured(schema, ActionPromptResult{Structured: payload})
+	if awaitSubagents {
+		outputSchema = awaitSubagentAggregateSchema()
+	}
+	if len(outputSchema) == 0 {
+		return nil
+	}
+	_, err := ValidateActionStructured(outputSchema, ActionPromptResult{Structured: payload})
 	return err
+}
+
+func withoutAwaitSubagentAggregateFields(payload json.RawMessage) (json.RawMessage, error) {
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		return nil, actionInvalidOutputError(fmt.Errorf(
+			"await_subagents result must be a JSON object: %w", err,
+		))
+	}
+	for _, field := range awaitSubagentAggregateFields {
+		delete(fields, field)
+	}
+	result, err := json.Marshal(fields)
+	if err != nil {
+		return nil, actionInvalidOutputError(fmt.Errorf("marshal run-agent output without await fields: %w", err))
+	}
+	return result, nil
 }

@@ -203,7 +203,9 @@ func mergeSubagentAwaitOutput(
 	}
 	payload := map[string]json.RawMessage{}
 	if err := json.Unmarshal(structured, &payload); err != nil {
-		return nil, fmt.Errorf("decode run-agent structured output for subagent merge: %w", err)
+		return nil, actionInvalidOutputError(fmt.Errorf(
+			"await_subagents requires structured output to be a JSON object: %w", err,
+		))
 	}
 	if payload == nil {
 		payload = map[string]json.RawMessage{}

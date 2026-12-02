@@ -185,10 +185,7 @@ func (a *loopActionSubagentAwaiter) childSessionTokens(ctx context.Context, chil
 }
 
 func isHostMediatedSubagent(row store.SessionSubagent) bool {
-	if row.Origin != store.SubagentOriginDelegated {
-		return false
-	}
-	return true
+	return row.Origin == store.SubagentOriginDelegated
 }
 
 func summarizeHostSubagent(row store.SessionSubagent, tokensUsed int64) looppkg.ActionSubagentSummary {

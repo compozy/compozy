@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -254,5 +255,33 @@ func TestRunAgentExecuteWithAwaitSubagentsAddsAwaitMetadata(t *testing.T) {
 	}
 	if resolverCalls != 1 {
 		t.Fatalf("awaiter resolver calls = %d, want 1", resolverCalls)
+	}
+}
+
+func TestRunAgentExecuteWithAwaitSubagentsRejectsRootArrayOutputSchema(t *testing.T) {
+	t.Parallel()
+
+	binder := &internalSessionBinder{
+		binding: ActionSessionBinding{SessionID: "sess-await-array"},
+		results: []ActionPromptResult{{Structured: json.RawMessage(`[{"answer":"done"}]`)}},
+	}
+	awaiter := &awaitTestObserver{
+		lists:   [][]ActionSubagentSummary{{}},
+		updates: make(chan ActionSubagentUpdate),
+	}
+	executor := &RunAgentActionExecutor{binder: binder, subagentAwaiter: awaiter}
+
+	_, err := executor.Execute(t.Context(), dsl.Node{
+		ID: "agent",
+		Params: dsl.NodeParams{
+			"agent": "planner", "prompt": "Summarize the work", "await_subagents": true,
+			"output_schema": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+		},
+	}, ActionExecutionInput{WorkspaceID: "ws-await"})
+	if !errors.Is(err, ErrActionInvalidOutput) {
+		t.Fatalf("Execute() error = %v, want ErrActionInvalidOutput", err)
+	}
+	if !strings.Contains(err.Error(), "requires structured output to be a JSON object") {
+		t.Fatalf("Execute() error = %v, want JSON-object guidance", err)
 	}
 }

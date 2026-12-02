@@ -60,9 +60,10 @@ func awaitSubagentAggregateField(schema dsl.Schema) string {
 		return ""
 	}
 	fields := map[string]any(schema)
-	if properties, ok := fields[jsonSchemaPropertiesKey].(map[string]any); ok {
+	switch properties := fields[jsonSchemaPropertiesKey].(type) {
+	case map[string]any:
 		fields = properties
-	} else if properties, ok := fields[jsonSchemaPropertiesKey].(dsl.Schema); ok {
+	case dsl.Schema:
 		fields = map[string]any(properties)
 	}
 	for _, field := range awaitSubagentAggregateFields {

@@ -24,11 +24,7 @@ func completedRunAgentOutputFailure(node dsl.Node, payload json.RawMessage) *Act
 	if len(params.OutputSchema) == 0 && !params.AwaitSubagents {
 		return nil
 	}
-	schema := params.OutputSchema
-	if params.AwaitSubagents {
-		schema = awaitSubagentAggregateSchema()
-	}
-	_, err = ValidateActionStructured(schema, ActionPromptResult{Structured: payload})
+	err = validateRunAgentOutput(payload, params.OutputSchema, params.AwaitSubagents)
 	if err == nil {
 		return nil
 	}

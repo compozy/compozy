@@ -321,6 +321,12 @@ func TestActionSchemaAndJSONInternalsShouldCoverStructuredExtraction(t *testing.
 		if err := ValidateActionRunResult(run, result); err != nil {
 			t.Fatalf("ValidateActionRunResult() error = %v", err)
 		}
+		invalid := task.RunResult{Value: json.RawMessage(
+			`{"answer":12,"subagents":[],"subagents_complete":true,"await_timed_out":false}`,
+		)}
+		if err := ValidateActionRunResult(run, invalid); !errors.Is(err, ErrActionInvalidOutput) {
+			t.Fatalf("ValidateActionRunResult() error = %v, want ErrActionInvalidOutput", err)
+		}
 	})
 
 	t.Run("Should normalize nested shorthand schema", func(t *testing.T) {
