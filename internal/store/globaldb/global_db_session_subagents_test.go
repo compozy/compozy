@@ -427,6 +427,7 @@ func TestGlobalDBSubagents(t *testing.T) {
 	t.Run("Should persist optional subagent labels", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, now := subagentFixture(t)
+		labels := map[string]string{"team": "runtime"}
 		row, created, err := db.SessionRepo.ReserveSubagent(t.Context(), store.SessionSubagent{
 			ID:                 "labeled",
 			WorkspaceID:        workspace,
@@ -443,22 +444,22 @@ func TestGlobalDBSubagents(t *testing.T) {
 			),
 			CreatedAt: now,
 			UpdatedAt: now,
-			Labels:    map[string]string{"team": "runtime"},
+			Labels:    labels,
 		})
 		if err != nil || !created {
 			t.Fatalf("reserve = %#v, %v, %v", row, created, err)
 		}
 		got, err := db.SessionRepo.GetSubagent(t.Context(), workspace, row.ID)
-		if err != nil || !reflect.DeepEqual(got.Labels, row.Labels) {
+		if err != nil || !reflect.DeepEqual(got.Labels, labels) {
 			t.Fatalf("get = %#v, %v", got.Labels, err)
 		}
 		page, err := db.SessionRepo.ListSubagents(t.Context(), store.SubagentListQuery{ParentSessionID: parent})
-		if err != nil || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0].Labels, row.Labels) {
+		if err != nil || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0].Labels, labels) {
 			t.Fatalf("list = %#v, %v", page.Items, err)
 		}
 		plain := reserveSubagent(t, db.SessionRepo, workspace, parent, "plain", now)
 		plain, err = db.SessionRepo.GetSubagent(t.Context(), workspace, plain.ID)
-		if err != nil || plain.Labels != nil {
+		if err != nil || !reflect.DeepEqual(plain.Labels, map[string]string(nil)) {
 			t.Fatalf("plain = %#v, %v", plain.Labels, err)
 		}
 	})
