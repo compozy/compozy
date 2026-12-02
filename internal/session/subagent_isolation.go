@@ -351,7 +351,8 @@ func (s *subagentService) recoverIsolationCleanup(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if !store.IsSubagentStatusTerminal(row.Status) || s.inFlight(row.ID) {
 			continue
 		}

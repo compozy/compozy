@@ -158,7 +158,7 @@ func TestSubagentTargetAndPermissions(t *testing.T) {
 	t.Run("Should default omitted runtime speed to normal", func(t *testing.T) {
 		t.Parallel()
 		target := resolveSubagentTarget(SubagentTarget{}, SubagentTarget{}, SubagentTarget{}, false)
-		row := presentSubagent(store.SessionSubagent{Origin: store.SubagentOriginDelegated})
+		row := presentSubagent(&store.SessionSubagent{Origin: store.SubagentOriginDelegated})
 		if target.Speed != "normal" || row.RuntimeSpeed != "normal" {
 			t.Fatal(target, row)
 		}
@@ -4228,7 +4228,9 @@ func TestSubagentRecoveryCorruptChild(t *testing.T) {
 		req := subagentTestRequest()
 		req.IdempotencyKey = "healthy"
 		healthy := requireSubagent(t, s, req)
-		for _, row := range []Subagent{bad, healthy} {
+		rows := []Subagent{bad, healthy}
+		for index := range rows {
+			row := &rows[index]
 			snap := r.snapshots[*row.ChildSessionID]
 			snap.Active = false
 			r.snapshots[*row.ChildSessionID] = snap

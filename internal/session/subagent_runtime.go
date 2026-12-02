@@ -120,6 +120,8 @@ func (r managerSubagentRuntime) Admit(
 	}
 	return nil
 }
+
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (r managerSubagentRuntime) HasAdmission(ctx context.Context, row store.SessionSubagent) (bool, error) {
 	if row.ChildSessionID == nil {
 		return false, nil
@@ -442,6 +444,7 @@ func (r managerSubagentRuntime) WakeTurnCompleted(ctx context.Context, wake stor
 	return subagentTurnCompleted(events)
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (r managerSubagentRuntime) ResumeChild(ctx context.Context, row store.SessionSubagent) error {
 	resumed, err := r.m.ResumeInterruptedSession(ctx, *row.ChildSessionID)
 	if err == nil && !resumed {

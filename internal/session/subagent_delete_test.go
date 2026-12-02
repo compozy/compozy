@@ -78,6 +78,7 @@ func (d *failingRosterDelete) GetSubagent(
 	return d.memorySubagents.GetSubagent(ctx, workspaceID, id)
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (d *failingRosterDelete) RecordSubagentWorktreeFacts(
 	ctx context.Context, observed store.SessionSubagent,
 ) (store.SessionSubagent, error) {

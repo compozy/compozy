@@ -293,17 +293,18 @@ func subagentPermissions(
 	policy.MaterializedMCPServers = false
 	return mode, policy, ValidatePermissionSubset(ceiling, policy)
 }
-func presentSubagent(row store.SessionSubagent) Subagent {
+func presentSubagent(row *store.SessionSubagent) Subagent {
 	// PendingTask is recovery state, never a presentation field.
-	row.PendingTask = nil
-	if row.Origin == store.SubagentOriginDelegated && row.RuntimeSpeed == "" {
-		row.RuntimeSpeed = string(speedpkg.SpeedNormal)
+	view := *row
+	view.PendingTask = nil
+	if view.Origin == store.SubagentOriginDelegated && view.RuntimeSpeed == "" {
+		view.RuntimeSpeed = string(speedpkg.SpeedNormal)
 	}
-	result := Subagent{SessionSubagent: row}
-	if row.Result != nil {
-		result.ResultPreview = subagentFirstLine(*row.Result, 280)
+	result := Subagent{SessionSubagent: view}
+	if view.Result != nil {
+		result.ResultPreview = subagentFirstLine(*view.Result, 280)
 	}
-	if row.ResultTruncated {
+	if view.ResultTruncated {
 		result.Hint = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
 	}
 	return result

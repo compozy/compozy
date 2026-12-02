@@ -145,9 +145,10 @@ func (s *subagentService) OnParentStopped(ctx context.Context, parent string) er
 	}
 	err = s.dispose(ctx, store.SubagentDisposeFilter{ParentSessionID: parent})
 	if err == nil {
-		for _, row := range rows {
+		for i := range rows {
+			row := &rows[i]
 			if row.Origin == store.SubagentOriginDelegated && !store.IsSubagentStatusTerminal(row.Status) {
-				err = errors.Join(err, s.finalizeCanceled(ctx, row))
+				err = errors.Join(err, s.finalizeCanceled(ctx, *row))
 			}
 		}
 	}
@@ -157,7 +158,8 @@ func (s *subagentService) OnParentStopped(ctx context.Context, parent string) er
 		err = errors.Join(err, settleErr)
 	}
 	unlock()
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
 			continue
 		}
@@ -200,7 +202,8 @@ func (s *subagentService) OnParentTurnInterrupted(ctx context.Context, parent, t
 		return err
 	}
 	var disposeIDs []string
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.ParentTurnID == turn && !protected[row.ID] {
 			disposeIDs = append(disposeIDs, row.ID)
 		}
@@ -251,14 +254,16 @@ func (s *subagentService) interruptSteerBatches(
 		if err != nil {
 			return nil, err
 		}
-		for _, row := range rows {
+		for i := range rows {
+			row := &rows[i]
 			protected[row.ID] = true
-			s.publish(ctx, row)
+			s.publish(ctx, *row)
 		}
 	}
 	return protected, nil
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) finalizeCanceled(ctx context.Context, row store.SessionSubagent) error {
 	settled, changed, err := s.store.FinalizeSubagent(ctx, store.SubagentFinalize{
 		ID: row.ID, Status: store.SubagentStatusCanceled,
@@ -284,7 +289,8 @@ func (s *subagentService) cancelDescendants(ctx context.Context, parent string) 
 	}
 	var children []string
 	if err == nil {
-		for _, row := range rows {
+		for i := range rows {
+			row := &rows[i]
 			if row.Origin != store.SubagentOriginDelegated {
 				continue
 			}

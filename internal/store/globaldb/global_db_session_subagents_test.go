@@ -739,7 +739,8 @@ func TestGlobalDBSubagents(t *testing.T) {
 			if err != nil {
 				t.Fatalf("urgency page = %v", err)
 			}
-			for _, row := range page.Items {
+			for index := range page.Items {
+				row := &page.Items[index]
 				got = append(got, row.ID)
 			}
 			if page.NextCursor == "" {
@@ -789,7 +790,8 @@ func TestGlobalDBSubagents(t *testing.T) {
 					if err != nil {
 						t.Fatalf("version 1 cursor at %s = %v", tc.id, err)
 					}
-					for _, row := range got.Items {
+					for index := range got.Items {
+						row := &got.Items[index]
 						rest = append(rest, row.ID)
 					}
 					if got.NextCursor == "" {
@@ -904,7 +906,8 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 							t.Fatal(err)
 						}
 						var order []string
-						for _, row := range page.Items {
+						for index := range page.Items {
+							row := &page.Items[index]
 							order = append(order, row.ID)
 						}
 						if !slices.Equal(order, wantOrder) {
@@ -1126,7 +1129,8 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 		if err != nil || len(rows) != 2 {
 			t.Fatal(rows, err)
 		}
-		for _, row := range rows {
+		for index := range rows {
+			row := &rows[index]
 			if (row.ID != "working" && row.ID != "idle") || row.ChildActivity != store.SubagentChildActivityStopped {
 				t.Fatal(row)
 			}
@@ -1880,7 +1884,8 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 			if err != nil || pages > 3 {
 				t.Fatal(page, err, pages)
 			}
-			for _, row := range page {
+			for index := range page {
+				row := &page[index]
 				got = append(got, row.ID)
 			}
 			if len(page) < 2 {

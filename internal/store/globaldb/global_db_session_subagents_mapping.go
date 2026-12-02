@@ -160,7 +160,7 @@ func subagentWakeFromSQL(row sqlcgen.SessionSubagentWake) (store.SessionSubagent
 	out.UpdatedAt, err = store.ParseTimestamp(row.UpdatedAt)
 	return out, err
 }
-func subagentInsertParams(row store.SessionSubagent) sqlcgen.ReserveSubagentParams {
+func subagentInsertParams(row *store.SessionSubagent) sqlcgen.ReserveSubagentParams {
 	return sqlcgen.ReserveSubagentParams{
 		ID:                     row.ID,
 		Isolation:              row.Isolation,

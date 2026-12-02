@@ -190,15 +190,15 @@ func (s *subagentService) startDelegation(
 		if row.Isolation == SubagentIsolationWorktree {
 			return s.stopCanceledDelegation(ctx, row, current, child)
 		}
-		return presentSubagent(current), nil
+		return presentSubagent(&current), nil
 	}
-	if err = s.runtime.Admit(ctx, row, subagentFirstPrompt(row, req.Task), false); err != nil {
+	if err = s.runtime.Admit(ctx, row, subagentFirstPrompt(&row, req.Task), false); err != nil {
 		if current, readErr := s.store.GetSubagentByID(ctx, id); readErr == nil &&
 			store.IsSubagentStatusTerminal(current.Status) {
 			if row.Isolation == SubagentIsolationWorktree {
 				return s.stopCanceledDelegation(ctx, row, current, child)
 			}
-			return presentSubagent(current), nil
+			return presentSubagent(&current), nil
 		}
 		return s.failDelegation(ctx, row, child, err)
 	}
@@ -229,7 +229,7 @@ func (s *subagentService) stopCanceledDelegation(
 	} else if err := s.runtime.Stop(ctx, child); err != nil {
 		return Subagent{}, err
 	}
-	return presentSubagent(current), nil
+	return presentSubagent(&current), nil
 }
 
 //nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
@@ -311,19 +311,19 @@ func (s *subagentService) failDelegation(
 	if err != nil {
 		return Subagent{}, errors.Join(cause, err)
 	}
-	return presentSubagent(settled), nil
+	return presentSubagent(&settled), nil
 }
 
 //nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) replay(ctx context.Context, row store.SessionSubagent) (Subagent, error) {
 	if row.Status != store.SubagentStatusQueued {
-		return presentSubagent(row), nil
+		return presentSubagent(&row), nil
 	}
 	s.mu.Lock()
 	flight := s.flights[row.ID]
 	s.mu.Unlock()
 	if flight == nil {
-		return presentSubagent(row), nil
+		return presentSubagent(&row), nil
 	}
 	timer := time.NewTimer(defaultLifecycleTimeout)
 	defer timer.Stop()

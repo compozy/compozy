@@ -47,7 +47,7 @@ func (s *subagentService) Status(ctx context.Context, caller SubagentCaller, id 
 			}
 		}
 	}
-	return presentSubagent(row), nil
+	return presentSubagent(&row), nil
 }
 func (s *subagentService) OnWakeDispatched(ctx context.Context, parent, id string) error {
 	unlock := s.lockWakeDispatch(ctx, parent)
@@ -62,8 +62,9 @@ func (s *subagentService) OnWakeDispatched(ctx context.Context, parent, id strin
 	if err := s.store.MarkWakeDispatched(ctx, id); err != nil {
 		return err
 	}
-	for _, row := range rows {
-		s.publish(ctx, row)
+	for i := range rows {
+		row := &rows[i]
+		s.publish(ctx, *row)
 	}
 	return nil
 }
@@ -92,8 +93,9 @@ func (s *subagentService) settleWake(ctx context.Context, parent, id string, can
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		s.publish(ctx, row)
+	for i := range rows {
+		row := &rows[i]
+		s.publish(ctx, *row)
 	}
 	return s.successor(ctx, parent)
 }
@@ -111,8 +113,9 @@ func (s *subagentService) OnWakeCanceled(ctx context.Context, parent, id string)
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		s.publish(ctx, row)
+	for i := range rows {
+		row := &rows[i]
+		s.publish(ctx, *row)
 	}
 	return nil
 }
@@ -211,8 +214,9 @@ func (s *subagentService) failWake(ctx context.Context, parent, id string) error
 		return err
 	}
 	s.forgetSteer(id)
-	for _, row := range rows {
-		s.publish(ctx, row)
+	for i := range rows {
+		row := &rows[i]
+		s.publish(ctx, *row)
 	}
 	if len(rows) > 0 && wake.Attempts >= 3 {
 		s.logger.WarnContext(
@@ -305,7 +309,8 @@ func (s *subagentService) successor(ctx context.Context, parent string) error {
 		return err
 	}
 	var ids []string
-	for _, row := range pending {
+	for i := range pending {
+		row := &pending[i]
 		if row.ParentSessionID == parent {
 			ids = append(ids, row.ID)
 		}

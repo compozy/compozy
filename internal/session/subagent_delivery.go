@@ -16,7 +16,7 @@ import (
 const subagentPlanNone = string(ChecksNone)
 const subagentWakeKind = "subagent_wake"
 
-func planSubagentDelivery(row store.SessionSubagent, parent subagentSnapshot, dispatched bool) string {
+func planSubagentDelivery(row *store.SessionSubagent, parent subagentSnapshot, dispatched bool) string {
 	if store.IsSubagentDeliveryFinal(row.Delivery) {
 		return subagentPlanNone
 	}
@@ -58,7 +58,7 @@ func (s *subagentService) planDelivery(ctx context.Context, row store.SessionSub
 			dispatched = true
 		}
 	}
-	switch planSubagentDelivery(row, snap, dispatched) {
+	switch planSubagentDelivery(&row, snap, dispatched) {
 	case subagentPlanNone:
 		return nil
 	case "dispose":
@@ -287,8 +287,9 @@ func (s *subagentService) deferFullWake(ctx context.Context, wake store.SessionS
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		s.publish(ctx, row)
+	for i := range rows {
+		row := &rows[i]
+		s.publish(ctx, *row)
 	}
 	s.logger.InfoContext(
 		ctx,
@@ -320,12 +321,14 @@ func (s *subagentService) dispose(ctx context.Context, filter store.SubagentDisp
 		return err
 	}
 	disposed := make(map[string]bool, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		disposed[row.ID] = true
-		s.publish(ctx, row)
+		s.publish(ctx, *row)
 	}
 	remaining := make(map[string]bool)
-	for _, row := range members {
+	for i := range members {
+		row := &members[i]
 		if row.WakeMessageID != nil && row.Delivery == store.SubagentDeliveryClaimed {
 			id := *row.WakeMessageID
 			remaining[id] = remaining[id] || !disposed[row.ID]

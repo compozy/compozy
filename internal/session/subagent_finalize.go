@@ -40,6 +40,7 @@ func (s *subagentService) OnChildSettled(ctx context.Context, child string) erro
 	return s.OnChildSettled(ctx, row.ParentSessionID)
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) finalize(ctx context.Context, row store.SessionSubagent) error {
 	current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
 	if err != nil {
@@ -85,6 +86,7 @@ func (s *subagentService) finalize(ctx context.Context, row store.SessionSubagen
 	return s.finalizeAvailable(ctx, row, child, badge)
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) updateSubagentWorkState(
 	ctx context.Context,
 	row store.SessionSubagent,
@@ -100,6 +102,7 @@ func (s *subagentService) updateSubagentWorkState(
 	return err
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) refreshTerminalSubagent(
 	ctx context.Context, observed, current store.SessionSubagent,
 ) error {
@@ -177,7 +180,7 @@ func (s *subagentService) finalizeAvailable(
 		ctx,
 		store.SubagentFinalize{
 			ID:              row.ID,
-			WorktreeFacts:   subagentFinalFacts(row),
+			WorktreeFacts:   subagentFinalFacts(&row),
 			Status:          status,
 			WorkState:       store.SubagentWorkStateResultAvailable,
 			ChildActivity:   activity,
@@ -267,7 +270,7 @@ func (s *subagentService) observeSubagentWorktree(
 	)
 	return row
 }
-func subagentFinalFacts(row store.SessionSubagent) *store.SubagentWorktreeFacts {
+func subagentFinalFacts(row *store.SessionSubagent) *store.SubagentWorktreeFacts {
 	if row.Isolation != SubagentIsolationWorktree {
 		return nil
 	}

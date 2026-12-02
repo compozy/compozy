@@ -81,10 +81,11 @@ func (s *subagentService) SubscribeSubagentUpdates(
 	return sub.channel, cancel, nil
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) publish(_ context.Context, row store.SessionSubagent) {
 	s.publishUpdate(row.ParentSessionID, row.ID, &SubagentUpdate{
 		ParentSessionID: row.ParentSessionID,
-		Subagent:        presentSubagent(row),
+		Subagent:        presentSubagent(&row),
 	})
 }
 
@@ -111,12 +112,14 @@ func (s *subagentService) publishUpdate(parent, id string, update *SubagentUpdat
 	s.mu.Unlock()
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) publishTerminal(ctx context.Context, row store.SessionSubagent) {
 	s.publish(ctx, row)
 	s.runtime.PublishParent(ctx, row.ParentSessionID)
 	s.dispatchSettledHook(row)
 }
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) dispatchSettledHook(row store.SessionSubagent) {
 	if s.settled != nil {
 		s.launch(func() {
@@ -129,6 +132,8 @@ func (s *subagentService) dispatchSettledHook(row store.SessionSubagent) {
 // deferSettledHookForFacts holds the once-only settled hook of a canceled isolated subagent until its
 // final worktree facts are persisted (persistTerminalWorktreeFacts). It defers only while the child is still
 // live: the cancel's stop then settles it and the settle edge observes the facts outside the parent lock.
+//
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s *subagentService) deferSettledHookForFacts(ctx context.Context, row store.SessionSubagent) bool {
 	if s.worktrees == nil || row.Isolation != SubagentIsolationWorktree || row.ChildSessionID == nil ||
 		row.WorktreeState().ID == "" || row.WorktreeState().Facts.PRStatus != "" {

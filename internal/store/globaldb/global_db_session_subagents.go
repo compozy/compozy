@@ -13,6 +13,7 @@ import (
 
 var _ store.SubagentStore = (*SessionRepo)(nil)
 
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (g *SessionRepo) ReserveSubagent(
 	ctx context.Context,
 	row store.SessionSubagent,
@@ -40,7 +41,7 @@ func (g *SessionRepo) ReserveSubagent(
 	}
 	err = g.withImmediateTransaction(ctx, "reserve subagent", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
-		n, e := q.ReserveSubagent(ctx, subagentInsertParams(row))
+		n, e := q.ReserveSubagent(ctx, subagentInsertParams(&row))
 		if e != nil {
 			return e
 		}
