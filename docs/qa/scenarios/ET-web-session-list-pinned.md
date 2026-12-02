@@ -12,7 +12,7 @@ fix_status:
 retest_status:
 fix_commits:
 evidence: https://pub-6cb601c36b3b4de9bc57fae6b15686d0.r2.dev/pin-sessions/88426ae3176c/ (01..11 PNGs, dark)
-last_report:
+last_report: docs/qa/reports/2026-12-02-pr-2137-pinned-location.md
 overlaps: ET-web-session-folders-manual-order; ET-web-session-list-aggregate-parity; RT-session-list-row-actions; ET-web-session-list-bulk-actions; ET-web-sessions-by-computer-list
 ---
 
@@ -104,6 +104,34 @@ confirm the line shows only the session folder. Turn on Pinned, reorder two pins
 turn it off, then archive a pin and confirm it leaves Pinned and the count, and Unarchive it.
 
 Owning coverage: `session-row-location.test.ts` (segment selection), the SessionList "Pinned location
-and shelf" suite (line, tooltip, truncation order, omission, computer label, shelf switching, empty
-shelf), `use-session-list-pinned-read.test.tsx` (archive and Later leave and return), and the
+and shelf" suite (line, tooltip, omission, computer label, shelf switching, empty shelf),
+`session-pinned-location.spec.ts` (truncation order measured in Chromium), `use-pinned-session-locations.test.tsx`
+(offline or read-only computers keep their cached location with no request),
+`use-session-list-pinned-read.test.tsx` (archive and Later leave and return), and the
 SessionSidebar/Pinned stories.
+
+2026-12-02 isolated-lab walk (#2136, PR #2137 at `dacb516f4`): targeted lab (web, CLI, API) with its
+own home, port and socket and no inherited `COMPOZY_*` variable; daemon and the auth-free `acpmock`
+driver built from the branch; Web from the branch's Vite dev server proxied to the lab daemon;
+Chromium through Playwright. Seeded only through the lab CLI: `northstar-payments-platform` inside
+the project folder "Client engagements and partner programs" with the session folder "Queue cutover
+and settlement reconciliation", plus `launch-notes` and `atlas-console` outside any folder; five
+sessions, three pins. Results:
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| Three segments, Pinned only | Pass | The deep pin read "Client engagements and partner programs › northstar-payments-platform › Queue cutover and settlement reconciliation"; only the three pinned rows carried a line; its project badge left line 2. |
+| Dropped segments | Pass | The `launch-notes` and `atlas-console` pins showed the project alone, with no `›`. |
+| Single-project view | Pass | In `northstar-payments-platform` the pin showed only the session folder; in `launch-notes` the pin outside any folder showed no line. |
+| Truncation order at a narrow rail | Pass | Rail narrowed with its keyboard resize handle at 1280 and 2400 px windows: 424 px project folder 40 px (cut), project and session folder whole; 307 to 202 px project folder 0, project whole, session folder cut; 144 px both folders 0, project cut. No width broke the order. |
+| Tooltip | Pass | The target's tooltip led with the full path; its accessible name ended "in {path}"; a regular row's tooltip kept only the time. |
+| Pinned shelf on and off, count | Pass | On: only the three pins in pin order, no groups or fold header, location lines kept, count 3. Off: the full list returned. Archived and Later each turned it off, and it turned them off. |
+| Reorder on the shelf | Pass | In `northstar-payments-platform`, a second pin from its row button went on top; Move up on the shelf restored the deep pin first, and `compozy session list --pinned only --sort pinned` read the same order. |
+| Archive and Unarchive, live | Pass | Archiving the deep pin removed it from the shelf (count 2 to 1); it listed under Archived; Unarchive returned it first, count 2, with no reload. |
+| Later and Back from Later, live | Pass | Move to Later removed the pinned sibling (count 1); the Later view listed it with Unpin still offered; Back from Later returned it in place, count 2, with no reload. |
+| Empty shelf | Pass | After unpinning both pins: "No pinned sessions in default yet." with "Choose Pin to top on a session to keep it here.". |
+
+Onboarding was completed through the API path the E2E fixtures use, since it is outside this walk.
+No R2 screenshots: `wrangler` is not available in the session; lab-local captures only. The strict
+QA audit passed, with CI on the walked head as the gate evidence. Teardown was clean (no survivors,
+both lab ports free). Report: `docs/qa/reports/2026-12-02-pr-2137-pinned-location.md`.
