@@ -807,6 +807,12 @@ func TestSubagentHookPayloads(t *testing.T) {
 		if !reflect.DeepEqual(got, settled) {
 			t.Fatal("async clone changed the original snapshot", settled)
 		}
+		emptyLabels := SubagentSettledPayload{Labels: map[string]string{}}
+		clonedEmptyLabels := emptyLabels.cloneForAsync()
+		clonedEmptyLabels.Labels["team"] = "runtime"
+		if len(emptyLabels.Labels) != 0 {
+			t.Fatalf("async clone changed empty labels = %#v", emptyLabels.Labels)
+		}
 		if HookSubagentSettled.SyncEligible() || HookSubagentSettled.Family() != HookEventFamilySubagent {
 			t.Fatal("settlement must be observe-only in subagent family")
 		}

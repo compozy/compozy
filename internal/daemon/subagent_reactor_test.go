@@ -12,6 +12,7 @@ func TestSubagentSettledUsage(t *testing.T) {
 	t.Parallel()
 	child := "child"
 	total := int64(12)
+	additionalTotal := int64(7)
 	for _, tc := range []struct {
 		name  string
 		row   store.SessionSubagent
@@ -26,7 +27,7 @@ func TestSubagentSettledUsage(t *testing.T) {
 		},
 		{
 			name: "Should aggregate child token totals", row: store.SessionSubagent{ChildSessionID: &child},
-			obs: &fakeObserver{tokenStats: []store.TokenStats{{TotalTokens: &total}}}, want: new(int64(12)),
+			obs: &fakeObserver{tokenStats: []store.TokenStats{{TotalTokens: &total}, {TotalTokens: &additionalTotal}}}, want: new(int64(19)),
 		},
 		{name: "Should omit usage without an observer", row: store.SessionSubagent{ChildSessionID: &child}},
 		{

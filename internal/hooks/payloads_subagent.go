@@ -134,7 +134,7 @@ func (p SubagentSettledPayload) cloneForAsync() SubagentSettledPayload {
 		}
 		p.Usage = &usage
 	}
-	if len(p.Labels) > 0 {
+	if p.Labels != nil {
 		p.Labels = maps.Clone(p.Labels)
 	}
 	return p

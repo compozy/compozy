@@ -15723,6 +15723,11 @@ func requireNativeDerivePartial(t *testing.T, err error, want string) {
 	}
 }
 
+func isInvalidSubagentRequest(err error) bool {
+	detail, ok := errors.AsType[*session.SubagentError](err)
+	return ok && detail.Code == "invalid_request" && errors.Is(err, session.ErrSubagentInvalidRequest)
+}
+
 // The native binding suite owns caller resolution, request translation, and public error mapping.
 func TestNativeSubagentBindings(t *testing.T) {
 	t.Run("Should validate and normalize delegation labels", func(t *testing.T) {
@@ -15738,8 +15743,8 @@ func TestNativeSubagentBindings(t *testing.T) {
 		for _, labels := range []map[string]*string{{" ": label("value")}, {"status": label("value")}, {strings.Repeat("k", 33): label("value")}, {"key": label(strings.Repeat("v", 257))}, {paddedLabelKey: label("one"), "a": label("two")}} {
 			if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: labels}).request(
 				session.SubagentCaller{ToolCallID: "call"},
-			); err == nil {
-				t.Fatalf("labels %#v accepted", labels)
+			); !isInvalidSubagentRequest(err) {
+				t.Fatalf("labels %#v error = %v, want invalid_request", labels, err)
 			}
 		}
 		tooMany := make(map[string]*string, 17)
@@ -15748,13 +15753,15 @@ func TestNativeSubagentBindings(t *testing.T) {
 		}
 		if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: tooMany}).request(
 			session.SubagentCaller{ToolCallID: "call"},
-		); err == nil {
-			t.Fatal("accepted too many labels")
+		); !isInvalidSubagentRequest(err) {
+			t.Fatalf("too many labels error = %v, want invalid_request", err)
 		}
 		if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: map[string]*string{"key": label(strings.Repeat("v", 2049))}}).request(
 			session.SubagentCaller{ToolCallID: "call"},
-		); err == nil {
-			t.Fatal("accepted oversized labels")
+		); !isInvalidSubagentRequest(
+			err,
+		) {
+			t.Fatalf("oversized labels error = %v, want invalid_request", err)
 		}
 		for _, raw := range []string{`{"task":"work"}`, `{"task":"work","labels":null}`} {
 			var input nativeSubagentDelegateInput
@@ -15766,8 +15773,36 @@ func TestNativeSubagentBindings(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"task":"work","labels":{"key":null}}`), &malformed); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := malformed.request(session.SubagentCaller{ToolCallID: "call"}); err == nil {
-			t.Fatal("accepted null label value")
+		if _, err := malformed.request(session.SubagentCaller{ToolCallID: "call"}); !isInvalidSubagentRequest(err) {
+			t.Fatalf("null label value error = %v, want invalid_request", err)
+		}
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		for _, descriptor := range builtintools.NativeDescriptors() {
+			if descriptor.ID == toolspkg.ToolIDSubagentDelegate {
+				if err := json.Unmarshal(descriptor.InputSchema, &schema); err != nil {
+					t.Fatalf("decode delegate input schema: %v", err)
+				}
+				break
+			}
+		}
+		var labelsSchema struct {
+			Type                 string `json:"type"`
+			MaxProperties        int    `json:"maxProperties"`
+			AdditionalProperties struct {
+				Type string `json:"type"`
+			} `json:"additionalProperties"`
+			Description string `json:"description"`
+		}
+		if err := json.Unmarshal(schema.Properties["labels"], &labelsSchema); err != nil {
+			t.Fatalf("decode labels input schema: %v", err)
+		}
+		if labelsSchema.Type != "object" || labelsSchema.MaxProperties != 16 ||
+			labelsSchema.AdditionalProperties.Type != "string" ||
+			!strings.Contains(labelsSchema.Description, "2048 bytes") ||
+			!strings.Contains(labelsSchema.Description, "subagent_id") {
+			t.Fatalf("labels input schema = %#v", labelsSchema)
 		}
 	})
 	t.Run("Should carry isolation inputs and expose optional worktree facts", func(t *testing.T) {

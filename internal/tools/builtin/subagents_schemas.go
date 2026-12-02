@@ -168,6 +168,14 @@ const subagentDelegateInputSchema = `{
       },
       "description": "Omitted inherits the caller budget; [] grants none. Narrowing only."
     },
+    "labels": {
+      "type": "object",
+      "maxProperties": 16,
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Optional labels included in the delegation record and subagent.settled hook. At most 16 keys; after trimming whitespace, each key is at most 32 bytes, each value is at most 256 bytes, and all keys and values total at most 2048 bytes. Keys must be non-empty and unique after trimming, and must not be subagent_id, parent_session_id, workspace_id, event, timestamp, or status."
+    },
     "isolation": {
       "type": "string",
       "enum": [
