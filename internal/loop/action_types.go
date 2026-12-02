@@ -42,6 +42,7 @@ const (
 	jsonSchemaEntityKindKey           = "x-compozy-kind"
 	subagentSummaryKey                = "subagents"
 	subagentTokensUsedKey             = "tokens_used"
+	resultTextKey                     = "text"
 	awaitSubagentsCompleteKey         = "subagents_complete"
 	awaitTimedOutKey                  = "await_timed_out"
 )
