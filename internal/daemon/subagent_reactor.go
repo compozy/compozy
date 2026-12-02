@@ -50,6 +50,7 @@ type subagentSettledBridge struct{ state *bootState }
 
 var _ session.SubagentSettledDispatcher = subagentSettledBridge{}
 
+//nolint:gocritic // session.SubagentSettledDispatcher owns this by-value callback contract.
 func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row store.SessionSubagent) error {
 	if b.state.hooks == nil {
 		return nil
@@ -62,7 +63,7 @@ func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row 
 	}
 	payload := hooks.SubagentSettledPayload{
 		Isolation:       row.Isolation,
-		Worktree:        subagentSettledWorktree(row),
+		Worktree:        subagentSettledWorktree(&row),
 		Event:           hooks.HookSubagentSettled,
 		Timestamp:       row.UpdatedAt,
 		WorkspaceID:     row.WorkspaceID,
@@ -94,14 +95,14 @@ func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row 
 		}
 		payload.ProfileID = profile
 	}
-	payload.Usage = b.settledUsage(ctx, row)
+	payload.Usage = b.settledUsage(ctx, &row)
 	_, err := dispatcher.DispatchSubagentSettled(ctx, payload)
 	return err
 }
 
 func (b subagentSettledBridge) settledUsage(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 ) *hooks.SubagentUsagePayload {
 	if row.Usage != nil {
 		return &hooks.SubagentUsagePayload{
@@ -140,7 +141,7 @@ func (b subagentSettledBridge) settledUsage(
 	}
 }
 
-func subagentSettledWorktree(row store.SessionSubagent) *hooks.SubagentWorktreePayload {
+func subagentSettledWorktree(row *store.SessionSubagent) *hooks.SubagentWorktreePayload {
 	wt := row.WorktreeState()
 	if row.Isolation != worktreeKey || wt.ID == "" {
 		return nil

@@ -15,6 +15,13 @@ import (
 type nativeSubagentIDInput struct {
 	SubagentID string `json:"subagent_id"`
 }
+
+const (
+	subagentIDPayloadKey      = "subagent_id"
+	parentSessionIDPayloadKey = "parent_session_id"
+	subagentStatusPayloadKey  = "status"
+)
+
 type nativeSubagentCancelInput struct {
 	SubagentID string `json:"subagent_id"`
 	Reason     string `json:"reason"`
@@ -53,7 +60,7 @@ type nativeSubagentDelegateInput struct {
 	Skills          []string                    `json:"skills"`
 	MCPServers      []string                    `json:"mcp_servers"`
 	WorkspacePaths  []string                    `json:"workspace_paths"`
-	Labels          map[string]string           `json:"labels"`
+	Labels          map[string]*string          `json:"labels"`
 }
 
 func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (session.SubagentRequest, error) {
@@ -62,7 +69,7 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 	}
 	labels := make(map[string]string, len(in.Labels))
 	for key, value := range in.Labels {
-		labels[strings.TrimSpace(key)] = strings.TrimSpace(value)
+		labels[strings.TrimSpace(key)] = strings.TrimSpace(*value)
 	}
 	title := in.Title
 	if title == "" {
@@ -188,7 +195,7 @@ func (in nativeSubagentDelegateInput) validate() error {
 	return nil
 }
 
-func validateSubagentLabels(labels map[string]string) error {
+func validateSubagentLabels(labels map[string]*string) error {
 	invalid := func(message string) error {
 		return &session.SubagentError{Code: "invalid_request", Message: message, Err: session.ErrSubagentInvalidRequest}
 	}
@@ -198,10 +205,20 @@ func validateSubagentLabels(labels map[string]string) error {
 	total := 0
 	seen := make(map[string]bool, len(labels))
 	for key, value := range labels {
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if value == nil {
+			return invalid("labels contains an invalid key or value.")
+		}
+		key, value = strings.TrimSpace(key), strings.TrimSpace(*value)
 		if key == "" || len(key) > 32 || len(value) > 256 || seen[key] ||
 			slices.Contains(
-				[]string{"subagent_id", "parent_session_id", "workspace_id", "event", "timestamp", "status"},
+				[]string{
+					subagentIDPayloadKey,
+					parentSessionIDPayloadKey,
+					"workspace_id",
+					"event",
+					"timestamp",
+					subagentStatusPayloadKey,
+				},
 				key,
 			) {
 			return invalid("labels contains an invalid key or value.")

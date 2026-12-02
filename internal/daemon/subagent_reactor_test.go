@@ -15,7 +15,7 @@ func TestSubagentSettledUsage(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		row   store.SessionSubagent
-		obs   *fakeObserver
+		obs   Observer
 		want  *int64
 		tools *int64
 	}{

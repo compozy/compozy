@@ -193,5 +193,8 @@ func (n *daemonNativeTools) subagentCancel(
 	if err != nil {
 		return subagentFailure(err, input.SubagentID)
 	}
-	return structuredResult(map[string]any{"subagent_id": result.ID, "status": result.Status}, result.Status)
+	return structuredResult(
+		map[string]any{subagentIDPayloadKey: result.ID, subagentStatusPayloadKey: result.Status},
+		result.Status,
+	)
 }

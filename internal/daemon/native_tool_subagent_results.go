@@ -65,13 +65,13 @@ func subagentCapabilitiesPayload(c session.SubagentCapabilities) map[string]any 
 		)
 	}
 	return map[string]any{
-		"parent_session_id": c.ParentSessionID,
-		"inherited":         subagentRuntimePayload(c.Inherited),
-		"permission_mode":   c.PermissionMode,
-		"depth":             c.Depth,
-		"live_subagents":    c.Live,
-		"agents":            agents,
-		"providers":         providers,
+		parentSessionIDPayloadKey: c.ParentSessionID,
+		"inherited":               subagentRuntimePayload(c.Inherited),
+		"permission_mode":         c.PermissionMode,
+		"depth":                   c.Depth,
+		"live_subagents":          c.Live,
+		"agents":                  agents,
+		"providers":               providers,
 	}
 }
 
@@ -84,16 +84,16 @@ func nonNilSubagentStrings(v []string) []string {
 
 func subagentPayload(s *session.Subagent) map[string]any {
 	p := map[string]any{
-		"subagent_id":       s.ID,
-		"parent_session_id": s.ParentSessionID,
-		"parent_turn_id":    s.ParentTurnID,
-		"child_session_id":  s.ChildSessionID,
-		"origin":            s.Origin,
-		"title":             s.Title,
-		"role":              s.Role,
-		"status":            s.Status,
-		"work_state":        s.WorkState,
-		"progress":          s.Progress,
+		subagentIDPayloadKey:      s.ID,
+		parentSessionIDPayloadKey: s.ParentSessionID,
+		"parent_turn_id":          s.ParentTurnID,
+		"child_session_id":        s.ChildSessionID,
+		"origin":                  s.Origin,
+		"title":                   s.Title,
+		"role":                    s.Role,
+		subagentStatusPayloadKey:  s.Status,
+		"work_state":              s.WorkState,
+		"progress":                s.Progress,
 		"runtime": subagentRuntimePayload(
 			session.SubagentTarget{
 				Agent:           s.RuntimeAgent,

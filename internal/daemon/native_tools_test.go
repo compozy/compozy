@@ -15727,29 +15727,31 @@ func requireNativeDerivePartial(t *testing.T, err error, want string) {
 func TestNativeSubagentBindings(t *testing.T) {
 	t.Run("Should validate and normalize delegation labels", func(t *testing.T) {
 		t.Parallel()
-		request, err := (nativeSubagentDelegateInput{Task: "work", Labels: map[string]string{" team ": " runtime "}}).request(
+		label := func(value string) *string { return &value }
+		request, err := (nativeSubagentDelegateInput{Task: "work", Labels: map[string]*string{" team ": label(" runtime ")}}).request(
 			session.SubagentCaller{ToolCallID: "call"},
 		)
 		if err != nil || !reflect.DeepEqual(request.Labels, map[string]string{"team": "runtime"}) {
 			t.Fatalf("request = %#v, err = %v", request, err)
 		}
-		for _, labels := range []map[string]string{{" ": "value"}, {"status": "value"}, {strings.Repeat("k", 33): "value"}, {"key": strings.Repeat("v", 257)}, {" a ": "one", "a": "two"}} {
+		const paddedLabelKey = " a "
+		for _, labels := range []map[string]*string{{" ": label("value")}, {"status": label("value")}, {strings.Repeat("k", 33): label("value")}, {"key": label(strings.Repeat("v", 257))}, {paddedLabelKey: label("one"), "a": label("two")}} {
 			if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: labels}).request(
 				session.SubagentCaller{ToolCallID: "call"},
 			); err == nil {
 				t.Fatalf("labels %#v accepted", labels)
 			}
 		}
-		tooMany := make(map[string]string, 17)
+		tooMany := make(map[string]*string, 17)
 		for i := range 17 {
-			tooMany[fmt.Sprintf("key-%d", i)] = "value"
+			tooMany[fmt.Sprintf("key-%d", i)] = label("value")
 		}
 		if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: tooMany}).request(
 			session.SubagentCaller{ToolCallID: "call"},
 		); err == nil {
 			t.Fatal("accepted too many labels")
 		}
-		if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: map[string]string{"key": strings.Repeat("v", 2049)}}).request(
+		if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: map[string]*string{"key": label(strings.Repeat("v", 2049))}}).request(
 			session.SubagentCaller{ToolCallID: "call"},
 		); err == nil {
 			t.Fatal("accepted oversized labels")
