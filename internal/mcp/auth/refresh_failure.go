@@ -46,13 +46,22 @@ func limitedRejection(err error) bool {
 	if !ok || endpoint.status < 400 || endpoint.status >= 500 || endpoint.status == 408 || endpoint.status == 429 {
 		return false
 	}
-	switch endpoint.cause {
-	case "invalid_grant", "revoked", "invalid_client", "unauthorized_client", "temporarily_unavailable",
-		"server_error":
-		return false
-	default:
+	return !grantEndingCode(endpoint.cause) && !transientCode(endpoint.cause)
+}
+
+// grantEndingCode reports OAuth codes that end the grant on the first rejection.
+func grantEndingCode(cause string) bool {
+	switch cause {
+	case "invalid_grant", "revoked", "invalid_client", "unauthorized_client":
 		return true
+	default:
+		return false
 	}
+}
+
+// transientCode reports OAuth codes that name a temporary provider condition.
+func transientCode(cause string) bool {
+	return cause == "temporarily_unavailable" || cause == "server_error"
 }
 
 // RefreshFailure is the redacted record of the latest failed renewal for one credential target.
@@ -165,10 +174,10 @@ func definitiveRefreshFailure(err error, rejections int) bool {
 	if !ok || endpoint.status >= 500 || endpoint.status == 429 || endpoint.status == 408 {
 		return false
 	}
-	switch endpoint.cause {
-	case "invalid_grant", "revoked", "invalid_client", "unauthorized_client":
+	switch {
+	case grantEndingCode(endpoint.cause):
 		return true
-	case "temporarily_unavailable", "server_error":
+	case transientCode(endpoint.cause):
 		return false
 	default:
 		return limitedRejection(err) && rejections >= ambiguousRejectionAttempts
