@@ -252,7 +252,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", 10, baseTime)
 		children := make([]looppkg.Run, 0, hostAPILoopUsageChildrenMax)
 		runs := map[string]looppkg.Run{parentKey(parent): parent}
-		for index := 0; index < hostAPILoopUsageChildrenMax; index++ {
+		for index := range hostAPILoopUsageChildrenMax {
 			child := hostAPILoopUsageRun(
 				fmt.Sprintf(
 					"child-%05d",
