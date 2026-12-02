@@ -66,8 +66,42 @@ func awaitSubagentsOutputSchemaRequiresObject(schema dsl.Schema) bool {
 	if len(schema) == 0 || !isFullJSONSchema(map[string]any(schema)) {
 		return false
 	}
-	rootType, ok := schema[jsonSchemaTypeKey].(string)
-	return !ok || rootType != jsonSchemaObjectType
+	acceptsObject := func(kind string) bool {
+		return kind == jsonSchemaObjectType || kind == jsonSchemaNullType
+	}
+	switch rootType := schema[jsonSchemaTypeKey].(type) {
+	case string:
+		return !acceptsObject(rootType)
+	case []any:
+		found := false
+		for _, value := range rootType {
+			kind, ok := value.(string)
+			if !ok || !acceptsObject(kind) {
+				return true
+			}
+			if kind == jsonSchemaObjectType {
+				found = true
+			}
+		}
+		return !found
+	case []string:
+		found := false
+		for _, kind := range rootType {
+			if !acceptsObject(kind) {
+				return true
+			}
+			if kind == jsonSchemaObjectType {
+				found = true
+			}
+		}
+		return !found
+	case nil:
+		// A schema that only declares properties still describes an object root.
+		_, hasProperties := schema[jsonSchemaPropertiesKey]
+		return !hasProperties
+	default:
+		return true
+	}
 }
 
 func awaitSubagentAggregateField(schema dsl.Schema) string {
