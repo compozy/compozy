@@ -97,7 +97,7 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 		if state.processRegistry != nil {
 			registryErr = state.processRegistry.Reconcile(ctx)
 		}
-		now := d.now()
+		now := d.currentTime()
 		supervisionErr := manager.Supervise(ctx, now)
 		var sweepErr, triageErr error
 		retentionWindow := state.cfg.Agents.Heartbeat.WakeEventRetention
@@ -133,7 +133,7 @@ func (d *Daemon) bootInstanceMaintenance(
 		if state.agentInstances != nil && d.admission.CheckSignIn() == nil {
 			reconcileErr = state.agentInstances.Service.Reconcile(ctx)
 		}
-		now := d.now()
+		now := d.currentTime()
 		var retentionErr error
 		reportRetention := state.cfg.Agents.Heartbeat.WakeEventRetention
 		reportCadence := time.Minute
@@ -167,4 +167,11 @@ func (d *Daemon) bootInstanceMaintenance(
 	cleanup.add(worker.Shutdown)
 	state.runtimeWorkers.instanceMaintenance = worker
 	return nil
+}
+
+func (d *Daemon) currentTime() time.Time {
+	if d != nil && d.now != nil {
+		return d.now()
+	}
+	return time.Now()
 }

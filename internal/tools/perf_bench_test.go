@@ -260,6 +260,18 @@ func BenchmarkRuntimeRegistryNativeSessionProjection(b *testing.B) {
 	}
 }
 
+type benchMCPExecutor struct {
+	*fakeMCPExecutor
+}
+
+func (b *benchMCPExecutor) CallTool(
+	_ context.Context,
+	_ SourceRef,
+	_ MCPToolCallRequest,
+) (ToolResult, error) {
+	return ToolResult{Preview: "ok"}, nil
+}
+
 func BenchmarkRegistryDispatchSingleTool(b *testing.B) {
 	nativeTools := make([]NativeTool, 128)
 	for i := range nativeTools {
@@ -270,7 +282,7 @@ func BenchmarkRegistryDispatchSingleTool(b *testing.B) {
 		nativeTools[i] = NativeTool{
 			Descriptor: descriptor,
 			Call: func(context.Context, Scope, CallRequest) (ToolResult, error) {
-				return ToolResult{OK: true}, nil
+				return ToolResult{Preview: "ok"}, nil
 			},
 		}
 	}
@@ -286,7 +298,7 @@ func BenchmarkRegistryDispatchSingleTool(b *testing.B) {
 			InputSchema: json.RawMessage(`{"type":"object"}`),
 		}
 	}
-	executor := newFakeMCPExecutor(mcpDescriptors)
+	executor := &benchMCPExecutor{fakeMCPExecutor: newFakeMCPExecutor(mcpDescriptors)}
 	sources := make([]SourceRef, 4)
 	for i := range sources {
 		name := fmt.Sprintf("server_%02d", i)
@@ -323,7 +335,7 @@ func BenchmarkRegistryDispatchSingleTool(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				res, callErr := registry.Call(ctx, scope, req)
-				if callErr != nil || !res.OK {
+				if callErr != nil || res.Preview != "ok" {
 					b.Fatalf("Call(%s) = (%+v, %v)", tc.toolID, res, callErr)
 				}
 			}

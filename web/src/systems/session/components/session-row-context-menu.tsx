@@ -1,4 +1,4 @@
-import { cloneElement, useRef, useState } from "react";
+import { cloneElement, useState } from "react";
 import type * as React from "react";
 
 import { ContextMenu, ContextMenuContent, cn } from "@compozy/ui";
@@ -8,7 +8,6 @@ import { openContextMenuFromKeyboard } from "@/systems/os/lib/context-menu-keybo
 import { SessionRowMenuItems, type SessionRowMenuProps } from "./session-row-menu-items";
 
 type RenderElementProps = React.HTMLAttributes<HTMLElement> & {
-  ref?: React.Ref<HTMLElement>;
   "data-testid"?: string;
 };
 
@@ -27,6 +26,11 @@ export interface SessionRowContextMenuProps extends SessionRowMenuProps {
 
 interface VirtualAnchor {
   getBoundingClientRect: () => DOMRect;
+}
+
+interface OpenContextMenuState {
+  anchor: VirtualAnchor;
+  target: HTMLElement;
 }
 
 function pointAnchor(x: number, y: number): VirtualAnchor {
@@ -48,11 +52,6 @@ function pointAnchor(x: number, y: number): VirtualAnchor {
   };
 }
 
-function assignRef(ref: React.Ref<HTMLElement> | undefined, node: HTMLElement | null) {
-  if (typeof ref === "function") ref(node);
-  else if (ref && "current" in ref) (ref as React.RefObject<HTMLElement | null>).current = node;
-}
-
 /**
  * Right-click (and Shift+F10) menu for one session row or card: the same tree as its `…`
  * menu (`SessionRowMenuItems`). Inside a multi-selection it offers the selection's verbs instead.
@@ -65,26 +64,23 @@ export function SessionRowContextMenu({
   selectionMenu,
   ...menu
 }: SessionRowContextMenuProps) {
-  const trigger = useRef<HTMLElement | null>(null);
-  const [anchor, setAnchor] = useState<VirtualAnchor | null>(null);
+  const [menuState, setMenuState] = useState<OpenContextMenuState | null>(null);
 
   const existingProps = render.props;
-  const existingRef = existingProps.ref;
 
   const triggerElement = cloneElement(
     render,
     {
-      ref: (node: HTMLElement | null) => {
-        trigger.current = node;
-        assignRef(existingRef, node);
-      },
       className: cn("select-none", existingProps.className),
       "data-testid": existingProps["data-testid"] ?? `session-row-menu-${menu.session.id}`,
       onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
         existingProps.onContextMenu?.(event);
         event.preventDefault();
         event.stopPropagation();
-        setAnchor(pointAnchor(event.clientX, event.clientY));
+        setMenuState({
+          anchor: pointAnchor(event.clientX, event.clientY),
+          target: event.currentTarget,
+        });
       },
       onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
         existingProps.onKeyDown?.(event);
@@ -97,23 +93,24 @@ export function SessionRowContextMenu({
   return (
     <>
       {triggerElement}
-      {anchor !== null ? (
+      {menuState !== null ? (
         <ContextMenu
           onOpenChange={(next, details) => {
             if (!next) {
-              setAnchor(null);
-              if (details.reason === "escape-key") rowFocusTarget(trigger.current)?.focus();
+              const target = menuState.target;
+              setMenuState(null);
+              if (details.reason === "escape-key") rowFocusTarget(target)?.focus();
             }
           }}
           open
         >
           <ContextMenuContent
-            anchor={anchor}
+            anchor={menuState.anchor}
             className="min-w-56"
             // Escape hands focus back to the row, so the list's keys (Esc clears the
             // selection) keep working; a pointer dismissal leaves focus where it lands.
             finalFocus={closeType =>
-              closeType === "keyboard" ? rowFocusTarget(trigger.current) : false
+              closeType === "keyboard" ? rowFocusTarget(menuState.target) : false
             }
           >
             {selectionMenu !== undefined ? (

@@ -147,7 +147,7 @@ func hostedProjectionResponse(views []tools.ToolView, memo *hostedProjectionDige
 	return HostedProjectionResponse{
 		Catalog: tools.NewAdvertisedCatalog(sorted),
 		Tools:   sorted,
-		Digest:  memo.digestForOwned(sorted),
+		Digest:  memo.digestFor(sorted),
 	}
 }
 
@@ -158,16 +158,9 @@ type hostedProjectionDigestMemo struct {
 }
 
 // digestFor synchronizes exact-view digest reuse and never caches a failed encoding.
+// On a miss, it clones views so caller mutations to the returned Tools slice cannot
+// corrupt the cached snapshot; on a steady-state hit, it compares without allocating.
 func (m *hostedProjectionDigestMemo) digestFor(views []tools.ToolView) string {
-	return m.digestForViewSlice(views, false)
-}
-
-// digestForOwned stores an already-isolated immutable view slice without cloning it a second time.
-func (m *hostedProjectionDigestMemo) digestForOwned(views []tools.ToolView) string {
-	return m.digestForViewSlice(views, true)
-}
-
-func (m *hostedProjectionDigestMemo) digestForViewSlice(views []tools.ToolView, owned bool) string {
 	if m == nil {
 		return hostedProjectionDigest(views)
 	}
@@ -179,11 +172,7 @@ func (m *hostedProjectionDigestMemo) digestForViewSlice(views []tools.ToolView, 
 	}
 	digest := hostedProjectionDigest(views)
 	if digest != "" {
-		if owned {
-			m.views = views
-		} else {
-			m.views = cloneToolViews(views)
-		}
+		m.views = cloneToolViews(views)
 		m.digest = digest
 	}
 	return digest

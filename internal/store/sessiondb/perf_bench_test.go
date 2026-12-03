@@ -354,7 +354,7 @@ func BenchmarkTranscriptFoldRetainedHeap(b *testing.B) {
 					b.Fatal(err)
 				}
 				caches[index].stage(fold)
-				caches[index].commit()
+				caches[index].commit(0, 1)
 			}
 		}
 		runtime.GC()
