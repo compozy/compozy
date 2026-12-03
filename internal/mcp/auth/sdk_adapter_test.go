@@ -3011,7 +3011,11 @@ func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
 				t.Fatalf("HTTP %d invalid_grant ended the grant", status)
 			}
 		}
-		if !definitiveRefreshFailure(newTokenEndpointError(400, "invalid_grant", nil, ""), 1, ambiguousRejectionAttempts) {
+		if !definitiveRefreshFailure(
+			newTokenEndpointError(400, "invalid_grant", nil, ""),
+			1,
+			ambiguousRejectionAttempts,
+		) {
 			t.Fatal("HTTP 400 invalid_grant did not end the grant")
 		}
 	})
