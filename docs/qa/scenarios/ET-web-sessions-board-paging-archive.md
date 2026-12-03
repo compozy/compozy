@@ -63,3 +63,12 @@ column membership, exact counts and the settled foreign by-id read behavior.
 3. Open both bars. Confirm remote cards display their computer name.
 4. Open a remote card and confirm the drawer uses the remote computer.
 5. Select one computer. Confirm both bars show only its cards and counts.
+
+## Renderer performance
+
+1. Open the board with 100 completed sessions and one active session.
+2. Load both pages in Done. Confirm the column contains 100 cards.
+3. Rename the active session six times through the workspace API. Wait for each name to appear on its card.
+4. Confirm all 100 completed cards remain visible in the column.
+
+The paired Chromium job measures main-thread time during pagination and live updates. It runs both Web builds against the same daemon.

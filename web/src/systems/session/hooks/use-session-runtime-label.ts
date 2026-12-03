@@ -1,7 +1,7 @@
 import type { ComputerId } from "@/lib/computer-scope";
 import { useQuery } from "@tanstack/react-query";
 
-import { allModelsListOptions } from "@/systems/model-catalog";
+import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
 import { providerListOptions } from "@/systems/providers";
 
 import type { SessionRuntimeEffective } from "../types";
@@ -20,48 +20,80 @@ export interface SessionRuntimeLabel {
   next?: Omit<SessionRuntimeLabel, "next">;
 }
 
-/**
- * Names a session's effective runtime the way the runtime selector does: the
- * provider and model display names from the same shared catalog reads, and the
- * wire id only where the catalog has no name. Every row shares those two cached
- * reads, so a page of rows adds no request per row. `null` before the first bind.
- */
-export function useSessionRuntimeLabel(
-  effective:
-    | Pick<SessionRuntimeEffective, "provider" | "model" | "reasoning_effort">
-    | null
-    | undefined,
-  computerId?: ComputerId
+type Runtime = Pick<SessionRuntimeEffective, "provider" | "model" | "reasoning_effort">;
+const MODEL_NAMES = new WeakMap<
+  readonly ProviderModelPayload[],
+  Map<string, Map<string, string>>
+>();
+
+function modelDisplayName(
+  models: readonly ProviderModelPayload[],
+  provider: string,
+  model: string
+) {
+  if (!provider || !model) return "";
+  let index = MODEL_NAMES.get(models);
+  if (!index) {
+    index = new Map();
+    for (const entry of models) {
+      let names = index.get(entry.provider_id);
+      if (!names) {
+        names = new Map();
+        index.set(entry.provider_id, names);
+      }
+      // Several sources can publish the same model. The first entry owns the label.
+      if (!names.has(entry.model_id)) names.set(entry.model_id, entry.display_name?.trim() ?? "");
+    }
+    MODEL_NAMES.set(models, index);
+  }
+  return index.get(provider)?.get(model) ?? "";
+}
+
+function runtimeLabel(
+  runtime: Runtime | null | undefined,
+  providerName?: string,
+  modelName?: string
 ): Omit<SessionRuntimeLabel, "next"> | null {
-  const provider = effective?.provider.trim() ?? "";
-  const model = effective?.model?.trim() ?? "";
-  const effort = effective?.reasoning_effort?.trim() ?? "";
-  const providerName = useQuery({
-    ...providerListOptions({ computerId }),
-    enabled: provider !== "",
-    select: data =>
-      data.providers.find(entry => entry.name === provider)?.display_name?.trim() ?? "",
+  const provider = runtime?.provider.trim();
+  if (!provider) return null;
+  const model = modelName || runtime?.model?.trim();
+  const effort = runtime?.reasoning_effort?.trim();
+  const label = providerName || provider;
+  const modelLabel = model && effort ? `${model} ${effort}` : (model ?? "");
+  return { provider, label: modelLabel ? `${label} · ${modelLabel}` : label, model: modelLabel };
+}
+
+/** Read the current and pending labels from the catalogs on the session's computer. */
+export function useSessionRuntimeLabel(
+  current: Runtime | null | undefined,
+  computerId?: ComputerId,
+  next?: Runtime
+): SessionRuntimeLabel | null {
+  const provider = current?.provider.trim() ?? "";
+  const nextProvider = next?.provider.trim() ?? "";
+  const model = current?.model?.trim() ?? "";
+  const nextModel = next?.model?.trim() ?? "";
+  const hasProvider = Boolean(provider || nextProvider);
+  const hasModel = Boolean((provider && model) || (nextProvider && nextModel));
+  const providers = useQuery({
+    ...providerListOptions({ computerId, enabled: hasProvider }),
+    subscribed: hasProvider,
+    select: data => {
+      const name = (id: string) =>
+        id ? data.providers.find(entry => entry.name === id)?.display_name?.trim() : undefined;
+      return [name(provider), name(nextProvider)] as const;
+    },
   }).data;
-  const modelName = useQuery({
-    ...allModelsListOptions({
-      view: "all",
-      computerId,
-      includeStale: true,
-      enabled: provider !== "" && model !== "",
-    }),
+  const models = useQuery({
+    ...allModelsListOptions({ view: "all", computerId, includeStale: true, enabled: hasModel }),
+    subscribed: hasModel,
     select: data =>
-      data.models
-        .find(entry => entry.provider_id === provider && entry.model_id === model)
-        ?.display_name?.trim() ?? "",
+      [
+        modelDisplayName(data.models, provider, model),
+        modelDisplayName(data.models, nextProvider, nextModel),
+      ] as const,
   }).data;
-  if (provider === "") return null;
-  const providerLabel = providerName || provider;
-  const modelLabel = modelName || model;
-  return {
-    provider,
-    label: modelLabel
-      ? `${providerLabel} · ${[modelLabel, effort].filter(Boolean).join(" ")}`
-      : providerLabel,
-    model: modelLabel ? [modelLabel, effort].filter(Boolean).join(" ") : "",
-  };
+  const label = runtimeLabel(current, providers?.[0], models?.[0]);
+  const pending = runtimeLabel(next, providers?.[1], models?.[1]);
+  return label && pending ? { ...label, next: pending } : label;
 }

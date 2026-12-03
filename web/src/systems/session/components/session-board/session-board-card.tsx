@@ -135,7 +135,10 @@ function SessionBoardCardButton({
   // A click inside an open selection toggles, so it never warms the session's entry.
   const preloadHandlers = useSessionEntryPreload(props.session, !props.current && !selection?.mode);
   const runtime = useSessionRowRuntimeLabel(props.session);
-  const creator = useSessionCreator(props.session);
+  const { lineage, id } = props.session;
+  const hasCreatorCandidate =
+    (lineage?.parent_session_id && lineage.parent_session_id !== id) ||
+    (lineage?.root_session_id && lineage.root_session_id !== id);
   const draft = useSessionHasDraft(
     props.session.id,
     props.computerId ?? sessionComputerOf(props.session)
@@ -150,7 +153,7 @@ function SessionBoardCardButton({
       onOpen={() => props.onOpen(props.session)}
       session={linkedSessionFacts(props.session)}
       creatorBadge={
-        creator ? <AlwaysOnCreatorBadge creator={creator} surface="ring-card" /> : undefined
+        hasCreatorCandidate ? <SessionBoardCreatorBadge session={props.session} /> : undefined
       }
       {...preloadHandlers}
       onActivate={
@@ -165,6 +168,11 @@ function SessionBoardCardButton({
       selection={selection ? { selected: selection.selected, mode: selection.mode } : undefined}
     />
   );
+}
+
+function SessionBoardCreatorBadge({ session }: { session: SessionBoardPayload }) {
+  const creator = useSessionCreator(session);
+  return creator ? <AlwaysOnCreatorBadge creator={creator} surface="ring-card" /> : null;
 }
 
 /** Revealed on hover or focus, and on every card while a selection is open. */

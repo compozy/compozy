@@ -21,6 +21,10 @@ on:
         description: "Base SHA for the paired workspace and hosted MCP profile. Leave empty for the thirty-session exercise."
         type: string
         default: ""
+      board_profile:
+        description: "Also compare both web builds on a 100-card board with live catalog updates"
+        type: boolean
+        default: false
       mutex_profile:
         description: "Capture a daemon mutex profile during the thirty-session exercise (#1630)"
         type: boolean
@@ -30,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sqlite-contention-${{ github.ref }}-${{ inputs.workspace_baseline != '' && 'workspace' || inputs.mutex_profile && 'profile' || 'acceptance' }}
+  group: sqlite-contention-${{ github.ref }}-${{ inputs.workspace_baseline || inputs.mutex_profile && 'profile' || 'acceptance' }}
   cancel-in-progress: true
 
 env:
@@ -164,5 +168,54 @@ jobs:
         with:
           name: workspace-profiles-${{ github.sha }}
           path: ${{ runner.temp }}/workspace-profiles
+          if-no-files-found: warn
+          retention-days: 14
+
+  board-profile:
+    if: inputs.workspace_baseline != '' && inputs.board_profile
+    name: Paired Chromium profiles of the Sessions board
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-build
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-playwright: "true"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.workspace_baseline }}
+          path: baseline
+          persist-credentials: false
+      - name: Build two web bundles and one common daemon
+        run: |
+          (cd baseline && bun install --frozen-lockfile && bunx turbo run build --filter=./web)
+          bunx turbo run build --filter=./web
+          go build -p 2 -o "$RUNNER_TEMP/board-daemon" ./cmd/compozy
+          go build -p 2 -o "$RUNNER_TEMP/board-driver" ./internal/testutil/acpmock/cmd/acpmock-driver
+      - name: Measure board pagination and live updates in alternating order
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/board-profiles"
+          mkdir -p "$root"
+          export COMPOZY_TEST_DAEMON_BIN="$RUNNER_TEMP/board-daemon"
+          export COMPOZY_TEST_ACPMOCK_DRIVER_BIN="$RUNNER_TEMP/board-driver"
+          spec=e2e/__tests__/sessions-board.spec.ts
+          mv web/dist "$RUNNER_TEMP/board-head-dist"
+          for trial in base-1 head-1 head-2 base-2; do
+            dist="$RUNNER_TEMP/board-head-dist"
+            if [[ "$trial" == base-* ]]; then dist="$PWD/baseline/web/dist"; fi
+            ln -sfnT "$dist" web/dist
+            (cd web && COMPOZY_BOARD_PROFILE_OUTPUT="$root/$trial.json" bunx --no-install playwright test "$spec" --grep 'profile a board' --retries=0)
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: board-profiles-${{ github.sha }}
+          path: ${{ runner.temp }}/board-profiles
           if-no-files-found: warn
           retention-days: 14

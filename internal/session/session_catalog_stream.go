@@ -259,7 +259,7 @@ func (m *Manager) PublishSessionCatalogChanged(ctx context.Context, sessionID st
 	if m == nil || strings.TrimSpace(sessionID) == "" {
 		return
 	}
-	info, err := m.Status(ctx, sessionID)
+	info, err := m.StoredStatus(ctx, sessionID)
 	if err != nil || info == nil {
 		return
 	}
