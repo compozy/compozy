@@ -17,23 +17,29 @@ interface UseCodeBlockOptions {
   language?: string;
   /** The caller renders lines it highlighted itself (at build time): skip the client highlighter. */
   prerendered?: boolean;
+  /** While true, throttle Shiki re-tokenization and retain highlighted prefix lines between ticks. */
+  streaming?: boolean;
   themeMode: CodeBlockThemeMode;
   truncateLines?: number;
 }
 
 interface CodeHighlightResult {
   code: string;
+  codeLines: string[];
   language: string;
   lines: HighlightedCodeLine[] | null;
   state: Exclude<CodeBlockHighlightState, "loading">;
   theme: CodeBlockResolvedTheme;
 }
 
+const STREAMING_HIGHLIGHT_DELAY_MS = 150;
+
 export function useCodeBlock({
   code,
   highlightLines,
   language,
   prerendered = false,
+  streaming = false,
   themeMode,
   truncateLines,
 }: UseCodeBlockOptions) {
@@ -60,59 +66,89 @@ export function useCodeBlock({
     highlightResult?.code === code &&
     highlightResult.language === normalizedLanguage &&
     highlightResult.theme === resolvedTheme;
-  const highlightedCode = highlightResultMatches ? highlightResult.lines : null;
+  const canReuseStreamingPrefix =
+    streaming &&
+    !highlightResultMatches &&
+    highlightResult !== null &&
+    highlightResult.lines !== null &&
+    highlightResult.language === normalizedLanguage &&
+    highlightResult.theme === resolvedTheme;
+  const highlightedCode = highlightResultMatches
+    ? highlightResult.lines
+    : canReuseStreamingPrefix
+      ? lines.map((line, index) =>
+          highlightResult.codeLines[index] === line
+            ? (highlightResult.lines?.[index] ?? { lineNumber: index + 1, tokens: [] })
+            : { lineNumber: index + 1, tokens: [] }
+        )
+      : null;
   const highlightState: CodeBlockHighlightState = prerendered
     ? "highlighted"
     : !normalizedLanguage
       ? "plain"
       : highlightResultMatches
         ? highlightResult.state
-        : "loading";
+        : canReuseStreamingPrefix
+          ? "highlighted"
+          : "loading";
 
   React.useEffect(() => {
     if (prerendered || !normalizedLanguage) return undefined;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
-    void import("../../../lib/shiki-highlighter")
-      .then(({ highlightCompozyCode }) =>
-        highlightCompozyCode({ code, language: normalizedLanguage, theme: resolvedTheme })
-      )
-      .then(result => {
-        if (cancelled) return;
-        if (!result) {
+    const runHighlight = () => {
+      void import("../../../lib/shiki-highlighter")
+        .then(({ highlightCompozyCode }) =>
+          highlightCompozyCode({ code, language: normalizedLanguage, theme: resolvedTheme })
+        )
+        .then(result => {
+          if (cancelled) return;
+          if (!result) {
+            setHighlightResult({
+              code,
+              codeLines: code.split("\n"),
+              language: normalizedLanguage,
+              lines: null,
+              state: "plain",
+              theme: resolvedTheme,
+            });
+            return;
+          }
           setHighlightResult({
             code,
+            codeLines: code.split("\n"),
             language: normalizedLanguage,
-            lines: null,
-            state: "plain",
+            lines: result.lines,
+            state: "highlighted",
             theme: resolvedTheme,
           });
-          return;
-        }
-        setHighlightResult({
-          code,
-          language: normalizedLanguage,
-          lines: result.lines,
-          state: "highlighted",
-          theme: resolvedTheme,
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          console.error("Failed to highlight code block", error);
+          setHighlightResult({
+            code,
+            codeLines: code.split("\n"),
+            language: normalizedLanguage,
+            lines: null,
+            state: "failed",
+            theme: resolvedTheme,
+          });
         });
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        console.error("Failed to highlight code block", error);
-        setHighlightResult({
-          code,
-          language: normalizedLanguage,
-          lines: null,
-          state: "failed",
-          theme: resolvedTheme,
-        });
-      });
+    };
+
+    if (streaming) {
+      timer = setTimeout(runHighlight, STREAMING_HIGHLIGHT_DELAY_MS);
+    } else {
+      runHighlight();
+    }
 
     return () => {
       cancelled = true;
+      if (timer !== null) clearTimeout(timer);
     };
-  }, [code, normalizedLanguage, prerendered, resolvedTheme]);
+  }, [code, normalizedLanguage, prerendered, resolvedTheme, streaming]);
 
   return {
     clampedLines,
@@ -136,15 +172,37 @@ export function useResolvedCodeTheme(themeMode: CodeBlockThemeMode): CodeBlockRe
   return React.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
+const codeThemeListeners = new Set<() => void>();
+let codeThemeObserver: MutationObserver | null = null;
+
+function notifyCodeThemeListeners() {
+  for (const listener of codeThemeListeners) listener();
+}
+
 function subscribeToCodeTheme(onStoreChange: () => void): () => void {
   if (typeof MutationObserver === "undefined" || typeof document === "undefined") return () => {};
 
-  const observer = new MutationObserver(onStoreChange);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-  if (document.body) {
-    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  codeThemeListeners.add(onStoreChange);
+  if (codeThemeObserver === null) {
+    codeThemeObserver = new MutationObserver(notifyCodeThemeListeners);
+    codeThemeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    if (document.body) {
+      codeThemeObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+    }
   }
-  return () => observer.disconnect();
+  return () => {
+    codeThemeListeners.delete(onStoreChange);
+    if (codeThemeListeners.size === 0 && codeThemeObserver !== null) {
+      codeThemeObserver.disconnect();
+      codeThemeObserver = null;
+    }
+  };
 }
 
 function resolveAutoCodeTheme(): CodeBlockResolvedTheme {

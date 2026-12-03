@@ -6,6 +6,18 @@ import { defineConfig } from "vite";
 
 const reactRuntimePattern =
   /[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?(?:react|react-dom|scheduler|use-sync-external-store)[\\/]/;
+const tanstackPattern =
+  /[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?@tanstack[\\/]/;
+const baseUiPattern =
+  /[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?@base-ui[\\/]/;
+const motionPattern =
+  /[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?(?:motion|framer-motion)[\\/]/;
+const tiptapPattern =
+  /[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?(?:@tiptap|prosemirror-[^\\/]+)[\\/]/;
+const markdownPattern =
+  /[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?(?:streamdown|shiki|@shikijs|remark-[^\\/]+|rehype-[^\\/]+|unified|mdast-[^\\/]+|hast-[^\\/]+)[\\/]/;
+const xtermPattern =
+  /[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?@xterm[\\/]/;
 const fontAssetPattern = /\.(?:eot|otf|ttf|woff2?)$/iu;
 
 /**
@@ -37,6 +49,36 @@ export default defineConfig({
               name: "react-runtime",
               test: reactRuntimePattern,
               priority: 10,
+            },
+            {
+              name: "tanstack",
+              test: tanstackPattern,
+              priority: 8,
+            },
+            {
+              name: "base-ui",
+              test: baseUiPattern,
+              priority: 8,
+            },
+            {
+              name: "motion",
+              test: motionPattern,
+              priority: 8,
+            },
+            {
+              name: "tiptap",
+              test: tiptapPattern,
+              priority: 8,
+            },
+            {
+              name: "markdown",
+              test: markdownPattern,
+              priority: 8,
+            },
+            {
+              name: "xterm",
+              test: xtermPattern,
+              priority: 8,
             },
           ],
         },

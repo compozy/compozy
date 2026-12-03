@@ -14,8 +14,11 @@ import { cn } from "../../lib/utils";
 import { PillGroup } from "./pill-group";
 import { SearchInput } from "./search-input";
 import { SymbolPickerColorSection } from "./symbol-picker-color-section";
-import { SymbolPickerEmojiPane } from "./symbol-picker-emoji-pane";
 import { SymbolPickerIconGrid } from "./symbol-picker-icon-grid";
+
+const LazySymbolPickerEmojiPane = React.lazy(() =>
+  import("./symbol-picker-emoji-pane").then(module => ({ default: module.SymbolPickerEmojiPane }))
+);
 
 export interface SymbolPickerProps extends Omit<React.ComponentProps<"div">, "onChange"> {
   /** The chosen color, as `#rrggbb`. */
@@ -136,15 +139,17 @@ export function SymbolPicker({
           />
         </>
       ) : (
-        <SymbolPickerEmojiPane
-          emojibaseUrl={emojibaseUrl}
-          locale={emojiLocale}
-          selected={symbol.kind === "emoji" ? symbol.value : ""}
-          onSelect={value => onSymbolChange({ kind: "emoji", value })}
-          color={color}
-          surface={surface}
-          labels={labels}
-        />
+        <React.Suspense fallback={null}>
+          <LazySymbolPickerEmojiPane
+            emojibaseUrl={emojibaseUrl}
+            locale={emojiLocale}
+            selected={symbol.kind === "emoji" ? symbol.value : ""}
+            onSelect={value => onSymbolChange({ kind: "emoji", value })}
+            color={color}
+            surface={surface}
+            labels={labels}
+          />
+        </React.Suspense>
       )}
     </div>
   );

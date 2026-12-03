@@ -136,8 +136,8 @@ jobs:
           for version in base head; do
             dir=.
             if test "$version" = base; then dir=baseline; fi
-            (cd "$dir" && go test -p 1 ./internal/tools ./internal/mcp ./internal/daemon ./internal/store/globaldb ./internal/transcript -run '^$' \
-              -bench '^Benchmark(MCPDiscoverySecretRotation|HostedProjectionGenerationCache|SessionMCPServerCounts|ScopedCatalogReads|DisplayedLinkedWork|MarshalAgentEventToolResult|UnmarshalAgentEventCanonical|AssembleMixedTranscript)$' \
+            (cd "$dir" && go test -p 1 ./internal/tools ./internal/mcp ./internal/daemon ./internal/store/globaldb ./internal/store/sessiondb ./internal/redact ./internal/transcript ./internal/workspace -run '^$' \
+              -bench '^Benchmark(MCPDiscoverySecretRotation|CachedMCPExternalProjectionObservation|RuntimeRegistryNativeSessionProjection|RegistryDispatchSingleTool|HostedProjectionGenerationCache|HostedStreamProjectionIdleTick|HostedStreamProjectionUnchanged|SessionMCPServerCounts|BoundSessionMCPSummaryIdleTick|SessionMCPSummaryIdleTick|ScopedCatalogReads|SessionCatalogBoard|SessionCatalogLocalBoard|SessionWorkFamily|GlobalDBTaskCatalogHistory|DisplayedLinkedWork|SessionDBAppendLongAssistantTurn|EngineRedactString|DynamicSecretReferences|MarshalAgentEventToolResult|UnmarshalAgentEventCanonical|AssembleMixedTranscript|ResolverWorkspaceIdentity|ResolverList|ResolveAgentConfigHit)$' \
               -benchmem -benchtime=500ms -count=3) | tee "$RUNNER_TEMP/workspace-profiles/$version-bench.txt"
           done
       - name: Measure both versions in alternating order
@@ -217,13 +217,61 @@ jobs:
             ln -sfnT "$dist" web/dist
             (cd web && COMPOZY_BOARD_PROFILE_OUTPUT="$root/$trial.json" bunx --no-install playwright test "$spec" --grep 'profile a board' --retries=0)
           done
-          python3 - "$root" <<'PYTHON'
+          python3 - "$root" "$PWD/baseline/web/dist" "$RUNNER_TEMP/board-head-dist" <<'PYTHON'
+          import gzip
           import json
           import pathlib
           import statistics
           import sys
 
-          for report in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
+          root = pathlib.Path(sys.argv[1])
+          def measure_dist(dist_dir: pathlib.Path) -> dict:
+              assets = dist_dir / "assets"
+              files = {}
+              raw_total = 0
+              gz_total = 0
+              js_raw = 0
+              js_gz = 0
+              for p in sorted(assets.rglob("*")):
+                  if not p.is_file() or p.suffix not in {".js", ".css"}:
+                      continue
+                  data = p.read_bytes()
+                  gz = len(gzip.compress(data, compresslevel=6))
+                  raw = len(data)
+                  raw_total += raw
+                  gz_total += gz
+                  if p.suffix == ".js":
+                      js_raw += raw
+                      js_gz += gz
+                  files[p.name] = {"raw": raw, "gzip": gz}
+              index_html = (dist_dir / "index.html").read_text() if (dist_dir / "index.html").exists() else ""
+              entry_raw = 0
+              entry_gz = 0
+              entry_files = []
+              for name, sizes in files.items():
+                  if name in index_html:
+                      entry_files.append(name)
+                      entry_raw += sizes["raw"]
+                      entry_gz += sizes["gzip"]
+              return {
+                  "total_raw": raw_total,
+                  "total_gzip": gz_total,
+                  "js_raw": js_raw,
+                  "js_gzip": js_gz,
+                  "entry_files": entry_files,
+                  "entry_raw": entry_raw,
+                  "entry_gzip": entry_gz,
+                  "chunk_count": len(files),
+              }
+          bundles = {
+              "base": measure_dist(pathlib.Path(sys.argv[2])),
+              "head": measure_dist(pathlib.Path(sys.argv[3])),
+          }
+          (root / "bundle-sizes.json").write_text(json.dumps(bundles, indent=2))
+          print(f"bundle entry gzip: base={bundles['base']['entry_gzip']}B head={bundles['head']['entry_gzip']}B")
+          for report in sorted(root.glob("*.json")):
+              if report.name == "bundle-sizes.json":
+                  continue
               result = json.loads(report.read_text())
               median_ms = statistics.median(result["updateMs"])
               reads = sum(result["catalogReads"].values())

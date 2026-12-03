@@ -48,14 +48,30 @@ export function SessionListProviderMark({
   const [dismissedFocus, setDismissedFocus] = useState<number | null>(null);
   if (runtime === null) return null;
   const open = hovered || (keyboardFocus !== null && keyboardFocus !== dismissedFocus);
+  const openHover = () => setHovered(true);
+  const closeHover = () => setHovered(false);
+  const handleOpenChange = (next: boolean) => {
+    setHovered(next);
+    if (!next && keyboardFocus !== null) setDismissedFocus(keyboardFocus);
+  };
+  if (!open) {
+    return (
+      <KindIcon
+        aria-hidden="true"
+        className="relative z-10 shrink-0"
+        data-testid={`session-provider-mark-${sessionId}`}
+        kind={runtime.provider}
+        onClick={onClick}
+        onMouseEnter={openHover}
+        onPointerEnter={openHover}
+        registry={providerKindIconRegistry}
+        size="xs"
+        tone="muted"
+      />
+    );
+  }
   return (
-    <Tooltip
-      open={open}
-      onOpenChange={next => {
-        setHovered(next);
-        if (!next && keyboardFocus !== null) setDismissedFocus(keyboardFocus);
-      }}
-    >
+    <Tooltip open={open} onOpenChange={handleOpenChange}>
       <TooltipTrigger
         delay={delay}
         render={
@@ -68,6 +84,7 @@ export function SessionListProviderMark({
             tone="muted"
             className="relative z-10 shrink-0"
             onClick={onClick}
+            onPointerLeave={closeHover}
           />
         }
       />
