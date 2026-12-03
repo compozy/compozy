@@ -22,10 +22,15 @@ const maxCachedTranscriptFolds = 2
 // Folds touched by a write attempt are staged and published only after that
 // transaction commits; a fold taken by a failed attempt is discarded. Reuse is
 // also fenced by generation, which changes atomically on archive, clear, and rewind.
+type cachedTranscriptFold struct {
+	fold            *transcript.EntryFold
+	verifiedThrough int64
+}
+
 type transcriptFoldCache struct {
 	generation            int64
 	lastCommittedSequence int64
-	folds                 []*transcript.EntryFold
+	folds                 []cachedTranscriptFold
 	staged                []*transcript.EntryFold
 }
 
@@ -45,45 +50,85 @@ func (c *transcriptFoldCache) begin() {
 func (c *transcriptFoldCache) abort() {
 	c.staged = nil
 	c.lastCommittedSequence = 0
+	for i := range c.folds {
+		c.folds[i].verifiedThrough = 0
+	}
 }
 
 // commit publishes the folds staged by the committed write without updating sequence tracking.
 func (c *transcriptFoldCache) commit() {
-	c.commitAt(c.generation, 0)
+	c.commitAt(c.generation, 0, 0)
 }
 
-// commitAt publishes the folds staged by the committed write and records its committed sequence.
-func (c *transcriptFoldCache) commitAt(generation int64, lastSequence int64) {
+// commitAt publishes the folds staged by the committed write and records its committed sequence range.
+// Untouched folds advance their verified prefix only when no external sequence gap occurred since
+// their previously verified sequence, preventing stale reuse after interleaved multi-handle writes.
+func (c *transcriptFoldCache) commitAt(generation int64, firstSequence int64, lastSequence int64) {
+	prevLastCommitted := c.lastCommittedSequence
+	contiguous := c.generation == generation &&
+		prevLastCommitted > 0 &&
+		firstSequence == prevLastCommitted+1 &&
+		lastSequence >= firstSequence
 	if c.generation != generation {
+		c.folds = nil
 		c.generation = generation
+	}
+	if contiguous {
+		for i := range c.folds {
+			if c.folds[i].verifiedThrough == prevLastCommitted {
+				c.folds[i].verifiedThrough = lastSequence
+			}
+		}
 	}
 	if lastSequence > 0 {
 		c.lastCommittedSequence = lastSequence
+	} else {
+		c.lastCommittedSequence = 0
 	}
-	c.folds = append(c.staged, c.folds...)
+	stagedVerified := int64(0)
+	if lastSequence > 0 {
+		stagedVerified = lastSequence
+	}
+	nextFolds := make([]cachedTranscriptFold, 0, min(len(c.staged)+len(c.folds), maxCachedTranscriptFolds))
+	for _, fold := range c.staged {
+		if len(nextFolds) >= maxCachedTranscriptFolds {
+			break
+		}
+		nextFolds = append(nextFolds, cachedTranscriptFold{
+			fold:            fold,
+			verifiedThrough: stagedVerified,
+		})
+	}
+	for _, entry := range c.folds {
+		if len(nextFolds) >= maxCachedTranscriptFolds {
+			break
+		}
+		nextFolds = append(nextFolds, entry)
+	}
+	c.folds = nextFolds
 	c.staged = nil
-	if len(c.folds) > maxCachedTranscriptFolds {
-		c.folds = slices.Delete(c.folds, maxCachedTranscriptFolds, len(c.folds))
-	}
 }
 
-func (c *transcriptFoldCache) take(generation int64, identity transcript.EntryIdentity) *transcript.EntryFold {
+func (c *transcriptFoldCache) take(
+	generation int64,
+	identity transcript.EntryIdentity,
+) (cachedTranscriptFold, bool) {
 	if c.generation != generation {
 		c.reset()
 		c.generation = generation
-		return nil
+		return cachedTranscriptFold{}, false
 	}
-	if fold := takeMatchingFold(&c.staged, identity); fold != nil {
-		return fold
+	if fold := takeMatchingStagedFold(&c.staged, identity); fold != nil {
+		return cachedTranscriptFold{fold: fold}, true
 	}
-	return takeMatchingFold(&c.folds, identity)
+	return takeMatchingCachedFold(&c.folds, identity)
 }
 
 func (c *transcriptFoldCache) stage(fold *transcript.EntryFold) {
 	c.staged = append([]*transcript.EntryFold{fold}, c.staged...)
 }
 
-func takeMatchingFold(folds *[]*transcript.EntryFold, identity transcript.EntryIdentity) *transcript.EntryFold {
+func takeMatchingStagedFold(folds *[]*transcript.EntryFold, identity transcript.EntryIdentity) *transcript.EntryFold {
 	for index, fold := range *folds {
 		if fold.Matches(identity) {
 			*folds = slices.Delete(*folds, index, index+1)
@@ -91,6 +136,19 @@ func takeMatchingFold(folds *[]*transcript.EntryFold, identity transcript.EntryI
 		}
 	}
 	return nil
+}
+
+func takeMatchingCachedFold(
+	folds *[]cachedTranscriptFold,
+	identity transcript.EntryIdentity,
+) (cachedTranscriptFold, bool) {
+	for index, entry := range *folds {
+		if entry.fold.Matches(identity) {
+			*folds = slices.Delete(*folds, index, index+1)
+			return entry, true
+		}
+	}
+	return cachedTranscriptFold{}, false
 }
 
 func (s *SessionDB) prepareAssistantEntry(
@@ -143,18 +201,16 @@ func (s *SessionDB) extendCachedFold(
 	nextSequence int64,
 	identity transcript.EntryIdentity,
 ) (*transcript.EntryFold, error) {
-	lastCommitted := s.transcriptFolds.lastCommittedSequence
-	prevGeneration := s.transcriptFolds.generation
-	fold := s.transcriptFolds.take(generation, identity)
-	if fold == nil {
+	entry, ok := s.transcriptFolds.take(generation, identity)
+	if !ok || entry.fold == nil {
 		return nil, nil
 	}
-	// When no external handle wrote since our previous commit in the same generation,
-	// the cached fold already holds every persisted event for this entry.
-	if prevGeneration == generation && lastCommitted > 0 &&
-		nextSequence == lastCommitted+1 && fold.LastSequence() <= lastCommitted {
-		return fold, nil
+	// When this specific fold is already verified through nextSequence-1 in this generation,
+	// no external handle could have appended missed events for its entry.
+	if entry.verifiedThrough > 0 && entry.verifiedThrough == nextSequence-1 {
+		return entry.fold, nil
 	}
+	fold := entry.fold
 	queries := sqlcgen.New(tx)
 	rows, err := queries.ListEventsForTranscriptEntryAfter(ctx, sqlcgen.ListEventsForTranscriptEntryAfterParams{
 		TranscriptEntryKey: identity.Key,

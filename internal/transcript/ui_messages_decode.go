@@ -35,15 +35,30 @@ func JoinUIMessageText(messages []UIMessage) string {
 	return strings.Join(parts, "\n")
 }
 
+type storedCanonicalEventPayload struct {
+	canonicalEventPayload
+	LegacyToolCallID json.RawMessage `json:"toolCallId"`
+}
+
+func decodeStoredCanonicalPayload(raw []byte) (canonicalEventPayload, bool, error) {
+	var stored storedCanonicalEventPayload
+	err := json.Unmarshal(raw, &stored)
+	if err == nil || stored.Schema == CanonicalSchema {
+		return stored.canonicalEventPayload, len(stored.LegacyToolCallID) > 0, err
+	}
+	payload, err := decodeAgentEventPayload(raw)
+	return payload, false, err
+}
+
 func decodeStoredEvent(storedEvent store.SessionEvent) *decodedStoredEvent {
 	trimmed := strings.TrimSpace(storedEvent.Content)
 	if trimmed != "" {
-		if payload, err := decodeAgentEventPayload([]byte(trimmed)); err == nil {
+		if payload, hasLegacyToolCallID, err := decodeStoredCanonicalPayload([]byte(trimmed)); err == nil {
 			agent := agentEventFromCanonicalPayload(&payload)
 			if payload.Schema == CanonicalSchema &&
 				payload.Type != events.TranscriptMarkerCreated &&
 				payload.Type != events.TranscriptMarkerRedacted &&
-				(payload.ToolCallID != "" || !strings.Contains(trimmed, "toolCallId")) {
+				(payload.ToolCallID != "" || !hasLegacyToolCallID) {
 				parsed := parsedEventFromCanonicalPayload(storedEvent, &payload, agent)
 				decoded := &decodedStoredEvent{
 					stored: storedEvent,

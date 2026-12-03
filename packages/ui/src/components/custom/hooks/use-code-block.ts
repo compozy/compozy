@@ -132,6 +132,7 @@ export function useCodeBlock({
   const resolvedThemeName = resolveCompozyCodeThemeName(resolvedTheme);
   const normalizedLanguage = normalizeCompozyCodeLanguage(language);
   const [highlightResult, setHighlightResult] = React.useState<CodeHighlightResult | null>(null);
+  const lastHighlightStartRef = React.useRef(0);
 
   const lines = code.split("\n");
   const displayLines = buildDisplayLines(lines);
@@ -153,6 +154,7 @@ export function useCodeBlock({
     if (prerendered || !normalizedLanguage) return undefined;
     let cancelled = false;
     const runHighlight = () => {
+      lastHighlightStartRef.current = Date.now();
       void loadCodeHighlight(code, normalizedLanguage, resolvedTheme).then(next => {
         if (!cancelled) setHighlightResult(next);
       });
@@ -163,7 +165,9 @@ export function useCodeBlock({
         cancelled = true;
       };
     }
-    const timer = setTimeout(runHighlight, STREAMING_HIGHLIGHT_DELAY_MS);
+    const elapsed = Date.now() - lastHighlightStartRef.current;
+    const remaining = Math.max(0, STREAMING_HIGHLIGHT_DELAY_MS - elapsed);
+    const timer = setTimeout(runHighlight, remaining);
     return () => {
       cancelled = true;
       clearTimeout(timer);

@@ -11,6 +11,7 @@ import type {
 } from "../../lib/symbol-palette";
 import { matchesSymbolQuery, SYMBOL_PICKER_DEFAULT_LABELS } from "../../lib/symbol-palette";
 import { cn } from "../../lib/utils";
+import { Spinner } from "../spinner";
 import { PillGroup } from "./pill-group";
 import { SearchInput } from "./search-input";
 import { SymbolPickerColorSection } from "./symbol-picker-color-section";
@@ -139,7 +140,17 @@ export function SymbolPicker({
           />
         </>
       ) : (
-        <React.Suspense fallback={null}>
+        <React.Suspense
+          fallback={
+            <div
+              role="status"
+              aria-label={labels.loadingEmojis}
+              className="grid h-symbol-picker-grid place-items-center rounded-md"
+            >
+              <Spinner className="size-4 text-subtle" />
+            </div>
+          }
+        >
           <LazySymbolPickerEmojiPane
             emojibaseUrl={emojibaseUrl}
             locale={emojiLocale}

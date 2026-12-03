@@ -230,6 +230,9 @@ func openGuardedSessionSQLite(
 		db.SetMaxOpenConns(1)
 		db.SetMaxIdleConns(1)
 	} else {
+		// SQLite serializes writes through one active transaction at a time; keeping two idle
+		// connections preserves warm statement caches for the writer and one concurrent reader
+		// without retaining excess page/statement cache memory across dozens of open sessions.
 		db.SetMaxOpenConns(8)
 		db.SetMaxIdleConns(2)
 	}

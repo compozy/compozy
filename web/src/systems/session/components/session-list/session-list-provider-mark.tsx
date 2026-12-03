@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { KindIcon, Tooltip, TooltipContent, providerKindIconRegistry } from "@compozy/ui";
 
@@ -31,21 +31,55 @@ export interface SessionListProviderMarkProps {
  * so providers tell apart at a glance; the needs-you state never relies on hue
  * alone (its word and haloed mark carry it).
  */
+function useDelayedHoverAnchor(delay: number | undefined) {
+  const [hoverAnchor, setHoverAnchor] = useState<HTMLElement | null>(null);
+  const [pendingAnchor, setPendingAnchor] = useState<HTMLElement | null>(null);
+  const hoverDelay = delay && delay > 0 ? delay : 0;
+
+  useEffect(() => {
+    if (pendingAnchor === null) return undefined;
+    const timer = setTimeout(() => {
+      setHoverAnchor(pendingAnchor);
+      setPendingAnchor(null);
+    }, hoverDelay);
+    return () => clearTimeout(timer);
+  }, [hoverDelay, pendingAnchor]);
+
+  const openHover = (event: React.MouseEvent<HTMLElement>) => {
+    const target = event.currentTarget;
+    if (hoverAnchor === target) return;
+    if (hoverDelay === 0) {
+      setHoverAnchor(target);
+      return;
+    }
+    setPendingAnchor(target);
+  };
+
+  const closeHover = () => {
+    setPendingAnchor(null);
+    setHoverAnchor(null);
+  };
+
+  return { hoverAnchor, openHover, closeHover };
+}
+
 export function SessionListProviderMark({
   sessionId,
   runtime,
   keyboardFocus = null,
   onClick,
+  delay,
 }: SessionListProviderMarkProps) {
-  const [hoverAnchor, setHoverAnchor] = useState<HTMLElement | null>(null);
+  const { hoverAnchor, openHover, closeHover } = useDelayedHoverAnchor(delay);
+  const [focusAnchor, setFocusAnchor] = useState<HTMLSpanElement | null>(null);
   const [dismissedFocus, setDismissedFocus] = useState<number | null>(null);
+
   if (runtime === null) return null;
-  const open = hoverAnchor !== null || (keyboardFocus !== null && keyboardFocus !== dismissedFocus);
-  const openHover = (event: React.MouseEvent<HTMLElement>) => setHoverAnchor(event.currentTarget);
-  const closeHover = () => setHoverAnchor(null);
+  const keyboardOpen = keyboardFocus !== null && keyboardFocus !== dismissedFocus;
+  const tooltipAnchor = hoverAnchor ?? (keyboardOpen ? focusAnchor : null);
   const handleOpenChange = (next: boolean) => {
     if (!next) {
-      setHoverAnchor(null);
+      closeHover();
       if (keyboardFocus !== null) setDismissedFocus(keyboardFocus);
     }
   };
@@ -61,13 +95,14 @@ export function SessionListProviderMark({
         onMouseLeave={closeHover}
         onPointerEnter={openHover}
         onPointerLeave={closeHover}
+        ref={keyboardOpen ? setFocusAnchor : undefined}
         registry={providerKindIconRegistry}
         size="xs"
         tone="muted"
       />
-      {open ? (
+      {tooltipAnchor !== null ? (
         <Tooltip onOpenChange={handleOpenChange} open>
-          <TooltipContent anchor={hoverAnchor ?? undefined}>
+          <TooltipContent anchor={tooltipAnchor}>
             {runtime.label}
             {runtime.next ? (
               <span className="block">Next message: {runtime.next.label}</span>
