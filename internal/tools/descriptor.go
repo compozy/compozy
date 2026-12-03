@@ -95,16 +95,16 @@ func descriptorScalarsEqual(a, b *Descriptor) bool {
 func descriptorSlicesEqual(a, b *Descriptor) bool {
 	return rawBytesEqual(a.InputSchema, b.InputSchema) &&
 		rawBytesEqual(a.OutputSchema, b.OutputSchema) &&
-		stringSlicesEqual(a.Toolsets, b.Toolsets) &&
-		stringSlicesEqual(a.Tags, b.Tags) &&
-		stringSlicesEqual(a.SearchHints, b.SearchHints)
+		comparableSlicesEqual(a.Toolsets, b.Toolsets) &&
+		comparableSlicesEqual(a.Tags, b.Tags) &&
+		comparableSlicesEqual(a.SearchHints, b.SearchHints)
 }
 
 func rawBytesEqual(a, b json.RawMessage) bool {
 	return (a == nil) == (b == nil) && bytes.Equal(a, b)
 }
 
-func stringSlicesEqual(a, b []string) bool {
+func comparableSlicesEqual[S ~[]E, E comparable](a, b S) bool {
 	return (a == nil) == (b == nil) && slices.Equal(a, b)
 }
 
