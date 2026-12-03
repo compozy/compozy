@@ -20,7 +20,10 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -478,5 +481,132 @@ func writeContentionJSON(t *testing.T, path string, value any) {
 	}
 	if err = os.WriteFile(path, append(data, '\n'), 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The real-daemon load suite measures workspace lookups with retained history and live hosted streams.
+// The paired CI job runs this workload against both binaries and counts the streams in each goroutine profile.
+func TestWorkspaceDaemonCPUProfile(t *testing.T) {
+	t.Run("Should serve workspace commands with twenty live sessions and two thousand historical sessions", func(t *testing.T) {
+		output := t.TempDir()
+		if directory := os.Getenv("COMPOZY_WORKSPACE_PROFILE_DIR"); directory != "" {
+			output = directory
+		}
+		const agent = "hosted-native"
+		upstream := mcpfixture.MustNew(mcpfixture.ProfileModern2026).StartHTTP(t)
+		h := StartRuntimeHarness(t, &RuntimeHarnessOptions{
+			MockAgents: []MockAgentSpec{{
+				FixturePath:  filepath.Join(mustRepoRoot(t), "internal/testutil/acpmock/testdata/hosted_native_tools_fixture.json"),
+				FixtureAgent: agent, AgentName: agent,
+			}},
+			ConfigSeed: ConfigSeedOptions{Mutate: func(cfg *config.Config) {
+				cfg.ProviderUsage.Enabled = false
+				cfg.MCPServers = []config.MCPServer{{Name: "catalog", Transport: config.MCPServerTransportHTTP, URL: upstream.URL}}
+			}},
+		})
+		ctx := t.Context()
+		seedWorkspaceProfileHistory(t, h, agent)
+		for i := range 20 {
+			created, err := h.CreateSession(ctx, contract.CreateSessionRequest{
+				AgentName: agent, Name: fmt.Sprintf("Live %02d", i), WorkspacePath: h.WorkspaceRoot,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.WaitForSessionActive(ctx, created.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var detail contract.WorkspaceDetailPayload
+		if err := h.HTTPJSON(ctx, http.MethodGet, "/api/workspaces/"+h.WorkspaceID, nil, &detail); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(detail.Sessions); got != 2020 {
+			t.Fatalf("full workspace detail contains %d sessions, want 2020", got)
+		}
+		capture := func(kind, name string, args ...string) error {
+			command := append([]string{"daemon", "profile", kind, "--file", filepath.Join(output, name+".pprof")}, args...)
+			_, stderr, err := h.CLI.Run(ctx, command...)
+			if err != nil {
+				return fmt.Errorf("capture %s: %w: %s", name, err, stderr)
+			}
+			return nil
+		}
+		if err := capture("goroutine", "binds-before"); err != nil {
+			t.Fatal(err)
+		}
+		if err := capture("cpu", "idle", "--seconds", "10"); err != nil {
+			t.Fatal(err)
+		}
+		profile := make(chan error, 1)
+		go func() { profile <- capture("cpu", "lookups", "--seconds", "30") }()
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		latency := make([]float64, 0, 20)
+		for range 20 {
+			select {
+			case err := <-profile:
+				t.Fatalf("CPU capture ended before the workload completed: %v", err)
+			case <-ticker.C:
+			}
+			start := time.Now()
+			data, stderr, err := h.CLI.Run(ctx, "task", "list", "--workspace", h.WorkspaceID, "-o", "json")
+			if err != nil || !json.Valid([]byte(data)) {
+				t.Fatalf("workspace task list failed: %v: %s", err, stderr)
+			}
+			latency = append(latency, float64(time.Since(start))/float64(time.Millisecond))
+		}
+		select {
+		case err := <-profile:
+			t.Fatalf("CPU capture ended before the final lookup completed: %v", err)
+		default:
+		}
+		if err := <-profile; err != nil {
+			t.Fatal(err)
+		}
+		if err := capture("goroutine", "binds-after"); err != nil {
+			t.Fatal(err)
+		}
+		writeContentionJSON(t, filepath.Join(output, "lookup-ms.json"), latency)
+	})
+}
+
+func seedWorkspaceProfileHistory(t *testing.T, h *RuntimeHarness, agent string) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := globaldb.OpenGlobalDB(ctx, h.HomePaths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	created := time.Now().UTC().Add(-24 * time.Hour)
+	for i := range 2000 {
+		id := fmt.Sprintf("sess-history-%04d", i)
+		var lineage *store.SessionLineage
+		if depth := i % 4; depth != 0 {
+			lineage = &store.SessionLineage{
+				ParentSessionID: fmt.Sprintf("sess-history-%04d", i-1), RootSessionID: fmt.Sprintf("sess-history-%04d", i-depth),
+				Kind: store.LineageKindProvenance, SpawnDepth: depth,
+			}
+		}
+		meta := store.SessionMeta{
+			ID: id, AgentName: agent, Provider: "acpmock", ProfileID: store.DefaultProfileID, WorkspaceID: h.WorkspaceID,
+			State: "stopped", RuntimeStatus: store.SessionRuntimeUnbound, StopReason: new(store.StopCompleted),
+			Lineage: lineage, CreatedAt: created, UpdatedAt: created,
+		}
+		if err := store.WriteSessionMeta(store.SessionMetaFile(filepath.Join(h.HomePaths.SessionsDir, id)), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: id, AgentName: agent, Provider: meta.Provider, ProfileID: meta.ProfileID, WorkspaceID: h.WorkspaceID,
+			State: meta.State, RuntimeStatus: meta.RuntimeStatus, StopReason: store.StopCompleted,
+			Lineage: lineage, CreatedAt: created, UpdatedAt: created, ArchivedAt: &created,
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

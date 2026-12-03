@@ -128,11 +128,15 @@ func TestManagerListForWorkspace(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			meta.Lineage = &store.SessionLineage{ParentSessionID: root, Kind: store.LineageKindProvenance}
+			meta.Lineage = &store.SessionLineage{
+				ParentSessionID: root, RootSessionID: root, SpawnDepth: 1, Kind: store.LineageKindProvenance,
+			}
 			if id == side {
 				meta.Lineage.Kind = store.LineageKindSide
+				meta.Lineage.OriginAgentName = meta.AgentName
 			} else if i%2 == 1 {
 				meta.Lineage.ParentSessionID = side
+				meta.Lineage.SpawnDepth = 2
 			}
 			if err := store.WriteSessionMeta(path, &meta); err != nil {
 				t.Fatal(err)

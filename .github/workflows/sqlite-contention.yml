@@ -17,6 +17,10 @@ on:
       - "go.sum"
   workflow_dispatch:
     inputs:
+      workspace_baseline:
+        description: "Base SHA for the paired workspace and hosted MCP profile. Leave empty for the thirty-session exercise."
+        type: string
+        default: ""
       mutex_profile:
         description: "Capture a daemon mutex profile during the thirty-session exercise (#1630)"
         type: boolean
@@ -26,7 +30,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sqlite-contention-${{ github.ref }}-${{ inputs.mutex_profile && 'profile' || 'acceptance' }}
+  group: sqlite-contention-${{ github.ref }}-${{ inputs.workspace_baseline != '' && 'workspace' || inputs.mutex_profile && 'profile' || 'acceptance' }}
   cancel-in-progress: true
 
 env:
@@ -35,6 +39,7 @@ env:
 
 jobs:
   daemon-load:
+    if: inputs.workspace_baseline == ''
     name: ${{ inputs.mutex_profile && 'SQLite profiled daemon thirty-session exercise' || 'SQLite real daemon thirty-session exercise' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -86,3 +91,58 @@ jobs:
             ${{ runner.temp }}/sqlite-daemon-qa/labs/**/qa-artifacts/**
           retention-days: 14
           if-no-files-found: error
+
+  workspace-profile:
+    if: inputs.workspace_baseline != ''
+    name: Paired daemon CPU profiles with 2,000 historical sessions
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-build
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.workspace_baseline }}
+          path: baseline
+          persist-credentials: false
+      - name: Build both daemons and one common workload
+        run: |
+          go build -p 2 -o "$RUNNER_TEMP/compozy-head" ./cmd/compozy
+          (cd baseline && go build -p 2 -o "$RUNNER_TEMP/compozy-base" ./cmd/compozy)
+          go build -p 2 -o "$RUNNER_TEMP/acpmock-driver" ./internal/testutil/acpmock/cmd/acpmock-driver
+          go test -c -p 2 -tags contentionload -o "$RUNNER_TEMP/workspace-load" ./internal/testutil/e2e
+      - name: Measure both versions in alternating order
+        run: |
+          set -euo pipefail
+          export COMPOZY_TEST_ACPMOCK_DRIVER_BIN="$RUNNER_TEMP/acpmock-driver"
+          root="$RUNNER_TEMP/workspace-profiles"
+          mkdir -p "$root"
+          echo "Base $(git -C baseline rev-parse HEAD), head $(git rev-parse HEAD), GOMAXPROCS=$GOMAXPROCS" >> "$GITHUB_STEP_SUMMARY"
+          for trial in base-1 head-1 head-2 base-2; do
+            export COMPOZY_TEST_DAEMON_BIN="$RUNNER_TEMP/compozy-${trial%-*}"
+            export COMPOZY_WORKSPACE_PROFILE_DIR="$root/$trial"
+            mkdir "$COMPOZY_WORKSPACE_PROFILE_DIR"
+            "$RUNNER_TEMP/workspace-load" -test.v -test.run '^TestWorkspaceDaemonCPUProfile$' -test.timeout=5m
+            for mode in binds-before idle lookups binds-after; do
+              prefix="$COMPOZY_WORKSPACE_PROFILE_DIR/$mode"
+              go tool pprof -top -cum -nodefraction=0 -nodecount=0 "$COMPOZY_TEST_DAEMON_BIN" "$prefix.pprof" > "$prefix.txt"
+            done
+            for stage in before after; do
+              awk '$6 ~ /\.streamHostedMCPProjection$/ && $4 == 20 { ok=1 } END { exit !ok }' "$COMPOZY_WORKSPACE_PROFILE_DIR/binds-$stage.txt"
+            done
+            for mode in idle lookups; do
+              echo "### $trial / $mode" >> "$GITHUB_STEP_SUMMARY"
+              head -25 "$COMPOZY_WORKSPACE_PROFILE_DIR/$mode.txt" >> "$GITHUB_STEP_SUMMARY"
+            done
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: workspace-profiles-${{ github.sha }}
+          path: ${{ runner.temp }}/workspace-profiles
+          if-no-files-found: warn
+          retention-days: 14
