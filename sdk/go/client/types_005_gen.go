@@ -202,13 +202,14 @@ type ClarificationAnswerRequest struct {
 
 // ClarificationPendingPayload is a daemon API value.
 type ClarificationPendingPayload struct {
-	RequestID string     `json:"request_id"`
-	SessionID string     `json:"session_id"`
-	AgentName string     `json:"agent_name"`
-	Question  string     `json:"question"`
-	Choices   []string   `json:"choices,omitempty"`
-	AskedAt   time.Time  `json:"asked_at"`
-	Deadline  *time.Time `json:"deadline"`
+	RequestID   string     `json:"request_id"`
+	SessionID   string     `json:"session_id"`
+	AgentName   string     `json:"agent_name"`
+	Question    string     `json:"question"`
+	Choices     []string   `json:"choices,omitempty"`
+	ChoicesOnly bool       `json:"choices_only"`
+	AskedAt     time.Time  `json:"asked_at"`
+	Deadline    *time.Time `json:"deadline"`
 }
 
 // ClarificationsResponse is a daemon API value.

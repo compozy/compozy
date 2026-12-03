@@ -1703,6 +1703,7 @@ export type ClarificationPendingPayload = {
   agent_name: string;
   asked_at: string;
   choices?: Array<string>;
+  choices_only: boolean;
   deadline: string | null;
   question: string;
   request_id: string;

@@ -10635,6 +10635,7 @@ export interface components {
       /** Format: date-time */
       asked_at: string;
       choices?: string[];
+      choices_only: boolean;
       /** Format: date-time */
       deadline: string | null;
       question: string;
