@@ -48,7 +48,8 @@ func sessionCatalogBoardSourceFrom(
 	if err != nil {
 		return "", nil, fmt.Errorf("store: encode default branches: %w", err)
 	}
-	return `(SELECT sessions.*, ` + sessionCatalogQualifiedBadgeExpression + ` AS board_badge, board_pr.pr_state AS board_pr_state,
+	query := `(SELECT sessions.*, ` + sessionCatalogQualifiedBadgeExpression +
+		` AS board_badge, board_pr.pr_state AS board_pr_state,
  EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = sessions.id
  AND (q.status = 'dispatching' OR (q.status = 'queued' AND q.dispatchable = 1))) AS board_pending_input,
  EXISTS (SELECT 1 FROM session_work_links l INDEXED BY sqlite_autoindex_session_work_links_1 JOIN forge_pull_requests f
@@ -69,7 +70,8 @@ func sessionCatalogBoardSourceFrom(
  ELSE NULLIF(sessions.branch, '') END
  AND NOT EXISTS (SELECT 1 FROM json_each(?, '$.' || json_quote(sessions.workspace_id)) AS default_branch
  WHERE default_branch.value = board_pr.branch)
-) AS sessions`, []any{string(encoded), string(encoded), string(defaults)}, nil
+) AS sessions`
+	return query, []any{string(encoded), string(encoded), string(defaults)}, nil
 }
 
 func sessionCatalogPageSource(query store.SessionCatalogPageQuery) (string, []any, error) {

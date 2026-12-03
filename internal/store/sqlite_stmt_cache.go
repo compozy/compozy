@@ -1,7 +1,6 @@
 package store
 
 import (
-	"container/list"
 	"context"
 	"database/sql/driver"
 	"errors"
@@ -35,20 +34,25 @@ func WrapSQLiteConnWithStatementCache(conn driver.Conn, limit int) driver.Conn {
 	if conn == nil || limit <= 0 {
 		return conn
 	}
-	if _, ok := conn.(driver.ConnPrepareContext); !ok {
+	preparer, ok := conn.(driver.ConnPrepareContext)
+	if !ok {
 		return conn
 	}
-	if _, ok := conn.(driver.QueryerContext); !ok {
+	queryer, ok := conn.(driver.QueryerContext)
+	if !ok {
 		return conn
 	}
-	if _, ok := conn.(driver.ExecerContext); !ok {
+	execer, ok := conn.(driver.ExecerContext)
+	if !ok {
 		return conn
 	}
 	return &stmtCacheConn{
-		inner:   conn,
-		limit:   limit,
-		entries: make(map[string]*list.Element, min(limit, 32)),
-		order:   list.New(),
+		inner:    conn,
+		preparer: preparer,
+		queryer:  queryer,
+		execer:   execer,
+		limit:    limit,
+		entries:  make(map[string]*cachedStmtEntry, min(limit, 32)),
 	}
 }
 
@@ -57,15 +61,55 @@ type cachedStmtEntry struct {
 	stmt    driver.Stmt
 	inUse   bool
 	evicted bool
+	prev    *cachedStmtEntry
+	next    *cachedStmtEntry
 }
 
 type stmtCacheConn struct {
-	inner   driver.Conn
-	limit   int
-	mu      sync.Mutex
-	closed  bool
-	entries map[string]*list.Element
-	order   *list.List
+	inner    driver.Conn
+	preparer driver.ConnPrepareContext
+	queryer  driver.QueryerContext
+	execer   driver.ExecerContext
+	limit    int
+	mu       sync.Mutex
+	closed   bool
+	entries  map[string]*cachedStmtEntry
+	head     *cachedStmtEntry
+	tail     *cachedStmtEntry
+}
+
+func (c *stmtCacheConn) pushFrontLocked(entry *cachedStmtEntry) {
+	entry.prev = nil
+	entry.next = c.head
+	if c.head != nil {
+		c.head.prev = entry
+	} else {
+		c.tail = entry
+	}
+	c.head = entry
+}
+
+func (c *stmtCacheConn) removeLocked(entry *cachedStmtEntry) {
+	if entry.prev != nil {
+		entry.prev.next = entry.next
+	} else if c.head == entry {
+		c.head = entry.next
+	}
+	if entry.next != nil {
+		entry.next.prev = entry.prev
+	} else if c.tail == entry {
+		c.tail = entry.prev
+	}
+	entry.prev = nil
+	entry.next = nil
+}
+
+func (c *stmtCacheConn) moveToFrontLocked(entry *cachedStmtEntry) {
+	if c.head == entry {
+		return
+	}
+	c.removeLocked(entry)
+	c.pushFrontLocked(entry)
 }
 
 var (
@@ -149,19 +193,19 @@ func (c *stmtCacheConn) ExecContext(
 		c.flushUnused()
 	}
 	if kind != sqlStmtCacheable {
-		return c.inner.(driver.ExecerContext).ExecContext(ctx, query, args)
+		return c.execer.ExecContext(ctx, query, args)
 	}
 	entry, err := c.acquire(ctx, normalized)
 	if err != nil {
 		return nil, err
 	}
 	if entry == nil {
-		return c.inner.(driver.ExecerContext).ExecContext(ctx, query, args)
+		return c.execer.ExecContext(ctx, query, args)
 	}
 	stmtExec, ok := entry.stmt.(driver.StmtExecContext)
 	if !ok {
 		c.release(entry, true)
-		return c.inner.(driver.ExecerContext).ExecContext(ctx, query, args)
+		return c.execer.ExecContext(ctx, query, args)
 	}
 	res, err := stmtExec.ExecContext(ctx, args)
 	c.release(entry, err != nil)
@@ -178,19 +222,19 @@ func (c *stmtCacheConn) QueryContext(
 		c.flushUnused()
 	}
 	if kind != sqlStmtCacheable {
-		return c.inner.(driver.QueryerContext).QueryContext(ctx, query, args)
+		return c.queryer.QueryContext(ctx, query, args)
 	}
 	entry, err := c.acquire(ctx, normalized)
 	if err != nil {
 		return nil, err
 	}
 	if entry == nil {
-		return c.inner.(driver.QueryerContext).QueryContext(ctx, query, args)
+		return c.queryer.QueryContext(ctx, query, args)
 	}
 	stmtQuery, ok := entry.stmt.(driver.StmtQueryContext)
 	if !ok {
 		c.release(entry, true)
-		return c.inner.(driver.QueryerContext).QueryContext(ctx, query, args)
+		return c.queryer.QueryContext(ctx, query, args)
 	}
 	rows, err := stmtQuery.QueryContext(ctx, args)
 	if err != nil {
@@ -206,21 +250,20 @@ func (c *stmtCacheConn) acquire(ctx context.Context, key string) (*cachedStmtEnt
 		c.mu.Unlock()
 		return nil, nil
 	}
-	if elem, ok := c.entries[key]; ok {
-		entry := elem.Value.(*cachedStmtEntry)
+	if entry, ok := c.entries[key]; ok {
 		if entry.inUse {
 			// Nested query of the same SQL on one connection bypasses reuse.
 			c.mu.Unlock()
 			return nil, nil
 		}
 		entry.inUse = true
-		c.order.MoveToFront(elem)
+		c.moveToFrontLocked(entry)
 		c.mu.Unlock()
 		return entry, nil
 	}
 	c.mu.Unlock()
 
-	stmt, err := c.inner.(driver.ConnPrepareContext).PrepareContext(ctx, key)
+	stmt, err := c.preparer.PrepareContext(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -233,33 +276,30 @@ func (c *stmtCacheConn) acquire(ctx context.Context, key string) (*cachedStmtEnt
 		return nil, nil
 	}
 	if existing, ok := c.entries[key]; ok {
-		entry := existing.Value.(*cachedStmtEntry)
-		if !entry.inUse {
-			entry.inUse = true
-			c.order.MoveToFront(existing)
+		if !existing.inUse {
+			existing.inUse = true
+			c.moveToFrontLocked(existing)
 			c.mu.Unlock()
 			_ = stmt.Close()
-			return entry, nil
+			return existing, nil
 		}
 		c.mu.Unlock()
 		_ = stmt.Close()
 		return nil, nil
 	}
-	if len(c.entries) >= c.limit {
-		if tail := c.order.Back(); tail != nil {
-			victim := tail.Value.(*cachedStmtEntry)
-			c.order.Remove(tail)
-			delete(c.entries, victim.key)
-			if victim.inUse {
-				victim.evicted = true
-			} else {
-				evicted = victim.stmt
-			}
+	if len(c.entries) >= c.limit && c.tail != nil {
+		victim := c.tail
+		c.removeLocked(victim)
+		delete(c.entries, victim.key)
+		if victim.inUse {
+			victim.evicted = true
+		} else {
+			evicted = victim.stmt
 		}
 	}
 	entry := &cachedStmtEntry{key: key, stmt: stmt, inUse: true}
-	elem := c.order.PushFront(entry)
-	c.entries[key] = elem
+	c.pushFrontLocked(entry)
+	c.entries[key] = entry
 	c.mu.Unlock()
 
 	if evicted != nil {
@@ -273,8 +313,8 @@ func (c *stmtCacheConn) release(entry *cachedStmtEntry, discard bool) {
 	c.mu.Lock()
 	entry.inUse = false
 	if discard || entry.evicted || c.closed {
-		if elem, ok := c.entries[entry.key]; ok && elem.Value.(*cachedStmtEntry) == entry {
-			c.order.Remove(elem)
+		if current, ok := c.entries[entry.key]; ok && current == entry {
+			c.removeLocked(entry)
 			delete(c.entries, entry.key)
 		}
 		toClose = entry.stmt
@@ -288,18 +328,20 @@ func (c *stmtCacheConn) release(entry *cachedStmtEntry, discard bool) {
 func (c *stmtCacheConn) flushUnused() {
 	var toClose []driver.Stmt
 	c.mu.Lock()
-	for elem := c.order.Front(); elem != nil; {
-		next := elem.Next()
-		entry := elem.Value.(*cachedStmtEntry)
-		c.order.Remove(elem)
+	for entry := c.head; entry != nil; {
+		next := entry.next
+		entry.prev = nil
+		entry.next = nil
 		delete(c.entries, entry.key)
 		if entry.inUse {
 			entry.evicted = true
 		} else {
 			toClose = append(toClose, entry.stmt)
 		}
-		elem = next
+		entry = next
 	}
+	c.head = nil
+	c.tail = nil
 	c.mu.Unlock()
 	for _, stmt := range toClose {
 		_ = stmt.Close()
@@ -311,16 +353,20 @@ func (c *stmtCacheConn) drainAll() []driver.Stmt {
 	defer c.mu.Unlock()
 	c.closed = true
 	toClose := make([]driver.Stmt, 0, len(c.entries))
-	for elem := c.order.Front(); elem != nil; elem = elem.Next() {
-		entry := elem.Value.(*cachedStmtEntry)
+	for entry := c.head; entry != nil; {
+		next := entry.next
+		entry.prev = nil
+		entry.next = nil
 		if entry.inUse {
 			entry.evicted = true
 		} else {
 			toClose = append(toClose, entry.stmt)
 		}
+		entry = next
 	}
 	clear(c.entries)
-	c.order.Init()
+	c.head = nil
+	c.tail = nil
 	return toClose
 }
 

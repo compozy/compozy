@@ -94,37 +94,14 @@ func readLinkedWork(
 	if err != nil || len(family) == 0 {
 		return linkedWorkReads{}, false, err
 	}
-	all := make([]string, 0, len(family))
-	allHaveBranch := true
-	for _, member := range family {
-		all = append(all, member.ID)
-		if !member.HasBranch {
-			allHaveBranch = false
-		}
-	}
-	// A descendant can appear under several roots. Each storage row is needed only once.
-	slices.Sort(all)
-	all = slices.Compact(all)
+	all, allHaveBranch := collectWorkFamilyIDs(family)
 	stored, err := links.SessionWorkLinks(ctx, all)
 	if err != nil {
 		return linkedWorkReads{}, false, err
 	}
-	var snapshots map[string]string
-	hasAnyBranch := false
-	if allHaveBranch {
-		snapshots = make(map[string]string, len(all))
-		for _, member := range family {
-			if member.Branch != "" {
-				snapshots[member.ID] = member.Branch
-				hasAnyBranch = true
-			}
-		}
-	} else {
-		snapshots, err = branches.SessionBranches(ctx, all)
-		if err != nil {
-			return linkedWorkReads{}, false, err
-		}
-		hasAnyBranch = slices.ContainsFunc(all, func(id string) bool { return snapshots[id] != "" })
+	snapshots, hasAnyBranch, err := readWorkFamilyBranches(ctx, branches, family, all, allHaveBranch)
+	if err != nil {
+		return linkedWorkReads{}, false, err
 	}
 	pending, err := links.SessionPendingWork(ctx, ids)
 	if err != nil {
@@ -136,6 +113,57 @@ func readLinkedWork(
 	if len(stored) == 0 && !hasAnyBranch {
 		return reads, false, nil
 	}
+	return resolveLinkedWorkPullRequests(ctx, reader, infos, roots, reads, refresh)
+}
+
+func collectWorkFamilyIDs(family []store.SessionWorkMember) ([]string, bool) {
+	all := make([]string, 0, len(family))
+	allHaveBranch := true
+	for _, member := range family {
+		all = append(all, member.ID)
+		if !member.HasBranch {
+			allHaveBranch = false
+		}
+	}
+	// A descendant can appear under several roots. Each storage row is needed only once.
+	slices.Sort(all)
+	return slices.Compact(all), allHaveBranch
+}
+
+func readWorkFamilyBranches(
+	ctx context.Context,
+	branches BranchSnapshotReader,
+	family []store.SessionWorkMember,
+	all []string,
+	allHaveBranch bool,
+) (map[string]string, bool, error) {
+	if allHaveBranch {
+		snapshots := make(map[string]string, len(all))
+		hasAny := false
+		for _, member := range family {
+			if member.Branch != "" {
+				snapshots[member.ID] = member.Branch
+				hasAny = true
+			}
+		}
+		return snapshots, hasAny, nil
+	}
+	snapshots, err := branches.SessionBranches(ctx, all)
+	if err != nil {
+		return nil, false, err
+	}
+	hasAny := slices.ContainsFunc(all, func(id string) bool { return snapshots[id] != "" })
+	return snapshots, hasAny, nil
+}
+
+func resolveLinkedWorkPullRequests(
+	ctx context.Context,
+	reader PullRequestReader,
+	infos []*Info,
+	roots map[string]*Info,
+	reads linkedWorkReads,
+	refresh bool,
+) (linkedWorkReads, bool, error) {
 	reads.repos = linkedWorkRepositories(ctx, reader, infos)
 	keys, explicit := reads.branchKeys()
 	if r, ok := reader.(interface {

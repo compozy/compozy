@@ -136,8 +136,8 @@ jobs:
           for version in base head; do
             dir=.
             if test "$version" = base; then dir=baseline; fi
-            (cd "$dir" && go test -p 1 ./internal/tools ./internal/mcp ./internal/daemon ./internal/store/globaldb ./internal/store/sessiondb ./internal/redact ./internal/transcript ./internal/workspace -run '^$' \
-              -bench '^Benchmark(MCPDiscoverySecretRotation|CachedMCPExternalProjectionObservation|RuntimeRegistryNativeSessionProjection|RegistryDispatchSingleTool|HostedProjectionGenerationCache|HostedStreamProjectionIdleTick|HostedStreamProjectionUnchanged|SessionMCPServerCounts|BoundSessionMCPSummaryIdleTick|SessionMCPSummaryIdleTick|ScopedCatalogReads|SessionCatalogBoard|SessionCatalogLocalBoard|SessionWorkFamily|GlobalDBTaskCatalogHistory|DisplayedLinkedWork|SessionDBAppendLongAssistantTurn|EngineRedactString|DynamicSecretReferences|MarshalAgentEventToolResult|UnmarshalAgentEventCanonical|AssembleMixedTranscript|ResolverWorkspaceIdentity|ResolverList|ResolveAgentConfigHit)$' \
+            (cd "$dir" && go test -p 1 ./internal/tools ./internal/mcp ./internal/daemon ./internal/store/globaldb ./internal/redact ./internal/transcript ./internal/workspace -run '^$' \
+              -bench '^Benchmark(MCPDiscoverySecretRotation|CachedMCPExternalProjectionObservation|RuntimeRegistryNativeSessionProjection|RegistryDispatchSingleTool|HostedProjectionGenerationCache|HostedStreamProjectionIdleTick|HostedStreamProjectionUnchanged|SessionMCPServerCounts|BoundSessionMCPSummaryIdleTick|SessionMCPSummaryIdleTick|ScopedCatalogReads|SessionCatalogBoard|SessionCatalogLocalBoard|SessionWorkFamily|GlobalDBTaskCatalogHistory|DisplayedLinkedWork|EngineRedactString|DynamicSecretReferences|MarshalAgentEventToolResult|UnmarshalAgentEventCanonical|AssembleMixedTranscript|ResolverWorkspaceIdentity|ResolverList|ResolveAgentConfigHit)$' \
               -benchmem -benchtime=500ms -count=3) | tee "$RUNNER_TEMP/workspace-profiles/$version-bench.txt"
           done
       - name: Measure both versions in alternating order

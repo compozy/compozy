@@ -78,7 +78,14 @@ func looksLikeHighEntropySecret(candidate string) bool {
 	if len(candidate) < minimumEntropyTokenLength || alreadyRedacted(candidate) {
 		return false
 	}
+	counts, end, eligible := scanEntropyCandidate(candidate)
+	if !eligible || end == 0 {
+		return false
+	}
+	return shannonEntropyBits(&counts, end) >= minimumEntropyBitsPerRune
+}
 
+func scanEntropyCandidate(candidate string) ([128]int, int, bool) {
 	// Candidate tokens from entropyCandidateBytes are strictly ASCII.
 	var counts [128]int
 	var hasLower, hasUpper, hasDigit bool
@@ -109,11 +116,11 @@ func looksLikeHighEntropySecret(candidate string) bool {
 			counts[c]++
 		}
 	}
-	if allHex || !hasLower || !hasUpper || !hasDigit || end == 0 {
-		return false
-	}
+	return counts, end, !allHex && hasLower && hasUpper && hasDigit
+}
 
-	total := float64(end)
+func shannonEntropyBits(counts *[128]int, totalRunes int) float64 {
+	total := float64(totalRunes)
 	var entropy float64
 	for _, count := range counts {
 		if count == 0 {
@@ -122,5 +129,5 @@ func looksLikeHighEntropySecret(candidate string) bool {
 		probability := float64(count) / total
 		entropy -= probability * math.Log2(probability)
 	}
-	return entropy >= minimumEntropyBitsPerRune
+	return entropy
 }

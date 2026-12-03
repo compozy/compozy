@@ -147,32 +147,35 @@ func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []
 		}
 	}
 	if revision != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		// Preserve descriptors proven safe against the current material without caching this mixed view.
-		encoded := make([][]byte, len(safe))
-		for i := range safe {
-			if raw, err := json.Marshal(safe[i]); err == nil {
-				encoded[i] = raw
-			}
-		}
-		keep := make([]bool, len(safe))
-		redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
-			for i, raw := range encoded {
-				keep[i] = raw != nil && safeMCPMetadata(current, raw)
-			}
-		})
-		kept := 0
-		for i, ok := range keep {
-			if ok {
-				safe[kept] = safe[i]
-				kept++
-			}
-		}
-		clear(safe[kept:])
-		safe = safe[:kept]
-		return safe
+		return filterDescriptorsAgainstCurrentSecrets(safe)
 	}
 	s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, safe}
 	return safe
+}
+
+func filterDescriptorsAgainstCurrentSecrets(safe []Descriptor) []Descriptor {
+	// Preserve descriptors proven safe against the current material without caching this mixed view.
+	encoded := make([][]byte, len(safe))
+	for i := range safe {
+		if raw, err := json.Marshal(safe[i]); err == nil {
+			encoded[i] = raw
+		}
+	}
+	keep := make([]bool, len(safe))
+	redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
+		for i, raw := range encoded {
+			keep[i] = raw != nil && safeMCPMetadata(current, raw)
+		}
+	})
+	kept := 0
+	for i, ok := range keep {
+		if ok {
+			safe[kept] = safe[i]
+			kept++
+		}
+	}
+	clear(safe[kept:])
+	return safe[:kept]
 }
 
 func buildMCPDescriptorCorpus(descriptors []Descriptor) *redact.BinaryCorpus {

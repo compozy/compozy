@@ -47,8 +47,13 @@ func (c *transcriptFoldCache) abort() {
 	c.lastCommittedSequence = 0
 }
 
-// commit publishes the folds staged by the committed write.
-func (c *transcriptFoldCache) commit(generation int64, lastSequence int64) {
+// commit publishes the folds staged by the committed write without updating sequence tracking.
+func (c *transcriptFoldCache) commit() {
+	c.commitAt(c.generation, 0)
+}
+
+// commitAt publishes the folds staged by the committed write and records its committed sequence.
+func (c *transcriptFoldCache) commitAt(generation int64, lastSequence int64) {
 	if c.generation != generation {
 		c.generation = generation
 	}

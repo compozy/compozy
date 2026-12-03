@@ -284,34 +284,8 @@ func exactEncodedBytesMatch(value string, match func([]byte) bool) bool {
 }
 
 func base64EncodingForCandidate(value string) (*base64.Encoding, bool) {
-	urlMode := false
-	stdOnly := false
-	padded := false
-	nonNewline := 0
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		switch {
-		case (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'):
-			nonNewline++
-		case c == '+' || c == '/':
-			stdOnly = true
-			nonNewline++
-		case c == '-' || c == '_':
-			urlMode = true
-			nonNewline++
-		case c == '=':
-			padded = true
-			nonNewline++
-		case c == '\r' || c == '\n':
-			continue
-		default:
-			return nil, false
-		}
-	}
-	if urlMode && stdOnly {
-		return nil, false
-	}
-	if nonNewline%4 == 1 || (padded && nonNewline%4 != 0) {
+	urlMode, padded, nonNewline, ok := scanBase64Candidate(value)
+	if !ok || nonNewline%4 == 1 || (padded && nonNewline%4 != 0) {
 		return nil, false
 	}
 	// The two base64 alphabets decode shared characters identically.
@@ -325,13 +299,42 @@ func base64EncodingForCandidate(value string) (*base64.Encoding, bool) {
 	return encoding, true
 }
 
+func scanBase64Candidate(value string) (urlMode, padded bool, nonNewline int, ok bool) {
+	stdOnly := false
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		switch {
+		case isASCIIAlphaNum(c):
+			nonNewline++
+		case c == '+' || c == '/':
+			stdOnly = true
+			nonNewline++
+		case c == '-' || c == '_':
+			urlMode = true
+			nonNewline++
+		case c == '=':
+			padded = true
+			nonNewline++
+		case c == '\r' || c == '\n':
+			continue
+		default:
+			return false, false, 0, false
+		}
+	}
+	return urlMode, padded, nonNewline, !(urlMode && stdOnly)
+}
+
+func isASCIIAlphaNum(c byte) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+}
+
 func isLikelyHex(value string) bool {
-	if len(value) == 0 || len(value)%2 != 0 {
+	if value == "" || len(value)%2 != 0 {
 		return false
 	}
 	for i := 0; i < len(value); i++ {
 		c := value[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
 			return false
 		}
 	}

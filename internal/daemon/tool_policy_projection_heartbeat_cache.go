@@ -60,11 +60,12 @@ func (r *nativeToolPolicyResolver) observeHeartbeatFile(path string) ([sha256.Si
 	var canonicalDir string
 	if !dirMissing {
 		resolvedDir, evalErr := filepath.EvalSymlinks(dirPath)
-		if errors.Is(evalErr, os.ErrNotExist) {
+		switch {
+		case errors.Is(evalErr, os.ErrNotExist):
 			dirMissing = true
-		} else if evalErr != nil {
+		case evalErr != nil:
 			return [sha256.Size]byte{}, "", evalErr
-		} else {
+		default:
 			canonicalDir = resolvedDir
 		}
 	}

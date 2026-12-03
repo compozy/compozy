@@ -412,7 +412,10 @@ func (r *Resolver) refreshRootDir(ctx context.Context, ws Workspace) (Workspace,
 		r.mu.RLock()
 		cached, ok := r.rootCanonicalCache[rootDir]
 		r.mu.RUnlock()
-		if ok && cached.snap.Equal(rootSnap) && !now.Before(cached.validatedAt) && now.Sub(cached.validatedAt) < r.snapshotTTL {
+		if ok &&
+			cached.snap.Equal(rootSnap) &&
+			!now.Before(cached.validatedAt) &&
+			now.Sub(cached.validatedAt) < r.snapshotTTL {
 			canonicalDir = cached.canonical
 		}
 	}

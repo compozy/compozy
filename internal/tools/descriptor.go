@@ -68,42 +68,44 @@ func DescriptorEqual(a, b *Descriptor) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	if a.ID != b.ID ||
-		!backendRefEqual(&a.Backend, &b.Backend) ||
-		a.Description != b.Description ||
-		a.InputSchemaDigest != b.InputSchemaDigest ||
-		a.OutputSchemaDigest != b.OutputSchemaDigest ||
-		a.Source != b.Source ||
-		a.Visibility != b.Visibility ||
-		a.Risk != b.Risk ||
-		a.mcpReadOnlyOverride != b.mcpReadOnlyOverride ||
-		a.mcpReadOnlyOperatorOverride != b.mcpReadOnlyOperatorOverride ||
-		a.ReadOnly != b.ReadOnly ||
-		a.Destructive != b.Destructive ||
-		a.OpenWorld != b.OpenWorld ||
-		a.RequiresInteraction != b.RequiresInteraction ||
-		a.ConcurrencySafe != b.ConcurrencySafe {
-		return false
-	}
-	if (a.InputSchema == nil) != (b.InputSchema == nil) || !bytes.Equal(a.InputSchema, b.InputSchema) {
-		return false
-	}
-	if (a.OutputSchema == nil) != (b.OutputSchema == nil) || !bytes.Equal(a.OutputSchema, b.OutputSchema) {
-		return false
-	}
-	if (a.Toolsets == nil) != (b.Toolsets == nil) || !slices.Equal(a.Toolsets, b.Toolsets) {
-		return false
-	}
-	if (a.Tags == nil) != (b.Tags == nil) || !slices.Equal(a.Tags, b.Tags) {
-		return false
-	}
-	if (a.SearchHints == nil) != (b.SearchHints == nil) || !slices.Equal(a.SearchHints, b.SearchHints) {
-		return false
-	}
-	if !toolPresentationEqual(a.ToolPresentation, b.ToolPresentation) {
-		return false
-	}
-	return toolExecutionMetadataEqual(a.ToolExecutionMetadata, b.ToolExecutionMetadata)
+	return descriptorScalarsEqual(a, b) &&
+		backendRefEqual(&a.Backend, &b.Backend) &&
+		descriptorSlicesEqual(a, b) &&
+		toolPresentationEqual(a.ToolPresentation, b.ToolPresentation) &&
+		toolExecutionMetadataEqual(a.ToolExecutionMetadata, b.ToolExecutionMetadata)
+}
+
+func descriptorScalarsEqual(a, b *Descriptor) bool {
+	return a.ID == b.ID &&
+		a.Description == b.Description &&
+		a.InputSchemaDigest == b.InputSchemaDigest &&
+		a.OutputSchemaDigest == b.OutputSchemaDigest &&
+		a.Source == b.Source &&
+		a.Visibility == b.Visibility &&
+		a.Risk == b.Risk &&
+		a.mcpReadOnlyOverride == b.mcpReadOnlyOverride &&
+		a.mcpReadOnlyOperatorOverride == b.mcpReadOnlyOperatorOverride &&
+		a.ReadOnly == b.ReadOnly &&
+		a.Destructive == b.Destructive &&
+		a.OpenWorld == b.OpenWorld &&
+		a.RequiresInteraction == b.RequiresInteraction &&
+		a.ConcurrencySafe == b.ConcurrencySafe
+}
+
+func descriptorSlicesEqual(a, b *Descriptor) bool {
+	return rawBytesEqual(a.InputSchema, b.InputSchema) &&
+		rawBytesEqual(a.OutputSchema, b.OutputSchema) &&
+		stringSlicesEqual(a.Toolsets, b.Toolsets) &&
+		stringSlicesEqual(a.Tags, b.Tags) &&
+		stringSlicesEqual(a.SearchHints, b.SearchHints)
+}
+
+func rawBytesEqual(a, b json.RawMessage) bool {
+	return (a == nil) == (b == nil) && bytes.Equal(a, b)
+}
+
+func stringSlicesEqual(a, b []string) bool {
+	return (a == nil) == (b == nil) && slices.Equal(a, b)
 }
 
 // DescriptorsEqual reports exact element-wise equality between two descriptor slices.

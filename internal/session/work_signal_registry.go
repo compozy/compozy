@@ -21,7 +21,10 @@ type WorkInspectionCache struct {
 
 // WorkInspectionCacheFromContext returns the active inspection cache, if Inspect attached one.
 func WorkInspectionCacheFromContext(ctx context.Context) *WorkInspectionCache {
-	cache, _ := ctx.Value(workInspectionCacheKey{}).(*WorkInspectionCache)
+	cache, ok := ctx.Value(workInspectionCacheKey{}).(*WorkInspectionCache)
+	if !ok {
+		return nil
+	}
 	return cache
 }
 

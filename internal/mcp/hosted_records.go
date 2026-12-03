@@ -191,32 +191,36 @@ func toolViewsEqual(a, b []tools.ToolView) bool {
 }
 
 func toolViewEqual(a, b *tools.ToolView) bool {
-	if !tools.DescriptorEqual(&a.Descriptor, &b.Descriptor) {
-		return false
-	}
-	if a.Availability.Registered != b.Availability.Registered ||
-		a.Availability.Enabled != b.Availability.Enabled ||
-		a.Availability.Available != b.Availability.Available ||
-		a.Availability.Authorized != b.Availability.Authorized ||
-		a.Availability.Executable != b.Availability.Executable ||
-		a.Availability.Conflicted != b.Availability.Conflicted ||
-		(a.Availability.ReasonCodes == nil) != (b.Availability.ReasonCodes == nil) ||
-		!slices.Equal(a.Availability.ReasonCodes, b.Availability.ReasonCodes) {
-		return false
-	}
-	return a.Decision.VisibleToOperator == b.Decision.VisibleToOperator &&
-		a.Decision.VisibleToSession == b.Decision.VisibleToSession &&
-		a.Decision.Callable == b.Decision.Callable &&
-		a.Decision.ApprovalRequired == b.Decision.ApprovalRequired &&
-		a.Decision.SystemPermissionMode == b.Decision.SystemPermissionMode &&
-		a.Decision.SessionPolicyResult == b.Decision.SessionPolicyResult &&
-		a.Decision.AgentPolicyResult == b.Decision.AgentPolicyResult &&
-		a.Decision.RegistryPolicyResult == b.Decision.RegistryPolicyResult &&
-		a.Decision.SourcePolicyResult == b.Decision.SourcePolicyResult &&
-		a.Decision.AvailabilityResult == b.Decision.AvailabilityResult &&
-		a.Decision.HookResult == b.Decision.HookResult &&
-		(a.Decision.ReasonCodes == nil) == (b.Decision.ReasonCodes == nil) &&
-		slices.Equal(a.Decision.ReasonCodes, b.Decision.ReasonCodes)
+	return tools.DescriptorEqual(&a.Descriptor, &b.Descriptor) &&
+		toolAvailabilityEqual(&a.Availability, &b.Availability) &&
+		toolDecisionEqual(&a.Decision, &b.Decision)
+}
+
+func toolAvailabilityEqual(a, b *tools.Availability) bool {
+	return a.Registered == b.Registered &&
+		a.Enabled == b.Enabled &&
+		a.Available == b.Available &&
+		a.Authorized == b.Authorized &&
+		a.Executable == b.Executable &&
+		a.Conflicted == b.Conflicted &&
+		(a.ReasonCodes == nil) == (b.ReasonCodes == nil) &&
+		slices.Equal(a.ReasonCodes, b.ReasonCodes)
+}
+
+func toolDecisionEqual(a, b *tools.EffectiveToolDecision) bool {
+	return a.VisibleToOperator == b.VisibleToOperator &&
+		a.VisibleToSession == b.VisibleToSession &&
+		a.Callable == b.Callable &&
+		a.ApprovalRequired == b.ApprovalRequired &&
+		a.SystemPermissionMode == b.SystemPermissionMode &&
+		a.SessionPolicyResult == b.SessionPolicyResult &&
+		a.AgentPolicyResult == b.AgentPolicyResult &&
+		a.RegistryPolicyResult == b.RegistryPolicyResult &&
+		a.SourcePolicyResult == b.SourcePolicyResult &&
+		a.AvailabilityResult == b.AvailabilityResult &&
+		a.HookResult == b.HookResult &&
+		(a.ReasonCodes == nil) == (b.ReasonCodes == nil) &&
+		slices.Equal(a.ReasonCodes, b.ReasonCodes)
 }
 
 func (s *HostedService) validatePeer(peer PeerInfo) error {

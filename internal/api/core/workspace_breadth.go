@@ -149,15 +149,16 @@ func defaultActiveWorkspaceIDs(ctx context.Context, getter WorkspaceGetter, ids 
 	}
 	var workspaces []workspacepkg.Workspace
 	var err error
-	if regCatalog, ok := getter.(interface {
+	switch catalog := getter.(type) {
+	case interface {
 		ListRegistrations(context.Context) ([]workspacepkg.Workspace, error)
-	}); ok {
-		workspaces, err = regCatalog.ListRegistrations(ctx)
-	} else if catalog, ok := getter.(interface {
+	}:
+		workspaces, err = catalog.ListRegistrations(ctx)
+	case interface {
 		List(context.Context) ([]workspacepkg.Workspace, error)
-	}); ok {
+	}:
 		workspaces, err = catalog.List(ctx)
-	} else {
+	default:
 		return ids, nil
 	}
 	if err != nil {

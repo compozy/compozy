@@ -98,64 +98,103 @@ func (r *RuntimeRegistry) resolveDispatchEntry(
 		entry = &registryEntry{descriptor: descriptor, provider: provider, providerIndex: providerIndex}
 	}
 	for providerIndex, provider := range r.providers {
-		switch typed := provider.(type) {
-		case *NativeProvider:
-			if item, ok := typed.tools[id]; ok {
-				record(item.Descriptor, provider, providerIndex)
-			}
-		case *MCPProvider:
-			if !isMCPTool {
-				continue
-			}
-			var descriptors []Descriptor
-			if mcpOwner != "" {
-				descriptors, _, err = typed.listProjectionForOwner(ctx, scope, mcpOwner, true)
-			} else {
-				descriptors, _, err = typed.listProjectionBorrowed(ctx, scope)
-			}
-			if err != nil {
-				if abortsAggregateListing(ctx) {
-					return nil, nil, err
-				}
-				logIsolatedListingFailure(ctx, "provider", sourceKey(provider.ID()), err)
-				continue
-			}
-			for i := range descriptors {
-				if descriptors[i].ID != id {
-					continue
-				}
-				descriptor := descriptors[i]
-				if err := descriptor.Validate(); err != nil {
-					logIsolatedListingFailure(ctx, "descriptor", descriptor.ID.String(),
-						indexValidationError(descriptor.ID, err))
-					continue
-				}
-				applyMCPReadAuthority(&descriptor, inputs.MCPReadOnlyTools)
-				record(descriptor, provider, providerIndex)
-			}
-		default:
-			descriptors, _, listErr := r.listProvider(ctx, provider, providerIndex, scope)
-			if listErr != nil {
-				if abortsAggregateListing(ctx) {
-					return nil, nil, listErr
-				}
-				logIsolatedListingFailure(ctx, "provider", sourceKey(provider.ID()), listErr)
-				continue
-			}
-			for i := range descriptors {
-				if descriptors[i].ID != id {
-					continue
-				}
-				descriptor := descriptors[i]
-				applyMCPReadAuthority(&descriptor, inputs.MCPReadOnlyTools)
-				record(descriptor, provider, providerIndex)
-			}
+		if err := r.resolveDispatchFromProvider(
+			ctx, scope, id, isMCPTool, mcpOwner, inputs.MCPReadOnlyTools, provider, providerIndex, record,
+		); err != nil {
+			return nil, nil, err
 		}
 	}
 	if entry == nil {
 		return nil, nil, nil
 	}
 	return entry, []ToolID{id}, nil
+}
+
+func (r *RuntimeRegistry) resolveDispatchFromProvider(
+	ctx context.Context,
+	scope Scope,
+	id ToolID,
+	isMCPTool bool,
+	mcpOwner string,
+	readOnlyOverrides map[string]bool,
+	provider Provider,
+	providerIndex int,
+	record func(Descriptor, Provider, int),
+) error {
+	switch typed := provider.(type) {
+	case *NativeProvider:
+		if item, ok := typed.tools[id]; ok {
+			record(item.Descriptor, provider, providerIndex)
+		}
+		return nil
+	case *MCPProvider:
+		if !isMCPTool {
+			return nil
+		}
+		return resolveDispatchFromMCPProvider(
+			ctx, scope, id, mcpOwner, readOnlyOverrides, typed, providerIndex, record,
+		)
+	default:
+		descriptors, _, listErr := r.listProvider(ctx, provider, providerIndex, scope)
+		if listErr != nil {
+			if abortsAggregateListing(ctx) {
+				return listErr
+			}
+			logIsolatedListingFailure(ctx, "provider", sourceKey(provider.ID()), listErr)
+			return nil
+		}
+		for i := range descriptors {
+			if descriptors[i].ID != id {
+				continue
+			}
+			descriptor := descriptors[i]
+			applyMCPReadAuthority(&descriptor, readOnlyOverrides)
+			record(descriptor, provider, providerIndex)
+		}
+		return nil
+	}
+}
+
+func resolveDispatchFromMCPProvider(
+	ctx context.Context,
+	scope Scope,
+	id ToolID,
+	mcpOwner string,
+	readOnlyOverrides map[string]bool,
+	provider *MCPProvider,
+	providerIndex int,
+	record func(Descriptor, Provider, int),
+) error {
+	var (
+		descriptors []Descriptor
+		err         error
+	)
+	if mcpOwner != "" {
+		descriptors, _, err = provider.listProjectionForOwner(ctx, scope, mcpOwner, true)
+	} else {
+		descriptors, _, err = provider.listProjectionBorrowed(ctx, scope)
+	}
+	if err != nil {
+		if abortsAggregateListing(ctx) {
+			return err
+		}
+		logIsolatedListingFailure(ctx, "provider", sourceKey(provider.ID()), err)
+		return nil
+	}
+	for i := range descriptors {
+		if descriptors[i].ID != id {
+			continue
+		}
+		descriptor := descriptors[i]
+		if err := descriptor.Validate(); err != nil {
+			logIsolatedListingFailure(ctx, "descriptor", descriptor.ID.String(),
+				indexValidationError(descriptor.ID, err))
+			continue
+		}
+		applyMCPReadAuthority(&descriptor, readOnlyOverrides)
+		record(descriptor, provider, providerIndex)
+	}
+	return nil
 }
 
 func (r *RuntimeRegistry) ensureDispatchTargetCallable(

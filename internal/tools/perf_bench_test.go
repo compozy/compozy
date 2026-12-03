@@ -311,10 +311,13 @@ func BenchmarkRegistryDispatchSingleTool(b *testing.B) {
 		b.Fatalf("NewMCPProvider() error = %v", err)
 	}
 	scope := Scope{ProfileID: "profile", WorkspaceID: "workspace-1", SessionID: "session-1"}
-	if listed, err := mcpProvider.List(b.Context(), scope); err != nil || len(listed) != len(sources)*len(mcpDescriptors) {
+	listed, err := mcpProvider.List(b.Context(), scope)
+	if err != nil || len(listed) != len(sources)*len(mcpDescriptors) {
 		b.Fatalf("warm MCP provider len=%d err=%v", len(listed), err)
 	}
 	inputs := DefaultPolicyInputs()
+	inputs.SystemPermissionMode = PermissionModeApproveAll
+	inputs.ExternalDefault = ExternalDefaultEnabled
 	registry, err := NewRegistry(
 		WithProviders(nativeProvider, mcpProvider),
 		WithPolicyInputs(inputs, ToolsetCatalog{}),

@@ -47,7 +47,7 @@ func (s *SessionDB) writeProjectedEvents(
 		}
 		if err == nil {
 			lastSequence := plan.nextSequence + int64(len(plan.events)) - 1
-			s.transcriptFolds.commit(plan.after.Generation, lastSequence)
+			s.transcriptFolds.commitAt(plan.after.Generation, lastSequence)
 			return plan.events, true, nil
 		}
 		// A second handle can append, archive, clear or rewind between preparation

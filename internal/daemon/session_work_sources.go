@@ -40,8 +40,9 @@ func (s sessionWorkSources) cachedSessionStatus(ctx context.Context, id string) 
 	cache := session.WorkInspectionCacheFromContext(ctx)
 	key := workStatusCacheKey{id: id}
 	if raw, ok := cache.Get(key); ok {
-		cached := raw.(workStatusCacheValue)
-		return cached.info, cached.err
+		if cached, valid := raw.(workStatusCacheValue); valid {
+			return cached.info, cached.err
+		}
 	}
 	info, err := storedSessionStatus(ctx, s.manager, id)
 	cache.Set(key, workStatusCacheValue{info: info, err: err})
@@ -208,8 +209,9 @@ func (s sessionWorkSources) loopWork(ctx context.Context, id string) ([]looppkg.
 	cache := session.WorkInspectionCacheFromContext(ctx)
 	key := workLoopCacheKey{id: id}
 	if raw, ok := cache.Get(key); ok {
-		cached := raw.(workLoopCacheValue)
-		return cached.rows, cached.err
+		if cached, valid := raw.(workLoopCacheValue); valid {
+			return cached.rows, cached.err
+		}
 	}
 	reader, ok := s.state.registry.(sessionLoopWorkReader)
 	if !ok {
@@ -224,7 +226,13 @@ func (s sessionWorkSources) loopWork(ctx context.Context, id string) ([]looppkg.
 	if s.state.tasks != nil && s.state.tasks.loopJudges != nil {
 		judgeRunID = s.state.tasks.loopJudges.executions.loopRunForSession(id)
 	}
-	rows, err := reader.ListSessionLoopWork(ctx, store.ReadScope{ProfileID: info.ProfileID}, info.WorkspaceID, id, judgeRunID)
+	rows, err := reader.ListSessionLoopWork(
+		ctx,
+		store.ReadScope{ProfileID: info.ProfileID},
+		info.WorkspaceID,
+		id,
+		judgeRunID,
+	)
 	cache.Set(key, workLoopCacheValue{rows: rows, err: err})
 	return rows, err
 }

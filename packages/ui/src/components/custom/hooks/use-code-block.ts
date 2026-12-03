@@ -157,11 +157,16 @@ export function useCodeBlock({
         if (!cancelled) setHighlightResult(next);
       });
     };
-    const timer = streaming ? setTimeout(runHighlight, STREAMING_HIGHLIGHT_DELAY_MS) : null;
-    if (!streaming) runHighlight();
+    if (!streaming) {
+      runHighlight();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = setTimeout(runHighlight, STREAMING_HIGHLIGHT_DELAY_MS);
     return () => {
       cancelled = true;
-      if (timer !== null) clearTimeout(timer);
+      clearTimeout(timer);
     };
   }, [code, normalizedLanguage, prerendered, resolvedTheme, streaming]);
 

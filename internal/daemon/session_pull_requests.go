@@ -35,6 +35,8 @@ func (a sessionPullRequestAdapter) RequestPullRequests(ctx context.Context, keys
 
 // PullRequestsWithRefresh reads all keys and queues background refreshes for
 // refreshKeys in one workspace/repository resolution pass.
+const pullRequestUnsupportedRemoteCause = "unsupported_remote"
+
 func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 	ctx context.Context,
 	keys []session.BranchKey,
@@ -57,7 +59,11 @@ func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 		}
 		if repo == "" {
 			out[key] = session.PullRequestView{
-				Lookup: session.PullRequestLookup{State: session.LookupError, Cause: "unsupported_remote", Stale: true},
+				Lookup: session.PullRequestLookup{
+					State: session.LookupError,
+					Cause: pullRequestUnsupportedRemoteCause,
+					Stale: true,
+				},
 			}
 			continue
 		}
@@ -88,7 +94,7 @@ func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 			entry, ok = peekEntries[key]
 		}
 		if !ok {
-			entry = worktree.PullRequestEntry{LookupState: "pending", Stale: true}
+			entry = worktree.PullRequestEntry{LookupState: hookAgentEventsPendingKey, Stale: true}
 		}
 		out[branch] = sessionPullRequestView(entry)
 	}
@@ -116,7 +122,11 @@ func (a sessionPullRequestAdapter) pullRequests(
 		}
 		if repo == "" {
 			out[key] = session.PullRequestView{
-				Lookup: session.PullRequestLookup{State: session.LookupError, Cause: "unsupported_remote", Stale: true},
+				Lookup: session.PullRequestLookup{
+					State: session.LookupError,
+					Cause: pullRequestUnsupportedRemoteCause,
+					Stale: true,
+				},
 			}
 			continue
 		}
@@ -140,7 +150,7 @@ func (a sessionPullRequestAdapter) pullRequests(
 	for branch, key := range resolved {
 		entry, ok := entries[key]
 		if !ok {
-			entry = worktree.PullRequestEntry{LookupState: "pending", Stale: true}
+			entry = worktree.PullRequestEntry{LookupState: hookAgentEventsPendingKey, Stale: true}
 		}
 		out[branch] = sessionPullRequestView(entry)
 	}
@@ -158,7 +168,11 @@ func (a sessionPullRequestAdapter) RefreshBranch(
 	repo, err := a.service.RepoKey(ctx, workspace.Root)
 	if err != nil {
 		return session.PullRequestView{
-			Lookup: session.PullRequestLookup{State: session.LookupError, Cause: "unsupported_remote", Stale: true},
+			Lookup: session.PullRequestLookup{
+				State: session.LookupError,
+				Cause: pullRequestUnsupportedRemoteCause,
+				Stale: true,
+			},
 		}, err
 	}
 	entry, err := a.service.Refresh(

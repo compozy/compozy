@@ -41,6 +41,18 @@ func classifySQLiteStatement(query string) (string, sqlStmtKind) {
 }
 
 func scanSQLiteLeadingKeyword(sqlText string) (string, bool) {
+	i, unterminated := skipSQLLeadingTrivia(sqlText)
+	if unterminated {
+		return "", true
+	}
+	keyword, next, ok := readSQLUpperKeyword(sqlText, i)
+	if !ok {
+		return "", false
+	}
+	return keyword, hasUnquotedSQLSemicolon(sqlText, next)
+}
+
+func skipSQLLeadingTrivia(sqlText string) (int, bool) {
 	n := len(sqlText)
 	i := 0
 	for i < n {
@@ -48,32 +60,27 @@ func scanSQLiteLeadingKeyword(sqlText string) (string, bool) {
 		case isSQLSpace(sqlText[i]):
 			i++
 		case i+1 < n && sqlText[i] == '-' && sqlText[i+1] == '-':
-			i += 2
-			for i < n && sqlText[i] != '\n' {
-				i++
-			}
+			i = skipSQLLineComment(sqlText, i+2)
 		case i+1 < n && sqlText[i] == '/' && sqlText[i+1] == '*':
-			i += 2
-			for i+1 < n && (sqlText[i] != '*' || sqlText[i+1] != '/') {
-				i++
+			next, ok := skipSQLBlockComment(sqlText, i+2)
+			if !ok {
+				return i, true
 			}
-			if i+1 >= n {
-				return "", true
-			}
-			i += 2
+			i = next
 		default:
-			goto keywordStart
+			return i, false
 		}
 	}
-	return "", false
+	return i, false
+}
 
-keywordStart:
-	start := i
-	for i < n && isSQLIdentAlpha(sqlText[i]) {
+func readSQLUpperKeyword(sqlText string, start int) (string, int, bool) {
+	i := start
+	for i < len(sqlText) && isSQLIdentAlpha(sqlText[i]) {
 		i++
 	}
 	if start == i || i-start > 16 {
-		return "", false
+		return "", i, false
 	}
 	var upper [16]byte
 	for j := range i - start {
@@ -83,54 +90,32 @@ keywordStart:
 		}
 		upper[j] = b
 	}
-	keyword := string(upper[:i-start])
+	return string(upper[:i-start]), i, true
+}
 
-	// Scan remainder for any unquoted/uncommented semicolon indicating a script.
-	for i < n {
+func hasUnquotedSQLSemicolon(sqlText string, start int) bool {
+	n := len(sqlText)
+	for i := start; i < n; {
 		switch sqlText[i] {
 		case ';':
-			return keyword, true
+			return true
 		case '\'', '"', '`':
-			quote := sqlText[i]
-			i++
-			for i < n {
-				if sqlText[i] == quote {
-					if i+1 < n && sqlText[i+1] == quote {
-						i += 2
-						continue
-					}
-					i++
-					break
-				}
-				i++
-			}
+			i = skipSQLQuoted(sqlText, i+1, sqlText[i])
 		case '[':
-			i++
-			for i < n && sqlText[i] != ']' {
-				i++
-			}
-			if i < n {
-				i++
-			}
+			i = skipSQLBracketed(sqlText, i+1)
 		case '-':
 			if i+1 < n && sqlText[i+1] == '-' {
-				i += 2
-				for i < n && sqlText[i] != '\n' {
-					i++
-				}
+				i = skipSQLLineComment(sqlText, i+2)
 				continue
 			}
 			i++
 		case '/':
 			if i+1 < n && sqlText[i+1] == '*' {
-				i += 2
-				for i+1 < n && (sqlText[i] != '*' || sqlText[i+1] != '/') {
-					i++
+				next, ok := skipSQLBlockComment(sqlText, i+2)
+				if !ok {
+					return true
 				}
-				if i+1 >= n {
-					return keyword, true
-				}
-				i += 2
+				i = next
 				continue
 			}
 			i++
@@ -138,7 +123,50 @@ keywordStart:
 			i++
 		}
 	}
-	return keyword, false
+	return false
+}
+
+func skipSQLLineComment(sqlText string, i int) int {
+	for i < len(sqlText) && sqlText[i] != '\n' {
+		i++
+	}
+	return i
+}
+
+func skipSQLBlockComment(sqlText string, i int) (int, bool) {
+	n := len(sqlText)
+	for i+1 < n && (sqlText[i] != '*' || sqlText[i+1] != '/') {
+		i++
+	}
+	if i+1 >= n {
+		return n, false
+	}
+	return i + 2, true
+}
+
+func skipSQLQuoted(sqlText string, i int, quote byte) int {
+	n := len(sqlText)
+	for i < n {
+		if sqlText[i] == quote {
+			if i+1 < n && sqlText[i+1] == quote {
+				i += 2
+				continue
+			}
+			return i + 1
+		}
+		i++
+	}
+	return i
+}
+
+func skipSQLBracketed(sqlText string, i int) int {
+	for i < len(sqlText) && sqlText[i] != ']' {
+		i++
+	}
+	if i < len(sqlText) {
+		return i + 1
+	}
+	return i
 }
 
 func isSQLSpace(b byte) bool {

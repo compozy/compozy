@@ -302,15 +302,16 @@ func (r *RuntimeRegistry) listValidatedProvider(
 	var descriptors []Descriptor
 	var err error
 	complete := true
-	if borrowed, ok := provider.(interface {
+	switch typed := provider.(type) {
+	case interface {
 		listProjectionBorrowed(context.Context, Scope) ([]Descriptor, bool, error)
-	}); ok {
-		descriptors, complete, err = borrowed.listProjectionBorrowed(ctx, scope)
-	} else if listing, ok := provider.(interface {
+	}:
+		descriptors, complete, err = typed.listProjectionBorrowed(ctx, scope)
+	case interface {
 		listProjection(context.Context, Scope) ([]Descriptor, bool, error)
-	}); ok {
-		descriptors, complete, err = listing.listProjection(ctx, scope)
-	} else {
+	}:
+		descriptors, complete, err = typed.listProjection(ctx, scope)
+	default:
 		descriptors, err = provider.List(ctx, scope)
 	}
 	if err != nil {

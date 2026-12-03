@@ -85,18 +85,15 @@ func (g *SessionRepo) PageSessions(
 	if err != nil {
 		return store.SessionCatalogPage{}, err
 	}
-	singleQuery := query.SkipTotal && (query.Folder == "" || len(query.ExcludeIDs) == 0) && !sessionCatalogPinnedSort(query)
+	singleQuery := query.SkipTotal &&
+		(query.Folder == "" || len(query.ExcludeIDs) == 0) &&
+		!sessionCatalogPinnedSort(query)
 	if singleQuery {
 		page.Sessions, err = querySessionCatalogRows(ctx, g.readDB, query, where, args)
 		if err != nil {
 			return store.SessionCatalogPage{}, err
 		}
-		for index := range page.Sessions {
-			info := &page.Sessions[index]
-			if expiry := info.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
-				info.SetAttach("", nil)
-			}
-		}
+		clearExpiredSessionAttaches(page.Sessions, now)
 		return page, nil
 	}
 
@@ -115,36 +112,8 @@ func (g *SessionRepo) PageSessions(
 		}
 	}
 	if !query.SkipTotal {
-		source, sourceArgs, sourceErr := sessionCatalogPageSource(query)
-		if sourceErr != nil {
-			return store.SessionCatalogPage{}, sourceErr
-		}
-		if sessionCatalogPinnedSort(query) {
-			// A pinned page counts pins: the subtrees they carry list with them.
-			page.PinnedRootIDs, err = pageSessionCatalogPinnedRoots(ctx, tx, query, where, args)
-			if err != nil {
-				return store.SessionCatalogPage{}, err
-			}
-			page.Total = len(page.PinnedRootIDs)
-		} else {
-			// The running and needs-you counts share the total's filters, so a folder's
-			// signal rows match its total.
-			badgeExpr := sessionCatalogBadgeExpression
-			if len(query.Columns) > 0 {
-				badgeExpr = "board_badge"
-			}
-			countQuery := store.AppendWhere(
-				"SELECT COUNT(1), COALESCE(SUM(CASE WHEN "+badgeExpr+" = '"+
-					runtimeStatusRunning+"' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN "+
-					badgeExpr+" IN ("+sessionCatalogNeedsYouBadges+") THEN 1 ELSE 0 END), 0) FROM "+
-					source,
-				where,
-			)
-			// dynamic-sql: page filters and exclusion slices alter the count query structure.
-			if err := tx.QueryRowContext(ctx, countQuery, append(sourceArgs, args...)...).
-				Scan(&page.Total, &page.Working, &page.NeedsYou); err != nil {
-				return store.SessionCatalogPage{}, fmt.Errorf("store: count session catalog page: %w", err)
-			}
+		if err := countSessionCatalogPage(ctx, tx, query, where, args, &page); err != nil {
+			return store.SessionCatalogPage{}, err
 		}
 	}
 	if sessionCatalogPinnedSort(query) {
@@ -158,16 +127,62 @@ func (g *SessionRepo) PageSessions(
 	// Reading a page must not acquire the writer or sweep unrelated history.
 	// Expired leases are absent in the read projection; attach mutations still
 	// own durable lease reclamation.
-	for index := range page.Sessions {
-		info := &page.Sessions[index]
-		if expiry := info.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
-			info.SetAttach("", nil)
-		}
-	}
+	clearExpiredSessionAttaches(page.Sessions, now)
 	if err := tx.Commit(); err != nil {
 		return store.SessionCatalogPage{}, fmt.Errorf("store: commit session catalog page transaction: %w", err)
 	}
 	return page, nil
+}
+
+func clearExpiredSessionAttaches(sessions []store.SessionInfo, now time.Time) {
+	for index := range sessions {
+		info := &sessions[index]
+		if expiry := info.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
+			info.SetAttach("", nil)
+		}
+	}
+}
+
+func countSessionCatalogPage(
+	ctx context.Context,
+	tx *sql.Tx,
+	query store.SessionCatalogPageQuery,
+	where []string,
+	args []any,
+	page *store.SessionCatalogPage,
+) error {
+	source, sourceArgs, err := sessionCatalogPageSource(query)
+	if err != nil {
+		return err
+	}
+	if sessionCatalogPinnedSort(query) {
+		// A pinned page counts pins: the subtrees they carry list with them.
+		page.PinnedRootIDs, err = pageSessionCatalogPinnedRoots(ctx, tx, query, where, args)
+		if err != nil {
+			return err
+		}
+		page.Total = len(page.PinnedRootIDs)
+		return nil
+	}
+	// The running and needs-you counts share the total's filters, so a folder's
+	// signal rows match its total.
+	badgeExpr := sessionCatalogBadgeExpression
+	if len(query.Columns) > 0 {
+		badgeExpr = "board_badge"
+	}
+	countQuery := store.AppendWhere(
+		"SELECT COUNT(1), COALESCE(SUM(CASE WHEN "+badgeExpr+" = '"+
+			runtimeStatusRunning+"' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN "+
+			badgeExpr+" IN ("+sessionCatalogNeedsYouBadges+") THEN 1 ELSE 0 END), 0) FROM "+
+			source,
+		where,
+	)
+	// dynamic-sql: page filters and exclusion slices alter the count query structure.
+	if err := tx.QueryRowContext(ctx, countQuery, append(sourceArgs, args...)...).
+		Scan(&page.Total, &page.Working, &page.NeedsYou); err != nil {
+		return fmt.Errorf("store: count session catalog page: %w", err)
+	}
+	return nil
 }
 
 type sessionCatalogRowQuerier interface {

@@ -197,15 +197,7 @@ func (e *Engine) redactJSONValueWithSecrets(
 	changed := false
 	switch typed := value.(type) {
 	case string:
-		if protected || (protectString != nil && protectString(path, typed)) {
-			return typed, false
-		}
-		if heuristic {
-			next := e.redactStringWithSecrets(typed, secrets)
-			return next, next != typed
-		}
-		next := exactRedactStringWithSecrets(typed, secrets)
-		return next, next != typed
+		return e.redactJSONStringValue(typed, path, protected, heuristic, secrets, protectString)
 	case []any:
 		if protected {
 			path = append(path, "")
@@ -229,6 +221,25 @@ func (e *Engine) redactJSONValueWithSecrets(
 		}
 	}
 	return value, changed
+}
+
+func (e *Engine) redactJSONStringValue(
+	typed string,
+	path []string,
+	protected bool,
+	heuristic bool,
+	secrets []string,
+	protectString func(path []string, value string) bool,
+) (string, bool) {
+	if protected || (protectString != nil && protectString(path, typed)) {
+		return typed, false
+	}
+	if heuristic {
+		next := e.redactStringWithSecrets(typed, secrets)
+		return next, next != typed
+	}
+	next := exactRedactStringWithSecrets(typed, secrets)
+	return next, next != typed
 }
 
 func redactSensitiveJSONValue(value any) (any, bool) {

@@ -66,7 +66,11 @@ func operatorConsentedSourceGrants(
 			}
 			grants = append(
 				grants,
-				toolspkg.SourceGrant{Kind: toolspkg.SourceExtension, Owner: candidate.ownerID, ResourceID: candidate.id},
+				toolspkg.SourceGrant{
+					Kind:       toolspkg.SourceExtension,
+					Owner:      candidate.ownerID,
+					ResourceID: candidate.id,
+				},
 			)
 		}
 	}
