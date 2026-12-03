@@ -57,6 +57,7 @@ const (
 	hostAPISessionsStatusPath           = "sessions/status"
 	hostAPISessionsStopPath             = "sessions/stop"
 	hostAPIWorkspaceIDKey               = "workspace_id"
+	hostAPIErrorCodeKey                 = "code"
 )
 
 const (

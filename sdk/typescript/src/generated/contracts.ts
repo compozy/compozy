@@ -4416,6 +4416,8 @@ export interface SessionsVerdictResult {
   tokens_reported: boolean;
   status: string;
   stop_reason: string;
+  stop_error?: string;
+  archive_error?: string;
   duration_ms: number;
 }
 

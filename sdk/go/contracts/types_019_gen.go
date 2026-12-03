@@ -133,6 +133,8 @@ type SessionsVerdictResult struct {
 	TokensReported bool   `json:"tokens_reported"`
 	Status         string `json:"status"`
 	StopReason     string `json:"stop_reason"`
+	StopError      string `json:"stop_error,omitempty"`
+	ArchiveError   string `json:"archive_error,omitempty"`
 	DurationMS     int64  `json:"duration_ms"`
 }
 

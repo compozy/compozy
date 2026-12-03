@@ -136,6 +136,11 @@ func (r *loopGateJudgeRunner) Judge(
 	if runErr == context.Canceled || runErr == context.DeadlineExceeded {
 		runErr = nil
 	}
+	// The Loop owns its judge record: a teardown failure must reach the revoker
+	// instead of being reported as a clean verdict.
+	if runErr == nil && result.CleanupErr != nil {
+		runErr = result.CleanupErr
+	}
 	return gate.JudgeResponse{
 		Raw:            result.Text,
 		TokensUsed:     result.TokensUsed,

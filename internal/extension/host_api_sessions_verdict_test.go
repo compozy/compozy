@@ -295,6 +295,7 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 		}
 	})
 	t.Run("degraded teardown preserves text", func(t *testing.T) {
+		m.entered = nil
 		m.events = verdictEvents(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "answer"})
 		m.stopErr = errors.New("stop failed")
 		m.archiveErr = errors.New("archive failed")

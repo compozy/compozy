@@ -247,9 +247,22 @@ func TestRunnerFailures(t *testing.T) {
 			case "archive":
 				m.archiveErr = sentinel
 			}
-			_, err := (Runner{Sessions: m}).Run(t.Context(), &req)
-			if !errors.Is(err, sentinel) || !strings.Contains(err.Error(), operation) {
-				t.Fatalf("error = %v", err)
+			got, err := (Runner{Sessions: m}).Run(t.Context(), &req)
+			switch operation {
+			case "stop":
+				if err != nil || !errors.Is(got.StopErr, sentinel) ||
+					got.Status != StatusCompletedDegraded {
+					t.Fatalf("result = %+v, error = %v", got, err)
+				}
+			case "archive":
+				if err != nil || !errors.Is(got.ArchiveErr, sentinel) ||
+					got.Status != StatusCompletedDegraded {
+					t.Fatalf("result = %+v, error = %v", got, err)
+				}
+			default:
+				if !errors.Is(err, sentinel) || !strings.Contains(err.Error(), operation) {
+					t.Fatalf("error = %v", err)
+				}
 			}
 		})
 	}

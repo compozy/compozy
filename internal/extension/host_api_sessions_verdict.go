@@ -126,7 +126,7 @@ func (h *HostAPIHandler) acquireVerdict(name string) (func(), error) {
 		return nil, subprocess.NewRPCError(
 			HostAPIRateLimitedCode,
 			"Resource exhausted",
-			map[string]string{"reason": "resource_exhausted", "code": "resource_exhausted"},
+			map[string]string{"reason": "resource_exhausted", hostAPIErrorCodeKey: "resource_exhausted"},
 		)
 	}
 	if h.verdictActive == nil {
@@ -195,13 +195,13 @@ func verdictRPCError(err error) error {
 		return subprocess.NewRPCError(
 			HostAPICanceledCode,
 			"Canceled",
-			map[string]string{"code": "canceled"},
+			map[string]string{hostAPIErrorCodeKey: "canceled"},
 		)
 	case errors.Is(err, context.DeadlineExceeded):
 		return subprocess.NewRPCError(
 			HostAPIDeadlineExceededCode,
 			"Deadline exceeded",
-			map[string]string{"code": "deadline_exceeded"},
+			map[string]string{hostAPIErrorCodeKey: "deadline_exceeded"},
 		)
 	default:
 		return err
