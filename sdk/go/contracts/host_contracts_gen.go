@@ -35,6 +35,7 @@ var HostAPILogsListContract = HostAPIMethodContract[ListLogsParams, []SessionEve
 	Method:         HostAPIMethodLogsList,
 	OptionalParams: true,
 }
+var HostAPILoopsUsageContract = HostAPIMethodContract[LoopsUsageParams, LoopsUsageResult]{Method: HostAPIMethodLoopsUsage}
 var HostAPISkillsListContract = HostAPIMethodContract[SkillsListParams, []SkillSummary]{
 	Method:         HostAPIMethodSkillsList,
 	OptionalParams: true,

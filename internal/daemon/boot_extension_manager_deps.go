@@ -22,6 +22,10 @@ func (d *Daemon) extensionManagerDeps(
 			envBindings = store
 		}
 	}
+	var loopRuns extensionLoopRunReader
+	if reader, ok := any(state.registry).(extensionLoopRunReader); ok {
+		loopRuns = reader
+	}
 	return extensionManagerDeps{
 		Registry:   extRegistry,
 		HomePaths:  d.homePaths,
@@ -61,6 +65,7 @@ func (d *Daemon) extensionManagerDeps(
 		WakeEvents:      state.deps.WakeEvents,
 		CmdPalette:      cmdPaletteViews,
 		ViewPatches:     state.viewPatches,
+		LoopRuns:        loopRuns,
 		ProcessRegistry: state.processRegistry,
 		SecretResolver:  state.providerVault,
 		EnvBindings:     envBindings,
