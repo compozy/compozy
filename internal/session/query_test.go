@@ -134,6 +134,10 @@ func TestManagerListForWorkspace(t *testing.T) {
 			if id == side {
 				meta.Lineage.Kind = store.LineageKindSide
 				meta.Lineage.OriginAgentName = meta.AgentName
+				row := sessionCatalogInfoFromRuntime(sessionInfoFromMeta(&meta))
+				if err := manager.sessionCatalog.RegisterSession(t.Context(), &row); err != nil {
+					t.Fatal(err)
+				}
 			} else if i%2 == 1 {
 				meta.Lineage.ParentSessionID = side
 				meta.Lineage.SpawnDepth = 2
@@ -157,6 +161,22 @@ func TestManagerListForWorkspace(t *testing.T) {
 					t.Fatalf("session %d = %s, want %s", i, info.ID, want)
 				}
 			}
+		}
+		// Older side chats can retain only a durable, profile-scoped parent record.
+		if err := os.Remove(store.SessionMetaFile(filepath.Join(manager.homePaths.SessionsDir, side))); err != nil {
+			t.Fatal(err)
+		}
+		foreign := &Session{
+			ID: "foreign-child", ProfileID: "other-profile", WorkspaceID: "ws-read-00", State: StateActive,
+			Lineage: &store.SessionLineage{ParentSessionID: side, Kind: store.LineageKindProvenance},
+		}
+		manager.sessions[foreign.ID] = foreign
+		infos, err := manager.ListForWorkspace(t.Context(), foreign.WorkspaceID)
+		if err != nil || len(infos) != count/2+1 || reads-count != 2 {
+			t.Fatalf("scoped fallback listed %d sessions with %d parent reads: %v", len(infos), reads-count, err)
+		}
+		if !slices.ContainsFunc(infos, func(info *Info) bool { return info.ID == foreign.ID }) {
+			t.Fatal("side ancestry from another profile hid its public child")
 		}
 	})
 	t.Run("Should reject an absent context workspace or catalog", func(t *testing.T) {

@@ -164,11 +164,16 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 				catalog.descriptors = append(catalog.descriptors, descriptor)
 			}
 			before := redact.RegisteredSecretSnapshot()
+			initial := catalog.descriptorsAt(before)
+			if len(initial) != 2 || initial[1].Description != marker {
+				t.Fatal("initial catalog lacks the fixture description")
+			}
 			secret := marker
 			if !scenario.related {
 				secret += "-outside-the-catalog"
 			}
-			t.Cleanup(redact.RegisterRequiredSecret(secret))
+			release := redact.RegisterRequiredSecret(secret)
+			t.Cleanup(release)
 			got := catalog.descriptorsAt(before)
 			ids := make([]ToolID, 0, len(got))
 			for _, descriptor := range got {
@@ -181,6 +186,11 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 				next := catalog.currentDescriptors()
 				if len(next) != 2 || strings.Contains(next[1].Description, marker) {
 					t.Fatal("complete catalog was not available with its metadata redacted")
+				}
+				release()
+				restored := catalog.currentDescriptors()
+				if len(restored) != 2 || restored[1].Description != marker {
+					t.Fatal("releasing the fixture secret did not restore its description")
 				}
 			}
 		})

@@ -501,6 +501,7 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			}},
 			ConfigSeed: ConfigSeedOptions{Mutate: func(cfg *config.Config) {
 				cfg.ProviderUsage.Enabled = false
+				cfg.Tools.Policy.ExternalDefault = config.ToolsExternalDefaultEnabled
 				cfg.MCPServers = []config.MCPServer{{Name: "catalog", Transport: config.MCPServerTransportHTTP, URL: upstream.URL}}
 			}},
 		})
@@ -515,6 +516,10 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			}
 			if _, err := h.WaitForSessionActive(ctx, created.ID); err != nil {
 				t.Fatal(err)
+			}
+			// Each first prompt opens the ACP process and its hosted MCP stream.
+			if _, err := h.PromptSession(ctx, created.ID, "noop"); err != nil {
+				t.Fatalf("bind session %d: %v", i, err)
 			}
 		}
 		var detail contract.WorkspaceDetailPayload
@@ -604,9 +609,20 @@ func seedWorkspaceProfileHistory(t *testing.T, h *RuntimeHarness, agent string) 
 		if err := db.RegisterSession(ctx, &store.SessionInfo{
 			ID: id, AgentName: agent, Provider: meta.Provider, ProfileID: meta.ProfileID, WorkspaceID: h.WorkspaceID,
 			State: meta.State, RuntimeStatus: meta.RuntimeStatus, StopReason: store.StopCompleted,
-			Lineage: lineage, CreatedAt: created, UpdatedAt: created, ArchivedAt: &created,
+			Lineage: lineage, CreatedAt: created, UpdatedAt: created,
 		}); err != nil {
 			t.Fatal(err)
 		}
+		if i%8 == 3 {
+			if _, err := db.ArchiveSessionTree(ctx, h.WorkspaceID, lineage.RootSessionID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rows, err := db.ListSessions(ctx, store.SessionListQuery{
+		ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.WorkspaceID, Archive: store.SessionArchiveOnly,
+	})
+	if err != nil || len(rows) != 1000 {
+		t.Fatalf("archived history contains %d sessions, want 1000: %v", len(rows), err)
 	}
 }

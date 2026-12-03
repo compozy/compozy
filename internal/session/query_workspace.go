@@ -57,9 +57,11 @@ func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string) ([]*
 	}
 	// Hydration already proved the owner of each persisted row. Keep hidden parents
 	// in the ancestry index until all public sessions have been classified.
-	parents := make(map[string]sideFamilyEntry, len(infos))
+	parents := make(map[sideFamilyKey]sideFamilyEntry, len(infos))
 	for _, info := range infos {
-		parents[info.ID] = sideFamilyEntry{info: info}
+		if info.WorkspaceID == workspaceID {
+			parents[sideFamilyKey{info.ProfileID, info.ID}] = sideFamilyEntry{lineage: info.Lineage}
+		}
 	}
 	visible := infos[:0]
 	for _, info := range infos {

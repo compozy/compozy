@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/resources"
 )
 
@@ -79,6 +80,36 @@ func BenchmarkCachedMCPExternalProjectionObservation(b *testing.B) {
 		}
 		if fingerprint != expected {
 			b.Fatal("idle fingerprint changed")
+		}
+	}
+}
+
+// A temporary credential can disappear between two reads of the same catalog.
+func BenchmarkMCPDiscoverySecretRotation(b *testing.B) {
+	const value = "benchmark-transient-credential"
+	source := SourceRef{Kind: SourceMCP, Owner: "bench", RawServerName: "bench", Scope: "user"}
+	catalog := mcpDiscoverySnapshot{source: source}
+	for i := range 64 {
+		raw := MCPToolDescriptor{
+			RawName: fmt.Sprintf("search_%02d", i), ReadOnly: true, Description: value,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}}}`),
+		}
+		descriptor, err := mcpRegistryDescriptor(source, raw)
+		if err != nil {
+			b.Fatal(err)
+		}
+		catalog.raw = append(catalog.raw, raw)
+		catalog.descriptors = append(catalog.descriptors, descriptor)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		release := redact.RegisterRequiredSecret(value)
+		masked := catalog.currentDescriptors()
+		release()
+		plain := catalog.currentDescriptors()
+		if len(masked) != 64 || masked[0].Description != redact.Marker ||
+			len(plain) != 64 || plain[0].Description != value {
+			b.Fatal("catalog descriptions did not follow the active credential")
 		}
 	}
 }
