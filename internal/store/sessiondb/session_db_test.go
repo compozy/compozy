@@ -3762,31 +3762,32 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			return persisted[0]
 		}
 
-		var all []store.SessionEvent
-		all = append(all, appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
-			Type: acp.EventTypeUserMessage, SessionID: sessionID, TurnID: "turn-1", Text: "run tool", Timestamp: at,
-		}, "coder")))
-		all = append(all, appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
-			Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: "turn-1",
-			Text: "step 1", Timestamp: at.Add(time.Second),
-		}, "coder")))
-		// Handle B appends a tool call to the same assistant entry while handle A retains its fold.
-		all = append(all, appendOne(handleB, canonicalStoreEvent(t, acp.AgentEvent{
-			Type: acp.EventTypeToolCall, SessionID: sessionID, TurnID: "turn-1",
-			ToolCallID: "call-handle-b", Title: "Bash",
-			Raw: json.RawMessage(`{"rawInput":{"command":"echo from-b"}}`), Timestamp: at.Add(2 * time.Second),
-		}, "coder")))
-		// Handle A writes an unrelated session.report that leaves the assistant fold untouched.
-		all = append(all, appendOne(handleA, SessionEvent{
-			ID: "evt-report-a", SessionID: sessionID, TurnID: "",
-			Type: transcript.ReportEventType, AgentName: "coder",
-			Content: `{"report_id":"rep-1","summary":"ok"}`, Timestamp: at.Add(3 * time.Second),
-		}))
-		// Handle A then extends the assistant entry; it must reload handle B's tool part instead of overwriting it.
-		all = append(all, appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
-			Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: "turn-1",
-			Text: "step 2", Timestamp: at.Add(4 * time.Second),
-		}, "coder")))
+		// Handle B appends a tool call to the same assistant entry while handle A retains its fold,
+		// handle A writes an unrelated session.report leaving the fold untouched, and handle A then
+		// extends the assistant entry and must reload handle B's tool part instead of overwriting it.
+		all := []store.SessionEvent{
+			appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeUserMessage, SessionID: sessionID, TurnID: "turn-1", Text: "run tool", Timestamp: at,
+			}, "coder")),
+			appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: "turn-1",
+				Text: "step 1", Timestamp: at.Add(time.Second),
+			}, "coder")),
+			appendOne(handleB, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeToolCall, SessionID: sessionID, TurnID: "turn-1",
+				ToolCallID: "call-handle-b", Title: "Bash",
+				Raw: json.RawMessage(`{"rawInput":{"command":"echo from-b"}}`), Timestamp: at.Add(2 * time.Second),
+			}, "coder")),
+			appendOne(handleA, SessionEvent{
+				ID: "evt-report-a", SessionID: sessionID, TurnID: "report-turn-1",
+				Type: transcript.ReportEventType, AgentName: "coder",
+				Content: `{"report_id":"rep-1","summary":"ok"}`, Timestamp: at.Add(3 * time.Second),
+			}),
+			appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: "turn-1",
+				Text: "step 2", Timestamp: at.Add(4 * time.Second),
+			}, "coder")),
+		}
 
 		page, err := handleA.TranscriptPage(ctx, transcript.PageQuery{Limit: 20})
 		if err != nil {

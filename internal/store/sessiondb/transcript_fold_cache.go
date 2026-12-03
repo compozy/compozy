@@ -80,15 +80,8 @@ func (c *transcriptFoldCache) commitAt(generation int64, firstSequence int64, la
 			}
 		}
 	}
-	if lastSequence > 0 {
-		c.lastCommittedSequence = lastSequence
-	} else {
-		c.lastCommittedSequence = 0
-	}
-	stagedVerified := int64(0)
-	if lastSequence > 0 {
-		stagedVerified = lastSequence
-	}
+	c.lastCommittedSequence = max(lastSequence, 0)
+	stagedVerified := max(lastSequence, 0)
 	nextFolds := make([]cachedTranscriptFold, 0, min(len(c.staged)+len(c.folds), maxCachedTranscriptFolds))
 	for _, fold := range c.staged {
 		if len(nextFolds) >= maxCachedTranscriptFolds {

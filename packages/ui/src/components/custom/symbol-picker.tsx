@@ -147,7 +147,7 @@ export function SymbolPicker({
               aria-label={labels.loadingEmojis}
               className="grid h-symbol-picker-grid place-items-center rounded-md"
             >
-              <Spinner className="size-4 text-subtle" />
+              <Spinner aria-hidden="true" className="size-4 text-subtle" />
             </div>
           }
         >
