@@ -66,7 +66,7 @@ function AnchoredContextMenuExample({
             setOpen(next);
           }}
         >
-          <ContextMenuContent anchor={anchor} alignOffset={0}>
+          <ContextMenuContent anchor={anchor}>
             <ContextMenuItem onClick={onArchive}>Archive session</ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
@@ -189,36 +189,55 @@ describe("ContextMenu", () => {
       DOMRect.fromRect({ x: 120, y: 80, width: 0, height: 0 })
     );
     const anchor = { getBoundingClientRect };
+    const root = document.documentElement;
+    const originalClientWidth = Object.getOwnPropertyDescriptor(root, "clientWidth");
+    const originalClientHeight = Object.getOwnPropertyDescriptor(root, "clientHeight");
+    Object.defineProperty(root, "clientWidth", { configurable: true, get: () => 1024 });
+    Object.defineProperty(root, "clientHeight", { configurable: true, get: () => 768 });
 
-    render(
-      <AnchoredContextMenuExample
-        anchor={anchor}
-        onArchive={onArchive}
-        onOpenChange={onOpenChange}
-      />
-    );
-    expect(screen.queryByRole("menuitem", { name: "Archive session" })).not.toBeInTheDocument();
+    try {
+      render(
+        <AnchoredContextMenuExample
+          anchor={anchor}
+          onArchive={onArchive}
+          onOpenChange={onOpenChange}
+        />
+      );
+      expect(screen.queryByRole("menuitem", { name: "Archive session" })).not.toBeInTheDocument();
 
-    fireEvent.contextMenu(screen.getByText("Session card"));
+      fireEvent.contextMenu(screen.getByText("Session card"));
 
-    const archiveItem = await screen.findByRole("menuitem", { name: "Archive session" });
-    const menu = screen.getByRole("menu");
-    const positioner = menu.parentElement!;
+      const archiveItem = await screen.findByRole("menuitem", { name: "Archive session" });
+      const menu = screen.getByRole("menu");
+      const positioner = menu.parentElement!;
 
-    // The zero-width test viewport flips default side="right" to "left" at the explicit anchor.
-    await waitFor(() => {
-      expect(getBoundingClientRect).toHaveBeenCalled();
-      expect(menu).toHaveAttribute("data-side", "left");
-      expect(positioner.style.transform).toBe("translate(120px, 80px)");
-    });
+      // Default side="right", sideOffset=0, align="start", alignOffset=4 places the popup at (120, 84).
+      await waitFor(() => {
+        expect(getBoundingClientRect).toHaveBeenCalled();
+        expect(menu).toHaveAttribute("data-side", "right");
+        expect(menu).toHaveAttribute("data-align", "start");
+        expect(positioner.style.transform).toBe("translate(120px, 84px)");
+      });
 
-    const user = userEvent.setup();
-    await user.click(archiveItem);
+      const user = userEvent.setup();
+      await user.click(archiveItem);
 
-    expect(onArchive).toHaveBeenCalledOnce();
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-    await waitFor(() =>
-      expect(screen.queryByRole("menuitem", { name: "Archive session" })).not.toBeInTheDocument()
-    );
+      expect(onArchive).toHaveBeenCalledOnce();
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      await waitFor(() =>
+        expect(screen.queryByRole("menuitem", { name: "Archive session" })).not.toBeInTheDocument()
+      );
+    } finally {
+      if (originalClientWidth) {
+        Object.defineProperty(root, "clientWidth", originalClientWidth);
+      } else {
+        Reflect.deleteProperty(root, "clientWidth");
+      }
+      if (originalClientHeight) {
+        Object.defineProperty(root, "clientHeight", originalClientHeight);
+      } else {
+        Reflect.deleteProperty(root, "clientHeight");
+      }
+    }
   });
 });
