@@ -546,6 +546,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					assertParameter(t, operation, "all_profiles", openapi3.ParameterInQuery, false)
 				}
 				workspace := operationFor(t, doc, "/api/workspaces/{id}", http.MethodGet)
+				assertParameter(t, workspace, "registration_only", openapi3.ParameterInQuery, false)
 				missing := jsonResponseSchema(t, workspace, http.StatusNotFound)
 				if len(missing.OneOf) != 2 {
 					t.Fatalf("workspace 404 variants = %d, want workspace and profile errors", len(missing.OneOf))
