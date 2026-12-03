@@ -3909,7 +3909,9 @@ func TestHostedAdvertisedCatalogDigest(t *testing.T) {
 		extension.Descriptor.Source = tools.SourceRef{Kind: tools.SourceExtension, Owner: "notes"}
 		pair := []tools.ToolView{first, second}
 		single := tools.NewAdvertisedCatalog(pair)
-		mixed := tools.NewAdvertisedCatalog([]tools.ToolView{second, extension, first, hostedToolView("compozy__tool_list")})
+		mixed := tools.NewAdvertisedCatalog(
+			[]tools.ToolView{second, extension, first, hostedToolView("compozy__tool_list")},
+		)
 		want := tools.AdvertisedCatalogDigest(pair)
 		if single.Digest != want || single.ServerDigests["catalog"] != want || mixed.ServerDigests["catalog"] != want {
 			t.Fatal("the server digest does not match its advertised tools")

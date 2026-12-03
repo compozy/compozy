@@ -121,7 +121,11 @@ func (r *RuntimeRegistry) HostedSessionProjection(ctx context.Context, scope Sco
 	return r.advertisedProjection(ctx, scope, true)
 }
 
-func (r *RuntimeRegistry) advertisedProjection(ctx context.Context, scope Scope, includeNative bool) ([]ToolView, error) {
+func (r *RuntimeRegistry) advertisedProjection(
+	ctx context.Context,
+	scope Scope,
+	includeNative bool,
+) ([]ToolView, error) {
 	ctx = r.ReadContext(ctx)
 	index, err := r.buildIndex(ctx, scope)
 	if err != nil {

@@ -53,7 +53,10 @@ func (s workspaceResolveServiceStub) Get(context.Context, string) (workspacepkg.
 	return workspacepkg.Workspace{}, workspacepkg.ErrWorkspaceNotFound
 }
 
-func (s workspaceResolveServiceStub) ResolveRegistration(ctx context.Context, ref string) (workspacepkg.Workspace, error) {
+func (s workspaceResolveServiceStub) ResolveRegistration(
+	ctx context.Context,
+	ref string,
+) (workspacepkg.Workspace, error) {
 	resolved, err := s.Resolve(ctx, ref)
 	return resolved.Workspace, err
 }

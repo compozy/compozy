@@ -4001,7 +4001,9 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 	worktrees := paths["/api/workspaces/{workspace_id}/worktrees"].(map[string]any)["get"].(map[string]any)
 	worktrees["parameters"] = append(worktrees["parameters"].([]any), parameter("include_removed", "boolean"))
 	workspace := paths["/api/workspaces/{id}"].(map[string]any)["get"].(map[string]any)
+	// GH-2142 adds a registration-only read before the profile selectors.
 	workspace["parameters"] = append(workspace["parameters"].([]any),
+		parameter("registration_only", "boolean"),
 		parameter("profile", "string"), parameter("all_profiles", "boolean"))
 	workspace404 := workspace["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
 	profile404 := paths["/api/profiles/{name}"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)

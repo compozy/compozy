@@ -59,7 +59,12 @@ func BenchmarkSessionMCPServerCounts(b *testing.B) {
 		}
 		row := result.CompozyServers[0]
 		if row.ToolCount != toolsPerServer || row.CallableCount != toolsPerServer {
-			b.Fatalf("expected %d discovered and callable tools, got %d and %d", toolsPerServer, row.ToolCount, row.CallableCount)
+			b.Fatalf(
+				"expected %d discovered and callable tools, got %d and %d",
+				toolsPerServer,
+				row.ToolCount,
+				row.CallableCount,
+			)
 		}
 	}
 }

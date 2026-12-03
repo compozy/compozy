@@ -491,7 +491,9 @@ func TestWorkspaceInfoResolvesReferenceSources(t *testing.T) {
 					if id != "ws_alpha" {
 						t.Fatalf("workspace detail ID = %q, want ws_alpha", id)
 					}
-					return WorkspaceDetailRecord{Workspace: WorkspaceRecord{ID: id, RootDir: seenRef, Name: "alpha"}}, nil
+					return WorkspaceDetailRecord{
+						Workspace: WorkspaceRecord{ID: id, RootDir: seenRef, Name: "alpha"},
+					}, nil
 				},
 			})
 			deps.getwd = func() (string, error) {

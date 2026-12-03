@@ -488,7 +488,7 @@ func writeContentionJSON(t *testing.T, path string, value any) {
 // The real-daemon load suite measures workspace lookups with retained history and live hosted streams.
 // The paired CI job runs this workload against both binaries and counts the streams in each goroutine profile.
 func TestWorkspaceDaemonCPUProfile(t *testing.T) {
-	t.Run("Should serve workspace commands with twenty live sessions and two thousand historical sessions", func(t *testing.T) {
+	t.Run("Should resolve a workspace with 20 live streams and 2000 historical sessions", func(t *testing.T) {
 		output := t.TempDir()
 		if directory := os.Getenv("COMPOZY_WORKSPACE_PROFILE_DIR"); directory != "" {
 			output = directory
@@ -496,10 +496,16 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 		const agent = "hosted-native"
 		upstream := mcpfixture.MustNew(mcpfixture.ProfileModern2026).StartHTTP(t)
 		h := StartRuntimeHarness(t, &RuntimeHarnessOptions{
-			MockAgents: []MockAgentSpec{{
-				FixturePath:  filepath.Join(mustRepoRoot(t), "internal/testutil/acpmock/testdata/hosted_native_tools_fixture.json"),
-				FixtureAgent: agent, AgentName: agent,
-			}},
+			MockAgents: []MockAgentSpec{
+				{
+					FixturePath: filepath.Join(
+						mustRepoRoot(t),
+						"internal/testutil/acpmock/testdata/hosted_native_tools_fixture.json",
+					),
+					FixtureAgent: agent,
+					AgentName:    agent,
+				},
+			},
 			ConfigSeed: ConfigSeedOptions{Mutate: func(cfg *config.Config) {
 				cfg.ProviderUsage.Enabled = false
 				cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
@@ -537,7 +543,9 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			t.Fatalf("full workspace detail contains %d sessions, want 2020", got)
 		}
 		capture := func(kind, name string, args ...string) error {
-			command := append([]string{"daemon", "profile", kind, "--file", filepath.Join(output, name+".pprof")}, args...)
+			command := append(
+				[]string{"daemon", "profile", kind, "--file", filepath.Join(output, name+".pprof")},
+				args...)
 			_, stderr, err := h.CLI.Run(ctx, command...)
 			if err != nil {
 				return fmt.Errorf("capture %s: %w: %s", name, err, stderr)
@@ -609,7 +617,12 @@ func requireWorkspaceProfileCatalog(t *testing.T, h *RuntimeHarness, id, server 
 		if _, err := h.PromptSession(ctx, id, "noop"); err != nil {
 			t.Fatalf("apply discovered tools: %v", err)
 		}
-		testutil.Eventually(t, "bound external tools for "+id, 15*time.Second, func() bool { return readState() == "ready" })
+		testutil.Eventually(
+			t,
+			"bound external tools for "+id,
+			15*time.Second,
+			func() bool { return readState() == "ready" },
+		)
 	}
 }
 
@@ -631,16 +644,32 @@ func seedWorkspaceProfileHistory(t *testing.T, h *RuntimeHarness, agent string) 
 		var lineage *store.SessionLineage
 		if depth := i % 4; depth != 0 {
 			lineage = &store.SessionLineage{
-				ParentSessionID: fmt.Sprintf("sess-history-%04d", i-1), RootSessionID: fmt.Sprintf("sess-history-%04d", i-depth),
-				Kind: store.LineageKindProvenance, SpawnDepth: depth,
+				ParentSessionID: fmt.Sprintf(
+					"sess-history-%04d",
+					i-1,
+				),
+				RootSessionID: fmt.Sprintf("sess-history-%04d", i-depth),
+				Kind:          store.LineageKindProvenance,
+				SpawnDepth:    depth,
 			}
 		}
 		meta := store.SessionMeta{
-			ID: id, AgentName: agent, Provider: "acpmock", ProfileID: store.DefaultProfileID, WorkspaceID: h.WorkspaceID,
-			State: "stopped", RuntimeStatus: store.SessionRuntimeUnbound, StopReason: new(store.StopCompleted),
-			Lineage: lineage, CreatedAt: created, UpdatedAt: created,
+			ID:            id,
+			AgentName:     agent,
+			Provider:      "acpmock",
+			ProfileID:     store.DefaultProfileID,
+			WorkspaceID:   h.WorkspaceID,
+			State:         "stopped",
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			StopReason:    new(store.StopCompleted),
+			Lineage:       lineage,
+			CreatedAt:     created,
+			UpdatedAt:     created,
 		}
-		if err := store.WriteSessionMeta(store.SessionMetaFile(filepath.Join(h.HomePaths.SessionsDir, id)), &meta); err != nil {
+		if err := store.WriteSessionMeta(
+			store.SessionMetaFile(filepath.Join(h.HomePaths.SessionsDir, id)),
+			&meta,
+		); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.RegisterSession(ctx, &store.SessionInfo{
