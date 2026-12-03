@@ -18,6 +18,13 @@ export const SESSION_ROW_END_SLOT_FRAME =
 export const SESSION_ROW_META_FRAME =
   "col-span-2 col-start-2 row-start-2 flex min-w-0 items-center gap-2";
 
+/**
+ * A Pinned row's location line between the title and the who-line (#2136); the who-line and the
+ * Later details then move down a row.
+ */
+export const SESSION_ROW_LOCATION_FRAME =
+  "col-span-2 col-start-2 row-start-2 flex min-w-0 items-center gap-1 overflow-hidden text-micro whitespace-nowrap text-subtle";
+
 /** Line 3 of a session parked in Later: its reason, return date and waiting messages. */
 export const SESSION_ROW_LATER_FRAME = "col-span-2 col-start-2 row-start-3";
 

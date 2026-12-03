@@ -12,6 +12,7 @@ import {
   useComputerSessionsSources,
   type ComputerSessionsSource,
 } from "./use-computer-sessions-sources";
+import { sessionListShelfReadsPins } from "../lib/session-list-pinned";
 import { useMultiComputerPinned } from "./use-multi-computer-pinned";
 import { useSessionComputerScope } from "./use-session-computer-scope";
 import type { SessionListViewModel } from "./use-session-list-view";
@@ -45,7 +46,9 @@ export function useSessionListComputers(view: SessionListViewModel) {
   const computersLayout = view.computers ?? "separate";
 
   const multiComputerPinned = useMultiComputerPinned({
-    enabled: (multiComputerVisible || scopedRemoteSource !== null) && view.shelf === "active",
+    enabled:
+      (multiComputerVisible || scopedRemoteSource !== null) &&
+      sessionListShelfReadsPins(view.shelf),
     sources: scopedRemoteSource ? [scopedRemoteSource] : computerSources.sources,
     scope: dataScope,
     localLens: profile.params,

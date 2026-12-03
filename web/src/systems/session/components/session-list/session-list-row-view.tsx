@@ -20,6 +20,7 @@ import {
   type SessionRowComputerInfo,
 } from "../../lib/session-list-computer";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
+import { SessionListLocationContext } from "../../lib/session-row-location";
 import type { SessionRowLayoutMenu } from "../../lib/session-menu-tree";
 import { sessionWaitingOn } from "../../lib/session-pull-request";
 import { rowMeta } from "../../lib/session-row-meta";
@@ -29,6 +30,7 @@ import { SessionLaterDetails } from "../session-later-details";
 import { SessionListAgentMark } from "./session-list-agent-mark";
 import { SessionListProviderMark } from "./session-list-provider-mark";
 import { SessionRowDragFrame } from "./session-list-row-drag-frame";
+import { SessionRowLocationLine } from "./session-list-row-location";
 import {
   SESSION_ROW_FRAME,
   SESSION_ROW_LATER_FRAME,
@@ -213,7 +215,10 @@ function SessionListRowBody({
     orphanedSubagent,
   });
   const badgeOf = useContext(SessionListBadgeContext);
-  const badge = inheritsProject ? undefined : badgeOf?.(session);
+  // A Pinned row names its project on its own location line, a carried row under its pin none.
+  const locationOf = useContext(SessionListLocationContext);
+  const location = inheritsProject ? undefined : locationOf?.(session);
+  const badge = inheritsProject || locationOf ? undefined : badgeOf?.(session);
   const activate = (event: React.MouseEvent<HTMLElement>) =>
     activateSessionRow(event, rowKey, selection, onSelect);
   return (
@@ -222,6 +227,7 @@ function SessionListRowBody({
         session={session}
         title={title}
         meta={meta}
+        location={location}
         emphasized={signal.attention === "needs-you" || current}
         current={current}
         selected={selected}
@@ -247,7 +253,9 @@ function SessionListRowBody({
         />
       ) : null}
       <SessionRowEndSlot session={session} actions={actionsVisible ? (rowActions ?? null) : null} />
+      {location ? <SessionRowLocationLine location={location} sessionId={session.id} /> : null}
       <SessionRowMetaLine
+        className={location ? "row-start-3" : undefined}
         session={session}
         model={runtimeModelLabel(runtime)}
         nextModel={runtimeNextModelLabel(runtime)}
@@ -276,7 +284,10 @@ function SessionListRowBody({
         }
         trailing={<SessionRowTrailing>{trailing}</SessionRowTrailing>}
       />
-      <SessionLaterDetails className={SESSION_ROW_LATER_FRAME} session={session} />
+      <SessionLaterDetails
+        className={cn(SESSION_ROW_LATER_FRAME, location && "row-start-4")}
+        session={session}
+      />
     </>
   );
 }

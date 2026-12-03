@@ -6,7 +6,7 @@ import type {
   ComputerPlatform,
 } from "@/systems/computers/mocks/remote-computers-types";
 
-import { sessionRowKey } from "./session-row-ref";
+import { sessionComputerOf, sessionRowKey } from "./session-row-ref";
 
 export interface SessionRowComputerInfo {
   id: string;
@@ -43,4 +43,16 @@ export function lookupSessionComputer(
     return map.get(sessionRowKey({ computerId, sessionId }));
   }
   return map.get(sessionId);
+}
+
+/**
+ * Whether a row's computer can be read now: not offline, and operable by this window. Local rows
+ * carry no provenance and always can.
+ */
+export function sessionComputerReadable(
+  map: ReadonlyMap<string, SessionRowComputerInfo> | undefined,
+  session: { id: string; computerId?: ComputerId }
+): boolean {
+  const computer = lookupSessionComputer(map, session.id, sessionComputerOf(session));
+  return !computer?.offline && computer?.canOperate !== false;
 }
