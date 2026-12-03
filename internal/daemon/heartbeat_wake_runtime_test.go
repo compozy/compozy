@@ -2377,9 +2377,15 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 				}); err != nil {
 					t.Fatal(err)
 				}
-				wantRead := mode != "other_workspace" && mode != "other_profile"
-				if read := service.lastList.View == modelcatalog.CatalogViewAll; read != wantRead {
-					t.Fatalf("read model catalog = %v, want %v", read, wantRead)
+				wantReads := 1
+				if mode == "other_workspace" || mode == "other_profile" {
+					wantReads = 0
+				}
+				if service.listCalls != wantReads {
+					t.Fatalf("ListModels called %d times, want %d", service.listCalls, wantReads)
+				}
+				if wantReads > 0 && service.lastList.View != modelcatalog.CatalogViewAll {
+					t.Fatalf("model catalog view = %q, want all", service.lastList.View)
 				}
 			}
 			after, err := repo.WakeState(t.Context(), h.instance.ID)

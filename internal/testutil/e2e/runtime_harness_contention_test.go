@@ -545,7 +545,7 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 		if got := len(detail.Sessions); got != 2020 {
 			t.Fatalf("full workspace detail contains %d sessions, want 2020", got)
 		}
-		capture := func(kind, name string, args ...string) error {
+		capture := func(ctx context.Context, kind, name string, args ...string) error {
 			command := append(
 				[]string{"daemon", "profile", kind, "--file", filepath.Join(output, name+".pprof")},
 				args...)
@@ -555,10 +555,10 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			}
 			return nil
 		}
-		if err := capture("goroutine", "binds-before"); err != nil {
+		if err := capture(ctx, "goroutine", "binds-before"); err != nil {
 			t.Fatal(err)
 		}
-		if err := capture("cpu", "idle", "--seconds", "10"); err != nil {
+		if err := capture(ctx, "cpu", "idle", "--seconds", "10"); err != nil {
 			t.Fatal(err)
 		}
 		for _, mode := range []string{"lookups", "agent-lookups"} {
@@ -569,7 +569,7 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			}
 			writeContentionJSON(t, filepath.Join(output, name), latency)
 		}
-		if err := capture("goroutine", "binds-after"); err != nil {
+		if err := capture(ctx, "goroutine", "binds-after"); err != nil {
 			t.Fatal(err)
 		}
 		measureWorkspaceProfileDetail(t, h, output)
@@ -601,19 +601,28 @@ func measureWorkspaceProfileDetail(t *testing.T, h *RuntimeHarness, output strin
 }
 
 func measureWorkspaceCLI(t *testing.T, h *RuntimeHarness, agent string, callers []string, mode string,
-	capture func(string, string, ...string) error,
+	capture func(context.Context, string, string, ...string) error,
 ) []float64 {
 	t.Helper()
 	ctx := t.Context()
-	profile := make(chan error, 1)
-	go func() { profile <- capture("cpu", mode, "--seconds", "30") }()
+	captureCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	var profileErr error
+	go func() {
+		defer close(done)
+		profileErr = capture(captureCtx, "cpu", mode, "--seconds", "30")
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	latency := make([]float64, 0, 20)
 	for _, id := range callers {
 		select {
-		case err := <-profile:
-			t.Fatalf("CPU capture ended before the workload completed: %v", err)
+		case <-done:
+			t.Fatalf("CPU capture ended before the workload completed: %v", profileErr)
 		case <-ticker.C:
 		}
 		var env map[string]string
@@ -628,12 +637,13 @@ func measureWorkspaceCLI(t *testing.T, h *RuntimeHarness, agent string, callers 
 		latency = append(latency, float64(time.Since(start))/float64(time.Millisecond))
 	}
 	select {
-	case err := <-profile:
-		t.Fatalf("CPU capture ended before the final lookup completed: %v", err)
+	case <-done:
+		t.Fatalf("CPU capture ended before the final lookup completed: %v", profileErr)
 	default:
 	}
-	if err := <-profile; err != nil {
-		t.Fatal(err)
+	<-done
+	if profileErr != nil {
+		t.Fatal(profileErr)
 	}
 	return latency
 }

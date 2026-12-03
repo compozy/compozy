@@ -114,7 +114,13 @@ func (s sessionManagerStub) ListForWorkspace(ctx context.Context, workspaceID st
 		return s.listForWorkspace(ctx, workspaceID, scope)
 	}
 	infos, err := s.ListAll(ctx)
-	return filterSessionInfosByWorkspaceIDInternal(infos, workspaceID), err
+	filtered := make([]*session.Info, 0, len(infos))
+	for _, info := range filterSessionInfosByWorkspaceIDInternal(infos, workspaceID) {
+		if info != nil && scope.Matches(info.ProfileID) {
+			filtered = append(filtered, info)
+		}
+	}
+	return filtered, err
 }
 
 func (s sessionManagerStub) Status(ctx context.Context, id string) (*session.Info, error) {
