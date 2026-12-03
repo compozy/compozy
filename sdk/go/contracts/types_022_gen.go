@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+type TaskDependencyReferencePayload struct {
+	TaskID          string               `json:"task_id"`
+	DependsOnTaskID string               `json:"depends_on_task_id"`
+	Kind            DependencyKind       `json:"kind"`
+	CreatedAt       time.Time            `json:"created_at"`
+	DependsOn       TaskReferencePayload `json:"depends_on"`
+}
+
 type TaskDesignationRollupPayload struct {
 	DesignationGroupID string          `json:"designation_group_id"`
 	TaskID             string          `json:"task_id"`
@@ -247,10 +255,4 @@ type TaskRun struct {
 type TaskRunAttachSessionParams struct {
 	ID        string `json:"id"`
 	SessionID string `json:"session_id"`
-}
-
-type TaskRunCancelParams struct {
-	ID       string          `json:"id"`
-	Reason   string          `json:"reason,omitempty"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
 }
