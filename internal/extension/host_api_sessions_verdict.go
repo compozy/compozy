@@ -52,7 +52,10 @@ func (h *HostAPIHandler) handleSessionsVerdict(ctx context.Context, raw json.Raw
 		opts.Scope = workspacepkg.ScopeUser
 	}
 	if h.verdictPolicy != nil {
-		if err := h.verdictPolicy(ctx, &opts, strings.TrimSpace(p.Agent)); err != nil {
+		if err := h.verdictPolicy(runCtx, &opts, strings.TrimSpace(p.Agent)); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, verdictRPCError(err)
+			}
 			return nil, invalidParamsRPCError(err)
 		}
 		// The policy narrows the runtime but never relaxes the verdict envelope.

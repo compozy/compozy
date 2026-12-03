@@ -209,11 +209,16 @@ func TestRunnerLifecycle(t *testing.T) {
 func TestRunnerFailures(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name  string
-		event acp.AgentEvent
+		name    string
+		event   acp.AgentEvent
+		wantErr string
 	}{
-		{"error event", acp.AgentEvent{Type: acp.EventTypeError, Error: "provider failed"}},
-		{"unsuccessful done", acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonMaxTokens}},
+		{"error event", acp.AgentEvent{Type: acp.EventTypeError, Error: "provider failed"}, "provider failed"},
+		{
+			"unsuccessful done",
+			acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonMaxTokens},
+			"max_tokens",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -224,7 +229,8 @@ func TestRunnerFailures(t *testing.T) {
 				t.Context(),
 				&Request{Create: session.CreateOpts{Workspace: "ws"}, ArchiveOnTeardown: true},
 			)
-			if err == nil || got.Status == "completed" || got.Text != "" || m.cause != session.CauseFailed {
+			if err == nil || got.Status == "completed" || got.Text != "" ||
+				m.cause != session.CauseFailed || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("result = %+v, error = %v, cause = %v", got, err, m.cause)
 			}
 		})
