@@ -51,6 +51,15 @@ func (h *HostAPIHandler) handleSessionsVerdict(ctx context.Context, raw json.Raw
 	if opts.Workspace == "" {
 		opts.Scope = workspacepkg.ScopeUser
 	}
+	if h.verdictPolicy != nil {
+		if err := h.verdictPolicy(ctx, &opts, strings.TrimSpace(p.Agent)); err != nil {
+			return nil, invalidParamsRPCError(err)
+		}
+		// The policy narrows the runtime but never relaxes the verdict envelope.
+		opts.Type = session.SessionTypeSystem
+		opts.RuntimeMode = session.RuntimeModeVerdictOnly
+		opts.Permissions = config.PermissionModeDenyAll
+	}
 	start := time.Now()
 	id := ""
 	result, err := (verdict.Runner{Sessions: manager}).Run(
@@ -65,7 +74,7 @@ func (h *HostAPIHandler) handleSessionsVerdict(ctx context.Context, raw json.Raw
 		},
 	)
 	if err != nil {
-		return nil, err
+		return nil, verdictRPCError(err)
 	}
 	stopReason := result.StopReason
 	if stopReason == "" {
@@ -78,6 +87,12 @@ func (h *HostAPIHandler) handleSessionsVerdict(ctx context.Context, raw json.Raw
 		Status:         result.Status,
 		StopReason:     stopReason,
 		DurationMS:     time.Since(start).Milliseconds(),
+	}
+	if result.StopErr != nil {
+		response.StopError = result.StopErr.Error()
+	}
+	if result.ArchiveErr != nil {
+		response.ArchiveError = result.ArchiveErr.Error()
 	}
 	if result.TokensReported {
 		response.Tokens = new(result.TokensUsed)
@@ -111,7 +126,7 @@ func (h *HostAPIHandler) acquireVerdict(name string) (func(), error) {
 		return nil, subprocess.NewRPCError(
 			HostAPIRateLimitedCode,
 			"Resource exhausted",
-			map[string]string{"reason": "resource_exhausted"},
+			map[string]string{"reason": "resource_exhausted", "code": "resource_exhausted"},
 		)
 	}
 	if h.verdictActive == nil {
@@ -154,6 +169,7 @@ func verdictCreateOpts(
 		RuntimeMode:               session.RuntimeModeVerdictOnly,
 		Permissions:               config.PermissionModeDenyAll,
 		ProvenanceParentSessionID: parent,
+		ProvenanceInvocationID:    strings.TrimSpace(p.InvocationID),
 		PromptOverlay:             p.Contract,
 		ContractOverlay:           p.Contract,
 	}
@@ -169,4 +185,25 @@ func verdictCreateOpts(
 		opts.ACPOptions = selection.ACPOptions
 	}
 	return opts, nil
+}
+
+// verdictRPCError gives cancellation and deadline their own protocol codes instead
+// of leaking context sentinels through the extension transport.
+func verdictRPCError(err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return subprocess.NewRPCError(
+			HostAPICanceledCode,
+			"Canceled",
+			map[string]string{"code": "canceled"},
+		)
+	case errors.Is(err, context.DeadlineExceeded):
+		return subprocess.NewRPCError(
+			HostAPIDeadlineExceededCode,
+			"Deadline exceeded",
+			map[string]string{"code": "deadline_exceeded"},
+		)
+	default:
+		return err
+	}
 }

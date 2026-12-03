@@ -7285,3 +7285,21 @@ Owner: `run-usage`.
   update the protocol constants, method aliases and registry, and generated Go/TypeScript SDK maps.
   Extension permissions and Loop running docs describe the method. Handler coverage owns self,
   nested, missing-child, foreign-workspace, and no-children cases.
+
+## Verdict session hardening
+
+Owner: [#2123](https://github.com/compozy/compozy/pull/2123).
+
+- **Host API and contracts.** `sessions/verdict` keeps the text when stop or archive fails and
+  reports `completed_degraded` with `stop_error`/`archive_error`; the token ceiling cancels during
+  the turn and returns the marked partial text; cancellation and deadline use distinct `canceled`
+  and `deadline_exceeded` codes; `resource_exhausted` carries a stable `code` beside `reason`;
+  `invocation_id` persists as `origin_invocation_id` in lineage; a requested runtime is narrowed by
+  the same session policy gate before creation. `sessions/usage` admits a user-scope session
+  without `workspace_id` when it belongs to the caller's profile and the caller holds `session.read`.
+- **Extensibility and isolation.** No new config keys. The policy gate reuses the agent/workspace
+  runtime resolver, and the verdict envelope remains system, verdict-only, and deny-all. User-scope
+  usage hides foreign profiles and still requires the workspace binding for workspace sessions.
+- **Web, docs and QA.** No web change. `RT-extension-verdict-sessions` covers degraded teardown,
+  typed codes, user-scope usage, runtime policy, and invocation provenance. The boot reaper retries
+  archive only for host-visible verdicts, leaving stopped Loop judge records visible.

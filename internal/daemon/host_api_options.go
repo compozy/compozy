@@ -1,9 +1,12 @@
 package daemon
 
 import (
+	"context"
+
 	"github.com/compozy/compozy/internal/api/core"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/session"
 )
 
 func buildHostAPIOptions(
@@ -37,6 +40,17 @@ func buildHostAPIOptions(
 	}
 	if deps.LoopRuns != nil {
 		opts = append(opts, extensionpkg.WithHostAPILoopRunReader(deps.LoopRuns))
+	}
+	if deps.WorkspaceResolver != nil {
+		gate := &loopSessionPolicyGate{
+			profileNames:      deps.Profiles,
+			workspaceResolver: deps.WorkspaceResolver,
+		}
+		opts = append(opts, extensionpkg.WithHostAPIVerdictRuntimePolicy(
+			func(ctx context.Context, create *session.CreateOpts, agentName string) error {
+				return gate.apply(ctx, create, agentName, nil)
+			},
+		))
 	}
 	return opts
 }

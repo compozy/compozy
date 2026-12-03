@@ -3,8 +3,10 @@ package daemon
 import (
 	"context"
 	"log/slog"
+	"strings"
 
 	"github.com/compozy/compozy/internal/session"
+	verdictpkg "github.com/compozy/compozy/internal/session/verdict"
 )
 
 // verdictReaperStopDetail marks a session this sweep interrupted, so a stop that
@@ -37,8 +39,12 @@ func reapBootVerdictSessions(ctx context.Context, sessions SessionManager, logge
 		switch info.State {
 		case session.StateStopped:
 			// Persisted session metadata carries the stop detail but not the stop
-			// cause, so the detail is the only thing a restart can match on.
-			if info.StopDetail != verdictReaperStopDetail && info.StopDetail != restartDetail {
+			// cause, so the detail is the only thing a restart can match on. The
+			// host-visible prefix identifies an extension verdict whose archive
+			// failed, which is retried instead of being erased with the loop's
+			// intentionally visible judge record.
+			if info.StopDetail != verdictReaperStopDetail && info.StopDetail != restartDetail &&
+				!strings.HasPrefix(info.StopDetail, verdictpkg.HostVisibleStopDetailPrefix) {
 				continue
 			}
 		case session.StateStarting, session.StateActive, session.StateStopping:

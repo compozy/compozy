@@ -104,7 +104,7 @@ func TestRunnerLifecycle(t *testing.T) {
 			t.Fatalf("calls = %v, want no archive", m.calls)
 		}
 	})
-	t.Run("budget cancels and discards text", func(t *testing.T) {
+	t.Run("budget cancels and preserves marked partial text", func(t *testing.T) {
 		t.Parallel()
 		m := &fakeManager{
 			events: events(
@@ -119,12 +119,26 @@ func TestRunnerLifecycle(t *testing.T) {
 			t.Context(),
 			&Request{Create: session.CreateOpts{Workspace: "ws"}, TokenLimit: 4, ArchiveOnTeardown: true},
 		)
-		if err != nil || got.Status != "budget_exceeded" || got.StopReason != "budget" || got.Text != "" {
+		if err != nil || got.Status != "budget_exceeded" || got.StopReason != "budget" ||
+			got.Text != "partial" {
 			t.Fatalf("result = %+v, error = %v", got, err)
 		}
 		if m.cause != session.CauseFailed ||
 			!reflect.DeepEqual(m.calls, []string{"create", "prompt", "cancel", "stop", "archive"}) {
 			t.Fatalf("calls = %v", m.calls)
+		}
+	})
+	t.Run("budget applies at the exact ceiling", func(t *testing.T) {
+		t.Parallel()
+		m := &fakeManager{events: events(acp.AgentEvent{
+			Usage: &acp.TokenUsage{TotalTokens: new(int64(4))},
+		})}
+		got, err := (Runner{Sessions: m}).Run(
+			t.Context(),
+			&Request{Create: session.CreateOpts{Workspace: "ws"}, TokenLimit: 4, ArchiveOnTeardown: true},
+		)
+		if err != nil || got.Status != StatusBudgetExceeded {
+			t.Fatalf("result = %+v, error = %v", got, err)
 		}
 	})
 	for _, tc := range []struct {
@@ -170,16 +184,24 @@ func TestRunnerLifecycle(t *testing.T) {
 			t.Fatalf("error = %v, calls = %v", err, m.calls)
 		}
 	})
-	t.Run("cleanup errors are joined", func(t *testing.T) {
+	t.Run("cleanup errors degrade the result without losing text", func(t *testing.T) {
 		t.Parallel()
 		stopErr, archiveErr := errors.New("stop"), errors.New("archive")
-		m := &fakeManager{events: events(), stopErr: stopErr, archiveErr: archiveErr}
-		_, err := (Runner{Sessions: m}).Run(
+		m := &fakeManager{
+			events:     events(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "verdict"}),
+			stopErr:    stopErr,
+			archiveErr: archiveErr,
+		}
+		got, err := (Runner{Sessions: m}).Run(
 			t.Context(),
 			&Request{Create: session.CreateOpts{Workspace: "ws"}, ArchiveOnTeardown: true},
 		)
-		if !errors.Is(err, stopErr) || !errors.Is(err, archiveErr) {
-			t.Fatalf("error = %v", err)
+		if err != nil {
+			t.Fatalf("error = %v, want nil with degraded status", err)
+		}
+		if got.Text != "verdict" || got.Status != StatusCompletedDegraded ||
+			!errors.Is(got.StopErr, stopErr) || !errors.Is(got.ArchiveErr, archiveErr) {
+			t.Fatalf("result = %+v", got)
 		}
 	})
 }

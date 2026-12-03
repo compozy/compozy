@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -98,4 +99,59 @@ func TestHostAPISessionsUsage(t *testing.T) {
 		_, err := env.call(t, "denied", "sessions/usage", params)
 		assertCapabilityDenied(t, err, "sessions/usage")
 	})
+	t.Run("Should read a user-scope session without a workspace", func(t *testing.T) {
+		original := env.handler.sessions
+		t.Cleanup(func() { env.handler.sessions = original })
+		env.handler.sessions = usageScopedSessionManager{info: &session.Info{
+			ID:        "user-session",
+			ProfileID: store.DefaultProfileID,
+		}}
+		result, err := env.call(t, "usage", "sessions/usage", map[string]string{
+			"session_id": "user-session",
+		})
+		if err != nil {
+			t.Fatalf("user-scope usage: %v", err)
+		}
+		var usage extensioncontract.SessionUsage
+		decodeResult(t, result, &usage)
+		if usage.TotalTokens == nil || *usage.TotalTokens != 19 {
+			t.Fatalf("usage: %+v", usage)
+		}
+	})
+	t.Run("Should require a workspace for a workspace-scoped session", func(t *testing.T) {
+		original := env.handler.sessions
+		t.Cleanup(func() { env.handler.sessions = original })
+		env.handler.sessions = usageScopedSessionManager{info: &session.Info{
+			ID:          "workspace-session",
+			WorkspaceID: env.workspaceID,
+			ProfileID:   store.DefaultProfileID,
+		}}
+		_, err := env.call(t, "usage", "sessions/usage", map[string]string{
+			"session_id": "workspace-session",
+		})
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+	})
+	t.Run("Should hide another profile's user-scope session", func(t *testing.T) {
+		original := env.handler.sessions
+		t.Cleanup(func() { env.handler.sessions = original })
+		env.handler.sessions = usageScopedSessionManager{info: &session.Info{
+			ID:        "foreign-session",
+			ProfileID: "another-profile",
+		}}
+		_, err := env.call(t, "usage", "sessions/usage", map[string]string{
+			"session_id": "foreign-session",
+		})
+		assertRPCErrorCode(t, err, HostAPINotFoundCode)
+	})
+}
+
+// usageScopedSessionManager answers Status while the usage handler exercises the
+// user-scope binding; the embedded interface keeps the rest inert.
+type usageScopedSessionManager struct {
+	hostAPISessionManager
+	info *session.Info
+}
+
+func (m usageScopedSessionManager) Status(context.Context, string) (*session.Info, error) {
+	return m.info, nil
 }

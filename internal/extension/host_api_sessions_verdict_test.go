@@ -27,6 +27,8 @@ type verdictTestManager struct {
 	stopped, archived int
 	events            chan acp.AgentEvent
 	promptErr         error
+	stopErr           error
+	archiveErr        error
 	entered           chan struct{}
 }
 
@@ -57,13 +59,13 @@ func (m *verdictTestManager) StopWithCause(context.Context, string, session.Stop
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.stopped++
-	return nil
+	return m.stopErr
 }
 func (m *verdictTestManager) Archive(context.Context, string, string) (*session.Info, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.archived++
-	return &session.Info{}, nil
+	return &session.Info{}, m.archiveErr
 }
 func verdictEvents(events ...acp.AgentEvent) chan acp.AgentEvent {
 	ch := make(chan acp.AgentEvent, len(events))
@@ -88,7 +90,42 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 			t.Fatal("denied call created a session")
 		}
 	})
+	t.Run("runtime policy", func(t *testing.T) {
+		env.handler.verdictPolicy = func(
+			_ context.Context,
+			opts *session.CreateOpts,
+			_ string,
+		) error {
+			opts.Provider = "policy-provider"
+			opts.Model = "policy-model"
+			opts.RuntimeMode = session.RuntimeModeVerdictOnly
+			return nil
+		}
+		t.Cleanup(func() { env.handler.verdictPolicy = nil })
+		m.events = verdictEvents()
+		if _, err := env.call(t, "judge", "sessions/verdict", params); err != nil {
+			t.Fatal(err)
+		}
+		created := m.creates[len(m.creates)-1]
+		if created.Provider != "policy-provider" || created.Model != "policy-model" ||
+			created.RuntimeMode != session.RuntimeModeVerdictOnly ||
+			created.Permissions != config.PermissionModeDenyAll {
+			t.Fatalf("policy creation: %+v", created)
+		}
+		env.handler.verdictPolicy = func(
+			context.Context, *session.CreateOpts, string,
+		) error {
+			return errors.New("runtime not allowed")
+		}
+		before := len(m.creates)
+		_, err := env.call(t, "judge", "sessions/verdict", params)
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+		if len(m.creates) != before {
+			t.Fatal("policy denial created a session")
+		}
+	})
 	t.Run("validation", func(t *testing.T) {
+		before := len(m.creates)
 		for _, p := range []map[string]any{
 			{"prompt": "x"}, {"agent": "x"},
 			{"agent": "x", "prompt": strings.Repeat("x", 1<<20+1)},
@@ -99,7 +136,7 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 			_, err := env.call(t, "judge", "sessions/verdict", p)
 			assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
 		}
-		if len(m.creates) != 0 {
+		if len(m.creates) != before {
 			t.Fatal("invalid call created a session")
 		}
 	})
@@ -110,6 +147,7 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 				"valid":   {extensionName: "judge", sessionID: "parent"},
 			},
 		}
+		before := len(m.creates)
 		for _, id := range []string{"unknown", "foreign"} {
 			_, err := env.call(
 				t,
@@ -119,7 +157,7 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 			)
 			assertRPCErrorCode(t, err, HostAPINotFoundCode)
 		}
-		if len(m.creates) != 0 {
+		if len(m.creates) != before {
 			t.Fatal("invalid provenance created a session")
 		}
 		m.events = verdictEvents()
@@ -132,8 +170,12 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m.creates[0].ProvenanceParentSessionID != "parent" {
-			t.Fatalf("creation: %+v", m.creates[0])
+		created := m.creates[len(m.creates)-1]
+		if created.ProvenanceParentSessionID != "parent" {
+			t.Fatalf("creation: %+v", created)
+		}
+		if created.ProvenanceInvocationID != "valid" {
+			t.Fatalf("invocation provenance: %+v", created)
 		}
 	})
 	t.Run("result and creation", func(t *testing.T) {
@@ -217,6 +259,7 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 			m.events = make(chan acp.AgentEvent)
 			m.entered = make(chan struct{}, 1)
 			m.promptErr = nil
+			m.stopErr, m.archiveErr = nil, nil
 			ctx, cancel := context.WithCancel(t.Context())
 			p := map[string]any{"agent": "coder", "prompt": "x"}
 			if mode == "timeout" {
@@ -236,18 +279,37 @@ func TestHostAPISessionsVerdict(t *testing.T) {
 			}
 			_, err := env.callWithContext(ctx, t, "judge", "sessions/verdict", p)
 			cancel()
-			want := map[string]error{
-				"error":   errVerdictPromptFailed,
-				"cancel":  context.Canceled,
-				"timeout": context.DeadlineExceeded,
-			}[mode]
-			if !errors.Is(err, want) {
-				t.Fatalf("%s: error = %v, want %v", mode, err, want)
+			switch mode {
+			case "error":
+				if !errors.Is(err, errVerdictPromptFailed) {
+					t.Fatalf("%s: error = %v", mode, err)
+				}
+			case "cancel":
+				assertRPCErrorCode(t, err, HostAPICanceledCode)
+			case "timeout":
+				assertRPCErrorCode(t, err, HostAPIDeadlineExceededCode)
 			}
 			if m.stopped != beforeStop+1 || m.archived != beforeArchive+1 {
 				t.Fatalf("%s: cleanup %d %d", mode, m.stopped, m.archived)
 			}
 		}
+	})
+	t.Run("degraded teardown preserves text", func(t *testing.T) {
+		m.events = verdictEvents(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "answer"})
+		m.stopErr = errors.New("stop failed")
+		m.archiveErr = errors.New("archive failed")
+		result, err := env.call(t, "judge", "sessions/verdict", params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got extensioncontract.SessionsVerdictResult
+		decodeResult(t, result, &got)
+		if got.Text != "answer" || got.Status != "completed_degraded" ||
+			!strings.Contains(got.StopError, "stop failed") ||
+			!strings.Contains(got.ArchiveError, "archive failed") {
+			t.Fatalf("result: %+v", got)
+		}
+		m.stopErr, m.archiveErr = nil, nil
 	})
 	t.Run("concurrency", func(t *testing.T) {
 		m.promptErr = nil

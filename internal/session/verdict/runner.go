@@ -37,8 +37,24 @@ type Result struct {
 	TokensReported bool
 	Status         string
 	StopReason     string
-	CleanupErr     error
+	// StopErr and ArchiveErr keep teardown failures visible without turning a
+	// completed verdict into a lost one. Status becomes completed_degraded.
+	StopErr    error
+	ArchiveErr error
+	CleanupErr error
 }
+
+const (
+	// StatusCompleted is the happy-path verdict status.
+	StatusCompleted = "completed"
+	// StatusCompletedDegraded marks a verdict whose text survived a teardown failure.
+	StatusCompletedDegraded = "completed_degraded"
+	// StatusBudgetExceeded marks a verdict canceled by the token ceiling.
+	StatusBudgetExceeded = "budget_exceeded"
+	// HostVisibleStopDetailPrefix marks sessions the extension verdict path owns,
+	// so the boot reaper can retry an archive the teardown could not finish.
+	HostVisibleStopDetailPrefix = "host-visible verdict"
+)
 
 type Runner struct {
 	Sessions Manager
@@ -104,8 +120,11 @@ func (r Runner) finish(
 		terminal = ctx.Err()
 	}
 	cause, detail := stopCause(terminal)
-	if result.Status == "budget_exceeded" {
+	if result.Status == StatusBudgetExceeded {
 		cause, detail = session.CauseFailed, "verdict budget exceeded"
+	}
+	if req.ArchiveOnTeardown {
+		detail = HostVisibleStopDetailPrefix + ": " + detail
 	}
 	timeout := r.CleanupTimeout
 	if timeout <= 0 {
@@ -127,13 +146,16 @@ func (r Runner) finish(
 	if archiveErr != nil {
 		archiveErr = fmt.Errorf("verdict: archive session: %w", archiveErr)
 	}
+	result.StopErr = stopErr
+	result.ArchiveErr = archiveErr
 	result.CleanupErr = errors.Join(stopErr, archiveErr)
-	// Join only when there is a cleanup failure: errors.Join always wraps a
-	// non-nil error, and callers compare the terminal cause with errors.Is.
-	if result.CleanupErr == nil {
-		return runErr
+	if result.CleanupErr != nil && (result.Status == "" || result.Status == StatusCompleted) {
+		result.Status = StatusCompletedDegraded
 	}
-	return errors.Join(runErr, result.CleanupErr)
+	// A failed teardown no longer replaces the terminal cause: the caller keeps
+	// the text and decides whether the verdict is usable. Only the run's own
+	// failure is returned.
+	return runErr
 }
 
 // validate keeps the guards out of Run so its cyclomatic complexity stays bounded.
@@ -157,7 +179,7 @@ func (r Runner) consume(
 			return result, ctx.Err()
 		case event, ok := <-events:
 			if !ok {
-				result.Text, result.Status = text.String(), "completed"
+				result.Text, result.Status = text.String(), StatusCompleted
 				return result, nil
 			}
 			switch event.Type {
@@ -186,8 +208,9 @@ func (r Runner) consume(
 			}
 			if tokens, ok := tokensUsed(event.Usage); ok {
 				result.TokensUsed, result.TokensReported = tokens, true
-				if limit > 0 && tokens > limit {
-					result.Status, result.StopReason = "budget_exceeded", "budget"
+				if limit > 0 && tokens >= limit {
+					result.Text = text.String()
+					result.Status, result.StopReason = StatusBudgetExceeded, "budget"
 					_, cancelErr := r.Sessions.CancelPrompt(ctx, id)
 					if cancelErr != nil {
 						cancelErr = fmt.Errorf("verdict: cancel prompt: %w", cancelErr)

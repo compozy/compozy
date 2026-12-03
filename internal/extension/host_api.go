@@ -66,6 +66,10 @@ const (
 	HostAPIUnavailableCode = -32005
 	// HostAPINotFoundCode reports a missing Host API resource.
 	HostAPINotFoundCode = -32006
+	// HostAPICanceledCode reports a caller-canceled long-running Host API call.
+	HostAPICanceledCode = -32008
+	// HostAPIDeadlineExceededCode reports a Host API call that ran out of time.
+	HostAPIDeadlineExceededCode = -32009
 	// HostAPIInvalidParamsCode is the JSON-RPC invalid params code used for bad request payloads.
 	HostAPIInvalidParamsCode = -32602
 	// HostAPIMethodNotFoundCode is the JSON-RPC method-not-found code for unknown Host API methods.
@@ -130,6 +134,9 @@ type HostAPIHandler struct {
 	clarify          *hostAPIClarifyRuntime
 	verdictMu        sync.Mutex
 	verdictActive    map[string]int
+	// verdictPolicy validates and narrows the requested verdict runtime against
+	// the agent/workspace policy. Nil keeps the host's historical behavior.
+	verdictPolicy func(context.Context, *session.CreateOpts, string) error
 
 	methods map[string]hostAPIMethodFunc
 }
