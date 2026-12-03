@@ -321,7 +321,7 @@ func scanBase64Candidate(value string) (urlMode, padded bool, nonNewline int, ok
 			return false, false, 0, false
 		}
 	}
-	return urlMode, padded, nonNewline, !(urlMode && stdOnly)
+	return urlMode, padded, nonNewline, !urlMode || !stdOnly
 }
 
 func isASCIIAlphaNum(c byte) bool {
