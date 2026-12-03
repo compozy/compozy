@@ -96,6 +96,7 @@ const (
 // CatalogEvent identifies the workspace-scoped catalog snapshot to reconcile.
 type CatalogEvent struct {
 	InstanceID               string
+	NameChanged              bool
 	ExecutionLocationChanged bool
 	Sequence                 int64
 	Name                     CatalogEventName
@@ -259,7 +260,7 @@ func (m *Manager) PublishSessionCatalogChanged(ctx context.Context, sessionID st
 	if m == nil || strings.TrimSpace(sessionID) == "" {
 		return
 	}
-	info, err := m.Status(ctx, sessionID)
+	info, err := m.StoredStatus(ctx, sessionID)
 	if err != nil || info == nil {
 		return
 	}

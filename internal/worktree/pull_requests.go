@@ -134,6 +134,9 @@ func (s *PullRequestService) read(
 	keys []PullRequestKey,
 	refresh bool,
 ) map[PullRequestKey]PullRequestEntry {
+	if len(keys) == 0 {
+		return map[PullRequestKey]PullRequestEntry{}
+	}
 	entries, err := s.store.ReadPullRequests(ctx, keys)
 	if err != nil {
 		return nil

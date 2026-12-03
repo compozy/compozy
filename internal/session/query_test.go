@@ -52,7 +52,7 @@ func TestManagerListForWorkspace(t *testing.T) {
 			Type:        SessionTypeTriage,
 			State:       StateActive,
 		}
-		infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00")
+		infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00", store.ReadScope{AllProfiles: true})
 		if err != nil || len(infos) != 1 || infos[0].ID != "sess-read-001" {
 			t.Fatalf("public workspace sessions=%v, %v", infos, err)
 		}
@@ -75,12 +75,38 @@ func TestManagerListForWorkspace(t *testing.T) {
 			reads++
 			return meta, err
 		}
-		got, err := manager.ListForWorkspace(t.Context(), "ws-read-00")
+		got, err := manager.ListForWorkspace(t.Context(), "ws-read-00", store.ReadScope{AllProfiles: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if reads != 0 || !reflect.DeepEqual(got, want) {
 			t.Fatalf("ListForWorkspace() = %#v, reads=%d; want %#v, 0 cached reads", got, reads, want)
+		}
+	})
+	t.Run("Should skip other profiles before hydration and honor a newer live owner", func(t *testing.T) {
+		t.Parallel()
+		manager := newWorkspaceSessionReadFixture(t, 3, 1)
+		const workspaceID = "ws-read-00"
+		// The catalog still records the old owner of this live session.
+		moved := &Session{ID: "sess-read-001", WorkspaceID: workspaceID, ProfileID: "marketing", State: StateActive}
+		manager.sessions[moved.ID] = moved
+		var readIDs []string
+		manager.readSessionMeta = func(path string) (store.SessionMeta, error) {
+			readIDs = append(readIDs, filepath.Base(filepath.Dir(path)))
+			return store.ReadSessionMeta(path)
+		}
+		infos, err := manager.ListForWorkspace(t.Context(), workspaceID, store.ReadScope{ProfileID: moved.ProfileID})
+		if err != nil || len(infos) != 1 || infos[0].ID != moved.ID || len(readIDs) != 0 {
+			t.Fatalf("new owner read %v with metadata %v: %v", infos, readIDs, err)
+		}
+		infos, err = manager.ListForWorkspace(
+			t.Context(),
+			workspaceID,
+			store.ReadScope{ProfileID: store.DefaultProfileID},
+		)
+		slices.Sort(readIDs)
+		if err != nil || len(infos) != 2 || !slices.Equal(readIDs, []string{"sess-read-000", "sess-read-002"}) {
+			t.Fatalf("old owner read %v with metadata %v: %v", infos, readIDs, err)
 		}
 	})
 	t.Run("Should preserve active unpublished sessions and skip deleted or unreadable histories", func(t *testing.T) {
@@ -108,10 +134,75 @@ func TestManagerListForWorkspace(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00")
+		infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00", store.ReadScope{AllProfiles: true})
 		if err != nil || len(infos) != 2 || infos[0].ID != published.ID || infos[0].State != StateActive ||
 			infos[1].ID != active.ID || infos[1].State != StateStarting {
 			t.Fatalf("ListForWorkspace() = %#v, %v; want both active sessions", infos, err)
+		}
+	})
+	t.Run("Should read shared historical ancestors once and exclude their side family", func(t *testing.T) {
+		t.Parallel()
+		const count = 32
+		manager := newWorkspaceSessionReadFixture(t, count, 1)
+		const root = "sess-read-000"
+		const side = "sess-read-001"
+		// Legacy metadata can carry lineage that the durable row does not yet contain.
+		for i := 1; i < count; i++ {
+			id := fmt.Sprintf("sess-read-%03d", i)
+			path := store.SessionMetaFile(filepath.Join(manager.homePaths.SessionsDir, id))
+			meta, err := store.ReadSessionMeta(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta.Lineage = &store.SessionLineage{
+				ParentSessionID: root, RootSessionID: root, SpawnDepth: 1, Kind: store.LineageKindProvenance,
+			}
+			if id == side {
+				meta.Lineage.Kind = store.LineageKindSide
+				meta.Lineage.OriginAgentName = meta.AgentName
+				row := sessionCatalogInfoFromRuntime(sessionInfoFromMeta(&meta))
+				if err := manager.sessionCatalog.RegisterSession(t.Context(), &row); err != nil {
+					t.Fatal(err)
+				}
+			} else if i%2 == 1 {
+				meta.Lineage.ParentSessionID = side
+				meta.Lineage.SpawnDepth = 2
+			}
+			if err := store.WriteSessionMeta(path, &meta); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reads := 0
+		manager.readSessionMeta = func(path string) (store.SessionMeta, error) {
+			reads++
+			return store.ReadSessionMeta(path)
+		}
+		for range 2 {
+			infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00", store.ReadScope{AllProfiles: true})
+			if err != nil || len(infos) != count/2 || reads != count {
+				t.Fatalf("listed %d sessions, metadata reads = %d, error = %v", len(infos), reads, err)
+			}
+			for i, info := range infos {
+				if want := fmt.Sprintf("sess-read-%03d", i*2); info.ID != want {
+					t.Fatalf("session %d = %s, want %s", i, info.ID, want)
+				}
+			}
+		}
+		// Older side chats can retain only a durable, profile-scoped parent record.
+		if err := os.Remove(store.SessionMetaFile(filepath.Join(manager.homePaths.SessionsDir, side))); err != nil {
+			t.Fatal(err)
+		}
+		foreign := &Session{
+			ID: "foreign-child", ProfileID: "other-profile", WorkspaceID: "ws-read-00", State: StateActive,
+			Lineage: &store.SessionLineage{ParentSessionID: side, Kind: store.LineageKindProvenance},
+		}
+		manager.sessions[foreign.ID] = foreign
+		infos, err := manager.ListForWorkspace(t.Context(), foreign.WorkspaceID, store.ReadScope{AllProfiles: true})
+		if err != nil || len(infos) != count/2+1 || reads-count != 2 {
+			t.Fatalf("scoped fallback listed %d sessions with %d parent reads: %v", len(infos), reads-count, err)
+		}
+		if !slices.ContainsFunc(infos, func(info *Info) bool { return info.ID == foreign.ID }) {
+			t.Fatal("side ancestry from another profile hid its public child")
 		}
 	})
 	t.Run("Should reject an absent context workspace or catalog", func(t *testing.T) {
@@ -128,7 +219,11 @@ func TestManagerListForWorkspace(t *testing.T) {
 			{t.Context(), "ws", "session catalog is required"},
 		} {
 			t.Run("Should report that "+query.want, func(t *testing.T) {
-				if _, err := manager.ListForWorkspace(query.ctx, query.workspace); err == nil ||
+				if _, err := manager.ListForWorkspace(
+					query.ctx,
+					query.workspace,
+					store.ReadScope{AllProfiles: true},
+				); err == nil ||
 					!strings.Contains(err.Error(), query.want) {
 					t.Fatalf("ListForWorkspace() error = %v, want %q", err, query.want)
 				}
@@ -5571,6 +5666,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 		if detail.Children == nil || *detail.Children != *counts {
 			t.Fatalf("detail children = %#v", detail.Children)
 		}
+		branchReads := snapshots.calls
 		childDetail := child.Info()
 		if err := h.manager.PopulateSessionRelations(
 			ctx,
@@ -5579,8 +5675,8 @@ func TestManagerBoardCatalog(t *testing.T) {
 			childDetail.ParentTitle != "Parent" {
 			t.Fatalf("child detail parent=%q error=%v", childDetail.ParentTitle, err)
 		}
-		if len(snapshots.ids) != 0 {
-			t.Fatalf("parent title lookup projected PRs: %v", snapshots.ids)
+		if reads := snapshots.calls - branchReads; reads != 0 {
+			t.Fatalf("parent title lookup made %d branch reads, last IDs = %v", reads, snapshots.ids)
 		}
 		// A parent whose only child is waiting still carries its rollup.
 		solo, err := h.manager.Create(ctx, new(CreateOpts{AgentName: "coder", Name: "Solo", Workspace: h.workspaceID}))
@@ -5932,6 +6028,63 @@ func (r *refreshingLinkedWorkReader) RefreshBranch(_ context.Context, key Branch
 
 func TestSessionLinkedWorkProjection(t *testing.T) {
 	t.Parallel()
+	t.Run("Should skip storage and forge reads for an empty displayed page", func(t *testing.T) {
+		t.Parallel()
+		manager := &Manager{}
+		reader := &displayPullRequestQueryReader{}
+		branches := &linkedWorkQueryStore{}
+		manager.ConfigurePullRequests(reader, branches)
+		rows := []*Info{nil}
+		got, err := manager.SessionDisplayedLinkedWork(t.Context(), rows)
+		if err != nil || got == nil || len(got) != 0 {
+			t.Fatalf("displayed work = %v, error = %v", got, err)
+		}
+		direct, err := manager.SessionPullRequests(t.Context(), rows)
+		if err != nil || direct == nil || len(direct) != 0 {
+			t.Fatalf("direct work = %v, error = %v", direct, err)
+		}
+		if branches.familyCalls != 0 || branches.calls != 0 || reader.calls != 0 || reader.repoCalls != 0 {
+			t.Fatal("empty display read queried a session or a repository")
+		}
+	})
+	t.Run("Should keep shared descendants under each root and pending work on its owner", func(t *testing.T) {
+		t.Parallel()
+		const repo = "example.com/a/b"
+		manager := &Manager{}
+		reader := &pullRequestQueryReader{repositories: map[string]string{"ws": repo}}
+		branches := &linkedWorkQueryStore{
+			members: []store.SessionWorkMember{
+				{RootID: "parent", ID: "parent", WorkspaceID: "ws"},
+				{RootID: "parent", ID: "child", WorkspaceID: "ws"},
+				{RootID: "child", ID: "child", WorkspaceID: "ws"},
+			},
+			pending: map[string]bool{"child": true},
+		}
+		manager.ConfigurePullRequests(reader, branches)
+		infos := []*Info{{ID: "parent", WorkspaceID: "ws"}, {ID: "child", WorkspaceID: "ws"}}
+		got, err := manager.SessionDisplayedLinkedWork(t.Context(), infos)
+		if err != nil || len(got) != 2 || !got["child"].Pending || got["parent"].Pending ||
+			reader.repoCalls != 0 || reader.calls != 0 {
+			t.Fatalf("branchless page = %v, error = %v, repository reads = %d, cache reads = %d",
+				got, err, reader.repoCalls, reader.calls)
+		}
+		branches.links = map[string][]store.SessionWorkLink{
+			"child": {{Repository: repo, Branch: "topic", PRNumber: 42}},
+		}
+		got, err = manager.SessionDisplayedLinkedWork(t.Context(), infos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent, child := got["parent"], got["child"]
+		if len(parent.Items) != 1 || len(child.Items) != 1 || parent.Items[0].SourceSessionID != "child" ||
+			child.Items[0].SourceSessionID != "" || parent.Pending || !child.Pending {
+			t.Fatalf("parent = %+v, child = %+v", parent, child)
+		}
+		if len(branches.ids) != 2 || len(branches.linkIDs) != 2 ||
+			!slices.Contains(branches.linkIDs, "parent") || !slices.Contains(branches.linkIDs, "child") {
+			t.Fatalf("branch IDs = %v, link IDs = %v", branches.ids, branches.linkIDs)
+		}
+	})
 	// Invariant: branch-only descendants never contribute to linked-work summaries.
 	t.Run("Should keep bound default branch work branch only without cache reads", func(t *testing.T) {
 		t.Parallel()
@@ -6007,6 +6160,7 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 		t.Parallel()
 		reader := &pullRequestQueryReader{repositories: map[string]string{"ws": "example.com/a/b"}}
 		branches := &linkedWorkQueryStore{}
+		branches.values = map[string]string{"root": "topic"}
 		manager := &Manager{}
 		manager.ConfigurePullRequests(reader, branches)
 		_, err := manager.SessionLinkedWork(
@@ -6204,6 +6358,8 @@ type linkedWorkQueryStore struct {
 	members     []store.SessionWorkMember
 	familyCalls int
 	familyIDs   []string
+	linkIDs     []string
+	pending     map[string]bool
 }
 
 func (s *linkedWorkQueryStore) SessionWorkFamily(_ context.Context, ids []string) ([]store.SessionWorkMember, error) {
@@ -6217,11 +6373,16 @@ func (s *linkedWorkQueryStore) SessionWorkFamily(_ context.Context, ids []string
 		{RootID: "root", ID: "child", WorkspaceID: "ws", Name: "Child work"},
 	}, nil
 }
-func (s *linkedWorkQueryStore) SessionWorkLinks(context.Context, []string) (map[string][]store.SessionWorkLink, error) {
+
+func (s *linkedWorkQueryStore) SessionWorkLinks(
+	_ context.Context,
+	ids []string,
+) (map[string][]store.SessionWorkLink, error) {
+	s.linkIDs = slices.Clone(ids)
 	return s.links, nil
 }
 func (s *linkedWorkQueryStore) SessionPendingWork(context.Context, []string) (map[string]bool, error) {
-	return nil, nil
+	return s.pending, nil
 }
 func (s *linkedWorkQueryStore) SaveSessionWorkLink(context.Context, store.SessionWorkLink, bool) error {
 	return nil
@@ -6309,7 +6470,7 @@ func TestManagerListForWorkspaceResolvesAuthorityInReadMode(t *testing.T) {
 		authority := &readModeAuthority{calls: map[string]bool{}}
 		h.manager.SetMCPAuthorityResolver(authority)
 
-		infos, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID)
+		infos, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID, store.ReadScope{AllProfiles: true})
 		if err != nil {
 			t.Fatalf("ListForWorkspace() error = %v", err)
 		}
@@ -6469,7 +6630,7 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 			if err != nil || info.ID != child.ID || info.State != wantState {
 				t.Fatalf("child status = %+v, %v; want %s in %s", info, err, child.ID, wantState)
 			}
-			workspace, err := h.manager.ListForWorkspace(ctx, h.workspaceID)
+			workspace, err := h.manager.ListForWorkspace(ctx, h.workspaceID, store.ReadScope{AllProfiles: true})
 			if err != nil || len(workspace) != 1 || workspace[0].ID != source.ID {
 				t.Fatalf("workspace list after side delete = %+v, %v; want only %s", workspace, err, source.ID)
 			}
@@ -6500,7 +6661,7 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != fork.ChildSessionID {
 			t.Fatalf("fork catalog after source deletion = %+v, %v", page.Sessions, err)
 		}
-		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID)
+		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID, store.ReadScope{AllProfiles: true})
 		if err != nil || len(workspace) != 1 || workspace[0].ID != fork.ChildSessionID {
 			t.Fatalf("fork workspace after source deletion = %+v, %v", workspace, err)
 		}
@@ -6526,7 +6687,7 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []string{child.ID, source.ID}
-		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID)
+		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID, store.ReadScope{AllProfiles: true})
 		if err != nil {
 			t.Fatalf("workspace list with a deleted parent: %v", err)
 		}
@@ -6701,7 +6862,14 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 		if len(page.Sessions) != 1 || page.Sessions[0].ID != source.ID {
 			t.Fatalf("unreadable ancestry catalog = %+v", page.Sessions)
 		}
-		if _, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID); !errors.Is(err, ancestryFailure) {
+		if _, err := h.manager.ListForWorkspace(
+			t.Context(),
+			h.workspaceID,
+			store.ReadScope{AllProfiles: true},
+		); !errors.Is(
+			err,
+			ancestryFailure,
+		) {
 			t.Fatalf("workspace ancestry error = %v", err)
 		}
 	})
@@ -6864,7 +7032,7 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 		if err != nil || len(descendants) != 2 {
 			t.Fatalf("listed children=%+v %v", descendants, err)
 		}
-		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID)
+		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID, store.ReadScope{AllProfiles: true})
 		if err != nil || len(workspace) != 3 {
 			t.Fatalf("workspace population=%+v %v", workspace, err)
 		}

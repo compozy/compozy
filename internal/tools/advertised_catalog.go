@@ -15,21 +15,64 @@ type AdvertisedCatalog struct {
 	ServerDigests map[string]string `json:"-"`
 }
 
+// SessionMCPCatalog holds the advertised revision and tool counts for each MCP server.
+type SessionMCPCatalog struct {
+	Advertised     AdvertisedCatalog
+	ToolCounts     map[string]int
+	CallableCounts map[string]int
+}
+
+// SessionMCPCatalog counts discovered and callable tools from one scoped registry read.
+func (r *RuntimeRegistry) SessionMCPCatalog(ctx context.Context, scope Scope) (SessionMCPCatalog, error) {
+	ctx = r.ReadContext(ctx)
+	index, err := r.buildIndex(ctx, scope)
+	if err != nil {
+		return SessionMCPCatalog{}, err
+	}
+	// The advertised projection reuses this index and evaluates entitlement and availability.
+	views, err := r.AdvertisedSessionProjection(WithImmutableProjection(ctx), scope)
+	if err != nil {
+		return SessionMCPCatalog{}, err
+	}
+	catalog := SessionMCPCatalog{
+		Advertised:     NewAdvertisedCatalog(views),
+		ToolCounts:     make(map[string]int),
+		CallableCounts: make(map[string]int),
+	}
+	for _, entry := range index.entries {
+		if source := entry.descriptor.Source; source.Kind == SourceMCP {
+			catalog.ToolCounts[source.RawServerName]++
+		}
+	}
+	for i := range views {
+		view := &views[i]
+		if source := view.Descriptor.Source; source.Kind == SourceMCP && view.Availability.Executable {
+			catalog.CallableCounts[source.RawServerName]++
+		}
+	}
+	return catalog, nil
+}
+
 // AdvertisedCatalogDigest hashes external source identity, tool names and input schemas only.
 func AdvertisedCatalogDigest(views []ToolView) string {
 	atoms := make([]string, 0, len(views))
 	for i := range views {
-		view := &views[i]
-		d := view.Descriptor
-		if d.Source.Kind != SourceMCP && d.Source.Kind != SourceExtension {
-			continue
+		if d := &views[i].Descriptor; isExternalDescriptor(d) {
+			atoms = append(atoms, advertisedToolIdentity(d))
 		}
-		atoms = append(atoms, strings.Join([]string{
-			string(d.Source.Kind), d.Source.Owner, d.Source.RawServerName, d.Source.Scope,
-			d.Source.ProfileID, d.Source.WorkspaceID, d.Source.ResourceID,
-			d.ID.String(), d.InputSchemaDigest,
-		}, "\x00"))
 	}
+	return digestAdvertisedTools(atoms)
+}
+
+func advertisedToolIdentity(d *Descriptor) string {
+	return strings.Join([]string{
+		string(d.Source.Kind), d.Source.Owner, d.Source.RawServerName, d.Source.Scope,
+		d.Source.ProfileID, d.Source.WorkspaceID, d.Source.ResourceID,
+		d.ID.String(), d.InputSchemaDigest,
+	}, "\x00")
+}
+
+func digestAdvertisedTools(atoms []string) string {
 	slices.Sort(atoms)
 	sum := sha256.Sum256([]byte(strings.Join(atoms, "\n")))
 	return hex.EncodeToString(sum[:])
@@ -38,32 +81,51 @@ func AdvertisedCatalogDigest(views []ToolView) string {
 // NewAdvertisedCatalog captures the digest and per-source tool counts of one advertised revision.
 func NewAdvertisedCatalog(views []ToolView) AdvertisedCatalog {
 	catalog := AdvertisedCatalog{
-		Digest:        AdvertisedCatalogDigest(views),
 		Servers:       make(map[string]int),
 		ServerDigests: make(map[string]string),
 	}
-	servers := make(map[string][]ToolView)
+	atoms := make([]string, 0, len(views))
+	servers := make(map[string][]string)
 	for i := range views {
-		view := &views[i]
-		source := view.Descriptor.Source
-		if source.Kind != SourceMCP && source.Kind != SourceExtension {
+		d := &views[i].Descriptor
+		if !isExternalDescriptor(d) {
 			continue
 		}
-		name := source.RawServerName
+		name := d.Source.RawServerName
 		if name == "" {
-			name = source.Owner
+			name = d.Source.Owner
 		}
-		catalog.Servers[name]++
-		servers[name] = append(servers[name], *view)
+		atom := advertisedToolIdentity(d)
+		atoms = append(atoms, atom)
+		servers[name] = append(servers[name], atom)
 	}
+	catalog.Digest = digestAdvertisedTools(atoms)
 	for name, entries := range servers {
-		catalog.ServerDigests[name] = AdvertisedCatalogDigest(entries)
+		catalog.Servers[name] = len(entries)
+		if len(entries) == len(atoms) {
+			catalog.ServerDigests[name] = catalog.Digest
+		} else {
+			catalog.ServerDigests[name] = digestAdvertisedTools(entries)
+		}
 	}
 	return catalog
 }
 
 // AdvertisedSessionProjection keeps policy and auth withdrawals, while ignoring health-only failures.
 func (r *RuntimeRegistry) AdvertisedSessionProjection(ctx context.Context, scope Scope) ([]ToolView, error) {
+	return r.advertisedProjection(ctx, scope, false)
+}
+
+// HostedSessionProjection reads callable native tools and entitled external tools from the same index.
+func (r *RuntimeRegistry) HostedSessionProjection(ctx context.Context, scope Scope) ([]ToolView, error) {
+	return r.advertisedProjection(ctx, scope, true)
+}
+
+func (r *RuntimeRegistry) advertisedProjection(
+	ctx context.Context,
+	scope Scope,
+	includeNative bool,
+) ([]ToolView, error) {
 	ctx = r.ReadContext(ctx)
 	index, err := r.buildIndex(ctx, scope)
 	if err != nil {
@@ -75,7 +137,7 @@ func (r *RuntimeRegistry) AdvertisedSessionProjection(ctx context.Context, scope
 	}
 	candidates := make([]sessionProjectionEntry, 0, len(index.entries))
 	for _, entry := range index.entries {
-		if !isExternalDescriptor(&entry.descriptor) || len(entry.conflicts) > 0 {
+		if len(entry.conflicts) > 0 || (!includeNative && !isExternalDescriptor(&entry.descriptor)) {
 			continue
 		}
 		decision, err := evaluateIndexedDescriptor(ctx, scope, evaluator, entry.descriptor)
@@ -93,6 +155,10 @@ func (r *RuntimeRegistry) AdvertisedSessionProjection(ctx context.Context, scope
 		availability, found := batched[entry.descriptor.ID]
 		if !found {
 			availability = r.availabilityFor(ctx, scope, entry)
+		}
+		if !isExternalDescriptor(&entry.descriptor) {
+			views = appendCallableProjectionView(ctx, views, entry, candidate.decision, availability)
+			continue
 		}
 		if !advertisedEntitlement(availability) {
 			continue

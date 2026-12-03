@@ -546,6 +546,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					assertParameter(t, operation, "all_profiles", openapi3.ParameterInQuery, false)
 				}
 				workspace := operationFor(t, doc, "/api/workspaces/{id}", http.MethodGet)
+				assertParameter(t, workspace, "registration_only", openapi3.ParameterInQuery, false)
 				missing := jsonResponseSchema(t, workspace, http.StatusNotFound)
 				if len(missing.OneOf) != 2 {
 					t.Fatalf("workspace 404 variants = %d, want workspace and profile errors", len(missing.OneOf))
@@ -972,6 +973,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				directSession := operationFor(t, doc, "/api/sessions/{session_id}", "GET")
 				assertParameter(t, directSession, "session_id", openapi3.ParameterInPath, true)
 				assertParameter(t, directSession, "include_health", openapi3.ParameterInQuery, false)
+				assertParameter(t, directSession, "skip_mcp_summary", openapi3.ParameterInQuery, false)
 				directResponse := jsonResponseSchema(t, directSession, 200)
 				assertRequired(t, directResponse, "session")
 
@@ -3998,10 +4000,19 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 		}
 		operation["parameters"] = slices.Insert(parameters, index, any(parameter("cursor", "string")))
 	}
+	directSession := paths["/api/sessions/{session_id}"].(map[string]any)["get"].(map[string]any)
+	params := directSession["parameters"].([]any)
+	profileIndex := slices.IndexFunc(params, func(v any) bool { return v.(map[string]any)["name"] == "profile" })
+	if profileIndex < 0 {
+		t.Fatal("session metadata read: historical profile selector missing")
+	}
+	directSession["parameters"] = slices.Insert(params, profileIndex, any(parameter("skip_mcp_summary", "boolean")))
 	worktrees := paths["/api/workspaces/{workspace_id}/worktrees"].(map[string]any)["get"].(map[string]any)
 	worktrees["parameters"] = append(worktrees["parameters"].([]any), parameter("include_removed", "boolean"))
 	workspace := paths["/api/workspaces/{id}"].(map[string]any)["get"].(map[string]any)
+	// GH-2142 adds a registration-only read before the profile selectors.
 	workspace["parameters"] = append(workspace["parameters"].([]any),
+		parameter("registration_only", "boolean"),
 		parameter("profile", "string"), parameter("all_profiles", "boolean"))
 	workspace404 := workspace["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
 	profile404 := paths["/api/profiles/{name}"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
@@ -5604,6 +5615,7 @@ func addSessionWorktreeBindingSchemas(value any) int {
 		properties, ok := node["properties"].(map[string]any)
 		if ok && properties["kind"] != nil && properties["session_id"] != nil && properties["profile_name"] != nil {
 			properties["execution_location_changed"] = map[string]any{"type": "boolean"}
+			properties["name_changed"] = map[string]any{"type": "boolean"}
 			count++
 		}
 		if !ok || properties["badge"] == nil || properties["attachable"] == nil || properties["workspace_id"] == nil ||

@@ -167,17 +167,23 @@ func EncodeSessionPermissionPolicy(policy SessionPermissionPolicy) (string, erro
 
 // DecodeSessionPermissionPolicy unmarshals permission policy metadata from the global session catalog.
 func DecodeSessionPermissionPolicy(raw string) (SessionPermissionPolicy, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return NormalizeSessionPermissionPolicy(SessionPermissionPolicy{}), nil
-	}
-	var policy SessionPermissionPolicy
-	if err := json.Unmarshal([]byte(trimmed), &policy); err != nil {
-		return SessionPermissionPolicy{}, fmt.Errorf("store: parse session permission policy json: %w", err)
+	policy, err := parseSessionPermissionPolicy(raw)
+	if err != nil {
+		return SessionPermissionPolicy{}, err
 	}
 	normalized := NormalizeSessionPermissionPolicy(policy)
 	if err := validateSessionPermissionPolicy(normalized); err != nil {
 		return SessionPermissionPolicy{}, err
 	}
 	return normalized, nil
+}
+
+func parseSessionPermissionPolicy(raw string) (SessionPermissionPolicy, error) {
+	var policy SessionPermissionPolicy
+	if trimmed := strings.TrimSpace(raw); trimmed != "" {
+		if err := json.Unmarshal([]byte(trimmed), &policy); err != nil {
+			return SessionPermissionPolicy{}, fmt.Errorf("store: parse session permission policy json: %w", err)
+		}
+	}
+	return policy, nil
 }

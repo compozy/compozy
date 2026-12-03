@@ -83,7 +83,7 @@ func readSkillSources(
 		query.WorkspaceID = resolution.ID
 		record.Scope = string(contract.SettingsScopeWorkspace)
 		record.WorkspaceID = resolution.ID
-		record.workspace = resolution.Detail.Workspace.Name
+		record.workspace = resolution.Name
 		if strings.TrimSpace(record.workspace) == "" {
 			record.workspace = workspaceRef
 		}

@@ -8,6 +8,13 @@ import (
 	"strings"
 )
 
+// UnexposeSkillParams carries the path, query, and header parameters.
+type UnexposeSkillParams struct {
+	Name     string  `url:"name"`
+	Profile  *string `url:"profile"`
+	ForAgent *string `url:"for_agent"`
+}
+
 // UnexposeSkill Remove owned provider-root links for one skill
 func (c *Client) UnexposeSkill(ctx context.Context, params UnexposeSkillParams, body SkillExposureRequest) (*SkillUnexposeResponse, error) {
 	path := "/api/skills/{name}/unexpose"

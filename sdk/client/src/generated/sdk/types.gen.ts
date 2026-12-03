@@ -29984,6 +29984,10 @@ export type GetSessionByIDData = {
      */
     include_health?: boolean;
     /**
+     * Omit the MCP summary when the caller only needs session metadata
+     */
+    skip_mcp_summary?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -37974,6 +37978,10 @@ export type GetWorkspaceData = {
     id: string;
   };
   query?: {
+    /**
+     * Return the workspace registration without related collections
+     */
+    registration_only?: boolean;
     /**
      * Read one profile's rows by name
      */

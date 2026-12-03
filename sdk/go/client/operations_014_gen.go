@@ -55,10 +55,11 @@ func (c *Client) GetSessionAttentionSummary(ctx context.Context) (*SessionAttent
 
 // GetSessionByIDParams carries the path, query, and header parameters.
 type GetSessionByIDParams struct {
-	SessionID     string  `url:"session_id"`
-	IncludeHealth *bool   `url:"include_health"`
-	Profile       *string `url:"profile"`
-	AllProfiles   *bool   `url:"all_profiles"`
+	SessionID      string  `url:"session_id"`
+	IncludeHealth  *bool   `url:"include_health"`
+	SkipMcpSummary *bool   `url:"skip_mcp_summary"`
+	Profile        *string `url:"profile"`
+	AllProfiles    *bool   `url:"all_profiles"`
 }
 
 // GetSessionByID Get one session snapshot by id
@@ -68,6 +69,9 @@ func (c *Client) GetSessionByID(ctx context.Context, params GetSessionByIDParams
 	query := url.Values{}
 	if params.IncludeHealth != nil {
 		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
+	}
+	if params.SkipMcpSummary != nil {
+		query.Set("skip_mcp_summary", strconv.FormatBool(*params.SkipMcpSummary))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)

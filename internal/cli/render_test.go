@@ -262,10 +262,8 @@ func TestTerminalListBundleShouldRenderHumanOutput(t *testing.T) {
 		command.SetContext(t.Context())
 		recordProfileReadSelection(command, selection)
 		recordWorkspaceResolution(command, workspaceResolution{
-			ID: "workspace-a",
-			Detail: WorkspaceDetailRecord{Workspace: WorkspaceRecord{
-				ID: "workspace-a", Name: "acme-api",
-			}},
+			ID:     "workspace-a",
+			Name:   "acme-api",
 			Source: workspaceResolutionFlag,
 		})
 		return command

@@ -90,8 +90,18 @@ func (h *BaseHandlers) ListWorkspaces(c *gin.Context) {
 
 // GetWorkspace returns one resolved workspace with related sessions, agents, and skills.
 func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
+	registrationOnly, err := parseBoolQuery(c, "registration_only")
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
 	ref := workspaceRefFromRoute(c)
-	resolved, err := h.Workspaces.Resolve(c.Request.Context(), ref)
+	var resolved workspacepkg.ResolvedWorkspace
+	if registrationOnly {
+		resolved.Workspace, err = h.Workspaces.ResolveRegistration(c.Request.Context(), ref)
+	} else {
+		resolved, err = h.Workspaces.Resolve(c.Request.Context(), ref)
+	}
 	if errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
 		var registered workspacepkg.Workspace
 		registered, err = h.Workspaces.Get(c.Request.Context(), ref)
@@ -114,7 +124,12 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 		return
 	}
 
-	sessions, err := h.Sessions.ListForWorkspace(c.Request.Context(), resolved.ID)
+	if registrationOnly {
+		c.JSON(http.StatusOK, contract.WorkspaceResponse{Workspace: WorkspacePayloadFromWorkspace(resolved.Workspace)})
+		return
+	}
+
+	sessions, err := h.Sessions.ListForWorkspace(c.Request.Context(), resolved.ID, readScope)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return

@@ -29105,6 +29105,9 @@
           "name": {
             "type": "string"
           },
+          "name_changed": {
+            "type": "boolean"
+          },
           "profile_id": {
             "type": "string"
           },
@@ -84090,6 +84093,14 @@
             }
           },
           {
+            "description": "Omit the MCP summary when the caller only needs session metadata",
+            "in": "query",
+            "name": "skip_mcp_summary",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -99497,6 +99508,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Return the workspace registration without related collections",
+            "in": "query",
+            "name": "registration_only",
+            "schema": {
+              "type": "boolean"
             }
           },
           {

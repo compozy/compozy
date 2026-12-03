@@ -18,7 +18,7 @@ type sessionManagerStub struct {
 	create              func(context.Context, *session.CreateOpts) (*session.Session, error)
 	list                func() []*session.Info
 	listAll             func(context.Context) ([]*session.Info, error)
-	listForWorkspace    func(context.Context, string) ([]*session.Info, error)
+	listForWorkspace    func(context.Context, string, store.ReadScope) ([]*session.Info, error)
 	listPage            func(context.Context, session.ListQuery) (session.ListPage, error)
 	status              func(context.Context, string) (*session.Info, error)
 	activePromptRun     func(context.Context, string) (session.PromptRunIdentity, error)
@@ -109,12 +109,22 @@ func (s sessionManagerStub) ListPage(ctx context.Context, query session.ListQuer
 	return session.ListPage{}, nil
 }
 
-func (s sessionManagerStub) ListForWorkspace(ctx context.Context, workspaceID string) ([]*session.Info, error) {
+func (s sessionManagerStub) ListForWorkspace(
+	ctx context.Context,
+	workspaceID string,
+	scope store.ReadScope,
+) ([]*session.Info, error) {
 	if s.listForWorkspace != nil {
-		return s.listForWorkspace(ctx, workspaceID)
+		return s.listForWorkspace(ctx, workspaceID, scope)
 	}
 	infos, err := s.ListAll(ctx)
-	return filterSessionInfosByWorkspaceIDInternal(infos, workspaceID), err
+	filtered := make([]*session.Info, 0, len(infos))
+	for _, info := range filterSessionInfosByWorkspaceIDInternal(infos, workspaceID) {
+		if info != nil && scope.Matches(info.ProfileID) {
+			filtered = append(filtered, info)
+		}
+	}
+	return filtered, err
 }
 
 func (s sessionManagerStub) Status(ctx context.Context, id string) (*session.Info, error) {

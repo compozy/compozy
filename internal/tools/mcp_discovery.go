@@ -87,10 +87,14 @@ type mcpDiscoverySnapshot struct {
 	descriptors         []Descriptor
 	availabilitySources []SourceRef
 
-	mu           sync.Mutex
-	hasSafeView  bool
-	safeRevision [sha256.Size]byte
-	safe         []Descriptor
+	mu sync.Mutex
+	// A request can temporarily register credentials, then restore the previous material.
+	safeViews [2]mcpSafeDescriptors
+}
+
+type mcpSafeDescriptors struct {
+	revision    [sha256.Size]byte
+	descriptors []Descriptor
 }
 
 func (s *mcpDiscoverySnapshot) currentDescriptors() []Descriptor {
@@ -101,8 +105,13 @@ func (s *mcpDiscoverySnapshot) currentDescriptors() []Descriptor {
 
 func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []Descriptor {
 	revision := snapshot.MaterialFingerprint()
-	if s.hasSafeView && s.safeRevision == revision {
-		return s.safe
+	if revision == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+		for i, view := range s.safeViews {
+			if view.descriptors != nil && view.revision == revision {
+				s.safeViews[0], s.safeViews[i] = view, s.safeViews[0]
+				return view.descriptors
+			}
+		}
 	}
 	safe := make([]Descriptor, 0, len(s.descriptors))
 	for i, descriptor := range s.descriptors {
@@ -144,7 +153,7 @@ func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []
 		safe = safe[:kept]
 		return safe
 	}
-	s.safeRevision, s.safe, s.hasSafeView = revision, safe, true
+	s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, safe}
 	return safe
 }
 

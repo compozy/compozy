@@ -17182,6 +17182,7 @@ export interface components {
       execution_location_changed?: boolean;
       kind: string;
       name?: string;
+      name_changed?: boolean;
       profile_id: string;
       profile_name: string;
       session_id: string;
@@ -45669,6 +45670,8 @@ export interface operations {
       query?: {
         /** @description Include metadata-only session health when available */
         include_health?: boolean;
+        /** @description Omit the MCP summary when the caller only needs session metadata */
+        skip_mcp_summary?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -56165,6 +56168,8 @@ export interface operations {
   getWorkspace: {
     parameters: {
       query?: {
+        /** @description Return the workspace registration without related collections */
+        registration_only?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

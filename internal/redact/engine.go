@@ -30,6 +30,9 @@ func New(opts Options) *Engine {
 
 // RedactString removes secret material from free text.
 func (e *Engine) RedactString(value string) string {
+	if value == "" {
+		return ""
+	}
 	redacted := exactRedactString(value)
 	if e == nil || !e.heuristicsEnabled {
 		return redacted

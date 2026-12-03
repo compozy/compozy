@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/resources"
 )
 
@@ -81,6 +82,54 @@ func BenchmarkCachedMCPExternalProjectionObservation(b *testing.B) {
 			b.Fatal("idle fingerprint changed")
 		}
 	}
+}
+
+// A temporary credential can disappear between two reads of the same catalog.
+func BenchmarkMCPDiscoverySecretRotation(b *testing.B) {
+	const value = "benchmark-transient-credential"
+	source := SourceRef{Kind: SourceMCP, Owner: "bench", RawServerName: "bench", Scope: "user"}
+	catalog := mcpDiscoverySnapshot{source: source}
+	for i := range 64 {
+		raw := MCPToolDescriptor{
+			RawName: fmt.Sprintf("search_%02d", i), ReadOnly: true, Description: value,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}}}`),
+		}
+		descriptor, err := mcpRegistryDescriptor(source, raw)
+		if err != nil {
+			b.Fatal(err)
+		}
+		catalog.raw = append(catalog.raw, raw)
+		catalog.descriptors = append(catalog.descriptors, descriptor)
+	}
+	b.Run("Recurring", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			release := redact.RegisterRequiredSecret(value)
+			masked := catalog.currentDescriptors()
+			release()
+			plain := catalog.currentDescriptors()
+			if len(masked) != 64 || masked[0].Description != redact.Marker ||
+				len(plain) != 64 || plain[0].Description != value {
+				b.Fatal("catalog descriptions did not follow the active credential")
+			}
+		}
+	})
+	b.Run("Distinct", func(b *testing.B) {
+		b.Cleanup(redact.RegisterRequiredSecret(value))
+		sequence := 0
+		b.ReportAllocs()
+		for b.Loop() {
+			sequence++
+			release := redact.RegisterRequiredSecret(fmt.Sprintf("unrelated-request-%d", sequence))
+			during := catalog.currentDescriptors()
+			release()
+			after := catalog.currentDescriptors()
+			if len(during) != 64 || len(after) != 64 ||
+				during[0].Description != redact.Marker || after[0].Description != redact.Marker {
+				b.Fatal("catalog descriptions lost redaction during credential rotation")
+			}
+		}
+	})
 }
 
 func BenchmarkSourceKindString(b *testing.B) {

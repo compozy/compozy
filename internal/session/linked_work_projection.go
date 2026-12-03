@@ -58,11 +58,14 @@ func (m *Manager) sessionLinkedWork(
 			roots[info.ID] = info
 		}
 	}
+	if len(ids) == 0 {
+		return out, nil
+	}
 	reads, err := readLinkedWork(ctx, links, branches, reader, infos, ids)
 	if err != nil {
 		return nil, err
 	}
-	if refresh {
+	if refresh && len(reads.keys) != 0 {
 		requestDisplayedLinkedWork(ctx, reader, reads, roots)
 	}
 	for _, member := range reads.family {
@@ -87,13 +90,16 @@ func readLinkedWork(
 	ids []string,
 ) (linkedWorkReads, error) {
 	family, err := links.SessionWorkFamily(ctx, ids)
-	if err != nil {
+	if err != nil || len(family) == 0 {
 		return linkedWorkReads{}, err
 	}
 	all := make([]string, 0, len(family))
 	for _, member := range family {
 		all = append(all, member.ID)
 	}
+	// A descendant can appear under several roots. Each storage row is needed only once.
+	slices.Sort(all)
+	all = slices.Compact(all)
 	stored, err := links.SessionWorkLinks(ctx, all)
 	if err != nil {
 		return linkedWorkReads{}, err
@@ -108,8 +114,11 @@ func readLinkedWork(
 	}
 	reads := linkedWorkReads{
 		family: family, stored: stored, snapshots: snapshots, pending: pending,
-		repos: linkedWorkRepositories(ctx, reader, infos), defaults: map[BranchKey]bool{},
 	}
+	if len(stored) == 0 && !slices.ContainsFunc(all, func(id string) bool { return snapshots[id] != "" }) {
+		return reads, nil
+	}
+	reads.repos = linkedWorkRepositories(ctx, reader, infos)
 	keys, explicit := reads.branchKeys()
 	if r, ok := reader.(interface {
 		DefaultBranches(context.Context, []BranchKey) map[BranchKey]bool

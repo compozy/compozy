@@ -46,19 +46,33 @@ func exactRedactStringWithSecrets(value string, secrets []string) string {
 		return ""
 	}
 
-	redacted := authorizationHeaderPattern.ReplaceAllStringFunc(value, redactAuthorizationHeader)
-	redacted = bearerTokenPattern.ReplaceAllString(redacted, "Bearer "+Marker)
-	redacted = ClaimTokens(redacted)
-	redacted = gatewaySecretPattern.ReplaceAllString(redacted, "${1}"+Marker)
-	redacted = urlUserinfoPattern.ReplaceAllString(redacted, "${1}"+Marker+"@")
-	redacted = quotedAssignmentPattern.ReplaceAllStringFunc(redacted, redactQuotedAssignment)
-	// Every assignment requires one of these separators. Avoid scanning long
-	// unstructured output for a key when the pattern cannot possibly match.
+	// Each guard is a required delimiter in the expression it protects.
+	redacted := value
 	if strings.ContainsAny(redacted, ":=") {
+		redacted = authorizationHeaderPattern.ReplaceAllStringFunc(redacted, redactAuthorizationHeader)
+	}
+	if strings.ContainsAny(redacted, " \t\n\f\r") {
+		redacted = bearerTokenPattern.ReplaceAllString(redacted, "Bearer "+Marker)
+	}
+	if strings.Contains(redacted, "_") {
+		redacted = ClaimTokens(redacted)
+		redacted = gatewaySecretPattern.ReplaceAllString(redacted, "${1}"+Marker)
+	}
+	if strings.Contains(redacted, "://") {
+		redacted = urlUserinfoPattern.ReplaceAllString(redacted, "${1}"+Marker+"@")
+	}
+	if strings.ContainsAny(redacted, ":=") {
+		if strings.ContainsAny(redacted, `"'`) {
+			redacted = quotedAssignmentPattern.ReplaceAllStringFunc(redacted, redactQuotedAssignment)
+		}
 		redacted = assignmentPattern.ReplaceAllStringFunc(redacted, redactAssignment)
 	}
-	redacted = shellFlagPattern.ReplaceAllStringFunc(redacted, redactShellFlag)
-	redacted = secretReferencePattern.ReplaceAllString(redacted, Marker)
+	if strings.Contains(redacted, "--") {
+		redacted = shellFlagPattern.ReplaceAllStringFunc(redacted, redactShellFlag)
+	}
+	if strings.Contains(redacted, ":") {
+		redacted = secretReferencePattern.ReplaceAllString(redacted, Marker)
+	}
 	return replaceRegisteredSecrets(redacted, secrets)
 }
 
@@ -135,6 +149,9 @@ func rangeInsideRedactionMarker(start int, end int, ranges []redactionMarkerRang
 
 // ClaimTokens removes raw task-claim bearer tokens without applying other redaction rules.
 func ClaimTokens(value string) string {
+	if !strings.Contains(value, "_") {
+		return value
+	}
 	return claimTokenPattern.ReplaceAllString(value, "compozy_claim_"+Marker)
 }
 

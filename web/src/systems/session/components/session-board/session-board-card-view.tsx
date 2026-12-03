@@ -33,7 +33,7 @@ import {
   SessionListComputerContext,
   type SessionRowComputerInfo,
 } from "../../lib/session-list-computer";
-import { sessionComputerOf, withSessionComputer } from "../../lib/session-row-ref";
+import { sessionComputerOf } from "../../lib/session-row-ref";
 
 import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
 import { ENDED_EARLY_ATTENTION, sessionAttentionReason } from "../../lib/session-attention-reason";
@@ -51,8 +51,7 @@ import {
   type SessionBoardPrShape,
 } from "../../lib/session-board-card";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
-import { UNTITLED_SESSION_TITLE } from "../../lib/session-display-title";
-import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
+import { getSessionDisplayTitle, UNTITLED_SESSION_TITLE } from "../../lib/session-display-title";
 import { sessionLaterDetails, sessionLaterSpoken } from "../../lib/session-later";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListProviderMark } from "../session-list/session-list-provider-mark";
@@ -177,7 +176,12 @@ export function SessionBoardCardView({
     session.id,
     effectiveComputerId
   );
-  const title = useSessionDisplayTitle(withSessionComputer(session, effectiveComputerId));
+  const agent = useAgentIdentityView(session.agent_name.trim(), {
+    computerId: effectiveComputerId,
+    workspace: session.workspace_id,
+    profile: session.profile_name,
+  });
+  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
   const untitled = title === UNTITLED_SESSION_TITLE;
   const status = sessionBoardCardStatus(session);
   const attention =
@@ -243,7 +247,7 @@ export function SessionBoardCardView({
       />
       <SessionLaterDetails session={session} />
       <SessionBoardCardFooter
-        computerId={effectiveComputerId}
+        agent={agent}
         creatorBadge={creatorBadge}
         draft={draft}
         lineage={lineage}
@@ -355,7 +359,7 @@ function SessionBoardCardLineageMark({
 }
 
 function SessionBoardCardFooter({
-  computerId,
+  agent,
   creatorBadge,
   session,
   lineage,
@@ -365,7 +369,7 @@ function SessionBoardCardFooter({
   selection,
   draft,
 }: {
-  computerId: ComputerId;
+  agent: ReturnType<typeof useAgentIdentityView>;
   session: SessionBoardPayload;
   lineage: SessionBoardCardLineage | null;
   draft: boolean;
@@ -375,11 +379,6 @@ function SessionBoardCardFooter({
   selection: SessionBoardCardViewProps["selection"];
   creatorBadge: ReactNode;
 }) {
-  const agent = useAgentIdentityView(session.agent_name, {
-    computerId,
-    workspace: session.workspace_id,
-    profile: session.profile_name,
-  });
   const mark = <SessionListProviderMark runtime={runtime} sessionId={session.id} />;
   return (
     <span className={SESSION_BOARD_CARD_FOOTER_ROW}>

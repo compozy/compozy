@@ -1,7 +1,8 @@
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { notificationKeys } from "@/systems/notifications";
 
+import { sessionFromCatalogPages } from "../lib/session-catalog-options";
 import { sessionKeys } from "../lib/query-keys";
 import { invalidateSessionByIdReads } from "../lib/session-query-invalidation";
 import { queryKeyHasScope } from "../lib/session-query-policy";
@@ -125,6 +126,8 @@ interface CatalogChange {
   workspace_id: string;
   profile_name?: string;
   kind?: string;
+  session_id?: string;
+  name_changed?: boolean;
 }
 
 function catalogReadAffected(key: QueryKey, change: CatalogChange | undefined): boolean {
@@ -179,6 +182,10 @@ function isStreamCoveredInteractionRead(
   );
 }
 
+function hasRecentCatalogError(query: Query): boolean {
+  return query.state.status === "error" && Date.now() - query.state.errorUpdatedAt < 30_000;
+}
+
 // One wake window per stream, independent of the number of lifecycle/attention frames.
 // An in-flight read is allowed to finish; cancelling it on every frame amplified
 // one background transition into repeated full-catalog walks.
@@ -186,12 +193,39 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   const workspaces = new Set<string>();
   const pending = new Set<string>();
   const changes = new Map<string, CatalogChange | undefined>();
+  // A manual rename can refresh an already visible row before the next full reconciliation.
+  const renamedPages = new Map<Query, Promise<unknown> | undefined>();
+  let renameTimer: ReturnType<typeof setTimeout> | undefined;
   let everyWorkspace = false;
   let lastRead = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let focused = true;
   const visible = () =>
     focused && (typeof document === "undefined" || document.visibilityState !== "hidden");
+  const scheduleRenames = () => {
+    if (renamedPages.size === 0 || renameTimer !== undefined || !visible()) return;
+    // Batch replayed renames and repeated edits to the same page.
+    renameTimer = setTimeout(() => {
+      renameTimer = undefined;
+      if (!visible()) return;
+      for (const [query, waiting] of renamedPages) {
+        const read = query.promise;
+        if (query.isActive() && query.state.fetchStatus === "fetching" && read) {
+          if (waiting !== read) {
+            renamedPages.set(query, read);
+            void read.then(scheduleRenames, scheduleRenames);
+          }
+          continue;
+        }
+        renamedPages.delete(query);
+        if (!query.isActive() || hasRecentCatalogError(query)) continue;
+        void queryClient.refetchQueries(
+          { queryKey: query.queryKey, exact: true, type: "active" },
+          { cancelRefetch: false }
+        );
+      }
+    }, 150);
+  };
   const flush = () => {
     timer = undefined;
     if ((workspaces.size === 0 && pending.size === 0) || !visible()) return;
@@ -219,25 +253,23 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     const coveredInteraction = ({ queryKey }: { queryKey: QueryKey }) =>
       wokenWorkspaces.size > 0 &&
       isStreamCoveredInteractionRead(queryKey, wokenWorkspaces, wokeEveryWorkspace);
-    for (const query of queryClient.getQueryCache().findAll({ predicate: coveredInteraction })) {
-      hashes.delete(query.queryHash);
-    }
-    for (const queryKey of prefixes) {
-      for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
-        if (matches(query)) hashes.delete(query.queryHash);
+    if (hashes.size > 0) {
+      for (const query of queryClient.getQueryCache().findAll({ predicate: coveredInteraction })) {
+        hashes.delete(query.queryHash);
+      }
+      for (const queryKey of prefixes) {
+        for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
+          if (matches(query)) hashes.delete(query.queryHash);
+        }
       }
     }
     // A retry retains only blocked identities. Healthy siblings require a new wake.
-    const predicate = (query: {
-      queryHash: string;
-      state: { status: string; errorUpdatedAt: number; fetchStatus: string };
-      getObserversCount: () => number;
-    }) => {
+    const predicate = (query: Query) => {
       const blocked =
         query.getObserversCount() > 0 &&
-        (query.state.fetchStatus === "fetching" ||
-          (query.state.status === "error" && Date.now() - query.state.errorUpdatedAt < 30_000));
+        (query.state.fetchStatus === "fetching" || hasRecentCatalogError(query));
       if (blocked) pending.add(query.queryHash);
+      else renamedPages.delete(query);
       return !blocked;
     };
     for (const queryKey of prefixes) {
@@ -260,16 +292,24 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     }
     schedule();
   };
-  const schedule = () => {
-    if (timer !== undefined || !visible() || (workspaces.size === 0 && pending.size === 0)) return;
+  const schedule = (renameOnly = false) => {
+    if (!visible() || (workspaces.size === 0 && pending.size === 0)) return;
     const delay = Math.max(0, 5_000 - (Date.now() - lastRead));
-    if (delay === 0) flush();
-    else timer = setTimeout(flush, delay);
+    if (delay === 0 && !renameOnly) {
+      if (timer !== undefined) clearTimeout(timer);
+      flush();
+    } else if (timer === undefined) {
+      // After an idle period, a rename still gives visible pages the first read.
+      timer = setTimeout(flush, delay || 5_000);
+    }
   };
-  const onVisibility = () => schedule();
+  const onVisibility = () => {
+    schedule();
+    scheduleRenames();
+  };
   const onFocus = () => {
     focused = true;
-    schedule();
+    onVisibility();
   };
   const onBlur = () => {
     focused = false;
@@ -293,7 +333,21 @@ export function createCatalogReconciler(queryClient: QueryClient) {
           if (typeof workspaceSegment === "string") workspaces.add(workspaceSegment);
         }
       }
-      schedule();
+      const renamedId =
+        change?.kind === "upserted" && change.name_changed === true ? change.session_id : undefined;
+      if (renamedId) {
+        for (const query of queryClient.getQueryCache().findAll({
+          queryKey: sessionKeys.lists(),
+          type: "active",
+          predicate: query =>
+            catalogReadAffected(query.queryKey, change) &&
+            !!sessionFromCatalogPages(query.state.data, renamedId),
+        })) {
+          if (!renamedPages.has(query)) renamedPages.set(query, undefined);
+        }
+      }
+      schedule(!!renamedId);
+      scheduleRenames();
     },
     close() {
       if (typeof window !== "undefined") {
@@ -301,6 +355,8 @@ export function createCatalogReconciler(queryClient: QueryClient) {
         window.removeEventListener("blur", onBlur);
       }
       if (timer !== undefined) clearTimeout(timer);
+      if (renameTimer !== undefined) clearTimeout(renameTimer);
+      renamedPages.clear();
       if (typeof document !== "undefined")
         document.removeEventListener("visibilitychange", onVisibility);
     },

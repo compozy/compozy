@@ -1,3 +1,27 @@
+## Daemon CPU during workspace lookup and hosted MCP projection (GH-2142)
+
+- CLI workspace resolution, edit, and remove request the registration. Workspace info requests the full detail for the selected profile.
+- Registration reads validate the root and workspace identity without loading runtime config, agents, or skills.
+- The exact-ID session read accepts `skip_mcp_summary=true`. CLI identity and routing reads keep the same session, profile, and triage visibility checks.
+- Heartbeat recovery selects eligible configuration rejections before it reads the scoped model catalog. The database schema stays compatible.
+- HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
+- Full detail applies the selected profile to SQLite and live sessions before metadata hydration. It reuses scoped ancestry and consults durable ancestry for missing parents.
+- SQLite reuses prepared statements across scoped session relationship reads. A counted empty task page returns directly from the same read transaction.
+- Empty board pages skip branch and family reads. Pages with overlapping roots load each member's links and branch once.
+- Branchless families keep pending input on its owning session. A forge read with zero keys skips SQLite.
+- Catalog rows decode and validate lineage permissions once. Legacy coordinators retain their stored tool and server limits.
+- Transcript display applies claim removal and secret redaction to one decoded JSON document. Replay retains large numbers and public identifiers.
+- Process notifications read stored session identity. Terminal scans share owner lookups within one scan.
+- The Sessions board and list share current and pending runtime catalogs on the owning computer. Root cards skip the creator lookup.
+- A committed manual rename sets the optional `name_changed` flag on the existing catalog upsert. The scoped stream retains its replay cursor.
+- Web refreshes mounted local pages that contain the renamed session. The normal catalog read reconciles search membership, sort order, and counts.
+- The paired Chromium exercise measures six external renames and counts catalog reads for 35 seconds with 100 completed cards mounted.
+- Hosted native tools and external tools use one registry index per projection. Current availability, authorization, and redaction still determine the advertised tools.
+- Session MCP status counts discovered and callable tools by server from the same registry read. It reuses the advertised catalog for runtime comparison.
+- The change preserves user data, config, hooks, extension APIs, Web consumers, and the official skill. The generated SDKs expose the optional read parameters and catalog event field.
+- Catalog-wide and per-server digests use the same tool identity and schema inputs. Bound sessions keep their existing revision across the upgrade.
+- QA coverage includes MS-workspace-resolution-chain and the hosted MCP projection and redaction suites. The paired daemon exercise checks external tools on every live session.
+
 ## Windows desktop distribution — 2026-11-04
 
 Production signing reuses the organization Azure identity. Repository access to the existing `AZURE_*` secrets and the public endpoint/publisher variables must be available before a signed release.

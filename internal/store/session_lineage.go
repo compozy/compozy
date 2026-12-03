@@ -124,12 +124,31 @@ func NormalizeSessionLineage(sessionID string, lineage *SessionLineage) *Session
 	return &normalized
 }
 
+// DecodeCatalogSessionLineage validates persisted lineage and resolves permission intent for older rows.
+func DecodeCatalogSessionLineage(
+	sessionID, sessionType string, lineage SessionLineage, encodedPolicy string,
+) (*SessionLineage, error) {
+	policy, err := parseSessionPermissionPolicy(encodedPolicy)
+	if err != nil {
+		return nil, err
+	}
+	lineage.PermissionPolicy = withPermissionIntent(policy, lineage.Kind, sessionType)
+	normalized := NormalizeSessionLineage(sessionID, &lineage)
+	if err := validateNormalizedSessionLineage(sessionID, normalized); err != nil {
+		return nil, err
+	}
+	return normalized, nil
+}
+
 // ValidateSessionLineage ensures lineage is structurally usable by spawn policy enforcement.
 func ValidateSessionLineage(sessionID string, lineage *SessionLineage) error {
 	if lineage == nil {
 		return nil
 	}
-	normalized := NormalizeSessionLineage(sessionID, lineage)
+	return validateNormalizedSessionLineage(sessionID, NormalizeSessionLineage(sessionID, lineage))
+}
+
+func validateNormalizedSessionLineage(sessionID string, normalized *SessionLineage) error {
 	if normalized.SpawnDepth < 0 {
 		return fmt.Errorf("store: session lineage spawn depth cannot be negative")
 	}
