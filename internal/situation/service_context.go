@@ -64,6 +64,7 @@ func (s *Service) ContextForStartup(
 		Capabilities: capabilities,
 		Limits:       limits,
 		Provenance:   s.provenance(),
+		Clock:        s.clock(),
 	}
 
 	normalized := contract.NormalizeAgentContextPayload(&payload)
@@ -126,6 +127,7 @@ func (s *Service) ContextForSession(
 		Capabilities: capabilities,
 		Limits:       limits,
 		Provenance:   s.provenance(),
+		Clock:        s.clock(),
 	}
 
 	payload.Task, err = s.taskContext(ctx, info.ProfileID, info.ID, workspaceSnapshot)

@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// SettingsMCPApprovalRequest is a daemon API value.
+type SettingsMCPApprovalRequest struct {
+	WorkspaceID      string `json:"workspace_id"`
+	Profile          string `json:"profile,omitempty"`
+	DefinitionDigest string `json:"definition_digest"`
+}
+
+// SettingsMCPApprovalResponse is a daemon API value.
+type SettingsMCPApprovalResponse struct {
+	Approval SettingsMCPApprovalPayload `json:"approval"`
+}
+
 // SettingsMCPApprovalStatePayload is a daemon API value.
 type SettingsMCPApprovalStatePayload struct {
 	Reason           string `json:"reason,omitempty"`

@@ -3812,7 +3812,7 @@ func TestBootAutomationBuildsManagerDepsAndAttachesHookBoundary(t *testing.T) {
 	if got, want := captured.Config.Enabled, cfg.Automation.Enabled; got != want {
 		t.Fatalf("captured.Config.Enabled = %v, want %v", got, want)
 	}
-	if got, want := captured.Config.Timezone, cfg.Automation.Timezone; got != want {
+	if got, want := captured.Config.Timezone, cfg.AutomationTimezone(); got != want {
 		t.Fatalf("captured.Config.Timezone = %q, want %q", got, want)
 	}
 	if got, want := captured.Config.MaxConcurrentJobs, cfg.Automation.MaxConcurrentJobs; got != want {

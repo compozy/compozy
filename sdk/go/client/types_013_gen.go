@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// LoopRequestAggregates is a daemon API value.
+type LoopRequestAggregates struct {
+	Pending int `json:"pending"`
+}
+
 // LoopRequestPayload is a daemon API value.
 type LoopRequestPayload struct {
 	WorkspaceID      string          `json:"workspace_id,omitempty"`
@@ -434,14 +439,4 @@ type MarketplaceExtensionDetailPayload struct {
 type MarketplaceInputBindingPayload struct {
 	Type string `json:"type"`
 	Name string `json:"name"`
-}
-
-// MarketplaceInputPayload is a daemon API value.
-type MarketplaceInputPayload struct {
-	ID       string                         `json:"id"`
-	Prompt   string                         `json:"prompt"`
-	Type     string                         `json:"type"`
-	Required bool                           `json:"required"`
-	Binding  MarketplaceInputBindingPayload `json:"binding"`
-	Default  json.RawMessage                `json:"default,omitempty"`
 }

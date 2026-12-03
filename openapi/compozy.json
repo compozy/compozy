@@ -1158,10 +1158,42 @@
         ],
         "type": "object"
       },
+      "AgentClockPayload": {
+        "properties": {
+          "now": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "utc_offset": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "now",
+          "timezone",
+          "utc_offset"
+        ],
+        "type": "object"
+      },
       "AgentContextPayload": {
         "properties": {
           "capabilities": {
             "$ref": "#/components/schemas/AgentCapabilitySectionPayload"
+          },
+          "clock": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentClockPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "limits": {
             "$ref": "#/components/schemas/AgentLimitsPayload"
@@ -34418,6 +34450,9 @@
           },
           "timezone": {
             "type": "string"
+          },
+          "timezone_inherited": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -34491,6 +34526,9 @@
             "type": "boolean"
           },
           "host_timezone": {
+            "type": "string"
+          },
+          "inherited_timezone": {
             "type": "string"
           },
           "job_enabled": {
@@ -34745,6 +34783,15 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "fallback_timezone": {
+            "type": "string"
+          },
+          "fallback_timezone_source": {
+            "type": "string"
+          },
+          "host_timezone": {
+            "type": "string"
           },
           "http_host": {
             "type": "string"
@@ -35017,6 +35064,10 @@
           },
           "terminal": {
             "$ref": "#/components/schemas/SettingsTerminalPayload"
+          },
+          "timezone": {
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [

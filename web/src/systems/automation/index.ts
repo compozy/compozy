@@ -170,7 +170,7 @@ export type {
   AutomationFilterState,
 } from "./lib/automation-list-filters";
 // Hooks
-export { useAutomationTimeZone } from "./hooks/use-automation-time-zone";
+export { automationTimeZoneOf, useAutomationTimeZone } from "./hooks/use-automation-time-zone";
 export {
   useAutomationJob,
   useAutomationJobs,

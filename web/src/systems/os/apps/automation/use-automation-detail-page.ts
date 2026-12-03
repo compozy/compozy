@@ -24,6 +24,7 @@ import {
   type AutomationEntityKind,
   type AutomationRun,
   automationRunProject,
+  automationTimeZoneOf,
   toAutomationView,
   useAutomationEditor,
 } from "@/systems/automation";
@@ -186,7 +187,7 @@ function useAutomationDetailPresentation(
     profile: entity?.profile_name,
     enabled: Boolean(entity),
   });
-  const timeZone = settingsQuery.data?.config?.timezone?.trim() || undefined;
+  const timeZone = automationTimeZoneOf(settingsQuery.data);
   const runtimeUnavailable = automationUnavailableMessage(
     settingsQuery.data?.runtime ?? null,
     detailError

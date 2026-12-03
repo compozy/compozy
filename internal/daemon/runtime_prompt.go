@@ -95,6 +95,10 @@ func renderCompozyRuntimeEnvelope(startup session.StartupPromptContext) string {
 			"runtime guidance. Prefer Compozy-native tools when they are visible and callable; " +
 			"otherwise use Compozy CLI, HTTP, or UDS surfaces for Compozy runtime operations.\n\n",
 	)
+	builder.WriteString(
+		"Situation context timestamps are UTC. Its `clock` section gives the user's time zone, UTC offset, " +
+			"and local time; show times to the user in that zone.\n\n",
+	)
 	if startup.NativeToolsUnavailable {
 		builder.WriteString(
 			"Compozy native tools are unavailable in this runtime. Use authorized Compozy CLI, HTTP, or UDS surfaces. " +

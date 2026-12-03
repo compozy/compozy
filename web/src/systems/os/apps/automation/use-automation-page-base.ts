@@ -12,6 +12,7 @@ import {
   automationListLoopFilter,
   automationRouteHasActiveFilters,
   automationsStartView,
+  automationTimeZoneOf,
   type AutomationListTarget,
   type AutomationEditorSeed,
   type AutomationSource,
@@ -160,7 +161,7 @@ export function useAutomationPageBase(search: AutomationsRouteSearch = {}) {
     workspaceResolved: !pending,
     automationRuntime: settingsQuery.data?.runtime ?? null,
     /** The global automation time zone every listing sentence reads in. */
-    timeZone: settingsQuery.data?.config?.timezone?.trim() || undefined,
+    timeZone: automationTimeZoneOf(settingsQuery.data),
     clearFilters,
     enabledFilter: search.enabled ?? null,
     hasActiveFilters:

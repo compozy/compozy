@@ -4,6 +4,17 @@ package client
 
 import "time"
 
+// SessionWorkspaceFacetsPayload is a daemon API value.
+type SessionWorkspaceFacetsPayload struct {
+	WorkspaceID string                      `json:"workspace_id"`
+	Facets      SessionCatalogFacetsPayload `json:"facets"`
+}
+
+// SessionsResponse is a daemon API value.
+type SessionsResponse struct {
+	Sessions []SessionPayload `json:"sessions"`
+}
+
 // SetExtensionEnablementRequest is a daemon API value.
 type SetExtensionEnablementRequest struct {
 	Profile string `json:"profile"`
@@ -103,6 +114,7 @@ type SettingsAttentionResponse struct {
 type SettingsAutomationConfigPayload struct {
 	Enabled           bool            `json:"enabled"`
 	Timezone          string          `json:"timezone"`
+	TimezoneInherited bool            `json:"timezone_inherited,omitempty"`
 	MaxConcurrentJobs int             `json:"max_concurrent_jobs"`
 	DefaultFireLimit  FireLimitConfig `json:"default_fire_limit"`
 }
@@ -119,16 +131,17 @@ type SettingsAutomationResponse struct {
 
 // SettingsAutomationRuntimePayload is a daemon API value.
 type SettingsAutomationRuntimePayload struct {
-	HostTimezone     string     `json:"host_timezone,omitempty"`
-	Available        bool       `json:"available"`
-	Running          bool       `json:"running"`
-	SchedulerRunning bool       `json:"scheduler_running"`
-	JobTotal         int        `json:"job_total"`
-	JobEnabled       int        `json:"job_enabled"`
-	TriggerTotal     int        `json:"trigger_total"`
-	TriggerEnabled   int        `json:"trigger_enabled"`
-	NextFire         *time.Time `json:"next_fire,omitempty"`
-	LastSyncedAt     *time.Time `json:"last_synced_at,omitempty"`
+	HostTimezone      string     `json:"host_timezone,omitempty"`
+	InheritedTimezone string     `json:"inherited_timezone,omitempty"`
+	Available         bool       `json:"available"`
+	Running           bool       `json:"running"`
+	SchedulerRunning  bool       `json:"scheduler_running"`
+	JobTotal          int        `json:"job_total"`
+	JobEnabled        int        `json:"job_enabled"`
+	TriggerTotal      int        `json:"trigger_total"`
+	TriggerEnabled    int        `json:"trigger_enabled"`
+	NextFire          *time.Time `json:"next_fire,omitempty"`
+	LastSyncedAt      *time.Time `json:"last_synced_at,omitempty"`
 }
 
 // SettingsBusyInputPayload is a daemon API value.
@@ -190,18 +203,21 @@ type SettingsDaemonReloadTimeoutsPayload struct {
 
 // SettingsDaemonRuntimePayload is a daemon API value.
 type SettingsDaemonRuntimePayload struct {
-	Available      bool       `json:"available"`
-	Status         string     `json:"status,omitempty"`
-	PID            int        `json:"pid,omitzero"`
-	StartedAt      *time.Time `json:"started_at,omitempty"`
-	UptimeSeconds  int64      `json:"uptime_seconds"`
-	Socket         string     `json:"socket,omitempty"`
-	HTTPHost       string     `json:"http_host,omitempty"`
-	HTTPPort       int        `json:"http_port,omitzero"`
-	ActiveSessions int        `json:"active_sessions"`
-	ActiveAgents   int        `json:"active_agents"`
-	TotalSessions  int        `json:"total_sessions"`
-	Version        string     `json:"version,omitempty"`
+	Available              bool       `json:"available"`
+	Status                 string     `json:"status,omitempty"`
+	PID                    int        `json:"pid,omitzero"`
+	StartedAt              *time.Time `json:"started_at,omitempty"`
+	UptimeSeconds          int64      `json:"uptime_seconds"`
+	Socket                 string     `json:"socket,omitempty"`
+	HTTPHost               string     `json:"http_host,omitempty"`
+	HTTPPort               int        `json:"http_port,omitzero"`
+	ActiveSessions         int        `json:"active_sessions"`
+	ActiveAgents           int        `json:"active_agents"`
+	TotalSessions          int        `json:"total_sessions"`
+	Version                string     `json:"version,omitempty"`
+	HostTimezone           string     `json:"host_timezone,omitempty"`
+	FallbackTimezone       string     `json:"fallback_timezone,omitempty"`
+	FallbackTimezoneSource string     `json:"fallback_timezone_source,omitempty"`
 }
 
 // SettingsDefaultsPayload is a daemon API value.
@@ -284,6 +300,7 @@ type SettingsGeneralConfigPayload struct {
 	Redact           SettingsRedactPayload      `json:"redact"`
 	Terminal         SettingsTerminalPayload    `json:"terminal"`
 	Desktop          *SettingsDesktopPayload    `json:"desktop,omitzero"`
+	Timezone         *string                    `json:"timezone,omitempty"`
 }
 
 // SettingsGeneralResponse is a daemon API value.
@@ -429,16 +446,4 @@ type SettingsMCPApprovalPayload struct {
 	Profile     string    `json:"profile"`
 	State       string    `json:"state"`
 	ApprovedAt  time.Time `json:"approved_at,omitzero"`
-}
-
-// SettingsMCPApprovalRequest is a daemon API value.
-type SettingsMCPApprovalRequest struct {
-	WorkspaceID      string `json:"workspace_id"`
-	Profile          string `json:"profile,omitempty"`
-	DefinitionDigest string `json:"definition_digest"`
-}
-
-// SettingsMCPApprovalResponse is a daemon API value.
-type SettingsMCPApprovalResponse struct {
-	Approval SettingsMCPApprovalPayload `json:"approval"`
 }

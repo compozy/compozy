@@ -9298,8 +9298,14 @@ export interface components {
       page: components["schemas"]["CountedCursorPagePayload"];
       sessions_available: boolean;
     };
+    AgentClockPayload: {
+      now: string;
+      timezone: string;
+      utc_offset: string;
+    };
     AgentContextPayload: {
       capabilities: components["schemas"]["AgentCapabilitySectionPayload"];
+      clock?: components["schemas"]["AgentClockPayload"] | null;
       limits: components["schemas"]["AgentLimitsPayload"];
       provenance: components["schemas"]["AgentContextProvenancePayload"];
       self: components["schemas"]["AgentIdentityPayload"];
@@ -18572,6 +18578,7 @@ export interface components {
       enabled: boolean;
       max_concurrent_jobs: number;
       timezone: string;
+      timezone_inherited?: boolean;
     };
     SettingsAutomationResponse: {
       available_scopes: "user"[];
@@ -18599,6 +18606,7 @@ export interface components {
     SettingsAutomationRuntimePayload: {
       available: boolean;
       host_timezone?: string;
+      inherited_timezone?: string;
       job_enabled: number;
       job_total: number;
       /** Format: date-time */
@@ -18674,6 +18682,9 @@ export interface components {
       active_agents: number;
       active_sessions: number;
       available: boolean;
+      fallback_timezone?: string;
+      fallback_timezone_source?: string;
+      host_timezone?: string;
       http_host?: string;
       http_port?: number;
       pid?: number;
@@ -18749,6 +18760,7 @@ export interface components {
        */
       session_timeout: string;
       terminal: components["schemas"]["SettingsTerminalPayload"];
+      timezone?: string | null;
     };
     SettingsGeneralResponse: {
       actions: components["schemas"]["SettingsGeneralActionsPayload"];

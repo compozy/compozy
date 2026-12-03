@@ -467,6 +467,8 @@ the harness and never fall back to the operator CLI or direct file reads.
 
 Repeated `<current-available-skills>` or `<compozy-situation-context>` sections may be `unchanged`.
 Reuse the latest full section for that ACP session and workspace; live surfaces remain authoritative.
+Situation timestamps are UTC; the `clock` section carries the user's `timezone`, `utc_offset`, and
+local `now` every turn. Show times to the user in that zone.
 
 `metadata.compozy.when` offers a skill only when every gate family passes. `platforms` and
 `environments` match any value; `requires_tools` and `requires_capabilities` require all values.

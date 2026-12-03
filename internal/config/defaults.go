@@ -79,7 +79,6 @@ func DefaultWithHome(homePaths HomePaths) Config {
 		Tools:      DefaultToolsConfig(),
 		Automation: AutomationConfig{
 			Enabled:           true,
-			Timezone:          automationpkg.DefaultTimezone,
 			MaxConcurrentJobs: automationpkg.DefaultMaxConcurrentJobs,
 			DefaultFireLimit:  automationpkg.DefaultFireLimitConfig(),
 			Suggestions: AutomationSuggestionsConfig{

@@ -144,6 +144,7 @@ export type {
   AgentCatalogFacetsPayload,
   AgentCatalogItemPayload,
   AgentCatalogResponse,
+  AgentClockPayload,
   AgentContextPayload,
   AgentContextProvenancePayload,
   AgentContextResponse,

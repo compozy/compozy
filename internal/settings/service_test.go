@@ -4413,6 +4413,138 @@ func TestUpdateSectionRestartRequiredSections(t *testing.T) {
 	}
 }
 
+// Invariant: General writes defaults.timezone; Automation reports the effective schedule zone with
+// whether it inherits, clears an override on request, and keeps an unchanged zone sent back by a
+// client that predates timezone_inherited inherited. Owning layer: settings section update/read service.
+func TestUpdateSectionTimezones(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should write the global zone and let a cleared automation zone inherit it", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		service := testService(t, homePaths, Dependencies{})
+		cfg, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() error = %v", err)
+		}
+		general := generalSettingsFromConfig(&cfg)
+		general.Timezone = new("Europe/Paris")
+		if _, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
+			Section: SectionGeneral, General: &general,
+		}); err != nil {
+			t.Fatalf("UpdateSection(general) error = %v", err)
+		}
+		automation := automationSettingsFromConfig(&cfg)
+		automation.TimezoneInherited = true
+		if _, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
+			Section: SectionAutomation, Automation: &automation,
+		}); err != nil {
+			t.Fatalf("UpdateSection(automation) error = %v", err)
+		}
+
+		reloaded, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() after saves error = %v", err)
+		}
+		if reloaded.Defaults.Timezone != "Europe/Paris" || reloaded.Automation.Timezone != "" {
+			t.Fatalf("zones = defaults %q, automation %q; want Europe/Paris and unset",
+				reloaded.Defaults.Timezone, reloaded.Automation.Timezone)
+		}
+		envelope, err := service.GetSection(t.Context(), SectionRequest{Section: SectionAutomation})
+		if err != nil {
+			t.Fatalf("GetSection(automation) error = %v", err)
+		}
+		if got := envelope.Automation.Runtime.InheritedTimezone; got != "Europe/Paris" {
+			t.Fatalf("InheritedTimezone = %q, want Europe/Paris", got)
+		}
+		if got := envelope.Automation.Config; got.Timezone != "Europe/Paris" || !got.TimezoneInherited {
+			t.Fatalf(
+				"automation config zone = %q inherited %t, want Europe/Paris inherited",
+				got.Timezone, got.TimezoneInherited,
+			)
+		}
+	})
+
+	t.Run("Should report the Automation zone as the global fallback", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		override := strings.Replace(baseSettingsConfig(), "timezone = \"UTC\"", "timezone = \"Asia/Tokyo\"", 1)
+		writeFile(t, homePaths.ConfigFile, override)
+		service := testService(t, homePaths, Dependencies{})
+		envelope, err := service.GetSection(t.Context(), SectionRequest{Section: SectionGeneral})
+		if err != nil {
+			t.Fatalf("GetSection(general) error = %v", err)
+		}
+		runtime := envelope.General.Runtime
+		if runtime.FallbackTimezone != "Asia/Tokyo" ||
+			runtime.FallbackTimezoneSource != compozyconfig.TimezoneSourceAutomation {
+			t.Fatalf(
+				"fallback = %q from %q, want Asia/Tokyo from automation",
+				runtime.FallbackTimezone, runtime.FallbackTimezoneSource,
+			)
+		}
+	})
+
+	t.Run("Should report UTC to old clients and keep an unchanged round trip inherited", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		legacy := strings.Replace(baseSettingsConfig(), "timezone = \"UTC\"\n", "", 1)
+		if legacy == baseSettingsConfig() {
+			t.Fatal("base settings config no longer writes automation.timezone")
+		}
+		writeFile(t, homePaths.ConfigFile, legacy)
+		service := testService(t, homePaths, Dependencies{})
+		envelope, err := service.GetSection(t.Context(), SectionRequest{Section: SectionAutomation})
+		if err != nil {
+			t.Fatalf("GetSection(automation) error = %v", err)
+		}
+		read := envelope.Automation.Config
+		if read.Timezone != "UTC" || !read.TimezoneInherited {
+			t.Fatalf(
+				"automation config zone = %q inherited %t, want UTC inherited",
+				read.Timezone, read.TimezoneInherited,
+			)
+		}
+
+		// An old client omits timezone_inherited and sends back the zone it read.
+		roundTrip := read
+		roundTrip.TimezoneInherited = false
+		roundTrip.MaxConcurrentJobs = 6
+		if _, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
+			Section: SectionAutomation, Automation: &roundTrip,
+		}); err != nil {
+			t.Fatalf("UpdateSection(round trip) error = %v", err)
+		}
+		cfg, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() after round trip error = %v", err)
+		}
+		if cfg.Automation.Timezone != "" || cfg.Automation.MaxConcurrentJobs != 6 {
+			t.Fatalf("after round trip zone = %q jobs = %d, want unset and 6",
+				cfg.Automation.Timezone, cfg.Automation.MaxConcurrentJobs)
+		}
+
+		changed := roundTrip
+		changed.Timezone = "Asia/Tokyo"
+		if _, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
+			Section: SectionAutomation, Automation: &changed,
+		}); err != nil {
+			t.Fatalf("UpdateSection(new zone) error = %v", err)
+		}
+		cfg, err = compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() after new zone error = %v", err)
+		}
+		if cfg.Automation.Timezone != "Asia/Tokyo" {
+			t.Fatalf("automation.timezone = %q, want an Asia/Tokyo override", cfg.Automation.Timezone)
+		}
+	})
+}
+
 func TestUpdateSectionObservabilityPreservesOTelExportBlock(t *testing.T) {
 	t.Parallel()
 

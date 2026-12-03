@@ -11,6 +11,7 @@ const (
 	// session-runtime refinements of defaults.provider.
 	configDefaultsModelPath           = "defaults.model"
 	configDefaultsReasoningEffortPath = "defaults.reasoning_effort"
+	configDefaultsTimezonePath        = "defaults.timezone"
 	configProviderKey                 = "provider"
 	configToolKey                     = "tool"
 	configUDSKey                      = "uds"
@@ -37,6 +38,9 @@ type DefaultsConfig struct {
 	Provider        string `toml:"provider,omitempty"`
 	Model           string `toml:"model,omitempty"`
 	ReasoningEffort string `toml:"reasoning_effort,omitempty"`
+	// Timezone is the user's IANA time zone for CompozyOS as a whole. Read it
+	// through Config.UserTimezone and Config.AutomationTimezone.
+	Timezone string `toml:"timezone,omitempty"`
 }
 
 // ValidationError preserves the config path for agent-parseable validation failures.
@@ -44,6 +48,13 @@ type ValidationError struct {
 	Code    string
 	Path    string
 	Message string
+	// Err is the optional underlying cause, exposed through Unwrap.
+	Err error
+}
+
+// Unwrap returns the underlying cause, if any.
+func (e ValidationError) Unwrap() error {
+	return e.Err
 }
 
 func (e ValidationError) Error() string {

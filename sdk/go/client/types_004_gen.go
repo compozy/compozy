@@ -2,7 +2,21 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// AgentTaskFailRequest is a daemon API value.
+type AgentTaskFailRequest struct {
+	Error    string          `json:"error"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
+}
+
+// AgentTaskHeartbeatRequest is a daemon API value.
+type AgentTaskHeartbeatRequest struct {
+	LeaseSeconds int64 `json:"lease_seconds,omitzero"`
+}
 
 // AgentTaskLeaseResponse is a daemon API value.
 type AgentTaskLeaseResponse struct {
@@ -427,21 +441,4 @@ type BrowserPeersResponse struct {
 type BrowserSessionRequest struct {
 	Code         string `json:"code"`
 	CodeVerifier string `json:"code_verifier"`
-}
-
-// BrowserSessionResponse is a daemon API value.
-type BrowserSessionResponse struct {
-	SessionID string  `json:"session_id"`
-	ExpiresAt int64   `json:"expires_at"`
-	Scopes    []Scope `json:"scopes"`
-}
-
-// BrowserStatus is a daemon API value.
-type BrowserStatus struct {
-	State string `json:"state"`
-}
-
-// BrowserStreamTicketRequest is a daemon API value.
-type BrowserStreamTicketRequest struct {
-	Path string `json:"path"`
 }

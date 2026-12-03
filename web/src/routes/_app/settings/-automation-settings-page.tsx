@@ -3,7 +3,7 @@ import { useState, type Dispatch, type SetStateAction } from "react";
 import { Link } from "@tanstack/react-router";
 
 import { useSettingsAutomationPage } from "@/systems/settings/hooks/use-settings-automation-page";
-import { AutomationTimezonePicker } from "@/systems/settings/components/automation-timezone-picker";
+import { TimezonePicker } from "@/systems/settings/components/timezone-picker";
 import {
   SettingLinkRow,
   SettingsAdvancedFold,
@@ -79,7 +79,12 @@ export function AutomationSettingsPage() {
     >
       {!runtime.available ? <AutomationRuntimeUnavailable runtime={runtime} /> : null}
       <AutomationHero runtime={runtime} />
-      <EngineSection draft={draft} setDraft={setDraft} hostTimezone={runtime.host_timezone} />
+      <EngineSection
+        draft={draft}
+        setDraft={setDraft}
+        hostTimezone={runtime.host_timezone}
+        inheritedTimezone={runtime.inherited_timezone ?? "UTC"}
+      />
       <ManageSection runtime={runtime} />
       <SettingsAdvancedFold
         data-testid="settings-page-automation-advanced"
@@ -185,11 +190,29 @@ interface DraftSectionProps {
   setDraft: Dispatch<SetStateAction<AutomationConfig | null>>;
 }
 
+/** Why schedules use their zone: inherited from Settings › General, or an override that differs from the host. */
+function scheduleZoneDescription(
+  timezone: string,
+  inheritedTimezone: string,
+  hostTimezone?: string
+): string | undefined {
+  if (!timezone) {
+    return `Schedules use your CompozyOS time zone, ${inheritedTimezone}. Change it in General.`;
+  }
+  if (hostTimezone && timezone !== hostTimezone) {
+    return `Schedules use ${timezone}. The machine running CompozyOS uses ${hostTimezone}.`;
+  }
+  return undefined;
+}
+
 function EngineSection({
   draft,
   setDraft,
   hostTimezone,
-}: DraftSectionProps & { hostTimezone?: string }) {
+  inheritedTimezone,
+}: DraftSectionProps & { hostTimezone?: string; inheritedTimezone: string }) {
+  // The daemon reports the effective zone; an inherited zone shows as no override.
+  const override = draft.timezone_inherited ? "" : draft.timezone;
   return (
     <SettingsGroup title="Engine">
       <SettingsFieldRow
@@ -212,20 +235,25 @@ function EngineSection({
         data-testid="settings-page-automation-timezone"
         label="Schedule time zone"
         help="Scheduled automations use this time zone"
-        description={
-          hostTimezone && draft.timezone !== hostTimezone
-            ? `Schedules use ${draft.timezone}. The machine running CompozyOS uses ${hostTimezone}.`
-            : undefined
-        }
+        description={scheduleZoneDescription(override, inheritedTimezone, hostTimezone)}
         className="flex-wrap"
         control={
-          <AutomationTimezonePicker
-            value={draft.timezone}
+          <TimezonePicker
+            aria-label="Schedule time zone"
+            data-testid="settings-page-automation-timezone-picker"
+            value={override}
             hostTimezone={hostTimezone}
+            inheritedTimezone={inheritedTimezone}
+            inheritLabel={`Use your CompozyOS time zone (${inheritedTimezone})`}
             onChange={timezone =>
               setDraft(prev => {
                 const current = prev ?? draft;
-                return { ...current, timezone };
+                // Picking the inherited zone while inheriting keeps inheriting, as the daemon does.
+                const inherit =
+                  !timezone || (current.timezone_inherited && timezone === inheritedTimezone);
+                return inherit
+                  ? { ...current, timezone: inheritedTimezone, timezone_inherited: true }
+                  : { ...current, timezone, timezone_inherited: false };
               })
             }
           />

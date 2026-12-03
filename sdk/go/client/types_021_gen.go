@@ -4,6 +4,16 @@ package client
 
 import "time"
 
+// SessionFileEntryPayload is a daemon API value.
+type SessionFileEntryPayload struct {
+	Path string          `json:"path"`
+	Name string          `json:"name"`
+	Kind SessionFileKind `json:"kind"`
+}
+
+// SessionFileKind is a daemon API value.
+type SessionFileKind string
+
 // SessionFilesResponse is a daemon API value.
 type SessionFilesResponse struct {
 	Entries   []SessionFileEntryPayload `json:"entries"`
@@ -436,15 +446,4 @@ type SessionPayload struct {
 	Health                   *SessionHealthPayload            `json:"health,omitzero"`
 	CreatedAt                time.Time                        `json:"created_at"`
 	UpdatedAt                time.Time                        `json:"updated_at"`
-}
-
-// SessionPresenceRequest is a daemon API value.
-type SessionPresenceRequest struct {
-	Visible bool   `json:"visible"`
-	LeaseID string `json:"lease_id,omitempty"`
-}
-
-// SessionPresenceResponse is a daemon API value.
-type SessionPresenceResponse struct {
-	LeaseID string `json:"lease_id"`
 }

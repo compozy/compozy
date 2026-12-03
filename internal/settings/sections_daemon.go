@@ -12,6 +12,7 @@ const (
 	sectionsTerminalKey       = "terminal"
 	sectionsDesktopKey        = "desktop"
 	sectionsEditorCommandKey  = "editor_command"
+	sectionsTimezoneKey       = "timezone"
 )
 
 func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []string {
@@ -55,6 +56,9 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	changed = append(changed, diffTerminalSettings(cfg.Terminal, desired.Terminal)...)
 	if desired.Desktop != nil && cfg.Desktop.EditorCommand != desired.Desktop.EditorCommand {
 		changed = append(changed, sectionsDesktopKey+"."+sectionsEditorCommandKey)
+	}
+	if desired.Timezone != nil && cfg.Defaults.Timezone != *desired.Timezone {
+		changed = append(changed, sectionsDefaultsKey+"."+sectionsTimezoneKey)
 	}
 	return changed
 }
@@ -113,6 +117,12 @@ func applyGeneralSettings(editor *compozyconfig.OverlayEditor, settings GeneralS
 			[]string{sectionsDesktopKey, sectionsEditorCommandKey},
 			settings.Desktop.EditorCommand,
 		); err != nil {
+			return err
+		}
+	}
+	if settings.Timezone != nil {
+		timezonePath := []string{sectionsDefaultsKey, sectionsTimezoneKey}
+		if err := setOrDeleteValue(editor, timezonePath, *settings.Timezone); err != nil {
 			return err
 		}
 	}

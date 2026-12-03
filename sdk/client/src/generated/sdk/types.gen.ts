@@ -321,8 +321,15 @@ export type AgentCatalogResponse = {
   sessions_available: boolean;
 };
 
+export type AgentClockPayload = {
+  now: string;
+  timezone: string;
+  utc_offset: string;
+};
+
 export type AgentContextPayload = {
   capabilities: AgentCapabilitySectionPayload;
+  clock?: AgentClockPayload | null;
   limits: AgentLimitsPayload;
   provenance: AgentContextProvenancePayload;
   self: AgentIdentityPayload;
@@ -9433,6 +9440,7 @@ export type SettingsAutomationConfigPayload = {
   enabled: boolean;
   max_concurrent_jobs: number;
   timezone: string;
+  timezone_inherited?: boolean;
 };
 
 export type SettingsAutomationResponse = {
@@ -9460,6 +9468,7 @@ export type SettingsAutomationResponse = {
 export type SettingsAutomationRuntimePayload = {
   available: boolean;
   host_timezone?: string;
+  inherited_timezone?: string;
   job_enabled: number;
   job_total: number;
   last_synced_at?: string | null;
@@ -9537,6 +9546,9 @@ export type SettingsDaemonRuntimePayload = {
   active_agents: number;
   active_sessions: number;
   available: boolean;
+  fallback_timezone?: string;
+  fallback_timezone_source?: string;
+  host_timezone?: string;
   http_host?: string;
   http_port?: number;
   pid?: number;
@@ -9624,6 +9636,7 @@ export type SettingsGeneralConfigPayload = {
    */
   session_timeout: string;
   terminal: SettingsTerminalPayload;
+  timezone?: string | null;
 };
 
 export type SettingsGeneralResponse = {
