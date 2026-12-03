@@ -42,8 +42,12 @@ func requestLoggingMiddleware(logger *slog.Logger) gin.HandlerFunc {
 		started := time.Now()
 		c.Next()
 
+		level := requestLogLevel(c.Request.Method, c.Writer.Status())
+		if !logger.Enabled(c.Request.Context(), level) {
+			return
+		}
 		logger.Log(
-			c.Request.Context(), requestLogLevel(c.Request.Method, c.Writer.Status()),
+			c.Request.Context(), level,
 			"httpapi: request",
 			"method", c.Request.Method,
 			"path", c.FullPath(),

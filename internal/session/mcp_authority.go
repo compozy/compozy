@@ -72,7 +72,7 @@ func PopulateEffectiveMCPAuthority(ctx context.Context, resolver MCPAuthorityRes
 	if err != nil {
 		return err
 	}
-	info.Lineage = store.CloneSessionLineage(store.NormalizeSessionLineage(info.ID, info.Lineage))
+	info.Lineage = store.NormalizeSessionLineage(info.ID, info.Lineage)
 	info.Lineage.EffectiveMCPServers = append([]string{}, policy.MCPServers...)
 	return nil
 }
@@ -89,7 +89,7 @@ func (m *Manager) MCPAuthorityReadContext(ctx context.Context) context.Context {
 
 func (m *Manager) decorateMCPAuthority(ctx context.Context, info *Info) {
 	if err := m.populateEffectiveMCPAuthority(ctx, info); err != nil {
-		info.Lineage = store.CloneSessionLineage(store.NormalizeSessionLineage(info.ID, info.Lineage))
+		info.Lineage = store.NormalizeSessionLineage(info.ID, info.Lineage)
 		info.Lineage.EffectiveMCPServers = []string{}
 		if errors.Is(err, context.Canceled) {
 			return
@@ -109,7 +109,7 @@ func (m *Manager) decorateMCPAuthorities(ctx context.Context, infos []*Info, row
 			continue
 		}
 		if rows.archived(info) {
-			info.Lineage = store.CloneSessionLineage(store.NormalizeSessionLineage(info.ID, info.Lineage))
+			info.Lineage = store.NormalizeSessionLineage(info.ID, info.Lineage)
 			info.Lineage.EffectiveMCPServers = []string{}
 			continue
 		}

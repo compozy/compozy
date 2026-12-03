@@ -1,8 +1,11 @@
 package tools
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
 
 	"github.com/compozy/compozy/internal/toolmeta"
 )
@@ -55,6 +58,109 @@ type Descriptor struct {
 	Toolsets                    []ToolsetID `json:"toolsets,omitempty"`
 	Tags                        []string    `json:"tags,omitempty"`
 	SearchHints                 []string    `json:"search_hints,omitempty"`
+}
+
+// DescriptorEqual reports exact value equality between two descriptors without reflection on schemas.
+func DescriptorEqual(a, b *Descriptor) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if a.ID != b.ID ||
+		!backendRefEqual(&a.Backend, &b.Backend) ||
+		a.Description != b.Description ||
+		a.InputSchemaDigest != b.InputSchemaDigest ||
+		a.OutputSchemaDigest != b.OutputSchemaDigest ||
+		a.Source != b.Source ||
+		a.Visibility != b.Visibility ||
+		a.Risk != b.Risk ||
+		a.mcpReadOnlyOverride != b.mcpReadOnlyOverride ||
+		a.mcpReadOnlyOperatorOverride != b.mcpReadOnlyOperatorOverride ||
+		a.ReadOnly != b.ReadOnly ||
+		a.Destructive != b.Destructive ||
+		a.OpenWorld != b.OpenWorld ||
+		a.RequiresInteraction != b.RequiresInteraction ||
+		a.ConcurrencySafe != b.ConcurrencySafe {
+		return false
+	}
+	if (a.InputSchema == nil) != (b.InputSchema == nil) || !bytes.Equal(a.InputSchema, b.InputSchema) {
+		return false
+	}
+	if (a.OutputSchema == nil) != (b.OutputSchema == nil) || !bytes.Equal(a.OutputSchema, b.OutputSchema) {
+		return false
+	}
+	if (a.Toolsets == nil) != (b.Toolsets == nil) || !slices.Equal(a.Toolsets, b.Toolsets) {
+		return false
+	}
+	if (a.Tags == nil) != (b.Tags == nil) || !slices.Equal(a.Tags, b.Tags) {
+		return false
+	}
+	if (a.SearchHints == nil) != (b.SearchHints == nil) || !slices.Equal(a.SearchHints, b.SearchHints) {
+		return false
+	}
+	if !toolPresentationEqual(a.ToolPresentation, b.ToolPresentation) {
+		return false
+	}
+	return toolExecutionMetadataEqual(a.ToolExecutionMetadata, b.ToolExecutionMetadata)
+}
+
+// DescriptorsEqual reports exact element-wise equality between two descriptor slices.
+func DescriptorsEqual(a, b []Descriptor) bool {
+	if len(a) != len(b) || (a == nil) != (b == nil) {
+		return false
+	}
+	for i := range a {
+		if !DescriptorEqual(&a[i], &b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func backendRefEqual(a, b *BackendRef) bool {
+	return a.Kind == b.Kind &&
+		a.ExtensionID == b.ExtensionID &&
+		a.Handler == b.Handler &&
+		a.MCPServer == b.MCPServer &&
+		a.MCPTool == b.MCPTool &&
+		a.NativeName == b.NativeName &&
+		(a.RequiresCapabilities == nil) == (b.RequiresCapabilities == nil) &&
+		slices.Equal(a.RequiresCapabilities, b.RequiresCapabilities)
+}
+
+func toolPresentationEqual(a, b *ToolPresentation) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func toolExecutionMetadataEqual(a, b *ToolExecutionMetadata) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if a.ReservedWorkspacePartition != b.ReservedWorkspacePartition ||
+		a.MaxResultBytes != b.MaxResultBytes ||
+		a.Idempotent != b.Idempotent ||
+		a.InputErrorCode != b.InputErrorCode ||
+		a.RemoteScope != b.RemoteScope {
+		return false
+	}
+	if a.OutputViews != b.OutputViews && !reflect.DeepEqual(a.OutputViews, b.OutputViews) {
+		return false
+	}
+	if a.computerInput != b.computerInput && !reflect.DeepEqual(a.computerInput, b.computerInput) {
+		return false
+	}
+	return true
 }
 
 // Descriptor converts a cold resource into the runtime descriptor shape.

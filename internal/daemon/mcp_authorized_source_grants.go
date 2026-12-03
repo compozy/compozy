@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"strings"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/resources"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -37,11 +39,24 @@ func operatorConsentedSourceGrants(
 		}
 	}
 	if state.toolCatalog != nil {
-		for _, record := range state.toolCatalog.Snapshot() {
-			if record.Owner.Kind != extensionResourceOwnerKind {
-				continue
+		type extensionCandidate struct {
+			id      string
+			ownerID string
+			scope   resources.ResourceScope
+		}
+		var candidates []extensionCandidate
+		state.toolCatalog.Visit(func(record *resources.Record[toolspkg.Tool]) bool {
+			if record.Owner.Kind == extensionResourceOwnerKind {
+				candidates = append(candidates, extensionCandidate{
+					id:      record.ID,
+					ownerID: record.Owner.ID,
+					scope:   record.Scope,
+				})
 			}
-			profileID, workspaceID, err := mcpResourceProjectionOwner(ctx, state, record.Scope)
+			return true
+		})
+		for _, candidate := range candidates {
+			profileID, workspaceID, err := mcpResourceProjectionOwner(ctx, state, candidate.scope)
 			if err != nil {
 				return nil, err
 			}
@@ -51,7 +66,7 @@ func operatorConsentedSourceGrants(
 			}
 			grants = append(
 				grants,
-				toolspkg.SourceGrant{Kind: toolspkg.SourceExtension, Owner: record.Owner.ID, ResourceID: record.ID},
+				toolspkg.SourceGrant{Kind: toolspkg.SourceExtension, Owner: candidate.ownerID, ResourceID: candidate.id},
 			)
 		}
 	}
@@ -72,10 +87,9 @@ func mcpResourceLogicalNames(state *bootState) map[string]string {
 		return nil
 	}
 	names := make(map[string]string)
-	records := state.mcpServerCatalog.Snapshot()
-	for i := range records {
-		record := &records[i]
+	state.mcpServerCatalog.Visit(func(record *resources.Record[compozyconfig.MCPServer]) bool {
 		names[record.ID] = strings.TrimSpace(record.Spec.Name)
-	}
+		return true
+	})
 	return names
 }

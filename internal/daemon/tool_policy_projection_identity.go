@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"sync/atomic"
@@ -422,18 +420,11 @@ func (r *nativeToolPolicyResolver) observeProjectionDefinition(
 	if err != nil || definition.path == "" {
 		return id, err
 	}
-	body, err := os.ReadFile(definition.path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return projectionDefinitionIdentity{}, err
-	}
-	id.heartbeat = authorityBodyDigest(body, err)
-	dir, err := filepath.EvalSymlinks(filepath.Dir(definition.path))
-	if errors.Is(err, os.ErrNotExist) {
-		return id, nil
-	}
+	heartbeatDigest, dir, err := r.observeHeartbeatFile(definition.path)
 	if err != nil {
 		return projectionDefinitionIdentity{}, err
 	}
+	id.heartbeat = heartbeatDigest
 	id.path = dir
 	return id, nil
 }

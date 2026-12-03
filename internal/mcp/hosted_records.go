@@ -9,8 +9,6 @@ import (
 
 	"fmt"
 
-	"reflect"
-
 	"slices"
 	"strings"
 	"sync"
@@ -113,6 +111,17 @@ func (s *HostedService) recordForBind(
 }
 
 func (s *HostedService) projection(ctx context.Context, record *hostedBindRecord) (HostedProjectionResponse, error) {
+	response, err := s.projectionReadOnly(ctx, record)
+	if err != nil {
+		return HostedProjectionResponse{}, err
+	}
+	// One-shot readers receive a private copy because the cache shares its snapshots.
+	return cloneHostedProjectionResponse(response), nil
+}
+
+func (s *HostedService) projectionReadOnly(
+	ctx context.Context, record *hostedBindRecord,
+) (HostedProjectionResponse, error) {
 	if record == nil {
 		return HostedProjectionResponse{}, ErrHostedBindNotFound
 	}
@@ -120,12 +129,7 @@ func (s *HostedService) projection(ctx context.Context, record *hostedBindRecord
 	if registry == nil {
 		return HostedProjectionResponse{}, ErrHostedRegistryRequired
 	}
-	response, err := s.projectionForGeneration(ctx, record, registry, buildHostedProjection)
-	if err != nil {
-		return HostedProjectionResponse{}, err
-	}
-	// One-shot readers receive a private copy because the cache shares its snapshots.
-	return cloneHostedProjectionResponse(response), nil
+	return s.projectionForGeneration(ctx, record, registry, buildHostedProjection)
 }
 
 // hostedProjectionResponse returns isolated, ID-sorted views and a digest over their canonical empty form.
@@ -134,13 +138,16 @@ func hostedProjectionResponse(views []tools.ToolView, memo *hostedProjectionDige
 	if len(sorted) == 0 {
 		sorted = nil
 	}
-	slices.SortFunc(sorted, func(left, right tools.ToolView) int {
+	compareToolViewID := func(left, right tools.ToolView) int {
 		return strings.Compare(left.Descriptor.ID.String(), right.Descriptor.ID.String())
-	})
+	}
+	if !slices.IsSortedFunc(sorted, compareToolViewID) {
+		slices.SortFunc(sorted, compareToolViewID)
+	}
 	return HostedProjectionResponse{
 		Catalog: tools.NewAdvertisedCatalog(sorted),
 		Tools:   sorted,
-		Digest:  memo.digestFor(sorted),
+		Digest:  memo.digestForOwned(sorted),
 	}
 }
 
@@ -152,21 +159,75 @@ type hostedProjectionDigestMemo struct {
 
 // digestFor synchronizes exact-view digest reuse and never caches a failed encoding.
 func (m *hostedProjectionDigestMemo) digestFor(views []tools.ToolView) string {
+	return m.digestForViewSlice(views, false)
+}
+
+// digestForOwned stores an already-isolated immutable view slice without cloning it a second time.
+func (m *hostedProjectionDigestMemo) digestForOwned(views []tools.ToolView) string {
+	return m.digestForViewSlice(views, true)
+}
+
+func (m *hostedProjectionDigestMemo) digestForViewSlice(views []tools.ToolView, owned bool) string {
 	if m == nil {
 		return hostedProjectionDigest(views)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// Complete equality avoids repeated JSON schema encoding without omitting present or future view fields.
-	if m.digest != "" && reflect.DeepEqual(m.views, views) {
+	if m.digest != "" && toolViewsEqual(m.views, views) {
 		return m.digest
 	}
 	digest := hostedProjectionDigest(views)
 	if digest != "" {
-		m.views = cloneToolViews(views)
+		if owned {
+			m.views = views
+		} else {
+			m.views = cloneToolViews(views)
+		}
 		m.digest = digest
 	}
 	return digest
+}
+
+func toolViewsEqual(a, b []tools.ToolView) bool {
+	if len(a) != len(b) || (a == nil) != (b == nil) {
+		return false
+	}
+	for i := range a {
+		if !toolViewEqual(&a[i], &b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func toolViewEqual(a, b *tools.ToolView) bool {
+	if !tools.DescriptorEqual(&a.Descriptor, &b.Descriptor) {
+		return false
+	}
+	if a.Availability.Registered != b.Availability.Registered ||
+		a.Availability.Enabled != b.Availability.Enabled ||
+		a.Availability.Available != b.Availability.Available ||
+		a.Availability.Authorized != b.Availability.Authorized ||
+		a.Availability.Executable != b.Availability.Executable ||
+		a.Availability.Conflicted != b.Availability.Conflicted ||
+		(a.Availability.ReasonCodes == nil) != (b.Availability.ReasonCodes == nil) ||
+		!slices.Equal(a.Availability.ReasonCodes, b.Availability.ReasonCodes) {
+		return false
+	}
+	return a.Decision.VisibleToOperator == b.Decision.VisibleToOperator &&
+		a.Decision.VisibleToSession == b.Decision.VisibleToSession &&
+		a.Decision.Callable == b.Decision.Callable &&
+		a.Decision.ApprovalRequired == b.Decision.ApprovalRequired &&
+		a.Decision.SystemPermissionMode == b.Decision.SystemPermissionMode &&
+		a.Decision.SessionPolicyResult == b.Decision.SessionPolicyResult &&
+		a.Decision.AgentPolicyResult == b.Decision.AgentPolicyResult &&
+		a.Decision.RegistryPolicyResult == b.Decision.RegistryPolicyResult &&
+		a.Decision.SourcePolicyResult == b.Decision.SourcePolicyResult &&
+		a.Decision.AvailabilityResult == b.Decision.AvailabilityResult &&
+		a.Decision.HookResult == b.Decision.HookResult &&
+		(a.Decision.ReasonCodes == nil) == (b.Decision.ReasonCodes == nil) &&
+		slices.Equal(a.Decision.ReasonCodes, b.Decision.ReasonCodes)
 }
 
 func (s *HostedService) validatePeer(peer PeerInfo) error {

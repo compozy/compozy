@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/compozy/compozy/internal/filesnap"
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
@@ -148,6 +149,18 @@ func (r *Resolver) rollbackUpdateWorkspace(ctx context.Context, ws Workspace) er
 	return r.store.UpdateWorkspace(rollbackCtx, ws)
 }
 
+// ListRegistrations returns every registered workspace from the store without running filesystem reconciliation.
+func (r *Resolver) ListRegistrations(ctx context.Context) ([]Workspace, error) {
+	if err := checkContext(ctx); err != nil {
+		return nil, err
+	}
+	workspaces, err := r.store.ListWorkspaces(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("workspace: list workspaces: %w", err)
+	}
+	return cloneWorkspaces(workspaces), nil
+}
+
 // List returns every registered workspace in stable store order.
 func (r *Resolver) List(ctx context.Context) ([]Workspace, error) {
 	if err := checkContext(ctx); err != nil {
@@ -212,7 +225,7 @@ func (r *Resolver) resolveRegistration(ctx context.Context, ref string) (Workspa
 	if err != nil {
 		return ws, Identity{}, err
 	}
-	identity, err := ensureIdentity(ctx, refreshed.RootDir, r.now, NewWorkspaceID)
+	identity, err := ensureIdentityAtCanonicalRoot(ctx, refreshed.RootDir, r.now, NewWorkspaceID, r)
 	return refreshed, identity, err
 }
 
@@ -392,13 +405,39 @@ func (r *Resolver) refreshRootDir(ctx context.Context, ws Workspace) (Workspace,
 		return Workspace{}, fmt.Errorf("workspace: workspace root %q is not a directory", rootDir)
 	}
 
-	canonicalDir, err := filepath.EvalSymlinks(rootDir)
-	if err != nil {
-		return Workspace{}, wrapRootAccessError("evaluate", rootDir, err)
+	var canonicalDir string
+	rootSnap := filesnap.FromInfo(rootDir, info)
+	now := r.now()
+	if r.snapshotTTL > 0 {
+		r.mu.RLock()
+		cached, ok := r.rootCanonicalCache[rootDir]
+		r.mu.RUnlock()
+		if ok && cached.snap.Equal(rootSnap) && !now.Before(cached.validatedAt) && now.Sub(cached.validatedAt) < r.snapshotTTL {
+			canonicalDir = cached.canonical
+		}
 	}
-	canonicalDir, err = filepath.Abs(canonicalDir)
-	if err != nil {
-		return Workspace{}, fmt.Errorf("workspace: resolve workspace root %q: %w", canonicalDir, err)
+	if canonicalDir == "" {
+		evaluated, evalErr := filepath.EvalSymlinks(rootDir)
+		if evalErr != nil {
+			return Workspace{}, wrapRootAccessError("evaluate", rootDir, evalErr)
+		}
+		absDir, absErr := filepath.Abs(evaluated)
+		if absErr != nil {
+			return Workspace{}, fmt.Errorf("workspace: resolve workspace root %q: %w", evaluated, absErr)
+		}
+		canonicalDir = absDir
+		if r.snapshotTTL > 0 {
+			r.mu.Lock()
+			if r.rootCanonicalCache == nil {
+				r.rootCanonicalCache = make(map[string]cachedCanonicalRoot)
+			}
+			r.rootCanonicalCache[rootDir] = cachedCanonicalRoot{
+				snap:        rootSnap,
+				canonical:   canonicalDir,
+				validatedAt: now,
+			}
+			r.mu.Unlock()
+		}
 	}
 
 	if canonicalDir == rootDir {

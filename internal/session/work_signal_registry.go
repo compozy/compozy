@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +11,39 @@ import (
 
 	"github.com/compozy/compozy/internal/diagnostics"
 )
+
+type workInspectionCacheKey struct{}
+
+// WorkInspectionCache stores per-session ephemeral lookups shared across sources within one Inspect call.
+type WorkInspectionCache struct {
+	values map[any]any
+}
+
+// WorkInspectionCacheFromContext returns the active inspection cache, if Inspect attached one.
+func WorkInspectionCacheFromContext(ctx context.Context) *WorkInspectionCache {
+	cache, _ := ctx.Value(workInspectionCacheKey{}).(*WorkInspectionCache)
+	return cache
+}
+
+// Get retrieves a cached lookup value for key.
+func (c *WorkInspectionCache) Get(key any) (any, bool) {
+	if c == nil || c.values == nil {
+		return nil, false
+	}
+	v, ok := c.values[key]
+	return v, ok
+}
+
+// Set stores a lookup value for key during the active inspection.
+func (c *WorkInspectionCache) Set(key any, value any) {
+	if c == nil {
+		return
+	}
+	if c.values == nil {
+		c.values = make(map[any]any, 4)
+	}
+	c.values[key] = value
+}
 
 // WorkSignalSource binds a known kind to its authoritative inspection adapter.
 type WorkSignalSource struct {
@@ -32,6 +64,7 @@ func (f SignalSourceFunc) Signals(ctx context.Context, id string) ([]WorkSignal,
 type WorkSignalRegistry struct {
 	mu      sync.RWMutex
 	sources map[WorkSignalKind]SignalSource
+	ordered []WorkSignalSource
 }
 
 func NewWorkSignalRegistry(sources ...WorkSignalSource) *WorkSignalRegistry {
@@ -46,6 +79,13 @@ func (r *WorkSignalRegistry) Register(sources ...WorkSignalSource) {
 	for _, source := range sources {
 		r.sources[source.Kind] = source.Source
 	}
+	names := WorkSignalKindValues()
+	ordered := make([]WorkSignalSource, len(names))
+	for i, name := range names {
+		kind := WorkSignalKind(name)
+		ordered[i] = WorkSignalSource{Kind: kind, Source: r.sources[kind]}
+	}
+	r.ordered = ordered
 }
 
 // hasExternalSources distinguishes daemon-composed supervision from a standalone
@@ -68,12 +108,25 @@ func (r *WorkSignalRegistry) hasExternalSources() bool {
 // Inspect reports unknown sources explicitly; no failed inspection renews a signal.
 func (r *WorkSignalRegistry) Inspect(ctx context.Context, id string, now time.Time) *SupervisionState {
 	r.mu.RLock()
-	sources := maps.Clone(r.sources)
+	ordered := r.ordered
 	r.mu.RUnlock()
-	state := CloneSupervisionState(nil)
-	for _, name := range WorkSignalKindValues() {
-		kind := WorkSignalKind(name)
-		source := sources[kind]
+	if len(ordered) == 0 {
+		names := WorkSignalKindValues()
+		ordered = make([]WorkSignalSource, len(names))
+		for i, name := range names {
+			ordered[i] = WorkSignalSource{Kind: WorkSignalKind(name)}
+		}
+	}
+	if WorkInspectionCacheFromContext(ctx) == nil {
+		ctx = context.WithValue(ctx, workInspectionCacheKey{}, &WorkInspectionCache{})
+	}
+	state := &SupervisionState{
+		WorkSignals: []WorkSignal{},
+		Sources:     make([]SignalSourceState, 0, len(ordered)),
+	}
+	for _, entry := range ordered {
+		kind := entry.Kind
+		source := entry.Source
 		if source == nil {
 			state.Sources = append(state.Sources, SignalSourceState{
 				Kind: kind, State: signalSourceUnknown, Error: "source is not configured",
