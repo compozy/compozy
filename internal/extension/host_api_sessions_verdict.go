@@ -51,17 +51,8 @@ func (h *HostAPIHandler) handleSessionsVerdict(ctx context.Context, raw json.Raw
 	if opts.Workspace == "" {
 		opts.Scope = workspacepkg.ScopeUser
 	}
-	if h.verdictPolicy != nil {
-		if err := h.verdictPolicy(runCtx, &opts, strings.TrimSpace(p.Agent)); err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return nil, verdictRPCError(err)
-			}
-			return nil, invalidParamsRPCError(err)
-		}
-		// The policy narrows the runtime but never relaxes the verdict envelope.
-		opts.Type = session.SessionTypeSystem
-		opts.RuntimeMode = session.RuntimeModeVerdictOnly
-		opts.Permissions = config.PermissionModeDenyAll
+	if err := h.applyVerdictPolicy(runCtx, &opts, strings.TrimSpace(p.Agent)); err != nil {
+		return nil, err
 	}
 	start := time.Now()
 	id := ""
@@ -108,6 +99,27 @@ func validateVerdictParams(p extensioncontract.SessionsVerdictParams) error {
 		p.TimeoutMS < 0 || p.TimeoutMS > 1800000 || p.MaxTokens < 0 {
 		return invalidParamsRPCError(errors.New("invalid verdict parameters"))
 	}
+	return nil
+}
+
+func (h *HostAPIHandler) applyVerdictPolicy(
+	ctx context.Context,
+	opts *session.CreateOpts,
+	agentName string,
+) error {
+	if h.verdictPolicy == nil {
+		return nil
+	}
+	if err := h.verdictPolicy(ctx, opts, agentName); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return verdictRPCError(err)
+		}
+		return invalidParamsRPCError(err)
+	}
+	// The policy narrows the runtime but never relaxes the verdict envelope.
+	opts.Type = session.SessionTypeSystem
+	opts.RuntimeMode = session.RuntimeModeVerdictOnly
+	opts.Permissions = config.PermissionModeDenyAll
 	return nil
 }
 

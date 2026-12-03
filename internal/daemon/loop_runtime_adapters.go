@@ -133,7 +133,11 @@ func (r *loopGateJudgeRunner) Judge(
 	// treated caller cancellation as an ordinary teardown, not as a judge failure,
 	// and it stops with CauseUserRequested either way. Exact comparison keeps a
 	// joined cleanup failure visible instead of swallowing it.
-	if errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
+	// A revoked judge is a clean join for the Loop contract only when the
+	// cancellation is bare (the runner's own ctx.Err). A wrapped cancellation
+	// from Create/PromptWithOpts is a failure the revoker must see: the exact
+	// comparison is deliberate, and errors.Is would swallow it.
+	if runErr == context.Canceled || runErr == context.DeadlineExceeded {
 		runErr = nil
 	}
 	// The Loop owns its judge record: a teardown failure must reach the revoker
