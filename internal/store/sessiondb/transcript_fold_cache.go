@@ -23,13 +23,15 @@ const maxCachedTranscriptFolds = 2
 // transaction commits; a fold taken by a failed attempt is discarded. Reuse is
 // also fenced by generation, which changes atomically on archive, clear, and rewind.
 type transcriptFoldCache struct {
-	generation int64
-	folds      []*transcript.EntryFold
-	staged     []*transcript.EntryFold
+	generation            int64
+	lastCommittedSequence int64
+	folds                 []*transcript.EntryFold
+	staged                []*transcript.EntryFold
 }
 
 func (c *transcriptFoldCache) reset() {
 	c.generation = 0
+	c.lastCommittedSequence = 0
 	c.folds = nil
 	c.staged = nil
 }
@@ -39,8 +41,20 @@ func (c *transcriptFoldCache) begin() {
 	c.staged = nil
 }
 
+// abort discards staged folds and clears the sequential-commit fast path after an aborted write.
+func (c *transcriptFoldCache) abort() {
+	c.staged = nil
+	c.lastCommittedSequence = 0
+}
+
 // commit publishes the folds staged by the committed write.
-func (c *transcriptFoldCache) commit() {
+func (c *transcriptFoldCache) commit(generation int64, lastSequence int64) {
+	if c.generation != generation {
+		c.generation = generation
+	}
+	if lastSequence > 0 {
+		c.lastCommittedSequence = lastSequence
+	}
 	c.folds = append(c.staged, c.folds...)
 	c.staged = nil
 	if len(c.folds) > maxCachedTranscriptFolds {
@@ -78,20 +92,33 @@ func (s *SessionDB) prepareAssistantEntry(
 	ctx context.Context,
 	tx projectionDB,
 	generation int64,
+	nextSequence int64,
 	identity transcript.EntryIdentity,
 	added []store.SessionEvent,
+	addedDecoded []*transcript.DecodedEvent,
 ) (*transcript.Entry, int, []sqlcgen.UpsertTranscriptEntryPartParams, error) {
-	fold, err := s.extendCachedFold(ctx, tx, generation, identity)
+	fold, err := s.extendCachedFold(ctx, tx, generation, nextSequence, identity)
 	if err != nil {
 		return nil, 0, nil, err
 	}
+	useDecoded := len(addedDecoded) == len(added)
 	if fold == nil {
-		fold, added, err = s.restorePartFold(ctx, tx, identity, added)
+		var merged []store.SessionEvent
+		fold, merged, err = s.restorePartFold(ctx, tx, identity, added)
 		if err != nil {
 			return nil, 0, nil, err
 		}
+		if len(merged) != len(added) {
+			useDecoded = false
+			added = merged
+		}
 	}
-	changes, err := fold.AppendPartChanges(added)
+	var changes []transcript.ProjectedPartChange
+	if useDecoded {
+		changes, err = fold.AppendDecodedPartChanges(addedDecoded)
+	} else {
+		changes, err = fold.AppendPartChanges(added)
+	}
 	if err != nil {
 		return nil, 0, nil, fmt.Errorf("store: extend prepared transcript entry %q: %w", identity.Key, err)
 	}
@@ -108,11 +135,20 @@ func (s *SessionDB) extendCachedFold(
 	ctx context.Context,
 	tx projectionDB,
 	generation int64,
+	nextSequence int64,
 	identity transcript.EntryIdentity,
 ) (*transcript.EntryFold, error) {
+	lastCommitted := s.transcriptFolds.lastCommittedSequence
+	prevGeneration := s.transcriptFolds.generation
 	fold := s.transcriptFolds.take(generation, identity)
 	if fold == nil {
 		return nil, nil
+	}
+	// When no external handle wrote since our previous commit in the same generation,
+	// the cached fold already holds every persisted event for this entry.
+	if prevGeneration == generation && lastCommitted > 0 &&
+		nextSequence == lastCommitted+1 && fold.LastSequence() <= lastCommitted {
+		return fold, nil
 	}
 	queries := sqlcgen.New(tx)
 	rows, err := queries.ListEventsForTranscriptEntryAfter(ctx, sqlcgen.ListEventsForTranscriptEntryAfterParams{

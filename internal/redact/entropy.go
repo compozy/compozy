@@ -2,9 +2,7 @@ package redact
 
 import (
 	"math"
-	"regexp"
 	"strings"
-	"unicode"
 )
 
 const (
@@ -12,37 +10,55 @@ const (
 	minimumEntropyBitsPerRune = 3.6
 )
 
-var (
-	entropyCandidatePattern = regexp.MustCompile(`[A-Za-z0-9_+/=]{28,}`)
-	uuidPattern             = regexp.MustCompile(
-		`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`,
-	)
-	hexPattern = regexp.MustCompile(`(?i)^[0-9a-f]+$`)
-)
+var entropyCandidateBytes = func() [256]bool {
+	var table [256]bool
+	for c := byte('A'); c <= 'Z'; c++ {
+		table[c] = true
+	}
+	for c := byte('a'); c <= 'z'; c++ {
+		table[c] = true
+	}
+	for c := byte('0'); c <= '9'; c++ {
+		table[c] = true
+	}
+	table['_'] = true
+	table['+'] = true
+	table['/'] = true
+	table['='] = true
+	return table
+}()
 
 func redactEntropyCandidates(value string) string {
 	if len(value) < minimumEntropyTokenLength {
 		return value
 	}
-	indices := entropyCandidatePattern.FindAllStringIndex(value, -1)
-	if len(indices) == 0 {
-		return value
-	}
-
 	var redacted strings.Builder
-	redacted.Grow(len(value))
 	last := 0
 	changed := false
-	for _, bounds := range indices {
-		start, end := bounds[0], bounds[1]
-		candidate := value[start:end]
+	for i := 0; i < len(value); {
+		if !entropyCandidateBytes[value[i]] {
+			i++
+			continue
+		}
+		start := i
+		i++
+		for i < len(value) && entropyCandidateBytes[value[i]] {
+			i++
+		}
+		if i-start < minimumEntropyTokenLength {
+			continue
+		}
+		candidate := value[start:i]
 		if looksLikePathCandidate(value, start, candidate) || !looksLikeHighEntropySecret(candidate) {
 			continue
 		}
+		if !changed {
+			redacted.Grow(len(value))
+			changed = true
+		}
 		redacted.WriteString(value[last:start])
 		redacted.WriteString(Marker)
-		last = end
-		changed = true
+		last = i
 	}
 	if !changed {
 		return value
@@ -59,37 +75,50 @@ func looksLikePathCandidate(value string, start int, candidate string) bool {
 }
 
 func looksLikeHighEntropySecret(candidate string) bool {
-	if len(candidate) < minimumEntropyTokenLength || alreadyRedacted(candidate) ||
-		uuidPattern.MatchString(candidate) || hexPattern.MatchString(candidate) {
+	if len(candidate) < minimumEntropyTokenLength || alreadyRedacted(candidate) {
 		return false
 	}
 
+	// Candidate tokens from entropyCandidateBytes are strictly ASCII.
+	var counts [128]int
 	var hasLower, hasUpper, hasDigit bool
-	for _, r := range candidate {
+	allHex := true
+	end := len(candidate)
+	for end > 0 && candidate[end-1] == '=' {
+		end--
+	}
+	for i := 0; i < len(candidate); i++ {
+		c := candidate[i]
 		switch {
-		case unicode.IsLower(r):
+		case c >= 'a' && c <= 'z':
 			hasLower = true
-		case unicode.IsUpper(r):
+			if c > 'f' {
+				allHex = false
+			}
+		case c >= 'A' && c <= 'Z':
 			hasUpper = true
-		case unicode.IsDigit(r):
+			if c > 'F' {
+				allHex = false
+			}
+		case c >= '0' && c <= '9':
 			hasDigit = true
+		default:
+			allHex = false
+		}
+		if i < end && c < 128 {
+			counts[c]++
 		}
 	}
-	if !hasLower || !hasUpper || !hasDigit {
+	if allHex || !hasLower || !hasUpper || !hasDigit || end == 0 {
 		return false
 	}
 
-	counts := make(map[rune]int)
-	var total float64
-	for _, r := range strings.TrimRight(candidate, "=") {
-		counts[r]++
-		total++
-	}
-	if total == 0 {
-		return false
-	}
+	total := float64(end)
 	var entropy float64
 	for _, count := range counts {
+		if count == 0 {
+			continue
+		}
 		probability := float64(count) / total
 		entropy -= probability * math.Log2(probability)
 	}

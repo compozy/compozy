@@ -122,7 +122,7 @@ func scanSessionInfo(scanner rowScanner) (store.SessionInfo, error) {
 	if err := populateSessionScanParts(&session, &row); err != nil {
 		return store.SessionInfo{}, err
 	}
-	if err := session.Validate(); err != nil {
+	if err := session.ValidateScanned(); err != nil {
 		return store.SessionInfo{}, err
 	}
 	return session, nil

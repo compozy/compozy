@@ -9,11 +9,18 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 
 	"github.com/compozy/compozy/internal/store"
 	"modernc.org/sqlite"
+)
+
+const (
+	sessionSQLiteStmtCacheLimit = 64
+	sessionSQLiteCacheKB        = -4096
+	sessionSQLiteMapBytes       = 16 << 20
 )
 
 type sessionSQLiteConnector struct {
@@ -80,7 +87,7 @@ func (c *sessionSQLiteConnector) Connect(ctx context.Context) (driver.Conn, erro
 	if err := pinned.Close(); err != nil {
 		return nil, closeSessionSQLiteDriverConnection(connection, err)
 	}
-	return connection, nil
+	return store.WrapSQLiteConnWithStatementCache(connection, sessionSQLiteStmtCacheLimit), nil
 }
 
 func (c *sessionSQLiteConnector) verifyOpenedConnection(
@@ -224,7 +231,7 @@ func openGuardedSessionSQLite(
 		db.SetMaxIdleConns(1)
 	} else {
 		db.SetMaxOpenConns(8)
-		db.SetMaxIdleConns(8)
+		db.SetMaxIdleConns(2)
 	}
 	if err := db.PingContext(ctx); err != nil {
 		primaryErr := fmt.Errorf("store: open guarded session sqlite database %q: %w", path, err)
@@ -389,14 +396,21 @@ func configureReadOnlySessionSQLiteConnection(
 	ctx context.Context,
 	connection sqlite.ExecQuerierContext,
 ) error {
-	if err := execSessionSQLiteConnectionPragma(
-		ctx,
-		connection,
+	pragmas := []string{
 		fmt.Sprintf("PRAGMA busy_timeout = %d", store.DefaultSQLiteBusyTimeoutMS),
-	); err != nil {
-		return err
+		"PRAGMA temp_store = MEMORY",
+		fmt.Sprintf("PRAGMA cache_size = %d", sessionSQLiteCacheKB),
 	}
-	return execSessionSQLiteConnectionPragma(ctx, connection, "PRAGMA query_only = ON")
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		pragmas = append(pragmas, fmt.Sprintf("PRAGMA mmap_size = %d", sessionSQLiteMapBytes))
+	}
+	pragmas = append(pragmas, "PRAGMA query_only = ON")
+	for _, pragma := range pragmas {
+		if err := execSessionSQLiteConnectionPragma(ctx, connection, pragma); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func configureWritableSessionSQLiteConnection(
@@ -421,11 +435,17 @@ func configureWritableSessionSQLiteConnection(
 	if !strings.EqualFold(mode, "wal") {
 		return fmt.Errorf("store: sqlite journal_mode = %q, want wal", mode)
 	}
-	for _, pragma := range []string{
+	pragmas := []string{
 		"PRAGMA synchronous = NORMAL",
 		"PRAGMA foreign_keys = ON",
 		"PRAGMA wal_autocheckpoint = 0",
-	} {
+		"PRAGMA temp_store = MEMORY",
+		fmt.Sprintf("PRAGMA cache_size = %d", sessionSQLiteCacheKB),
+	}
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		pragmas = append(pragmas, fmt.Sprintf("PRAGMA mmap_size = %d", sessionSQLiteMapBytes))
+	}
+	for _, pragma := range pragmas {
 		if err := execSessionSQLiteConnectionPragma(ctx, connection, pragma); err != nil {
 			return err
 		}

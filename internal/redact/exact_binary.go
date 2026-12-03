@@ -2,7 +2,6 @@ package redact
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -10,9 +9,76 @@ import (
 	"errors"
 	"io"
 	"net/url"
-	"slices"
 	"strings"
 )
+
+var markerBytes = []byte(Marker)
+
+// BinaryCorpus indexes immutable JSON string tokens and their reversibly decoded byte payloads
+// so secret-snapshot rotations can skip full JSON marshaling and decoding when unaffected.
+type BinaryCorpus struct {
+	plain              string
+	decoded            []byte
+	anyCanonicalUnsafe bool
+}
+
+// BinaryCorpusBuilder accumulates JSON documents into an immutable BinaryCorpus.
+type BinaryCorpusBuilder struct {
+	plain              strings.Builder
+	decoded            []byte
+	anyCanonicalUnsafe bool
+}
+
+// AddJSON indexes every string token and reversibly decoded binary payload in raw.
+func (b *BinaryCorpusBuilder) AddJSON(raw json.RawMessage) error {
+	decoder := jsontext.NewDecoder(
+		bytes.NewBuffer(raw),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	for {
+		token, err := decoder.ReadToken()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if token.Kind() != jsontext.KindString {
+			continue
+		}
+		value := token.String()
+		b.plain.WriteString(value)
+		b.plain.WriteByte(0)
+
+		hasMarker := false
+		collect := func(decoded []byte) bool {
+			if bytes.Contains(decoded, markerBytes) {
+				hasMarker = true
+			}
+			if len(decoded) > 0 {
+				b.decoded = append(b.decoded, decoded...)
+				b.decoded = append(b.decoded, 0)
+			}
+			return false
+		}
+		exactDataURIMatches(value, collect)
+		exactURLEncodedMatches(value, collect)
+		exactEncodedBytesMatch(value, collect)
+		if !hasMarker && !b.anyCanonicalUnsafe && exactRedactStringWithSecrets(value, nil) != value {
+			b.anyCanonicalUnsafe = true
+		}
+	}
+}
+
+// Build finalizes the accumulated corpus.
+func (b *BinaryCorpusBuilder) Build() *BinaryCorpus {
+	return &BinaryCorpus{
+		plain:              b.plain.String(),
+		decoded:            b.decoded,
+		anyCanonicalUnsafe: b.anyCanonicalUnsafe,
+	}
+}
 
 // ExactBytes removes registered secrets from an opaque byte payload.
 func ExactBytes(value []byte) []byte {
@@ -77,7 +143,23 @@ func (s *SecretSnapshot) ExactBinaryString(value string) string {
 	if len(value) >= minLength {
 		hasMarker := false
 		matches := func(decoded []byte) bool {
-			hasMarker = hasMarker || bytes.Contains(decoded, []byte(Marker))
+			containsMarker := bytes.Contains(decoded, markerBytes)
+			if containsMarker {
+				hasMarker = true
+			}
+			matchedSecret := false
+			for _, secBytes := range s.valueBytes {
+				if bytes.Contains(decoded, secBytes) {
+					matchedSecret = true
+					break
+				}
+			}
+			if !matchedSecret {
+				return false
+			}
+			if !containsMarker {
+				return true
+			}
 			text := string(decoded)
 			return replaceRegisteredSecrets(text, s.values) != text
 		}
@@ -91,34 +173,6 @@ func (s *SecretSnapshot) ExactBinaryString(value string) string {
 	}
 	redacted := replaceRegisteredSecrets(value, s.encodings)
 	return exactRedactStringWithSecrets(redacted, s.values)
-}
-
-func secretEncodings(secrets []string) []string {
-	unique := make(map[string]struct{})
-	for _, secret := range secrets {
-		secretBytes := []byte(secret)
-		for _, encoding := range []*base64.Encoding{
-			base64.StdEncoding,
-			base64.RawStdEncoding,
-			base64.URLEncoding,
-			base64.RawURLEncoding,
-		} {
-			unique[encoding.EncodeToString(secretBytes)] = struct{}{}
-		}
-		hexSecret := hex.EncodeToString(secretBytes)
-		unique[hexSecret] = struct{}{}
-		unique[strings.ToUpper(hexSecret)] = struct{}{}
-	}
-	encoded := make([]string, 0, len(unique))
-	for value := range unique {
-		if value != "" {
-			encoded = append(encoded, value)
-		}
-	}
-	slices.SortFunc(encoded, func(a, b string) int {
-		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
-	})
-	return encoded
 }
 
 func exactDataURIMatches(value string, match func([]byte) bool) bool {
@@ -190,17 +244,96 @@ func hexNibble(value byte) (byte, bool) {
 }
 
 func exactEncodedBytesMatch(value string, match func([]byte) bool) bool {
+	if value == "" {
+		return false
+	}
+	// Pre-validate base64 and hex alphabets before decoding to avoid allocating on normal text.
+	var srcStack [256]byte
+	var dstStack [256]byte
+	if encoding, ok := base64EncodingForCandidate(value); ok {
+		var decoded []byte
+		var err error
+		if len(value) <= len(srcStack) {
+			copy(srcStack[:], value)
+			var n int
+			n, err = encoding.Decode(dstStack[:], srcStack[:len(value)])
+			decoded = dstStack[:n]
+		} else {
+			decoded, err = encoding.DecodeString(value)
+		}
+		if err == nil && match(decoded) {
+			return true
+		}
+	}
+	if isLikelyHex(value) {
+		var decoded []byte
+		var err error
+		if len(value) <= len(srcStack) {
+			copy(srcStack[:], value)
+			var n int
+			n, err = hex.Decode(dstStack[:], srcStack[:len(value)])
+			decoded = dstStack[:n]
+		} else {
+			decoded, err = hex.DecodeString(value)
+		}
+		if err == nil && match(decoded) {
+			return true
+		}
+	}
+	return false
+}
+
+func base64EncodingForCandidate(value string) (*base64.Encoding, bool) {
+	urlMode := false
+	stdOnly := false
+	padded := false
+	nonNewline := 0
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		switch {
+		case (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'):
+			nonNewline++
+		case c == '+' || c == '/':
+			stdOnly = true
+			nonNewline++
+		case c == '-' || c == '_':
+			urlMode = true
+			nonNewline++
+		case c == '=':
+			padded = true
+			nonNewline++
+		case c == '\r' || c == '\n':
+			continue
+		default:
+			return nil, false
+		}
+	}
+	if urlMode && stdOnly {
+		return nil, false
+	}
+	if nonNewline%4 == 1 || (padded && nonNewline%4 != 0) {
+		return nil, false
+	}
 	// The two base64 alphabets decode shared characters identically.
 	encoding := base64.RawStdEncoding
-	if strings.ContainsAny(value, "-_") {
+	if urlMode {
 		encoding = base64.RawURLEncoding
 	}
-	if strings.Contains(value, "=") {
+	if padded {
 		encoding = encoding.WithPadding(base64.StdPadding)
 	}
-	if decoded, err := encoding.DecodeString(value); err == nil && match(decoded) {
-		return true
+	return encoding, true
+}
+
+func isLikelyHex(value string) bool {
+	if len(value) == 0 || len(value)%2 != 0 {
+		return false
 	}
-	decoded, err := hex.DecodeString(value)
-	return err == nil && match(decoded)
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }

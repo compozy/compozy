@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
@@ -30,6 +31,68 @@ func (a sessionPullRequestAdapter) PullRequests(
 
 func (a sessionPullRequestAdapter) RequestPullRequests(ctx context.Context, keys []session.BranchKey) {
 	a.pullRequests(ctx, keys, true)
+}
+
+// PullRequestsWithRefresh reads all keys and queues background refreshes for
+// refreshKeys in one workspace/repository resolution pass.
+func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
+	ctx context.Context,
+	keys []session.BranchKey,
+	refreshKeys map[session.BranchKey]bool,
+) map[session.BranchKey]session.PullRequestView {
+	resolved := make(map[session.BranchKey]worktree.PullRequestKey, len(keys))
+	repos := make(map[string]string)
+	out := make(map[session.BranchKey]session.PullRequestView, len(keys))
+	var peekList, readList []worktree.PullRequestKey
+	for _, key := range keys {
+		repo, ok := repos[key.WorkspaceID]
+		if !ok {
+			workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, key.WorkspaceID, "")
+			if err == nil {
+				if identity, keyErr := a.linkRepository(ctx, key.WorkspaceID, workspace.Root); keyErr == nil {
+					repo = identity
+				}
+			}
+			repos[key.WorkspaceID] = repo
+		}
+		if repo == "" {
+			out[key] = session.PullRequestView{
+				Lookup: session.PullRequestLookup{State: session.LookupError, Cause: "unsupported_remote", Stale: true},
+			}
+			continue
+		}
+		if strings.HasPrefix(repo, localRepositoryPrefix) {
+			out[key] = session.PullRequestView{
+				Lookup: session.PullRequestLookup{State: session.LookupOK},
+			}
+			continue
+		}
+		prKey := worktree.PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: repo, Branch: key.Branch}
+		resolved[key] = prKey
+		if refreshKeys[key] {
+			readList = append(readList, prKey)
+		} else {
+			peekList = append(peekList, prKey)
+		}
+	}
+	var readEntries, peekEntries map[worktree.PullRequestKey]worktree.PullRequestEntry
+	if len(readList) > 0 {
+		readEntries = a.service.Read(ctx, readList)
+	}
+	if len(peekList) > 0 {
+		peekEntries = a.service.Peek(ctx, peekList)
+	}
+	for branch, key := range resolved {
+		entry, ok := readEntries[key]
+		if !ok {
+			entry, ok = peekEntries[key]
+		}
+		if !ok {
+			entry = worktree.PullRequestEntry{LookupState: "pending", Stale: true}
+		}
+		out[branch] = sessionPullRequestView(entry)
+	}
+	return out
 }
 
 func (a sessionPullRequestAdapter) pullRequests(
@@ -256,19 +319,23 @@ func (a sessionPullRequestAdapter) DefaultBranches(
 	ctx context.Context,
 	keys []session.BranchKey,
 ) map[session.BranchKey]bool {
-	result := make(map[session.BranchKey]bool)
-	roots := make(map[string]string)
+	result := make(map[session.BranchKey]bool, len(keys))
+	defaultsByWorkspace := make(map[string][]string)
 	for _, key := range keys {
-		root, ok := roots[key.WorkspaceID]
+		names, ok := defaultsByWorkspace[key.WorkspaceID]
 		if !ok {
 			workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, key.WorkspaceID, "")
 			if err != nil {
+				defaultsByWorkspace[key.WorkspaceID] = nil
 				continue
 			}
-			root = workspace.Root
-			roots[key.WorkspaceID] = root
+			names = a.service.DefaultBranchNames(ctx, workspace.Root)
+			defaultsByWorkspace[key.WorkspaceID] = names
 		}
-		result[key] = a.service.IsDefaultBranch(ctx, root, key.Branch)
+		if len(names) == 0 {
+			continue
+		}
+		result[key] = slices.Contains(names, strings.TrimSpace(key.Branch))
 	}
 	return result
 }

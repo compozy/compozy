@@ -186,8 +186,9 @@ func queryTaskCatalogPage(
 		return nil, err
 	}
 	statement := taskCatalogStatement("SELECT "+taskCatalogSelectColumns+" FROM catalog", baseWhere, pageWhere) +
-		taskCatalogOrderBy(query.Sort) + taskCatalogLimitClause(query.Limit+1)
+		taskCatalogOrderBy(query.Sort) + " LIMIT ?"
 	pageArgs := append(append([]any(nil), baseArgs...), pageFilterArgs...)
+	pageArgs = append(pageArgs, query.Limit+1)
 	// dynamic-sql: catalog pagination appends a probe limit to the structurally composed statement.
 	rows, err := exec.QueryContext(ctx, statement, pageArgs...)
 	if err != nil {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"os"
@@ -40,7 +41,12 @@ func OpenSQLiteReadPool(ctx context.Context, path string, initializers ...SQLite
 	if len(initializers) > 0 {
 		return openInitializedSQLiteReadPool(ctx, cleanPath, initializers)
 	}
-	return openSQLiteHandle(ctx, cleanPath, sqliteReadPoolDSN(cleanPath, true))
+	return openSQLiteHandleWithStmtCache(
+		ctx,
+		cleanPath,
+		sqliteReadPoolDSN(cleanPath, true),
+		defaultSQLiteStmtCacheLimit,
+	)
 }
 
 func openSQLiteDatabaseWithPragmas(
@@ -91,7 +97,12 @@ func openSQLiteDatabaseOnce(
 		}
 	}
 
-	db, err := openSQLiteHandle(ctx, path, sqliteDSN(path, extraPragmas...))
+	db, err := openSQLiteHandleWithStmtCache(
+		ctx,
+		path,
+		sqliteDSN(path, extraPragmas...),
+		defaultSQLiteStmtCacheLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +119,15 @@ func openSQLiteDatabaseOnce(
 }
 
 func openSQLiteHandle(ctx context.Context, path string, dsn string) (*sql.DB, error) {
+	return openSQLiteHandleWithStmtCache(ctx, path, dsn, 0)
+}
+
+func openSQLiteHandleWithStmtCache(
+	ctx context.Context,
+	path string,
+	dsn string,
+	stmtCacheLimit int,
+) (*sql.DB, error) {
 	if err := sqliteUnicodeSearchRegistrationErr; err != nil {
 		return nil, fmt.Errorf("store: register SQLite Unicode search: %w", err)
 	}
@@ -116,7 +136,11 @@ func openSQLiteHandle(ctx context.Context, path string, dsn string) (*sql.DB, er
 		return nil, fmt.Errorf("store: open sqlite database %q: %w", path, err)
 	}
 	identity := &sqliteFileDriver{Driver: connector.Driver()}
-	db := sql.OpenDB(&sqliteFileConnector{Connector: connector, identity: identity})
+	var wrapped driver.Connector = connector
+	if stmtCacheLimit > 0 {
+		wrapped = &stmtCacheConnector{Connector: connector, limit: stmtCacheLimit}
+	}
+	db := sql.OpenDB(&sqliteFileConnector{Connector: wrapped, identity: identity})
 	db.SetMaxOpenConns(defaultMaxOpenConns)
 	db.SetMaxIdleConns(defaultMaxIdleConns)
 	if err := db.PingContext(ctx); err != nil {

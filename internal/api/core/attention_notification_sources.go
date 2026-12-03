@@ -19,7 +19,7 @@ import (
 )
 
 func (h *BaseHandlers) bellNotificationItems(
-	c *gin.Context, observer attentionNotificationObserver, scope attention.Scope,
+	c *gin.Context, observer attentionNotificationObserver, scope attention.Scope, actor taskpkg.ActorIdentity,
 ) ([]contract.AttentionNotificationPayload, error) {
 	if h.Workspaces == nil || h.Loops == nil || h.Terminal == nil {
 		return nil, errors.New("api: notification sources are unavailable")
@@ -33,15 +33,11 @@ func (h *BaseHandlers) bellNotificationItems(
 	if err != nil {
 		return nil, err
 	}
-	actor, err := h.taskActorContext(c, taskActionOverview)
-	if err != nil {
-		return nil, err
-	}
 	// One all-population read replaces a global plus per-workspace fan-out: each inbox
 	// query re-prepares the catalog CTE, so the cost scaled with registered workspaces.
 	// Identity and workspace come from the task row, and unregistered workspaces stay out.
 	tasks, err := observer.TaskAttentionItems(ctx, observe.OverviewQuery{
-		ReadScope: store.ReadScope{AllProfiles: true}, Actor: actor.Actor, TaskScope: taskpkg.CatalogScopeAll,
+		ReadScope: store.ReadScope{AllProfiles: true}, Actor: actor, TaskScope: taskpkg.CatalogScopeAll,
 	})
 	if err != nil {
 		return nil, err
@@ -112,15 +108,18 @@ func (h *BaseHandlers) sessionNotificationItems(ctx context.Context) ([]contract
 		{
 			ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true, AttentionOnly: true,
 			Sort: session.ListSortAttention, Limit: session.MaxListLimit,
+			SkipTotal: true, SkipDecorations: true,
 		},
 		{
 			ReadScope: store.ReadScope{
 				AllProfiles: true,
 			},
-			AllWorkspaces: true,
-			Badges:        []session.Badge{session.BadgeDone},
-			Sort:          session.ListSortAttention,
-			Limit:         session.MaxListLimit,
+			AllWorkspaces:   true,
+			Badges:          []session.Badge{session.BadgeDone},
+			Sort:            session.ListSortAttention,
+			Limit:           session.MaxListLimit,
+			SkipTotal:       true,
+			SkipDecorations: true,
 		},
 	}
 	items := make([]contract.AttentionNotificationPayload, 0)

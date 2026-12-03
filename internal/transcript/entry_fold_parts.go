@@ -34,6 +34,19 @@ func NewEntryPartFold(identity EntryIdentity) (*EntryFold, error) {
 
 // AppendPartChanges returns only part changes made by this batch on an entry part fold.
 func (f *EntryFold) AppendPartChanges(events []store.SessionEvent) ([]ProjectedPartChange, error) {
+	return f.appendPartChangesWith(func() error {
+		return f.Append(events)
+	})
+}
+
+// AppendDecodedPartChanges returns only part changes made by already-decoded events on an entry part fold.
+func (f *EntryFold) AppendDecodedPartChanges(events []*DecodedEvent) ([]ProjectedPartChange, error) {
+	return f.appendPartChangesWith(func() error {
+		return f.AppendDecoded(events)
+	})
+}
+
+func (f *EntryFold) appendPartChangesWith(apply func() error) ([]ProjectedPartChange, error) {
 	b := f.builder
 	changes := &partChanges{
 		previousCount: len(b.parts),
@@ -41,7 +54,7 @@ func (f *EntryFold) AppendPartChanges(events []store.SessionEvent) ([]ProjectedP
 		text:          make(map[int][]string),
 	}
 	b.partChanges = changes
-	err := f.Append(events)
+	err := apply()
 	b.partChanges = nil
 	if err != nil {
 		return nil, err
