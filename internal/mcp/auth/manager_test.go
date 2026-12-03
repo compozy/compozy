@@ -126,10 +126,16 @@ func TestManagerSessionMutationRaces(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Observe the revision just before the replacement commit, so the late 401 proves the commit
+		// itself advances the credential revision.
+		beforeReplacement, err := manager.generation.CredentialRevision(cfg.Target)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if _, err := manager.ExchangeCallback(t.Context(), cfg, managerCallbackURL(begin)); err != nil {
 			t.Fatal(err)
 		}
-		if err := manager.generation.RejectIfCurrent(cfg.Target, revision); err != nil {
+		if err := manager.generation.RejectIfCurrent(cfg.Target, beforeReplacement); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := manager.service.AuthorizationToken(t.Context(), cfg); err != nil {

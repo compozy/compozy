@@ -279,7 +279,7 @@ combination. Refreshes share one in-flight attempt per credential target and use
 backoff (about 1 s, doubling to at most 60 s). Transient failures retain the credentials, listed
 tools, and the use of a still-valid access token. 5xx, 408, 429, `temporarily_unavailable`,
 `server_error`, network errors and timeouts always stay retryable. Definitive rejection
-(`invalid_grant`, `revoked`, `invalid_client`, or `unauthorized_client`) ends the grant at once;
+(`invalid_grant`, `revoked`, `invalid_client`, or `unauthorized_client`) ends the grant at once on an HTTP 4xx answer;
 any other 4xx answer (not 408/429) that carries an OAuth `error` code, such as a provider-specific
 code, ends it after 8 consecutive such rejections (about two minutes of backoff). A 4xx without an
 OAuth code (an HTML page from a proxy or captive portal), a 2xx/3xx answer, or any transient failure

@@ -16,8 +16,15 @@ import (
 // maxOAuthErrorCodeLength caps the provider-controlled code before it reaches logs or status.
 const maxOAuthErrorCodeLength = 64
 
-// minEchoedSecretLength ignores short form values such as grant_type when detecting echoed secrets.
-const minEchoedSecretLength = 8
+// WithAmbiguousRejectionLimit sets how many consecutive limit-eligible rejections end a grant;
+// nonpositive values keep ambiguousRejectionAttempts.
+func WithAmbiguousRejectionLimit(limit int) ServiceOption {
+	return func(s *Service) {
+		if limit > 0 {
+			s.rejectionLimit = limit
+		}
+	}
+}
 
 // ambiguousRejectionAttempts bounds consecutive 4xx rejections whose code is neither a known grant
 // rejection nor transient. Exponential backoff spreads these attempts over roughly two minutes, so a
@@ -126,14 +133,18 @@ func newTokenEndpointError(status int, code string, request url.Values, clientSe
 	if strings.TrimSpace(code) == "" {
 		return &tokenEndpointError{status: status, cause: "invalid_response"}
 	}
-	code = sanitizeOAuthErrorCode(code, request, clientSecret)
+	display := sanitizeOAuthErrorCode(code, request, clientSecret)
 	cause := "token_endpoint"
-	switch code {
-	case "invalid_grant", "revoked", "invalid_client", "unauthorized_client", "invalid_request", "invalid_scope",
-		"unsupported_grant_type", "temporarily_unavailable", "server_error":
-		cause = code
+	// Classify on the exact provider code: display normalization must not turn "invalid grant" into a
+	// grant-ending invalid_grant.
+	if display != "" {
+		switch raw := strings.TrimSpace(code); raw {
+		case "invalid_grant", "revoked", "invalid_client", "unauthorized_client", "invalid_request", "invalid_scope",
+			"unsupported_grant_type", "temporarily_unavailable", "server_error":
+			cause = raw
+		}
 	}
-	return &tokenEndpointError{status: status, cause: cause, code: code}
+	return &tokenEndpointError{status: status, cause: cause, code: display}
 }
 
 // secretFormFields are the token request fields that carry credential material.
@@ -168,18 +179,19 @@ func sanitizeOAuthErrorCode(code string, request url.Values, clientSecret string
 	return out.String()
 }
 
+// echoesSecret checks only credential values, so any non-empty echo is withheld whatever its length.
 func echoesSecret(code string, secret string) bool {
 	secret = strings.TrimSpace(secret)
-	return len(secret) >= minEchoedSecretLength && strings.Contains(code, secret)
+	return secret != "" && strings.Contains(code, secret)
 }
 
 // definitiveRefreshFailure reports a rejection that retries cannot repair. Known grant rejections end
 // the grant at once; other non-transient 4xx answers end it after ambiguousRejectionAttempts consecutive
 // ones. 5xx, 408, 429, transient OAuth codes, non-4xx answers, network failures and timeouts stay
 // retryable.
-func definitiveRefreshFailure(err error, rejections int) bool {
+func definitiveRefreshFailure(err error, rejections int, limit int) bool {
 	endpoint, ok := errors.AsType[*tokenEndpointError](err)
-	if !ok || endpoint.status >= 500 || endpoint.status == 429 || endpoint.status == 408 {
+	if !ok || endpoint.status < 400 || endpoint.status >= 500 || endpoint.status == 429 || endpoint.status == 408 {
 		return false
 	}
 	switch {
@@ -188,7 +200,7 @@ func definitiveRefreshFailure(err error, rejections int) bool {
 	case transientCode(endpoint.cause):
 		return false
 	default:
-		return limitedRejection(err) && rejections >= ambiguousRejectionAttempts
+		return limitedRejection(err) && rejections >= limit
 	}
 }
 
@@ -220,7 +232,11 @@ func withRefreshFailure(status Status, failure *RefreshFailure) Status {
 	}
 	status.LastRefreshFailure = failure
 	switch {
-	case failure.GrantRejected && status.Status == StatusNeedsLogin && !status.TokenPresent:
+	case failure.GrantRejected && !status.TokenPresent &&
+		(status.Status == StatusNeedsLogin || status.Status == StatusUnconfigured):
+		// An implicit remote without a stored registration reads unconfigured once its grant is gone;
+		// the recorded rejection proves it needs a new sign-in.
+		status.Status, status.AuthType = StatusNeedsLogin, firstNonEmpty(status.AuthType, authTypeOAuth)
 		status.Diagnostic = "the provider ended this sign-in (" + failure.Reason() + "); sign in again"
 	case status.Status == StatusExpired && status.Refreshable:
 		status.Diagnostic = "renewal failed (" + failure.Reason() + "); retrying"

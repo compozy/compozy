@@ -2880,8 +2880,8 @@ func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
 		}
 		assertEndedReason("after begin")
 		staleCallback := managerTestCallbackURL + "?code=c&state=stale"
-		if _, err := manager.ExchangeCallback(t.Context(), cfg, staleCallback); err == nil {
-			t.Fatal("exchange with a stale state succeeded")
+		if _, err := manager.ExchangeCallback(t.Context(), cfg, staleCallback); !errors.Is(err, ErrLoginSessionNotFound) {
+			t.Fatalf("exchange with a stale state = %v, want ErrLoginSessionNotFound", err)
 		}
 		assertEndedReason("after a failed exchange")
 		if _, err := manager.Begin(t.Context(), cfg, managerTestCallbackURL); err != nil {
@@ -2918,13 +2918,14 @@ func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
 		type outcome struct {
 			status Status
 			err    error
 		}
 		results := make(chan outcome, 2)
-		go func() { status, err := first.Refresh(ctx, cfg); results <- outcome{status, err} }()
+		var refreshes sync.WaitGroup
+		t.Cleanup(func() { unblock(); cancel(); refreshes.Wait() })
+		refreshes.Go(func() { status, err := first.Refresh(ctx, cfg); results <- outcome{status, err} })
 		select {
 		case <-started:
 		case <-ctx.Done():
@@ -2934,7 +2935,7 @@ func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
 		case <-store.reads:
 		default:
 		}
-		go func() { status, err := second.Refresh(ctx, cfg); results <- outcome{status, err} }()
+		refreshes.Go(func() { status, err := second.Refresh(ctx, cfg); results <- outcome{status, err} })
 		select {
 		case <-store.reads:
 		case <-ctx.Done():
@@ -2960,13 +2961,30 @@ func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
 	t.Run("Should withhold a code that echoes request secrets", func(t *testing.T) {
 		t.Parallel()
 		values := url.Values{"refresh_token": {"sensitive-refresh-token"}, "grant_type": {"refresh_token"}}
-		for _, code := range []string{"sensitive-refresh-token", "x_sensitive-refresh-token_y", "client-secret-value"} {
-			err := newTokenEndpointError(400, code, values, "client-secret-value")
-			if endpoint, ok := errors.AsType[*tokenEndpointError](err); !ok || endpoint.code != "" ||
-				endpoint.cause != "token_endpoint" {
-				t.Fatalf("code %q = %+v", code, err)
-			}
+		for _, tc := range []struct {
+			name, code, clientSecret string
+			request                  url.Values
+		}{
+			{name: "Should withhold an exact refresh token echo", code: "sensitive-refresh-token", request: values},
+			{name: "Should withhold an embedded refresh token echo", code: "x_sensitive-refresh-token_y", request: values},
+			{name: "Should withhold a client secret echo", code: "client-secret-value", clientSecret: "client-secret-value",
+				request: values},
+			{name: "Should withhold a short refresh token echo", code: "bad_rt1_token",
+				request: url.Values{"refresh_token": {"rt1"}, "grant_type": {"refresh_token"}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				err := newTokenEndpointError(400, tc.code, tc.request, tc.clientSecret)
+				if endpoint, ok := errors.AsType[*tokenEndpointError](err); !ok || endpoint.code != "" ||
+					endpoint.cause != "token_endpoint" {
+					t.Fatalf("code %q = %+v", tc.code, err)
+				}
+			})
 		}
+	})
+	t.Run("Should cap and normalize a provider code for display only", func(t *testing.T) {
+		t.Parallel()
+		values := url.Values{"refresh_token": {"sensitive-refresh-token"}, "grant_type": {"refresh_token"}}
 		long := strings.Repeat("a", 2*maxOAuthErrorCodeLength) + " \n\"x"
 		endpoint, _ := errors.AsType[*tokenEndpointError](newTokenEndpointError(400, long, values, ""))
 		if len(endpoint.code) != maxOAuthErrorCodeLength || strings.ContainsAny(endpoint.code, " \n\"") {
@@ -2978,9 +2996,85 @@ func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
 				t.Fatalf("public grant_type value withheld code %q: %+v", code, endpoint)
 			}
 		}
-		endpoint, _ = errors.AsType[*tokenEndpointError](newTokenEndpointError(400, "bad code\n", values, ""))
-		if endpoint.code != "bad_code" {
-			t.Fatalf("sanitized code = %q, want bad_code", endpoint.code)
+		endpoint, _ = errors.AsType[*tokenEndpointError](newTokenEndpointError(400, "invalid grant\n", values, ""))
+		if endpoint.code != "invalid_grant" || endpoint.cause != "token_endpoint" ||
+			definitiveRefreshFailure(endpoint, 1, ambiguousRejectionAttempts) {
+			t.Fatalf("normalized display code changed the classification: %+v", endpoint)
+		}
+	})
+	t.Run("Should end a grant only for a 4xx grant rejection", func(t *testing.T) {
+		t.Parallel()
+		for _, status := range []int{200, 302, 408, 429, 503} {
+			err := newTokenEndpointError(status, "invalid_grant", nil, "")
+			if definitiveRefreshFailure(err, ambiguousRejectionAttempts, ambiguousRejectionAttempts) {
+				t.Fatalf("HTTP %d invalid_grant ended the grant", status)
+			}
+		}
+		if !definitiveRefreshFailure(newTokenEndpointError(400, "invalid_grant", nil, ""), 1, ambiguousRejectionAttempts) {
+			t.Fatal("HTTP 400 invalid_grant did not end the grant")
+		}
+	})
+	t.Run("Should honor a configured rejection limit", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/token" {
+				writeOAuthMetadataResponse(t, w, r, false)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			writeManagerTestResponse(t, w, `{"error":"token_inactive"}`)
+		}))
+		t.Cleanup(server.Close)
+		now := time.Date(2026, 12, 2, 19, 21, 50, 0, time.UTC)
+		store := &adapterTestStore{}
+		service, cfg := newPreRegisteredTestService(t, store, server,
+			WithNow(func() time.Time { return now }), WithAmbiguousRejectionLimit(2))
+		token := managerBoundToken(t, cfg, "access")
+		token.RefreshToken, token.ExpiresAt = "refresh", now
+		if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		if status, err := service.Refresh(t.Context(), cfg); err == nil || status.Status == StatusNeedsLogin {
+			t.Fatalf("first rejection ended the grant: %+v, %v", status, err)
+		}
+		now = now.Add(2 * time.Minute)
+		if status, err := service.Refresh(t.Context(), cfg); err != nil || status.Status != StatusNeedsLogin {
+			t.Fatalf("second rejection with limit 2 = %+v, %v", status, err)
+		}
+	})
+	// Invariant: an implicit remote whose grant ended reads needs_login, not unconfigured.
+	t.Run("Should keep an ended implicit grant in needs_login", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/token" {
+				writeOAuthMetadataResponse(t, w, r, false)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			writeManagerTestResponse(t, w, `{"error":"invalid_grant"}`)
+		}))
+		t.Cleanup(server.Close)
+		store := &adapterTestStore{}
+		service, cfg := newPreRegisteredTestService(t, store, server)
+		token := managerBoundToken(t, cfg, "access")
+		token.RefreshToken, token.ExpiresAt = "refresh", time.Now().Add(-time.Hour)
+		if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		if status, err := service.Refresh(t.Context(), cfg); err != nil || status.Status != StatusNeedsLogin {
+			t.Fatalf("rejected renewal = %+v, %v", status, err)
+		}
+		implicit := cfg
+		implicit.Implicit = true
+		for _, read := range []func() (Status, error){
+			func() (Status, error) { return service.Status(t.Context(), implicit) },
+			func() (Status, error) { return service.Refresh(t.Context(), implicit) },
+		} {
+			status, err := read()
+			if err != nil || status.Status != StatusNeedsLogin || status.LastRefreshFailure == nil ||
+				!status.LastRefreshFailure.GrantRejected {
+				t.Fatalf("implicit ended grant = %+v, %v", status, err)
+			}
 		}
 	})
 }

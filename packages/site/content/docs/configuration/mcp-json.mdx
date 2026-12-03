@@ -420,7 +420,7 @@ clears the token and requires sign-in.
 
 Server errors (5xx), `408`, `429`, `temporarily_unavailable`, `server_error`, network errors and
 timeouts keep retrying with backoff. `invalid_grant`, `revoked`, `invalid_client` and
-`unauthorized_client` end the sign-in at once. Any other 4xx answer with an OAuth error code, such
+`unauthorized_client` end the sign-in at once on an HTTP 4xx answer. Any other 4xx answer with an OAuth error code, such
 as a provider-specific code, ends it after 8 consecutive such rejections. A 4xx without an OAuth
 code, such as an HTML page from a corporate proxy or captive portal, keeps retrying. Some providers cap a sign-in at a fixed lifetime,
 for example about 24 hours, however often it renews; after that, only a new sign-in helps.

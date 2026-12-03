@@ -164,7 +164,7 @@ func (s *Service) renewToken(
 	}
 	refreshed, err := s.refreshToken(ctx, refreshConfig, metadata, current)
 	if err != nil {
-		if definitiveRefreshFailure(err, attempt.rejectionsAfter(err)) {
+		if definitiveRefreshFailure(err, attempt.rejectionsAfter(err), s.rejectionLimit) {
 			failure := newRefreshFailure(err, attempt.number, true, s.now())
 			return s.rejectRefresh(ctx, cfg, generation, failure, err)
 		}

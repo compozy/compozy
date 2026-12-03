@@ -188,7 +188,7 @@ func (s *Service) serializedRefresh(
 		target.refreshAttempts, target.refreshRejections, target.refreshRetryAt = 0, 0, time.Time{}
 		return Status{}, false, ErrServerDisabled
 	}
-	definitive := err != nil && definitiveRefreshFailure(err, target.refreshRejections)
+	definitive := err != nil && definitiveRefreshFailure(err, target.refreshRejections, s.rejectionLimit)
 	rejected := definitive && status.Status == StatusNeedsLogin
 	if err != nil {
 		s.logRefreshFailure(ctx, cfg, err, target.refreshAttempts, rejected)

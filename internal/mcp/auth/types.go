@@ -429,3 +429,12 @@ func (c ServerConfig) publicRemoteURL() string {
 	}
 	return strings.TrimSpace(c.RemoteURL)
 }
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}

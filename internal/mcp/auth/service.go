@@ -45,6 +45,7 @@ type Service struct {
 	refreshBackoff    time.Duration
 	refreshBackoffMax time.Duration
 	refreshTimeout    time.Duration
+	rejectionLimit    int
 	renewalWindow     time.Duration
 }
 
@@ -64,6 +65,7 @@ func NewService(store TokenStore, opts ...ServiceOption) (*Service, error) {
 		refreshBackoff:    time.Second,
 		refreshBackoffMax: time.Minute,
 		refreshTimeout:    DefaultRefreshTimeout,
+		rejectionLimit:    ambiguousRejectionAttempts,
 		renewalWindow:     maxEarlyRenewalWindow,
 		clientMetadataURL: compozyconfig.DefaultMCPClientMetadataURL,
 		now: func() time.Time {
@@ -488,13 +490,4 @@ func supportsS256(methods []string) bool {
 		}
 	}
 	return false
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
 }
