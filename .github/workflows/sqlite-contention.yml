@@ -186,17 +186,21 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           install-playwright: "true"
+      - name: Build the PR web bundle and the shared daemon
+        run: |
+          bunx turbo run build --filter=./web
+          go build -p 2 -o "$RUNNER_TEMP/board-daemon" ./cmd/compozy
+          go build -p 2 -o "$RUNNER_TEMP/board-driver" ./internal/testutil/acpmock/cmd/acpmock-driver
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.workspace_baseline }}
           path: baseline
           persist-credentials: false
-      - name: Build two web bundles and one common daemon
+      - name: Build the baseline web bundle
+        working-directory: baseline
         run: |
-          (cd baseline && bun install --frozen-lockfile && bunx turbo run build --filter=./web)
+          bun install --frozen-lockfile
           bunx turbo run build --filter=./web
-          go build -p 2 -o "$RUNNER_TEMP/board-daemon" ./cmd/compozy
-          go build -p 2 -o "$RUNNER_TEMP/board-driver" ./internal/testutil/acpmock/cmd/acpmock-driver
       - name: Measure board pagination and live updates in alternating order
         run: |
           set -euo pipefail
