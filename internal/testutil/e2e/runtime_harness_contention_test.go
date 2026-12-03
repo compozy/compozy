@@ -22,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	"github.com/compozy/compozy/internal/transcript"
@@ -503,10 +504,14 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 				cfg.ProviderUsage.Enabled = false
 				cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
 				cfg.Tools.Policy.ExternalDefault = config.ToolsExternalDefaultEnabled
-				cfg.MCPServers = []config.MCPServer{{Name: "catalog", Transport: config.MCPServerTransportHTTP, URL: upstream.URL}}
 			}},
 		})
 		ctx := t.Context()
+		server := contract.SettingsMCPServerPayload{Name: "catalog", Transport: "http", URL: upstream.URL}
+		if err := h.HTTPJSON(ctx, http.MethodPut, "/api/settings/mcp-servers/catalog?scope=user",
+			contract.PutSettingsMCPServerRequest{Server: server}, nil); err != nil {
+			t.Fatal(err)
+		}
 		seedWorkspaceProfileHistory(t, h, agent)
 		for i := range 20 {
 			created, err := h.CreateSession(ctx, contract.CreateSessionRequest{
@@ -522,6 +527,7 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			if _, err := h.PromptSession(ctx, created.ID, "noop"); err != nil {
 				t.Fatalf("bind session %d: %v", i, err)
 			}
+			requireWorkspaceProfileCatalog(t, h, created.ID, server.Name)
 		}
 		var detail contract.WorkspaceDetailPayload
 		if err := h.HTTPJSON(ctx, http.MethodGet, "/api/workspaces/"+h.WorkspaceID, nil, &detail); err != nil {
@@ -575,6 +581,36 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 		}
 		writeContentionJSON(t, filepath.Join(output, "lookup-ms.json"), latency)
 	})
+}
+
+func requireWorkspaceProfileCatalog(t *testing.T, h *RuntimeHarness, id, server string) {
+	t.Helper()
+	ctx := t.Context()
+	route := "/api/workspaces/" + h.WorkspaceID + "/sessions/" + id + "/mcp"
+	readState := func() string {
+		var inventory contract.SessionMCPResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, route, nil, &inventory); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range inventory.CompozyServers {
+			// The modern MCP fixture publishes echo and status.
+			if row.Name == server && row.ToolCount == 2 && row.CallableCount == 2 {
+				return row.State
+			}
+		}
+		return ""
+	}
+	var state string
+	testutil.Eventually(t, "callable external tools for "+id, 15*time.Second, func() bool {
+		state = readState()
+		return state == "ready" || state == "applies_next_message"
+	})
+	if state == "applies_next_message" {
+		if _, err := h.PromptSession(ctx, id, "noop"); err != nil {
+			t.Fatalf("apply discovered tools: %v", err)
+		}
+		testutil.Eventually(t, "bound external tools for "+id, 15*time.Second, func() bool { return readState() == "ready" })
+	}
 }
 
 func seedWorkspaceProfileHistory(t *testing.T, h *RuntimeHarness, agent string) {

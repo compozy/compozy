@@ -30,7 +30,7 @@ func (r *RuntimeRegistry) SessionMCPCatalog(ctx context.Context, scope Scope) (S
 		return SessionMCPCatalog{}, err
 	}
 	// The advertised projection reuses this index and evaluates entitlement and availability.
-	views, err := r.AdvertisedSessionProjection(ctx, scope)
+	views, err := r.AdvertisedSessionProjection(WithImmutableProjection(ctx), scope)
 	if err != nil {
 		return SessionMCPCatalog{}, err
 	}
@@ -57,17 +57,22 @@ func (r *RuntimeRegistry) SessionMCPCatalog(ctx context.Context, scope Scope) (S
 func AdvertisedCatalogDigest(views []ToolView) string {
 	atoms := make([]string, 0, len(views))
 	for i := range views {
-		view := &views[i]
-		d := view.Descriptor
-		if d.Source.Kind != SourceMCP && d.Source.Kind != SourceExtension {
-			continue
+		if d := &views[i].Descriptor; isExternalDescriptor(d) {
+			atoms = append(atoms, advertisedToolIdentity(d))
 		}
-		atoms = append(atoms, strings.Join([]string{
-			string(d.Source.Kind), d.Source.Owner, d.Source.RawServerName, d.Source.Scope,
-			d.Source.ProfileID, d.Source.WorkspaceID, d.Source.ResourceID,
-			d.ID.String(), d.InputSchemaDigest,
-		}, "\x00"))
 	}
+	return digestAdvertisedTools(atoms)
+}
+
+func advertisedToolIdentity(d *Descriptor) string {
+	return strings.Join([]string{
+		string(d.Source.Kind), d.Source.Owner, d.Source.RawServerName, d.Source.Scope,
+		d.Source.ProfileID, d.Source.WorkspaceID, d.Source.ResourceID,
+		d.ID.String(), d.InputSchemaDigest,
+	}, "\x00")
+}
+
+func digestAdvertisedTools(atoms []string) string {
 	slices.Sort(atoms)
 	sum := sha256.Sum256([]byte(strings.Join(atoms, "\n")))
 	return hex.EncodeToString(sum[:])
@@ -76,26 +81,32 @@ func AdvertisedCatalogDigest(views []ToolView) string {
 // NewAdvertisedCatalog captures the digest and per-source tool counts of one advertised revision.
 func NewAdvertisedCatalog(views []ToolView) AdvertisedCatalog {
 	catalog := AdvertisedCatalog{
-		Digest:        AdvertisedCatalogDigest(views),
 		Servers:       make(map[string]int),
 		ServerDigests: make(map[string]string),
 	}
-	servers := make(map[string][]ToolView)
+	atoms := make([]string, 0, len(views))
+	servers := make(map[string][]string)
 	for i := range views {
-		view := &views[i]
-		source := view.Descriptor.Source
-		if source.Kind != SourceMCP && source.Kind != SourceExtension {
+		d := &views[i].Descriptor
+		if !isExternalDescriptor(d) {
 			continue
 		}
-		name := source.RawServerName
+		name := d.Source.RawServerName
 		if name == "" {
-			name = source.Owner
+			name = d.Source.Owner
 		}
-		catalog.Servers[name]++
-		servers[name] = append(servers[name], *view)
+		atom := advertisedToolIdentity(d)
+		atoms = append(atoms, atom)
+		servers[name] = append(servers[name], atom)
 	}
+	catalog.Digest = digestAdvertisedTools(atoms)
 	for name, entries := range servers {
-		catalog.ServerDigests[name] = AdvertisedCatalogDigest(entries)
+		catalog.Servers[name] = len(entries)
+		if len(entries) == len(atoms) {
+			catalog.ServerDigests[name] = catalog.Digest
+		} else {
+			catalog.ServerDigests[name] = digestAdvertisedTools(entries)
+		}
 	}
 	return catalog
 }

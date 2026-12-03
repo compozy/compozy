@@ -7,7 +7,8 @@
 - Hosted native tools and external tools use one registry index per projection. Current availability, authorization, and redaction still determine the advertised tools.
 - Session MCP status counts discovered and callable tools by server from the same registry read. It reuses the advertised catalog for runtime comparison.
 - The change preserves user data, config, hooks, extension APIs, Web consumers, and the official skill. The generated SDKs expose the optional query.
-- QA coverage includes MS-workspace-resolution-chain and the hosted MCP projection and redaction suites.
+- Catalog-wide and per-server digests use the same tool identity and schema inputs. Bound sessions keep their existing revision across the upgrade.
+- QA coverage includes MS-workspace-resolution-chain and the hosted MCP projection and redaction suites. The paired daemon exercise checks external tools on every live session.
 
 ## Windows desktop distribution — 2026-11-04
 
