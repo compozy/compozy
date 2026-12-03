@@ -17,9 +17,9 @@ project rules (which views exist, where fixtures live, which specs to use) in th
 `AGENTS.md` or `CLAUDE.md`, not in this file.
 
 Local authoring, human review in the gallery and static builds are Free. Local `comments *`,
-`screenshot`, `evidence` and every local MCP tool call are Pro operations. Proto Cloud
-checks each operation online before it runs. An Editor seat in a Pro workspace covers
-unlimited operations. Without a seat, the account has a one-time allowance of 100 free
+`screenshot`, `evidence`, the four References agent commands and every local MCP tool call are Pro
+operations. Proto Cloud checks each operation online before it runs. An Editor seat in a Pro
+workspace covers unlimited operations. Without a seat, the account has a one-time allowance of 100 free
 operations that never resets. If Proto Cloud cannot confirm access, the operation stops before
 reading or changing project data or writing captures. Starting `proto mcp` uses no operations.
 
@@ -46,6 +46,15 @@ Use `proto whoami --json` to inspect `agentAccess` without spending an operation
   is a `markup` problem. Layout belongs in the view.
 - **Draft**: `src/drafts/<slug>/index.proto.tsx`, an exploration that may use free markup. Drafts
   never get the production `Frame`.
+- **App map.** Screens groups component prototypes by module (`meta.spec`) and page
+  (`meta.route`). Each page shows screens, state links, roles and flows that visit it. Drafts
+  appear in Drafts. Configure `routes` to see which app routes have no screen.
+- **Stages.** Proto derives the stage from the prototype kind, review state and approval
+  fingerprint. Drafts are Exploring, even after approval. A screen starts In review. A human
+  approval makes it Approved. A change in the screen's source files after approval makes it
+  Changed since approval when Proto can compare the files. A review file that Proto cannot read
+  or parse, or whose key differs from its file name, gives `unknown`. Local `proto dev` shows
+  screen stages in the app map and screen headers when stage data is available.
 - **Flow**: `flows/<id>.flow.ts`, a journey across prototype states and external pages.
 - **`meta` is data, never code.** `export const meta = definePrototype({...})` (and
   `export const flow = defineFlow({...})`) is read from the syntax tree and never executed. Only
@@ -87,7 +96,8 @@ For agents: `proto status --json` inspects without starting anything; `proto sta
 `proto stop --json` are idempotent and return at once. Stopping Proto leaves project terminals
 alive and waiting for the next start. After an unexpected stop, project terminals restart Proto
 on the same port. `proto dev --json` writes one stdout JSON line and keeps serving; later
-lifecycle messages and warnings go to stderr. These process commands are CLI-only.
+lifecycle messages and warnings go to stderr. `proto forget <label> [<label>...]` removes stopped
+checkout entries and frees their preview ports. These commands are CLI-only.
 
 `proto url <slug>` returns a gallery link; `proto url <slug> --bare` discovers the separate
 preview address after the project has run once. Neither starts anything. Captures reuse a ready
@@ -119,8 +129,10 @@ Startup diagnostics: `~/.config/protohq/daemon/daemon.log`. Codes include `port_
 3. **Import the view's own module.** Do not import a barrel that also re-exports routes, hooks or
    API clients. It drags the data layer into the graph, and the network guard fails it as
    `network_import` once those modules are listed.
-4. **Agents never approve or reopen reviews**, never run `review unlock`, and delete comments only
-   when a person asks. Resolving a comment is not approval.
+4. **Only people approve or reopen reviews.** Ask the person to approve in the gallery or
+   with `proto review approve <key>`. Chat approval and comment resolution do not count.
+   To accept changed code, the person reopens the review, then approves it again. Agents never
+   approve or reopen reviews or run `review unlock`. Delete comments only when a person asks.
 5. **Never read or edit `proto/review/**` directly or call the gallery's `/__proto/api`.**
    Use supported CLI or MCP commands. Leave gallery review to people. Use the current CLI and
    follow `next` when access is denied. Pinning an older CLI or setting `CI` to bypass the
@@ -146,7 +158,28 @@ with people.
 Invoke the binary the way the project does: `bunx proto`, `npx proto`, or a package script such as
 `bun run proto <command> --app app`.
 
+## Drafts
+
+Name the extracted view and its component prototype after the draft slug to keep the review key.
+Remove the draft in the same commit. Keep the state ids that still describe the screen.
+See [Drafts](references/authoring.md#drafts) for the steps and the effect on approval.
+
 ## References
+
+Use References to review visual candidates in the local gallery. A board contains numbered
+rounds for one subject. The gallery is Free. The four agent commands require Pro agent access.
+
+- Use `proto refs push <manifest>` to publish a round.
+- Use `proto refs answers <board>[/<round>]` to read the person's answers.
+- Use `proto refs list` to search the project's library.
+- Use `proto refs show <reference-or-board>` to read provenance and history.
+
+**Never answer for the person.** Ask the person to record answers in the gallery. Use the
+supported CLI or MCP commands. Never edit board JSON or call the gallery API directly.
+
+Read the [References guide](references/references.md) before you curate or publish a round.
+
+## Skill files
 
 Read only the one you need:
 

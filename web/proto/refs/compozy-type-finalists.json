@@ -1,0 +1,871 @@
+{
+    "version": 1,
+    "board": "compozy-type-finalists",
+    "title": "Tipografia · finalistas",
+    "spec": null,
+    "createdAt": "2026-12-03T01:16:51.622Z",
+    "references": [
+        {
+            "id": "r-ba0f09ecb83a",
+            "sha256": "ba0f09ecb83a033fd524abc63020ec1cf40087cf5e62810eae7b900069f3ecfd",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 39037,
+            "origin": "found",
+            "title": "Instrument Sans 400 · Wordmark",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/instrument-sans",
+            "family": "Instrument Sans 400",
+            "tags": ["Instrument Sans 400", "Wordmark"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-14cbdd894804",
+            "sha256": "14cbdd89480450549f4514e642be62bc5730a9ee1dc7281a402bd3f9b62587ca",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 39257,
+            "origin": "found",
+            "title": "Onest 300 · Wordmark",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/onest",
+            "family": "Onest 300",
+            "tags": ["Onest 300", "Wordmark"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-82aa46bf9632",
+            "sha256": "82aa46bf96328527848068a79a74f24039b373caef8f8a074c41a32c402aafc6",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 39069,
+            "origin": "found",
+            "title": "Geist 300 · Wordmark",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/geist",
+            "family": "Geist 300",
+            "tags": ["Geist 300", "Wordmark"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6c399a1f24e9",
+            "sha256": "6c399a1f24e9d8103cce7193a045a4de4cb1799729990394a1d525ab960d1dab",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 38365,
+            "origin": "found",
+            "title": "Funnel Display 300 · Wordmark",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/funnel-display",
+            "family": "Funnel Display 300",
+            "tags": ["Funnel Display 300", "Wordmark"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-0b19121c4ea5",
+            "sha256": "0b19121c4ea5f1f62c0d9160f8a7362929c3dd29089b08e350b5a6e58eff710c",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 220898,
+            "origin": "found",
+            "title": "Instrument Sans 400 · OG · enxame",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/instrument-sans",
+            "family": "Instrument Sans 400",
+            "tags": ["Instrument Sans 400", "OG · enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-4dcb4449e9ce",
+            "sha256": "4dcb4449e9ced48f60022054807445600b62846d48ce9adaec076bf92183f949",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 222490,
+            "origin": "found",
+            "title": "Onest 300 · OG · enxame",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/onest",
+            "family": "Onest 300",
+            "tags": ["Onest 300", "OG · enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ca13f33ace16",
+            "sha256": "ca13f33ace16bcb2e10936912d483a2e5da7af06480101ab329f35c4aee0a1d2",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 221420,
+            "origin": "found",
+            "title": "Geist 300 · OG · enxame",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/geist",
+            "family": "Geist 300",
+            "tags": ["Geist 300", "OG · enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-5492c553dbd4",
+            "sha256": "5492c553dbd461f9c68bd659f8f202d26ac2edd02276c84b8b0221a18f2e43da",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 220688,
+            "origin": "found",
+            "title": "Funnel Display 300 · OG · enxame",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/funnel-display",
+            "family": "Funnel Display 300",
+            "tags": ["Funnel Display 300", "OG · enxame"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3148e6f4b52e",
+            "sha256": "3148e6f4b52e2ff9dc0797e0f5c83dd13747d0a7553ac8525a4b8bc4e0cce593",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 86965,
+            "origin": "found",
+            "title": "Instrument Sans 400 · OG · raias",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/instrument-sans",
+            "family": "Instrument Sans 400",
+            "tags": ["Instrument Sans 400", "OG · raias"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-7fd33c6663ce",
+            "sha256": "7fd33c6663ce2d6ae2f99c461efce157c83c6d7ab5825c2f58cdca7ab7ad95d7",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 88599,
+            "origin": "found",
+            "title": "Onest 300 · OG · raias",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/onest",
+            "family": "Onest 300",
+            "tags": ["Onest 300", "OG · raias"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-d3c70877dd81",
+            "sha256": "d3c70877dd81cc8f59eb3bc95935ebf7d0ffad2cfb9aa7ee122b8aaa67df0b19",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 87341,
+            "origin": "found",
+            "title": "Geist 300 · OG · raias",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/geist",
+            "family": "Geist 300",
+            "tags": ["Geist 300", "OG · raias"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-df052370d9f8",
+            "sha256": "df052370d9f8f614f97e43f9c4a5a55e094bb3d3edc35ccc1c833627d0b67737",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 86756,
+            "origin": "found",
+            "title": "Funnel Display 300 · OG · raias",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/funnel-display",
+            "family": "Funnel Display 300",
+            "tags": ["Funnel Display 300", "OG · raias"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c880cad6b010",
+            "sha256": "c880cad6b010bb24aa1c00b100887bba567b721f0a3aea96d57329dcc1ae451d",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 78226,
+            "origin": "found",
+            "title": "Instrument Sans 400 · Página",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/instrument-sans",
+            "family": "Instrument Sans 400",
+            "tags": ["Instrument Sans 400", "Página"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-af7e6e8ca5d3",
+            "sha256": "af7e6e8ca5d34801f860b3773f1e887ac34cd61c1fc25815d9b0a773dd4bd676",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 77799,
+            "origin": "found",
+            "title": "Onest 300 · Página",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/onest",
+            "family": "Onest 300",
+            "tags": ["Onest 300", "Página"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-dd3ff912e4bb",
+            "sha256": "dd3ff912e4bbb892587708876d24504f666e950915f62bbb4ed291788829ff25",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 78829,
+            "origin": "found",
+            "title": "Geist 300 · Página",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/geist",
+            "family": "Geist 300",
+            "tags": ["Geist 300", "Página"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-262ac507113f",
+            "sha256": "262ac507113f71b7c6f3f2e29bc9955d7872e2763930f3e17ad811931462f010",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 630,
+            "bytes": 80652,
+            "origin": "found",
+            "title": "Funnel Display 300 · Página",
+            "credit": "Finalistas de tipografia Compozy",
+            "via": "Gerado",
+            "source": "https://fontsource.org/fonts/funnel-display",
+            "family": "Funnel Display 300",
+            "tags": ["Funnel Display 300", "Página"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        }
+    ],
+    "rounds": [
+        {
+            "n": 1,
+            "question": "Qual fonte fica? Comente peso, wordmark e texto corrido.",
+            "test": null,
+            "avoid": null,
+            "report": null,
+            "mode": "single",
+            "pick": "many",
+            "candidates": [
+                {
+                    "n": 1,
+                    "ref": "r-ba0f09ecb83a",
+                    "rationale": "O wordmark redesenhado nesta fonte, em 4 tamanhos, ao lado do símbolo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "instrument-sans--lock",
+                            "image": "/references/compozy-type-finalists/instrument-sans--lock.jpg",
+                            "label": "Instrument Sans 400 · Wordmark",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/instrument-sans",
+                            "direction": "Instrument Sans 400",
+                            "tags": ["Instrument Sans 400", "Wordmark"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/instrument-sans--lock.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 2,
+                    "ref": "r-14cbdd894804",
+                    "rationale": "O wordmark redesenhado nesta fonte, em 4 tamanhos, ao lado do símbolo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "onest--lock",
+                            "image": "/references/compozy-type-finalists/onest--lock.jpg",
+                            "label": "Onest 300 · Wordmark",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/onest",
+                            "direction": "Onest 300",
+                            "tags": ["Onest 300", "Wordmark"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/onest--lock.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 3,
+                    "ref": "r-82aa46bf9632",
+                    "rationale": "O wordmark redesenhado nesta fonte, em 4 tamanhos, ao lado do símbolo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "geist--lock",
+                            "image": "/references/compozy-type-finalists/geist--lock.jpg",
+                            "label": "Geist 300 · Wordmark",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/geist",
+                            "direction": "Geist 300",
+                            "tags": ["Geist 300", "Wordmark"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/geist--lock.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 4,
+                    "ref": "r-6c399a1f24e9",
+                    "rationale": "O wordmark redesenhado nesta fonte, em 4 tamanhos, ao lado do símbolo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "funnel-display--lock",
+                            "image": "/references/compozy-type-finalists/funnel-display--lock.jpg",
+                            "label": "Funnel Display 300 · Wordmark",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/funnel-display",
+                            "direction": "Funnel Display 300",
+                            "tags": ["Funnel Display 300", "Wordmark"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/funnel-display--lock.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 5,
+                    "ref": "r-0b19121c4ea5",
+                    "rationale": "OG image com o enxame.",
+                    "extra": {
+                        "legacy": {
+                            "id": "instrument-sans--og-a1-swarm-volume",
+                            "image": "/references/compozy-type-finalists/instrument-sans--og-a1-swarm-volume.jpg",
+                            "label": "Instrument Sans 400 · OG · enxame",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/instrument-sans",
+                            "direction": "Instrument Sans 400",
+                            "tags": ["Instrument Sans 400", "OG · enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/instrument-sans--og-a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 6,
+                    "ref": "r-4dcb4449e9ce",
+                    "rationale": "OG image com o enxame.",
+                    "extra": {
+                        "legacy": {
+                            "id": "onest--og-a1-swarm-volume",
+                            "image": "/references/compozy-type-finalists/onest--og-a1-swarm-volume.jpg",
+                            "label": "Onest 300 · OG · enxame",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/onest",
+                            "direction": "Onest 300",
+                            "tags": ["Onest 300", "OG · enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/onest--og-a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 7,
+                    "ref": "r-ca13f33ace16",
+                    "rationale": "OG image com o enxame.",
+                    "extra": {
+                        "legacy": {
+                            "id": "geist--og-a1-swarm-volume",
+                            "image": "/references/compozy-type-finalists/geist--og-a1-swarm-volume.jpg",
+                            "label": "Geist 300 · OG · enxame",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/geist",
+                            "direction": "Geist 300",
+                            "tags": ["Geist 300", "OG · enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/geist--og-a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 8,
+                    "ref": "r-5492c553dbd4",
+                    "rationale": "OG image com o enxame.",
+                    "extra": {
+                        "legacy": {
+                            "id": "funnel-display--og-a1-swarm-volume",
+                            "image": "/references/compozy-type-finalists/funnel-display--og-a1-swarm-volume.jpg",
+                            "label": "Funnel Display 300 · OG · enxame",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/funnel-display",
+                            "direction": "Funnel Display 300",
+                            "tags": ["Funnel Display 300", "OG · enxame"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/funnel-display--og-a1-swarm-volume.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 9,
+                    "ref": "r-3148e6f4b52e",
+                    "rationale": "OG image com as raias, a linha de agora encostada no canto como você pediu.",
+                    "extra": {
+                        "legacy": {
+                            "id": "instrument-sans--og-e1-run-lanes",
+                            "image": "/references/compozy-type-finalists/instrument-sans--og-e1-run-lanes.jpg",
+                            "label": "Instrument Sans 400 · OG · raias",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/instrument-sans",
+                            "direction": "Instrument Sans 400",
+                            "tags": ["Instrument Sans 400", "OG · raias"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/instrument-sans--og-e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 10,
+                    "ref": "r-7fd33c6663ce",
+                    "rationale": "OG image com as raias, a linha de agora encostada no canto como você pediu.",
+                    "extra": {
+                        "legacy": {
+                            "id": "onest--og-e1-run-lanes",
+                            "image": "/references/compozy-type-finalists/onest--og-e1-run-lanes.jpg",
+                            "label": "Onest 300 · OG · raias",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/onest",
+                            "direction": "Onest 300",
+                            "tags": ["Onest 300", "OG · raias"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/onest--og-e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 11,
+                    "ref": "r-d3c70877dd81",
+                    "rationale": "OG image com as raias, a linha de agora encostada no canto como você pediu.",
+                    "extra": {
+                        "legacy": {
+                            "id": "geist--og-e1-run-lanes",
+                            "image": "/references/compozy-type-finalists/geist--og-e1-run-lanes.jpg",
+                            "label": "Geist 300 · OG · raias",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/geist",
+                            "direction": "Geist 300",
+                            "tags": ["Geist 300", "OG · raias"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/geist--og-e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 12,
+                    "ref": "r-df052370d9f8",
+                    "rationale": "OG image com as raias, a linha de agora encostada no canto como você pediu.",
+                    "extra": {
+                        "legacy": {
+                            "id": "funnel-display--og-e1-run-lanes",
+                            "image": "/references/compozy-type-finalists/funnel-display--og-e1-run-lanes.jpg",
+                            "label": "Funnel Display 300 · OG · raias",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/funnel-display",
+                            "direction": "Funnel Display 300",
+                            "tags": ["Funnel Display 300", "OG · raias"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/funnel-display--og-e1-run-lanes.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 13,
+                    "ref": "r-c880cad6b010",
+                    "rationale": "Hero de site com título, parágrafo, botões e os cards de sessão: testa a fonte em texto corrido.",
+                    "extra": {
+                        "legacy": {
+                            "id": "instrument-sans--page",
+                            "image": "/references/compozy-type-finalists/instrument-sans--page.jpg",
+                            "label": "Instrument Sans 400 · Página",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/instrument-sans",
+                            "direction": "Instrument Sans 400",
+                            "tags": ["Instrument Sans 400", "Página"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/instrument-sans--page.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 14,
+                    "ref": "r-af7e6e8ca5d3",
+                    "rationale": "Hero de site com título, parágrafo, botões e os cards de sessão: testa a fonte em texto corrido.",
+                    "extra": {
+                        "legacy": {
+                            "id": "onest--page",
+                            "image": "/references/compozy-type-finalists/onest--page.jpg",
+                            "label": "Onest 300 · Página",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/onest",
+                            "direction": "Onest 300",
+                            "tags": ["Onest 300", "Página"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/onest--page.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 15,
+                    "ref": "r-dd3ff912e4bb",
+                    "rationale": "Hero de site com título, parágrafo, botões e os cards de sessão: testa a fonte em texto corrido.",
+                    "extra": {
+                        "legacy": {
+                            "id": "geist--page",
+                            "image": "/references/compozy-type-finalists/geist--page.jpg",
+                            "label": "Geist 300 · Página",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/geist",
+                            "direction": "Geist 300",
+                            "tags": ["Geist 300", "Página"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/geist--page.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 16,
+                    "ref": "r-262ac507113f",
+                    "rationale": "Hero de site com título, parágrafo, botões e os cards de sessão: testa a fonte em texto corrido.",
+                    "extra": {
+                        "legacy": {
+                            "id": "funnel-display--page",
+                            "image": "/references/compozy-type-finalists/funnel-display--page.jpg",
+                            "label": "Funnel Display 300 · Página",
+                            "app": "Finalistas de tipografia Compozy",
+                            "sourceLibrary": "Gerado",
+                            "source": "https://fontsource.org/fonts/funnel-display",
+                            "direction": "Funnel Display 300",
+                            "tags": ["Funnel Display 300", "Página"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "_gen/fonts/r2/funnel-display--page.png",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                }
+            ],
+            "digest": "d22a28c84718283e058a25961d767850ac7b9b52816eb795edf702890b8be2b0",
+            "source": "import",
+            "from": null,
+            "createdAt": "2026-12-03T01:16:51.622Z",
+            "createdBy": {
+                "kind": "reviewer"
+            },
+            "closedAt": null,
+            "extra": {}
+        }
+    ],
+    "answers": [
+        {
+            "id": "9fef3855-5ef1-42cb-ad24-28e15b1547ef",
+            "round": 1,
+            "ref": "r-ba0f09ecb83a",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:30:54.688Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5caaf2a7-4a70-45a0-b929-7d777d4b87f7",
+            "round": 1,
+            "ref": "r-14cbdd894804",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:30:57.813Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ff0c7815-1ad8-436b-a167-18c9f3238ca3",
+            "round": 1,
+            "ref": "r-82aa46bf9632",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:31:00.272Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a419ac0c-4d22-4601-91b4-dfd8978c9d6f",
+            "round": 1,
+            "ref": "r-6c399a1f24e9",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:31:13.466Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "11ce1ec8-f0b7-4d6a-a517-82fc208a1518",
+            "round": 1,
+            "ref": "r-0b19121c4ea5",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:31:46.792Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "11b0c06f-3981-44cb-a383-fca7a96758e6",
+            "round": 1,
+            "ref": "r-4dcb4449e9ce",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:31:48.717Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "0a22c7f7-84f1-404c-908c-d29ad7f1414d",
+            "round": 1,
+            "ref": "r-ca13f33ace16",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:31:51.793Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "65a4c9aa-e6f4-4671-ae17-1d7524ff22e2",
+            "round": 1,
+            "ref": "r-5492c553dbd4",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:31:56.226Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "1bf0225a-1eec-41cb-b0be-f6668a3fbf2c",
+            "round": 1,
+            "ref": "r-3148e6f4b52e",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:32:01.351Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6041c458-c018-4f78-8983-947ed2cb5ee0",
+            "round": 1,
+            "ref": "r-7fd33c6663ce",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:32:03.143Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "74d65706-d18c-4cce-9405-c2adc309154a",
+            "round": 1,
+            "ref": "r-d3c70877dd81",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:32:04.009Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "00a1fe1f-3d50-4199-b7bb-d18d5442ffde",
+            "round": 1,
+            "ref": "r-df052370d9f8",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:32:05.092Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b1eb0b0d-6f33-49d9-9641-d8bb91ebecc7",
+            "round": 1,
+            "ref": "r-c880cad6b010",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:32:11.551Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        }
+    ],
+    "extra": {
+        "legacy": {
+            "project": "Compozy",
+            "kind": "moodboard",
+            "group": "Tipografia",
+            "order": 301,
+            "description": "As 4 fontes que você aprovou (Instrument Sans, Onest, Geist, Funnel 300) lado a lado em wordmark, OG e página.",
+            "collection": "compozy-type-finalists",
+            "duplicates": [],
+            "missing": [],
+            "unmatchedAnswers": {}
+        }
+    }
+}

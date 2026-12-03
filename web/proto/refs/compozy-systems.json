@@ -1,0 +1,3114 @@
+{
+    "version": 1,
+    "board": "compozy-systems",
+    "title": "Sistemas de identidade",
+    "spec": null,
+    "createdAt": "2026-12-03T01:16:51.622Z",
+    "references": [
+        {
+            "id": "r-b7a11c27c1c1",
+            "sha256": "b7a11c27c1c1bb58336b454cb566659d61203e0a353094467c224daa4c0f823a",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2000,
+            "bytes": 382462,
+            "origin": "found",
+            "title": "Aestheris: grade de aplicações azul",
+            "credit": "Studiosmate",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/719168634290750269/",
+            "family": "Azul elétrico",
+            "tags": ["Azul elétrico técnico", "brand-system", "guidelines", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a5f36360e031",
+            "sha256": "a5f36360e0315ca24f1376c9240ba5e5534f760522dad2bde928677157fc6f5f",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 2000,
+            "bytes": 314770,
+            "origin": "found",
+            "title": "Identidade Codfy (software/IT)",
+            "credit": "Codfy / The Falcon Team (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/1010565603886930096/",
+            "family": "Azul elétrico",
+            "tags": ["Azul elétrico técnico", "brand-system", "guidelines", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-de9eb400ad70",
+            "sha256": "de9eb400ad70d61bc157009269a2691b0c162157f9e610649628e73520577bc0",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1334,
+            "bytes": 483268,
+            "origin": "found",
+            "title": "Identidade Nexastack (papelaria + sistema)",
+            "credit": "Nexastack / Usman Ali (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/512566001367189823/",
+            "family": "Azul elétrico",
+            "tags": ["Azul elétrico técnico", "brand-system", "guidelines", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-bd5b3b1e0555",
+            "sha256": "bd5b3b1e05552158712072a767a9743a42380205fd1b5c8c72c8da6e444252b5",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 1750,
+            "bytes": 240732,
+            "origin": "found",
+            "title": "Identidade Velora em ambiente/expo",
+            "credit": "Velora / Ahmed Zaki (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/355291858129429663/",
+            "family": "Azul elétrico",
+            "tags": ["Azul elétrico técnico", "brand-system", "guidelines", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a71683b14fae",
+            "sha256": "a71683b14fae62a2a2f776089b76aeb355f1f33fa222b0de2e773c1a33d82f59",
+            "type": "image/jpeg",
+            "width": 735,
+            "height": 528,
+            "bytes": 58964,
+            "origin": "found",
+            "title": "Brand guidelines Vintex (grade de aplicações)",
+            "credit": "Vintex (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/456552480995617977/",
+            "family": "Azul elétrico",
+            "tags": ["Azul elétrico técnico", "brand-system", "guidelines", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e57e9d4df491",
+            "sha256": "e57e9d4df4911e0ad3e46c6e8310b42d306dda7a597feb679ccabe840948dc01",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 561958,
+            "origin": "found",
+            "title": "Sistema de ilustração da AWS: anéis concêntricos segmentados em azuis",
+            "credit": "Amazon AWS / Jerry-Lee Bosmans",
+            "via": "Savee",
+            "source": "https://savee.com/i/09b7_qO/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul cobalto gráfico",
+                "azul",
+                "padrão",
+                "ilustração",
+                "círculos",
+                "infra",
+                "cloud",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-4571f685c2f8",
+            "sha256": "4571f685c2f8081dceb895e95449bf356a95144d24dc54e3162bf2027784bfd9",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1426,
+            "bytes": 234644,
+            "origin": "found",
+            "title": "Base (Coinbase L2): biblioteca de ícones/pictogramas em azul, cinza e acentos",
+            "credit": "Base",
+            "via": "Savee",
+            "source": "https://savee.com/i/huzORQ3/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico com ícones de sistema",
+                "azul",
+                "ícones",
+                "pictogramas",
+                "infra",
+                "crypto",
+                "sistema",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-dd0ea29d5ecc",
+            "sha256": "dd0ea29d5eccb187d205618b4399a51488918829d135b9ff1ee348796b3f7732",
+            "type": "image/jpeg",
+            "width": 1276,
+            "height": 720,
+            "bytes": 98107,
+            "origin": "found",
+            "title": "Coinbase: still de motion 'Introducing Prediction Markets' com lâminas de luz azul sobre preto (o vídeo também mostra telas ASCII)",
+            "credit": "Coinbase",
+            "via": "Savee",
+            "source": "https://savee.com/i/FJed4UV/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico em motion",
+                "azul",
+                "motion",
+                "lançamento",
+                "dark",
+                "luz",
+                "ascii",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-319c86a9ee09",
+            "sha256": "319c86a9ee096528a84d284d7180778e7f5f389203aafabb8b513cafde9d7dda",
+            "type": "image/jpeg",
+            "width": 720,
+            "height": 900,
+            "bytes": 90545,
+            "origin": "found",
+            "title": "Geckosoft: capa 'AI Strategy' com círculo em halftone azul e símbolo G",
+            "credit": "Geckosoft / imille",
+            "via": "Savee",
+            "source": "https://savee.com/i/XlXvQXJ/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul halftone + serif",
+                "azul",
+                "halftone",
+                "pontos",
+                "ia",
+                "consultoria",
+                "generativo",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a71f55fad062",
+            "sha256": "a71f55fad062d68f69f13b7cf40b0e45072f3337cdf019829d4a43fa940876e6",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 99090,
+            "origin": "found",
+            "title": "Gemini AI Visual Design: gestos, chip 'Agent', iconografia, UI, curvas de motion e cor",
+            "credit": "Google Design / Gemini",
+            "via": "Savee",
+            "source": "https://savee.com/i/eFvD8G1/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul IA (Google)",
+                "azul",
+                "ia",
+                "agente",
+                "motion",
+                "ui",
+                "bento",
+                "google",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-10bf23ec43f2",
+            "sha256": "10bf23ec43f2af73188fc714481d5582b13d2fd05682e30b1a475915b296e058",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1250,
+            "bytes": 135340,
+            "origin": "found",
+            "title": "Reown (ex-WalletConnect): página de case com wordmark em pílulas, cards e acento azul",
+            "credit": "Reown",
+            "via": "Savee",
+            "source": "https://savee.com/i/xP7HhvB/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Monocromático + acento azul",
+                "dev-platform",
+                "modular",
+                "pílulas",
+                "cards",
+                "acento-azul",
+                "mono",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-dc0be7360fce",
+            "sha256": "dc0be7360fce26003c421d0469f75956ca315e08cf21d56e178546b102305962",
+            "type": "image/jpeg",
+            "width": 1842,
+            "height": 2000,
+            "bytes": 271073,
+            "origin": "found",
+            "title": "Prancha do design system da Sui: gradientes azuis, grid de blocos, símbolo e tipo mono",
+            "credit": "Sui / Holographik",
+            "via": "Savee",
+            "source": "https://savee.com/i/vJaA0DI/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico técnico",
+                "azul",
+                "gradiente",
+                "dark",
+                "grid",
+                "mono",
+                "infra",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c927a307a0d7",
+            "sha256": "c927a307a0d788a459b615adf1ce901bf287069e1874e09ac54591a693f2b138",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 788,
+            "bytes": 159708,
+            "origin": "found",
+            "title": "Synth: padrão de pílulas/tags em azul, cyan e preto + perfil social",
+            "credit": "Synth",
+            "via": "Savee",
+            "source": "https://savee.com/i/CnxVeZ6/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico + cyan em pílulas",
+                "azul",
+                "cyan",
+                "pílulas",
+                "tags",
+                "padrão",
+                "social",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c1959e97a9f0",
+            "sha256": "c1959e97a9f0d2046dbedb8386c3d1e03b7a9fbe8c809877c0d93842cfd79222",
+            "type": "image/jpeg",
+            "width": 1608,
+            "height": 2000,
+            "bytes": 436697,
+            "origin": "found",
+            "title": "UNIT: brandbook completo (logo, paleta, tipo, elementos, aplicações) em cobalto e preto",
+            "credit": "UNIT",
+            "via": "Savee",
+            "source": "https://savee.com/i/Z5P4Njz/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Cobalto + preto",
+                "cobalto",
+                "azul",
+                "preto",
+                "brandbook",
+                "seta",
+                "merch",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b8b3419ccf87",
+            "sha256": "b8b3419ccf8776e1c7ab4478f45084841f82f36d63db26e18d3b9278b8283fbd",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1428,
+            "bytes": 328590,
+            "origin": "found",
+            "title": "VisionCamp: guideline com tipo mono, paleta de pontos, símbolo radial e wordmark VISION",
+            "credit": "VisionCamp",
+            "via": "Savee",
+            "source": "https://savee.com/i/kHzeIX8/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Cobalto técnico com mono",
+                "cobalto",
+                "azul",
+                "mono",
+                "guidelines",
+                "símbolo-radial",
+                "claro",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f77ca021c897",
+            "sha256": "f77ca021c897c14a47adc7265442460fafdfc4af96f14d94c398b5f9402a3144",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 788,
+            "bytes": 171127,
+            "origin": "found",
+            "title": "W4 Vistra: símbolo sobre azul elétrico com dispersão granulada e paleta mínima",
+            "credit": "W4 Vistra",
+            "via": "Savee",
+            "source": "https://savee.com/i/jOFonaW/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico + grão",
+                "azul",
+                "elétrico",
+                "grão",
+                "símbolo",
+                "fintech",
+                "analytics",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-2893d1da8001",
+            "sha256": "2893d1da8001465c4c1928dec7e16398ccf408b505fa600c099d6c1182e664be",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 291238,
+            "origin": "found",
+            "title": "Wacomet: overview com logo, ícones, UI, tipo Aeonik, paleta e imagens",
+            "credit": "Wacomet / Ozero",
+            "via": "Savee",
+            "source": "https://savee.com/i/C0YRWM0/",
+            "family": "Azul elétrico",
+            "tags": [
+                "Azul elétrico + verde-limão",
+                "azul",
+                "bento",
+                "ícones",
+                "ui",
+                "aeonik",
+                "climatech",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-70c1537ee013",
+            "sha256": "70c1537ee0139c2ace99735397063f5ead0316c4ec9a227036a45b964f4b3697",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1426,
+            "bytes": 155929,
+            "origin": "found",
+            "title": "Sandra AI: branding + UI escura",
+            "credit": "Sandra AI / Hamza Anjum (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/606508274857303513/",
+            "family": "Navy + cyan",
+            "tags": [
+                "Dark UI azul",
+                "brand-system",
+                "guidelines",
+                "blue",
+                "dark",
+                "ai",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-092194e82de5",
+            "sha256": "092194e82de5a23bed419de52c6edbce84f5d0ea365675a1688463eb1d607881",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1500,
+            "bytes": 305404,
+            "origin": "found",
+            "title": "Guidelines Sogee: dark + cyan",
+            "credit": "Sogee Studio (Dribbble)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/1034631714430022553/",
+            "family": "Navy + cyan",
+            "tags": [
+                "Navy + cyan",
+                "brand-system",
+                "guidelines",
+                "blue",
+                "dark",
+                "cyan",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-25f6eee27e9c",
+            "sha256": "25f6eee27e9c3987f1f194e970d2b854753e2126e9218efd32f87aa68e8ef43b",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1178,
+            "bytes": 218296,
+            "origin": "found",
+            "title": "Brex AI: capas com ondas azuis, camadas isométricas e wordmark com tag 'ai'",
+            "credit": "Brex / Studio Freight",
+            "via": "Savee",
+            "source": "https://savee.com/i/iiaUOP9/",
+            "family": "Navy + cyan",
+            "tags": [
+                "Navy + azul com isometria",
+                "navy",
+                "azul",
+                "isométrico",
+                "ondas",
+                "ia",
+                "fintech",
+                "enterprise",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f57aa6a306b6",
+            "sha256": "f57aa6a306b678f6f07dd0ca41b2454333cef8033c20d5fcbb9e7de50c581a9a",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 1442,
+            "bytes": 150067,
+            "origin": "found",
+            "title": "Magically: símbolo M em grid de brilhos, paleta Day/Night/Turquoise/Palatinate Blue",
+            "credit": "Magically",
+            "via": "Savee",
+            "source": "https://savee.com/i/wCHFhHe/",
+            "family": "Navy + cyan",
+            "tags": [
+                "Azul palatino + turquesa",
+                "azul",
+                "turquesa",
+                "cyan",
+                "grid",
+                "símbolo",
+                "automação",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-686a676c0827",
+            "sha256": "686a676c0827927ac13a7e1d7af1c957a92fb065fa6fd7fe0064914937b7f207",
+            "type": "image/jpeg",
+            "width": 692,
+            "height": 2000,
+            "bytes": 154204,
+            "origin": "found",
+            "title": "Guideline da Phylum (segurança de supply chain): símbolo, construção, cores azul/cyan, tipos e gradientes",
+            "credit": "Phylum",
+            "via": "Savee",
+            "source": "https://savee.com/i/PqF9N4d/",
+            "family": "Navy + cyan",
+            "tags": [
+                "Azul + cyan dev tool",
+                "azul",
+                "cyan",
+                "dark",
+                "devtools",
+                "segurança",
+                "gradiente",
+                "guidelines",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b55ca3ae7932",
+            "sha256": "b55ca3ae79329f1ea45b3c0486e601ea51bd903de54224ae27e83923c57ab1f8",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1334,
+            "bytes": 290745,
+            "origin": "found",
+            "title": "Seidr Lab: guidelines em preto e azul-violeta com estrela/brilho e numeração de seções",
+            "credit": "Seidr Lab",
+            "via": "Savee",
+            "source": "https://savee.com/i/VGNzpBi/",
+            "family": "Navy + cyan",
+            "tags": [
+                "Dark + azul-violeta",
+                "dark",
+                "azul-violeta",
+                "guidelines",
+                "numeração",
+                "grotesca",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-521da280a0b7",
+            "sha256": "521da280a0b7200c2194d1ec2fab2cd381f29093c32d978017f99fde6252bf19",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 788,
+            "bytes": 151454,
+            "origin": "found",
+            "title": "The Innovation Game: logo, tipo mono, aplicações em azul/preto e linhas de rede",
+            "credit": "The Innovation Game (tig)",
+            "via": "Savee",
+            "source": "https://savee.com/i/QYSpovr/",
+            "family": "Navy + cyan",
+            "tags": [
+                "Azul + preto com mono",
+                "azul",
+                "preto",
+                "mono",
+                "rede",
+                "ciência",
+                "crypto",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a6db903742fc",
+            "sha256": "a6db903742fcd9b9b96b22b3e9ffd360839c075fff26b40f6897200b7a9862b7",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 1184,
+            "bytes": 393150,
+            "origin": "found",
+            "title": "Brand guidelines Absolute (Typefool)",
+            "credit": "Absolute / Typefool (Behance)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/738801513904774803/",
+            "family": "Gradiente azul→cyan",
+            "tags": ["Ultramarino + gradiente", "brand-system", "guidelines", "blue", "azul/cyan"],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-d75134abcfba",
+            "sha256": "d75134abcfba52ee2ab7190a34165d770a70cc8193b773b14c3fddad1411636b",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1684,
+            "bytes": 277485,
+            "origin": "found",
+            "title": "Aurora (cibersegurança): especificação de gradientes por temperatura e ondas sobre grid",
+            "credit": "Aurora",
+            "via": "Savee",
+            "source": "https://savee.com/i/jhsrEM7/",
+            "family": "Gradiente azul→cyan",
+            "tags": [
+                "Gradientes azul/cyan + linhas",
+                "gradiente",
+                "azul",
+                "cyan",
+                "dark",
+                "grid",
+                "ondas",
+                "segurança",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ab906d51ff71",
+            "sha256": "ab906d51ff7194f01becfc51b8bc3954d9bc553e762f16028180ae40bff80832",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1192,
+            "bytes": 159377,
+            "origin": "found",
+            "title": "OpenAI: site com card 'Introducing Operator' em gradiente azul e o novo símbolo",
+            "credit": "OpenAI",
+            "via": "Savee",
+            "source": "https://savee.com/i/bilgyEU/",
+            "family": "Gradiente azul→cyan",
+            "tags": [
+                "Gradiente azul fotográfico",
+                "azul",
+                "gradiente",
+                "agente",
+                "ia",
+                "ui",
+                "símbolo",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c43984ecc5ae",
+            "sha256": "c43984ecc5ae17c67d63d75f9908e2f47ed98bc1782573ac11306c7c16be748e",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1428,
+            "bytes": 223989,
+            "origin": "found",
+            "title": "Cresta AI (agentes de IA): deck de marca com AI Agent, UI cards, dados e retratos",
+            "credit": "Cresta / Motto",
+            "via": "Savee",
+            "source": "https://savee.com/i/PXWBFvU/",
+            "family": "Azul sobre claro",
+            "tags": [
+                "Cinza frio com acento azul",
+                "agentes",
+                "ia",
+                "enterprise",
+                "cinza",
+                "acento-azul",
+                "deck",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6fa4a51d2082",
+            "sha256": "6fa4a51d20828ee62586b8e518761ab79c751d4c8745e42d672eb6bbb2b8d328",
+            "type": "image/jpeg",
+            "width": 1600,
+            "height": 2000,
+            "bytes": 161168,
+            "origin": "found",
+            "title": "Parloa (agentes de IA de voz): cards de skills ligados num diagrama sobre azul-céu",
+            "credit": "Parloa / Further",
+            "via": "Savee",
+            "source": "https://savee.com/i/tbwZqNY/",
+            "family": "Azul sobre claro",
+            "tags": [
+                "Azul claro com diagrama de nós",
+                "azul-claro",
+                "agentes",
+                "ia",
+                "diagrama",
+                "nós",
+                "cards",
+                "azul/cyan"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f8c8ea53458b",
+            "sha256": "f8c8ea53458b9a33d12b6476b92c2c456f9a11bfe0b2ee43fee7757dafdaa8f0",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 876,
+            "bytes": 56102,
+            "origin": "found",
+            "title": "Celestia Systems: ícone em cruz, wordmark, valores e papelaria em P&B",
+            "credit": "Celestia Systems",
+            "via": "Savee",
+            "source": "https://savee.com/i/MWtWx_h/",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Monocromático técnico",
+                "monocromático",
+                "mínimo",
+                "símbolo",
+                "glifo",
+                "aeroespacial",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-08e9b1f91d29",
+            "sha256": "08e9b1f91d29ef823150bea18e5f8dbafc330371c05b56b5cc5104561ecb7198",
+            "type": "image/jpeg",
+            "width": 1958,
+            "height": 1288,
+            "bytes": 301191,
+            "origin": "found",
+            "title": "Centersquare (data centers): ilustrações isométricas de racks, cabos e fluxos de dados",
+            "credit": "Centersquare / Jones Knowles Ritchie",
+            "via": "Savee",
+            "source": "https://savee.com/i/eNILY0w/",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Diagrama isométrico de infra",
+                "diagrama",
+                "isométrico",
+                "infra",
+                "data-center",
+                "ilustração",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-95fc8f355f27",
+            "sha256": "95fc8f355f27165b80997b37ed06d66e20b543100302d4415639769dde58ff4b",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1060,
+            "bytes": 594332,
+            "origin": "found",
+            "title": "Coder: outdoor com sistema de painéis, wordmark CODER com bloco e retratos",
+            "credit": "Coder / Together",
+            "via": "Savee",
+            "source": "https://savee.com/i/hz_unVd/",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Branco técnico com acento",
+                "dev-platform",
+                "wordmark",
+                "cursor",
+                "grid",
+                "neutro",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-51ec8d5e0da3",
+            "sha256": "51ec8d5e0da3c82c43220d313bd1e6a3eec5a16f5c4203b38a41210b9711d22d",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1334,
+            "bytes": 176363,
+            "origin": "found",
+            "title": "Hut 8: arquitetura de marca (Energy, Data Centers, Infrastructure) com símbolos de raios e linhas",
+            "credit": "Hut 8 / Studio 28K",
+            "via": "Savee",
+            "source": "https://savee.com/i/WWUVXhZ/",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Monocromático com ícones de sistema",
+                "monocromático",
+                "ícones",
+                "grid",
+                "infra",
+                "data-center",
+                "arquitetura-de-marca",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-7a6701443315",
+            "sha256": "7a6701443315f0f9ec980aebbf5856fc7cf64c5ff246b7b534632b52ce16056a",
+            "type": "image/jpeg",
+            "width": 1148,
+            "height": 1408,
+            "bytes": 145111,
+            "origin": "found",
+            "title": "Palantir Foundry: diagrama de camadas em wireframe preto e branco",
+            "credit": "Palantir",
+            "via": "Savee",
+            "source": "https://savee.com/i/Cm3XhTg/",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Wireframe monocromático técnico",
+                "monocromático",
+                "wireframe",
+                "diagrama",
+                "arquitetura",
+                "dados",
+                "infra",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b585396bb3c7",
+            "sha256": "b585396bb3c710fa21d788513fb8c0f00b580f0df988e96ed67c89034cfb842d",
+            "type": "image/jpeg",
+            "width": 1080,
+            "height": 1351,
+            "bytes": 169704,
+            "origin": "found",
+            "title": "Polestar: guideline com construção do símbolo, wordmark, Unica77, paleta e marking system",
+            "credit": "Polestar",
+            "via": "Savee",
+            "source": "https://savee.com/i/d6ns42Q/",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Monocromático + acento amarelo",
+                "monocromático",
+                "guidelines",
+                "construção",
+                "grotesca",
+                "marking-system",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-bd042e57f19f",
+            "sha256": "bd042e57f19f8bc0334aac36a772d7550a8cdbc57000c0139232b25d8a1508fc",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1182,
+            "bytes": 267901,
+            "origin": "found",
+            "title": "Studio.Design: overview do sistema com a barra '/' como elemento, tipos, grid e aplicações",
+            "credit": "Studio.Design",
+            "via": "Savee",
+            "source": "https://savee.com/i/EikR9B7/",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Monocromático + barra diagonal",
+                "monocromático",
+                "glifo",
+                "barra",
+                "grid",
+                "ferramenta",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-20328b165341",
+            "sha256": "20328b165341d69790eedf632bb33f36b627f67cf973550fa42038be670f5fbd",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 336861,
+            "origin": "found",
+            "title": "Sistema Perpetual: Unica77 + Unica77 Mono, preto/branco com grid e foto industrial",
+            "credit": "Perpetual / newkid",
+            "via": "Savee",
+            "source": "https://savee.com/i/aXrx-aj/",
+            "family": "Alternativa · Monocromático",
+            "tags": [
+                "Mono preto/branco + 1 acento",
+                "unica77",
+                "mono",
+                "suico",
+                "grid",
+                "monocromatico",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-4f797bb131be",
+            "sha256": "4f797bb131beb28af894420c4f20f6e4f8ef2779be5ef9953d1912d2ba531990",
+            "type": "image/jpeg",
+            "width": 1000,
+            "height": 1500,
+            "bytes": 166248,
+            "origin": "found",
+            "title": "Pôster de identidade modular (Brands New Future)",
+            "credit": "Brands New Future",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/457889487136019988/",
+            "family": "Alternativa · Verde-ácido",
+            "tags": [
+                "Verde-ácido modular",
+                "brand-system",
+                "guidelines",
+                "alternative",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b1cea0f15cb5",
+            "sha256": "b1cea0f15cb552830dda1c89560206b8572f883cf151a45869458f0485880787",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1940,
+            "bytes": 378950,
+            "origin": "found",
+            "title": "Brand guidelines PVLS (tech)",
+            "credit": "Solar Digital",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/1065242118330263699/",
+            "family": "Alternativa · Verde-ácido",
+            "tags": [
+                "Verde-ácido + preto",
+                "brand-system",
+                "guidelines",
+                "alternative",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-bcfdec2141a9",
+            "sha256": "bcfdec2141a97e593c0b36564bc5e5ac80352bbbd7ace37896a2f3c4ffc6d2bb",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 153112,
+            "origin": "found",
+            "title": "Peças de marca de um runtime para aplicações agênticas: métricas, checklist e diagrama em verde",
+            "credit": "Desconhecido (runtime agêntico)",
+            "via": "Savee",
+            "source": "https://savee.com/i/_mOXzT1/",
+            "family": "Alternativa · Verde-ácido",
+            "tags": [
+                "Dark + verde terminal",
+                "dark",
+                "verde",
+                "terminal",
+                "agentes",
+                "mono",
+                "diagrama",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9ee5f12b8c4e",
+            "sha256": "9ee5f12b8c4eef8764bed2ed09d0eea1d11a383f002bfe894c7c8d32821dae95",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 203219,
+            "origin": "found",
+            "title": "Pairpoint (IoT/conectividade): grid de aplicações com símbolo de ramificação, UI, dados e foto",
+            "credit": "Pairpoint",
+            "via": "Savee",
+            "source": "https://savee.com/i/gwFEiU8/",
+            "family": "Alternativa · Verde-ácido",
+            "tags": [
+                "Verde-ácido + navy",
+                "verde-ácido",
+                "navy",
+                "bento",
+                "iot",
+                "partículas",
+                "ui",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-361296652a1c",
+            "sha256": "361296652a1c3e24f1b5638b8b7083e56464484ae5c610b5a833a375b2757ee8",
+            "type": "image/jpeg",
+            "width": 1612,
+            "height": 2000,
+            "bytes": 1030195,
+            "origin": "found",
+            "title": "Unifonic (CPaaS): livro de marca com linhas contínuas, setas e grids em verde neon e azul",
+            "credit": "Unifonic",
+            "via": "Savee",
+            "source": "https://savee.com/i/gdMpot_/",
+            "family": "Alternativa · Verde-ácido",
+            "tags": [
+                "Verde-ácido + azul",
+                "verde-ácido",
+                "azul",
+                "linha",
+                "fluxo",
+                "editorial",
+                "comunicação",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-415e4908a116",
+            "sha256": "415e4908a116bea8e31e499601d29f15a8256792c64f2a38db9b6cbfb885cb13",
+            "type": "image/jpeg",
+            "width": 1080,
+            "height": 1440,
+            "bytes": 159332,
+            "origin": "found",
+            "title": "Sistema de marca Perplexity",
+            "credit": "Perplexity (via The Brand Identity)",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/867787422047551523/",
+            "family": "Alternativa · Outra",
+            "tags": [
+                "Dark + teal",
+                "brand-system",
+                "guidelines",
+                "alternative",
+                "dark",
+                "cyan",
+                "ai",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-a5fa58493d1d",
+            "sha256": "a5fa58493d1d9ec8e91799492a4a483e1eabaf6b2b03cd336449e960cc4622a6",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1126,
+            "bytes": 146877,
+            "origin": "found",
+            "title": "A sum of parts: logo modular",
+            "credit": "The Brand Identity",
+            "via": "Pinterest",
+            "source": "https://www.pinterest.com/pin/1098948746567274176/",
+            "family": "Alternativa · Outra",
+            "tags": [
+                "Modular colorido",
+                "brand-system",
+                "guidelines",
+                "alternative",
+                "alternativa"
+            ],
+            "capturedAt": "2026-11-06",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        }
+    ],
+    "rounds": [
+        {
+            "n": 1,
+            "question": "O que deste sistema você levaria para a identidade do Compozy?",
+            "test": null,
+            "avoid": null,
+            "report": null,
+            "mode": "single",
+            "pick": "many",
+            "candidates": [
+                {
+                    "n": 1,
+                    "ref": "r-b7a11c27c1c1",
+                    "rationale": "Mosaico de aplicações (crachá, UI, ambiente) todo em azul com símbolo A; mostra consistência de um azul único em toque físico e digital.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-aestheris-system",
+                            "image": "/references/compozy-systems/pn-aestheris-system.jpg",
+                            "label": "Aestheris: grade de aplicações azul",
+                            "app": "Studiosmate",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/719168634290750269/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "brand-system",
+                                "guidelines",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/af/91/7d/af917d26a8039cb8419f40a0904377bd.jpg",
+                            "captureKind": "editorial-composite",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 2,
+                    "ref": "r-a5f36360e031",
+                    "rationale": "Marca de software em azul royal com símbolo em losango e aplicações em sinalização/livro; referência direta de dev tool em azul.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-codfy-identity",
+                            "image": "/references/compozy-systems/pn-codfy-identity.jpg",
+                            "label": "Identidade Codfy (software/IT)",
+                            "app": "Codfy / The Falcon Team (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/1010565603886930096/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "brand-system",
+                                "guidelines",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/04/d0/b0/04d0b0b11139f6ee8473b738123f6d14.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 3,
+                    "ref": "r-de9eb400ad70",
+                    "rationale": "Marca de \"stack\" de infraestrutura em monocromia azul com gradiente; nome e território semânticos muito próximos do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-nexastack-identity",
+                            "image": "/references/compozy-systems/pn-nexastack-identity.jpg",
+                            "label": "Identidade Nexastack (papelaria + sistema)",
+                            "app": "Nexastack / Usman Ali (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/512566001367189823/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "brand-system",
+                                "guidelines",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/15/58/f8/1558f8da11bc582e00e7426c187fb42f.webp",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 4,
+                    "ref": "r-bd5b3b1e0555",
+                    "rationale": "Wordmark vertical em totem azul num espaço escuro; mostra a marca azul ocupando ambiente físico de evento/escritório.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-velora-identity",
+                            "image": "/references/compozy-systems/pn-velora-identity.jpg",
+                            "label": "Identidade Velora em ambiente/expo",
+                            "app": "Velora / Ahmed Zaki (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/355291858129429663/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "brand-system",
+                                "guidelines",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/07/b9/94/07b99475b970a9a4ef139e7b47a5f86c.webp",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 5,
+                    "ref": "r-a71683b14fae",
+                    "rationale": "Sistema completo em azul elétrico + preto: símbolo, UI, sinalização e guideline em grade; referência de como estruturar o brandbook do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-vintex-guidelines",
+                            "image": "/references/compozy-systems/pn-vintex-guidelines.jpg",
+                            "label": "Brand guidelines Vintex (grade de aplicações)",
+                            "app": "Vintex (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/456552480995617977/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "brand-system",
+                                "guidelines",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/76/8f/7b/768f7b7245fdda0a48b64faff2db7e80.jpg",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 6,
+                    "ref": "r-e57e9d4df491",
+                    "rationale": "Linguagem gráfica abstrata feita só de anéis e fatias em escala de azuis; um bom modelo de padrão proprietário para loops/orquestração do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-aws-illustration",
+                            "image": "/references/compozy-systems/ss-aws-illustration.jpg",
+                            "label": "Sistema de ilustração da AWS: anéis concêntricos segmentados em azuis",
+                            "app": "Amazon AWS / Jerry-Lee Bosmans",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/09b7_qO/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul cobalto gráfico",
+                                "azul",
+                                "padrão",
+                                "ilustração",
+                                "círculos",
+                                "infra",
+                                "cloud",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6861d43a3c9caf250be25937.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 7,
+                    "ref": "r-4571f685c2f8",
+                    "rationale": "Pictogramas técnicos (grid, cubo, nós, órbitas) com o azul como cor de 'ativo'. Modelo direto para ícones de Tasks, Loops e Worktrees do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-base-icons",
+                            "image": "/references/compozy-systems/ss-base-icons.jpg",
+                            "label": "Base (Coinbase L2): biblioteca de ícones/pictogramas em azul, cinza e acentos",
+                            "app": "Base",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/huzORQ3/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico com ícones de sistema",
+                                "azul",
+                                "ícones",
+                                "pictogramas",
+                                "infra",
+                                "crypto",
+                                "sistema",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/68acb1a43c9caf2754fd02ca.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 8,
+                    "ref": "r-dd0ea29d5ecc",
+                    "rationale": "Azul elétrico saturado sobre preto, com lâminas de luz e tipografia branca. Mostra como uma única cor carrega lançamentos e motion. O mesmo vídeo tem telas ASCII azuis que servem de textura de código.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-coinbase-ascii",
+                            "image": "/references/compozy-systems/ss-coinbase-ascii.jpg",
+                            "label": "Coinbase: still de motion 'Introducing Prediction Markets' com lâminas de luz azul sobre preto (o vídeo também mostra telas ASCII)",
+                            "app": "Coinbase",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/FJed4UV/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico em motion",
+                                "azul",
+                                "motion",
+                                "lançamento",
+                                "dark",
+                                "luz",
+                                "ascii",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/69616bc53c9caf33b8bfbdaa.mp4",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 9,
+                    "ref": "r-319c86a9ee09",
+                    "rationale": "Halftone de pontos azuis como forma generativa, que vira textura e máscara. Um jeito de manter serif editorial e esfriar a marca com azul.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-geckosoft",
+                            "image": "/references/compozy-systems/ss-geckosoft.jpg",
+                            "label": "Geckosoft: capa 'AI Strategy' com círculo em halftone azul e símbolo G",
+                            "app": "Geckosoft / imille",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/XlXvQXJ/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul halftone + serif",
+                                "azul",
+                                "halftone",
+                                "pontos",
+                                "ia",
+                                "consultoria",
+                                "generativo",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/6a59d5b13c9caf3b3512a9c7.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 10,
+                    "ref": "r-a71f55fad062",
+                    "rationale": "Sistema completo de IA documentado em bento: forma, chip de agente, ícones, UI, motion e cor em azul sobre preto. O padrão-ouro de como apresentar 'agente' visualmente.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-gemini-ai",
+                            "image": "/references/compozy-systems/ss-gemini-ai.jpg",
+                            "label": "Gemini AI Visual Design: gestos, chip 'Agent', iconografia, UI, curvas de motion e cor",
+                            "app": "Google Design / Gemini",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/eFvD8G1/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul IA (Google)",
+                                "azul",
+                                "ia",
+                                "agente",
+                                "motion",
+                                "ui",
+                                "bento",
+                                "google",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/6966c7623c9caf33d077fa2f.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 11,
+                    "ref": "r-10bf23ec43f2",
+                    "rationale": "Plataforma de devs com wordmark modular ('. / reown') feito de pílulas e cards arredondados. Mostra um sistema de blocos de UI como identidade, com azul só de acento.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-reown",
+                            "image": "/references/compozy-systems/ss-reown.jpg",
+                            "label": "Reown (ex-WalletConnect): página de case com wordmark em pílulas, cards e acento azul",
+                            "app": "Reown",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/xP7HhvB/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Monocromático + acento azul",
+                                "dev-platform",
+                                "modular",
+                                "pílulas",
+                                "cards",
+                                "acento-azul",
+                                "mono",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6714df833c9caf8ae896f1b6.avif",
+                            "captureKind": "site-capture",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 12,
+                    "ref": "r-dc0be7360fce",
+                    "rationale": "Mostra como um único azul elétrico sobre preto vira sistema: barras de gradiente, escada de blocos e um SUI mono gigante. Serve de base para o Compozy ter textura de 'infra' sem glow roxo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-sui-holographik",
+                            "image": "/references/compozy-systems/ss-sui-holographik.jpg",
+                            "label": "Prancha do design system da Sui: gradientes azuis, grid de blocos, símbolo e tipo mono",
+                            "app": "Sui / Holographik",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/vJaA0DI/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico técnico",
+                                "azul",
+                                "gradiente",
+                                "dark",
+                                "grid",
+                                "mono",
+                                "infra",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a15be8b3c9caf383a33b5d1.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 13,
+                    "ref": "r-c927a307a0d7",
+                    "rationale": "Tags em pílula como padrão gráfico (lembra chips de UI/labels de agentes). Combinação azul elétrico + cyan bem próxima da hipótese do Pedro.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-synth-pills",
+                            "image": "/references/compozy-systems/ss-synth-pills.jpg",
+                            "label": "Synth: padrão de pílulas/tags em azul, cyan e preto + perfil social",
+                            "app": "Synth",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/CnxVeZ6/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico + cyan em pílulas",
+                                "azul",
+                                "cyan",
+                                "pílulas",
+                                "tags",
+                                "padrão",
+                                "social",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/6544dbc5bd78356d90918bc5.mp4",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 14,
+                    "ref": "r-c1959e97a9f0",
+                    "rationale": "Prancha que mostra o cobalto como fundo de marca, preto como suporte e uma seta como elemento gráfico em todas as aplicações (merch, UI, sinalização).",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-unit",
+                            "image": "/references/compozy-systems/ss-unit.jpg",
+                            "label": "UNIT: brandbook completo (logo, paleta, tipo, elementos, aplicações) em cobalto e preto",
+                            "app": "UNIT",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/Z5P4Njz/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Cobalto + preto",
+                                "cobalto",
+                                "azul",
+                                "preto",
+                                "brandbook",
+                                "seta",
+                                "merch",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/681107c93c9caf216b07e0af.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 15,
+                    "ref": "r-b8b3419ccf87",
+                    "rationale": "Cobalto puro sobre cinza claro com uma mono como voz técnica e um símbolo radial. Caminho claro e frio, sem dark mode obrigatório.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-visioncamp",
+                            "image": "/references/compozy-systems/ss-visioncamp.jpg",
+                            "label": "VisionCamp: guideline com tipo mono, paleta de pontos, símbolo radial e wordmark VISION",
+                            "app": "VisionCamp",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/kHzeIX8/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Cobalto técnico com mono",
+                                "cobalto",
+                                "azul",
+                                "mono",
+                                "guidelines",
+                                "símbolo-radial",
+                                "claro",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/650f32e340b7fc500c20b418.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 16,
+                    "ref": "r-f77ca021c897",
+                    "rationale": "Azul elétrico chapado com um efeito de dispersão/grão que sugere movimento de dados. Textura alternativa ao gradiente liso.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-w4-vistra",
+                            "image": "/references/compozy-systems/ss-w4-vistra.jpg",
+                            "label": "W4 Vistra: símbolo sobre azul elétrico com dispersão granulada e paleta mínima",
+                            "app": "W4 Vistra",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/jOFonaW/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico + grão",
+                                "azul",
+                                "elétrico",
+                                "grão",
+                                "símbolo",
+                                "fintech",
+                                "analytics",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/655623648b58c0547ac9baf9.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 17,
+                    "ref": "r-2893d1da8001",
+                    "rationale": "Bento completo de identidade tech com azul elétrico dominante, ícones de linha e componentes de UI. Bom modelo da prancha 'tudo junto' que o Compozy precisa.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-wacomet",
+                            "image": "/references/compozy-systems/ss-wacomet.jpg",
+                            "label": "Wacomet: overview com logo, ícones, UI, tipo Aeonik, paleta e imagens",
+                            "app": "Wacomet / Ozero",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/C0YRWM0/",
+                            "direction": "Azul elétrico",
+                            "tags": [
+                                "Azul elétrico + verde-limão",
+                                "azul",
+                                "bento",
+                                "ícones",
+                                "ui",
+                                "aeonik",
+                                "climatech",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/698c99f73c9caf34d8d2a144.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 18,
+                    "ref": "r-70c1537ee013",
+                    "rationale": "Marca de IA aplicada direto em interface escura com azul profundo; mostra a ponte entre identidade e produto dev.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-sandra-ai-system",
+                            "image": "/references/compozy-systems/pn-sandra-ai-system.jpg",
+                            "label": "Sandra AI: branding + UI escura",
+                            "app": "Sandra AI / Hamza Anjum (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/606508274857303513/",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Dark UI azul",
+                                "brand-system",
+                                "guidelines",
+                                "blue",
+                                "dark",
+                                "ai",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/0d/26/0a/0d260a3eb67e03507b4069530baaf070.webp",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 19,
+                    "ref": "r-092194e82de5",
+                    "rationale": "Sistema escuro com acentos cyan e símbolo de estrela técnica; exatamente a combinação navy profundo + cyan da hipótese.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-sogee-guidelines",
+                            "image": "/references/compozy-systems/pn-sogee-guidelines.jpg",
+                            "label": "Guidelines Sogee: dark + cyan",
+                            "app": "Sogee Studio (Dribbble)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/1034631714430022553/",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Navy + cyan",
+                                "brand-system",
+                                "guidelines",
+                                "blue",
+                                "dark",
+                                "cyan",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/14/f5/b1/14f5b1c6f94f7bfd58688c4015c9bb27.jpg",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 20,
+                    "ref": "r-25f6eee27e9c",
+                    "rationale": "Navy profundo + azul com linhas de onda e blocos isométricos para 'automação invisível'. Caminho enterprise e técnico, muito próximo do que o Compozy quer.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-brex-ai",
+                            "image": "/references/compozy-systems/ss-brex-ai.jpg",
+                            "label": "Brex AI: capas com ondas azuis, camadas isométricas e wordmark com tag 'ai'",
+                            "app": "Brex / Studio Freight",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/iiaUOP9/",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Navy + azul com isometria",
+                                "navy",
+                                "azul",
+                                "isométrico",
+                                "ondas",
+                                "ia",
+                                "fintech",
+                                "enterprise",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6670632fd8531e6ea4affa12.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 21,
+                    "ref": "r-f57aa6a306b6",
+                    "rationale": "Combina azul-violeta profundo e turquesa (o par azul+cyan) com um símbolo construído sobre grid de pontos. Bom para estudar a lógica de 'pixels' como sistema.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-magically",
+                            "image": "/references/compozy-systems/ss-magically.jpg",
+                            "label": "Magically: símbolo M em grid de brilhos, paleta Day/Night/Turquoise/Palatinate Blue",
+                            "app": "Magically",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/wCHFhHe/",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Azul palatino + turquesa",
+                                "azul",
+                                "turquesa",
+                                "cyan",
+                                "grid",
+                                "símbolo",
+                                "automação",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/65fc93b2b80ab43bb5721158.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 22,
+                    "ref": "r-686a676c0827",
+                    "rationale": "Exatamente a hipótese azul+cyan num produto para devs: preto, cobalto #0057FF-ish, cyan claro, gradientes suaves e código no fundo. Referência de prancha completa logo→cor→tipo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-phylum",
+                            "image": "/references/compozy-systems/ss-phylum.jpg",
+                            "label": "Guideline da Phylum (segurança de supply chain): símbolo, construção, cores azul/cyan, tipos e gradientes",
+                            "app": "Phylum",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/PqF9N4d/",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Azul + cyan dev tool",
+                                "azul",
+                                "cyan",
+                                "dark",
+                                "devtools",
+                                "segurança",
+                                "gradiente",
+                                "guidelines",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/669680b1a4246dd89bebf973.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 23,
+                    "ref": "r-b55ca3ae7932",
+                    "rationale": "Deck de marca técnico (preto, grotesca leve, numeração 1.0/2.0/3.0) com um único azul-violeta como luz. Bom para pitch e docs do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-seidrlab",
+                            "image": "/references/compozy-systems/ss-seidrlab.jpg",
+                            "label": "Seidr Lab: guidelines em preto e azul-violeta com estrela/brilho e numeração de seções",
+                            "app": "Seidr Lab",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/VGNzpBi/",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Dark + azul-violeta",
+                                "dark",
+                                "azul-violeta",
+                                "guidelines",
+                                "numeração",
+                                "grotesca",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6531726d8fc12e55fb2a323c.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 24,
+                    "ref": "r-521da280a0b7",
+                    "rationale": "Azul elétrico como campo inteiro, preto e mono tipográfico, com visualização de rede como imagem-chave. Ótimo para 'rede de agentes' no Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-tig",
+                            "image": "/references/compozy-systems/ss-tig.jpg",
+                            "label": "The Innovation Game: logo, tipo mono, aplicações em azul/preto e linhas de rede",
+                            "app": "The Innovation Game (tig)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/QYSpovr/",
+                            "direction": "Navy + cyan",
+                            "tags": [
+                                "Azul + preto com mono",
+                                "azul",
+                                "preto",
+                                "mono",
+                                "rede",
+                                "ciência",
+                                "crypto",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6810f8a33c9caf216aa9a416.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 25,
+                    "ref": "r-a6db903742fc",
+                    "rationale": "Guideline em ultramarino profundo com gradientes vivos e grade de aplicações; modelo de deck de marca para o rebranding.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-absolute-guidelines",
+                            "image": "/references/compozy-systems/pn-absolute-guidelines.jpg",
+                            "label": "Brand guidelines Absolute (Typefool)",
+                            "app": "Absolute / Typefool (Behance)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/738801513904774803/",
+                            "direction": "Gradiente azul→cyan",
+                            "tags": [
+                                "Ultramarino + gradiente",
+                                "brand-system",
+                                "guidelines",
+                                "blue",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/c5/a9/2b/c5a92b20e69f085341062e5a798727dd.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 26,
+                    "ref": "r-d75134abcfba",
+                    "rationale": "Gradientes controlados (Primary = roxo/azul/cyan, Cool = azul/cyan/verde) com ondas em grid azul. Mostra como documentar gradiente como regra, não decoração.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-aurora-security",
+                            "image": "/references/compozy-systems/ss-aurora-security.jpg",
+                            "label": "Aurora (cibersegurança): especificação de gradientes por temperatura e ondas sobre grid",
+                            "app": "Aurora",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/jhsrEM7/",
+                            "direction": "Gradiente azul→cyan",
+                            "tags": [
+                                "Gradientes azul/cyan + linhas",
+                                "gradiente",
+                                "azul",
+                                "cyan",
+                                "dark",
+                                "grid",
+                                "ondas",
+                                "segurança",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/65d2e70e5a572bb067b338fe.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 27,
+                    "ref": "r-ab906d51ff71",
+                    "rationale": "O lançamento de agente da OpenAI usa um campo de gradiente azul suave + símbolo branco. Referência de como o azul vira 'cor de agente' sem ficar frio demais.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-openai-operator",
+                            "image": "/references/compozy-systems/ss-openai-operator.jpg",
+                            "label": "OpenAI: site com card 'Introducing Operator' em gradiente azul e o novo símbolo",
+                            "app": "OpenAI",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/bilgyEU/",
+                            "direction": "Gradiente azul→cyan",
+                            "tags": [
+                                "Gradiente azul fotográfico",
+                                "azul",
+                                "gradiente",
+                                "agente",
+                                "ia",
+                                "ui",
+                                "símbolo",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67bdd8953c9caf1c46f404e7.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 28,
+                    "ref": "r-c43984ecc5ae",
+                    "rationale": "Empresa de agentes de IA com sistema sóbrio: cinzas frios, cards de UI com pontos azuis, números grandes. Mostra um tom enterprise sem cair no glow roxo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-cresta",
+                            "image": "/references/compozy-systems/ss-cresta.jpg",
+                            "label": "Cresta AI (agentes de IA): deck de marca com AI Agent, UI cards, dados e retratos",
+                            "app": "Cresta / Motto",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/PXWBFvU/",
+                            "direction": "Azul sobre claro",
+                            "tags": [
+                                "Cinza frio com acento azul",
+                                "agentes",
+                                "ia",
+                                "enterprise",
+                                "cinza",
+                                "acento-azul",
+                                "deck",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/68c91ccd3c9caf27dec11fa9.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 29,
+                    "ref": "r-6fa4a51d2082",
+                    "rationale": "Plataforma de agentes de IA mostrando capacidades como nós conectados (Routing, Order Status...). Linguagem direta para explicar orquestração de agentes no Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-parloa",
+                            "image": "/references/compozy-systems/ss-parloa.jpg",
+                            "label": "Parloa (agentes de IA de voz): cards de skills ligados num diagrama sobre azul-céu",
+                            "app": "Parloa / Further",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/tbwZqNY/",
+                            "direction": "Azul sobre claro",
+                            "tags": [
+                                "Azul claro com diagrama de nós",
+                                "azul-claro",
+                                "agentes",
+                                "ia",
+                                "diagrama",
+                                "nós",
+                                "cards",
+                                "azul/cyan"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/697f61553c9caf3475168a3a.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 30,
+                    "ref": "r-f8c8ea53458b",
+                    "rationale": "Alternativa fria e mínima: um glifo simples reaproveitado como marcador de lista e ícone. Mostra como o símbolo pode virar sistema tipográfico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-celestia",
+                            "image": "/references/compozy-systems/ss-celestia.jpg",
+                            "label": "Celestia Systems: ícone em cruz, wordmark, valores e papelaria em P&B",
+                            "app": "Celestia Systems",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/MWtWx_h/",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático técnico",
+                                "monocromático",
+                                "mínimo",
+                                "símbolo",
+                                "glifo",
+                                "aeroespacial",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67cf99923c9caf1cdb335379.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 31,
+                    "ref": "r-08e9b1f91d29",
+                    "rationale": "Linguagem de diagrama técnico (traço preto, isométrico, ícones rotulados) para explicar infraestrutura. As cores são outras, mas o método serve para diagramas de harness/worktree do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-centersquare",
+                            "image": "/references/compozy-systems/ss-centersquare.jpg",
+                            "label": "Centersquare (data centers): ilustrações isométricas de racks, cabos e fluxos de dados",
+                            "app": "Centersquare / Jones Knowles Ritchie",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/eNILY0w/",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Diagrama isométrico de infra",
+                                "diagrama",
+                                "isométrico",
+                                "infra",
+                                "data-center",
+                                "ilustração",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6754398e3c9caf163ced359e.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 32,
+                    "ref": "r-95fc8f355f27",
+                    "rationale": "Dev platform com wordmark em caixa alta + quadrado como cursor e grid de painéis. Mostra um caminho neutro, sem cor dominante, para uma marca de devs.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-coder",
+                            "image": "/references/compozy-systems/ss-coder.jpg",
+                            "label": "Coder: outdoor com sistema de painéis, wordmark CODER com bloco e retratos",
+                            "app": "Coder / Together",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/hz_unVd/",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Branco técnico com acento",
+                                "dev-platform",
+                                "wordmark",
+                                "cursor",
+                                "grid",
+                                "neutro",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/68a761543c9caf2708ffb6eb.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 33,
+                    "ref": "r-51ec8d5e0da3",
+                    "rationale": "Família de pictogramas de linhas sobre grid para cada divisão. Um modelo de como o Compozy pode ter ícones de sistema para Tasks, Loops e Worktrees.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-hut8",
+                            "image": "/references/compozy-systems/ss-hut8.jpg",
+                            "label": "Hut 8: arquitetura de marca (Energy, Data Centers, Infrastructure) com símbolos de raios e linhas",
+                            "app": "Hut 8 / Studio 28K",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/WWUVXhZ/",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático com ícones de sistema",
+                                "monocromático",
+                                "ícones",
+                                "grid",
+                                "infra",
+                                "data-center",
+                                "arquitetura-de-marca",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/68ee772a3c9caf31213f4567.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 34,
+                    "ref": "r-7a6701443315",
+                    "rationale": "Diagrama de arquitetura (sistemas → funil → plataforma) desenhado como peça de marca. Referência de como explicar 'sistema em volta do agente' sem cor.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-palantir-foundry",
+                            "image": "/references/compozy-systems/ss-palantir-foundry.jpg",
+                            "label": "Palantir Foundry: diagrama de camadas em wireframe preto e branco",
+                            "app": "Palantir",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/Cm3XhTg/",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Wireframe monocromático técnico",
+                                "monocromático",
+                                "wireframe",
+                                "diagrama",
+                                "arquitetura",
+                                "dados",
+                                "infra",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/688296533c9caf25e94266b6.avif",
+                            "captureKind": "editorial-composite",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 35,
+                    "ref": "r-b585396bb3c7",
+                    "rationale": "Guideline enxuto e técnico: desenho de construção do símbolo, uma família tipográfica e uma regra de marcação. Bom modelo de rigor para a prancha do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-polestar",
+                            "image": "/references/compozy-systems/ss-polestar.jpg",
+                            "label": "Polestar: guideline com construção do símbolo, wordmark, Unica77, paleta e marking system",
+                            "app": "Polestar",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/d6ns42Q/",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático + acento amarelo",
+                                "monocromático",
+                                "guidelines",
+                                "construção",
+                                "grotesca",
+                                "marking-system",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6aa024a53c9caf3f41988a35.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 36,
+                    "ref": "r-bd042e57f19f",
+                    "rationale": "Ferramenta de design com um único sinal gráfico (a barra) usado como logo, recorte e padrão. Mostra como um glifo de código pode carregar o sistema inteiro.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-studio-design",
+                            "image": "/references/compozy-systems/ss-studio-design.jpg",
+                            "label": "Studio.Design: overview do sistema com a barra '/' como elemento, tipos, grid e aplicações",
+                            "app": "Studio.Design",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/EikR9B7/",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Monocromático + barra diagonal",
+                                "monocromático",
+                                "glifo",
+                                "barra",
+                                "grid",
+                                "ferramenta",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/675adc4b3c9caf1791db2d92.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 37,
+                    "ref": "r-20328b165341",
+                    "rationale": "Grotesca suíça + mono da mesma família num sistema quase todo preto e branco, com grid aparente e regras de entrelinha. Referência de rigor tipográfico para docs e site.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ty-perpetual-unica-mono",
+                            "image": "/references/compozy-systems/ty-perpetual-unica-mono.jpg",
+                            "label": "Sistema Perpetual: Unica77 + Unica77 Mono, preto/branco com grid e foto industrial",
+                            "app": "Perpetual / newkid",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/aXrx-aj/",
+                            "direction": "Alternativa · Monocromático",
+                            "tags": [
+                                "Mono preto/branco + 1 acento",
+                                "unica77",
+                                "mono",
+                                "suico",
+                                "grid",
+                                "monocromatico",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/673d098a3c9caf11b0d41adc.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 38,
+                    "ref": "r-4f797bb131be",
+                    "rationale": "Sistema de formas modulares em verde sobre verde-ácido; alternativa de sistema gráfico gerativo.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-brands-new-future",
+                            "image": "/references/compozy-systems/pn-brands-new-future.jpg",
+                            "label": "Pôster de identidade modular (Brands New Future)",
+                            "app": "Brands New Future",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/457889487136019988/",
+                            "direction": "Alternativa · Verde-ácido",
+                            "tags": [
+                                "Verde-ácido modular",
+                                "brand-system",
+                                "guidelines",
+                                "alternative",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/4b/61/53/4b6153219994ccb2b09d9fbf821e97c6.jpg",
+                            "captureKind": "editorial-composite",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 39,
+                    "ref": "r-b1cea0f15cb5",
+                    "rationale": "Guideline preto + verde-ácido para empresa de tecnologia; alternativa contrastante ao azul com a mesma frieza técnica.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-pvls-guidelines",
+                            "image": "/references/compozy-systems/pn-pvls-guidelines.jpg",
+                            "label": "Brand guidelines PVLS (tech)",
+                            "app": "Solar Digital",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/1065242118330263699/",
+                            "direction": "Alternativa · Verde-ácido",
+                            "tags": [
+                                "Verde-ácido + preto",
+                                "brand-system",
+                                "guidelines",
+                                "alternative",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/ce/66/62/ce6662c7ffdec5088f88e15780758601.webp",
+                            "captureKind": "editorial-composite",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 40,
+                    "ref": "r-bcfdec2141a9",
+                    "rationale": "Mesmo domínio do Compozy (runtime de agentes): grid, labels mono, barras de métrica e diagrama de nós. A cor é alternativa, mas a gramática é muito aproveitável.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-agentic-runtime",
+                            "image": "/references/compozy-systems/ss-agentic-runtime.jpg",
+                            "label": "Peças de marca de um runtime para aplicações agênticas: métricas, checklist e diagrama em verde",
+                            "app": "Desconhecido (runtime agêntico)",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/_mOXzT1/",
+                            "direction": "Alternativa · Verde-ácido",
+                            "tags": [
+                                "Dark + verde terminal",
+                                "dark",
+                                "verde",
+                                "terminal",
+                                "agentes",
+                                "mono",
+                                "diagrama",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/691d6e0d3c9caf3286701bb7.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 41,
+                    "ref": "r-9ee5f12b8c4e",
+                    "rationale": "Bento de aplicações que junta símbolo, partículas, gráficos e chips de UI; o verde-lima sobre navy é alternativa ao azul com o mesmo rigor técnico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-pairpoint",
+                            "image": "/references/compozy-systems/ss-pairpoint.jpg",
+                            "label": "Pairpoint (IoT/conectividade): grid de aplicações com símbolo de ramificação, UI, dados e foto",
+                            "app": "Pairpoint",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/gwFEiU8/",
+                            "direction": "Alternativa · Verde-ácido",
+                            "tags": [
+                                "Verde-ácido + navy",
+                                "verde-ácido",
+                                "navy",
+                                "bento",
+                                "iot",
+                                "partículas",
+                                "ui",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-video/original/66e30fc3865f88bd40d3f31c.mp4",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 42,
+                    "ref": "r-361296652a1c",
+                    "rationale": "Linha contínua que serpenteia como metáfora de fluxo/mensagem. Alternativa vibrante, mas a ideia de 'linha que conecta' serve para loops e pipelines.",
+                    "extra": {
+                        "legacy": {
+                            "id": "ss-unifonic",
+                            "image": "/references/compozy-systems/ss-unifonic.jpg",
+                            "label": "Unifonic (CPaaS): livro de marca com linhas contínuas, setas e grids em verde neon e azul",
+                            "app": "Unifonic",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/gdMpot_/",
+                            "direction": "Alternativa · Verde-ácido",
+                            "tags": [
+                                "Verde-ácido + azul",
+                                "verde-ácido",
+                                "azul",
+                                "linha",
+                                "fluxo",
+                                "editorial",
+                                "comunicação",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/686b89ba3c9caf254fd3396b.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 43,
+                    "ref": "r-415e4908a116",
+                    "rationale": "Sistema escuro com teal e símbolo geométrico; benchmark de marca de IA atual, alternativa teal ao azul.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-perplexity-system",
+                            "image": "/references/compozy-systems/pn-perplexity-system.jpg",
+                            "label": "Sistema de marca Perplexity",
+                            "app": "Perplexity (via The Brand Identity)",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/867787422047551523/",
+                            "direction": "Alternativa · Outra",
+                            "tags": [
+                                "Dark + teal",
+                                "brand-system",
+                                "guidelines",
+                                "alternative",
+                                "dark",
+                                "cyan",
+                                "ai",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/f0/04/5c/f0045cb55af112d911dc7203414c669e.jpg",
+                            "captureKind": "editorial-composite",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 44,
+                    "ref": "r-a5fa58493d1d",
+                    "rationale": "Logo construído por módulos que se recombinam em cada aplicação; ideia para traduzir \"sistema ao redor do agente\" em marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "pn-sum-of-parts-modular",
+                            "image": "/references/compozy-systems/pn-sum-of-parts-modular.jpg",
+                            "label": "A sum of parts: logo modular",
+                            "app": "The Brand Identity",
+                            "sourceLibrary": "Pinterest",
+                            "source": "https://www.pinterest.com/pin/1098948746567274176/",
+                            "direction": "Alternativa · Outra",
+                            "tags": [
+                                "Modular colorido",
+                                "brand-system",
+                                "guidelines",
+                                "alternative",
+                                "alternativa"
+                            ],
+                            "capturedAt": "2026-11-06",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://i.pinimg.com/originals/06/ea/50/06ea5009f3c0d7a8fb43aa7abfed4d63.jpg",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                }
+            ],
+            "digest": "72cbf977fee52733d746ef73ddfd02d7065951774d28bc0af40f517bffdd4568",
+            "source": "import",
+            "from": null,
+            "createdAt": "2026-12-03T01:16:51.622Z",
+            "createdBy": {
+                "kind": "reviewer"
+            },
+            "closedAt": null,
+            "extra": {}
+        }
+    ],
+    "answers": [
+        {
+            "id": "142c6c3d-22b9-4b4d-a79a-34254b97a924",
+            "round": 1,
+            "ref": "r-b7a11c27c1c1",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:09.313Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "715dc552-b8b9-479d-abcc-ad303b644950",
+            "round": 1,
+            "ref": "r-a5f36360e031",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:16.696Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ed303086-457a-4ab3-8eab-792271dd63c2",
+            "round": 1,
+            "ref": "r-de9eb400ad70",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:17.971Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "76c4477c-6baa-4fc9-a0ac-30bd895a7eaa",
+            "round": 1,
+            "ref": "r-bd5b3b1e0555",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:22.171Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9cb5e158-f83c-4dfb-b5e1-e388d327ca95",
+            "round": 1,
+            "ref": "r-a71683b14fae",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:23.655Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f2b189ae-92d6-4513-885a-73a3e32bb650",
+            "round": 1,
+            "ref": "r-e57e9d4df491",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:28.446Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "2026b068-9c2f-48c5-bf33-bd8f48e5ad0c",
+            "round": 1,
+            "ref": "r-4571f685c2f8",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:33.146Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "c5462046-0cd2-497e-b41a-0536d38e8ac7",
+            "round": 1,
+            "ref": "r-dd0ea29d5ecc",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:37.221Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "1c7d8cc9-4f1e-4003-a674-3f8b5c5db1b3",
+            "round": 1,
+            "ref": "r-319c86a9ee09",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:38.938Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e20ce96d-d355-4f98-bc18-043f64707703",
+            "round": 1,
+            "ref": "r-a71f55fad062",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:40.379Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "921aef2f-1109-482a-a25a-bbdcbd778fa9",
+            "round": 1,
+            "ref": "r-10bf23ec43f2",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:42.779Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a91b2f81-ca74-45ac-a81c-90d5fd18b47a",
+            "round": 1,
+            "ref": "r-dc0be7360fce",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:45.013Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f47f8750-e036-434a-8486-f3356c6ff515",
+            "round": 1,
+            "ref": "r-c927a307a0d7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:47.171Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5ef2521f-eb67-4ca2-a3c3-f959d72cdf1a",
+            "round": 1,
+            "ref": "r-c1959e97a9f0",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:48.454Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "403a1000-53bd-45bf-8c8c-e4c35f869aaf",
+            "round": 1,
+            "ref": "r-b8b3419ccf87",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:50.396Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "fb0c7edf-4a8a-4cfe-b7fd-ae973efe2466",
+            "round": 1,
+            "ref": "r-f77ca021c897",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:51.421Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ebeb441f-c9dd-4655-8f82-b14f77dcaaaf",
+            "round": 1,
+            "ref": "r-2893d1da8001",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:52.730Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "157346bc-5817-4700-b3b4-3a09133b778d",
+            "round": 1,
+            "ref": "r-70c1537ee013",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:56.580Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5fa2f8ca-30b8-4f66-8589-037575ced559",
+            "round": 1,
+            "ref": "r-092194e82de5",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:26:59.880Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "8b941f97-2dd4-4735-a3a9-5d97c4908687",
+            "round": 1,
+            "ref": "r-25f6eee27e9c",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:03.979Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "906b054f-8787-477d-bdd3-5ad31a78be19",
+            "round": 1,
+            "ref": "r-f57aa6a306b6",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:06.888Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "1f9bf202-b643-4e5f-bb4c-884120e59ccf",
+            "round": 1,
+            "ref": "r-686a676c0827",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:09.412Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "89b74c0a-1c88-466d-b472-a79e9e100e63",
+            "round": 1,
+            "ref": "r-b55ca3ae7932",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:11.529Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "058d49e1-dfe7-4768-8e36-b9fb33fb51bc",
+            "round": 1,
+            "ref": "r-521da280a0b7",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:13.996Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "4239ff30-fcab-4a99-aab7-933f834c6022",
+            "round": 1,
+            "ref": "r-a6db903742fc",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:15.829Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ef43a71d-a328-416c-a8cf-d074ebe31a24",
+            "round": 1,
+            "ref": "r-d75134abcfba",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:17.671Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "c46519ef-a88c-420c-8934-9ab387719fde",
+            "round": 1,
+            "ref": "r-ab906d51ff71",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:20.222Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "80dd04b5-5855-4917-a18c-784426e0d26f",
+            "round": 1,
+            "ref": "r-c43984ecc5ae",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:21.621Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "d2633663-b033-4d92-a21f-be397ab0c32b",
+            "round": 1,
+            "ref": "r-6fa4a51d2082",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:22.613Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "02ba2b9f-d79f-4ff9-b5aa-aee33fcaee1c",
+            "round": 1,
+            "ref": "r-f8c8ea53458b",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:25.162Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9d8a67ac-3a8e-485b-9b6d-f144147d467b",
+            "round": 1,
+            "ref": "r-08e9b1f91d29",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:26.330Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "20544519-3c73-46de-8548-775e5f3d9a1c",
+            "round": 1,
+            "ref": "r-95fc8f355f27",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:27.563Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e3282e35-87da-45bf-a0e0-92e595f2b971",
+            "round": 1,
+            "ref": "r-51ec8d5e0da3",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:29.021Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e9ae69ef-fddb-4283-8286-0d23930be527",
+            "round": 1,
+            "ref": "r-7a6701443315",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:31.787Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6d25a00d-bc91-44f0-9b5c-cdcd39d60003",
+            "round": 1,
+            "ref": "r-b585396bb3c7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:33.179Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "dcdf647d-797b-4720-ac47-f5f539bca5e3",
+            "round": 1,
+            "ref": "r-bd042e57f19f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:34.171Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5cd044a1-836c-48b3-818f-45b08b39ed8f",
+            "round": 1,
+            "ref": "r-20328b165341",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:34.904Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "afb492be-61e6-4d78-bb8b-a26105246c53",
+            "round": 1,
+            "ref": "r-4f797bb131be",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:35.971Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e2ba1607-31fc-4e43-acb9-9426e8c7453d",
+            "round": 1,
+            "ref": "r-b1cea0f15cb5",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:37.729Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "d71cddff-46da-4ff3-9a27-31decf19c19e",
+            "round": 1,
+            "ref": "r-bcfdec2141a9",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:41.063Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "d9ca2c6f-4116-44a2-be11-a0a11d714b06",
+            "round": 1,
+            "ref": "r-9ee5f12b8c4e",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:41.804Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ee3345ab-c10c-415a-96aa-d4569d1ee960",
+            "round": 1,
+            "ref": "r-361296652a1c",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:42.829Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "66c13ba2-4019-4034-bb3e-003d8726b2e7",
+            "round": 1,
+            "ref": "r-415e4908a116",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:44.171Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ffd8417a-387e-4ae6-96ff-0ee46593640d",
+            "round": 1,
+            "ref": "r-a5fa58493d1d",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-06T18:27:45.287Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        }
+    ],
+    "extra": {
+        "legacy": {
+            "project": "Compozy",
+            "kind": "moodboard",
+            "group": "Referências · rodada 1",
+            "order": 103,
+            "description": "Identidades completas de empresas de tecnologia, com logo, cor, tipo e aplicações juntos, para definir a linguagem gráfica do Compozy.",
+            "collection": "compozy-systems",
+            "duplicates": [],
+            "missing": [],
+            "unmatchedAnswers": {}
+        }
+    }
+}
