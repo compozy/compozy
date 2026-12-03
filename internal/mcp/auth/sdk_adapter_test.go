@@ -2880,7 +2880,8 @@ func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
 		}
 		assertEndedReason("after begin")
 		staleCallback := managerTestCallbackURL + "?code=c&state=stale"
-		if _, err := manager.ExchangeCallback(t.Context(), cfg, staleCallback); !errors.Is(err, ErrLoginSessionNotFound) {
+		_, err = manager.ExchangeCallback(t.Context(), cfg, staleCallback)
+		if !errors.Is(err, ErrLoginSessionNotFound) {
 			t.Fatalf("exchange with a stale state = %v, want ErrLoginSessionNotFound", err)
 		}
 		assertEndedReason("after a failed exchange")

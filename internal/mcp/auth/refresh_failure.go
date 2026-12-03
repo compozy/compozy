@@ -94,7 +94,10 @@ type RefreshFailure struct {
 // bindDefinition ties a failure to the definition it was observed under, so an edited endpoint
 // never inherits another endpoint's rejection.
 func bindDefinition(cfg ServerConfig, failure *RefreshFailure) *RefreshFailure {
-	failure.definition, _ = ServerDefinitionFingerprint(cfg)
+	// An unfingerprintable definition leaves the failure unbound, which keeps it visible.
+	if fingerprint, err := ServerDefinitionFingerprint(cfg); err == nil {
+		failure.definition = fingerprint
+	}
 	return failure
 }
 
