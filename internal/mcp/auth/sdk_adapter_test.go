@@ -3076,6 +3076,12 @@ func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
 				t.Fatalf("implicit ended grant = %+v, %v", status, err)
 			}
 		}
+		edited := implicit
+		edited.RemoteURL = server.URL + "/other-mcp"
+		status, err := service.Status(t.Context(), edited)
+		if err != nil || status.Status != StatusUnconfigured || status.LastRefreshFailure != nil {
+			t.Fatalf("edited implicit definition inherited the old rejection: %+v, %v", status, err)
+		}
 	})
 }
 

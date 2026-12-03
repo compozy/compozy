@@ -87,6 +87,26 @@ type RefreshFailure struct {
 	// Attempts counts consecutive failed renewals of the current grant.
 	Attempts   int       `json:"attempts"`
 	OccurredAt time.Time `json:"occurred_at"`
+	// definition is the server definition fingerprint the failure belongs to; empty means unbound.
+	definition string
+}
+
+// bindDefinition ties a failure to the definition it was observed under, so an edited endpoint
+// never inherits another endpoint's rejection.
+func bindDefinition(cfg ServerConfig, failure *RefreshFailure) *RefreshFailure {
+	failure.definition, _ = ServerDefinitionFingerprint(cfg)
+	return failure
+}
+
+// failureForDefinition drops a recorded failure that belongs to a different server definition.
+func failureForDefinition(cfg ServerConfig, failure *RefreshFailure) *RefreshFailure {
+	if failure == nil || failure.definition == "" {
+		return failure
+	}
+	if current, err := ServerDefinitionFingerprint(cfg); err == nil && current != failure.definition {
+		return nil
+	}
+	return failure
 }
 
 // Reason renders the status and code without provider-supplied descriptions.

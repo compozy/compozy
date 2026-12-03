@@ -165,7 +165,7 @@ func (s *Service) renewToken(
 	refreshed, err := s.refreshToken(ctx, refreshConfig, metadata, current)
 	if err != nil {
 		if definitiveRefreshFailure(err, attempt.rejectionsAfter(err), s.rejectionLimit) {
-			failure := newRefreshFailure(err, attempt.number, true, s.now())
+			failure := bindDefinition(cfg, newRefreshFailure(err, attempt.number, true, s.now()))
 			return s.rejectRefresh(ctx, cfg, generation, failure, err)
 		}
 		return Status{}, err
@@ -215,7 +215,7 @@ func (s *Service) Status(ctx context.Context, cfg ServerConfig) (Status, error) 
 			return status, err
 		}
 		failure, err := s.generation.lastRefreshFailure(cfg.Target)
-		return withRefreshFailure(status, failure), err
+		return withRefreshFailure(status, failureForDefinition(cfg, failure)), err
 	})
 	return status, err
 }

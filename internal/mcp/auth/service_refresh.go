@@ -210,7 +210,7 @@ func (s *Service) retryLater(
 ) (Status, bool, error) {
 	if !errors.Is(err, ErrTokenMutationStale) {
 		if !errors.Is(err, context.Canceled) {
-			failure := newRefreshFailure(err, target.refreshAttempts, false, s.now())
+			failure := bindDefinition(cfg, newRefreshFailure(err, target.refreshAttempts, false, s.now()))
 			if recordErr := s.generation.recordRefreshFailure(cfg.Target, generation, failure); recordErr != nil {
 				return Status{}, false, errors.Join(err, recordErr)
 			}
