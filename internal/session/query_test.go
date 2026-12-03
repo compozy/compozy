@@ -52,7 +52,7 @@ func TestManagerListForWorkspace(t *testing.T) {
 			Type:        SessionTypeTriage,
 			State:       StateActive,
 		}
-		infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00")
+		infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00", store.ReadScope{AllProfiles: true})
 		if err != nil || len(infos) != 1 || infos[0].ID != "sess-read-001" {
 			t.Fatalf("public workspace sessions=%v, %v", infos, err)
 		}
@@ -75,12 +75,34 @@ func TestManagerListForWorkspace(t *testing.T) {
 			reads++
 			return meta, err
 		}
-		got, err := manager.ListForWorkspace(t.Context(), "ws-read-00")
+		got, err := manager.ListForWorkspace(t.Context(), "ws-read-00", store.ReadScope{AllProfiles: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if reads != 0 || !reflect.DeepEqual(got, want) {
 			t.Fatalf("ListForWorkspace() = %#v, reads=%d; want %#v, 0 cached reads", got, reads, want)
+		}
+	})
+	t.Run("Should skip other profiles before hydration and honor a newer live owner", func(t *testing.T) {
+		t.Parallel()
+		manager := newWorkspaceSessionReadFixture(t, 3, 1)
+		const workspaceID = "ws-read-00"
+		// The catalog still records the old owner of this live session.
+		moved := &Session{ID: "sess-read-001", WorkspaceID: workspaceID, ProfileID: "marketing", State: StateActive}
+		manager.sessions[moved.ID] = moved
+		var readIDs []string
+		manager.readSessionMeta = func(path string) (store.SessionMeta, error) {
+			readIDs = append(readIDs, filepath.Base(filepath.Dir(path)))
+			return store.ReadSessionMeta(path)
+		}
+		infos, err := manager.ListForWorkspace(t.Context(), workspaceID, store.ReadScope{ProfileID: moved.ProfileID})
+		if err != nil || len(infos) != 1 || infos[0].ID != moved.ID || len(readIDs) != 0 {
+			t.Fatalf("new owner read %v with metadata %v: %v", infos, readIDs, err)
+		}
+		infos, err = manager.ListForWorkspace(t.Context(), workspaceID, store.ReadScope{ProfileID: store.DefaultProfileID})
+		slices.Sort(readIDs)
+		if err != nil || len(infos) != 2 || !slices.Equal(readIDs, []string{"sess-read-000", "sess-read-002"}) {
+			t.Fatalf("old owner read %v with metadata %v: %v", infos, readIDs, err)
 		}
 	})
 	t.Run("Should preserve active unpublished sessions and skip deleted or unreadable histories", func(t *testing.T) {
@@ -108,7 +130,7 @@ func TestManagerListForWorkspace(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00")
+		infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00", store.ReadScope{AllProfiles: true})
 		if err != nil || len(infos) != 2 || infos[0].ID != published.ID || infos[0].State != StateActive ||
 			infos[1].ID != active.ID || infos[1].State != StateStarting {
 			t.Fatalf("ListForWorkspace() = %#v, %v; want both active sessions", infos, err)
@@ -152,7 +174,7 @@ func TestManagerListForWorkspace(t *testing.T) {
 			return store.ReadSessionMeta(path)
 		}
 		for range 2 {
-			infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00")
+			infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00", store.ReadScope{AllProfiles: true})
 			if err != nil || len(infos) != count/2 || reads != count {
 				t.Fatalf("listed %d sessions, metadata reads = %d, error = %v", len(infos), reads, err)
 			}
@@ -171,7 +193,7 @@ func TestManagerListForWorkspace(t *testing.T) {
 			Lineage: &store.SessionLineage{ParentSessionID: side, Kind: store.LineageKindProvenance},
 		}
 		manager.sessions[foreign.ID] = foreign
-		infos, err := manager.ListForWorkspace(t.Context(), foreign.WorkspaceID)
+		infos, err := manager.ListForWorkspace(t.Context(), foreign.WorkspaceID, store.ReadScope{AllProfiles: true})
 		if err != nil || len(infos) != count/2+1 || reads-count != 2 {
 			t.Fatalf("scoped fallback listed %d sessions with %d parent reads: %v", len(infos), reads-count, err)
 		}
@@ -193,7 +215,7 @@ func TestManagerListForWorkspace(t *testing.T) {
 			{t.Context(), "ws", "session catalog is required"},
 		} {
 			t.Run("Should report that "+query.want, func(t *testing.T) {
-				if _, err := manager.ListForWorkspace(query.ctx, query.workspace); err == nil ||
+				if _, err := manager.ListForWorkspace(query.ctx, query.workspace, store.ReadScope{AllProfiles: true}); err == nil ||
 					!strings.Contains(err.Error(), query.want) {
 					t.Fatalf("ListForWorkspace() error = %v, want %q", err, query.want)
 				}
@@ -6374,7 +6396,7 @@ func TestManagerListForWorkspaceResolvesAuthorityInReadMode(t *testing.T) {
 		authority := &readModeAuthority{calls: map[string]bool{}}
 		h.manager.SetMCPAuthorityResolver(authority)
 
-		infos, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID)
+		infos, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID, store.ReadScope{AllProfiles: true})
 		if err != nil {
 			t.Fatalf("ListForWorkspace() error = %v", err)
 		}
@@ -6534,7 +6556,7 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 			if err != nil || info.ID != child.ID || info.State != wantState {
 				t.Fatalf("child status = %+v, %v; want %s in %s", info, err, child.ID, wantState)
 			}
-			workspace, err := h.manager.ListForWorkspace(ctx, h.workspaceID)
+			workspace, err := h.manager.ListForWorkspace(ctx, h.workspaceID, store.ReadScope{AllProfiles: true})
 			if err != nil || len(workspace) != 1 || workspace[0].ID != source.ID {
 				t.Fatalf("workspace list after side delete = %+v, %v; want only %s", workspace, err, source.ID)
 			}
@@ -6565,7 +6587,7 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != fork.ChildSessionID {
 			t.Fatalf("fork catalog after source deletion = %+v, %v", page.Sessions, err)
 		}
-		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID)
+		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID, store.ReadScope{AllProfiles: true})
 		if err != nil || len(workspace) != 1 || workspace[0].ID != fork.ChildSessionID {
 			t.Fatalf("fork workspace after source deletion = %+v, %v", workspace, err)
 		}
@@ -6591,7 +6613,7 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []string{child.ID, source.ID}
-		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID)
+		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID, store.ReadScope{AllProfiles: true})
 		if err != nil {
 			t.Fatalf("workspace list with a deleted parent: %v", err)
 		}
@@ -6766,7 +6788,7 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 		if len(page.Sessions) != 1 || page.Sessions[0].ID != source.ID {
 			t.Fatalf("unreadable ancestry catalog = %+v", page.Sessions)
 		}
-		if _, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID); !errors.Is(err, ancestryFailure) {
+		if _, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID, store.ReadScope{AllProfiles: true}); !errors.Is(err, ancestryFailure) {
 			t.Fatalf("workspace ancestry error = %v", err)
 		}
 	})
@@ -6929,7 +6951,7 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 		if err != nil || len(descendants) != 2 {
 			t.Fatalf("listed children=%+v %v", descendants, err)
 		}
-		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID)
+		workspace, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID, store.ReadScope{AllProfiles: true})
 		if err != nil || len(workspace) != 3 {
 			t.Fatalf("workspace population=%+v %v", workspace, err)
 		}

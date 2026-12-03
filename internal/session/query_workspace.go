@@ -10,8 +10,8 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
-// ListForWorkspace hydrates only sessions belonging to one registered workspace.
-func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string) ([]*Info, error) {
+// ListForWorkspace hydrates sessions in the requested workspace and profile scope.
+func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string, scope store.ReadScope) ([]*Info, error) {
 	if ctx == nil {
 		return nil, errors.New("session: list context is required")
 	}
@@ -22,10 +22,28 @@ func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string) ([]*
 	if m.sessionCatalog == nil {
 		return nil, errors.New("session: session catalog is required")
 	}
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	stored, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
+		ReadScope: scope, WorkspaceID: workspaceID, Archive: store.SessionArchiveInclude,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("session: list workspace catalog: %w", err)
+	}
+	rows := make(sessionInventory, len(stored))
+	for index := range stored {
+		row := &stored[index]
+		if row.SessionType != string(SessionTypeTriage) && scope.Matches(row.ProfileID) {
+			rows[row.ID] = row
+		}
+	}
 	activeByID := make(map[string]*Info)
 	for _, target := range m.activeSessions() {
 		target.mu.RLock()
-		if target.WorkspaceID != workspaceID || target.Type == SessionTypeTriage {
+		if target.WorkspaceID != workspaceID || !scope.Matches(target.ProfileID) || target.Type == SessionTypeTriage {
+			// A move can update the live owner between the catalog read and this snapshot.
+			delete(rows, target.ID)
 			target.mu.RUnlock()
 			continue
 		}
@@ -34,27 +52,20 @@ func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string) ([]*
 		m.projectPendingSessionStart(info)
 		activeByID[info.ID] = info
 	}
-	stored, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
-		ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: workspaceID,
-		Archive: store.SessionArchiveInclude,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("session: list workspace catalog: %w", err)
-	}
-	ids := make([]string, 0, len(stored))
-	rows := make(sessionInventory, len(stored))
-	for index := range stored {
-		if stored[index].SessionType == string(SessionTypeTriage) {
-			continue
-		}
-		info := &stored[index]
-		ids = append(ids, info.ID)
-		rows[info.ID] = info
+	ids := make([]string, 0, len(rows))
+	for id := range rows {
+		ids = append(ids, id)
 	}
 	infos, err := m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
 	if err != nil {
 		return nil, err
 	}
+	return m.visibleWorkspaceSessions(ctx, workspaceID, scope, infos)
+}
+
+func (m *Manager) visibleWorkspaceSessions(
+	ctx context.Context, workspaceID string, scope store.ReadScope, infos []*Info,
+) ([]*Info, error) {
 	// Hydration already proved the owner of each persisted row. Keep hidden parents
 	// in the ancestry index until all public sessions have been classified.
 	parents := make(map[sideFamilyKey]sideFamilyEntry, len(infos))
@@ -65,7 +76,7 @@ func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string) ([]*
 	}
 	visible := infos[:0]
 	for _, info := range infos {
-		if !isPublicSessionCatalogInfo(info) || info.WorkspaceID != workspaceID {
+		if !isPublicSessionCatalogInfo(info) || info.WorkspaceID != workspaceID || !scope.Matches(info.ProfileID) {
 			continue
 		}
 		hidden, err := m.sideFamilyMembershipIn(ctx, info.ID, info.WorkspaceID, info.ProfileID, info.Lineage, parents)

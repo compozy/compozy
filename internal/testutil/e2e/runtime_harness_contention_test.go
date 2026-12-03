@@ -572,7 +572,32 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 		if err := capture("goroutine", "binds-after"); err != nil {
 			t.Fatal(err)
 		}
+		measureWorkspaceProfileDetail(t, h, output)
 	})
+}
+
+// The second profile shares the workspace but owns none of its 2,020 sessions.
+func measureWorkspaceProfileDetail(t *testing.T, h *RuntimeHarness, output string) {
+	t.Helper()
+	ctx := t.Context()
+	const name = "empty-profile"
+	if err := h.HTTPJSON(ctx, http.MethodPost, "/api/profiles", contract.CreateProfileRequest{Name: name}, nil); err != nil {
+		t.Fatal(err)
+	}
+	route := "/api/workspaces/" + h.WorkspaceID + "?profile=" + name
+	var latency []float64
+	for range 5 {
+		var detail contract.WorkspaceDetailPayload
+		start := time.Now()
+		if err := h.HTTPJSON(ctx, http.MethodGet, route, nil, &detail); err != nil {
+			t.Fatal(err)
+		}
+		latency = append(latency, float64(time.Since(start))/float64(time.Millisecond))
+		if detail.Workspace.ID != h.WorkspaceID || len(detail.Sessions) != 0 {
+			t.Fatalf("scoped detail returned workspace %q with %d sessions", detail.Workspace.ID, len(detail.Sessions))
+		}
+	}
+	writeContentionJSON(t, filepath.Join(output, "scoped-detail-ms.json"), latency)
 }
 
 func measureWorkspaceCLI(t *testing.T, h *RuntimeHarness, agent string, callers []string, mode string,

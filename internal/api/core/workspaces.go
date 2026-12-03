@@ -129,7 +129,7 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 		return
 	}
 
-	sessions, err := h.Sessions.ListForWorkspace(c.Request.Context(), resolved.ID)
+	sessions, err := h.Sessions.ListForWorkspace(c.Request.Context(), resolved.ID, readScope)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return

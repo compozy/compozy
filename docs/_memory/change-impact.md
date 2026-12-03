@@ -5,7 +5,10 @@
 - The exact-ID session read accepts `skip_mcp_summary=true`. CLI identity and routing reads keep the same session, profile, and triage visibility checks.
 - Heartbeat recovery selects eligible configuration rejections before it reads the scoped model catalog. The database schema stays compatible.
 - HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
-- Full detail uses hydrated ancestry within the requested workspace and profile. It consults durable ancestry for missing parents.
+- Full detail applies the selected profile to SQLite and live sessions before metadata hydration. It reuses scoped ancestry and consults durable ancestry for missing parents.
+- Process notifications read stored session identity. Terminal scans share owner lookups within one scan.
+- The Sessions board and list share current and pending runtime catalogs on the owning computer. Root cards skip the creator lookup.
+- The paired Chromium exercise covers two pages of 50 completed sessions and six live renames.
 - Hosted native tools and external tools use one registry index per projection. Current availability, authorization, and redaction still determine the advertised tools.
 - Session MCP status counts discovered and callable tools by server from the same registry read. It reuses the advertised catalog for runtime comparison.
 - The change preserves user data, config, hooks, extension APIs, Web consumers, and the official skill. The generated SDKs expose the optional query.
