@@ -5666,6 +5666,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 		if detail.Children == nil || *detail.Children != *counts {
 			t.Fatalf("detail children = %#v", detail.Children)
 		}
+		branchReads := snapshots.calls
 		childDetail := child.Info()
 		if err := h.manager.PopulateSessionRelations(
 			ctx,
@@ -5674,8 +5675,8 @@ func TestManagerBoardCatalog(t *testing.T) {
 			childDetail.ParentTitle != "Parent" {
 			t.Fatalf("child detail parent=%q error=%v", childDetail.ParentTitle, err)
 		}
-		if len(snapshots.ids) != 0 {
-			t.Fatalf("parent title lookup projected PRs: %v", snapshots.ids)
+		if reads := snapshots.calls - branchReads; reads != 0 {
+			t.Fatalf("parent title lookup made %d branch reads, last IDs = %v", reads, snapshots.ids)
 		}
 		// A parent whose only child is waiting still carries its rollup.
 		solo, err := h.manager.Create(ctx, new(CreateOpts{AgentName: "coder", Name: "Solo", Workspace: h.workspaceID}))
