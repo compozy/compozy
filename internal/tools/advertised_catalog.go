@@ -64,6 +64,15 @@ func NewAdvertisedCatalog(views []ToolView) AdvertisedCatalog {
 
 // AdvertisedSessionProjection keeps policy and auth withdrawals, while ignoring health-only failures.
 func (r *RuntimeRegistry) AdvertisedSessionProjection(ctx context.Context, scope Scope) ([]ToolView, error) {
+	return r.advertisedProjection(ctx, scope, false)
+}
+
+// HostedSessionProjection reads callable native tools and entitled external tools from the same index.
+func (r *RuntimeRegistry) HostedSessionProjection(ctx context.Context, scope Scope) ([]ToolView, error) {
+	return r.advertisedProjection(ctx, scope, true)
+}
+
+func (r *RuntimeRegistry) advertisedProjection(ctx context.Context, scope Scope, includeNative bool) ([]ToolView, error) {
 	ctx = r.ReadContext(ctx)
 	index, err := r.buildIndex(ctx, scope)
 	if err != nil {
@@ -75,7 +84,7 @@ func (r *RuntimeRegistry) AdvertisedSessionProjection(ctx context.Context, scope
 	}
 	candidates := make([]sessionProjectionEntry, 0, len(index.entries))
 	for _, entry := range index.entries {
-		if !isExternalDescriptor(&entry.descriptor) || len(entry.conflicts) > 0 {
+		if len(entry.conflicts) > 0 || (!includeNative && !isExternalDescriptor(&entry.descriptor)) {
 			continue
 		}
 		decision, err := evaluateIndexedDescriptor(ctx, scope, evaluator, entry.descriptor)
@@ -93,6 +102,10 @@ func (r *RuntimeRegistry) AdvertisedSessionProjection(ctx context.Context, scope
 		availability, found := batched[entry.descriptor.ID]
 		if !found {
 			availability = r.availabilityFor(ctx, scope, entry)
+		}
+		if !isExternalDescriptor(&entry.descriptor) {
+			views = appendCallableProjectionView(ctx, views, entry, candidate.decision, availability)
+			continue
 		}
 		if !advertisedEntitlement(availability) {
 			continue

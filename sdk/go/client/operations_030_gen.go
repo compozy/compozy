@@ -9,6 +9,30 @@ import (
 	"strings"
 )
 
+// PublishTask Publish one draft task and enqueue executable work
+func (c *Client) PublishTask(ctx context.Context, params PublishTaskParams, body TaskExecutionRequest) (*TaskExecutionResponse, error) {
+	path := "/api/tasks/{id}/publish"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TaskExecutionResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// PutAgentHeartbeatParams carries the path, query, and header parameters.
+type PutAgentHeartbeatParams struct {
+	Name    string  `url:"name"`
+	Profile *string `url:"profile"`
+}
+
 // PutAgentHeartbeat Create or replace HEARTBEAT.md through managed authoring
 func (c *Client) PutAgentHeartbeat(ctx context.Context, params PutAgentHeartbeatParams, body HeartbeatPutByPathRequest) (*HeartbeatMutationResponse, error) {
 	path := "/api/agents/{name}/heartbeat"
@@ -417,14 +441,4 @@ func (c *Client) ReadFileBytes(ctx context.Context, params ReadFileBytesParams) 
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ReadFileContentParams carries the path, query, and header parameters.
-type ReadFileContentParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	WorktreeID  *string `url:"worktree_id"`
-	Path        string  `url:"path"`
-	Reveal      *bool   `url:"reveal"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

@@ -1,3 +1,12 @@
+## Daemon CPU during workspace lookup and hosted MCP projection (GH-2142)
+
+- CLI workspace resolution, edit, and remove request the registration. Workspace info requests the full detail for the selected profile.
+- HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
+- Full detail uses hydrated ancestry within the requested workspace and profile. It consults durable ancestry for missing parents.
+- Hosted native tools and external tools use one registry index per projection. Current availability, authorization, and redaction still determine the advertised tools.
+- The change preserves user data, config, hooks, extension APIs, Web consumers, and the official skill. The generated SDKs expose the optional query.
+- QA coverage includes MS-workspace-resolution-chain and the hosted MCP projection and redaction suites.
+
 ## Windows desktop distribution — 2026-11-04
 
 Production signing reuses the organization Azure identity. Repository access to the existing `AZURE_*` secrets and the public endpoint/publisher variables must be available before a signed release.

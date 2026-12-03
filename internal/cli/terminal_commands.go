@@ -236,7 +236,7 @@ func terminalListBundle(
 func terminalListScopeLabels(cmd *cobra.Command) (string, string) {
 	workspace := terminalCurrentWorkspaceLabel
 	if resolution, ok := commandWorkspaceResolution(cmd); ok {
-		workspace = strings.TrimSpace(resolution.Detail.Workspace.Name)
+		workspace = strings.TrimSpace(resolution.Name)
 		if workspace == "" {
 			workspace = strings.TrimSpace(resolution.ID)
 		}

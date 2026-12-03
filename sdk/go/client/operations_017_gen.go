@@ -373,9 +373,10 @@ func (c *Client) GetWindowManagerSnapshot(ctx context.Context, params GetWindowM
 
 // GetWorkspaceParams carries the path, query, and header parameters.
 type GetWorkspaceParams struct {
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
+	ID               string  `url:"id"`
+	RegistrationOnly *bool   `url:"registration_only"`
+	Profile          *string `url:"profile"`
+	AllProfiles      *bool   `url:"all_profiles"`
 }
 
 // GetWorkspace Get one resolved workspace with related data
@@ -383,6 +384,9 @@ func (c *Client) GetWorkspace(ctx context.Context, params GetWorkspaceParams) (*
 	path := "/api/workspaces/{id}"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
+	if params.RegistrationOnly != nil {
+		query.Set("registration_only", strconv.FormatBool(*params.RegistrationOnly))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -426,25 +430,4 @@ type GetWorktreeExitPlanParams struct {
 	WorkspaceID string    `url:"workspace_id"`
 	WorktreeID  string    `url:"worktree_id"`
 	Include     *[]string `url:"include"`
-}
-
-// GetWorktreeExitPlan Read the worktree exit plan
-func (c *Client) GetWorktreeExitPlan(ctx context.Context, params GetWorktreeExitPlanParams) (*WorktreeExitPlanResponse, error) {
-	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
-	query := url.Values{}
-	if params.Include != nil {
-		for _, value := range *params.Include {
-			query.Add("include", value)
-		}
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WorktreeExitPlanResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

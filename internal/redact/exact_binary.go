@@ -60,22 +60,26 @@ func (s *SecretSnapshot) NeedsBinaryJSONRedaction(raw json.RawMessage) (bool, er
 
 // ExactBinaryString redacts text against this fixed secret set.
 func (s *SecretSnapshot) ExactBinaryString(value string) string {
-	changed := func(decoded []byte) bool {
-		text := string(decoded)
-		return replaceRegisteredSecrets(text, s.values) != text
+	// Decoding never increases the byte length. Short schema keys still need the
+	// literal and canonical checks below, including short required secrets.
+	minLength := len(Marker)
+	if len(s.values) != 0 {
+		minLength = min(minLength, len(s.values[len(s.values)-1]))
 	}
-	if exactDataURIMatches(value, changed) ||
-		exactURLEncodedMatches(value, changed) ||
-		exactEncodedBytesMatch(value, changed) {
-		return Marker
-	}
-	containsMarker := func(decoded []byte) bool {
-		return bytes.Contains(decoded, []byte(Marker))
-	}
-	if exactDataURIMatches(value, containsMarker) ||
-		exactURLEncodedMatches(value, containsMarker) ||
-		exactEncodedBytesMatch(value, containsMarker) {
-		return value
+	if len(value) >= minLength {
+		hasMarker := false
+		matches := func(decoded []byte) bool {
+			hasMarker = hasMarker || bytes.Contains(decoded, []byte(Marker))
+			text := string(decoded)
+			return replaceRegisteredSecrets(text, s.values) != text
+		}
+		if exactDataURIMatches(value, matches) || exactURLEncodedMatches(value, matches) ||
+			exactEncodedBytesMatch(value, matches) {
+			return Marker
+		}
+		if hasMarker {
+			return value
+		}
 	}
 	redacted := replaceRegisteredSecrets(value, s.encodings)
 	return exactRedactStringWithSecrets(redacted, s.values)
@@ -126,11 +130,14 @@ func exactDataURIMatches(value string, match func([]byte) bool) bool {
 }
 
 func exactURLEncodedMatches(value string, match func([]byte) bool) bool {
-	for _, plusAsSpace := range []bool{false, true} {
-		decoded, changed := decodeURLEncodedBytes(value, plusAsSpace)
-		if changed && match(decoded) {
+	if strings.Contains(value, "%") {
+		if decoded, changed := decodeURLEncodedBytes(value, false); changed && match(decoded) {
 			return true
 		}
+	}
+	if strings.Contains(value, "+") {
+		decoded, _ := decodeURLEncodedBytes(value, true)
+		return match(decoded)
 	}
 	return false
 }
@@ -175,16 +182,16 @@ func hexNibble(value byte) (byte, bool) {
 }
 
 func exactEncodedBytesMatch(value string, match func([]byte) bool) bool {
-	for _, encoding := range []*base64.Encoding{
-		base64.StdEncoding,
-		base64.RawStdEncoding,
-		base64.URLEncoding,
-		base64.RawURLEncoding,
-	} {
-		decoded, err := encoding.DecodeString(value)
-		if err == nil && match(decoded) {
-			return true
-		}
+	// The two base64 alphabets decode shared characters identically.
+	encoding := base64.RawStdEncoding
+	if strings.ContainsAny(value, "-_") {
+		encoding = base64.RawURLEncoding
+	}
+	if strings.Contains(value, "=") {
+		encoding = encoding.WithPadding(base64.StdPadding)
+	}
+	if decoded, err := encoding.DecodeString(value); err == nil && match(decoded) {
+		return true
 	}
 	decoded, err := hex.DecodeString(value)
 	return err == nil && match(decoded)

@@ -114,6 +114,16 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 		return
 	}
 
+	registrationOnly, err := parseBoolQuery(c, "registration_only")
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
+	if registrationOnly {
+		c.JSON(http.StatusOK, contract.WorkspaceResponse{Workspace: WorkspacePayloadFromWorkspace(resolved.Workspace)})
+		return
+	}
+
 	sessions, err := h.Sessions.ListForWorkspace(c.Request.Context(), resolved.ID)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)

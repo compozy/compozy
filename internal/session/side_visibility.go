@@ -24,18 +24,45 @@ func (m *Manager) sideFamilyMember(
 func (m *Manager) sideFamilyMembership(
 	ctx context.Context, sessionID, workspaceID, profileID string, lineage *store.SessionLineage,
 ) (bool, error) {
+	return m.sideFamilyMembershipIn(ctx, sessionID, workspaceID, profileID, lineage, nil)
+}
+
+type sideFamilyEntry struct {
+	info       *Info
+	classified bool
+	hidden     bool
+}
+
+func (m *Manager) sideFamilyMembershipIn(
+	ctx context.Context, sessionID, workspaceID, profileID string, lineage *store.SessionLineage,
+	parents map[string]sideFamilyEntry,
+) (bool, error) {
 	child := strings.TrimSpace(sessionID)
-	seen := map[string]bool{}
+	seen := map[string]bool{child: true}
+	hidden := false
 	for lineage != nil {
 		if isSideLineage(lineage) {
-			return true, nil
+			hidden = true
+			break
 		}
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
 		parent := store.HierarchyParentSessionID(lineage)
 		if parent == "" || seen[parent] {
-			return false, nil
+			break
+		}
+		if entry, ok := parents[parent]; ok {
+			if entry.info.WorkspaceID != workspaceID || entry.info.ProfileID != profileID {
+				break
+			}
+			if entry.classified {
+				hidden = entry.hidden
+				break
+			}
+			seen[parent] = true
+			child, lineage = parent, entry.info.Lineage
+			continue
 		}
 		seen[parent] = true
 		meta, err := m.readSessionMetaReadOnly(ctx, parent)
@@ -63,12 +90,18 @@ func (m *Manager) sideFamilyMembership(
 			return false, fmt.Errorf("session: read side ancestry %s: %w", parent, err)
 		}
 		if meta.WorkspaceID != workspaceID || meta.ProfileID != profileID {
-			return false, nil
+			break
 		}
 		lineage = meta.Lineage
 		child = parent
 	}
-	return false, nil
+	for id := range seen {
+		if entry, ok := parents[id]; ok {
+			entry.classified, entry.hidden = true, hidden
+			parents[id] = entry
+		}
+	}
+	return hidden, nil
 }
 
 // warnMissingAncestor logs each dangling child-to-parent edge once per manager.

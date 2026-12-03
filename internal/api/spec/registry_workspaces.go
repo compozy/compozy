@@ -67,7 +67,9 @@ func getWorkspaceOperationSpec() OperationSpec {
 		Summary:     "Get one resolved workspace with related data",
 		Tags:        []string{specWorkspacesKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
-		Parameters:  withProfileScope(pathParam("id", "Workspace id or path")),
+		Parameters: withProfileScope(pathParam("id", "Workspace id or path"),
+			boolQueryParam("registration_only", "Return the workspace registration without related collections"),
+		),
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.WorkspaceDetailPayload{}},
 			{

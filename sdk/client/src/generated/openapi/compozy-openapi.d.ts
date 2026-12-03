@@ -56165,6 +56165,8 @@ export interface operations {
   getWorkspace: {
     parameters: {
       query?: {
+        /** @description Return the workspace registration without related collections */
+        registration_only?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

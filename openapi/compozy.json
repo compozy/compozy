@@ -99500,6 +99500,14 @@
             }
           },
           {
+            "description": "Return the workspace registration without related collections",
+            "in": "query",
+            "name": "registration_only",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",

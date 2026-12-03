@@ -51,21 +51,29 @@ func (c *daemonClient) ListWorkspaces(ctx context.Context) ([]WorkspaceRecord, e
 }
 
 func (c *daemonClient) GetWorkspace(ctx context.Context, ref string) (WorkspaceDetailRecord, error) {
+	var response WorkspaceDetailRecord
+	err := c.readWorkspace(ctx, ref, nil, &response)
+	return response, err
+}
+
+func (c *daemonClient) GetWorkspaceRegistration(ctx context.Context, ref string) (WorkspaceRecord, error) {
+	var response contract.WorkspaceResponse
+	err := c.readWorkspace(ctx, ref, url.Values{"registration_only": {"true"}}, &response)
+	return response.Workspace, err
+}
+
+func (c *daemonClient) readWorkspace(ctx context.Context, ref string, query url.Values, response any) error {
 	routeRef, err := c.workspaceRouteRef(ctx, ref)
 	if err != nil {
-		return WorkspaceDetailRecord{}, err
+		return err
 	}
-	var response WorkspaceDetailRecord
 	segment := url.PathEscape(routeRef)
 	if c.target.computerID != "" {
 		// The remote router query-unescapes values when routing an escaped path.
 		segment = strings.ReplaceAll(segment, "+", "%2B")
 	}
 	path := "/api/workspaces/" + segment
-	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &response); err != nil {
-		return WorkspaceDetailRecord{}, err
-	}
-	return response, nil
+	return c.doJSON(ctx, http.MethodGet, path, query, nil, response)
 }
 
 func (c *daemonClient) workspaceRouteRef(ctx context.Context, ref string) (string, error) {

@@ -204,32 +204,33 @@ type stubClient struct {
 		string,
 		ClarificationAnswerRequest,
 	) (ClarificationAnswerRecord, error)
-	promptSessionFn       func(context.Context, string, string) ([]AgentEventRecord, error)
-	sendSessionPromptFn   func(context.Context, string, SessionPromptRequest) (SessionPromptRecord, error)
-	steerSessionPromptFn  func(context.Context, string, contract.SteerPromptRequest) (SessionPromptRecord, error)
-	listSessionInputsFn   func(context.Context, string) (SessionInputListRecord, error)
-	clearSessionInputsFn  func(context.Context, string) (contract.SessionInputClearResponse, error)
-	replaceSessionInputFn func(context.Context, string, string, ReplaceSessionInputRequest) (SessionInputRecord, error)
-	promoteSessionInputFn func(context.Context, string, string, PromoteSessionInputRequest) (SessionPromptRecord, error)
-	cancelSessionInputFn  func(context.Context, string, string) (SessionPromptRecord, error)
-	streamPromptSessionFn func(context.Context, string, SessionPromptRequest, SSEHandler) error
-	sessionEventsFn       func(context.Context, string, SessionEventQuery) ([]SessionEventRecord, error)
-	streamSessionFn       func(context.Context, string, SessionEventQuery, string, SSEHandler) error
-	sessionHistoryFn      func(context.Context, string, SessionEventQuery) ([]TurnHistoryRecord, error)
-	createWorkspaceFn     func(context.Context, WorkspaceCreateRequest) (WorkspaceRecord, error)
-	listWorkspacesFn      func(context.Context) ([]WorkspaceRecord, error)
-	getWorkspaceFn        func(context.Context, string) (WorkspaceDetailRecord, error)
-	resolveWorkspaceRefs  bool
-	updateWorkspaceFn     func(context.Context, string, WorkspaceUpdateRequest) (WorkspaceRecord, error)
-	deleteWorkspaceFn     func(context.Context, string) error
-	listWorktreesFn       func(context.Context, string, bool, bool) (WorktreeListRecord, error)
-	createWorktreeFn      func(context.Context, string, WorktreeCreateRequest) (WorktreeRecord, error)
-	cancelWorktreeFn      func(context.Context, string, string) error
-	adoptWorktreeFn       func(context.Context, string, string) (WorktreeRecord, error)
-	inspectWorktreeFn     func(context.Context, string, string) (WorktreeInspectRecord, error)
-	worktreeStatusFn      func(context.Context, string, string, bool, bool) (WorktreeStatusRecord, error)
-	worktreeExitPlanFn    func(context.Context, string, string) (WorktreeExitPlanRecord, error)
-	runWorktreeExitFn     func(
+	promptSessionFn            func(context.Context, string, string) ([]AgentEventRecord, error)
+	sendSessionPromptFn        func(context.Context, string, SessionPromptRequest) (SessionPromptRecord, error)
+	steerSessionPromptFn       func(context.Context, string, contract.SteerPromptRequest) (SessionPromptRecord, error)
+	listSessionInputsFn        func(context.Context, string) (SessionInputListRecord, error)
+	clearSessionInputsFn       func(context.Context, string) (contract.SessionInputClearResponse, error)
+	replaceSessionInputFn      func(context.Context, string, string, ReplaceSessionInputRequest) (SessionInputRecord, error)
+	promoteSessionInputFn      func(context.Context, string, string, PromoteSessionInputRequest) (SessionPromptRecord, error)
+	cancelSessionInputFn       func(context.Context, string, string) (SessionPromptRecord, error)
+	streamPromptSessionFn      func(context.Context, string, SessionPromptRequest, SSEHandler) error
+	sessionEventsFn            func(context.Context, string, SessionEventQuery) ([]SessionEventRecord, error)
+	streamSessionFn            func(context.Context, string, SessionEventQuery, string, SSEHandler) error
+	sessionHistoryFn           func(context.Context, string, SessionEventQuery) ([]TurnHistoryRecord, error)
+	createWorkspaceFn          func(context.Context, WorkspaceCreateRequest) (WorkspaceRecord, error)
+	listWorkspacesFn           func(context.Context) ([]WorkspaceRecord, error)
+	getWorkspaceRegistrationFn func(context.Context, string) (WorkspaceRecord, error)
+	getWorkspaceFn             func(context.Context, string) (WorkspaceDetailRecord, error)
+	resolveWorkspaceRefs       bool
+	updateWorkspaceFn          func(context.Context, string, WorkspaceUpdateRequest) (WorkspaceRecord, error)
+	deleteWorkspaceFn          func(context.Context, string) error
+	listWorktreesFn            func(context.Context, string, bool, bool) (WorktreeListRecord, error)
+	createWorktreeFn           func(context.Context, string, WorktreeCreateRequest) (WorktreeRecord, error)
+	cancelWorktreeFn           func(context.Context, string, string) error
+	adoptWorktreeFn            func(context.Context, string, string) (WorktreeRecord, error)
+	inspectWorktreeFn          func(context.Context, string, string) (WorktreeInspectRecord, error)
+	worktreeStatusFn           func(context.Context, string, string, bool, bool) (WorktreeStatusRecord, error)
+	worktreeExitPlanFn         func(context.Context, string, string) (WorktreeExitPlanRecord, error)
+	runWorktreeExitFn          func(
 		context.Context, string, string, WorktreeExitActionRequest,
 	) (WorktreeExitOperationRecord, error)
 	cancelWorktreeExitFn func(context.Context, string, string, string) error
@@ -1833,6 +1834,14 @@ func (s *stubClient) ListWorkspaces(ctx context.Context) ([]WorkspaceRecord, err
 		return s.listWorkspacesFn(ctx)
 	}
 	return nil, errors.New("unexpected ListWorkspaces call")
+}
+
+func (s *stubClient) GetWorkspaceRegistration(ctx context.Context, ref string) (WorkspaceRecord, error) {
+	if s.getWorkspaceRegistrationFn != nil {
+		return s.getWorkspaceRegistrationFn(ctx, ref)
+	}
+	detail, err := s.GetWorkspace(ctx, ref)
+	return detail.Workspace, err
 }
 
 func (s *stubClient) GetWorkspace(ctx context.Context, ref string) (WorkspaceDetailRecord, error) {

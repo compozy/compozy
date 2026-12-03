@@ -23,10 +23,16 @@ func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string) ([]*
 		return nil, errors.New("session: session catalog is required")
 	}
 	activeByID := make(map[string]*Info)
-	for _, info := range m.List() {
-		if info != nil && info.Type != SessionTypeTriage && info.WorkspaceID == workspaceID {
-			activeByID[info.ID] = info
+	for _, target := range m.activeSessions() {
+		target.mu.RLock()
+		if target.WorkspaceID != workspaceID || target.Type == SessionTypeTriage {
+			target.mu.RUnlock()
+			continue
 		}
+		info := target.infoLocked()
+		target.mu.RUnlock()
+		m.projectPendingSessionStart(info)
+		activeByID[info.ID] = info
 	}
 	stored, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
 		ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: workspaceID,
@@ -41,20 +47,26 @@ func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string) ([]*
 		if stored[index].SessionType == string(SessionTypeTriage) {
 			continue
 		}
-		info := stored[index]
+		info := &stored[index]
 		ids = append(ids, info.ID)
-		rows[info.ID] = &info
+		rows[info.ID] = info
 	}
 	infos, err := m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
 	if err != nil {
 		return nil, err
+	}
+	// Hydration already proved the owner of each persisted row. Keep hidden parents
+	// in the ancestry index until all public sessions have been classified.
+	parents := make(map[string]sideFamilyEntry, len(infos))
+	for _, info := range infos {
+		parents[info.ID] = sideFamilyEntry{info: info}
 	}
 	visible := infos[:0]
 	for _, info := range infos {
 		if !isPublicSessionCatalogInfo(info) || info.WorkspaceID != workspaceID {
 			continue
 		}
-		hidden, err := m.sideFamilyMembership(ctx, info.ID, info.WorkspaceID, info.ProfileID, info.Lineage)
+		hidden, err := m.sideFamilyMembershipIn(ctx, info.ID, info.WorkspaceID, info.ProfileID, info.Lineage, parents)
 		if err != nil {
 			return nil, fmt.Errorf("session: list workspace ancestry: %w", err)
 		}

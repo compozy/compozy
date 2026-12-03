@@ -114,6 +114,47 @@ func TestManagerListForWorkspace(t *testing.T) {
 			t.Fatalf("ListForWorkspace() = %#v, %v; want both active sessions", infos, err)
 		}
 	})
+	t.Run("Should read shared historical ancestors once and exclude their side family", func(t *testing.T) {
+		t.Parallel()
+		const count = 32
+		manager := newWorkspaceSessionReadFixture(t, count, 1)
+		const root = "sess-read-000"
+		const side = "sess-read-001"
+		// Legacy metadata can carry lineage that the durable row does not yet contain.
+		for i := 1; i < count; i++ {
+			id := fmt.Sprintf("sess-read-%03d", i)
+			path := store.SessionMetaFile(filepath.Join(manager.homePaths.SessionsDir, id))
+			meta, err := store.ReadSessionMeta(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta.Lineage = &store.SessionLineage{ParentSessionID: root, Kind: store.LineageKindProvenance}
+			if id == side {
+				meta.Lineage.Kind = store.LineageKindSide
+			} else if i%2 == 1 {
+				meta.Lineage.ParentSessionID = side
+			}
+			if err := store.WriteSessionMeta(path, &meta); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reads := 0
+		manager.readSessionMeta = func(path string) (store.SessionMeta, error) {
+			reads++
+			return store.ReadSessionMeta(path)
+		}
+		for range 2 {
+			infos, err := manager.ListForWorkspace(t.Context(), "ws-read-00")
+			if err != nil || len(infos) != count/2 || reads != count {
+				t.Fatalf("listed %d sessions, metadata reads = %d, error = %v", len(infos), reads, err)
+			}
+			for i, info := range infos {
+				if want := fmt.Sprintf("sess-read-%03d", i*2); info.ID != want {
+					t.Fatalf("session %d = %s, want %s", i, info.ID, want)
+				}
+			}
+		}
+	})
 	t.Run("Should reject an absent context workspace or catalog", func(t *testing.T) {
 		t.Parallel()
 		manager := &Manager{}

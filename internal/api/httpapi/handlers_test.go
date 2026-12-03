@@ -2222,8 +2222,10 @@ func TestGetWorkspaceHandlerReturnsDetail(t *testing.T) {
 			Path: filepath.Join(rootDir, ".compozy", "profiles", "marketing"),
 		}},
 	}
+	listCalls := 0
 	manager := &stubSessionManager{
 		ListAllFn: func(context.Context) ([]*session.Info, error) {
+			listCalls++
 			info := newSessionInfo("sess-a")
 			info.WorkspaceID = "ws_alpha"
 			return []*session.Info{info}, nil
@@ -2238,6 +2240,22 @@ func TestGetWorkspaceHandlerReturnsDetail(t *testing.T) {
 		},
 	}
 	engine := newTestRouter(t, newTestHandlersWithWorkspace(t, manager, stubObserver{}, workspaces, homePaths))
+
+	t.Run("Should resolve a registration without reading the session inventory", func(t *testing.T) {
+		recorder := performRequest(t, engine, http.MethodGet, "/api/workspaces/ws_alpha?registration_only=true", nil)
+		var registration contract.WorkspaceDetailPayload
+		decodeJSONResponse(t, recorder, &registration)
+		if recorder.Code != http.StatusOK || registration.Workspace.ID != resolved.ID ||
+			registration.Workspace.RootDir != rootDir || listCalls != 0 || len(registration.Agents) != 0 ||
+			len(registration.Skills) != 0 || len(registration.Sessions) != 0 || len(registration.Providers) != 0 {
+			t.Fatalf("registration = %+v, status = %d, inventory reads = %d", registration, recorder.Code, listCalls)
+		}
+		invalid := performRequest(t, engine, http.MethodGet,
+			"/api/workspaces/ws_alpha?registration_only=true&profile=default&all_profiles=true", nil)
+		if invalid.Code != http.StatusBadRequest || listCalls != 0 {
+			t.Fatalf("conflicting profile scope = %d, inventory reads = %d", invalid.Code, listCalls)
+		}
+	})
 
 	recorder := performRequest(t, engine, http.MethodGet, "/api/workspaces/ws_alpha", nil)
 	if recorder.Code != http.StatusOK {

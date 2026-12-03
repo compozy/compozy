@@ -37975,6 +37975,10 @@ export type GetWorkspaceData = {
   };
   query?: {
     /**
+     * Return the workspace registration without related collections
+     */
+    registration_only?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
