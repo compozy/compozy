@@ -5,6 +5,7 @@
 - HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
 - Full detail uses hydrated ancestry within the requested workspace and profile. It consults durable ancestry for missing parents.
 - Hosted native tools and external tools use one registry index per projection. Current availability, authorization, and redaction still determine the advertised tools.
+- Session MCP status counts discovered and callable tools by server from the same registry read. It reuses the advertised catalog for runtime comparison.
 - The change preserves user data, config, hooks, extension APIs, Web consumers, and the official skill. The generated SDKs expose the optional query.
 - QA coverage includes MS-workspace-resolution-chain and the hosted MCP projection and redaction suites.
 

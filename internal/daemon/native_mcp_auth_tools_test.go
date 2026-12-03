@@ -2239,8 +2239,8 @@ func TestSessionMCPReadModel(t *testing.T) {
 		batch := &sessionMCPSummaryBatch{id: 1, fence: model.state.sessionMCPReadFence()}
 		ctx := model.registry.FreshReadContext(context.WithValue(t.Context(), sessionMCPSummaryBatchKey{}, batch))
 		first, err := model.SessionMCPSummary(ctx, "sess-1")
-		if err != nil || first == nil || first.Usable != 2 || len(batch.views) != 1 {
-			t.Fatalf("initial batch = %v, %v, %d view classes", first, err, len(batch.views))
+		if err != nil || first == nil || first.Usable != 2 || len(batch.catalogs) != 1 {
+			t.Fatalf("initial batch = %v, %v, %d catalog classes", first, err, len(batch.catalogs))
 		}
 		executor.descriptors = []toolspkg.MCPToolDescriptor{}
 		provider := model.state.mcpToolProvider.(*toolspkg.MCPProvider)

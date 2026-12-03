@@ -48,6 +48,22 @@ func BenchmarkBoundSessionMCPSummaryIdleTick(b *testing.B) {
 	}
 }
 
+func BenchmarkSessionMCPServerCounts(b *testing.B) {
+	const toolsPerServer = 128
+	fixture := newInstanceMCPProjectionFixture(b, 1, 0, toolsPerServer, false)
+	b.ReportAllocs()
+	for b.Loop() {
+		result, err := fixture.model.ListSessionMCP(b.Context(), fixture.ids[0])
+		if err != nil || len(result.CompozyServers) != 1 {
+			b.Fatalf("session MCP status returned %d servers: %v", len(result.CompozyServers), err)
+		}
+		row := result.CompozyServers[0]
+		if row.ToolCount != toolsPerServer || row.CallableCount != toolsPerServer {
+			b.Fatalf("expected %d discovered and callable tools, got %d and %d", toolsPerServer, row.ToolCount, row.CallableCount)
+		}
+	}
+}
+
 func BenchmarkSessionMCPSummaryIdleTick(b *testing.B) {
 	const toolsPerServer = 403
 	executor := &sessionMCPExecutorStub{descriptors: make([]toolspkg.MCPToolDescriptor, toolsPerServer)}

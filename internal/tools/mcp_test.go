@@ -2264,32 +2264,41 @@ func TestMCPProviderAdvertisedDiscoveryRetention(t *testing.T) {
 		policy := DefaultPolicyInputs()
 		policy.ExternalDefault = ExternalDefaultEnabled
 		policy.SystemPermissionMode = PermissionModeApproveAll
-		registry, err := NewRegistry(WithProviders(provider), WithPolicyInputs(policy, ToolsetCatalog{}))
+		descriptor := validDescriptor()
+		native := &projectionAvailabilityTestProvider{
+			registryTestProvider: providerWithDescriptors(descriptor.Source, descriptor),
+			availability: func(context.Context, Scope, []ToolID) map[ToolID]Availability {
+				t.Fatal("reading MCP server counts queried native tool availability")
+				return nil
+			},
+		}
+		registry, err := NewRegistry(WithProviders(native, provider), WithPolicyInputs(policy, ToolsetCatalog{}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		catalog := func() AdvertisedCatalog {
+		catalog := func() SessionMCPCatalog {
 			t.Helper()
-			views, err := registry.AdvertisedSessionProjection(
+			got, err := registry.SessionMCPCatalog(
 				t.Context(),
 				Scope{SessionID: "retained", ProfileID: "default", WorkspaceID: "workspace-a"},
 			)
 			if err != nil {
 				t.Fatal(err)
 			}
-			return NewAdvertisedCatalog(views)
+			return got
 		}
-		bound := catalog()
-		if bound.Servers["echo"] != 1 {
-			t.Fatal("initial source not discovered")
+		initial := catalog()
+		bound := initial.Advertised
+		if bound.Servers["echo"] != 1 || initial.ToolCounts["echo"] != 1 || initial.CallableCounts["echo"] != 1 {
+			t.Fatalf("initial MCP catalog = %+v", initial)
 		}
 		executor.setListError(errors.New("peer restarting"))
-		if catalog().Digest != bound.Digest {
+		if catalog().Advertised.Digest != bound.Digest {
 			t.Fatal("health loss discarded source views")
 		}
 		executor.setListError(nil)
 		executor.setStatus(MCPAuthStatus{Status: mcpAuthStatusExpired, TokenPresent: true, Refreshable: true})
-		if catalog().Digest != bound.Digest {
+		if catalog().Advertised.Digest != bound.Digest {
 			t.Fatal("refreshable expiry discarded source entitlement")
 		}
 		views, err := registry.AdvertisedSessionProjection(
@@ -2304,17 +2313,17 @@ func TestMCPProviderAdvertisedDiscoveryRetention(t *testing.T) {
 			{Status: mcpAuthStatusExpired, Refreshable: true},
 		} {
 			executor.setStatus(status)
-			if len(catalog().Servers) != 0 {
+			if current := catalog(); len(current.Advertised.Servers) != 0 || current.CallableCounts["echo"] != 0 {
 				t.Fatal("expiry without usable credentials retained source entitlement")
 			}
 		}
 		executor.setStatus(MCPAuthStatus{Status: mcpAuthStatusNeedsLogin})
-		if catalog().Digest == bound.Digest {
+		if catalog().Advertised.Digest == bound.Digest {
 			t.Fatal("sign-out retained source entitlement")
 		}
 		executor.setStatus(MCPAuthStatus{Status: mcpAuthStatusAuthenticated})
 		executor.setListError(nil)
-		if catalog().Digest != bound.Digest {
+		if catalog().Advertised.Digest != bound.Digest {
 			t.Fatal("same-tool recovery changed catalog")
 		}
 		executor.mu.Lock()
@@ -2322,11 +2331,11 @@ func TestMCPProviderAdvertisedDiscoveryRetention(t *testing.T) {
 			{RawName: "replacement", InputSchema: json.RawMessage(`{"type":"object"}`)},
 		}
 		executor.mu.Unlock()
-		if catalog().Digest == bound.Digest {
+		if catalog().Advertised.Digest == bound.Digest {
 			t.Fatal("recovery ignored changed tools")
 		}
 		sources = nil
-		if len(catalog().Servers) != 0 {
+		if current := catalog(); len(current.Advertised.Servers) != 0 || len(current.ToolCounts) != 0 {
 			t.Fatal("removed source remained advertised")
 		}
 	})

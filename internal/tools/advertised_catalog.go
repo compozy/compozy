@@ -15,6 +15,44 @@ type AdvertisedCatalog struct {
 	ServerDigests map[string]string `json:"-"`
 }
 
+// SessionMCPCatalog holds the advertised revision and tool counts for each MCP server.
+type SessionMCPCatalog struct {
+	Advertised     AdvertisedCatalog
+	ToolCounts     map[string]int
+	CallableCounts map[string]int
+}
+
+// SessionMCPCatalog counts discovered and callable tools from one scoped registry read.
+func (r *RuntimeRegistry) SessionMCPCatalog(ctx context.Context, scope Scope) (SessionMCPCatalog, error) {
+	ctx = r.ReadContext(ctx)
+	index, err := r.buildIndex(ctx, scope)
+	if err != nil {
+		return SessionMCPCatalog{}, err
+	}
+	// The advertised projection reuses this index and evaluates entitlement and availability.
+	views, err := r.AdvertisedSessionProjection(ctx, scope)
+	if err != nil {
+		return SessionMCPCatalog{}, err
+	}
+	catalog := SessionMCPCatalog{
+		Advertised:     NewAdvertisedCatalog(views),
+		ToolCounts:     make(map[string]int),
+		CallableCounts: make(map[string]int),
+	}
+	for _, entry := range index.entries {
+		if source := entry.descriptor.Source; source.Kind == SourceMCP {
+			catalog.ToolCounts[source.RawServerName]++
+		}
+	}
+	for i := range views {
+		view := &views[i]
+		if source := view.Descriptor.Source; source.Kind == SourceMCP && view.Availability.Executable {
+			catalog.CallableCounts[source.RawServerName]++
+		}
+	}
+	return catalog, nil
+}
+
 // AdvertisedCatalogDigest hashes external source identity, tool names and input schemas only.
 func AdvertisedCatalogDigest(views []ToolView) string {
 	atoms := make([]string, 0, len(views))
