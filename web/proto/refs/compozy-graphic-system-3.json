@@ -1,0 +1,2778 @@
+{
+    "version": 1,
+    "board": "compozy-graphic-system-3",
+    "title": "Sistema gráfico · rodada 3",
+    "spec": null,
+    "createdAt": "2026-12-03T01:16:51.622Z",
+    "references": [
+        {
+            "id": "r-e7983b1737ff",
+            "sha256": "e7983b1737ff98590490537a232b32ec30abfd4b37e6b198c565f3329b2ae10a",
+            "type": "image/jpeg",
+            "width": 1467,
+            "height": 2200,
+            "bytes": 550997,
+            "origin": "found",
+            "title": "Bedow para Audinate: nuvem de partículas roxa formando volume sobre preto",
+            "credit": "Bedow",
+            "via": "Savee",
+            "source": "https://savee.com/i/RgwcLGH/",
+            "family": "Partículas e enxames",
+            "tags": ["Partículas e enxames", "point cloud", "volume", "preto"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-145196c84132",
+            "sha256": "145196c84132d6927f130493f333fba0441307aa4185836c72922c7c6e42c0ed",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1125,
+            "bytes": 258614,
+            "origin": "found",
+            "title": "Pentagram para Intrinsic: render isométrico com 'ecos' de partículas em gradiente",
+            "credit": "Pentagram",
+            "via": "Site oficial",
+            "source": "https://www.pentagram.com/work/intrinsic",
+            "family": "Partículas e enxames",
+            "tags": ["Partículas e enxames", "linhas finas", "glow", "generativo"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-35aa911c8fca",
+            "sha256": "35aa911c8fcae0691aeaacadcb774dfbeb0cf6c7c5898f212557b181327e05a4",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1250,
+            "bytes": 97454,
+            "origin": "found",
+            "title": "Pentagram para KPIT: grade de bits virando campo de cilindros 3D",
+            "credit": "Pentagram",
+            "via": "Site oficial",
+            "source": "https://www.pentagram.com/work/kpit",
+            "family": "Partículas e enxames",
+            "tags": ["Partículas e enxames", "grid", "dados", "3D"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-037da23b6468",
+            "sha256": "037da23b646866f1fe275e1e71d319c726a74c83e1f46bda917f12bb5ea102dc",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1250,
+            "bytes": 102010,
+            "origin": "found",
+            "title": "Pentagram para KPIT: campo de partículas cilíndricas em 3D sobre preto",
+            "credit": "Pentagram",
+            "via": "Site oficial",
+            "source": "https://www.pentagram.com/work/kpit",
+            "family": "Partículas e enxames",
+            "tags": ["Partículas e enxames", "enxame", "profundidade", "render"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-fcb4bb37b8b4",
+            "sha256": "fcb4bb37b8b41ef33364af4f7b1b739fb7ca30cd555aadb3a6b0c7b81abb8314",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1250,
+            "bytes": 754133,
+            "origin": "found",
+            "title": "Pentagram para KPIT: linhas de fluxo de partículas ao redor de um carro",
+            "credit": "Pentagram",
+            "via": "Site oficial",
+            "source": "https://www.pentagram.com/work/kpit",
+            "family": "Partículas e enxames",
+            "tags": ["Partículas e enxames", "flow field", "overlay", "sistema"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-7603cac59ac3",
+            "sha256": "7603cac59ac358507d8234063a6c7a1fbf54a73bb68869c3a6effeec76e55c8f",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 788,
+            "bytes": 369070,
+            "origin": "found",
+            "title": "Render 3D de vidro líquido com refração azul sobre preto",
+            "credit": "Sem crédito identificável",
+            "via": "Savee",
+            "source": "https://savee.com/i/rLfk9rf/",
+            "family": "Luz e profundidade",
+            "tags": ["Luz e profundidade", "vidro", "refração", "azul"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-4d3133ac10ba",
+            "sha256": "4d3133ac10ba3753da018e66eb31ad5e4a8a2ce90f92f1c741baa73bf5703319",
+            "type": "image/jpeg",
+            "width": 1833,
+            "height": 2200,
+            "bytes": 1057183,
+            "origin": "found",
+            "title": "ILLO.SYSTEMS: cartaz com luz difusa e grão sobre fundo escuro",
+            "credit": "Sem crédito identificável",
+            "via": "Savee",
+            "source": "https://savee.com/i/popAn4-/",
+            "family": "Luz e profundidade",
+            "tags": ["Luz e profundidade", "luz difusa", "grão", "hardware"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3ef5dafbc045",
+            "sha256": "3ef5dafbc0459749835e4d9493ecfd85fb8955d7566404ffe6d753bbcd028b4f",
+            "type": "image/jpeg",
+            "width": 2048,
+            "height": 1152,
+            "bytes": 89723,
+            "origin": "found",
+            "title": "Liveblocks 2.0: formas arredondadas com glow colorido sobre preto",
+            "credit": "Liveblocks",
+            "via": "Savee",
+            "source": "https://savee.com/i/a3O5PY9/",
+            "family": "Luz e profundidade",
+            "tags": ["Luz e profundidade", "glow", "gradiente", "dev infra"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-97ac0aa9886f",
+            "sha256": "97ac0aa9886f398ecb5ce7a2ec1eb3869862db607a3112215a3dc794dce3a438",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 84416,
+            "origin": "found",
+            "title": "Pentagram para Secondmind: forma cônica metálica com gradiente de luz",
+            "credit": "Pentagram",
+            "via": "Site oficial",
+            "source": "https://www.pentagram.com/work/secondmind",
+            "family": "Luz e profundidade",
+            "tags": ["Luz e profundidade", "render 3D", "metal", "neutro"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ddbebb1fb03b",
+            "sha256": "ddbebb1fb03bdc911949dceb8b0064f5fcf3884edae65940fd6e40920d01c061",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1125,
+            "bytes": 211105,
+            "origin": "found",
+            "title": "Pentagram para Univers: relatório anual com capa de esfera brilhante e miolo cinza",
+            "credit": "Pentagram",
+            "via": "Site oficial",
+            "source": "https://www.pentagram.com/work/univers",
+            "family": "Luz e profundidade",
+            "tags": ["Luz e profundidade", "editorial", "capa", "disciplina"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-79b9f0d31e81",
+            "sha256": "79b9f0d31e81bae77a2ee17d6e3fac51cfc6581d871a8fdfc5d45691687d9cc1",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1125,
+            "bytes": 71126,
+            "origin": "found",
+            "title": "Pentagram para Univers: cartões escuros com esferas de luz em halo",
+            "credit": "Pentagram",
+            "via": "Site oficial",
+            "source": "https://www.pentagram.com/work/univers",
+            "family": "Luz e profundidade",
+            "tags": ["Luz e profundidade", "halo", "cards", "preto neutro"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3f1026fd7911",
+            "sha256": "3f1026fd7911fb4eea7a7c330708441d9fd961f5eac1176cb78895d663ead379",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1125,
+            "bytes": 109384,
+            "origin": "found",
+            "title": "Pentagram para Univers: esfera com rim light ciano e painel de ferramenta sobre preto",
+            "credit": "Pentagram",
+            "via": "Site oficial",
+            "source": "https://www.pentagram.com/work/univers",
+            "family": "Luz e profundidade",
+            "tags": ["Luz e profundidade", "rim light", "ciano", "UI de controle"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-0c08b4cb6636",
+            "sha256": "0c08b4cb663617891325399a3ac49599ce6811a91c9c61f1d824c31639bfff58",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1125,
+            "bytes": 253912,
+            "origin": "found",
+            "title": "Pentagram para Univers: sala com tela imersiva de esferas luminosas",
+            "credit": "Pentagram",
+            "via": "Site oficial",
+            "source": "https://www.pentagram.com/work/univers",
+            "family": "Luz e profundidade",
+            "tags": ["Luz e profundidade", "ambiente", "escala", "glow"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-157a88fb13fc",
+            "sha256": "157a88fb13fcf27e3a09fd953d69fed5296624d393775cc8c38dee8306022b00",
+            "type": "image/jpeg",
+            "width": 1200,
+            "height": 800,
+            "bytes": 41423,
+            "origin": "found",
+            "title": "Linear: Cartões de agentes (Codex, Claude Code) em perspectiva, esmaecendo no preto",
+            "credit": "Linear",
+            "via": "Site oficial",
+            "source": "https://linear.app/changelog",
+            "family": "Produto como peça gráfica",
+            "tags": [
+                "Produto como peça gráfica",
+                "agentes em paralelo",
+                "cartões em perspectiva",
+                "queda de foco"
+            ],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-536d35ddf52e",
+            "sha256": "536d35ddf52e3b065e9ab2957eb29ee29cd3454112f26bf29e390664cfb67c18",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1238,
+            "bytes": 197968,
+            "origin": "found",
+            "title": "Linear: Dial em linha fina como visual de loops: nós 'Read Slack channel', 'Cycle starts', 'Update PRD document'",
+            "credit": "Linear",
+            "via": "Site oficial",
+            "source": "https://linear.app/changelog",
+            "family": "Produto como peça gráfica",
+            "tags": ["Produto como peça gráfica", "dial", "loops", "escala graduada"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-5872699b0812",
+            "sha256": "5872699b081244b58edfbda9d2633f19fcc5c7a1f3bf76805ff1a754d9d9f5ad",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1258,
+            "bytes": 97137,
+            "origin": "found",
+            "title": "Linear: Painéis de Diffs e Properties empilhados em degraus, esmaecendo no preto",
+            "credit": "Linear",
+            "via": "Site oficial",
+            "source": "https://linear.app/changelog",
+            "family": "Produto como peça gráfica",
+            "tags": [
+                "Produto como peça gráfica",
+                "painéis empilhados",
+                "profundidade",
+                "propriedades"
+            ],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-16d2f82005f6",
+            "sha256": "16d2f82005f63b3a7cea106ffd7cc4483f41d46e168e7767faac777447bdcaa6",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1320,
+            "bytes": 104794,
+            "origin": "found",
+            "title": "Linear: Fluxo de issues para agentes (LUNA, SOL) com conectores finos sobre preto",
+            "credit": "Linear",
+            "via": "Site oficial",
+            "source": "https://linear.app/changelog",
+            "family": "Produto como peça gráfica",
+            "tags": ["Produto como peça gráfica", "orquestração", "nós e conectores", "mono"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-48aa29c38661",
+            "sha256": "48aa29c386611063da8111f97135a3b4cfba0dbd7a764ab1b59803eb753b1be5",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 992,
+            "bytes": 88414,
+            "origin": "found",
+            "title": "Linear: App móvel do Linear em perspectiva, com código e diff desfocados sobre preto",
+            "credit": "Linear",
+            "via": "Site oficial",
+            "source": "https://linear.app/changelog",
+            "family": "Produto como peça gráfica",
+            "tags": ["Produto como peça gráfica", "perspectiva", "código", "foco raso"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-01bd3b139772",
+            "sha256": "01bd3b139772d98fb47982dc07b5dac73a595e32b5a2d5a36f234170da0bd8f9",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1442,
+            "bytes": 153136,
+            "origin": "found",
+            "title": "Linear: Tela 'My issues' do app móvel em perspectiva, esmaecendo no preto",
+            "credit": "Linear",
+            "via": "Site oficial",
+            "source": "https://linear.app/changelog",
+            "family": "Produto como peça gráfica",
+            "tags": [
+                "Produto como peça gráfica",
+                "perspectiva",
+                "lista de tarefas",
+                "luz de borda"
+            ],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6f4bd35603b3",
+            "sha256": "6f4bd35603b3c9005f1ac13b92a3ef4e9a7db681216671b939f04600a2cf9193",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1155,
+            "bytes": 160476,
+            "origin": "found",
+            "title": "Interface em camadas: dashboard de gráfico como pilha de painéis sobre preto",
+            "credit": "Sem crédito identificável",
+            "via": "Savee",
+            "source": "https://savee.com/i/usrMio3/",
+            "family": "Produto como peça gráfica",
+            "tags": [
+                "Produto como peça gráfica",
+                "interface em camadas",
+                "painéis empilhados",
+                "gráfico em linha fina"
+            ],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-71881116ba31",
+            "sha256": "71881116ba313844ac87ddcb493ad4cb008fb40eed3379161ebfbe9603e9e28a",
+            "type": "image/jpeg",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 75481,
+            "origin": "found",
+            "title": "Vercel: hero líquido metálico da identidade do Ship",
+            "credit": "Vercel",
+            "via": "Site oficial",
+            "source": "https://vercel.com/blog/designing-and-building-the-vercel-ship-conference-platform",
+            "family": "Produto como peça gráfica",
+            "tags": [
+                "Produto como peça gráfica",
+                "identidade de evento",
+                "material líquido",
+                "launch visual"
+            ],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-90da37918f7f",
+            "sha256": "90da37918f7f6c9560965ead124a3f15db9e2ed56d31b5fafce41bda49cf3a51",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 2200,
+            "bytes": 126321,
+            "origin": "found",
+            "title": "Sem crédito identificável: Dispositivo preto de forma suave com três LEDs verdes e um ponto branco",
+            "credit": "Sem crédito identificável",
+            "via": "Savee",
+            "source": "https://savee.com/i/DqvOTuD/",
+            "family": "Objeto e instrumento",
+            "tags": ["Objeto e instrumento", "status led", "objeto único", "preto"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-9106b0a2bcf7",
+            "sha256": "9106b0a2bcf776ebe520347b53ff8958c2c67484239c8a0a944fcd5bc5ed3ebf",
+            "type": "image/jpeg",
+            "width": 1760,
+            "height": 2200,
+            "bytes": 226820,
+            "origin": "found",
+            "title": "Paul Smith: mostrador preto com ponteiro azul e botões +/− num painel escuro",
+            "credit": "Paul Smith (mostrador); autor da peça não identificado",
+            "via": "Savee",
+            "source": "https://savee.com/i/MP4Udia/",
+            "family": "Objeto e instrumento",
+            "tags": ["Objeto e instrumento", "mostrador", "ponteiro azul", "painel preto"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-8d5fa6a63004",
+            "sha256": "8d5fa6a63004cfeddf50755345780e781625656888b92774b1178b434aa37771",
+            "type": "image/jpeg",
+            "width": 2048,
+            "height": 1535,
+            "bytes": 255047,
+            "origin": "found",
+            "title": "Paul Smith: mostrador de relógio com subdials e um acento de cor, sobre preto",
+            "credit": "Paul Smith (mostrador); autor da peça não identificado",
+            "via": "Savee",
+            "source": "https://savee.com/i/UFW3Z5o/",
+            "family": "Objeto e instrumento",
+            "tags": ["Objeto e instrumento", "mostrador", "subdials", "escala graduada"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ffb0242b9935",
+            "sha256": "ffb0242b993522774433f839f3c7e1727275377c2e55353ea9dd7f82e9949e5b",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 1767,
+            "bytes": 255750,
+            "origin": "found",
+            "title": "PR-02: pôster de conceito de aparelho com mostrador de forma de onda",
+            "credit": "Where's my mind (WMM), conforme o próprio pôster",
+            "via": "Savee",
+            "source": "https://savee.com/i/Clf9Hb5/",
+            "family": "Objeto e instrumento",
+            "tags": ["Objeto e instrumento", "pôster de produto", "hard surface", "mono"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ab5a569f4f1e",
+            "sha256": "ab5a569f4f1e4c7415ae852b1b4417d699657d71e554b5739f57b9e15b4e0267",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 2044,
+            "bytes": 323540,
+            "origin": "found",
+            "title": "PR-02: quatro faixas verticais, do material ao wireframe do objeto",
+            "credit": "Where's my mind (WMM), conforme o pôster irmão",
+            "via": "Savee",
+            "source": "https://savee.com/i/b7VaCC3/",
+            "family": "Objeto e instrumento",
+            "tags": ["Objeto e instrumento", "wireframe", "faixas verticais", "material"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-48dc5cbbf81f",
+            "sha256": "48dc5cbbf81fdf7cf03264dde89a968589c34f9f9398419ea91b59ebe5be09e5",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 2200,
+            "bytes": 278010,
+            "origin": "found",
+            "title": "Teenage Engineering: field system, quatro módulos pretos num vazio escuro",
+            "credit": "Teenage Engineering",
+            "via": "Savee",
+            "source": "https://savee.com/i/Emyd3YJ/",
+            "family": "Objeto e instrumento",
+            "tags": ["Objeto e instrumento", "módulos", "família de hardware", "preto sobre preto"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-cd600b96d075",
+            "sha256": "cd600b96d0756a09429cbe862654b1483f19fd2a260383c9aefbcf5b3e890fe1",
+            "type": "image/jpeg",
+            "width": 1280,
+            "height": 1513,
+            "bytes": 163024,
+            "origin": "found",
+            "title": "Teenage Engineering: OP-1 em vista explodida sobre preto",
+            "credit": "Teenage Engineering",
+            "via": "Savee",
+            "source": "https://savee.com/i/GLDwued/",
+            "family": "Objeto e instrumento",
+            "tags": [
+                "Objeto e instrumento",
+                "vista explodida",
+                "camadas de hardware",
+                "hardware premium"
+            ],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ff6ac2646b7f",
+            "sha256": "ff6ac2646b7f0fac083c055f992267d587e3addbe1f9877aaa550e6bedb4d3c2",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 2200,
+            "bytes": 237615,
+            "origin": "found",
+            "title": "Teenage Engineering: OP-XY em detalhe, teclas e joystick saindo do preto",
+            "credit": "Teenage Engineering",
+            "via": "Savee",
+            "source": "https://savee.com/i/rEbHmZ9/",
+            "family": "Objeto e instrumento",
+            "tags": ["Objeto e instrumento", "detalhe de controle", "luz rasante", "botões"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-d35105b4614d",
+            "sha256": "d35105b4614de04c153b6e41aff2ed7b1710f05c0d4bea03aa62f2622791edab",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1014,
+            "bytes": 136692,
+            "origin": "found",
+            "title": "WALLHACK M-001: módulo preto com dois dials, botão STATUS e LEDs",
+            "credit": "WALLHACK",
+            "via": "Savee",
+            "source": "https://savee.com/i/lhSdWGz/",
+            "family": "Objeto e instrumento",
+            "tags": ["Objeto e instrumento", "status led", "dials", "hardware preto"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-8533e6f8a87a",
+            "sha256": "8533e6f8a87a9aa5fc226b31577a446fc129c6df120df7631dd797b9a0112163",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1238,
+            "bytes": 141548,
+            "origin": "found",
+            "title": "Bridgetown Research: barras coloridas sobre preto",
+            "credit": "Sem crédito identificável",
+            "via": "Savee",
+            "source": "https://savee.com/i/lyAc9Z9/",
+            "family": "Dados como arte",
+            "tags": ["Dados como arte", "barras", "linhas", "cor", "preto"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e79433af2ff6",
+            "sha256": "e79433af2ff6622726d4f0ec3473b5281c9df0ad9bada798002772b3170af364",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1238,
+            "bytes": 386508,
+            "origin": "found",
+            "title": "FIELD.IO: IBM x GRAMMY Museum, anel de dados interativo",
+            "credit": "FIELD.IO",
+            "via": "Site oficial",
+            "source": "https://field.io/work/ibm-x-grammy-museum-music-discovery-interface",
+            "family": "Dados como arte",
+            "tags": ["Dados como arte", "anel de dados", "cor", "interface", "tipografia"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-f009fb666467",
+            "sha256": "f009fb666467d0c2818ec53d8ece1ed1226814e5ef8915c7ee138471d64f56a0",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1238,
+            "bytes": 236686,
+            "origin": "found",
+            "title": "PACT: sistema de dados de satélite do Hydrosat",
+            "credit": "PACT",
+            "via": "Savee",
+            "source": "https://savee.com/i/aHxRiVd/",
+            "family": "Dados como arte",
+            "tags": ["Dados como arte", "dados", "glifos", "mono", "cor"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-633503d493fe",
+            "sha256": "633503d493fe65a215e0a23749c7b0cd97a702bf606874ee89fe7cc80c2c9547",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1373,
+            "bytes": 208017,
+            "origin": "found",
+            "title": "FIELD.IO: IBM Quantum BlueJay, dashboard como peça gráfica",
+            "credit": "FIELD.IO",
+            "via": "Site oficial",
+            "source": "https://field.io/work/ibm-quantum-compass",
+            "family": "Dados como arte",
+            "tags": ["Dados como arte", "dashboard", "números", "preto", "dados"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-dd265d4f5108",
+            "sha256": "dd265d4f5108ede5d6d42d685ab5de6fa8b2e5505b6071bcd0d3b1c0a3063ed1",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1467,
+            "bytes": 873641,
+            "origin": "found",
+            "title": "FIELD.IO: IBM Under the Surface, parede de partículas luminosas",
+            "credit": "FIELD.IO",
+            "via": "Site oficial",
+            "source": "https://field.io/work/ibm-under-the-surface",
+            "family": "Dados como arte",
+            "tags": ["Dados como arte", "rede", "partículas", "evento", "luz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-5c2220f45bad",
+            "sha256": "5c2220f45bad8d93e35eb4b7e76757d38bcc9c1795fa41442f177553c01ca124",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1485,
+            "bytes": 202616,
+            "origin": "found",
+            "title": "FIELD.IO: KAPSARC Vision Wall, parede de dados em gradiente",
+            "credit": "FIELD.IO",
+            "via": "Site oficial",
+            "source": "https://field.io/work/ibm-watsonx",
+            "family": "Dados como arte",
+            "tags": ["Dados como arte", "parede", "gradiente", "luz", "escala"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-b7ed8cca9e08",
+            "sha256": "b7ed8cca9e0861da2e877bcfea868b63664d38d076d90dffcf26bc3b79287db5",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1238,
+            "bytes": 1070295,
+            "origin": "found",
+            "title": "FIELD.IO: Visa Global Rebrand, nuvem de pontos em volume com gradiente",
+            "credit": "FIELD.IO",
+            "via": "Site oficial",
+            "source": "https://field.io/work/visa-global-rebrand",
+            "family": "Dados como arte",
+            "tags": ["Dados como arte", "partículas", "volume", "gradiente", "dados"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3d1d2e53fff7",
+            "sha256": "3d1d2e53fff731e91a7db7f2f0828e1b754190eeb0faa5de6e065a2d0d266854",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 954,
+            "bytes": 197197,
+            "origin": "found",
+            "title": "Basement Studio: Apollo, linhas finas com faixa de luz laranja",
+            "credit": "Basement Studio",
+            "via": "Site oficial",
+            "source": "https://basement.studio/post/scaling-vercel-years-of-building-refining-and-elevating",
+            "family": "Sistemas de marca de IA e infra",
+            "tags": ["Sistemas de marca de IA e infra", "linhas", "luz", "infra", "onda"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-46711773cb3b",
+            "sha256": "46711773cb3be432412e703d88f3a5b5ee991556a1cd59670f6e4b538def0cb8",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1282,
+            "bytes": 351485,
+            "origin": "found",
+            "title": "FIELD.IO: Applied Intuition, aplicação em outdoor",
+            "credit": "FIELD.IO",
+            "via": "Site oficial",
+            "source": "https://field.io/work/applied-intuition-seeing-in-gamma",
+            "family": "Sistemas de marca de IA e infra",
+            "tags": ["Sistemas de marca de IA e infra", "IA", "outdoor", "gradiente", "tipografia"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-3c091fb7a8c5",
+            "sha256": "3c091fb7a8c54e13037858e2cbd71a33fc7d167a7c7bef813013b07524ca8e46",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1257,
+            "bytes": 866904,
+            "origin": "found",
+            "title": "FIELD.IO: Applied Intuition, key visual de terreno com gradiente",
+            "credit": "FIELD.IO",
+            "via": "Site oficial",
+            "source": "https://field.io/work/applied-intuition-seeing-in-gamma",
+            "family": "Sistemas de marca de IA e infra",
+            "tags": [
+                "Sistemas de marca de IA e infra",
+                "IA",
+                "key visual",
+                "gradiente",
+                "marcadores"
+            ],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-74be409188df",
+            "sha256": "74be409188df7212ebbe68eb9f3a70f1cad84fbba3553d39f426baa2448d6e24",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1178,
+            "bytes": 198399,
+            "origin": "found",
+            "title": "FIELD.IO: Applied Intuition, peças soltas do sistema sobre preto",
+            "credit": "FIELD.IO",
+            "via": "Site oficial",
+            "source": "https://field.io/work/applied-intuition-seeing-in-gamma",
+            "family": "Sistemas de marca de IA e infra",
+            "tags": ["Sistemas de marca de IA e infra", "IA", "prancha", "régua", "preto"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-c7770e4d5866",
+            "sha256": "c7770e4d58664e441e0cb4d67dc0c9bf17768b5de7e1530de2645fa8f9903326",
+            "type": "image/jpeg",
+            "width": 2000,
+            "height": 1178,
+            "bytes": 201372,
+            "origin": "found",
+            "title": "Studio Freight: Brex AI, ondas de linha e camadas isométricas",
+            "credit": "Studio Freight",
+            "via": "Savee",
+            "source": "https://savee.com/i/iiaUOP9/",
+            "family": "Sistemas de marca de IA e infra",
+            "tags": ["Sistemas de marca de IA e infra", "linhas", "isométrico", "azul", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-146d4e92564c",
+            "sha256": "146d4e92564c96e0b26f3d7ef47b2f34928048e41b081fbd22365c59ee789bc5",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1238,
+            "bytes": 241311,
+            "origin": "found",
+            "title": "Basement Studio: ElevenLabs, crachás com padrão generativo",
+            "credit": "Basement Studio",
+            "via": "Site oficial",
+            "source": "https://basement.studio/showcase/elevenlabs-visual-rebrand-for-the-voice-of-ai",
+            "family": "Sistemas de marca de IA e infra",
+            "tags": ["Sistemas de marca de IA e infra", "padrão", "linhas", "evento", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-ee245ecdc65d",
+            "sha256": "ee245ecdc65d6a5db0b8af42fdfc5dbe0deabeeddff8aea7165241d0e2af90c9",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1238,
+            "bytes": 409828,
+            "origin": "found",
+            "title": "Basement Studio: ElevenLabs, padrão gradiente em ponto de ônibus",
+            "credit": "Basement Studio",
+            "via": "Site oficial",
+            "source": "https://basement.studio/showcase/elevenlabs-visual-rebrand-for-the-voice-of-ai",
+            "family": "Sistemas de marca de IA e infra",
+            "tags": ["Sistemas de marca de IA e infra", "padrão", "gradiente", "outdoor", "IA"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-e525085678f5",
+            "sha256": "e525085678f5f224f9d19c3683373bc2cced05a97be0514d14b582813ffd3d2f",
+            "type": "image/jpeg",
+            "width": 1400,
+            "height": 788,
+            "bytes": 199782,
+            "origin": "found",
+            "title": "Studio Freight: Path Robotics, sistema com nuvem de linhas",
+            "credit": "Studio Freight",
+            "via": "Savee",
+            "source": "https://savee.com/i/JqKIHl9/",
+            "family": "Sistemas de marca de IA e infra",
+            "tags": [
+                "Sistemas de marca de IA e infra",
+                "robótica",
+                "linhas",
+                "gradiente",
+                "prancha"
+            ],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-446c90c113dc",
+            "sha256": "446c90c113dc53229c208be5affc255b0a487ee6e66d317d866bbd176220656c",
+            "type": "image/jpeg",
+            "width": 2200,
+            "height": 1167,
+            "bytes": 343425,
+            "origin": "found",
+            "title": "Quantum Data Technologies: cartazes com ponto em gradiente teal",
+            "credit": "Sem crédito identificável",
+            "via": "Savee",
+            "source": "https://savee.com/i/gi_1nEv/",
+            "family": "Sistemas de marca de IA e infra",
+            "tags": ["Sistemas de marca de IA e infra", "pontos", "arcos", "IA", "cartaz"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        },
+        {
+            "id": "r-6ad7d23c3b89",
+            "sha256": "6ad7d23c3b890fc7da64dcd2e169ce4d1f6eeb536ae32742b98c7c51994dfe6d",
+            "type": "image/jpeg",
+            "width": 2026,
+            "height": 2200,
+            "bytes": 268767,
+            "origin": "found",
+            "title": "Holographik: Sui, gradientes, anel e escala graduada",
+            "credit": "Holographik",
+            "via": "Savee",
+            "source": "https://savee.com/i/vJaA0DI/",
+            "family": "Sistemas de marca de IA e infra",
+            "tags": ["Sistemas de marca de IA e infra", "infra", "azul", "gradiente", "prancha"],
+            "capturedAt": "2026-11-07",
+            "addedAt": "2026-12-03T01:16:51.622Z",
+            "extra": {}
+        }
+    ],
+    "rounds": [
+        {
+            "n": 1,
+            "question": "Isto vira linguagem gráfica do Compozy? O que você levaria?",
+            "test": null,
+            "avoid": null,
+            "report": null,
+            "mode": "single",
+            "pick": "many",
+            "candidates": [
+                {
+                    "n": 1,
+                    "ref": "r-e7983b1737ff",
+                    "rationale": "Nuvem de pontos que desenha um tecido/volume com luz própria, mesmo princípio do PSI aprovado. O Compozy usaria em azul/cyan: muitos agentes formando uma massa única controlada.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-audinate-particle-cloud",
+                            "image": "/references/compozy-graphic-system-3/gp-audinate-particle-cloud.jpg",
+                            "label": "Bedow para Audinate: nuvem de partículas roxa formando volume sobre preto",
+                            "app": "Bedow",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/RgwcLGH/",
+                            "direction": "Partículas e enxames",
+                            "tags": ["Partículas e enxames", "point cloud", "volume", "preto"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/673661333c9caf10bf4568bf.jpg",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 2,
+                    "ref": "r-145196c84132",
+                    "rationale": "Muitas posições possíveis desenhadas como camadas de linhas finas com glow, geradas por movimento real do produto. Dá o acabamento de luz e precisão que o Compozy quer para multi-agente.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-intrinsic-echo-render",
+                            "image": "/references/compozy-graphic-system-3/gp-intrinsic-echo-render.jpg",
+                            "label": "Pentagram para Intrinsic: render isométrico com 'ecos' de partículas em gradiente",
+                            "app": "Pentagram",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://www.pentagram.com/work/intrinsic",
+                            "direction": "Partículas e enxames",
+                            "tags": ["Partículas e enxames", "linhas finas", "glow", "generativo"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://www.pentagram.com/work/intrinsic",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 3,
+                    "ref": "r-35aa911c8fca",
+                    "rationale": "Dado (0/1) que se converte em elementos físicos orientados, com iluminação de render e fundo preto. Serve de metáfora precisa para tarefas virando agentes em ação.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-kpit-binary-to-particles",
+                            "image": "/references/compozy-graphic-system-3/gp-kpit-binary-to-particles.jpg",
+                            "label": "Pentagram para KPIT: grade de bits virando campo de cilindros 3D",
+                            "app": "Pentagram",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://www.pentagram.com/work/kpit",
+                            "direction": "Partículas e enxames",
+                            "tags": ["Partículas e enxames", "grid", "dados", "3D"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://www.pentagram.com/work/kpit",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 4,
+                    "ref": "r-037da23b6468",
+                    "rationale": "Enxame com profundidade de campo e orientação variável; o sistema vive na distribuição, não no objeto. Em azul #2F5BFF vira o pano de fundo de capa e de keynote.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-kpit-cylinder-field",
+                            "image": "/references/compozy-graphic-system-3/gp-kpit-cylinder-field.jpg",
+                            "label": "Pentagram para KPIT: campo de partículas cilíndricas em 3D sobre preto",
+                            "app": "Pentagram",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://www.pentagram.com/work/kpit",
+                            "direction": "Partículas e enxames",
+                            "tags": ["Partículas e enxames", "enxame", "profundidade", "render"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://www.pentagram.com/work/kpit",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 5,
+                    "ref": "r-fcb4bb37b8b4",
+                    "rationale": "Campo vetorial sobreposto a uma cena real: o sistema 'lê' o ambiente. Para o Compozy, a mesma gramática sobre uma tela de sessões/terminal mostra supervisão.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-kpit-flow-lines-car",
+                            "image": "/references/compozy-graphic-system-3/gp-kpit-flow-lines-car.jpg",
+                            "label": "Pentagram para KPIT: linhas de fluxo de partículas ao redor de um carro",
+                            "app": "Pentagram",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://www.pentagram.com/work/kpit",
+                            "direction": "Partículas e enxames",
+                            "tags": ["Partículas e enxames", "flow field", "overlay", "sistema"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://www.pentagram.com/work/kpit",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 6,
+                    "ref": "r-7603cac59ac3",
+                    "rationale": "Material refrativo com reflexos finos e glow azul, acabamento de estúdio de 3D. Limite: só 1400 px de largura e sem autor; serve de direção de material, não de peça final.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-crystal-glass-blue",
+                            "image": "/references/compozy-graphic-system-3/gp-crystal-glass-blue.jpg",
+                            "label": "Render 3D de vidro líquido com refração azul sobre preto",
+                            "app": "Sem crédito identificável",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/rLfk9rf/",
+                            "direction": "Luz e profundidade",
+                            "tags": ["Luz e profundidade", "vidro", "refração", "azul"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/67c719b93c9caf1c9775f014.jpg",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 7,
+                    "ref": "r-4d3133ac10ba",
+                    "rationale": "Feixes de luz e grão fotográfico criam profundidade com quase nenhum elemento gráfico; marca e tipografia mono pequena fazem o resto. Mostra o lado atmosférico do key visual.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-illo-systems-light",
+                            "image": "/references/compozy-graphic-system-3/gp-illo-systems-light.jpg",
+                            "label": "ILLO.SYSTEMS: cartaz com luz difusa e grão sobre fundo escuro",
+                            "app": "Sem crédito identificável",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/popAn4-/",
+                            "direction": "Luz e profundidade",
+                            "tags": ["Luz e profundidade", "luz difusa", "grão", "hardware"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6593e096c18cebd64e1447b1.jpg",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 8,
+                    "ref": "r-3ef5dafbc045",
+                    "rationale": "Luz difusa saindo de formas simples em fundo preto neutro, de uma empresa de infra para devs. Em azul/cyan funciona como pano de fundo de lançamento do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-liveblocks-glow-shapes",
+                            "image": "/references/compozy-graphic-system-3/gp-liveblocks-glow-shapes.jpg",
+                            "label": "Liveblocks 2.0: formas arredondadas com glow colorido sobre preto",
+                            "app": "Liveblocks",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/a3O5PY9/",
+                            "direction": "Luz e profundidade",
+                            "tags": ["Luz e profundidade", "glow", "gradiente", "dev infra"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6669bc3389bd3ea770268064.jpg",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 9,
+                    "ref": "r-97ac0aa9886f",
+                    "rationale": "Render 3D de uma única forma com gradiente contínuo e profundidade, sem excesso. Referência de volume sóbrio em tons neutros que aceita o azul como acento.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-secondmind-metal-cone",
+                            "image": "/references/compozy-graphic-system-3/gp-secondmind-metal-cone.jpg",
+                            "label": "Pentagram para Secondmind: forma cônica metálica com gradiente de luz",
+                            "app": "Pentagram",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://www.pentagram.com/work/secondmind",
+                            "direction": "Luz e profundidade",
+                            "tags": ["Luz e profundidade", "render 3D", "metal", "neutro"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://www.pentagram.com/work/secondmind",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 10,
+                    "ref": "r-ddbebb1fb03b",
+                    "rationale": "O glow azul entra só na capa, o resto é papel neutro e tipografia limpa: disciplina de uso de luz. Mostra como aplicar o key visual em impressos sem perder sobriedade.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-univers-annual-report",
+                            "image": "/references/compozy-graphic-system-3/gp-univers-annual-report.jpg",
+                            "label": "Pentagram para Univers: relatório anual com capa de esfera brilhante e miolo cinza",
+                            "app": "Pentagram",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://www.pentagram.com/work/univers",
+                            "direction": "Luz e profundidade",
+                            "tags": ["Luz e profundidade", "editorial", "capa", "disciplina"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://www.pentagram.com/work/univers",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 11,
+                    "ref": "r-79b9f0d31e81",
+                    "rationale": "Esferas com borda luminosa em cards de cantos suaves, ritmo calmo e gradiente sutil. Bom modelo para cards de sessões/agentes com um único ponto de luz.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-univers-glow-cards",
+                            "image": "/references/compozy-graphic-system-3/gp-univers-glow-cards.jpg",
+                            "label": "Pentagram para Univers: cartões escuros com esferas de luz em halo",
+                            "app": "Pentagram",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://www.pentagram.com/work/univers",
+                            "direction": "Luz e profundidade",
+                            "tags": ["Luz e profundidade", "halo", "cards", "preto neutro"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://www.pentagram.com/work/univers",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 12,
+                    "ref": "r-3f1026fd7911",
+                    "rationale": "Render sóbrio com luz de contorno azul/ciano e UI mínima de controle ao lado; exatamente o par glow + instrumento. O Compozy usaria como key visual do control plane.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-univers-planet-tool",
+                            "image": "/references/compozy-graphic-system-3/gp-univers-planet-tool.jpg",
+                            "label": "Pentagram para Univers: esfera com rim light ciano e painel de ferramenta sobre preto",
+                            "app": "Pentagram",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://www.pentagram.com/work/univers",
+                            "direction": "Luz e profundidade",
+                            "tags": ["Luz e profundidade", "rim light", "ciano", "UI de controle"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://www.pentagram.com/work/univers",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 13,
+                    "ref": "r-0c08b4cb6636",
+                    "rationale": "A mesma linguagem de luz levada para espaço físico, com escala humana e anotações finas. Referência para palco/evento do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gp-univers-screen-room",
+                            "image": "/references/compozy-graphic-system-3/gp-univers-screen-room.jpg",
+                            "label": "Pentagram para Univers: sala com tela imersiva de esferas luminosas",
+                            "app": "Pentagram",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://www.pentagram.com/work/univers",
+                            "direction": "Luz e profundidade",
+                            "tags": ["Luz e profundidade", "ambiente", "escala", "glow"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://www.pentagram.com/work/univers",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 14,
+                    "ref": "r-157a88fb13fc",
+                    "rationale": "Três cartões inclinados com queda de foco e luz suave: UI como peça gráfica, e o conteúdo já é 'vários agentes, cada um com seu runtime'. O Compozy usaria a composição literalmente, com os seus harnesses.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-linear-agent-cards",
+                            "image": "/references/compozy-graphic-system-3/gq-linear-agent-cards.jpg",
+                            "label": "Linear: Cartões de agentes (Codex, Claude Code) em perspectiva, esmaecendo no preto",
+                            "app": "Linear",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://linear.app/changelog",
+                            "direction": "Produto como peça gráfica",
+                            "tags": [
+                                "Produto como peça gráfica",
+                                "agentes em paralelo",
+                                "cartões em perspectiva",
+                                "queda de foco"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://webassets.linear.app/images/ornj730p/production/f7ae17745a2aae2e14f3cc80a4aaa72fe3633c44-1200x800.png",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 15,
+                    "ref": "r-536d35ddf52e",
+                    "rationale": "Escala graduada, arcos e marcadores luminosos em câmera rasa, o produto (loops/automação) virado instrumento. É a ponte exata entre o dial da Linear aprovado e o Compozy: usaria a mesma lógica pra mostrar loops always-on.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-linear-dial-slack",
+                            "image": "/references/compozy-graphic-system-3/gq-linear-dial-slack.jpg",
+                            "label": "Linear: Dial em linha fina como visual de loops: nós 'Read Slack channel', 'Cycle starts', 'Update PRD document'",
+                            "app": "Linear",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://linear.app/changelog",
+                            "direction": "Produto como peça gráfica",
+                            "tags": [
+                                "Produto como peça gráfica",
+                                "dial",
+                                "loops",
+                                "escala graduada"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://webassets.linear.app/images/ornj730p/production/b3ef54a4552ef1ca313902a05ffba24c609bf33e-3840x2160.jpg",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 16,
+                    "ref": "r-5872699b0812",
+                    "rationale": "Pilha de painéis (Diffs/Properties) em degraus que somem em profundidade: camadas de interface lidas como volume. Aplicável a 'sessões empilhadas' no Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-linear-diffs-stack",
+                            "image": "/references/compozy-graphic-system-3/gq-linear-diffs-stack.jpg",
+                            "label": "Linear: Painéis de Diffs e Properties empilhados em degraus, esmaecendo no preto",
+                            "app": "Linear",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://linear.app/changelog",
+                            "direction": "Produto como peça gráfica",
+                            "tags": [
+                                "Produto como peça gráfica",
+                                "painéis empilhados",
+                                "profundidade",
+                                "propriedades"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://webassets.linear.app/images/ornj730p/production/fdbe518ba5882edab1681f7410f9af78716021f2-3600x2058.png",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 17,
+                    "ref": "r-16d2f82005f6",
+                    "rationale": "Nós em mono com contorno tracejado e curvas finas, simetria e muito vazio: diagrama tratado como arte. Bom modelo pra mostrar orquestração sem cair em diagrama genérico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-linear-flow-agents",
+                            "image": "/references/compozy-graphic-system-3/gq-linear-flow-agents.jpg",
+                            "label": "Linear: Fluxo de issues para agentes (LUNA, SOL) com conectores finos sobre preto",
+                            "app": "Linear",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://linear.app/changelog",
+                            "direction": "Produto como peça gráfica",
+                            "tags": [
+                                "Produto como peça gráfica",
+                                "orquestração",
+                                "nós e conectores",
+                                "mono"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://webassets.linear.app/images/ornj730p/production/74cb8bca9e9a934712da5130ff972e972ae4455c-2400x1440.png",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 18,
+                    "ref": "r-48aa29c38661",
+                    "rationale": "App móvel inclinado e cortado, texto de código em foco raso e brilho verde de diff: o produto vira textura e profundidade. O Compozy usaria o recorte extremo para a versão mobile/supervisão.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-linear-phone-code",
+                            "image": "/references/compozy-graphic-system-3/gq-linear-phone-code.jpg",
+                            "label": "Linear: App móvel do Linear em perspectiva, com código e diff desfocados sobre preto",
+                            "app": "Linear",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://linear.app/changelog",
+                            "direction": "Produto como peça gráfica",
+                            "tags": [
+                                "Produto como peça gráfica",
+                                "perspectiva",
+                                "código",
+                                "foco raso"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://webassets.linear.app/images/ornj730p/production/d7688613732759db351a5a952b703585e1d5a1db-3904x1760.png",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 19,
+                    "ref": "r-01bd3b139772",
+                    "rationale": "Tela 'My issues' inclinada, texto fading em camadas e luz suave de borda: UI encenada com acabamento de renderização. Referência para mostrar fila de tarefas dos agentes.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-linear-phone-issues",
+                            "image": "/references/compozy-graphic-system-3/gq-linear-phone-issues.jpg",
+                            "label": "Linear: Tela 'My issues' do app móvel em perspectiva, esmaecendo no preto",
+                            "app": "Linear",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://linear.app/changelog",
+                            "direction": "Produto como peça gráfica",
+                            "tags": [
+                                "Produto como peça gráfica",
+                                "perspectiva",
+                                "lista de tarefas",
+                                "luz de borda"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://webassets.linear.app/images/ornj730p/production/de5bfa7b44714eef4e54f0bb4c6bfab6841eb716-3600x2360.png",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 20,
+                    "ref": "r-6f4bd35603b3",
+                    "rationale": "A UI vira objeto: painéis empilhados em perspectiva, linha de dados luminosa e foco raso, tudo em escala de preto. O Compozy usaria a pilha de camadas como imagem de sessões/agentes sob um mesmo controle, com o azul no traço.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-ui-layers-stack",
+                            "image": "/references/compozy-graphic-system-3/gq-ui-layers-stack.jpg",
+                            "label": "Interface em camadas: dashboard de gráfico como pilha de painéis sobre preto",
+                            "app": "Sem crédito identificável",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/usrMio3/",
+                            "direction": "Produto como peça gráfica",
+                            "tags": [
+                                "Produto como peça gráfica",
+                                "interface em camadas",
+                                "painéis empilhados",
+                                "gráfico em linha fina"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/660c91da7027723d6768e1e8.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 21,
+                    "ref": "r-71881116ba31",
+                    "rationale": "Um único símbolo em material cromado/líquido sobre preto puro, com luz de estúdio e zero ornamento: key visual de dev tool com acabamento de objeto. O Compozy usaria a ideia de um símbolo-matéria iluminado como hero de lançamento.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-vercel-ship-liquid",
+                            "image": "/references/compozy-graphic-system-3/gq-vercel-ship-liquid.jpg",
+                            "label": "Vercel: hero líquido metálico da identidade do Ship",
+                            "app": "Vercel",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://vercel.com/blog/designing-and-building-the-vercel-ship-conference-platform",
+                            "direction": "Produto como peça gráfica",
+                            "tags": [
+                                "Produto como peça gráfica",
+                                "identidade de evento",
+                                "material líquido",
+                                "launch visual"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://assets.vercel.com/image/upload/contentful/image/e5382hct74si/11DdQYP3P1UrDTPZl6gAxj/5a495fdf1b69d7e68e29df9303f9b9e0/triangle-hero-fluid-visual-identity-desktop.png",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 22,
+                    "ref": "r-90da37918f7f",
+                    "rationale": "Um objeto só, forma contida, três LEDs como único sinal de vida, sombra quase nula: o caso ideal de 'preto com um LED aceso'. O Compozy usaria o recurso para sinalizar agentes ativos.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-mirror-device-leds",
+                            "image": "/references/compozy-graphic-system-3/gq-mirror-device-leds.jpg",
+                            "label": "Sem crédito identificável: Dispositivo preto de forma suave com três LEDs verdes e um ponto branco",
+                            "app": "Sem crédito identificável",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/DqvOTuD/",
+                            "direction": "Objeto e instrumento",
+                            "tags": ["Objeto e instrumento", "status led", "objeto único", "preto"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a4e7a4f3c9caf3acecb55bd.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 23,
+                    "ref": "r-9106b0a2bcf7",
+                    "rationale": "Mostrador preto com marcas finas e ponteiro azul elétrico sobre painel preto fosco: a paleta do Compozy num objeto real. Referência direta de luz e contraste para o dial da marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-paulsmith-dial",
+                            "image": "/references/compozy-graphic-system-3/gq-paulsmith-dial.jpg",
+                            "label": "Paul Smith: mostrador preto com ponteiro azul e botões +/− num painel escuro",
+                            "app": "Paul Smith (mostrador); autor da peça não identificado",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/MP4Udia/",
+                            "direction": "Objeto e instrumento",
+                            "tags": [
+                                "Objeto e instrumento",
+                                "mostrador",
+                                "ponteiro azul",
+                                "painel preto"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/66821ea72127c08b4ac12b7d.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 24,
+                    "ref": "r-8d5fa6a63004",
+                    "rationale": "Escalas finas, subdials e um único ponteiro azul sobre mostrador claro contra preto: precisão com um acento de cor. O Compozy usaria o ritmo de subdials para painéis de métrica.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-paulsmith-watchface",
+                            "image": "/references/compozy-graphic-system-3/gq-paulsmith-watchface.jpg",
+                            "label": "Paul Smith: mostrador de relógio com subdials e um acento de cor, sobre preto",
+                            "app": "Paul Smith (mostrador); autor da peça não identificado",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/UFW3Z5o/",
+                            "direction": "Objeto e instrumento",
+                            "tags": [
+                                "Objeto e instrumento",
+                                "mostrador",
+                                "subdials",
+                                "escala graduada"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/66b99b5af226651dbb730264.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 25,
+                    "ref": "r-ffb0242b9935",
+                    "rationale": "Produto em cinza usinado com tipografia mono e metadados em linha fina, composição de ficha técnica: instrumento e peça gráfica ao mesmo tempo. O Compozy usaria a diagramação (nome grande + objeto + notas mínimas) para lançamentos.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-pr02-poster",
+                            "image": "/references/compozy-graphic-system-3/gq-pr02-poster.jpg",
+                            "label": "PR-02: pôster de conceito de aparelho com mostrador de forma de onda",
+                            "app": "Where's my mind (WMM), conforme o próprio pôster",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/Clf9Hb5/",
+                            "direction": "Objeto e instrumento",
+                            "tags": [
+                                "Objeto e instrumento",
+                                "pôster de produto",
+                                "hard surface",
+                                "mono"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6781cedc3c9caf199f49d8ff.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 26,
+                    "ref": "r-ab5a569f4f1e",
+                    "rationale": "Textura, wireframe e render do mesmo objeto lado a lado: mostra a passagem de camada técnica a objeto final. Para o Compozy, serve de modelo para 'do plano ao agente rodando' em quatro cortes.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-pr02-strips",
+                            "image": "/references/compozy-graphic-system-3/gq-pr02-strips.jpg",
+                            "label": "PR-02: quatro faixas verticais, do material ao wireframe do objeto",
+                            "app": "Where's my mind (WMM), conforme o pôster irmão",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/b7VaCC3/",
+                            "direction": "Objeto e instrumento",
+                            "tags": [
+                                "Objeto e instrumento",
+                                "wireframe",
+                                "faixas verticais",
+                                "material"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/659db01540a13fb326c533a9.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 27,
+                    "ref": "r-48dc5cbbf81f",
+                    "rationale": "Vários módulos independentes alinhados como uma só família, quase sumindo no escuro. Boa metáfora de muitos agentes sob uma linguagem única; o Compozy usaria o enquadramento (conjunto, não herói único).",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-te-field-system",
+                            "image": "/references/compozy-graphic-system-3/gq-te-field-system.jpg",
+                            "label": "Teenage Engineering: field system, quatro módulos pretos num vazio escuro",
+                            "app": "Teenage Engineering",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/Emyd3YJ/",
+                            "direction": "Objeto e instrumento",
+                            "tags": [
+                                "Objeto e instrumento",
+                                "módulos",
+                                "família de hardware",
+                                "preto sobre preto"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/684b30b73c9caf247eb1ee65.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 28,
+                    "ref": "r-cd600b96d075",
+                    "rationale": "Camadas separadas com precisão e luz lateral fina, cada peça legível: é o 'sistema em camadas' mostrado como objeto. Serve ao Compozy para explicar control plane + agentes + runtime como pilha.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-te-op1-exploded",
+                            "image": "/references/compozy-graphic-system-3/gq-te-op1-exploded.jpg",
+                            "label": "Teenage Engineering: OP-1 em vista explodida sobre preto",
+                            "app": "Teenage Engineering",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/GLDwued/",
+                            "direction": "Objeto e instrumento",
+                            "tags": [
+                                "Objeto e instrumento",
+                                "vista explodida",
+                                "camadas de hardware",
+                                "hardware premium"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6446678c9ab055ac580b67aa.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 29,
+                    "ref": "r-ff6ac2646b7f",
+                    "rationale": "Luz rasante revela só a borda dos botões; o corte deixa a imagem de controle físico quase abstrata. O Compozy usaria a linguagem de teclas/controles para a camada 'supervisão'.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-te-opxy-dark",
+                            "image": "/references/compozy-graphic-system-3/gq-te-opxy-dark.jpg",
+                            "label": "Teenage Engineering: OP-XY em detalhe, teclas e joystick saindo do preto",
+                            "app": "Teenage Engineering",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/rEbHmZ9/",
+                            "direction": "Objeto e instrumento",
+                            "tags": [
+                                "Objeto e instrumento",
+                                "detalhe de controle",
+                                "luz rasante",
+                                "botões"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/673648683c9caf10bce64a65.avif",
+                            "captureKind": "promotional",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 30,
+                    "ref": "r-d35105b4614d",
+                    "rationale": "Dois seletores graduados, botão STATUS e quatro LEDs de estado em um corpo preto fosco: instrumentação legível em pouco espaço. O Compozy usaria o vocabulário de dial + status para sessões e loops always-on.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gq-wallhack-m001",
+                            "image": "/references/compozy-graphic-system-3/gq-wallhack-m001.jpg",
+                            "label": "WALLHACK M-001: módulo preto com dois dials, botão STATUS e LEDs",
+                            "app": "WALLHACK",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/lhSdWGz/",
+                            "direction": "Objeto e instrumento",
+                            "tags": [
+                                "Objeto e instrumento",
+                                "status led",
+                                "dials",
+                                "hardware preto"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6aa78fef3c9caf3fa65eb4c3.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 31,
+                    "ref": "r-8533e6f8a87a",
+                    "rationale": "Linhas finas de cor viva que saem de uma massa preta e se alinham em escada, como um gráfico que virou assinatura. Poucos elementos, alto contraste, cor primária limpa. Para o Compozy seria a linha de progresso de muitos agentes em azul e cyan, em escala de gráfico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-bridgetown",
+                            "image": "/references/compozy-graphic-system-3/gr-bridgetown.jpg",
+                            "label": "Bridgetown Research: barras coloridas sobre preto",
+                            "app": "Sem crédito identificável",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/lyAc9Z9/",
+                            "direction": "Dados como arte",
+                            "tags": ["Dados como arte", "barras", "linhas", "cor", "preto"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/69b200d53c9caf35d7e1f475.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 32,
+                    "ref": "r-e79433af2ff6",
+                    "rationale": "Segmentos de anel em amarelo, laranja e roxo sobre fundo escuro, com rótulos curvos legíveis e uma mão tocando. Dado categórico com cor viva e tipografia no arco, tudo preciso. Serve de modelo pra visualizar tarefas por agente em torno de um centro de controle.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-grammy-data",
+                            "image": "/references/compozy-graphic-system-3/gr-grammy-data.jpg",
+                            "label": "FIELD.IO: IBM x GRAMMY Museum, anel de dados interativo",
+                            "app": "FIELD.IO",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://field.io/work/ibm-x-grammy-museum-music-discovery-interface",
+                            "direction": "Dados como arte",
+                            "tags": [
+                                "Dados como arte",
+                                "anel de dados",
+                                "cor",
+                                "interface",
+                                "tipografia"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://res.cloudinary.com/field-systems/image/upload/v1777562219/IO/Work/IBM/GRAMMY%20Museum/260430_hero-image.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 33,
+                    "ref": "r-f009fb666467",
+                    "rationale": "Quatro cartões com glifos gerados de dados reais (esfera, malha, mancha, sol), cada um numa cor de fundo, com coordenadas em mono ao lado. É dado vivo virando marca com precisão de instrumento. No Compozy, cada glifo seria o retrato de uma sessão ou loop, com cor por estado e legenda mono.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-hydrosat",
+                            "image": "/references/compozy-graphic-system-3/gr-hydrosat.jpg",
+                            "label": "PACT: sistema de dados de satélite do Hydrosat",
+                            "app": "PACT",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/aHxRiVd/",
+                            "direction": "Dados como arte",
+                            "tags": ["Dados como arte", "dados", "glifos", "mono", "cor"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/66dd7f180a06c60d4291e674.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 34,
+                    "ref": "r-633503d493fe",
+                    "rationale": "Painel escuro com números grandes, barras e um globo de partículas em gradiente; dado de infraestrutura tratado com hierarquia de estúdio. Mostra como métricas de uso viram imagem de marca sem parecer tela de produto. É o mais próximo do que o Compozy mostra de verdade: jobs, filas e capacidade.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-ibm-bluejay",
+                            "image": "/references/compozy-graphic-system-3/gr-ibm-bluejay.jpg",
+                            "label": "FIELD.IO: IBM Quantum BlueJay, dashboard como peça gráfica",
+                            "app": "FIELD.IO",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://field.io/work/ibm-quantum-compass",
+                            "direction": "Dados como arte",
+                            "tags": ["Dados como arte", "dashboard", "números", "preto", "dados"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://res.cloudinary.com/field-systems/image/upload/v1695811031/IO/Work/IBM/IBM%20Quantum%20BlueJay%20Dashboard/stills/IBM_Bluejaydashboard_3.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 35,
+                    "ref": "r-dd265d4f5108",
+                    "rationale": "Rede de partículas e filamentos brilhando numa tela vertical, ao lado de gente tocando. Mostra dados como constelação com luz própria, em escala de evento. Direção para o visual de muitos agentes conectados no Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-ibm-think-particulas",
+                            "image": "/references/compozy-graphic-system-3/gr-ibm-think-particulas.jpg",
+                            "label": "FIELD.IO: IBM Under the Surface, parede de partículas luminosas",
+                            "app": "FIELD.IO",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://field.io/work/ibm-under-the-surface",
+                            "direction": "Dados como arte",
+                            "tags": ["Dados como arte", "rede", "partículas", "evento", "luz"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://res.cloudinary.com/field-systems/image/upload/v1686906317/IO/Work/IBM/Under%20the%20Surface/THINK_2023_06.jpg",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 36,
+                    "ref": "r-5c2220f45bad",
+                    "rationale": "Parede enorme de painéis exibindo um campo de cor laranja-rosa-azul numa sala preta, com uma única pessoa pra dar escala. Dá luz e profundidade a um dado abstrato. No Compozy seria o key visual de palco ou evento: o controle de muitos agentes como uma superfície luminosa.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-kapsarc-wall",
+                            "image": "/references/compozy-graphic-system-3/gr-kapsarc-wall.jpg",
+                            "label": "FIELD.IO: KAPSARC Vision Wall, parede de dados em gradiente",
+                            "app": "FIELD.IO",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://field.io/work/ibm-watsonx",
+                            "direction": "Dados como arte",
+                            "tags": ["Dados como arte", "parede", "gradiente", "luz", "escala"],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://res.cloudinary.com/field-systems/image/upload/v1658238010/SYSTEMS/Case%20Studies/KAPSARC/Vision%20Wall/systems_kapsarc_vision_78.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 37,
+                    "ref": "r-b7ed8cca9e08",
+                    "rationale": "Nuvem de milhares de pontos formando relevo, com gradiente azul-amarelo-laranja controlado e profundidade real. É o parente mais próximo do PSI aprovado, só que com cor viva. O Compozy usaria a mesma ideia com muitos agentes como pontos em azul e cyan sobre preto neutro.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-visa-particulas",
+                            "image": "/references/compozy-graphic-system-3/gr-visa-particulas.jpg",
+                            "label": "FIELD.IO: Visa Global Rebrand, nuvem de pontos em volume com gradiente",
+                            "app": "FIELD.IO",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://field.io/work/visa-global-rebrand",
+                            "direction": "Dados como arte",
+                            "tags": [
+                                "Dados como arte",
+                                "partículas",
+                                "volume",
+                                "gradiente",
+                                "dados"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://res.cloudinary.com/field-systems/image/upload/v1658236715/IO/Work/VISA/Global%20Rebrand/field.io_visa_global_5.jpg",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 38,
+                    "ref": "r-3d1d2e53fff7",
+                    "rationale": "Centenas de linhas paralelas finas que ondulam e ganham uma faixa de luz laranja, sobre um verde escuro profundo. Linha fina com luz controlada, sem enfeite. Para o Compozy, a mesma onda em cyan sobre preto neutro daria a base de uma capa de infra.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-apollo",
+                            "image": "/references/compozy-graphic-system-3/gr-apollo.jpg",
+                            "label": "Basement Studio: Apollo, linhas finas com faixa de luz laranja",
+                            "app": "Basement Studio",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://basement.studio/post/scaling-vercel-years-of-building-refining-and-elevating",
+                            "direction": "Sistemas de marca de IA e infra",
+                            "tags": [
+                                "Sistemas de marca de IA e infra",
+                                "linhas",
+                                "luz",
+                                "infra",
+                                "onda"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://cdn.sanity.io/images/9syto90m/production/4d8738274b14f4e14b061cf03d62cad9ec4cbbd4-3840x1666.webp",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 39,
+                    "ref": "r-46711773cb3b",
+                    "rationale": "O mesmo gradiente aplicado em outdoor de metrô, com tipografia grotesca limpa e barra de legenda fina. Prova que o sistema aguenta uso real e mantém hierarquia. Referência de como o Compozy poderia aparecer em mídia sem virar tela de produto.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-applied-billboard",
+                            "image": "/references/compozy-graphic-system-3/gr-applied-billboard.jpg",
+                            "label": "FIELD.IO: Applied Intuition, aplicação em outdoor",
+                            "app": "FIELD.IO",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://field.io/work/applied-intuition-seeing-in-gamma",
+                            "direction": "Sistemas de marca de IA e infra",
+                            "tags": [
+                                "Sistemas de marca de IA e infra",
+                                "IA",
+                                "outdoor",
+                                "gradiente",
+                                "tipografia"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://res.cloudinary.com/field-systems/image/upload/v1780593104/IO/Work/Applied%20Intuition/new/10_APPLIED_Billboard.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 40,
+                    "ref": "r-3c091fb7a8c5",
+                    "rationale": "Imagem de mina em escala de cinza atravessada por um fluxo de gradiente magenta-azul-amarelo, com símbolo e marcadores de dados finos por cima. É um sistema de marca de empresa de IA onde a cor mostra o que a máquina percebe. Para o Compozy: a cor viva como camada de supervisão sobre um mundo neutro.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-applied-hero",
+                            "image": "/references/compozy-graphic-system-3/gr-applied-hero.jpg",
+                            "label": "FIELD.IO: Applied Intuition, key visual de terreno com gradiente",
+                            "app": "FIELD.IO",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://field.io/work/applied-intuition-seeing-in-gamma",
+                            "direction": "Sistemas de marca de IA e infra",
+                            "tags": [
+                                "Sistemas de marca de IA e infra",
+                                "IA",
+                                "key visual",
+                                "gradiente",
+                                "marcadores"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://res.cloudinary.com/field-systems/image/upload/v1780593124/IO/Work/Applied%20Intuition/new/01_APPLIED_Hero.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 41,
+                    "ref": "r-74be409188df",
+                    "rationale": "Retratos, orbes e telas em gradiente espalhados sobre preto, com régua e marcações finas na lateral. Mostra o vocabulário completo do sistema de uma vez. É a prancha que o Compozy precisaria ter: peças variadas, mesma luz e mesma régua.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-applied-system",
+                            "image": "/references/compozy-graphic-system-3/gr-applied-system.jpg",
+                            "label": "FIELD.IO: Applied Intuition, peças soltas do sistema sobre preto",
+                            "app": "FIELD.IO",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://field.io/work/applied-intuition-seeing-in-gamma",
+                            "direction": "Sistemas de marca de IA e infra",
+                            "tags": [
+                                "Sistemas de marca de IA e infra",
+                                "IA",
+                                "prancha",
+                                "régua",
+                                "preto"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://res.cloudinary.com/field-systems/image/upload/v1781168166/IO/Work/Applied%20Intuition/new/Frame_1321315917.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 42,
+                    "ref": "r-c7770e4d5866",
+                    "rationale": "Faixas de linha fina em azul elétrico que se curvam como um campo magnético, ao lado de camadas isométricas em vidro azul. Combina o isométrico que ele aprovou no Railway com o azul exato da marca. Boa direção de fundo para o Compozy: linhas contínuas em azul sobre preto, com profundidade.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-brex-ai",
+                            "image": "/references/compozy-graphic-system-3/gr-brex-ai.jpg",
+                            "label": "Studio Freight: Brex AI, ondas de linha e camadas isométricas",
+                            "app": "Studio Freight",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/iiaUOP9/",
+                            "direction": "Sistemas de marca de IA e infra",
+                            "tags": [
+                                "Sistemas de marca de IA e infra",
+                                "linhas",
+                                "isométrico",
+                                "azul",
+                                "IA"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6670632fd8531e6ea4affa12.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 43,
+                    "ref": "r-146d4e92564c",
+                    "rationale": "Dois crachás com a mesma malha de linhas, um em linha preta sobre branco e outro em gradiente quente, sobre fundo preto. Mostra o mesmo gerador funcionando em duas cores com o mesmo rigor. Referência de sistema flexível pro Compozy em eventos e kit de marca.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-elevenlabs-badge",
+                            "image": "/references/compozy-graphic-system-3/gr-elevenlabs-badge.jpg",
+                            "label": "Basement Studio: ElevenLabs, crachás com padrão generativo",
+                            "app": "Basement Studio",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://basement.studio/showcase/elevenlabs-visual-rebrand-for-the-voice-of-ai",
+                            "direction": "Sistemas de marca de IA e infra",
+                            "tags": [
+                                "Sistemas de marca de IA e infra",
+                                "padrão",
+                                "linhas",
+                                "evento",
+                                "IA"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://cdn.sanity.io/images/9syto90m/production/a7efa234ab7aa762514298ada06cfda1ea9df455-2880x1620.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 44,
+                    "ref": "r-ee245ecdc65d",
+                    "rationale": "Cartaz com padrão de linhas topográficas e gradiente azul-coral numa luz noturna real. Padrão gerado a partir de som vira textura de marca com ruído de câmera e profundidade. Para o Compozy, o mesmo caminho: padrão de execução gerado por dado, fotografado em ambiente real.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-elevenlabs-outdoor",
+                            "image": "/references/compozy-graphic-system-3/gr-elevenlabs-outdoor.jpg",
+                            "label": "Basement Studio: ElevenLabs, padrão gradiente em ponto de ônibus",
+                            "app": "Basement Studio",
+                            "sourceLibrary": "Site oficial",
+                            "source": "https://basement.studio/showcase/elevenlabs-visual-rebrand-for-the-voice-of-ai",
+                            "direction": "Sistemas de marca de IA e infra",
+                            "tags": [
+                                "Sistemas de marca de IA e infra",
+                                "padrão",
+                                "gradiente",
+                                "outdoor",
+                                "IA"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://cdn.sanity.io/images/9syto90m/production/925b9f1c04aeeb60ece1be685c84f16ef0745ea3-2880x1620.png",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 45,
+                    "ref": "r-e525085678f5",
+                    "rationale": "Prancha com gradiente âmbar-roxo-azul, nuvem de linhas radiais em branco sobre preto e tipografia grotesca com grade. Mistura imagem generativa, tipografia e régua com disciplina de estúdio. Útil pro Compozy como exemplo de como combinar nuvem de linhas de agentes com layout técnico.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-path-robotics",
+                            "image": "/references/compozy-graphic-system-3/gr-path-robotics.jpg",
+                            "label": "Studio Freight: Path Robotics, sistema com nuvem de linhas",
+                            "app": "Studio Freight",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/JqKIHl9/",
+                            "direction": "Sistemas de marca de IA e infra",
+                            "tags": [
+                                "Sistemas de marca de IA e infra",
+                                "robótica",
+                                "linhas",
+                                "gradiente",
+                                "prancha"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/669003a4d0d235e6447bf85a.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 46,
+                    "ref": "r-446c90c113dc",
+                    "rationale": "Cartazes de dados com arcos de pontos sobre verde-azulado escuro, num ambiente de painel metálico. Pontos que formam volume com luz, parentes do PSI. O Compozy usaria a mesma lógica com azul e cyan, mantendo o preto neutro.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-qdt",
+                            "image": "/references/compozy-graphic-system-3/gr-qdt.jpg",
+                            "label": "Quantum Data Technologies: cartazes com ponto em gradiente teal",
+                            "app": "Sem crédito identificável",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/gi_1nEv/",
+                            "direction": "Sistemas de marca de IA e infra",
+                            "tags": [
+                                "Sistemas de marca de IA e infra",
+                                "pontos",
+                                "arcos",
+                                "IA",
+                                "cartaz"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/68907a863c9caf262aef544b.avif",
+                            "captureKind": "concept",
+                            "flow": null
+                        }
+                    }
+                },
+                {
+                    "n": 47,
+                    "ref": "r-6ad7d23c3b89",
+                    "rationale": "Prancha com gradiente azul de luz, anel de segmentos, barras em escada e tipografia mono, tudo sobre preto com um bloco azul elétrico saturado. Sistema de infra com acabamento de estúdio e escala de gradiente bem desenhada. Combina quase literalmente com o azul #2F5BFF e o preto neutro do Compozy.",
+                    "extra": {
+                        "legacy": {
+                            "id": "gr-sui",
+                            "image": "/references/compozy-graphic-system-3/gr-sui.jpg",
+                            "label": "Holographik: Sui, gradientes, anel e escala graduada",
+                            "app": "Holographik",
+                            "sourceLibrary": "Savee",
+                            "source": "https://savee.com/i/vJaA0DI/",
+                            "direction": "Sistemas de marca de IA e infra",
+                            "tags": [
+                                "Sistemas de marca de IA e infra",
+                                "infra",
+                                "azul",
+                                "gradiente",
+                                "prancha"
+                            ],
+                            "capturedAt": "2026-11-07",
+                            "favorite": false,
+                            "media": "image",
+                            "original": "https://dm.savee-cdn.com/asset-image/original/6a15be8b3c9caf383a33b5d1.avif",
+                            "captureKind": "case-study",
+                            "flow": null
+                        }
+                    }
+                }
+            ],
+            "digest": "4bf7a8a4ce77b8376a7b6bc0fcd8f735394d5da14ec042e57fa97dda7683f079",
+            "source": "import",
+            "from": null,
+            "createdAt": "2026-12-03T01:16:51.622Z",
+            "createdBy": {
+                "kind": "reviewer"
+            },
+            "closedAt": null,
+            "extra": {}
+        }
+    ],
+    "answers": [
+        {
+            "id": "96765434-90d7-44f5-811a-86272ccfa278",
+            "round": 1,
+            "ref": "r-e7983b1737ff",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:12:48.804Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "02b19c85-e8f2-4976-9f11-8f6e3af43fbd",
+            "round": 1,
+            "ref": "r-145196c84132",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:12:50.563Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ac7d29f5-2a4a-47e7-a46f-d749464255c2",
+            "round": 1,
+            "ref": "r-35aa911c8fca",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:12:53.345Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "bfc2af2b-72a9-4e50-8d49-d347b9eaed84",
+            "round": 1,
+            "ref": "r-037da23b6468",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:12:57.987Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "35a2c70c-f735-4941-960f-301867565e21",
+            "round": 1,
+            "ref": "r-fcb4bb37b8b4",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:12:59.295Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "7c882e5e-00df-4237-98cf-a56f120a26b8",
+            "round": 1,
+            "ref": "r-7603cac59ac3",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:00.420Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "876de70f-4656-4130-9d6f-a08662f2cc50",
+            "round": 1,
+            "ref": "r-4d3133ac10ba",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:03.695Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a59b4688-a749-4b16-8c3d-3a01c30b6fb5",
+            "round": 1,
+            "ref": "r-3ef5dafbc045",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:05.820Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "cfc4bfd3-fef5-4de3-920a-828ae8a46e19",
+            "round": 1,
+            "ref": "r-97ac0aa9886f",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:07.920Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "945e3ebc-d30e-4f6b-9899-b8c5ad60aec9",
+            "round": 1,
+            "ref": "r-ddbebb1fb03b",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:09.187Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5ec2f169-63d2-4aa1-87ca-aee73f22e239",
+            "round": 1,
+            "ref": "r-79b9f0d31e81",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:11.620Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9e7f1383-f372-4ecf-8cc3-fa56e5cf5b74",
+            "round": 1,
+            "ref": "r-3f1026fd7911",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:17.362Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "0d653591-1abd-4e4c-85c1-bd344836a8e6",
+            "round": 1,
+            "ref": "r-0c08b4cb6636",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:19.862Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "7255f704-3d02-4559-921a-94f883b2daae",
+            "round": 1,
+            "ref": "r-157a88fb13fc",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:21.945Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "665369a3-cd70-4408-9e21-f84f0f1b5f95",
+            "round": 1,
+            "ref": "r-536d35ddf52e",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:24.870Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "7b179812-d8f3-488d-b708-c0dc80a44bc7",
+            "round": 1,
+            "ref": "r-5872699b0812",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:26.511Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f9edbe41-45a8-4832-bbaf-11ed9192f8fc",
+            "round": 1,
+            "ref": "r-16d2f82005f6",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:29.111Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e7beb0d0-3b35-4c3c-bbf8-8d0918320c63",
+            "round": 1,
+            "ref": "r-48aa29c38661",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:30.436Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f2164ea8-7450-4809-8041-c554204e2d2f",
+            "round": 1,
+            "ref": "r-01bd3b139772",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:31.386Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "63b755ee-403d-4192-961f-9460f055927e",
+            "round": 1,
+            "ref": "r-6f4bd35603b3",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:33.253Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "41bb67e6-bb65-4fd8-bbfe-6a9039de7dcb",
+            "round": 1,
+            "ref": "r-71881116ba31",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:34.461Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "0177b2e6-64fd-478a-818d-8b85abb5b5c1",
+            "round": 1,
+            "ref": "r-90da37918f7f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:35.486Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "f17a3ac1-91f6-4262-a653-723479b5bcf4",
+            "round": 1,
+            "ref": "r-9106b0a2bcf7",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:36.653Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "3ebe266e-f287-46d5-95fc-a72072d15111",
+            "round": 1,
+            "ref": "r-8d5fa6a63004",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:37.553Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "79fe50f0-fdb6-4a3c-b1fc-0e24e3d9bf13",
+            "round": 1,
+            "ref": "r-ffb0242b9935",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:39.728Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "2030cae9-1647-45f8-8f8f-296114a78907",
+            "round": 1,
+            "ref": "r-ab5a569f4f1e",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:41.195Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "57ebb7c6-80fd-4463-a10f-caa1219887fc",
+            "round": 1,
+            "ref": "r-48dc5cbbf81f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:42.761Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "eb0a154d-f833-41a8-8a28-a3a09d84cd0a",
+            "round": 1,
+            "ref": "r-cd600b96d075",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:45.078Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e48660f7-9eee-45f5-90df-6b2b67949aab",
+            "round": 1,
+            "ref": "r-ff6ac2646b7f",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:46.770Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "1f9e80cb-539f-4e0a-a0e0-2f38386e89a8",
+            "round": 1,
+            "ref": "r-d35105b4614d",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:48.303Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "1ded4db3-3861-4c7e-a6ea-ec79cd7cbe14",
+            "round": 1,
+            "ref": "r-8533e6f8a87a",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:13:50.220Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "a37061c6-791d-4091-95da-987e3d4e1b69",
+            "round": 1,
+            "ref": "r-e79433af2ff6",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:00.206Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "786d38a4-578f-4102-aed3-984bcc3ea377",
+            "round": 1,
+            "ref": "r-f009fb666467",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:01.953Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "5bb0429f-d80d-44b7-ae7f-83e8a3512299",
+            "round": 1,
+            "ref": "r-633503d493fe",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:04.511Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "c5a91d53-7a1c-4070-bf54-0fdb53810f0d",
+            "round": 1,
+            "ref": "r-dd265d4f5108",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:06.087Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "9e5bfad5-b137-4114-9a7f-8f70fa39812f",
+            "round": 1,
+            "ref": "r-5c2220f45bad",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:07.153Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "11cf5378-49d6-47ef-9525-41338799fb44",
+            "round": 1,
+            "ref": "r-b7ed8cca9e08",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:09.303Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "856b3617-2d76-4b80-a730-7e99dfbea9cf",
+            "round": 1,
+            "ref": "r-3d1d2e53fff7",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:11.007Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "3dc324a2-0381-4237-8ad7-3e17ea896e52",
+            "round": 1,
+            "ref": "r-46711773cb3b",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:12.283Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ecca766b-bf3d-489c-bb9d-711a830575d9",
+            "round": 1,
+            "ref": "r-3c091fb7a8c5",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:13.391Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ae165da9-6270-4dcc-9698-9d23bde4f102",
+            "round": 1,
+            "ref": "r-74be409188df",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:15.524Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "caa0489e-8104-4af5-85a5-402d5f9add3e",
+            "round": 1,
+            "ref": "r-c7770e4d5866",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:18.540Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "ed540b5e-3683-40a7-bdcf-199567b344d5",
+            "round": 1,
+            "ref": "r-146d4e92564c",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:21.499Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "b7e7dd56-ca32-48f5-b58c-1a8f2d3dc3fe",
+            "round": 1,
+            "ref": "r-ee245ecdc65d",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:22.507Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "6266d5e5-2866-4759-93db-515e83bd97e1",
+            "round": 1,
+            "ref": "r-e525085678f5",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:24.774Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "e0d19632-0084-4dc3-a68b-e2d3a7e2bf62",
+            "round": 1,
+            "ref": "r-446c90c113dc",
+            "answer": "yes",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:26.657Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        },
+        {
+            "id": "bcb601b0-bb26-47fa-af69-13ba0fb1242f",
+            "round": 1,
+            "ref": "r-6ad7d23c3b89",
+            "answer": "no",
+            "note": "",
+            "implicit": false,
+            "at": "2026-11-08T02:14:34.532Z",
+            "by": {
+                "kind": "reviewer"
+            },
+            "source": "import"
+        }
+    ],
+    "extra": {
+        "legacy": {
+            "project": "Compozy",
+            "kind": "moodboard",
+            "group": "Sistema gráfico",
+            "order": 202,
+            "description": "Nova direção a partir das 6 aprovadas na rodada 2 (PSI, Linear dial, TP-7, Railway, Datalily, linhas em leque): craft de estúdio, partículas, luz, produto como peça, instrumentos e dados como arte.",
+            "collection": "compozy-graphic-system-3",
+            "duplicates": [],
+            "missing": [],
+            "unmatchedAnswers": {}
+        }
+    }
+}
