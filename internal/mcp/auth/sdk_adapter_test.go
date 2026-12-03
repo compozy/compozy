@@ -2659,6 +2659,437 @@ func TestOAuthFailuresPreserveTokensAndRedactSecrets(t *testing.T) {
 	})
 }
 
+func TestOAuthRefreshRejectionEndsGrant(t *testing.T) {
+	t.Parallel()
+	// Invariant: a rejection that retries cannot repair ends in needs_login with its status and code,
+	// while transient answers keep retrying. Owner: OAuth grant lifecycle (#2127).
+	for _, test := range []struct {
+		name      string
+		status    int
+		body      string
+		cause     string
+		code      string
+		endsAfter int
+	}{
+		{
+			name: "Should end the grant after repeated rejections with an unknown code", status: 400,
+			body:  `{"error":"token_inactive","error_description":"sensitive-refresh-token expired"}`,
+			cause: "token_endpoint", code: "token_inactive", endsAfter: ambiguousRejectionAttempts,
+		},
+		{
+			name: "Should keep retrying a non-OAuth 4xx answer such as a proxy page", status: 403,
+			body: `<html>forbidden</html>`, cause: "invalid_response",
+		},
+		{
+			name: "Should keep retrying a request timeout with an unknown code", status: 408,
+			body: `{"error":"token_inactive"}`, cause: "token_endpoint", code: "token_inactive",
+		},
+		{
+			name: "Should end the grant at once on invalid_grant", status: 400,
+			body: `{"error":"invalid_grant"}`, cause: "invalid_grant", code: "invalid_grant", endsAfter: 1,
+		},
+		{
+			name: "Should keep retrying a server error", status: 503,
+			body: `{"error":"server_error"}`, cause: "server_error", code: "server_error",
+		},
+		{
+			name: "Should keep retrying a rate limit", status: 429,
+			body: `{"error":"slow_down"}`, cause: "token_endpoint", code: "slow_down",
+		},
+		{
+			name: "Should keep retrying an error inside a 2xx answer", status: 200,
+			body: `{"error":"unknown_failure"}`, cause: "token_endpoint", code: "unknown_failure",
+		},
+		{
+			name: "Should keep retrying a redirect without a location", status: 302,
+			body: ``, cause: "invalid_response",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/token" {
+					writeOAuthMetadataResponse(t, w, r, false)
+					return
+				}
+				w.WriteHeader(test.status)
+				writeManagerTestResponse(t, w, test.body)
+			}))
+			t.Cleanup(server.Close)
+			now := time.Date(2026, 12, 2, 19, 21, 50, 0, time.UTC)
+			var logs bytes.Buffer
+			store := &adapterTestStore{}
+			service, cfg := newPreRegisteredTestService(t, store, server,
+				WithNow(func() time.Time { return now }), WithLogger(slog.New(slog.NewJSONHandler(&logs, nil))))
+			token := managerBoundToken(t, cfg, "sensitive-access-token")
+			token.RefreshToken, token.ExpiresAt = "sensitive-refresh-token", now
+			if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+				t.Fatal(err)
+			}
+			attempts := ambiguousRejectionAttempts + 2
+			for attempt := 1; attempt <= attempts; attempt++ {
+				now = now.Add(2 * time.Minute)
+				status, err := service.Refresh(t.Context(), cfg)
+				if test.endsAfter != 0 && attempt >= test.endsAfter {
+					if err != nil || status.Status != StatusNeedsLogin || status.TokenPresent {
+						t.Fatalf("attempt %d after the grant ended = %+v, %v", attempt, status, err)
+					}
+					break
+				}
+				endpoint, ok := errors.AsType[*tokenEndpointError](err)
+				if !ok || endpoint.status != test.status || endpoint.cause != test.cause || endpoint.code != test.code {
+					t.Fatalf("attempt %d = %v, want HTTP %d (%s %s)", attempt, err, test.status, test.cause, test.code)
+				}
+				assertAdapterTokenUnchanged(t, store, token)
+				read, err := service.Status(t.Context(), cfg)
+				failure := read.LastRefreshFailure
+				if err != nil || failure == nil || failure.GrantRejected || failure.Attempts != attempt ||
+					failure.HTTPStatus != test.status || failure.OAuthError != test.code {
+					t.Fatalf("status after attempt %d = %+v (%+v), %v", attempt, read, failure, err)
+				}
+				if !strings.Contains(read.Diagnostic, "renewal failed (HTTP ") {
+					t.Fatalf("retrying diagnostic = %q", read.Diagnostic)
+				}
+			}
+			read, err := service.Status(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.endsAfter == 0 {
+				if read.Status != StatusExpired || !read.TokenPresent || read.LastRefreshFailure.Attempts != attempts {
+					t.Fatalf("transient failure ended the grant: %+v", read)
+				}
+				return
+			}
+			failure := read.LastRefreshFailure
+			if read.Status != StatusNeedsLogin || failure == nil || !failure.GrantRejected ||
+				failure.Attempts != test.endsAfter || failure.HTTPStatus != test.status ||
+				!strings.Contains(read.Diagnostic, "the provider ended this sign-in (HTTP ") {
+				t.Fatalf("ended grant status = %+v (%+v)", read, failure)
+			}
+			if _, err := store.GetMCPAuthToken(t.Context(), cfg.Target); !errors.Is(err, ErrTokenNotFound) {
+				t.Fatalf("ended grant remains stored: %v", err)
+			}
+			if !strings.Contains(logs.String(), `"grant_rejected":true`) ||
+				!strings.Contains(logs.String(), fmt.Sprintf(`"http_status":%d`, test.status)) ||
+				!strings.Contains(logs.String(), fmt.Sprintf(`"oauth_error":%q`, test.code)) {
+				t.Fatalf("refresh log lacks the rejection diagnostics: %s", logs.String())
+			}
+			if strings.Contains(logs.String(), "sensitive-") {
+				t.Fatal("refresh logs leaked token material or the provider description")
+			}
+			if _, err := service.Logout(t.Context(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			if read, err = service.Status(t.Context(), cfg); err != nil || read.LastRefreshFailure != nil {
+				t.Fatalf("logout kept the ended-grant record: %+v, %v", read, err)
+			}
+		})
+	}
+	// Invariant: only consecutive limit-eligible 4xx rejections end the grant; any other answer restarts the count.
+	t.Run("Should count only consecutive 4xx rejections toward ending the grant", func(t *testing.T) {
+		t.Parallel()
+		const unavailable = `{"error":"server_error"}`
+		const inactive = `{"error":"token_inactive"}`
+		var script []string
+		for range ambiguousRejectionAttempts - 1 {
+			script = append(script, unavailable)
+		}
+		for range ambiguousRejectionAttempts - 1 {
+			script = append(script, inactive)
+		}
+		script = append(script, unavailable)
+		for range ambiguousRejectionAttempts {
+			script = append(script, inactive)
+		}
+		var next atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/token" {
+				writeOAuthMetadataResponse(t, w, r, false)
+				return
+			}
+			body := script[next.Add(1)-1]
+			code := http.StatusBadRequest
+			if body == unavailable {
+				code = http.StatusServiceUnavailable
+			}
+			w.WriteHeader(code)
+			writeManagerTestResponse(t, w, body)
+		}))
+		t.Cleanup(server.Close)
+		now := time.Date(2026, 12, 2, 19, 21, 50, 0, time.UTC)
+		store := &adapterTestStore{}
+		service, cfg := newPreRegisteredTestService(t, store, server, WithNow(func() time.Time { return now }))
+		token := managerBoundToken(t, cfg, "access")
+		token.RefreshToken, token.ExpiresAt = "refresh", now
+		if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		for attempt := 1; attempt <= len(script); attempt++ {
+			now = now.Add(2 * time.Minute)
+			status, err := service.Refresh(t.Context(), cfg)
+			if attempt < len(script) {
+				if err == nil || status.Status == StatusNeedsLogin {
+					t.Fatalf("attempt %d (%s) ended the grant: %+v, %v", attempt, script[attempt-1], status, err)
+				}
+				assertAdapterTokenUnchanged(t, store, token)
+				continue
+			}
+			if err != nil || status.Status != StatusNeedsLogin || status.LastRefreshFailure == nil ||
+				!status.LastRefreshFailure.GrantRejected || status.LastRefreshFailure.OAuthError != "token_inactive" {
+				t.Fatalf("eighth consecutive rejection = %+v, %v", status, err)
+			}
+		}
+	})
+	// Invariant: starting or failing a new sign-in keeps the reason; only a stored credential or logout clears it.
+	t.Run("Should keep the ended-grant reason while a new sign-in fails", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/token" {
+				writeOAuthMetadataResponse(t, w, r, false)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			writeManagerTestResponse(t, w, `{"error":"invalid_grant"}`)
+		}))
+		t.Cleanup(server.Close)
+		store := &adapterTestStore{}
+		service, cfg := newPreRegisteredTestService(t, store, server)
+		manager, err := NewManager(service)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token := managerBoundToken(t, cfg, "access")
+		token.RefreshToken, token.ExpiresAt = "refresh", time.Now().Add(-time.Hour)
+		if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		if status, err := manager.RefreshIfDue(t.Context(), cfg); err != nil || status.Status != StatusNeedsLogin {
+			t.Fatalf("rejected renewal = %+v, %v", status, err)
+		}
+		assertEndedReason := func(stage string) {
+			t.Helper()
+			status, err := manager.Status(t.Context(), cfg)
+			if err != nil || status.LastRefreshFailure == nil || !status.LastRefreshFailure.GrantRejected ||
+				status.LastRefreshFailure.OAuthError != "invalid_grant" {
+				t.Fatalf("status %s = %+v, %v", stage, status, err)
+			}
+		}
+		if _, err := manager.Begin(t.Context(), cfg, managerTestCallbackURL); err != nil {
+			t.Fatal(err)
+		}
+		assertEndedReason("after begin")
+		staleCallback := managerTestCallbackURL + "?code=c&state=stale"
+		_, err = manager.ExchangeCallback(t.Context(), cfg, staleCallback)
+		if !errors.Is(err, ErrLoginSessionNotFound) {
+			t.Fatalf("exchange with a stale state = %v, want ErrLoginSessionNotFound", err)
+		}
+		assertEndedReason("after a failed exchange")
+		if _, err := manager.Begin(t.Context(), cfg, managerTestCallbackURL); err != nil {
+			t.Fatal(err)
+		}
+		assertEndedReason("after a superseding begin")
+	})
+	// Invariant: a caller that observed the grant before another caller ended it reports the same reason.
+	t.Run("Should give a concurrent waiter the reason the grant ended", func(t *testing.T) {
+		t.Parallel()
+		started, release := make(chan struct{}), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/token" {
+				writeOAuthMetadataResponse(t, w, r, false)
+				return
+			}
+			if requests.Add(1) == 1 {
+				close(started)
+			}
+			<-release
+			w.WriteHeader(http.StatusBadRequest)
+			writeManagerTestResponse(t, w, `{"error":"invalid_grant"}`)
+		}))
+		t.Cleanup(func() { unblock(); server.Close() })
+		store := &observedRefreshStore{TokenStore: &adapterTestStore{}, reads: make(chan struct{}, 1)}
+		generation := NewMutationGeneration()
+		first, cfg := newPreRegisteredTestService(t, store, server, WithMutationGeneration(generation))
+		second, _ := newPreRegisteredTestService(t, store, server, WithMutationGeneration(generation))
+		token := managerBoundToken(t, cfg, "access")
+		token.RefreshToken, token.ExpiresAt = "refresh", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+		if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		type outcome struct {
+			status Status
+			err    error
+		}
+		results := make(chan outcome, 2)
+		var refreshes sync.WaitGroup
+		t.Cleanup(func() { unblock(); cancel(); refreshes.Wait() })
+		refreshes.Go(func() { status, err := first.Refresh(ctx, cfg); results <- outcome{status, err} })
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		select {
+		case <-store.reads:
+		default:
+		}
+		refreshes.Go(func() { status, err := second.Refresh(ctx, cfg); results <- outcome{status, err} })
+		select {
+		case <-store.reads:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		unblock()
+		for range 2 {
+			select {
+			case got := <-results:
+				failure := got.status.LastRefreshFailure
+				if got.err != nil || got.status.Status != StatusNeedsLogin || failure == nil ||
+					!failure.GrantRejected || failure.OAuthError != "invalid_grant" || failure.HTTPStatus != 400 {
+					t.Fatalf("concurrent consumer = %+v (%+v), %v", got.status, failure, got.err)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+		if requests.Load() != 1 {
+			t.Fatalf("token requests = %d, want 1", requests.Load())
+		}
+	})
+	t.Run("Should withhold a code that echoes request secrets", func(t *testing.T) {
+		t.Parallel()
+		values := url.Values{"refresh_token": {"sensitive-refresh-token"}, "grant_type": {"refresh_token"}}
+		for _, tc := range []struct {
+			name, code, clientSecret string
+			request                  url.Values
+		}{
+			{name: "Should withhold an exact refresh token echo", code: "sensitive-refresh-token", request: values},
+			{name: "Should withhold an embedded refresh token echo", code: "x_sensitive-refresh-token_y", request: values},
+			{name: "Should withhold a client secret echo", code: "client-secret-value", clientSecret: "client-secret-value",
+				request: values},
+			{name: "Should withhold a short refresh token echo", code: "bad_rt1_token",
+				request: url.Values{"refresh_token": {"rt1"}, "grant_type": {"refresh_token"}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				err := newTokenEndpointError(400, tc.code, tc.request, tc.clientSecret)
+				if endpoint, ok := errors.AsType[*tokenEndpointError](err); !ok || endpoint.code != "" ||
+					endpoint.cause != "token_endpoint" {
+					t.Fatalf("code %q = %+v", tc.code, err)
+				}
+			})
+		}
+	})
+	t.Run("Should cap and normalize a provider code for display only", func(t *testing.T) {
+		t.Parallel()
+		values := url.Values{"refresh_token": {"sensitive-refresh-token"}, "grant_type": {"refresh_token"}}
+		long := strings.Repeat("a", 2*maxOAuthErrorCodeLength) + " \n\"x"
+		endpoint, _ := errors.AsType[*tokenEndpointError](newTokenEndpointError(400, long, values, ""))
+		if len(endpoint.code) != maxOAuthErrorCodeLength || strings.ContainsAny(endpoint.code, " \n\"") {
+			t.Fatalf("sanitized code = %q", endpoint.code)
+		}
+		for _, code := range []string{"invalid_refresh_token", "refresh_token_expired"} {
+			endpoint, _ := errors.AsType[*tokenEndpointError](newTokenEndpointError(400, code, values, ""))
+			if endpoint.code != code || !limitedRejection(endpoint) {
+				t.Fatalf("public grant_type value withheld code %q: %+v", code, endpoint)
+			}
+		}
+		endpoint, _ = errors.AsType[*tokenEndpointError](newTokenEndpointError(400, "invalid grant\n", values, ""))
+		if endpoint.code != "invalid_grant" || endpoint.cause != "token_endpoint" ||
+			definitiveRefreshFailure(endpoint, 1, ambiguousRejectionAttempts) {
+			t.Fatalf("normalized display code changed the classification: %+v", endpoint)
+		}
+	})
+	t.Run("Should end a grant only for a 4xx grant rejection", func(t *testing.T) {
+		t.Parallel()
+		for _, status := range []int{200, 302, 408, 429, 503} {
+			err := newTokenEndpointError(status, "invalid_grant", nil, "")
+			if definitiveRefreshFailure(err, ambiguousRejectionAttempts, ambiguousRejectionAttempts) {
+				t.Fatalf("HTTP %d invalid_grant ended the grant", status)
+			}
+		}
+		if !definitiveRefreshFailure(
+			newTokenEndpointError(400, "invalid_grant", nil, ""),
+			1,
+			ambiguousRejectionAttempts,
+		) {
+			t.Fatal("HTTP 400 invalid_grant did not end the grant")
+		}
+	})
+	t.Run("Should honor a configured rejection limit", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/token" {
+				writeOAuthMetadataResponse(t, w, r, false)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			writeManagerTestResponse(t, w, `{"error":"token_inactive"}`)
+		}))
+		t.Cleanup(server.Close)
+		now := time.Date(2026, 12, 2, 19, 21, 50, 0, time.UTC)
+		store := &adapterTestStore{}
+		service, cfg := newPreRegisteredTestService(t, store, server,
+			WithNow(func() time.Time { return now }), WithAmbiguousRejectionLimit(2))
+		token := managerBoundToken(t, cfg, "access")
+		token.RefreshToken, token.ExpiresAt = "refresh", now
+		if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		if status, err := service.Refresh(t.Context(), cfg); err == nil || status.Status == StatusNeedsLogin {
+			t.Fatalf("first rejection ended the grant: %+v, %v", status, err)
+		}
+		now = now.Add(2 * time.Minute)
+		if status, err := service.Refresh(t.Context(), cfg); err != nil || status.Status != StatusNeedsLogin {
+			t.Fatalf("second rejection with limit 2 = %+v, %v", status, err)
+		}
+	})
+	// Invariant: an implicit remote whose grant ended reads needs_login, not unconfigured.
+	t.Run("Should keep an ended implicit grant in needs_login", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/token" {
+				writeOAuthMetadataResponse(t, w, r, false)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			writeManagerTestResponse(t, w, `{"error":"invalid_grant"}`)
+		}))
+		t.Cleanup(server.Close)
+		store := &adapterTestStore{}
+		service, cfg := newPreRegisteredTestService(t, store, server)
+		token := managerBoundToken(t, cfg, "access")
+		token.RefreshToken, token.ExpiresAt = "refresh", time.Now().Add(-time.Hour)
+		if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		if status, err := service.Refresh(t.Context(), cfg); err != nil || status.Status != StatusNeedsLogin {
+			t.Fatalf("rejected renewal = %+v, %v", status, err)
+		}
+		implicit := cfg
+		implicit.Implicit = true
+		for _, read := range []func() (Status, error){
+			func() (Status, error) { return service.Status(t.Context(), implicit) },
+			func() (Status, error) { return service.Refresh(t.Context(), implicit) },
+		} {
+			status, err := read()
+			if err != nil || status.Status != StatusNeedsLogin || status.LastRefreshFailure == nil ||
+				!status.LastRefreshFailure.GrantRejected {
+				t.Fatalf("implicit ended grant = %+v, %v", status, err)
+			}
+		}
+		edited := implicit
+		edited.RemoteURL = server.URL + "/other-mcp"
+		status, err := service.Status(t.Context(), edited)
+		if err != nil || status.Status != StatusUnconfigured || status.LastRefreshFailure != nil {
+			t.Fatalf("edited implicit definition inherited the old rejection: %+v, %v", status, err)
+		}
+	})
+}
+
 type observedRefreshStore struct {
 	TokenStore
 	reads chan struct{}

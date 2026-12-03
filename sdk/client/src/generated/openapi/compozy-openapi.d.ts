@@ -19057,6 +19057,15 @@ export interface components {
     SettingsMCPAuthExchangeRequest: {
       redirect_url: string;
     };
+    SettingsMCPAuthRefreshFailurePayload: {
+      attempts: number;
+      class: string;
+      grant_rejected: boolean;
+      http_status?: number;
+      oauth_error?: string;
+      /** Format: date-time */
+      occurred_at: string;
+    };
     SettingsMCPAuthStatusPayload: {
       auth_type?: string;
       client_id?: string;
@@ -19065,6 +19074,7 @@ export interface components {
       expires_at?: string | null;
       inherited?: boolean;
       issuer?: string;
+      last_refresh_failure?: components["schemas"]["SettingsMCPAuthRefreshFailurePayload"] | null;
       owner: string;
       profile?: string;
       refreshable: boolean;

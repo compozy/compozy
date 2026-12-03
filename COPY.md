@@ -501,6 +501,10 @@ Use those words only when discussing external systems or historical migration co
 
 - Unsaved agent edits: title "Discard unsaved changes?"; description "Your edits to {page or agent} will be lost."; one operator close covering several edited windows asks once with "Your edits in {N} windows will be lost."; buttons "Keep editing" · "Discard changes". Edits a command from outside the client or a project switch takes away come back unsaved when that page opens again, with no extra copy.
 
+### MCP Server Sign-in Terms
+
+- Settings → MCP servers row status: "Needs sign-in" (no grant yet), "Sign-in expired" (renewal is failing or cannot run), and "Sign-in ended" when the provider ended the grant and renewal cannot recover it. Under "Sign-in ended" the row shows "The provider ended this sign-in ({HTTP status} {OAuth code}). Sign in again." and the action reads **Reauthorize**. Show only the status and code, never the provider's description text.
+
 ### Check-in Tools and Picks Terms
 
 - MCP authority overrides: "Treated as read-only"; "These tools can run in check-ins without being listed under What it can change." List each server and raw tool name in the approval notice and save confirmation. With overrides and no listed writes: "No tools listed; read-only overrides apply below". Never say "Nothing, reads only" when overrides exist.

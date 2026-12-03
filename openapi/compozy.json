@@ -35823,6 +35823,36 @@
         ],
         "type": "object"
       },
+      "SettingsMCPAuthRefreshFailurePayload": {
+        "properties": {
+          "attempts": {
+            "type": "integer"
+          },
+          "class": {
+            "type": "string"
+          },
+          "grant_rejected": {
+            "type": "boolean"
+          },
+          "http_status": {
+            "type": "integer"
+          },
+          "oauth_error": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempts",
+          "class",
+          "grant_rejected",
+          "occurred_at"
+        ],
+        "type": "object"
+      },
       "SettingsMCPAuthStatusPayload": {
         "properties": {
           "auth_type": {
@@ -35844,6 +35874,19 @@
           },
           "issuer": {
             "type": "string"
+          },
+          "last_refresh_failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsMCPAuthRefreshFailurePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "owner": {
             "type": "string"

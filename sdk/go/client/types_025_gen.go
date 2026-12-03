@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// SettingsProvidersResponse is a daemon API value.
+type SettingsProvidersResponse struct {
+	Collection      SettingsCollectionName        `json:"collection"`
+	Scope           SettingsUserScopeKind         `json:"scope"`
+	AvailableScopes []SettingsUserScopeKind       `json:"available_scopes"`
+	Providers       []SettingsProviderItemPayload `json:"providers"`
+}
+
+// SettingsRedactPayload is a daemon API value.
+type SettingsRedactPayload struct {
+	Enabled bool `json:"enabled"`
+}
+
 // SettingsRoleConfigPayload is a daemon API value.
 type SettingsRoleConfigPayload struct {
 	Enabled         bool                          `json:"enabled"`

@@ -9939,6 +9939,15 @@ export type SettingsMCPAuthExchangeRequest = {
   redirect_url: string;
 };
 
+export type SettingsMCPAuthRefreshFailurePayload = {
+  attempts: number;
+  class: string;
+  grant_rejected: boolean;
+  http_status?: number;
+  oauth_error?: string;
+  occurred_at: string;
+};
+
 export type SettingsMCPAuthStatusPayload = {
   auth_type?: string;
   client_id?: string;
@@ -9946,6 +9955,7 @@ export type SettingsMCPAuthStatusPayload = {
   expires_at?: string | null;
   inherited?: boolean;
   issuer?: string;
+  last_refresh_failure?: SettingsMCPAuthRefreshFailurePayload | null;
   owner: string;
   profile?: string;
   refreshable: boolean;
