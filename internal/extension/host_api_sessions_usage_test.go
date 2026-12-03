@@ -24,7 +24,7 @@ func TestHostAPISessionsUsage(t *testing.T) {
 	env.grant("usage", []string{"sessions/usage"}, []string{"session.read"})
 	env.grant("denied", nil, nil)
 	sess := env.createSession(t)
-	env.handler.observer = usageTestObserver{hostAPIObserver: env.observer, stats: []store.TokenStats{
+	stats := []store.TokenStats{
 		{
 			InputTokens:  new(int64(10)),
 			OutputTokens: new(int64(4)),
@@ -45,7 +45,8 @@ func TestHostAPISessionsUsage(t *testing.T) {
 			CostSource:   "catalog_config",
 			TurnCount:    1,
 		},
-	}}
+	}
+	env.handler.observer = usageTestObserver{hostAPIObserver: env.observer, stats: stats}
 	params := map[string]string{"workspace_id": env.workspaceID, "session_id": sess.ID}
 	t.Run("Should aggregate populated usage", func(t *testing.T) {
 		result, err := env.call(t, "usage", "sessions/usage", params)
@@ -106,6 +107,7 @@ func TestHostAPISessionsUsage(t *testing.T) {
 			ID:        "user-session",
 			ProfileID: store.DefaultProfileID,
 		}}
+		env.handler.observer = usageTestObserver{hostAPIObserver: env.observer, stats: stats}
 		result, err := env.call(t, "usage", "sessions/usage", map[string]string{
 			"session_id": "user-session",
 		})
