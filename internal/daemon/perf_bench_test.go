@@ -72,7 +72,7 @@ func BenchmarkDisplayedLinkedWork(b *testing.B) {
 	for i := range 24 {
 		row := store.SessionInfo{
 			ID: fmt.Sprintf("link-%02d", i), WorkspaceID: ws.ID, ProfileID: store.DefaultProfileID,
-			AgentName: "coder", Provider: "codex", State: "stopped",
+			AgentName: "coder", Provider: "codex", State: "stopped", RuntimeStatus: store.SessionRuntimeUnbound,
 		}
 		if level := i % depth; level > 0 {
 			row.Lineage = &store.SessionLineage{
