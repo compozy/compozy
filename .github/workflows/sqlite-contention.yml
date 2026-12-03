@@ -137,7 +137,7 @@ jobs:
             dir=.
             if test "$version" = base; then dir=baseline; fi
             (cd "$dir" && go test -p 1 ./internal/tools ./internal/mcp ./internal/daemon ./internal/store/globaldb ./internal/transcript -run '^$' \
-              -bench '^Benchmark(MCPDiscoverySecretRotation|HostedProjectionGenerationCache|SessionMCPServerCounts|ScopedCatalogReads|MarshalAgentEventToolResult|UnmarshalAgentEventCanonical|AssembleMixedTranscript)$' \
+              -bench '^Benchmark(MCPDiscoverySecretRotation|HostedProjectionGenerationCache|SessionMCPServerCounts|ScopedCatalogReads|DisplayedLinkedWork|MarshalAgentEventToolResult|UnmarshalAgentEventCanonical|AssembleMixedTranscript)$' \
               -benchmem -benchtime=500ms -count=3) | tee "$RUNNER_TEMP/workspace-profiles/$version-bench.txt"
           done
       - name: Measure both versions in alternating order

@@ -34,7 +34,80 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 )
+
+// BenchmarkDisplayedLinkedWork uses the same SQLite and forge adapters as a visible catalog page.
+func BenchmarkDisplayedLinkedWork(b *testing.B) {
+	ctx := b.Context()
+	db, err := openDaemonTestGlobalDBAtPath(ctx, filepath.Join(b.TempDir(), store.GlobalDatabaseName))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			b.Error(err)
+		}
+	})
+	ws := workspacepkg.Workspace{ID: "ws-links", Name: "Links", RootDir: b.TempDir()}
+	if err := db.InsertWorkspace(ctx, ws); err != nil {
+		b.Fatal(err)
+	}
+	git, err := worktree.NewRealGitRunner(0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, _, err := git.Run(ctx, ws.RootDir, "init", "--initial-branch=main"); err != nil {
+		b.Fatal(err)
+	}
+	service := worktree.NewPullRequestService(ctx, db.Worktrees, nil, git, nil)
+	b.Cleanup(service.Close)
+	resolver := daemonWorktreeWorkspaceResolver{resolver: &daemonWorktreeResolverStub{
+		resolved: workspacepkg.ResolvedWorkspace{Workspace: ws},
+	}}
+	manager := &session.Manager{}
+	manager.ConfigurePullRequests(sessionPullRequestAdapter{service: service, resolver: resolver}, db)
+	const depth = 4
+	var page []*session.Info
+	for i := range 24 {
+		row := store.SessionInfo{
+			ID: fmt.Sprintf("link-%02d", i), WorkspaceID: ws.ID, ProfileID: store.DefaultProfileID,
+			AgentName: "coder", Provider: "codex", State: "stopped",
+		}
+		if level := i % depth; level > 0 {
+			row.Lineage = &store.SessionLineage{
+				Kind: store.LineageKindProvenance, ParentSessionID: page[i-1].ID,
+				RootSessionID: page[i-level].ID, SpawnDepth: level,
+			}
+		}
+		if err := db.RegisterSession(ctx, &row); err != nil {
+			b.Fatal(err)
+		}
+		page = append(page, &session.Info{ID: row.ID, WorkspaceID: ws.ID, ProfileID: row.ProfileID})
+	}
+	measure := func(b *testing.B, rows []*session.Info, wantLinks int) {
+		b.Helper()
+		b.ReportAllocs()
+		for b.Loop() {
+			views, err := manager.SessionDisplayedLinkedWork(b.Context(), rows)
+			if err != nil || len(views) != len(rows) || views[page[0].ID].Summary.Total != wantLinks {
+				b.Fatalf("views = %d, first root = %+v, error = %v", len(views), views[page[0].ID], err)
+			}
+		}
+	}
+	b.Run("EmptyPage", func(b *testing.B) { measure(b, nil, 0) })
+	b.Run("BranchlessPage", func(b *testing.B) { measure(b, page, 0) })
+	for i, info := range page {
+		link := store.SessionWorkLink{
+			SessionID: info.ID, WorkspaceID: ws.ID, Repository: "local:" + ws.ID,
+			Branch: info.ID, PRNumber: i + 1, Provenance: session.LinkProvenanceUser,
+		}
+		if err := db.SaveSessionWorkLink(ctx, link, false); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.Run("OverlappingRoots", func(b *testing.B) { measure(b, page, depth) })
+}
 
 func BenchmarkBoundSessionMCPSummaryIdleTick(b *testing.B) {
 	fixture := newInstanceMCPProjectionFixture(b, 22, 0, 806, false)

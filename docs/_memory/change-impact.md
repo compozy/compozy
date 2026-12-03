@@ -7,6 +7,8 @@
 - HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
 - Full detail applies the selected profile to SQLite and live sessions before metadata hydration. It reuses scoped ancestry and consults durable ancestry for missing parents.
 - SQLite reuses prepared statements across scoped session relationship reads. A counted empty task page returns directly from the same read transaction.
+- Empty board pages skip branch and family reads. Pages with overlapping roots load each member's links and branch once.
+- Branchless families keep pending input on its owning session. A forge read with zero keys skips SQLite.
 - Catalog rows decode and validate lineage permissions once. Legacy coordinators retain their stored tool and server limits.
 - Transcript display applies claim removal and secret redaction to one decoded JSON document. Replay retains large numbers and public identifiers.
 - Process notifications read stored session identity. Terminal scans share owner lookups within one scan.

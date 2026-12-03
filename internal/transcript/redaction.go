@@ -217,7 +217,7 @@ func redactRawMessage(raw json.RawMessage) json.RawMessage {
 	if len(raw) == 0 {
 		return nil
 	}
-	if result, err := redactpkg.RedactDisplayJSON(raw); err == nil {
+	if result, err := redactpkg.DisplayJSON(raw); err == nil {
 		return result
 	}
 	redacted := diagnostics.Redact(string(raw))

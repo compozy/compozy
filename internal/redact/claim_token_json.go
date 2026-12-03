@@ -25,8 +25,8 @@ func ClaimTokensJSON(raw json.RawMessage) json.RawMessage {
 	return encoded
 }
 
-// RedactDisplayJSON removes claim tokens and applies display protection to the same decoded document.
-func RedactDisplayJSON(raw json.RawMessage) (json.RawMessage, error) {
+// DisplayJSON removes claim tokens and applies display protection to the same decoded document.
+func DisplayJSON(raw json.RawMessage) (json.RawMessage, error) {
 	value, err := decodeJSONDocument(raw)
 	if err != nil {
 		return nil, err

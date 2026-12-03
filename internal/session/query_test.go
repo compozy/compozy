@@ -6027,6 +6027,63 @@ func (r *refreshingLinkedWorkReader) RefreshBranch(_ context.Context, key Branch
 
 func TestSessionLinkedWorkProjection(t *testing.T) {
 	t.Parallel()
+	t.Run("Should skip storage and forge reads for an empty displayed page", func(t *testing.T) {
+		t.Parallel()
+		manager := &Manager{}
+		reader := &displayPullRequestQueryReader{}
+		branches := &linkedWorkQueryStore{}
+		manager.ConfigurePullRequests(reader, branches)
+		rows := []*Info{nil}
+		got, err := manager.SessionDisplayedLinkedWork(t.Context(), rows)
+		if err != nil || got == nil || len(got) != 0 {
+			t.Fatalf("displayed work = %v, error = %v", got, err)
+		}
+		direct, err := manager.SessionPullRequests(t.Context(), rows)
+		if err != nil || direct == nil || len(direct) != 0 {
+			t.Fatalf("direct work = %v, error = %v", direct, err)
+		}
+		if branches.familyCalls != 0 || branches.calls != 0 || reader.calls != 0 || reader.repoCalls != 0 {
+			t.Fatal("empty display read queried a session or a repository")
+		}
+	})
+	t.Run("Should keep shared descendants under each root and pending work on its owner", func(t *testing.T) {
+		t.Parallel()
+		const repo = "example.com/a/b"
+		manager := &Manager{}
+		reader := &pullRequestQueryReader{repositories: map[string]string{"ws": repo}}
+		branches := &linkedWorkQueryStore{
+			members: []store.SessionWorkMember{
+				{RootID: "parent", ID: "parent", WorkspaceID: "ws"},
+				{RootID: "parent", ID: "child", WorkspaceID: "ws"},
+				{RootID: "child", ID: "child", WorkspaceID: "ws"},
+			},
+			pending: map[string]bool{"child": true},
+		}
+		manager.ConfigurePullRequests(reader, branches)
+		infos := []*Info{{ID: "parent", WorkspaceID: "ws"}, {ID: "child", WorkspaceID: "ws"}}
+		got, err := manager.SessionDisplayedLinkedWork(t.Context(), infos)
+		if err != nil || len(got) != 2 || !got["child"].Pending || got["parent"].Pending ||
+			reader.repoCalls != 0 || reader.calls != 0 {
+			t.Fatalf("branchless page = %v, error = %v, repository reads = %d, cache reads = %d",
+				got, err, reader.repoCalls, reader.calls)
+		}
+		branches.links = map[string][]store.SessionWorkLink{
+			"child": {{Repository: repo, Branch: "topic", PRNumber: 42}},
+		}
+		got, err = manager.SessionDisplayedLinkedWork(t.Context(), infos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent, child := got["parent"], got["child"]
+		if len(parent.Items) != 1 || len(child.Items) != 1 || parent.Items[0].SourceSessionID != "child" ||
+			child.Items[0].SourceSessionID != "" || parent.Pending || !child.Pending {
+			t.Fatalf("parent = %+v, child = %+v", parent, child)
+		}
+		if len(branches.ids) != 2 || len(branches.linkIDs) != 2 ||
+			!slices.Contains(branches.linkIDs, "parent") || !slices.Contains(branches.linkIDs, "child") {
+			t.Fatalf("branch IDs = %v, link IDs = %v", branches.ids, branches.linkIDs)
+		}
+	})
 	// Invariant: branch-only descendants never contribute to linked-work summaries.
 	t.Run("Should keep bound default branch work branch only without cache reads", func(t *testing.T) {
 		t.Parallel()
@@ -6102,6 +6159,7 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 		t.Parallel()
 		reader := &pullRequestQueryReader{repositories: map[string]string{"ws": "example.com/a/b"}}
 		branches := &linkedWorkQueryStore{}
+		branches.values = map[string]string{"root": "topic"}
 		manager := &Manager{}
 		manager.ConfigurePullRequests(reader, branches)
 		_, err := manager.SessionLinkedWork(
@@ -6299,6 +6357,8 @@ type linkedWorkQueryStore struct {
 	members     []store.SessionWorkMember
 	familyCalls int
 	familyIDs   []string
+	linkIDs     []string
+	pending     map[string]bool
 }
 
 func (s *linkedWorkQueryStore) SessionWorkFamily(_ context.Context, ids []string) ([]store.SessionWorkMember, error) {
@@ -6312,11 +6372,16 @@ func (s *linkedWorkQueryStore) SessionWorkFamily(_ context.Context, ids []string
 		{RootID: "root", ID: "child", WorkspaceID: "ws", Name: "Child work"},
 	}, nil
 }
-func (s *linkedWorkQueryStore) SessionWorkLinks(context.Context, []string) (map[string][]store.SessionWorkLink, error) {
+
+func (s *linkedWorkQueryStore) SessionWorkLinks(
+	_ context.Context,
+	ids []string,
+) (map[string][]store.SessionWorkLink, error) {
+	s.linkIDs = slices.Clone(ids)
 	return s.links, nil
 }
 func (s *linkedWorkQueryStore) SessionPendingWork(context.Context, []string) (map[string]bool, error) {
-	return nil, nil
+	return s.pending, nil
 }
 func (s *linkedWorkQueryStore) SaveSessionWorkLink(context.Context, store.SessionWorkLink, bool) error {
 	return nil

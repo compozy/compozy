@@ -7,7 +7,11 @@ func DecodeIntent(policy SessionPermissionPolicy, kind LineageKind, sessionType 
 	return withPermissionIntent(NormalizeSessionPermissionPolicy(policy), kind, sessionType)
 }
 
-func withPermissionIntent(policy SessionPermissionPolicy, kind LineageKind, sessionType string) SessionPermissionPolicy {
+func withPermissionIntent(
+	policy SessionPermissionPolicy,
+	kind LineageKind,
+	sessionType string,
+) SessionPermissionPolicy {
 	sessionType = NormalizeSessionType(sessionType)
 	delegated := kind == LineageKindSpawn || sessionType == sessionTypeSpawned || sessionType == "coordinator"
 	if policy.MCPServersMode == "" {

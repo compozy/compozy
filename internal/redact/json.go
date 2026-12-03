@@ -70,7 +70,7 @@ func decodeJSONDocument(raw json.RawMessage) (any, error) {
 
 func marshalRedactedDocument(raw json.RawMessage, value any, changed bool) (json.RawMessage, error) {
 	// A duplicate key can hide an earlier value from the decoded map.
-	if !changed && jsontext.Value(raw).IsValid(jsontext.AllowInvalidUTF8(true)) {
+	if !changed && raw.IsValid(jsontext.AllowInvalidUTF8(true)) {
 		return bytes.Clone(raw), nil
 	}
 	return json.Marshal(value)
