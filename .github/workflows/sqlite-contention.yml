@@ -115,6 +115,8 @@ jobs:
           (cd baseline && go build -p 2 -o "$RUNNER_TEMP/compozy-base" ./cmd/compozy)
           go build -p 2 -o "$RUNNER_TEMP/acpmock-driver" ./internal/testutil/acpmock/cmd/acpmock-driver
           go test -c -p 2 -tags contentionload -o "$RUNNER_TEMP/workspace-load" ./internal/testutil/e2e
+      - name: Verify workspace CLI integration
+        run: go test -p 2 -tags integration -run '^TestWorkspaceCommandsIntegration$' -count=1 ./internal/cli
       - name: Measure descriptor rotation and hosted projection builds
         run: |
           set -euo pipefail

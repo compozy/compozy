@@ -2231,24 +2231,33 @@ func TestGetWorkspaceHandlerReturnsDetail(t *testing.T) {
 			return []*session.Info{info}, nil
 		},
 	}
+	fullReads := 0
 	workspaces := stubWorkspaceService{
 		ResolveFn: func(_ context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {
+			fullReads++
 			if ref != "ws_alpha" {
 				t.Fatalf("Resolve() ref = %q, want ws_alpha", ref)
 			}
 			return resolved, nil
 		},
+		ResolveRegistrationFn: func(_ context.Context, ref string) (workspacepkg.Workspace, error) {
+			if ref != "ws_alpha" {
+				t.Fatalf("ResolveRegistration() ref = %q, want ws_alpha", ref)
+			}
+			return resolved.Workspace, nil
+		},
 	}
 	engine := newTestRouter(t, newTestHandlersWithWorkspace(t, manager, stubObserver{}, workspaces, homePaths))
 
-	t.Run("Should resolve a registration without reading the session inventory", func(t *testing.T) {
+	t.Run("Should resolve a registration without loading runtime resources or sessions", func(t *testing.T) {
 		recorder := performRequest(t, engine, http.MethodGet, "/api/workspaces/ws_alpha?registration_only=true", nil)
 		var registration contract.WorkspaceDetailPayload
 		decodeJSONResponse(t, recorder, &registration)
 		if recorder.Code != http.StatusOK || registration.Workspace.ID != resolved.ID ||
-			registration.Workspace.RootDir != rootDir || listCalls != 0 || len(registration.Agents) != 0 ||
+			registration.Workspace.RootDir != rootDir || listCalls != 0 || fullReads != 0 || len(registration.Agents) != 0 ||
 			len(registration.Skills) != 0 || len(registration.Sessions) != 0 || len(registration.Providers) != 0 {
-			t.Fatalf("registration = %+v, status = %d, inventory reads = %d", registration, recorder.Code, listCalls)
+			t.Fatalf("registration = %+v, status = %d, inventory reads = %d, full reads = %d",
+				registration, recorder.Code, listCalls, fullReads)
 		}
 		invalid := performRequest(t, engine, http.MethodGet,
 			"/api/workspaces/ws_alpha?registration_only=true&profile=default&all_profiles=true", nil)

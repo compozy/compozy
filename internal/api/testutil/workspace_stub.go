@@ -11,16 +11,17 @@ import (
 var ErrStubWorkspaceServiceNotImplemented = errors.New("stub workspace service method not implemented")
 
 type StubWorkspaceService struct {
-	ResolveUserFn       func(context.Context, string) (workspacepkg.ResolvedWorkspace, error)
-	SetArchivedFn       func(context.Context, string, bool) (workspacepkg.Workspace, error)
-	RegisterFn          func(context.Context, workspacepkg.RegisterOptions) (workspacepkg.Workspace, error)
-	UnregisterFn        func(context.Context, string) error
-	UpdateFn            func(context.Context, string, workspacepkg.UpdateOptions) error
-	ListFn              func(context.Context) ([]workspacepkg.Workspace, error)
-	GetFn               func(context.Context, string) (workspacepkg.Workspace, error)
-	ResolveFn           func(context.Context, string) (workspacepkg.ResolvedWorkspace, error)
-	ResolveForProfileFn func(context.Context, string, string) (workspacepkg.ResolvedWorkspace, error)
-	ResolveOrRegisterFn func(context.Context, string) (workspacepkg.ResolvedWorkspace, error)
+	ResolveUserFn         func(context.Context, string) (workspacepkg.ResolvedWorkspace, error)
+	SetArchivedFn         func(context.Context, string, bool) (workspacepkg.Workspace, error)
+	RegisterFn            func(context.Context, workspacepkg.RegisterOptions) (workspacepkg.Workspace, error)
+	UnregisterFn          func(context.Context, string) error
+	UpdateFn              func(context.Context, string, workspacepkg.UpdateOptions) error
+	ListFn                func(context.Context) ([]workspacepkg.Workspace, error)
+	GetFn                 func(context.Context, string) (workspacepkg.Workspace, error)
+	ResolveRegistrationFn func(context.Context, string) (workspacepkg.Workspace, error)
+	ResolveFn             func(context.Context, string) (workspacepkg.ResolvedWorkspace, error)
+	ResolveForProfileFn   func(context.Context, string, string) (workspacepkg.ResolvedWorkspace, error)
+	ResolveOrRegisterFn   func(context.Context, string) (workspacepkg.ResolvedWorkspace, error)
 }
 
 func (s StubWorkspaceService) Register(
@@ -66,6 +67,13 @@ func (s StubWorkspaceService) Resolve(ctx context.Context, ref string) (workspac
 		return s.ResolveFn(ctx, ref)
 	}
 	return workspacepkg.ResolvedWorkspace{}, workspacepkg.ErrWorkspaceNotFound
+}
+
+func (s StubWorkspaceService) ResolveRegistration(ctx context.Context, ref string) (workspacepkg.Workspace, error) {
+	if s.ResolveRegistrationFn != nil {
+		return s.ResolveRegistrationFn(ctx, ref)
+	}
+	return workspacepkg.Workspace{}, workspacepkg.ErrWorkspaceNotFound
 }
 
 func (s StubWorkspaceService) ResolveUser(

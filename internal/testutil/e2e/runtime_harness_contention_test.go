@@ -501,6 +501,7 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			}},
 			ConfigSeed: ConfigSeedOptions{Mutate: func(cfg *config.Config) {
 				cfg.ProviderUsage.Enabled = false
+				cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
 				cfg.Tools.Policy.ExternalDefault = config.ToolsExternalDefaultEnabled
 				cfg.MCPServers = []config.MCPServer{{Name: "catalog", Transport: config.MCPServerTransportHTTP, URL: upstream.URL}}
 			}},

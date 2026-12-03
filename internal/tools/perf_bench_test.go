@@ -101,17 +101,35 @@ func BenchmarkMCPDiscoverySecretRotation(b *testing.B) {
 		catalog.raw = append(catalog.raw, raw)
 		catalog.descriptors = append(catalog.descriptors, descriptor)
 	}
-	b.ReportAllocs()
-	for b.Loop() {
-		release := redact.RegisterRequiredSecret(value)
-		masked := catalog.currentDescriptors()
-		release()
-		plain := catalog.currentDescriptors()
-		if len(masked) != 64 || masked[0].Description != redact.Marker ||
-			len(plain) != 64 || plain[0].Description != value {
-			b.Fatal("catalog descriptions did not follow the active credential")
+	b.Run("Recurring", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			release := redact.RegisterRequiredSecret(value)
+			masked := catalog.currentDescriptors()
+			release()
+			plain := catalog.currentDescriptors()
+			if len(masked) != 64 || masked[0].Description != redact.Marker ||
+				len(plain) != 64 || plain[0].Description != value {
+				b.Fatal("catalog descriptions did not follow the active credential")
+			}
 		}
-	}
+	})
+	b.Run("Distinct", func(b *testing.B) {
+		b.Cleanup(redact.RegisterRequiredSecret(value))
+		sequence := 0
+		b.ReportAllocs()
+		for b.Loop() {
+			sequence++
+			release := redact.RegisterRequiredSecret(fmt.Sprintf("unrelated-request-%d", sequence))
+			during := catalog.currentDescriptors()
+			release()
+			after := catalog.currentDescriptors()
+			if len(during) != 64 || len(after) != 64 ||
+				during[0].Description != redact.Marker || after[0].Description != redact.Marker {
+				b.Fatal("catalog descriptions lost redaction during credential rotation")
+			}
+		}
+	})
 }
 
 func BenchmarkSourceKindString(b *testing.B) {

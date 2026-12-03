@@ -1,6 +1,7 @@
 ## Daemon CPU during workspace lookup and hosted MCP projection (GH-2142)
 
 - CLI workspace resolution, edit, and remove request the registration. Workspace info requests the full detail for the selected profile.
+- Registration reads validate the root and workspace identity without loading runtime config, agents, or skills.
 - HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
 - Full detail uses hydrated ancestry within the requested workspace and profile. It consults durable ancestry for missing parents.
 - Hosted native tools and external tools use one registry index per projection. Current availability, authorization, and redaction still determine the advertised tools.
