@@ -8,10 +8,12 @@
 - Full detail applies the selected profile to SQLite and live sessions before metadata hydration. It reuses scoped ancestry and consults durable ancestry for missing parents.
 - Process notifications read stored session identity. Terminal scans share owner lookups within one scan.
 - The Sessions board and list share current and pending runtime catalogs on the owning computer. Root cards skip the creator lookup.
-- The paired Chromium exercise covers two pages of 50 completed sessions and six live renames.
+- A committed manual rename sets the optional `name_changed` flag on the existing catalog upsert. The scoped stream retains its replay cursor.
+- Web refreshes mounted local pages that contain the renamed session. The normal catalog read reconciles search membership, sort order, and counts.
+- The paired Chromium exercise measures six external renames and counts catalog reads for 35 seconds with 100 completed cards mounted.
 - Hosted native tools and external tools use one registry index per projection. Current availability, authorization, and redaction still determine the advertised tools.
 - Session MCP status counts discovered and callable tools by server from the same registry read. It reuses the advertised catalog for runtime comparison.
-- The change preserves user data, config, hooks, extension APIs, Web consumers, and the official skill. The generated SDKs expose the optional query.
+- The change preserves user data, config, hooks, extension APIs, Web consumers, and the official skill. The generated SDKs expose the optional read parameters and catalog event field.
 - Catalog-wide and per-server digests use the same tool identity and schema inputs. Bound sessions keep their existing revision across the upgrade.
 - QA coverage includes MS-workspace-resolution-chain and the hosted MCP projection and redaction suites. The paired daemon exercise checks external tools on every live session.
 

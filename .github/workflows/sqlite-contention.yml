@@ -216,6 +216,20 @@ jobs:
             ln -sfnT "$dist" web/dist
             (cd web && COMPOZY_BOARD_PROFILE_OUTPUT="$root/$trial.json" bunx --no-install playwright test "$spec" --grep 'profile a board' --retries=0)
           done
+          python3 - "$root" <<'PYTHON'
+          import json
+          import pathlib
+          import statistics
+          import sys
+
+          for report in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
+              result = json.loads(report.read_text())
+              median_ms = statistics.median(result["updateMs"])
+              reads = sum(result["catalogReads"].values())
+              print(f"{report.stem}: median rename {median_ms:.0f} ms, {reads} catalog reads in 35 seconds")
+              if report.stem.startswith("head-") and median_ms >= 2500:
+                  sys.exit(f"{report.stem}: visible renames took at least half the full catalog interval")
+          PYTHON
       - uses: actions/upload-artifact@v7
         if: always()
         with:

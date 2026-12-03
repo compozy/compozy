@@ -109,7 +109,11 @@ func (s sessionManagerStub) ListPage(ctx context.Context, query session.ListQuer
 	return session.ListPage{}, nil
 }
 
-func (s sessionManagerStub) ListForWorkspace(ctx context.Context, workspaceID string, scope store.ReadScope) ([]*session.Info, error) {
+func (s sessionManagerStub) ListForWorkspace(
+	ctx context.Context,
+	workspaceID string,
+	scope store.ReadScope,
+) ([]*session.Info, error) {
 	if s.listForWorkspace != nil {
 		return s.listForWorkspace(ctx, workspaceID, scope)
 	}

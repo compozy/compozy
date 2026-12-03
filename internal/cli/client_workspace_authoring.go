@@ -58,7 +58,7 @@ func (c *daemonClient) GetWorkspace(ctx context.Context, ref string) (WorkspaceD
 
 func (c *daemonClient) GetWorkspaceRegistration(ctx context.Context, ref string) (WorkspaceRecord, error) {
 	var response contract.WorkspaceResponse
-	err := c.readWorkspace(ctx, ref, url.Values{"registration_only": {"true"}}, &response)
+	err := c.readWorkspace(ctx, ref, url.Values{"registration_only": {toolBoolTrue}}, &response)
 	return response.Workspace, err
 }
 

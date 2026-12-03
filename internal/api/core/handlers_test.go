@@ -8213,14 +8213,32 @@ func TestSessionMCPDetailAndScope(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &routing); err != nil {
 			t.Fatal(err)
 		}
-		if response.Code != http.StatusOK || routing.Session.ID != info.ID || routing.Session.ProfileID != info.ProfileID ||
-			routing.Session.MCPSummary != nil || reader.summaryReads != 1 {
-			t.Fatalf("routing detail=%d %s, summary reads=%d", response.Code, response.Body.String(), reader.summaryReads)
+		if response.Code != http.StatusOK || routing.Session.ID != info.ID ||
+			routing.Session.ProfileID != info.ProfileID ||
+			routing.Session.MCPSummary != nil ||
+			reader.summaryReads != 1 {
+			t.Fatalf(
+				"routing detail=%d %s, summary reads=%d",
+				response.Code,
+				response.Body.String(),
+				reader.summaryReads,
+			)
 		}
 		info.Type = session.SessionTypeTriage
-		hidden := performRequest(t, fixture.Engine, http.MethodGet, "/sessions/sess-mcp?all_profiles=true&skip_mcp_summary=true", nil)
+		hidden := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodGet,
+			"/sessions/sess-mcp?all_profiles=true&skip_mcp_summary=true",
+			nil,
+		)
 		if hidden.Code != http.StatusNotFound || hidden.Body.Len() == 0 || reader.summaryReads != 1 {
-			t.Fatalf("triage routing detail=%d %s, summary reads=%d", hidden.Code, hidden.Body.String(), reader.summaryReads)
+			t.Fatalf(
+				"triage routing detail=%d %s, summary reads=%d",
+				hidden.Code,
+				hidden.Body.String(),
+				reader.summaryReads,
+			)
 		}
 	})
 	t.Parallel()

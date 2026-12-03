@@ -99,7 +99,11 @@ func TestManagerListForWorkspace(t *testing.T) {
 		if err != nil || len(infos) != 1 || infos[0].ID != moved.ID || len(readIDs) != 0 {
 			t.Fatalf("new owner read %v with metadata %v: %v", infos, readIDs, err)
 		}
-		infos, err = manager.ListForWorkspace(t.Context(), workspaceID, store.ReadScope{ProfileID: store.DefaultProfileID})
+		infos, err = manager.ListForWorkspace(
+			t.Context(),
+			workspaceID,
+			store.ReadScope{ProfileID: store.DefaultProfileID},
+		)
 		slices.Sort(readIDs)
 		if err != nil || len(infos) != 2 || !slices.Equal(readIDs, []string{"sess-read-000", "sess-read-002"}) {
 			t.Fatalf("old owner read %v with metadata %v: %v", infos, readIDs, err)
@@ -215,7 +219,11 @@ func TestManagerListForWorkspace(t *testing.T) {
 			{t.Context(), "ws", "session catalog is required"},
 		} {
 			t.Run("Should report that "+query.want, func(t *testing.T) {
-				if _, err := manager.ListForWorkspace(query.ctx, query.workspace, store.ReadScope{AllProfiles: true}); err == nil ||
+				if _, err := manager.ListForWorkspace(
+					query.ctx,
+					query.workspace,
+					store.ReadScope{AllProfiles: true},
+				); err == nil ||
 					!strings.Contains(err.Error(), query.want) {
 					t.Fatalf("ListForWorkspace() error = %v, want %q", err, query.want)
 				}
@@ -6788,7 +6796,14 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 		if len(page.Sessions) != 1 || page.Sessions[0].ID != source.ID {
 			t.Fatalf("unreadable ancestry catalog = %+v", page.Sessions)
 		}
-		if _, err := h.manager.ListForWorkspace(t.Context(), h.workspaceID, store.ReadScope{AllProfiles: true}); !errors.Is(err, ancestryFailure) {
+		if _, err := h.manager.ListForWorkspace(
+			t.Context(),
+			h.workspaceID,
+			store.ReadScope{AllProfiles: true},
+		); !errors.Is(
+			err,
+			ancestryFailure,
+		) {
 			t.Fatalf("workspace ancestry error = %v", err)
 		}
 	})

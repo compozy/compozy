@@ -12,6 +12,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createDeferred } from "@/test/event-recorder";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
@@ -44,7 +45,11 @@ import {
   type SessionCatalogEventSource,
 } from "../use-session-catalog-streams";
 import { sessionCatalogStreamsLogic } from "../session-catalog-streams-store";
-import { sessionBoardPageOptions, sessionFacetsOptions } from "../../lib/session-catalog-options";
+import {
+  sessionBoardPageOptions,
+  sessionCatalogPageQueryOptions,
+  sessionFacetsOptions,
+} from "../../lib/session-catalog-options";
 
 vi.mock("../../adapters/session-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../../adapters/session-api")>()),
@@ -751,6 +756,85 @@ describe("useSessionCatalogStreams", () => {
     unmount();
     for (const stop of unsubscribe) stop();
     queryClient.clear();
+  });
+
+  it("Should promptly refresh visible renamed rows and retain a rename during an older read", async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    let source: FakeCatalogEventSource;
+    const { unmount } = renderHook(
+      () =>
+        useSessionCatalogStreams({
+          eventSourceFactory: url => (source = new FakeCatalogEventSource(url)),
+        }),
+      { wrapper: wrapper(client) }
+    );
+    await act(async () => source.emit("open"));
+    const scope = { workspace_id: "ws_alpha", profile: "default" };
+    const boardKey = sessionBoardPageOptions(scope).queryKey;
+    const row = { id: "session-alpha", name: "Original" };
+    const oldPage = { pages: [{ sessions: [row] }] };
+    const updated = { sessions: [{ ...row, name: "Renamed" }] };
+    const prior = createDeferred<typeof oldPage>();
+    const boardRead = vi
+      .fn(async () => ({ pages: [updated] }))
+      .mockImplementationOnce(() => prior.promise);
+    const board = new QueryObserver(client, {
+      queryKey: boardKey,
+      queryFn: boardRead,
+      initialData: oldPage,
+      staleTime: Infinity,
+    });
+    const keys = [
+      sessionCatalogPageQueryOptions({ workspace_ids: ["ws_alpha"], all_profiles: true }).queryKey,
+      sessionBoardPageOptions({ ...scope, board_column: ["done"] }).queryKey,
+      sessionBoardPageOptions({ ...scope, profile: "marketing" }).queryKey,
+      sessionBoardPageOptions({ ...scope, workspace_id: "ws_beta" }).queryKey,
+      sessionBoardPageOptions(scope, "remote-computer").queryKey,
+    ];
+    const reads = keys.map(() => vi.fn(async () => updated));
+    const observers = keys.map(
+      (queryKey, index) =>
+        new QueryObserver(client, {
+          queryKey,
+          queryFn: reads[index]!,
+          initialData: { sessions: index === 1 ? [] : [row] },
+          staleTime: Infinity,
+        })
+    );
+    const stop = [
+      board.subscribe(() => {}),
+      ...observers.map(observer => observer.subscribe(() => {})),
+    ];
+    const inFlight = board.refetch();
+    await act(async () => {
+      for (let n = 0; n < 30; n++) {
+        source.emit("session_catalog_changed", {
+          kind: "upserted",
+          ...scope,
+          profile_name: scope.profile,
+          session_id: row.id,
+          name_changed: true,
+        });
+      }
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(boardRead).toHaveBeenCalledTimes(1);
+    expect(reads.map(read => read.mock.calls.length)).toEqual([1, 0, 0, 0, 0]);
+    await act(async () => {
+      prior.resolve(oldPage);
+      await inFlight;
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(boardRead).toHaveBeenCalledTimes(2);
+    expect(board.getCurrentResult().data).toEqual({ pages: [updated] });
+    expect(reads.map(read => read.mock.calls.length)).toEqual([1, 0, 0, 0, 0]);
+    // Newly matching searches and pages keep the normal catalog reconciliation.
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(reads[1]).toHaveBeenCalledTimes(1);
+    unmount();
+    for (const unsubscribe of stop) unsubscribe();
+    client.clear();
   });
 
   it("Should keep workspace and profile paired across a coalesced catalog wake", async () => {

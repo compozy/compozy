@@ -96,6 +96,7 @@ const (
 // CatalogEvent identifies the workspace-scoped catalog snapshot to reconcile.
 type CatalogEvent struct {
 	InstanceID               string
+	NameChanged              bool
 	ExecutionLocationChanged bool
 	Sequence                 int64
 	Name                     CatalogEventName

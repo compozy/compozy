@@ -70,5 +70,7 @@ column membership, exact counts and the settled foreign by-id read behavior.
 2. Load both pages in Done. Confirm the column contains 100 cards.
 3. Rename the active session six times through the workspace API. Wait for each name to appear on its card.
 4. Confirm all 100 completed cards remain visible in the column.
+5. Verify the median rename reaches the active card within 2.5 seconds on each head trial.
+6. Count catalog page and facet requests for 35 seconds from the first rename. Compare browser CPU across the same window.
 
 The paired Chromium job measures main-thread time during pagination and live updates. It runs both Web builds against the same daemon.

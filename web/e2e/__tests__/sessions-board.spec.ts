@@ -2,11 +2,12 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
 import { sessionWindow } from "../fixtures/os-navigation";
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
+import { runBrowserRuntimeCLIJSON } from "../fixtures/scenario-contracts";
 import { seedSessionsBoard } from "../fixtures/sessions-board";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
@@ -343,26 +344,65 @@ test.describe("Sessions board renderer profile", () => {
     await expect(cards).toHaveCount(100);
     const secondPage = await sample();
     await expect(frame.getByTestId(`session-board-card-${host}`)).toBeAttached();
+    const catalogReads: Record<string, number> = {};
+    const countRead = (request: Request) => {
+      const url = new URL(request.url());
+      if (request.method() !== "GET") return;
+      let key: string;
+      if (url.pathname === "/api/sessions") key = url.searchParams.get("board_column") ?? "list";
+      else if (url.pathname === "/api/sessions/facets") key = "facets";
+      else return;
+      catalogReads[key] = (catalogReads[key] ?? 0) + 1;
+    };
+    page.on("request", countRead);
     const updateMs: number[] = [];
-    for (let index = 0; index < 6; index++) {
-      const name = `Board profile revision ${index}`;
-      const start = performance.now();
-      await runtime.requestJSON(`/api/workspaces/${workspace.id}/sessions/${host}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name }),
-      });
-      await page.waitForFunction(
-        ({ host, name }) =>
-          document
-            .querySelector(`[data-testid="session-board-card-${CSS.escape(host)}"]`)
-            ?.textContent?.includes(name),
-        { host, name }
-      );
-      updateMs.push(performance.now() - start);
-    }
-    await expect(cards).toHaveCount(100);
-    const updated = await sample();
-    await writeFile(report!, JSON.stringify({ initial, firstPage, secondPage, updated, updateMs }));
+    const renameCards = async () => {
+      for (let index = 0; index < 6; index++) {
+        const name = `Board profile revision ${index}`;
+        const start = performance.now();
+        await runtime.requestJSON(`/api/workspaces/${workspace.id}/sessions/${host}`, {
+          method: "PATCH",
+          body: JSON.stringify({ name }),
+        });
+        await page.waitForFunction(
+          ({ host, name }) =>
+            document
+              .querySelector(`[data-testid="session-board-card-${CSS.escape(host)}"]`)
+              ?.textContent?.includes(name),
+          { host, name }
+        );
+        updateMs.push(performance.now() - start);
+      }
+      await expect(cards).toHaveCount(100);
+      return await sample();
+    };
+    // Capture daemon CPU and browser activity over the same 35-second workload.
+    const [profile, renames] = await Promise.allSettled([
+      runBrowserRuntimeCLIJSON(
+        runtime,
+        [
+          "daemon",
+          "profile",
+          "cpu",
+          "--seconds",
+          "35",
+          "--file",
+          report!.replace(/\.json$/u, ".pprof"),
+        ],
+        { timeoutMs: 50_000 }
+      ),
+      renameCards(),
+    ]);
+    if (profile.status === "rejected") throw profile.reason;
+    if (renames.status === "rejected") throw renames.reason;
+    const updated = renames.value;
+    const windowEnd = await sample();
+    page.off("request", countRead);
+    expect(Object.values(catalogReads).reduce((sum, count) => sum + count, 0)).toBeGreaterThan(0);
+    await writeFile(
+      report!,
+      JSON.stringify({ initial, firstPage, secondPage, updated, updateMs, windowEnd, catalogReads })
+    );
     await cdp.detach();
     await page.screenshot({ path: report!.replace(/\.json$/u, ".png") });
   });

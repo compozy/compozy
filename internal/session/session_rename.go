@@ -104,7 +104,7 @@ func (m *Manager) renameActiveSession(
 		return nil, err
 	}
 	active.mu.Unlock()
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
+	m.publishSessionRename(info)
 	return info, nil
 }
 
@@ -153,6 +153,12 @@ func (m *Manager) renameInactiveSession(
 		}
 		return nil, err
 	}
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
+	m.publishSessionRename(info)
 	return info, nil
+}
+
+func (m *Manager) publishSessionRename(info *Info) {
+	event := sessionCatalogEventFromInfo(CatalogEventUpserted, info)
+	event.NameChanged = event.Name == CatalogEventNameChanged
+	m.publishSessionCatalogEvent(event)
 }

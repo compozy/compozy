@@ -71,7 +71,7 @@ func (c *daemonClient) GetSession(ctx context.Context, id string) (SessionRecord
 }
 
 func (c *daemonClient) GetSessionForRouting(ctx context.Context, id string) (SessionRecord, error) {
-	return c.getSession(ctx, id, url.Values{"skip_mcp_summary": {"true"}})
+	return c.getSession(ctx, id, url.Values{"skip_mcp_summary": {toolBoolTrue}})
 }
 
 func (c *daemonClient) getSession(ctx context.Context, id string, query url.Values) (SessionRecord, error) {
@@ -80,7 +80,14 @@ func (c *daemonClient) getSession(ctx context.Context, id string, query url.Valu
 		return SessionRecord{}, err
 	}
 	var response contract.SessionResponse
-	if err := c.doJSON(ctx, http.MethodGet, "/api/sessions/"+url.PathEscape(target), query, nil, &response); err != nil {
+	if err := c.doJSON(
+		ctx,
+		http.MethodGet,
+		"/api/sessions/"+url.PathEscape(target),
+		query,
+		nil,
+		&response,
+	); err != nil {
 		return SessionRecord{}, err
 	}
 	return response.Session, nil

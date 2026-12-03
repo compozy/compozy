@@ -29105,6 +29105,9 @@
           "name": {
             "type": "string"
           },
+          "name_changed": {
+            "type": "boolean"
+          },
           "profile_id": {
             "type": "string"
           },

@@ -32,6 +32,7 @@ type SessionCatalogPagePayload struct {
 // reconcile the authoritative catalog snapshot instead of counting events.
 type SessionCatalogEventPayload struct {
 	Name                     string `json:"name,omitempty"`
+	NameChanged              bool   `json:"name_changed,omitzero"`
 	ExecutionLocationChanged bool   `json:"execution_location_changed,omitempty"`
 	Kind                     string `json:"kind"`
 	ProfileID                string `json:"profile_id"`

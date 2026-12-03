@@ -8045,7 +8045,11 @@ func (f *fakeSessionManager) ListAll(context.Context) ([]*session.Info, error) {
 	return append([]*session.Info(nil), f.infos...), f.listAllErr
 }
 
-func (f *fakeSessionManager) ListForWorkspace(ctx context.Context, workspaceID string, scope store.ReadScope) ([]*session.Info, error) {
+func (f *fakeSessionManager) ListForWorkspace(
+	ctx context.Context,
+	workspaceID string,
+	scope store.ReadScope,
+) ([]*session.Info, error) {
 	infos, err := f.ListAll(ctx)
 	return slices.DeleteFunc(infos, func(info *session.Info) bool {
 		return info == nil || info.WorkspaceID != workspaceID || !scope.Matches(info.ProfileID)

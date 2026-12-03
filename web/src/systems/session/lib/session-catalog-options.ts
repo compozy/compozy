@@ -12,6 +12,21 @@ type OwnedCatalogPage = Omit<SessionCatalogPageResponse, "sessions"> & {
   sessions: SessionPayload[];
 };
 
+/** Find a row in either a cursor-addressed page or a mounted infinite query. */
+export function sessionFromCatalogPages(
+  data: unknown,
+  sessionId: string
+): SessionPayload | undefined {
+  const catalog = data as { pages?: OwnedCatalogPage[]; sessions?: SessionPayload[] } | undefined;
+  if (Array.isArray(catalog?.pages)) {
+    for (const page of catalog.pages) {
+      const row = page?.sessions?.find(session => session.id === sessionId);
+      if (row) return row;
+    }
+  }
+  return catalog?.sessions?.find(session => session.id === sessionId);
+}
+
 export interface SessionCatalogCursor {
   cursor?: string;
   previous: (string | undefined)[];

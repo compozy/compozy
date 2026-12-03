@@ -17182,6 +17182,7 @@ export interface components {
       execution_location_changed?: boolean;
       kind: string;
       name?: string;
+      name_changed?: boolean;
       profile_id: string;
       profile_name: string;
       session_id: string;
