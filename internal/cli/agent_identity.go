@@ -12,7 +12,7 @@ import (
 )
 
 type agentSessionClient interface {
-	GetSession(context.Context, string) (SessionRecord, error)
+	GetSessionForRouting(context.Context, string) (SessionRecord, error)
 }
 
 func agentCredentialsFromEnv(deps commandDeps) agentidentity.Credentials {
@@ -71,7 +71,7 @@ func agentSessionLookup(client agentSessionClient) agentidentity.SessionLookup {
 		// the exact-ID lookup; agentidentity.Resolve still verifies the returned
 		// session ID, Agent name, active state, and workspace before use.
 		ctx = context.WithValue(ctx, profileReadSelectionContextKey{}, profileReadSelection{AllProfiles: true})
-		record, err := client.GetSession(ctx, sessionID)
+		record, err := client.GetSessionForRouting(ctx, sessionID)
 		if err != nil {
 			return agentidentity.SessionSnapshot{}, fmt.Errorf("cli: lookup agent session %q: %w", sessionID, err)
 		}

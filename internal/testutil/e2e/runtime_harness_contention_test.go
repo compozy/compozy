@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/execabs"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
@@ -519,6 +520,7 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			t.Fatal(err)
 		}
 		seedWorkspaceProfileHistory(t, h, agent)
+		var callers []string
 		for i := range 20 {
 			created, err := h.CreateSession(ctx, contract.CreateSessionRequest{
 				AgentName: agent, Name: fmt.Sprintf("Live %02d", i), WorkspacePath: h.WorkspaceRoot,
@@ -533,6 +535,7 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			if _, err := h.PromptSession(ctx, created.ID, "noop"); err != nil {
 				t.Fatalf("bind session %d: %v", i, err)
 			}
+			callers = append(callers, created.ID)
 			requireWorkspaceProfileCatalog(t, h, created.ID, server.Name)
 		}
 		var detail contract.WorkspaceDetailPayload
@@ -558,37 +561,56 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 		if err := capture("cpu", "idle", "--seconds", "10"); err != nil {
 			t.Fatal(err)
 		}
-		profile := make(chan error, 1)
-		go func() { profile <- capture("cpu", "lookups", "--seconds", "30") }()
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		latency := make([]float64, 0, 20)
-		for range 20 {
-			select {
-			case err := <-profile:
-				t.Fatalf("CPU capture ended before the workload completed: %v", err)
-			case <-ticker.C:
+		for _, mode := range []string{"lookups", "agent-lookups"} {
+			latency := measureWorkspaceCLI(t, h, agent, callers, mode, capture)
+			name := "lookup-ms.json"
+			if mode == "agent-lookups" {
+				name = "agent-lookup-ms.json"
 			}
-			start := time.Now()
-			data, stderr, err := h.CLI.Run(ctx, "task", "list", "--workspace", h.WorkspaceID, "-o", "json")
-			if err != nil || !json.Valid([]byte(data)) {
-				t.Fatalf("workspace task list failed: %v: %s", err, stderr)
-			}
-			latency = append(latency, float64(time.Since(start))/float64(time.Millisecond))
-		}
-		select {
-		case err := <-profile:
-			t.Fatalf("CPU capture ended before the final lookup completed: %v", err)
-		default:
-		}
-		if err := <-profile; err != nil {
-			t.Fatal(err)
+			writeContentionJSON(t, filepath.Join(output, name), latency)
 		}
 		if err := capture("goroutine", "binds-after"); err != nil {
 			t.Fatal(err)
 		}
-		writeContentionJSON(t, filepath.Join(output, "lookup-ms.json"), latency)
 	})
+}
+
+func measureWorkspaceCLI(t *testing.T, h *RuntimeHarness, agent string, callers []string, mode string,
+	capture func(string, string, ...string) error,
+) []float64 {
+	t.Helper()
+	ctx := t.Context()
+	profile := make(chan error, 1)
+	go func() { profile <- capture("cpu", mode, "--seconds", "30") }()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	latency := make([]float64, 0, 20)
+	for _, id := range callers {
+		select {
+		case err := <-profile:
+			t.Fatalf("CPU capture ended before the workload completed: %v", err)
+		case <-ticker.C:
+		}
+		var env map[string]string
+		if mode == "agent-lookups" {
+			env = map[string]string{agentidentity.EnvSessionID: id, agentidentity.EnvAgent: agent}
+		}
+		start := time.Now()
+		data, stderr, err := h.CLI.RunInDirWithEnv(ctx, "", env, "task", "list", "--workspace", h.WorkspaceID, "-o", "json")
+		if err != nil || !json.Valid([]byte(data)) {
+			t.Fatalf("workspace task list failed: %v: %s", err, stderr)
+		}
+		latency = append(latency, float64(time.Since(start))/float64(time.Millisecond))
+	}
+	select {
+	case err := <-profile:
+		t.Fatalf("CPU capture ended before the final lookup completed: %v", err)
+	default:
+	}
+	if err := <-profile; err != nil {
+		t.Fatal(err)
+	}
+	return latency
 }
 
 func requireWorkspaceProfileCatalog(t *testing.T, h *RuntimeHarness, id, server string) {

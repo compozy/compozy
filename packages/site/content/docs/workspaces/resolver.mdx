@@ -339,3 +339,6 @@ what actually crossed.
 - [Agent Definitions](/docs/agents/definitions) documents the current `AGENT.md` parser.
 - [Skills Overview](/docs/skills) explains skill precedence after workspace resolution.
 - [Permissions](/docs/sessions/permissions#cross-workspace-access) documents the permission modes that decide cross-workspace requests.
+
+The CLI validates a managed caller against its session. It uses `GET /api/sessions/{id}?skip_mcp_summary=true` for this read.
+The daemon checks the selected profile and omits the optional MCP summary.

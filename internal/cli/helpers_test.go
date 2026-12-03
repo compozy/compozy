@@ -1346,6 +1346,10 @@ func (s *stubClient) GetSession(ctx context.Context, id string) (SessionRecord, 
 	return SessionRecord{}, errors.New("unexpected GetSession call")
 }
 
+func (s *stubClient) GetSessionForRouting(ctx context.Context, id string) (SessionRecord, error) {
+	return s.GetSession(ctx, id)
+}
+
 func (s *stubClient) GetSessionHealth(ctx context.Context, id string) (SessionHealthRecord, error) {
 	if s.getSessionHealthFn != nil {
 		return s.getSessionHealthFn(ctx, id)

@@ -43,3 +43,6 @@ With historical sessions present, resolve the workspace by ID, name, and nested 
 A registration read on HTTP or UDS accepts `registration_only=true` and returns the workspace fields.
 Run `compozy workspace info` with a profile that owns a session. Confirm that its detail still includes that session.
 Repeat the registration request with conflicting profile selectors. Expect HTTP 400.
+
+Run `task list --workspace <id>` with an active managed session identity. Compare its workspace with the operator result.
+Request the session by ID with `skip_mcp_summary=true`. Verify its ID, profile, and workspace, and verify the response omits `mcp_summary`.

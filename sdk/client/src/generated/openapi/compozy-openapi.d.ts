@@ -45669,6 +45669,8 @@ export interface operations {
       query?: {
         /** @description Include metadata-only session health when available */
         include_health?: boolean;
+        /** @description Omit the MCP summary when the caller only needs session metadata */
+        skip_mcp_summary?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

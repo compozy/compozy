@@ -8208,6 +8208,20 @@ func TestSessionMCPDetailAndScope(t *testing.T) {
 			*payload.Session.MCPSummary != reader.summary || reader.reads != 0 {
 			t.Fatalf("detail=%d %s, full reads=%d", response.Code, response.Body.String(), reader.reads)
 		}
+		response = performRequest(t, fixture.Engine, http.MethodGet, "/sessions/sess-mcp?skip_mcp_summary=true", nil)
+		var routing contract.SessionResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &routing); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != http.StatusOK || routing.Session.ID != info.ID || routing.Session.ProfileID != info.ProfileID ||
+			routing.Session.MCPSummary != nil || reader.summaryReads != 1 {
+			t.Fatalf("routing detail=%d %s, summary reads=%d", response.Code, response.Body.String(), reader.summaryReads)
+		}
+		info.Type = session.SessionTypeTriage
+		hidden := performRequest(t, fixture.Engine, http.MethodGet, "/sessions/sess-mcp?all_profiles=true&skip_mcp_summary=true", nil)
+		if hidden.Code != http.StatusNotFound || hidden.Body.Len() == 0 || reader.summaryReads != 1 {
+			t.Fatalf("triage routing detail=%d %s, summary reads=%d", hidden.Code, hidden.Body.String(), reader.summaryReads)
+		}
 	})
 	t.Parallel()
 	t.Run("Should omit waiting previews from app-token reads without mutating operator rows", func(t *testing.T) {
@@ -8441,7 +8455,8 @@ func (s *sessionMCPHandlerStub) CheckSessionMCP(_ context.Context, _ string, nam
 
 type sessionMCPSummaryHandlerStub struct {
 	*sessionMCPHandlerStub
-	summary session.MCPSummary
+	summary      session.MCPSummary
+	summaryReads int
 }
 
 var _ interface {
@@ -8449,5 +8464,6 @@ var _ interface {
 } = (*sessionMCPSummaryHandlerStub)(nil)
 
 func (s *sessionMCPSummaryHandlerStub) SessionMCPSummary(context.Context, string) (*session.MCPSummary, error) {
+	s.summaryReads++
 	return &s.summary, nil
 }

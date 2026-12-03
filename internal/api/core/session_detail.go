@@ -39,6 +39,11 @@ func (h *BaseHandlers) GetSessionByID(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	skipMCPSummary, err := parseBoolQuery(c, "skip_mcp_summary")
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
 	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, includeHealth)
 	if err != nil {
 		h.respondError(c, StatusForHeartbeatError(err), err)
@@ -49,9 +54,11 @@ func (h *BaseHandlers) GetSessionByID(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	if err := h.withSessionMCPSummary(c.Request.Context(), &payload); err != nil {
-		h.respondError(c, StatusForSessionError(err), err)
-		return
+	if !skipMCPSummary {
+		if err := h.withSessionMCPSummary(c.Request.Context(), &payload); err != nil {
+			h.respondError(c, StatusForSessionError(err), err)
+			return
+		}
 	}
 
 	c.JSON(http.StatusOK, contract.SessionResponse{Session: payload})

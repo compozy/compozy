@@ -2356,9 +2356,10 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 				case "other_model":
 					model.ModelID = "other"
 				}
+				service := &recordingModelCatalogService{models: []modelcatalog.Model{model}}
 				catalog, err := newModelCatalogRuntime(
 					t.Context(),
-					&recordingModelCatalogService{models: []modelcatalog.Model{model}},
+					service,
 					slog.Default(), h.now, time.Second,
 				)
 				if err != nil {
@@ -2375,6 +2376,10 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 					ProviderID: target.TriageProvider, ExecutionContext: scope,
 				}); err != nil {
 					t.Fatal(err)
+				}
+				wantRead := mode != "other_workspace" && mode != "other_profile"
+				if read := service.lastList.View == modelcatalog.CatalogViewAll; read != wantRead {
+					t.Fatalf("read model catalog = %v, want %v", read, wantRead)
 				}
 			}
 			after, err := repo.WakeState(t.Context(), h.instance.ID)

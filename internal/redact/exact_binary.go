@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"net/url"
@@ -42,18 +43,21 @@ func (s *SecretSnapshot) ExactBinaryJSON(raw json.RawMessage) (json.RawMessage, 
 
 // NeedsBinaryJSONRedaction reports whether any JSON string requires redaction under this snapshot.
 func (s *SecretSnapshot) NeedsBinaryJSONRedaction(raw json.RawMessage) (bool, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
+	// Inspect every member, including shadowed names, with the original UTF-8 replacement rules.
+	decoder := jsontext.NewDecoder(bytes.NewBuffer(raw), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
 	for {
-		token, err := decoder.Token()
+		token, err := decoder.ReadToken()
 		if errors.Is(err, io.EOF) {
 			return false, nil
 		}
 		if err != nil {
 			return false, err
 		}
-		if value, ok := token.(string); ok && s.ExactBinaryString(value) != value {
-			return true, nil
+		if token.Kind() == jsontext.KindString {
+			value := token.String()
+			if s.ExactBinaryString(value) != value {
+				return true, nil
+			}
 		}
 	}
 }

@@ -2,6 +2,8 @@
 
 - CLI workspace resolution, edit, and remove request the registration. Workspace info requests the full detail for the selected profile.
 - Registration reads validate the root and workspace identity without loading runtime config, agents, or skills.
+- The exact-ID session read accepts `skip_mcp_summary=true`. CLI identity and routing reads keep the same session, profile, and triage visibility checks.
+- Heartbeat recovery selects eligible configuration rejections before it reads the scoped model catalog. The database schema stays compatible.
 - HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
 - Full detail uses hydrated ancestry within the requested workspace and profile. It consults durable ancestry for missing parents.
 - Hosted native tools and external tools use one registry index per projection. Current availability, authorization, and redaction still determine the advertised tools.

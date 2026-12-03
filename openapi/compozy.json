@@ -84090,6 +84090,14 @@
             }
           },
           {
+            "description": "Omit the MCP summary when the caller only needs session metadata",
+            "in": "query",
+            "name": "skip_mcp_summary",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",

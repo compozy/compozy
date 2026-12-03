@@ -67,12 +67,20 @@ func (c *daemonClient) ListSessions(ctx context.Context, query SessionListQuery)
 }
 
 func (c *daemonClient) GetSession(ctx context.Context, id string) (SessionRecord, error) {
+	return c.getSession(ctx, id, nil)
+}
+
+func (c *daemonClient) GetSessionForRouting(ctx context.Context, id string) (SessionRecord, error) {
+	return c.getSession(ctx, id, url.Values{"skip_mcp_summary": {"true"}})
+}
+
+func (c *daemonClient) getSession(ctx context.Context, id string, query url.Values) (SessionRecord, error) {
 	target, err := requirePathValue("session_id", id)
 	if err != nil {
 		return SessionRecord{}, err
 	}
 	var response contract.SessionResponse
-	if err := c.doJSON(ctx, http.MethodGet, "/api/sessions/"+url.PathEscape(target), nil, nil, &response); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/api/sessions/"+url.PathEscape(target), query, nil, &response); err != nil {
 		return SessionRecord{}, err
 	}
 	return response.Session, nil
@@ -92,7 +100,7 @@ func (c *daemonClient) sessionScopedPath(ctx context.Context, id string, suffix 
 }
 
 func (c *daemonClient) sessionWorkspaceRef(ctx context.Context, sessionID string) (string, error) {
-	record, err := c.GetSession(ctx, sessionID)
+	record, err := c.GetSessionForRouting(ctx, sessionID)
 	if err != nil {
 		return "", fmt.Errorf("cli: resolve session %q workspace: %w", sessionID, err)
 	}
