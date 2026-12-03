@@ -441,11 +441,3 @@ type SessionFailureHealthPayload struct {
 	CrashBundlePath string      `json:"crash_bundle_path,omitempty"`
 	UpdatedAt       time.Time   `json:"updated_at"`
 }
-
-// SessionFailurePayload is a daemon API value.
-type SessionFailurePayload struct {
-	Kind            FailureKind       `json:"kind"`
-	ReasonCode      FailureReasonCode `json:"reason_code,omitempty"`
-	Summary         string            `json:"summary,omitempty"`
-	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
-}
