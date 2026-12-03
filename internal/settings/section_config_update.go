@@ -111,9 +111,11 @@ func (s *service) updateAutomationSection(
 	if req.Automation == nil {
 		return MutationResult{}, validationError(errors.New("settings: automation section payload is required"))
 	}
-	changed := diffAutomationSettings(&cfg, *req.Automation)
+	desired := *req.Automation
+	desired.Timezone = automationTimezoneOverride(&cfg, desired)
+	changed := diffAutomationSettings(&cfg, desired)
 	return s.updateConfigSection(req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
-		return applyAutomationSettings(editor, *req.Automation)
+		return applyAutomationSettings(editor, desired)
 	})
 }
 

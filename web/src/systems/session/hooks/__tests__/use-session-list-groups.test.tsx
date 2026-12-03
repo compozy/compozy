@@ -41,6 +41,7 @@ import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/sess
 import { sessionCatalogOptions, sessionFacetsOptions } from "../../lib/session-catalog-options";
 import { useSessionListGroups, type SessionListGroupsInput } from "../use-session-list-groups";
 import { SESSION_LIST_MANUAL_SORT_NOTE, useSessionListView } from "../use-session-list-view";
+import { sessionListShelfStore } from "../../lib/session-list-shelf";
 import { useSessionSidebarState } from "../use-session-sidebar-state";
 import { useWorkspaceWorkingSessions } from "../use-workspace-working-sessions";
 
@@ -496,6 +497,53 @@ describe("useSessionListView", () => {
     expect(result.current.groupFilters).not.toHaveProperty("pinned");
     // The shelf is the window's (#1706): put it back for the next case.
     act(() => result.current.setShelf("active"));
+  });
+
+  // #2136: the Pinned shelf shows the pins alone, so it reads only the Pinned read: neither this
+  // computer's groups and rows nor a computer section's (whose view reads the same window shelf).
+  it("Should read only the pins on the Pinned shelf, here and in a computer's section", async () => {
+    const pinnedRow = { id: "pinned", pinned_at: "2026-11-18T09:00:00Z" };
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async query =>
+        (query?.pinned === "only"
+          ? { sessions: [pinnedRow], page: { has_more: false, limit: 100 } }
+          : { sessions: [], page: { has_more: false, limit: 100 } }) as never
+    );
+    const scopeId = "w-2136-pinned";
+    sessionListShelfStore.trigger.shelfChanged({ scopeId, shelf: "pinned" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const withClient = clientWrapper(client);
+    const inWindow = ({ children }: { children: ReactNode }) =>
+      createElement(
+        WindowScopeContext,
+        { value: scopeId },
+        createElement(withClient, null, children)
+      );
+
+    const local = renderHook(() => useSessionListView(), { wrapper: inWindow });
+    const section = renderHook(
+      () =>
+        useSessionListView({
+          computerId: "cmp_devbox",
+          workspaces: [{ id: "ws_r1", name: "Alpha" }],
+          multiComputer: true,
+          includePinned: false,
+        }),
+      { wrapper: inWindow }
+    );
+
+    await waitFor(() => expect(local.result.current.pinned?.sessions).toEqual([pinnedRow]));
+    expect(local.result.current.shelf).toBe("pinned");
+    expect(section.result.current.shelf).toBe("pinned");
+    expect(section.result.current.pinned).toBeUndefined();
+    const pages = vi.mocked(fetchSessionCatalogPage).mock.calls;
+    expect(pages.length).toBeGreaterThan(0);
+    expect(pages.every(([query]) => query?.pinned === "only")).toBe(true);
+    expect(pages.some(([, , computerId]) => computerId === "cmp_devbox")).toBe(false);
+    expect(local.result.current.groups).toEqual([]);
+    expect(section.result.current.groups).toEqual([]);
+
+    act(() => sessionListShelfStore.trigger.shelfChanged({ scopeId, shelf: "active" }));
   });
 
   it("W-11: Should render a stored project grouping flat inside one project without rewriting it", async () => {

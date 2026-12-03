@@ -12,6 +12,7 @@ const boundedClarification: ClarificationPending = {
   request_id: "req-release-path",
   question: "Which release path should the payout migration use?",
   choices: ["Canary", "Immediate", "Hold for review"],
+  choices_only: true,
   asked_at: "2026-07-19T20:00:00Z",
   deadline: "2026-07-19T20:05:00Z",
 };
@@ -22,6 +23,7 @@ const freeTextClarification: ClarificationPending = {
   request_id: "req-release-name",
   question: "What should the release be called?",
   choices: [],
+  choices_only: false,
   asked_at: "2026-07-19T20:00:00Z",
   deadline: "2026-07-19T20:10:00Z",
 };
@@ -50,9 +52,13 @@ const multilineClarification: ClarificationPending = {
     "Confirm?",
   ].join("\n"),
   choices: ["Yes, create it", "Change settings", "Cancel"],
+  choices_only: true,
   asked_at: "2026-07-19T20:00:00Z",
   deadline: "2026-07-19T20:05:00Z",
 };
+
+const freeTextWithChoices: ClarificationPending = { ...boundedClarification, choices_only: false };
+const choicesOnly: ClarificationPending = { ...boundedClarification, choices_only: true };
 
 const meta: Meta<typeof ClarificationDock> = {
   title: "systems/session/components/ClarificationDock",
@@ -91,6 +97,9 @@ type Story = StoryObj<typeof meta>;
 export const BoundedChoices: Story = {
   args: { clarification: boundedClarification },
 };
+
+export const FreeTextWithChoices: Story = { args: { clarification: freeTextWithChoices } };
+export const ChoicesOnly: Story = { args: { clarification: choicesOnly } };
 
 export const FreeText: Story = {
   args: { clarification: freeTextClarification },

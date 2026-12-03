@@ -29,8 +29,7 @@ export function useSettingsAutomationPage() {
     });
   };
 
-  const isDirty =
-    envelope && draft ? JSON.stringify(envelope.config) !== JSON.stringify(draft) : false;
+  const isDirty = envelope && draft ? !sameAutomationConfig(envelope.config, draft) : false;
 
   const handleReset = () => {
     if (envelope) {
@@ -78,5 +77,29 @@ export function useSettingsAutomationPage() {
     lastAppliedLabel,
     handleRetry,
     restart: page.restart,
+  };
+}
+
+/**
+ * Compares automation drafts by value. The daemon omits `timezone_inherited` when it is false and
+ * a draft edit can add it in another key position, so the raw JSON of a saved draft can differ.
+ */
+function sameAutomationConfig(left: AutomationConfig, right: AutomationConfig): boolean {
+  return (
+    JSON.stringify(canonicalAutomationConfig(left)) ===
+    JSON.stringify(canonicalAutomationConfig(right))
+  );
+}
+
+function canonicalAutomationConfig(config: AutomationConfig) {
+  return {
+    enabled: config.enabled,
+    timezone: config.timezone,
+    timezone_inherited: Boolean(config.timezone_inherited),
+    max_concurrent_jobs: config.max_concurrent_jobs,
+    default_fire_limit: {
+      max: config.default_fire_limit.max,
+      window: config.default_fire_limit.window,
+    },
   };
 }

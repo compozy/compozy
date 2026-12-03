@@ -39,6 +39,7 @@ type defaultsOverlay struct {
 	Provider        *string `toml:"provider"`
 	Model           *string `toml:"model"`
 	ReasoningEffort *string `toml:"reasoning_effort"`
+	Timezone        *string `toml:"timezone"`
 }
 
 type agentsOverlay struct {

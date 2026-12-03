@@ -96,6 +96,29 @@ describe("useSettingsAutomationPage", () => {
     expect(result.current.isDirty).toBe(false);
   });
 
+  // #2126: the daemon omits timezone_inherited when false, and choosing a zone in the picker adds
+  // the key in another position; a draft equal in value to the server copy must not stay dirty.
+  it("Should treat an omitted timezone_inherited and key order as unchanged", async () => {
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsAutomationPage(), { wrapper });
+
+    await waitFor(() => expect(result.current.draft).toBeTruthy());
+
+    act(() => {
+      result.current.setDraft(current =>
+        current ? { ...current, timezone: "UTC", timezone_inherited: false } : current
+      );
+    });
+    expect(result.current.isDirty).toBe(false);
+
+    act(() => {
+      result.current.setDraft(current =>
+        current ? { ...current, timezone_inherited: true } : current
+      );
+    });
+    expect(result.current.isDirty).toBe(true);
+  });
+
   it("save persists draft via the mutation and stores the restart-required applied label", async () => {
     vi.mocked(updateSettingsAutomation).mockResolvedValue({
       section: "automation",

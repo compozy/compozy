@@ -1158,10 +1158,42 @@
         ],
         "type": "object"
       },
+      "AgentClockPayload": {
+        "properties": {
+          "now": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "utc_offset": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "now",
+          "timezone",
+          "utc_offset"
+        ],
+        "type": "object"
+      },
       "AgentContextPayload": {
         "properties": {
           "capabilities": {
             "$ref": "#/components/schemas/AgentCapabilitySectionPayload"
+          },
+          "clock": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentClockPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "limits": {
             "$ref": "#/components/schemas/AgentLimitsPayload"
@@ -6090,6 +6122,9 @@
             },
             "type": "array"
           },
+          "choices_only": {
+            "type": "boolean"
+          },
           "deadline": {
             "format": "date-time",
             "nullable": true,
@@ -6108,6 +6143,7 @@
         "required": [
           "agent_name",
           "asked_at",
+          "choices_only",
           "deadline",
           "question",
           "request_id",
@@ -34414,6 +34450,9 @@
           },
           "timezone": {
             "type": "string"
+          },
+          "timezone_inherited": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -34487,6 +34526,9 @@
             "type": "boolean"
           },
           "host_timezone": {
+            "type": "string"
+          },
+          "inherited_timezone": {
             "type": "string"
           },
           "job_enabled": {
@@ -34741,6 +34783,15 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "fallback_timezone": {
+            "type": "string"
+          },
+          "fallback_timezone_source": {
+            "type": "string"
+          },
+          "host_timezone": {
+            "type": "string"
           },
           "http_host": {
             "type": "string"
@@ -35013,6 +35064,10 @@
           },
           "terminal": {
             "$ref": "#/components/schemas/SettingsTerminalPayload"
+          },
+          "timezone": {
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -35819,6 +35874,36 @@
         ],
         "type": "object"
       },
+      "SettingsMCPAuthRefreshFailurePayload": {
+        "properties": {
+          "attempts": {
+            "type": "integer"
+          },
+          "class": {
+            "type": "string"
+          },
+          "grant_rejected": {
+            "type": "boolean"
+          },
+          "http_status": {
+            "type": "integer"
+          },
+          "oauth_error": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempts",
+          "class",
+          "grant_rejected",
+          "occurred_at"
+        ],
+        "type": "object"
+      },
       "SettingsMCPAuthStatusPayload": {
         "properties": {
           "auth_type": {
@@ -35840,6 +35925,19 @@
           },
           "issuer": {
             "type": "string"
+          },
+          "last_refresh_failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsMCPAuthRefreshFailurePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "owner": {
             "type": "string"

@@ -156,6 +156,14 @@ type AgentContextProvenancePayload struct {
 	Source      string    `json:"source"`
 }
 
+// AgentClockPayload tells the agent the user's time zone and local time. Other
+// context timestamps stay UTC; agents convert them with this zone.
+type AgentClockPayload struct {
+	Timezone  string `json:"timezone"`
+	UTCOffset string `json:"utc_offset"`
+	Now       string `json:"now"`
+}
+
 // AgentMePayload is the compact caller state returned by `/agent/me`.
 type AgentMePayload struct {
 	Self             AgentIdentityPayload         `json:"self"`
@@ -177,6 +185,7 @@ type AgentContextPayload struct {
 	Capabilities AgentCapabilitySectionPayload `json:"capabilities"`
 	Limits       AgentLimitsPayload            `json:"limits"`
 	Provenance   AgentContextProvenancePayload `json:"provenance"`
+	Clock        *AgentClockPayload            `json:"clock,omitempty"`
 }
 
 // AgentSpawnRequest asks the daemon to create a narrowed child session.

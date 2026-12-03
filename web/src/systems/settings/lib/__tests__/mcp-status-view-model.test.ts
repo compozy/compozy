@@ -594,3 +594,45 @@ describe("summarizeMCPStatus", () => {
     expect(composeMCPRowStatus(entry).summary).toEqual(expected);
   });
 });
+
+describe("ended sign-in", () => {
+  // Invariant: a grant the provider ended asks for a new sign-in with its reason, while a failed
+  // renewal that is still retrying keeps its existing label.
+  const failure = {
+    class: "token_endpoint",
+    http_status: 400,
+    oauth_error: "token_inactive",
+    grant_rejected: true,
+    attempts: 8,
+    occurred_at: "2026-12-02T19:22:30Z",
+  };
+
+  it("asks for a new sign-in and names the provider's status and code", () => {
+    const entry = makeEntry({
+      transport: "http",
+      auth: oauthConfig(),
+      authStatus: { status: "needs_login", last_refresh_failure: failure },
+      runtimeStatus: { state: "auth_refresh_failed", probe: "skipped" },
+    });
+    expect(summarizeMCPStatus(entry)).toEqual({
+      label: "Sign-in ended",
+      tone: "warning",
+      code: "The provider ended this sign-in (HTTP 400 token_inactive). Sign in again.",
+    });
+    expect(authorizeLabel(entry)).toBe("Reauthorize");
+  });
+
+  it("keeps the needs sign-in label while renewal can still recover", () => {
+    const entry = makeEntry({
+      transport: "http",
+      auth: oauthConfig(),
+      authStatus: {
+        status: "needs_login",
+        last_refresh_failure: { ...failure, grant_rejected: false },
+      },
+      runtimeStatus: { state: "auth_required", probe: "skipped" },
+    });
+    expect(summarizeMCPStatus(entry)).toEqual({ label: "Needs sign-in", tone: "warning" });
+    expect(authorizeLabel(entry)).toBe("Sign in");
+  });
+});

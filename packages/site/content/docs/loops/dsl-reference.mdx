@@ -173,13 +173,13 @@ Four action kinds are reserved; every other action `kind` is a literal **tool ID
 (`compozy__*`, `ext__*`, or `mcp__*`) resolved through the runtime tool registry — so every native,
 extension, and MCP tool is a Loop action for free.
 
-| Kind        | Params                                                                                                                                         |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `run-agent` | `agent` (required), `prompt` (required), `output_schema?`, `cwd?`, `runtime?`, `allowed_tools?`, `max_turns?`                                  |
-| `run-loop`  | `loop` (name), `inputs?`, `config_overrides?`, `mode: await` (default, parks in `awaiting_child`) or `detach` (returns `{loop_run_id}`)        |
-| `transform` | `map` — each entry is `{from: <ns path>}`, `{value: <literal>}`, or `{template: "{{ }}"}`                                                      |
-| `goal`      | `agent`, `objective`, `judge`, `max_turns`, `on_exhausted?`, `output_schema`, `runtime?`; see the [Goal node reference](/docs/loops/goal-node) |
-| any tool ID | `params` = the tool's own input schema, template-interpolated; optional `harvest`                                                              |
+| Kind        | Params                                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `run-agent` | `agent` (required), `prompt` (required), `output_schema?`, `cwd?`, `runtime?`, `allowed_tools?`, `max_turns?`, `await_subagents?`, `await_timeout_ms?` |
+| `run-loop`  | `loop` (name), `inputs?`, `config_overrides?`, `mode: await` (default, parks in `awaiting_child`) or `detach` (returns `{loop_run_id}`)                |
+| `transform` | `map` — each entry is `{from: <ns path>}`, `{value: <literal>}`, or `{template: "{{ }}"}`                                                              |
+| `goal`      | `agent`, `objective`, `judge`, `max_turns`, `on_exhausted?`, `output_schema`, `runtime?`; see the [Goal node reference](/docs/loops/goal-node)         |
+| any tool ID | `params` = the tool's own input schema, template-interpolated; optional `harvest`                                                                      |
 
 A detached `run-loop` returns `{loop_run_id}`. An awaited `run-loop` without `produces` keeps
 the existing scalar terminal output (`child_loop_status:done` or `child_loop_status:no-op`). To
@@ -195,6 +195,10 @@ After the child ends successfully, `nodes.<id>.output.loop_run_id` is its exact 
 `nodes.<id>.output.status` is `done` or `no-op`. A detached node may declare only
 `loop_run_id: string`. Validation rejects other `run-loop` output declarations before execution.
 Existing runs keep their pinned definitions and stored results.
+
+Set `await_subagents: true` to keep the node running until its host-mediated subagents settle. The default is `false`. Provider-native subagents are excluded. `await_timeout_ms` defaults to `0`, which uses the node or run timeout; a positive value sets a shorter wait, bounded by that timeout. Negative values are invalid. If neither timeout exists, the wait is bounded to 30 minutes.
+
+When enabled, the result adds `subagents` (an array of objects containing only `id`, `status`, and `tokens_used`), `subagents_complete`, and `await_timed_out`. These are reserved result keys and `output_schema` may not declare them. A failed child makes `subagents_complete` false without failing the node. A timeout returns current states; when the node finalizes, its bound parent session stops and that session's governed children stop with it. No subagents yields an empty array and `subagents_complete: true`. Structured output retains its fields alongside the aggregate keys.
 
 A `run-agent` node with an `output_schema` publishes typed output, so the next node can reference
 `nodes.<id>.output.<field>` — the type-safe chaining pattern.

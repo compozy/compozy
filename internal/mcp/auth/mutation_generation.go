@@ -23,15 +23,21 @@ type MutationGeneration struct {
 }
 
 type targetMutationGeneration struct {
-	mu                       sync.Mutex
-	value                    uint64
-	revision                 uint64
-	refreshGate              chan struct{}
-	refreshGeneration        uint64
-	refreshAttempts          int
+	mu       sync.Mutex
+	value    uint64
+	revision uint64
+	// credentialRevision changes only with credential state; failure records bump revision alone.
+	credentialRevision uint64
+	refreshGate        chan struct{}
+	refreshGeneration  uint64
+	refreshAttempts    int
+	// refreshRejections counts consecutive limit-eligible rejections; see ambiguousRejectionAttempts.
+	refreshRejections        int
 	refreshRetryAt           time.Time
 	refreshCanUseAccessToken bool
 	remoteRejected           bool
+	// refreshFailure is the latest failed renewal of the current grant; a new grant or logout clears it.
+	refreshFailure *RefreshFailure
 }
 
 // NewMutationGeneration constructs a process-wide token mutation coordinator.
@@ -61,7 +67,20 @@ func (g *MutationGeneration) Revision(target Target) (uint64, error) {
 	return generation.revision, nil
 }
 
-// ReadAtRevision retries a credential observation if the target changes during the read.
+// CredentialRevision changes only when credential state changes, never for a recorded refresh failure.
+// RejectIfCurrent compares against it, so a retry failure cannot hide a resource's 401.
+func (g *MutationGeneration) CredentialRevision(target Target) (uint64, error) {
+	generation, err := g.forTarget(target)
+	if err != nil {
+		return 0, err
+	}
+	generation.mu.Lock()
+	defer generation.mu.Unlock()
+	return generation.credentialRevision, nil
+}
+
+// ReadAtRevision retries a credential observation if the target changes during the read and returns
+// the credential revision it observed.
 func (g *MutationGeneration) ReadAtRevision[T any](
 	ctx context.Context,
 	target Target,
@@ -80,6 +99,10 @@ func (g *MutationGeneration) ReadAtRevision[T any](
 		if err != nil {
 			return zero, 0, err
 		}
+		credential, err := g.CredentialRevision(target)
+		if err != nil {
+			return zero, 0, err
+		}
 		value, readErr := read()
 		if errors.Is(readErr, context.Canceled) || errors.Is(readErr, context.DeadlineExceeded) {
 			return zero, 0, readErr
@@ -89,12 +112,13 @@ func (g *MutationGeneration) ReadAtRevision[T any](
 			return zero, 0, err
 		}
 		if before == after {
-			return value, before, readErr
+			return value, credential, readErr
 		}
 	}
 }
 
-// RejectIfCurrent records a 401 for the observed credential without affecting a replacement login.
+// RejectIfCurrent records a 401 for the credential observed at a CredentialRevision without affecting
+// a replacement login.
 func (g *MutationGeneration) RejectIfCurrent(target Target, revision uint64) error {
 	generation, err := g.forTarget(target)
 	if err != nil {
@@ -102,12 +126,55 @@ func (g *MutationGeneration) RejectIfCurrent(target Target, revision uint64) err
 	}
 	generation.mu.Lock()
 	defer generation.mu.Unlock()
-	if generation.revision == revision && !generation.remoteRejected {
+	if generation.credentialRevision == revision && !generation.remoteRejected {
 		generation.remoteRejected = true
+		generation.revision++
+		generation.credentialRevision++
+		g.revision.Add(1)
+	}
+	return nil
+}
+
+// recordRefreshFailure publishes a failed renewal unless a login or logout replaced the grant meanwhile.
+func (g *MutationGeneration) recordRefreshFailure(target Target, expected uint64, failure *RefreshFailure) error {
+	generation, err := g.forTarget(target)
+	if err != nil {
+		return err
+	}
+	generation.mu.Lock()
+	defer generation.mu.Unlock()
+	if generation.value == expected {
+		generation.refreshFailure = failure.clone()
 		generation.revision++
 		g.revision.Add(1)
 	}
 	return nil
+}
+
+// forgetRefreshFailure drops the record after logout or removal; beginning a login keeps it.
+func (g *MutationGeneration) forgetRefreshFailure(target Target) error {
+	generation, err := g.forTarget(target)
+	if err != nil {
+		return err
+	}
+	generation.mu.Lock()
+	defer generation.mu.Unlock()
+	if generation.refreshFailure != nil {
+		generation.refreshFailure = nil
+		generation.revision++
+		g.revision.Add(1)
+	}
+	return nil
+}
+
+func (g *MutationGeneration) lastRefreshFailure(target Target) (*RefreshFailure, error) {
+	generation, err := g.forTarget(target)
+	if err != nil {
+		return nil, err
+	}
+	generation.mu.Lock()
+	defer generation.mu.Unlock()
+	return generation.refreshFailure.clone(), nil
 }
 
 func (g *MutationGeneration) remotelyRejected(target Target) (bool, error) {
@@ -130,6 +197,7 @@ func (g *MutationGeneration) Advance(target Target) (uint64, error) {
 	defer generation.mu.Unlock()
 	generation.value++
 	generation.revision++
+	generation.credentialRevision++
 	g.revision.Add(1)
 	return generation.value, nil
 }
@@ -138,6 +206,7 @@ func (g *MutationGeneration) commitIfCurrent(
 	target Target,
 	expected uint64,
 	replacesAccess bool,
+	failure *RefreshFailure,
 	commit func() error,
 ) (bool, error) {
 	generation, err := g.forTarget(target)
@@ -153,9 +222,12 @@ func (g *MutationGeneration) commitIfCurrent(
 		return false, err
 	}
 	if replacesAccess {
+		// Replacing access material settles the renewal: success clears the failure, rejection records it.
 		generation.remoteRejected = false
+		generation.refreshFailure = failure.clone()
 	}
 	generation.revision++
+	generation.credentialRevision++
 	g.revision.Add(1)
 	return true, nil
 }
@@ -180,8 +252,10 @@ func (g *MutationGeneration) CommitAndAdvanceIfCurrent(
 		return false, err
 	}
 	generation.remoteRejected = false
+	generation.refreshFailure = nil
 	generation.value++
 	generation.revision++
+	generation.credentialRevision++
 	g.revision.Add(1)
 	return true, nil
 }

@@ -130,6 +130,14 @@ describe("settings openapi contract", () => {
           expires_at?: string | null;
           inherited?: boolean;
           issuer?: string;
+          last_refresh_failure?: {
+            attempts: number;
+            class: string;
+            grant_rejected: boolean;
+            http_status?: number;
+            oauth_error?: string;
+            occurred_at: string;
+          } | null;
           profile?: string;
           refreshable: boolean;
           remote_url?: string;

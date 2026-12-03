@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/api/requestorigin"
+
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/apptoken"
@@ -34,15 +36,25 @@ func TestCanonicalHostNormalizesBoundHostPorts(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				got := canonicalHost(tt.raw)
+				got := requestorigin.CanonicalHost(tt.raw)
 				if got != tt.want {
-					t.Fatalf("canonicalHost(%q) = %q, want %q", tt.raw, got, tt.want)
+					t.Fatalf("requestorigin.CanonicalHost(%q) = %q, want %q", tt.raw, got, tt.want)
 				}
-				if isLoopbackHost(got) != tt.loopback {
-					t.Fatalf("isLoopbackHost(%q) = %v, want %v", got, isLoopbackHost(got), tt.loopback)
+				if requestorigin.IsLoopbackHost(got) != tt.loopback {
+					t.Fatalf(
+						"requestorigin.IsLoopbackHost(%q) = %v, want %v",
+						got,
+						requestorigin.IsLoopbackHost(got),
+						tt.loopback,
+					)
 				}
-				if isWildcardHost(got) != tt.wildcard {
-					t.Fatalf("isWildcardHost(%q) = %v, want %v", got, isWildcardHost(got), tt.wildcard)
+				if requestorigin.IsWildcardHost(got) != tt.wildcard {
+					t.Fatalf(
+						"requestorigin.IsWildcardHost(%q) = %v, want %v",
+						got,
+						requestorigin.IsWildcardHost(got),
+						tt.wildcard,
+					)
 				}
 			})
 		}
@@ -328,6 +340,12 @@ func TestLoopbackGuardsHandleBoundHostPorts(t *testing.T) {
 			name:       "Should allow loopback host with port",
 			boundHost:  "127.0.0.1:2123",
 			wantStatus: http.StatusNoContent,
+		},
+		{
+			name:       "Should block non-loopback bind",
+			boundHost:  "192.0.2.1:2123",
+			wantStatus: http.StatusForbidden,
+			wantError:  errLoopbackAPIRequired.Error(),
 		},
 		{
 			name:       "Should block wildcard host with port",

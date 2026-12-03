@@ -82,6 +82,8 @@ type Deps struct {
 	CompactionBoundary func(context.Context, string) (*int64, error)
 	Subagents          func() SubagentProvider
 	Now                func() time.Time
+	// Timezone returns the user's IANA zone for the clock section; nil omits the section.
+	Timezone func() string
 
 	SectionLimit int
 
@@ -107,6 +109,7 @@ type Service struct {
 	compactionBoundary func(context.Context, string) (*int64, error)
 	subagents          func() SubagentProvider
 	now                func() time.Time
+	timezone           func() string
 	sectionLimit       int
 
 	workspaceResolver     WorkspaceResolver
@@ -141,6 +144,7 @@ func NewService(deps Deps) *Service {
 		compactionBoundary:    deps.CompactionBoundary,
 		subagents:             deps.Subagents,
 		now:                   now,
+		timezone:              deps.Timezone,
 		sectionLimit:          limit,
 		workspaceResolver:     deps.WorkspaceResolver,
 		workspaceResolverFunc: deps.WorkspaceResolverFunc,

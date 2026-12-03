@@ -96,6 +96,15 @@ const subagentDelegateInputSchema = `{
             ],
             "additionalProperties": false
           }
+        },
+        "runtime_policy": {
+          "type": "string",
+          "enum": [
+            "inherit",
+            "pinned"
+          ],
+          "default": "inherit",
+          "description": "pinned resolves the agent's configured runtime or fails with runtime_unpinned."
         }
       },
       "required": [],

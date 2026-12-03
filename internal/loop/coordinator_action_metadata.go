@@ -22,6 +22,7 @@ type coordinatorActionRunMetadata struct {
 	DeathCheckpoint     *DeathResumeCheckpoint `json:"death_resume_checkpoint,omitzero"`
 	ReviewedParamsRef   string                 `json:"reviewed_params_ref,omitempty"`
 	OutputSchema        dsl.Schema             `json:"output_schema,omitempty"`
+	AwaitSubagents      bool                   `json:"await_subagents,omitempty"`
 }
 
 func parseCoordinatorActionRunMetadata(raw json.RawMessage) (coordinatorActionRunMetadata, error) {

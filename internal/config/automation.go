@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	automationpkg "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/vault"
@@ -107,11 +106,8 @@ func (c AutomationConfig) Validate() error {
 }
 
 func (c AutomationConfig) validateWithEnv(lookup envLookup) error {
-	if strings.TrimSpace(c.Timezone) == "" {
-		return errors.New("automation.timezone is required")
-	}
-	if _, err := time.LoadLocation(strings.TrimSpace(c.Timezone)); err != nil {
-		return fmt.Errorf("automation.timezone is invalid: %w", err)
+	if err := ValidateTimezone(configAutomationTimezonePath, c.Timezone); err != nil {
+		return err
 	}
 	if c.MaxConcurrentJobs <= 0 {
 		return fmt.Errorf("automation.max_concurrent_jobs must be positive: %d", c.MaxConcurrentJobs)

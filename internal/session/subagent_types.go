@@ -54,6 +54,12 @@ type SubagentActor struct {
 	Caller *SubagentCaller // set when Kind == "agent"
 }
 
+// Subagent runtime policies.
+const (
+	RuntimePolicyInherit = "inherit"
+	RuntimePolicyPinned  = "pinned"
+)
+
 // SubagentTarget is the requested (or resolved) runtime of a subagent.
 type SubagentTarget struct {
 	Agent           string
@@ -62,6 +68,10 @@ type SubagentTarget struct {
 	ReasoningEffort string
 	Speed           string
 	ACPOptions      []acp.SessionConfigOptionSelection
+	// RuntimePolicy selects how the target runtime is resolved.
+	// Empty and "inherit" keep the caller-inheritance behavior; "pinned"
+	// requires the named agent's configured runtime.
+	RuntimePolicy string `json:",omitzero"`
 }
 
 // SubagentPermissionNarrowing narrows the caller's permission atoms. A nil list
@@ -102,10 +112,13 @@ type SubagentRequest struct {
 
 // SubagentAgentOption is one delegable agent in the capabilities payload.
 type SubagentAgentOption struct {
-	Name        string
-	Provider    string
-	CanDelegate bool
-	Constraints []string
+	Name            string
+	Provider        string
+	Model           string
+	ReasoningEffort string
+	Speed           string
+	CanDelegate     bool
+	Constraints     []string
 }
 
 // SubagentModelOption advertises model-specific runtime choices.

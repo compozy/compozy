@@ -11,6 +11,7 @@ import (
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
 
+	looppkg "github.com/compozy/compozy/internal/loop"
 	observepkg "github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
@@ -103,6 +104,7 @@ type HostAPIHandler struct {
 	observer         hostAPIObserver
 	skills           hostAPISkillsRegistry
 	modelCatalog     hostAPIModelCatalogService
+	loopRuns         hostAPILoopRunReader
 	workspaces       workspacepkg.RuntimeResolver
 	profiles         hostAPIProfileReader
 	resourceStore    resources.RawStore
@@ -130,6 +132,11 @@ type HostAPIHandler struct {
 }
 
 type hostAPIMethodFunc func(context.Context, json.RawMessage) (any, error)
+
+type hostAPILoopRunReader interface {
+	GetLoopRun(context.Context, looppkg.WorkspaceID, looppkg.RunID) (looppkg.Run, error)
+	ListLoopRuns(context.Context, looppkg.RunListQuery) ([]looppkg.Run, error)
+}
 
 type hostAPISessionManager interface {
 	Create(ctx context.Context, opts *session.CreateOpts) (*session.Session, error)

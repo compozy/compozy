@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderWithTopbar } from "@/test/render-with-topbar";
@@ -109,6 +109,7 @@ const envelope = {
     desktop: { editor_command: "" } as { editor_command: string } | undefined,
     session_timeout: "0s",
     idle_release_after: "30m0s" as string | undefined,
+    timezone: "" as string | undefined,
     terminal: {
       default_shell: "",
       shell_integration: true,
@@ -138,6 +139,9 @@ const envelope = {
     socket: "~/.compozy/daemon.sock",
     total_sessions: 12,
     uptime_seconds: 3600,
+    host_timezone: "America/Sao_Paulo",
+    fallback_timezone: "America/Sao_Paulo" as string | undefined,
+    fallback_timezone_source: "host" as string | undefined,
   },
 };
 
@@ -504,6 +508,89 @@ describe("GeneralSettingsPage", () => {
 
     fireEvent.change(input, { target: { value: "10m" } });
     expect(pageState.setDraft).toHaveBeenCalledTimes(1);
+  });
+
+  // Invariant: the global time zone row edits `defaults.timezone` (draft `timezone`). While it is
+  // unset the row shows the host-zone fallback; the machine shortcut pins the host zone.
+  it("Should write the machine time zone to the draft from the Time zone row", () => {
+    let nextDraft: Envelope["config"] = envelope.config;
+    pageState.setDraft.mockImplementation((update: SetStateAction<Envelope["config"] | null>) => {
+      const updated = typeof update === "function" ? update(envelope.config) : update;
+      if (updated !== null) nextDraft = updated;
+    });
+    render(<GeneralSettingsPage />);
+
+    expect(screen.getByRole("button", { name: "Your time zone" })).toHaveTextContent(
+      "America/Sao_Paulo (this machine)"
+    );
+    expect(
+      screen.getByText(
+        "Not set. Agents use this machine’s time zone (America/Sao_Paulo) and scheduled automations use UTC, unless Automation sets a zone."
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use this machine’s time zone (America/Sao_Paulo)" })
+    );
+    expect(nextDraft.timezone).toBe("America/Sao_Paulo");
+  });
+
+  // Invariant: a saved zone can be cleared from the picker; clearing sends "" so defaults.timezone
+  // is removed and the zone follows the host fallback.
+  it("Should clear the saved time zone to follow this machine", async () => {
+    const user = userEvent.setup();
+    const saved = { ...structuredClone(envelope.config), timezone: "Asia/Tokyo" };
+    pageState.draft = saved;
+    let nextDraft: Envelope["config"] = saved;
+    pageState.setDraft.mockImplementation((update: SetStateAction<Envelope["config"] | null>) => {
+      const updated = typeof update === "function" ? update(saved) : update;
+      if (updated !== null) nextDraft = updated;
+    });
+    render(<GeneralSettingsPage />);
+
+    await user.click(screen.getByRole("button", { name: "Your time zone" }));
+    await user.click(
+      await screen.findByRole("option", {
+        name: "Follow this machine’s time zone (America/Sao_Paulo)",
+      })
+    );
+    expect(nextDraft.timezone).toBe("");
+  });
+
+  // Invariant: with an automation.timezone override, the unset global zone falls back to that
+  // override, so the row and the clear option name it instead of the machine zone.
+  it("Should name the Automation fallback while the global zone is unset", async () => {
+    const user = userEvent.setup();
+    const runtime = {
+      ...envelope.runtime,
+      fallback_timezone: "Asia/Tokyo",
+      fallback_timezone_source: "automation",
+    };
+    pageState.envelope = { ...envelope, runtime };
+    render(<GeneralSettingsPage />);
+
+    expect(screen.getByRole("button", { name: "Your time zone" })).toHaveTextContent(
+      "Asia/Tokyo (from Automation)"
+    );
+    expect(
+      screen.getByText(
+        "Not set. Agents and scheduled automations use the Automation time zone (Asia/Tokyo)."
+      )
+    ).toBeInTheDocument();
+
+    const saved = { ...structuredClone(envelope.config), timezone: "Europe/Paris" };
+    pageState.draft = saved;
+    let nextDraft: Envelope["config"] = saved;
+    pageState.setDraft.mockImplementation((update: SetStateAction<Envelope["config"] | null>) => {
+      const updated = typeof update === "function" ? update(saved) : update;
+      if (updated !== null) nextDraft = updated;
+    });
+    cleanup();
+    render(<GeneralSettingsPage />);
+    await user.click(screen.getByRole("button", { name: "Your time zone" }));
+    await user.click(
+      await screen.findByRole("option", { name: "Use default (Asia/Tokyo, from Automation)" })
+    );
+    expect(nextDraft.timezone).toBe("");
   });
 
   it("shows the disabled sampling value when the interval is 0s", () => {

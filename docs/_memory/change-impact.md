@@ -61,6 +61,33 @@ Owner: Windows desktop implementation, branch `feat/windows-desktop`.
 
 # Compozy Change Impact
 
+## Global time zone and agent clock (GH-2126)
+
+- **CLI / native tools:** `compozy config get|set|unset defaults.timezone` and `compozy__config_*`
+  accept the new key at user scope only; a profile or workspace write is refused with `--scope user`.
+  Both zone keys validate the written document's own value before layers merge, so a valid higher
+  layer cannot hide an invalid user value. `config get automation.timezone` keeps reporting the
+  effective schedule zone (`UTC` for a config without either key), translated in the admin projection.
+- **HTTP / UDS:** additive only. `/agent/context` gains optional `clock`; `GET|PATCH
+  /api/settings/general` gains optional `config.timezone` (omit keeps, `""` clears) and
+  `runtime.host_timezone`; `/api/settings/automation` keeps `config.timezone` as the effective zone
+  and gains `config.timezone_inherited` (true clears the override on update) and
+  `runtime.inherited_timezone`. An older client that sends back an unchanged zone keeps it inherited;
+  a different zone becomes the override. OpenAPI and generated clients co-ship.
+- **Configuration and compatibility:** `defaults.timezone` is restart-required like `defaults.*`: the
+  agent clock and schedules both pick it up when the daemon restarts. A profile or workspace overlay
+  value is ignored with a warning.
+  Schedules resolve `automation.timezone`, then `defaults.timezone`, then `UTC`; agents resolve
+  `defaults.timezone`, then `automation.timezone`, then the host zone, then `UTC`. New user configs
+  write `defaults.timezone`; existing files are never rewritten, so no schedule shifts on upgrade.
+  Hooks and extension contracts are unchanged.
+- **Isolation:** the zone is user-scope config read from the daemon's active config; no workspace or
+  profile data crosses scopes.
+- **Web, docs, official skill:** Settings › General gains Time zone; Settings › Automation shows the
+  inherited zone and clears overrides with the shared `TimezonePicker`. The config reference,
+  automation schedules page, and `skills/compozy/references/{configuration,tools-and-skills}.md`
+  describe the keys and the clock block. QA owner: `TA-web-automations-shell-entry`.
+
 ## Sessions by computer
 
 - **CLI, HTTP, and UDS.** `compozy config get|set shell.sessions.computers` manages the global default.
@@ -7250,3 +7277,19 @@ Owner: [#1887](https://github.com/compozy/compozy/issues/1887).
   `compozy computer rename local`; peers and the hosted browser read the Cloud name. The official
   `computers.md` reference, the controller, remote-host, and account security docs, the glossary
   Device entry, `RT-computers-rename`, and a release-note fragment describe the behavior.
+
+## Loop run usage Host API — 2026-12-02
+
+Owner: `run-usage`.
+
+- **Extensibility and hooks.** Adds the read-only extension Host API method `loops/usage`, protected
+  by the new `loop:read` consent. It reports the measured usage of a workspace-scoped run and its
+  direct children; no hook, config key, native tool, or CLI surface changes.
+- **Workspace isolation and state.** The handler resolves and binds `workspace_id` before reading.
+  Foreign runs remain not found. It uses the existing `loop_runs.parent_loop_run_id` column through
+  the run-list filter; there is no schema or migration change. Missing child reads make the result
+  incomplete and are not estimated into totals.
+- **SDK, docs and QA.** The Host API catalogue adds `HostAPIMethodLoopsUsage`; code generation must
+  update the protocol constants, method aliases and registry, and generated Go/TypeScript SDK maps.
+  Extension permissions and Loop running docs describe the method. Handler coverage owns self,
+  nested, missing-child, foreign-workspace, and no-children cases.

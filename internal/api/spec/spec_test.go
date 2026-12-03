@@ -3399,6 +3399,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		}
 		// otel-telemetry-export: status reports per-signal OpenTelemetry export health.
 		addOTelStatusSchema(t, baseline)
+		// clarify-text: the pending clarification payload discloses whether free text is accepted.
+		addClarifyChoicesOnlyField(t, baseline)
 		doc, err := Document()
 		if err != nil {
 			t.Fatalf("Document: %v", err)
@@ -3502,6 +3504,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionCatalogPageWorkingSchema(t, baseline)
 		addDaemonReadinessSchema(t, baseline, current)
 		addSubagentRemovedStreamEvent(t, baseline, current)
+		// #2127: MCP auth status gains the optional last_refresh_failure record.
+		addMCPAuthLastRefreshFailureSchema(t, baseline, newComponents)
 		// #1644: session payloads name the parent a continued child is listed under.
 		if addSessionTreeParentSchema(baseline) == 0 {
 			t.Fatal("approved tree_parent_session_id addition: no historical session schemas found")
@@ -3582,6 +3586,35 @@ func addMarketplacePluginCatalogSchemas(value any) {
 		slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		node["required"] = required
 	}
+}
+
+// addClarifyChoicesOnlyField approves the always-present flag that tells the operator
+// whether a pending clarification accepts free text or only a listed choice.
+func addClarifyChoicesOnlyField(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	node := baseline
+	for _, key := range []string{
+		"paths", "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications", "get",
+		"responses", "200", "content", "application/json", "schema", "properties", "clarifications", "items",
+	} {
+		next, ok := node[key].(map[string]any)
+		if !ok {
+			t.Fatalf("approved choices_only addition: missing object %q", key)
+		}
+		node = next
+	}
+	properties, ok := node["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("approved choices_only addition: clarification item has no properties")
+	}
+	if _, exists := properties["choices_only"]; exists {
+		t.Fatal("choices_only already exists in the historical clarification baseline")
+	}
+	properties["choices_only"] = map[string]any{"type": "boolean"}
+	required, _ := node["required"].([]any)
+	required = append(required, "choices_only")
+	slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
+	node["required"] = required
 }
 
 func addBoundarySteerDelivery(value any) int {
@@ -5954,6 +5987,42 @@ func addSessionLaterSchemas(value any) int {
 
 // addSessionTreeParentSchema adds the optional tree_parent_session_id to every session payload
 // (the schemas carrying parent_title); existing fields and required sets stay unchanged.
+func addMCPAuthLastRefreshFailureSchema(t *testing.T, baseline map[string]any, newComponents map[string]any) {
+	t.Helper()
+	const failureSchema = "SettingsMCPAuthRefreshFailurePayload"
+	status, ok := newComponents["SettingsMCPAuthStatusPayload"].(map[string]any)
+	if !ok || newComponents[failureSchema] == nil {
+		t.Fatal("approved last_refresh_failure addition: current MCP auth status schemas not found")
+	}
+	field := status["properties"].(map[string]any)["last_refresh_failure"]
+	baseline["components"].(map[string]any)["schemas"].(map[string]any)[failureSchema] = newComponents[failureSchema]
+	if addMCPAuthStatusField(baseline, field) == 0 {
+		t.Fatal("approved last_refresh_failure addition: no historical MCP auth status schemas found")
+	}
+}
+
+func addMCPAuthStatusField(value any, field any) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addMCPAuthStatusField(child, field)
+		}
+	case map[string]any:
+		for child := range maps.Values(node) {
+			count += addMCPAuthStatusField(child, field)
+		}
+		properties, ok := node["properties"].(map[string]any)
+		if !ok || properties["token_present"] == nil || properties["refreshable"] == nil ||
+			properties["server_name"] == nil {
+			return count
+		}
+		properties["last_refresh_failure"] = field
+		count++
+	}
+	return count
+}
+
 func addSessionTreeParentSchema(value any) int {
 	count := 0
 	switch node := value.(type) {

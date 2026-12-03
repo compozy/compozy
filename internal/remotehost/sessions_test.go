@@ -19,10 +19,12 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/jonboulle/clockwork"
 
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/httpapi"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/terminal"
 )
 
 const testMintURL = "https://compozy-remote" + remotehost.SessionPath
@@ -409,5 +411,51 @@ func remoteContains(t *testing.T, got, text string) {
 	t.Helper()
 	if !strings.Contains(got, text) {
 		t.Fatalf("%q does not contain %q", got, text)
+	}
+}
+
+func TestTerminalTunnelPrincipalAdmission(t *testing.T) {
+	f := newSessionFixture(t, false, nil)
+	f.lease(t, 1)
+	mint, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeTerminal))
+	remoteOK(t, err)
+	principal, err := f.authenticate(t, "dev_member", mint)
+	remoteOK(t, err)
+	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{TransportName: "httpapi", Terminal: &terminal.Service{}})
+	router := gin.New()
+	router.GET("/stream", handlers.StreamTerminal)
+	for _, tc := range []struct {
+		name         string
+		browser      bool
+		host, origin string
+		want         int
+	}{
+		{"browser matching origin", true, "example.test", "https://example.test", http.StatusUpgradeRequired},
+		{"browser no origin", true, "compozy-remote", "", http.StatusForbidden},
+		{"browser tunnel matching origin", true, "compozy-remote", "https://compozy-remote", http.StatusUpgradeRequired},
+		{"browser foreign origin", true, "example.test", "https://other.test", http.StatusForbidden},
+		{"native tunnel no origin", false, "compozy-remote", "", http.StatusUpgradeRequired},
+		{"native other host no origin", false, "example.test", "", http.StatusForbidden},
+		{"native tunnel matching origin", false, "compozy-remote", "https://compozy-remote", http.StatusUpgradeRequired},
+		{"native tunnel foreign origin", false, "compozy-remote", "https://other.test", http.StatusForbidden},
+		{"native other host matching origin", false, "example.test", "https://example.test", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := principal
+			p.Browser = tc.browser
+			ctx, release, err := f.sessions.BeginRequest(t.Context(), p, false)
+			remoteOK(t, err)
+			defer release()
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/stream", http.NoBody)
+			req.Host = tc.host
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
 	}
 }

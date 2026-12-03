@@ -48,6 +48,10 @@ func applyConfigOverlay(dst *Config, overlay *configOverlay, roleSource string) 
 	if roleSource == RoleFieldSourceWorkspace || roleSource == RoleFieldSourceWorkspaceProfile {
 		overlay.Tools.Policy.restrictTo(dst.Tools.Policy)
 	}
+	if roleSource != RoleFieldSourceGlobal && overlay.Defaults.Timezone != nil {
+		slog.Warn("config: defaults.timezone is a user setting; overlay ignored")
+		overlay.Defaults.Timezone = nil
+	}
 	if roleSource != RoleFieldSourceGlobal && overlay.Agents.Heartbeat.Sources.present() {
 		slog.Warn("config: [agents.heartbeat.sources] is daemon-wide; overlay ignored")
 		overlay.Agents.Heartbeat.Sources = heartbeatSourcesOverlay{}
@@ -256,6 +260,9 @@ func (o defaultsOverlay) Apply(dst *DefaultsConfig) {
 	}
 	if o.ReasoningEffort != nil {
 		dst.ReasoningEffort = *o.ReasoningEffort
+	}
+	if o.Timezone != nil {
+		dst.Timezone = *o.Timezone
 	}
 }
 
