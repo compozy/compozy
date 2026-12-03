@@ -13,7 +13,9 @@ import (
 
 // RunAgentActionExecutor binds an ACP session and prompts a profile-backed agent.
 type RunAgentActionExecutor struct {
-	binder ActionSessionBinder
+	binder                  ActionSessionBinder
+	subagentAwaiter         ActionSubagentAwaiter
+	subagentAwaiterResolver ActionSubagentAwaiterResolver
 }
 
 type runAgentSessionBindInput struct {
@@ -46,6 +48,17 @@ func (e *RunAgentActionExecutor) Execute(
 	if err := dsl.NodeParams(params).Decode(&spec); err != nil {
 		return ActionRawResult{}, fmt.Errorf("decode run-agent params: %w", err)
 	}
+	if spec.AwaitTimeoutMS < 0 {
+		return ActionRawResult{}, fmt.Errorf("%w: await_timeout_ms must be non-negative", ErrValidation)
+	}
+	awaiter := e.resolveSubagentAwaiter()
+	if spec.AwaitSubagents && awaiter == nil {
+		return ActionRawResult{}, reasonError(
+			ReasonCodeActionDependencyMissing,
+			ErrActionDependencyMissing,
+			map[string]string{actionDependencyMetaKey: "subagent_awaiter"},
+		)
+	}
 	spec.Prompt, err = runAgentPromptWithRetryFeedback(spec.Prompt, in.Attempt, in.RetryFailure)
 	if err != nil {
 		return ActionRawResult{}, err
@@ -77,34 +90,68 @@ func (e *RunAgentActionExecutor) Execute(
 	if err != nil {
 		return ActionRawResult{}, err
 	}
-	first, err := e.promptActionSession(runCtx, binding, spec.Prompt, 0, cancelOnDeadline)
+	promptResult, structured, err := e.executePromptTurn(runCtx, binding, spec, cancelOnDeadline)
 	if err != nil {
 		return ActionRawResult{}, err
+	}
+	if !spec.AwaitSubagents {
+		return rawFromPromptResult(binding, promptResult, structured, resolvedRuntime), nil
+	}
+	awaitCtx, cancelAwait := awaitContextWithTimeout(runCtx, spec.AwaitTimeoutMS)
+	defer cancelAwait()
+	subagents, complete, timedOut, err := e.awaitSubagents(
+		awaitCtx, ctx, in.WorkspaceID, binding.SessionID, awaiter,
+	)
+	if err != nil {
+		return ActionRawResult{}, err
+	}
+	return rawFromPromptWithSubagents(binding, promptResult, structured, resolvedRuntime, subagents, complete, timedOut)
+}
+
+func (e *RunAgentActionExecutor) resolveSubagentAwaiter() ActionSubagentAwaiter {
+	if e == nil {
+		return nil
+	}
+	if e.subagentAwaiterResolver != nil {
+		return e.subagentAwaiterResolver()
+	}
+	return e.subagentAwaiter
+}
+
+func (e *RunAgentActionExecutor) executePromptTurn(
+	runCtx context.Context,
+	binding ActionSessionBinding,
+	spec dsl.RunAgentParams,
+	cancelOnDeadline bool,
+) (ActionPromptResult, json.RawMessage, error) {
+	first, err := e.promptActionSession(runCtx, binding, spec.Prompt, 0, cancelOnDeadline)
+	if err != nil {
+		return ActionPromptResult{}, nil, err
 	}
 	tokensUsed := first.TokensUsed
 	structured, err := validateRunAgentStructured(spec.OutputSchema, first)
 	if err == nil {
 		first.TokensUsed = tokensUsed
-		return rawFromPromptResult(binding, first, structured, resolvedRuntime), nil
+		return first, structured, nil
 	}
 	if !errors.Is(err, ErrActionInvalidOutput) {
-		return ActionRawResult{}, err
+		return ActionPromptResult{}, nil, err
 	}
 	retryPrompt, retryErr := schemaRetryPrompt(spec.Prompt, spec.OutputSchema, err)
 	if retryErr != nil {
-		return ActionRawResult{}, retryErr
+		return ActionPromptResult{}, nil, retryErr
 	}
 	second, retryPromptErr := e.promptActionSession(runCtx, binding, retryPrompt, tokensUsed, cancelOnDeadline)
 	if retryPromptErr != nil {
-		return ActionRawResult{}, retryPromptErr
+		return ActionPromptResult{}, nil, retryPromptErr
 	}
 	tokensUsed += second.TokensUsed
 	structured, retryValidationErr := validateRunAgentStructured(spec.OutputSchema, second)
 	if retryValidationErr != nil {
-		return ActionRawResult{}, retryValidationErr
+		return ActionPromptResult{}, nil, retryValidationErr
 	}
 	second.TokensUsed = tokensUsed
-	return rawFromPromptResult(binding, second, structured, resolvedRuntime), nil
+	return second, structured, nil
 }
 
 func (e *RunAgentActionExecutor) bindRunAgentSession(
