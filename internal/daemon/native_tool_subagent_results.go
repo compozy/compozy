@@ -29,6 +29,9 @@ func subagentCapabilitiesPayload(c session.SubagentCapabilities) map[string]any 
 			map[string]any{
 				"name":                        a.Name,
 				watchEventsPayloadProviderKey: a.Provider,
+				"model":                       a.Model,
+				"reasoning_effort":            a.ReasoningEffort,
+				"speed":                       a.Speed,
 				"can_delegate":                a.CanDelegate,
 				"constraints":                 nonNilSubagentStrings(a.Constraints),
 			},

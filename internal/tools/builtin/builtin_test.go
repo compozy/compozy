@@ -3852,9 +3852,19 @@ func TestSubagentDescriptorSchemas(t *testing.T) {
 		schema := compileNativeSchema(t, d, d.InputSchema, "input")
 		for _, input := range []map[string]any{
 			{}, {"task": ""}, {"task": "work", "mode": "poll"}, {"task": "work", "role": "owner"}, {"task": "work", "permission_mode": "admin"},
+			{"task": "work", "target": map[string]any{"runtime_policy": "explicit"}},
+			{"task": "work", "target": map[string]any{"unknown_field": true}},
 		} {
 			if err := schema.Validate(input); err == nil {
 				t.Fatalf("accepted %#v", input)
+			}
+		}
+		for _, policy := range []string{"inherit", "pinned"} {
+			if err := schema.Validate(map[string]any{
+				"task":   "work",
+				"target": map[string]any{"agent": "reviewer", "runtime_policy": policy},
+			}); err != nil {
+				t.Fatalf("rejected runtime_policy=%s: %v", policy, err)
 			}
 		}
 		for _, mode := range []string{"async", "wait"} {

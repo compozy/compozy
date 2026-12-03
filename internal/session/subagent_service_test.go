@@ -295,6 +295,173 @@ func TestSubagentTargetAndPermissions(t *testing.T) {
 			})
 		}
 	})
+	t.Run("Should enforce pinned runtime_policy resolution rules", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"caller", "reviewer"} {
+			workspace.Config.Providers[name] = compozyconfig.ProviderConfig{
+				Command: "go", AuthMode: compozyconfig.ProviderAuthModeNone,
+				Models: compozyconfig.ProviderModelsConfig{
+					Default:   name + "-default",
+					Reasoning: compozyconfig.ProviderReasoningConfig{Apply: compozyconfig.ReasoningApplyACPOption},
+				},
+			}
+		}
+		workspace.Agents = []compozyconfig.AgentDef{
+			{Name: "coder", Provider: "caller", Prompt: "Code."},
+			{
+				Name:            "pinned-full",
+				Provider:        "reviewer",
+				Model:           "reviewer-model",
+				ReasoningEffort: "medium",
+				AgentRuntimeDefaults: &compozyconfig.AgentRuntimeDefaults{
+					Speed: "fast",
+				},
+				Prompt: "Review.",
+			},
+			{Name: "provider-only", Provider: "reviewer", Prompt: "Review."},
+			{
+				Name:     "speed-only-provider",
+				Provider: "reviewer",
+				Prompt:   "Review.",
+				AgentRuntimeDefaults: &compozyconfig.AgentRuntimeDefaults{
+					Speed: "fast",
+				},
+			},
+			{
+				Name:                 "speed-only",
+				Prompt:               "Review.",
+				AgentRuntimeDefaults: &compozyconfig.AgentRuntimeDefaults{Speed: "fast"},
+			},
+			{Name: "model-only", Model: "configured-model", ReasoningEffort: "low", Prompt: "Review."},
+			{Name: "no-runtime", Prompt: "Review."},
+			{Name: "operator-override", Prompt: "Review."},
+		}
+		workspace.Config.Agents.Overrides = map[string]compozyconfig.AgentOverride{
+			"operator-override": {Provider: "reviewer", Model: "override-model", ReasoningEffort: "medium"},
+		}
+		h.resolver.upsert(&workspace)
+		runtime := managerSubagentRuntime{h.manager}
+		parent := &Info{
+			WorkspaceID: h.workspaceID, AgentName: "coder", Provider: "caller",
+			Model: "active-model", ReasoningEffort: "high", Speed: "fast",
+			ACPOptions: []acp.SessionConfigOptionSelection{{ID: "fixture-option", ValueID: "parent"}},
+		}
+		for _, tc := range []struct {
+			name                           string
+			request                        SubagentTarget
+			provider, model, effort, speed string
+		}{
+			{
+				"Should use the exact pin including speed when fully pinned",
+				SubagentTarget{Agent: "pinned-full", RuntimePolicy: RuntimePolicyPinned},
+				"reviewer", "reviewer-model", "medium", "fast",
+			},
+			{
+				"Should use the operator override pin",
+				SubagentTarget{Agent: "operator-override", RuntimePolicy: RuntimePolicyPinned},
+				"reviewer", "override-model", "medium", "normal",
+			},
+			{
+				"Should use the pinned provider and its default model when model is omitted",
+				SubagentTarget{Agent: "provider-only", RuntimePolicy: RuntimePolicyPinned},
+				"reviewer", "reviewer-default", "", "normal",
+			},
+			{
+				"Should use the pinned speed when pinned with provider and speed only",
+				SubagentTarget{Agent: "speed-only-provider", RuntimePolicy: RuntimePolicyPinned},
+				"reviewer", "reviewer-default", "", "fast",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				got, err := runtime.Resolve(t.Context(), parent, tc.request)
+				if err != nil {
+					t.Fatalf("Resolve() error = %v", err)
+				}
+				if got.Provider != tc.provider || got.Model != tc.model ||
+					got.ReasoningEffort != tc.effort || got.Speed != tc.speed {
+					t.Fatalf("runtime = %s/%s/%s/%s, want %s/%s/%s/%s",
+						got.Provider, got.Model, got.ReasoningEffort, got.Speed,
+						tc.provider, tc.model, tc.effort, tc.speed)
+				}
+			})
+		}
+		t.Run("Should preserve requested acp_options under pinned", func(t *testing.T) {
+			t.Parallel()
+			opts := []acp.SessionConfigOptionSelection{{ID: "mode", ValueID: "plan"}}
+			got, err := runtime.Resolve(t.Context(), parent, SubagentTarget{
+				Agent: "pinned-full", RuntimePolicy: RuntimePolicyPinned, ACPOptions: opts,
+			})
+			if err != nil {
+				t.Fatalf("Resolve() error = %v", err)
+			}
+			if !slices.Equal(got.ACPOptions, opts) {
+				t.Fatalf("ACPOptions = %+v, want %+v", got.ACPOptions, opts)
+			}
+		})
+		for _, agentName := range []string{"no-runtime", "model-only", "speed-only"} {
+			t.Run("Should fail with runtime_unpinned for "+agentName, func(t *testing.T) {
+				t.Parallel()
+				_, err := runtime.Resolve(t.Context(), parent, SubagentTarget{
+					Agent: agentName, RuntimePolicy: RuntimePolicyPinned,
+				})
+				detail, ok := errors.AsType[*SubagentError](err)
+				if !ok || detail.Code != "runtime_unpinned" {
+					t.Fatalf("Resolve(%s) error = %v, want runtime_unpinned", agentName, err)
+				}
+			})
+		}
+		t.Run(
+			"Should return runtime_unpinned from Resolve rather than provider error from PermissionLimit",
+			func(t *testing.T) {
+				t.Parallel()
+				noProviderParent := &Info{WorkspaceID: h.workspaceID, AgentName: "coder"}
+				req := SubagentTarget{Agent: "no-runtime", RuntimePolicy: RuntimePolicyPinned}
+				if _, err := runtime.PermissionLimit(t.Context(), noProviderParent, req); err != nil {
+					t.Fatalf("PermissionLimit() error = %v, want nil", err)
+				}
+				_, err := runtime.Resolve(t.Context(), noProviderParent, req)
+				detail, ok := errors.AsType[*SubagentError](err)
+				if !ok || detail.Code != "runtime_unpinned" {
+					t.Fatalf("Resolve() error = %v, want runtime_unpinned", err)
+				}
+			},
+		)
+	})
+	t.Run(
+		"Should reject invalid runtime_policy combinations and reserve no row on runtime_unpinned",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, target := range []SubagentTarget{
+				{RuntimePolicy: "explicit", Agent: "reviewer"},
+				{RuntimePolicy: RuntimePolicyPinned},
+				{RuntimePolicy: RuntimePolicyPinned, Agent: "reviewer", Provider: "caller"},
+				{RuntimePolicy: RuntimePolicyPinned, Agent: "reviewer", Model: "other"},
+				{RuntimePolicy: RuntimePolicyPinned, Agent: "reviewer", ReasoningEffort: "high"},
+				{RuntimePolicy: RuntimePolicyPinned, Agent: "reviewer", Speed: "fast"},
+			} {
+				req := subagentTestRequest()
+				req.Target = target
+				if _, err := normalizeSubagentRequest(req); !errors.Is(err, ErrSubagentInvalidRequest) {
+					t.Fatalf("normalizeSubagentRequest(%+v) error = %v, want ErrSubagentInvalidRequest", target, err)
+				}
+			}
+			s, db, runtime := newSubagentTestService(t)
+			runtime.resolveErr = runtimeUnpinnedError("no-runtime")
+			req := subagentTestRequest()
+			req.Target = SubagentTarget{Agent: "no-runtime", RuntimePolicy: RuntimePolicyPinned}
+			_, err := s.Delegate(t.Context(), req)
+			detail, ok := errors.AsType[*SubagentError](err)
+			if !ok || detail.Code != "runtime_unpinned" || len(db.rows) != 0 {
+				t.Fatalf("Delegate() err=%v rows=%d, want runtime_unpinned and 0 rows", err, len(db.rows))
+			}
+		},
+	)
 	t.Run("Should enforce permission mode ranks UT-011", func(t *testing.T) {
 		t.Parallel()
 		info := &Info{EffectivePermissions: "approve-reads"}
@@ -4977,6 +5144,34 @@ func TestSubagentFingerprintCompatibility(t *testing.T) {
 			t.Fatalf("fingerprints shared=%s worktree=%s based=%s must differ", shared, worktree, based)
 		}
 	})
+	t.Run("Should omit empty runtime_policy as byte-identical legacy JSON", func(t *testing.T) {
+		t.Parallel()
+		raw, err := json.Marshal(
+			SubagentTarget{Agent: "claude"},
+			json.Deterministic(true),
+			json.FormatNilSliceAsNull(true),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const wantLiteral = `{"Agent":"claude","Provider":"","Model":"","ReasoningEffort":"","Speed":"","ACPOptions":null}`
+		if string(raw) != wantLiteral {
+			t.Fatalf("marshaled target = %s, want %s", raw, wantLiteral)
+		}
+		emptyPolicy, err := subagentFingerprint(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		explicitInherit := base
+		explicitInherit.Target.RuntimePolicy = RuntimePolicyInherit
+		inheritPolicy, err := subagentFingerprint(explicitInherit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if emptyPolicy == inheritPolicy {
+			t.Fatalf("explicit inherit must remain distinct from omitted policy")
+		}
+	})
 }
 
 func TestSubagentCapabilitiesOmitDisabledProviders(t *testing.T) {
@@ -5015,6 +5210,44 @@ func TestSubagentCapabilitiesOmitDisabledProviders(t *testing.T) {
 			if !ok || detail.Code != "provider_disabled" || !errors.Is(err, compozyconfig.ErrProviderDisabled) {
 				t.Fatalf("Resolve(%s) error = %v, want a provider_disabled subagent error", provider, err)
 			}
+		}
+	})
+
+	t.Run("Should expose resolved model, reasoning_effort, and speed per agent in capabilities", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspace.Config.Providers["codex"] = compozyconfig.ProviderConfig{
+			Command: "go", AuthMode: compozyconfig.ProviderAuthModeNone,
+			Models: compozyconfig.ProviderModelsConfig{Default: "gpt-default"},
+		}
+		workspace.Agents = []compozyconfig.AgentDef{
+			{
+				Name:            "reviewer",
+				Provider:        "codex",
+				Model:           "gpt-review",
+				ReasoningEffort: "high",
+				AgentRuntimeDefaults: &compozyconfig.AgentRuntimeDefaults{
+					Speed: "fast",
+				},
+				Prompt: "Review.",
+			},
+		}
+		h.resolver.upsert(&workspace)
+		runtime := managerSubagentRuntime{h.manager}
+		agents, _, err := runtime.Capabilities(
+			t.Context(),
+			&Info{WorkspaceID: h.workspaceID, AgentName: "reviewer", Provider: "codex"},
+		)
+		if err != nil {
+			t.Fatalf("Capabilities() error = %v", err)
+		}
+		if len(agents) != 1 || agents[0].Provider != "codex" || agents[0].Model != "gpt-review" ||
+			agents[0].ReasoningEffort != "high" || agents[0].Speed != "fast" {
+			t.Fatalf("agents = %+v", agents)
 		}
 	})
 }
