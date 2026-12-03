@@ -126,17 +126,18 @@ jobs:
         run: |
           go test -p 2 -tags integration ./internal/cli ./internal/daemon \
             -run '^(TestWorkspaceCommandsIntegration|TestDaemonSessionMCPReadSurfaces)$' -count=1
-      - name: Measure MCP status, credential rotation, and hosted projections
+      - name: Measure scoped catalogs, MCP status, credential rotation, and hosted projections
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/workspace-profiles"
           cp internal/tools/perf_bench_test.go baseline/internal/tools/perf_bench_test.go
           cp internal/daemon/perf_bench_test.go baseline/internal/daemon/perf_bench_test.go
+          cp internal/store/globaldb/perf_bench_test.go baseline/internal/store/globaldb/perf_bench_test.go
           for version in base head; do
             dir=.
             if test "$version" = base; then dir=baseline; fi
-            (cd "$dir" && go test -p 1 ./internal/tools ./internal/mcp ./internal/daemon -run '^$' \
-              -bench '^Benchmark(MCPDiscoverySecretRotation|HostedProjectionGenerationCache|SessionMCPServerCounts)$' \
+            (cd "$dir" && go test -p 1 ./internal/tools ./internal/mcp ./internal/daemon ./internal/store/globaldb -run '^$' \
+              -bench '^Benchmark(MCPDiscoverySecretRotation|HostedProjectionGenerationCache|SessionMCPServerCounts|ScopedCatalogReads)$' \
               -benchmem -benchtime=500ms -count=3) | tee "$RUNNER_TEMP/workspace-profiles/$version-bench.txt"
           done
       - name: Measure both versions in alternating order

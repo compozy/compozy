@@ -6,6 +6,7 @@
 - Heartbeat recovery selects eligible configuration rejections before it reads the scoped model catalog. The database schema stays compatible.
 - HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
 - Full detail applies the selected profile to SQLite and live sessions before metadata hydration. It reuses scoped ancestry and consults durable ancestry for missing parents.
+- SQLite reuses prepared statements across scoped session relationship reads. A counted empty task page returns directly from the same read transaction.
 - Process notifications read stored session identity. Terminal scans share owner lookups within one scan.
 - The Sessions board and list share current and pending runtime catalogs on the owning computer. Root cards skip the creator lookup.
 - A committed manual rename sets the optional `name_changed` flag on the existing catalog upsert. The scoped stream retains its replay cursor.

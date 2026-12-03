@@ -2959,7 +2959,7 @@ func TestGlobalDBTaskCatalogPaginationAndFacets(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ListTaskCatalog(unknown loop run) error = %v", err)
 			}
-			if unknown.Total != 0 || len(unknown.Tasks) != 0 ||
+			if unknown.Total != 0 || unknown.Tasks == nil || len(unknown.Tasks) != 0 ||
 				len(unknown.StatusFacets) != 0 || len(unknown.OwnerFacets) != 0 {
 				t.Fatalf("unknown loop run page = %#v, want true empty", unknown)
 			}
@@ -2977,15 +2977,18 @@ func TestGlobalDBTaskCatalogPaginationAndFacets(t *testing.T) {
 			if first.NextCursor == "" {
 				t.Fatal("ListTaskCatalog(cursor source) next cursor = empty")
 			}
-			_, err = globalDB.ListTaskCatalog(ctx, taskpkg.CatalogQuery{
-				ReadScope:     store.ReadScope{ProfileID: store.DefaultProfileID},
-				Scope:         taskpkg.CatalogScopeGlobal,
-				IncludeDrafts: true,
-				Cursor:        first.NextCursor,
-				Limit:         1,
-			})
-			if !errors.Is(err, taskpkg.ErrCatalogCursorInvalid) {
-				t.Fatalf("ListTaskCatalog(cursor filter mismatch) error = %v", err)
+			for _, loopRun := range []string{"", "looprun-missing"} {
+				_, err = globalDB.ListTaskCatalog(ctx, taskpkg.CatalogQuery{
+					ReadScope:     store.ReadScope{ProfileID: store.DefaultProfileID},
+					Scope:         taskpkg.CatalogScopeGlobal,
+					IncludeDrafts: true,
+					LoopRunID:     loopRun,
+					Cursor:        first.NextCursor,
+					Limit:         1,
+				})
+				if !errors.Is(err, taskpkg.ErrCatalogCursorInvalid) {
+					t.Fatalf("ListTaskCatalog(cursor filter mismatch, loop %q) error = %v", loopRun, err)
+				}
 			}
 		})
 

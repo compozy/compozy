@@ -74,17 +74,20 @@ func listTaskCatalogWithExecutor(
 	if err != nil {
 		return taskpkg.CatalogPage{}, err
 	}
-	tasks, err := queryTaskCatalogPage(ctx, exec, query, baseWhere, baseArgs, where, filterArgs)
-	if err != nil {
-		return taskpkg.CatalogPage{}, err
-	}
-
 	page := taskpkg.CatalogPage{
-		Tasks:        tasks,
 		StatusFacets: statusFacets,
 		OwnerFacets:  ownerFacets,
 		Total:        total,
 		Limit:        query.Limit,
+	}
+	// Both reads share one transaction, and normalization already validated the cursor.
+	if total == 0 {
+		page.Tasks = []taskpkg.Summary{}
+		return page, nil
+	}
+	page.Tasks, err = queryTaskCatalogPage(ctx, exec, query, baseWhere, baseArgs, where, filterArgs)
+	if err != nil {
+		return taskpkg.CatalogPage{}, err
 	}
 	if len(page.Tasks) <= query.Limit {
 		return page, nil

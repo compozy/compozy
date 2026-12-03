@@ -34,7 +34,7 @@ func (g *SessionRepo) SessionCatalogRelations(
 		return result, err
 	}
 	// dynamic-sql: scoped page identifiers and active overlay exclusions share catalog filters.
-	rows, err := g.readDB.QueryContext(ctx, statement, args...)
+	rows, err := g.queryRead(ctx, statement, args...)
 	if err != nil {
 		return result, fmt.Errorf("store: query session relations: %w", err)
 	}
@@ -161,7 +161,7 @@ func (g *SessionRepo) readContinuedTreeParents(
 		return fmt.Errorf("store: encode continued source ids: %w", err)
 	}
 	// dynamic-sql: a recursive lineage walk over a variable source set has no static sqlc shape.
-	rows, err := g.readDB.QueryContext(ctx, sessionContinuedTreeParentsQuery, string(encoded))
+	rows, err := g.queryRead(ctx, sessionContinuedTreeParentsQuery, string(encoded))
 	if err != nil {
 		return fmt.Errorf("store: query continued tree parents: %w", err)
 	}
