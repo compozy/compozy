@@ -92,12 +92,10 @@ func compileProviderTokenPatterns(patterns []string) []providerTokenPattern {
 
 // IsSensitiveKey reports whether a field name belongs to the shared secret taxonomy.
 func IsSensitiveKey(key string) bool {
-	normalized := strings.ToLower(strings.Trim(strings.TrimSpace(key), `"'`))
-	normalized = strings.ReplaceAll(normalized, "-", "_")
-	if normalized == "" {
+	compact := sensitiveKeyCompactor.Replace(strings.ToLower(strings.Trim(strings.TrimSpace(key), `"'`)))
+	if compact == "" {
 		return false
 	}
-	compact := compactSensitiveKey(normalized)
 	switch compact {
 	case "tokenpresent", "maxinputtokens", "maxoutputtokens", "credentialrequirements":
 		return false
@@ -107,50 +105,16 @@ func IsSensitiveKey(key string) bool {
 		return false
 	}
 
+	// Removing separators from both sides covers the underscored and compact spellings.
 	for _, fragment := range []string{
-		"api_key",
-		"auth_token",
-		"oauth_token",
-		"access_token",
-		"refresh_token",
-		"id_token",
-		"mcp_auth_token",
-		"claim_token",
-		"lease_token",
-		"bot_token",
-		"oauth_code",
-		"authorization_code",
-		"oauth_client_secret",
-		"client_secret",
-		"webhook_secret",
-		"code_verifier",
-		"pkce_verifier",
-		"pkce",
-		"bearer",
-		"secret_binding",
-		"secret_ref",
-		"password",
-		"credential",
-		"private_key",
-		"authorization",
+		"apikey", "authtoken", "oauthtoken", "accesstoken", "refreshtoken", "idtoken",
+		"mcpauthtoken", "claimtoken", "leasetoken", "bottoken", "oauthcode", "authorizationcode",
+		"oauthclientsecret", "clientsecret", "webhooksecret", "codeverifier", "pkceverifier", "pkce",
+		"bearer", "secretbinding", "secretref", "password", "credential", "privatekey", "authorization",
 	} {
-		if strings.Contains(normalized, fragment) ||
-			strings.Contains(compact, compactSensitiveKey(fragment)) {
+		if strings.Contains(compact, fragment) {
 			return true
 		}
 	}
-
-	return normalized == "token" || normalized == "secret" ||
-		strings.HasSuffix(normalized, "_token") ||
-		strings.HasSuffix(normalized, "_secret") ||
-		strings.HasSuffix(normalized, "_secret_ref") ||
-		compact == "token" || compact == "secret" ||
-		strings.HasSuffix(compact, "token") ||
-		strings.HasSuffix(compact, "secret") ||
-		strings.HasSuffix(compact, "secretref")
-}
-
-func compactSensitiveKey(key string) string {
-	compact := sensitiveKeyCompactor.Replace(key)
-	return strings.ToLower(compact)
+	return strings.HasSuffix(compact, "token") || strings.HasSuffix(compact, "secret")
 }

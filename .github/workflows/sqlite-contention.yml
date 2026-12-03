@@ -136,8 +136,8 @@ jobs:
           for version in base head; do
             dir=.
             if test "$version" = base; then dir=baseline; fi
-            (cd "$dir" && go test -p 1 ./internal/tools ./internal/mcp ./internal/daemon ./internal/store/globaldb -run '^$' \
-              -bench '^Benchmark(MCPDiscoverySecretRotation|HostedProjectionGenerationCache|SessionMCPServerCounts|ScopedCatalogReads)$' \
+            (cd "$dir" && go test -p 1 ./internal/tools ./internal/mcp ./internal/daemon ./internal/store/globaldb ./internal/transcript -run '^$' \
+              -bench '^Benchmark(MCPDiscoverySecretRotation|HostedProjectionGenerationCache|SessionMCPServerCounts|ScopedCatalogReads|MarshalAgentEventToolResult|UnmarshalAgentEventCanonical|AssembleMixedTranscript)$' \
               -benchmem -benchtime=500ms -count=3) | tee "$RUNNER_TEMP/workspace-profiles/$version-bench.txt"
           done
       - name: Measure both versions in alternating order

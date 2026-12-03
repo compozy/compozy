@@ -762,14 +762,14 @@ describe("useSessionCatalogStreams", () => {
     vi.useFakeTimers();
     const client = createQueryClient();
     let source: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
     const { unmount } = renderHook(
-      () =>
-        useSessionCatalogStreams({
-          eventSourceFactory: url => (source = new FakeCatalogEventSource(url)),
-        }),
+      () => useSessionCatalogStreams({ eventSourceFactory: factory }),
       { wrapper: wrapper(client) }
     );
     await act(async () => source.emit("open"));
+    // A rename can arrive after the five-second catalog window has elapsed.
+    await act(async () => vi.advanceTimersByTimeAsync(6_000));
     const scope = { workspace_id: "ws_alpha", profile: "default" };
     const boardKey = sessionBoardPageOptions(scope).queryKey;
     const row = { id: "session-alpha", name: "Original" };

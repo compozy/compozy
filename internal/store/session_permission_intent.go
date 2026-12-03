@@ -4,9 +4,12 @@ import "slices"
 
 // DecodeIntent translates pre-marker rows without consulting another session.
 func DecodeIntent(policy SessionPermissionPolicy, kind LineageKind, sessionType string) SessionPermissionPolicy {
-	policy = NormalizeSessionPermissionPolicy(policy)
-	delegated := kind == LineageKindSpawn || NormalizeSessionType(sessionType) == sessionTypeSpawned ||
-		NormalizeSessionType(sessionType) == "coordinator"
+	return withPermissionIntent(NormalizeSessionPermissionPolicy(policy), kind, sessionType)
+}
+
+func withPermissionIntent(policy SessionPermissionPolicy, kind LineageKind, sessionType string) SessionPermissionPolicy {
+	sessionType = NormalizeSessionType(sessionType)
+	delegated := kind == LineageKindSpawn || sessionType == sessionTypeSpawned || sessionType == "coordinator"
 	if policy.MCPServersMode == "" {
 		policy.MCPServersMode = PermissionInherit
 		if delegated {

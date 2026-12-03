@@ -1,10 +1,7 @@
 package redact
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
-	"io"
 	"strings"
 )
 
@@ -15,25 +12,28 @@ func ClaimTokensJSON(raw json.RawMessage) json.RawMessage {
 		return nil
 	}
 
-	var decoded any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&decoded); err != nil {
-		return redactClaimTokensJSONFallback(raw)
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+	decoded, err := decodeJSONDocument(raw)
+	if err != nil {
 		return redactClaimTokensJSONFallback(raw)
 	}
 
 	redacted, changed := redactClaimTokensJSONValue(decoded)
-	if !changed {
-		return append(json.RawMessage(nil), raw...)
-	}
-	encoded, err := json.Marshal(redacted)
+	encoded, err := marshalRedactedDocument(raw, redacted, changed)
 	if err != nil {
 		return redactClaimTokensJSONFallback(raw)
 	}
 	return encoded
+}
+
+// RedactDisplayJSON removes claim tokens and applies display protection to the same decoded document.
+func RedactDisplayJSON(raw json.RawMessage) (json.RawMessage, error) {
+	value, err := decodeJSONDocument(raw)
+	if err != nil {
+		return nil, err
+	}
+	value, claimsChanged := redactClaimTokensJSONValue(value)
+	value, displayChanged := processRedactor().redactJSONValue(value, nil, nil, true, nil, nil)
+	return marshalRedactedDocument(raw, value, claimsChanged || displayChanged)
 }
 
 func redactClaimTokensJSONFallback(raw json.RawMessage) json.RawMessage {
@@ -48,26 +48,27 @@ func redactClaimTokensJSONValue(value any) (any, bool) {
 	switch typed := value.(type) {
 	case map[string]any:
 		changed := false
-		redacted := make(map[string]any, len(typed))
 		for key, nested := range typed {
 			if strings.EqualFold(strings.TrimSpace(key), "claim_token") || ClaimTokens(key) != key {
+				delete(typed, key)
 				changed = true
 				continue
 			}
 			next, nestedChanged := redactClaimTokensJSONValue(nested)
-			redacted[key] = next
-			changed = changed || nestedChanged
+			if nestedChanged {
+				typed[key], changed = next, true
+			}
 		}
-		return redacted, changed
+		return typed, changed
 	case []any:
 		changed := false
-		redacted := make([]any, len(typed))
 		for index, nested := range typed {
 			next, nestedChanged := redactClaimTokensJSONValue(nested)
-			redacted[index] = next
-			changed = changed || nestedChanged
+			if nestedChanged {
+				typed[index], changed = next, true
+			}
 		}
-		return redacted, changed
+		return typed, changed
 	case string:
 		redacted := ClaimTokens(typed)
 		return redacted, redacted != typed

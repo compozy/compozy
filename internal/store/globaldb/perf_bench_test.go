@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/compozy/compozy/internal/store"
@@ -9,6 +10,25 @@ import (
 
 // The paired daemon workload runs these same reads against both revisions.
 func BenchmarkScopedCatalogReads(b *testing.B) {
+	b.Run("StoredLineage", func(b *testing.B) {
+		tools := make([]string, 256)
+		for i := range tools {
+			tools[i] = fmt.Sprintf("compozy__tool_%03d", i)
+		}
+		policy, err := store.EncodeSessionPermissionPolicy(store.SessionPermissionPolicy{Tools: tools})
+		if err != nil {
+			b.Fatal(err)
+		}
+		row := sessionInfoRow{sessionType: "user", permissionPolicyJSON: policy}
+		b.ReportAllocs()
+		for b.Loop() {
+			lineage, err := scanSessionLineage("bench-session", &row)
+			if err != nil || len(lineage.PermissionPolicy.Tools) != len(tools) {
+				b.Fatalf("scanSessionLineage() = %+v, %v", lineage, err)
+			}
+		}
+	})
+
 	b.Run("SessionRelations", func(b *testing.B) {
 		db, _ := sessionWorkFamilyFixture(b)
 		const root = "family-0000"

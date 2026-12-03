@@ -329,11 +329,7 @@ func scanSessionLineage(sessionID string, row *sessionInfoRow) (*store.SessionLi
 	if err != nil {
 		return nil, err
 	}
-	policy, err := store.DecodeSessionPermissionPolicy(row.permissionPolicyJSON)
-	if err != nil {
-		return nil, err
-	}
-	lineage := &store.SessionLineage{
+	lineage := store.SessionLineage{
 		ParentSessionID:  sessionNullString(row.parentSessionID),
 		RootSessionID:    sessionNullString(row.rootSessionID),
 		SpawnDepth:       row.spawnDepth,
@@ -344,7 +340,6 @@ func scanSessionLineage(sessionID string, row *sessionInfoRow) (*store.SessionLi
 		AutoStopOnParent: row.autoStopOnParent,
 		NotifyCreator:    row.notifyCreator,
 		SpawnBudget:      budget,
-		PermissionPolicy: store.DecodeIntent(policy, store.LineageKind(row.lineageKind), row.session.SessionType),
 	}
 	if row.ttlExpiresAt.Valid && strings.TrimSpace(row.ttlExpiresAt.String) != "" {
 		parsed, parseErr := store.ParseTimestamp(row.ttlExpiresAt.String)
@@ -353,9 +348,5 @@ func scanSessionLineage(sessionID string, row *sessionInfoRow) (*store.SessionLi
 		}
 		lineage.TTLExpiresAt = &parsed
 	}
-	normalized := store.NormalizeSessionLineage(sessionID, lineage)
-	if err := store.ValidateSessionLineage(sessionID, normalized); err != nil {
-		return nil, err
-	}
-	return normalized, nil
+	return store.DecodeCatalogSessionLineage(sessionID, row.sessionType, lineage, row.permissionPolicyJSON)
 }

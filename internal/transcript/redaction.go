@@ -217,22 +217,14 @@ func redactRawMessage(raw json.RawMessage) json.RawMessage {
 	if len(raw) == 0 {
 		return nil
 	}
-	if json.Valid(raw) {
-		engine := redactpkg.New(redactpkg.Options{Disabled: !redactpkg.Enabled()})
-		return acp.CloneRawMessage(engine.RedactJSON(redactpkg.ClaimTokensJSON(raw), displayJSONFields))
+	if result, err := redactpkg.RedactDisplayJSON(raw); err == nil {
+		return result
 	}
 	redacted := diagnostics.Redact(string(raw))
 	if json.Valid([]byte(redacted)) {
 		return acp.CloneRawMessage(json.RawMessage(redacted))
 	}
 	return rawMessageFromValue(redacted)
-}
-
-var displayJSONFields = []string{
-	"", "authored_text", "body", "command", legacyEventContentKey, "description", "detail", "error",
-	"message", "output", "payload", "raw_input", "raw_output", "reason",
-	"result", "stderr", transcriptStdoutFieldKey, "summary", "text", "title", "tool_input",
-	"tool_result",
 }
 
 func redactDisplayString(value string) string {

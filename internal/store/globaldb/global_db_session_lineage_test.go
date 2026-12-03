@@ -13,6 +13,31 @@ import (
 func TestGlobalDBSessionLineagePersistsAfterReopenAndFilters(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve delegated permissions when a coordinator row predates intent fields", func(t *testing.T) {
+		t.Parallel()
+
+		db := openTestGlobalDB(t)
+		const id = "legacy-coordinator"
+		registerSessionForGlobalTests(t, db, id)
+		_, err := db.db.ExecContext(t.Context(), `UPDATE sessions SET session_type = 'coordinator',
+			permission_policy_json = '{"tools":[" compozy__skill_view ","compozy__skill_view"],"ancestor_mcp_ceiling":[]}'
+			WHERE id = ?`, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		query := SessionListQuery{ID: id, ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}}
+		rows, err := db.ListSessions(t.Context(), query)
+		if err != nil || len(rows) != 1 || rows[0].Lineage == nil {
+			t.Fatalf("ListSessions() = %+v, %v", rows, err)
+		}
+		policy := rows[0].Lineage.PermissionPolicy
+		if policy.ToolsMode != store.PermissionList || policy.MCPServersMode != store.PermissionList ||
+			len(policy.Tools) != 1 || policy.Tools[0] != "compozy__skill_view" ||
+			policy.AncestorMCPCeiling == nil || len(*policy.AncestorMCPCeiling) != 0 {
+			t.Fatalf("coordinator policy = %+v", policy)
+		}
+	})
+
 	t.Run("Should persist lineage after reopen and filter by parent root and role", func(t *testing.T) {
 		t.Parallel()
 

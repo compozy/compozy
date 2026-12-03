@@ -149,6 +149,9 @@ func rangeInsideRedactionMarker(start int, end int, ranges []redactionMarkerRang
 
 // ClaimTokens removes raw task-claim bearer tokens without applying other redaction rules.
 func ClaimTokens(value string) string {
+	if !strings.Contains(value, "_") {
+		return value
+	}
 	return claimTokenPattern.ReplaceAllString(value, "compozy_claim_"+Marker)
 }
 

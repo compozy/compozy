@@ -292,11 +292,16 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     }
     schedule();
   };
-  const schedule = () => {
-    if (timer !== undefined || !visible() || (workspaces.size === 0 && pending.size === 0)) return;
+  const schedule = (renameOnly = false) => {
+    if (!visible() || (workspaces.size === 0 && pending.size === 0)) return;
     const delay = Math.max(0, 5_000 - (Date.now() - lastRead));
-    if (delay === 0) flush();
-    else timer = setTimeout(flush, delay);
+    if (delay === 0 && !renameOnly) {
+      if (timer !== undefined) clearTimeout(timer);
+      flush();
+    } else if (timer === undefined) {
+      // After an idle period, a rename still gives visible pages the first read.
+      timer = setTimeout(flush, delay || 5_000);
+    }
   };
   const onVisibility = () => {
     schedule();
@@ -328,19 +333,20 @@ export function createCatalogReconciler(queryClient: QueryClient) {
           if (typeof workspaceSegment === "string") workspaces.add(workspaceSegment);
         }
       }
-      if (change?.kind === "upserted" && change.name_changed === true && change.session_id) {
-        const sessionId = change.session_id;
+      const renamedId =
+        change?.kind === "upserted" && change.name_changed === true ? change.session_id : undefined;
+      if (renamedId) {
         for (const query of queryClient.getQueryCache().findAll({
           queryKey: sessionKeys.lists(),
           type: "active",
           predicate: query =>
             catalogReadAffected(query.queryKey, change) &&
-            !!sessionFromCatalogPages(query.state.data, sessionId),
+            !!sessionFromCatalogPages(query.state.data, renamedId),
         })) {
           if (!renamedPages.has(query)) renamedPages.set(query, undefined);
         }
       }
-      schedule();
+      schedule(!!renamedId);
       scheduleRenames();
     },
     close() {

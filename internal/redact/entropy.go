@@ -21,6 +21,9 @@ var (
 )
 
 func redactEntropyCandidates(value string) string {
+	if len(value) < minimumEntropyTokenLength {
+		return value
+	}
 	indices := entropyCandidatePattern.FindAllStringIndex(value, -1)
 	if len(indices) == 0 {
 		return value

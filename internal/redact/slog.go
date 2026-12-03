@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"reflect"
 )
 
 var logContentFields = map[string]struct{}{
@@ -88,11 +87,8 @@ func (e *Engine) redactLogStructuredValue(key string, value any) (any, bool) {
 	if err := decoder.Decode(&decoded); err != nil {
 		return value, false
 	}
-	namedFields := map[string]struct{}{normalizeFieldName(key): {}}
-	redacted := e.redactJSONValue(decoded, []string{key}, namedFields, false, nil, nil)
-	// Structured slog values decode to dynamic JSON shapes. Reflection avoids
-	// rebuilding an unchanged value; BenchmarkEngineRedactStructuredLogValue owns the cost.
-	if reflect.DeepEqual(decoded, redacted) {
+	redacted, changed := e.redactJSONValue(decoded, []string{key}, nil, true, nil, nil)
+	if !changed {
 		return value, false
 	}
 	return redacted, true
