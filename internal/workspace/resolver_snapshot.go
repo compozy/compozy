@@ -4,10 +4,19 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"slices"
+	"strings"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/filesnap"
 )
+
+type cachedCanonicalRoot struct {
+	snap        filesnap.Snapshot
+	canonical   string
+	validatedAt time.Time
+}
 
 // HoldSnapshots keeps every validated discovery snapshot fresh past the snapshot TTL until
 // ReleaseSnapshots runs, so a bounded phase such as daemon boot discovers each workspace once
@@ -102,4 +111,46 @@ func (r *Resolver) snapshotConfigUnchanged(
 		}
 	}
 	return true
+}
+
+func resolvedProfileRoot(profilesDir, profileName string) string {
+	if strings.TrimSpace(profileName) == "" || strings.TrimSpace(profilesDir) == "" {
+		return ""
+	}
+	return filepath.Join(profilesDir, profileName)
+}
+
+func workspaceProfileCacheKey(workspaceID, profileName string) string {
+	trimmedProfile := strings.TrimSpace(profileName)
+	if trimmedProfile == "" {
+		return strings.TrimSpace(workspaceID)
+	}
+	return strings.TrimSpace(workspaceID) + "\x00" + trimmedProfile
+}
+
+// canReuse requires matching dependency snapshots, merged skills, and workspace runtime overrides.
+func (c *cachedEntry) canReuse(ws Workspace, scan workspaceScan) bool {
+	if c == nil {
+		return false
+	}
+	if !filesnap.Equal(c.snapshots, scan.snapshots) || !slices.Equal(c.resolved.Skills, mergeSkillPaths(scan.skills)) {
+		return false
+	}
+	return sameWorkspaceRuntimeInputs(c.workspace, ws)
+}
+
+// evictExpiredLocked expires both resolver caches by last access while the resolver mutex is held.
+func (r *Resolver) evictExpiredLocked(now time.Time) {
+	cutoff := now.Add(-r.cacheTTL)
+	r.evictAgentConfigCacheLocked(cutoff)
+	r.evictSkillsConfigCacheLocked(cutoff)
+	for workspaceID, entry := range r.cache {
+		if entry.lastAccess.Before(cutoff) {
+			r.logger.Debug("workspace.cache.evict",
+				"workspace_id", workspaceID,
+				"age_minutes", int(now.Sub(entry.lastAccess).Minutes()),
+			)
+			delete(r.cache, workspaceID)
+		}
+	}
 }

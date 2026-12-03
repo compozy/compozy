@@ -1,8 +1,10 @@
 package transcript
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
@@ -76,6 +78,51 @@ func (f *EntryFold) applySorted(sorted []store.SessionEvent) {
 		applyDecodedEvent(f.builder, decodeStoredEvent(stored))
 		f.lastSequence = max(f.lastSequence, stored.Sequence)
 	}
+}
+
+// AppendDecoded applies already-decoded events whose sequences extend the fold in ascending order.
+func (f *EntryFold) AppendDecoded(events []*DecodedEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+	ordered := events
+	if len(events) > 1 && !decodedEventsSorted(events) {
+		ordered = slices.Clone(events)
+		slices.SortFunc(ordered, func(a, b *DecodedEvent) int {
+			return cmp.Or(
+				cmp.Compare(a.decoded.stored.Sequence, b.decoded.stored.Sequence),
+				cmp.Compare(a.decoded.stored.ID, b.decoded.stored.ID),
+			)
+		})
+	}
+	last := f.lastSequence
+	for _, item := range ordered {
+		if item == nil || item.decoded == nil {
+			return fmt.Errorf("%w: missing decoded event", ErrFoldOutOfOrder)
+		}
+		if item.decoded.stored.Sequence <= last {
+			return fmt.Errorf("%w: sequence %d after %d", ErrFoldOutOfOrder, item.decoded.stored.Sequence, last)
+		}
+		last = item.decoded.stored.Sequence
+	}
+	for _, item := range ordered {
+		applyDecodedEvent(f.builder, item.decoded)
+		f.lastSequence = max(f.lastSequence, item.decoded.stored.Sequence)
+	}
+	return nil
+}
+
+func decodedEventsSorted(events []*DecodedEvent) bool {
+	for i := 1; i < len(events); i++ {
+		if events[i-1] == nil || events[i-1].decoded == nil || events[i] == nil || events[i].decoded == nil {
+			return false
+		}
+		prev, curr := events[i-1].decoded.stored, events[i].decoded.stored
+		if prev.Sequence > curr.Sequence || (prev.Sequence == curr.Sequence && prev.ID > curr.ID) {
+			return false
+		}
+	}
+	return true
 }
 
 // Entry materializes the folded entry without mutating the fold.

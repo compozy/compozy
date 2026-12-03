@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/observe/attention"
 	"github.com/compozy/compozy/internal/windowmanager"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type WindowManagerMigrationNotifications interface {
@@ -154,7 +155,15 @@ func migrationNotificationDetail(summary *windowmanager.MigrationSummary) string
 }
 
 func (h *BaseHandlers) bellWorkspaceLabels(ctx context.Context) (map[string]string, error) {
-	workspaces, err := h.Workspaces.List(ctx)
+	var workspaces []workspacepkg.Workspace
+	var err error
+	if regCatalog, ok := h.Workspaces.(interface {
+		ListRegistrations(context.Context) ([]workspacepkg.Workspace, error)
+	}); ok {
+		workspaces, err = regCatalog.ListRegistrations(ctx)
+	} else {
+		workspaces, err = h.Workspaces.List(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}

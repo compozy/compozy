@@ -65,16 +65,44 @@ func AdvertisedCatalogDigest(views []ToolView) string {
 }
 
 func advertisedToolIdentity(d *Descriptor) string {
-	return strings.Join([]string{
-		string(d.Source.Kind), d.Source.Owner, d.Source.RawServerName, d.Source.Scope,
-		d.Source.ProfileID, d.Source.WorkspaceID, d.Source.ResourceID,
-		d.ID.String(), d.InputSchemaDigest,
-	}, "\x00")
+	var b strings.Builder
+	b.Grow(
+		len(d.Source.Kind) + len(d.Source.Owner) + len(d.Source.RawServerName) + len(d.Source.Scope) +
+			len(d.Source.ProfileID) + len(d.Source.WorkspaceID) + len(d.Source.ResourceID) +
+			len(d.ID) + len(d.InputSchemaDigest) + 8,
+	)
+	b.WriteString(string(d.Source.Kind))
+	b.WriteByte(0)
+	b.WriteString(d.Source.Owner)
+	b.WriteByte(0)
+	b.WriteString(d.Source.RawServerName)
+	b.WriteByte(0)
+	b.WriteString(d.Source.Scope)
+	b.WriteByte(0)
+	b.WriteString(d.Source.ProfileID)
+	b.WriteByte(0)
+	b.WriteString(d.Source.WorkspaceID)
+	b.WriteByte(0)
+	b.WriteString(d.Source.ResourceID)
+	b.WriteByte(0)
+	b.WriteString(string(d.ID))
+	b.WriteByte(0)
+	b.WriteString(d.InputSchemaDigest)
+	return b.String()
 }
 
 func digestAdvertisedTools(atoms []string) string {
 	slices.Sort(atoms)
-	sum := sha256.Sum256([]byte(strings.Join(atoms, "\n")))
+	hasher := sha256.New()
+	newline := []byte{'\n'}
+	for i, atom := range atoms {
+		if i > 0 {
+			_, _ = hasher.Write(newline)
+		}
+		_, _ = hasher.Write([]byte(atom))
+	}
+	var sum [sha256.Size]byte
+	hasher.Sum(sum[:0])
 	return hex.EncodeToString(sum[:])
 }
 

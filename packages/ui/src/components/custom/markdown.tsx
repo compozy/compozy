@@ -111,6 +111,11 @@ function proseRecipe(compact: MarkdownProps["compact"]): string {
   return compact ? PROSE_COMPACT : PROSE_NORMAL;
 }
 
+const DEFAULT_MERGED_COMPONENTS: Partial<Components> = {
+  ...(STREAMDOWN_SAFE_CONFIG.components as Partial<Components>),
+  ...MARKDOWN_PROSE_COMPONENTS,
+};
+
 function MarkdownInner({
   children,
   compact = false,
@@ -120,11 +125,9 @@ function MarkdownInner({
   className,
   ...props
 }: MarkdownProps) {
-  const mergedComponents: Partial<Components> = {
-    ...(STREAMDOWN_SAFE_CONFIG.components as Partial<Components>),
-    ...MARKDOWN_PROSE_COMPONENTS,
-    ...components,
-  };
+  const mergedComponents: Partial<Components> = components
+    ? { ...DEFAULT_MERGED_COMPONENTS, ...components }
+    : DEFAULT_MERGED_COMPONENTS;
   const streamingProps = streaming
     ? ({ mode: "streaming" as const, parseIncompleteMarkdown: true } as const)
     : undefined;

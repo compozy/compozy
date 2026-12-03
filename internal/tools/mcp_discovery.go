@@ -69,6 +69,10 @@ func MCPDiscoveryResponseBudget(ctx context.Context) time.Duration {
 }
 
 func (p *MCPProvider) cachedSourceDescriptors(source SourceRef) []Descriptor {
+	return cloneDescriptors(p.cachedSourceDescriptorsBorrowed(source))
+}
+
+func (p *MCPProvider) cachedSourceDescriptorsBorrowed(source SourceRef) []Descriptor {
 	value, ok := p.discovered.Load(source)
 	if !ok {
 		return nil
@@ -77,7 +81,7 @@ func (p *MCPProvider) cachedSourceDescriptors(source SourceRef) []Descriptor {
 	if !ok {
 		panic("invariant: discovered MCP source has an unexpected type")
 	}
-	return cloneDescriptors(snapshot.currentDescriptors())
+	return snapshot.currentDescriptors()
 }
 
 type mcpDiscoverySnapshot struct {
@@ -85,6 +89,7 @@ type mcpDiscoverySnapshot struct {
 	content             [sha256.Size]byte
 	raw                 []MCPToolDescriptor
 	descriptors         []Descriptor
+	descriptorCorpus    *redact.BinaryCorpus
 	availabilitySources []SourceRef
 
 	mu sync.Mutex
@@ -113,6 +118,19 @@ func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []
 			}
 		}
 	}
+	if s.descriptorCorpus != nil && !snapshot.MayAffectCorpus(s.descriptorCorpus) {
+		if revision == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+			s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, s.descriptors}
+			return s.descriptors
+		}
+		var safe bool
+		redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
+			safe = !current.MayAffectCorpus(s.descriptorCorpus)
+		})
+		if safe {
+			return s.descriptors
+		}
+	}
 	safe := make([]Descriptor, 0, len(s.descriptors))
 	for i, descriptor := range s.descriptors {
 		if safeMCPDescriptor(snapshot, descriptor) {
@@ -129,32 +147,49 @@ func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []
 		}
 	}
 	if revision != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		// Preserve descriptors proven safe against the current material without caching this mixed view.
-		encoded := make([][]byte, len(safe))
-		for i := range safe {
-			if raw, err := json.Marshal(safe[i]); err == nil {
-				encoded[i] = raw
-			}
-		}
-		keep := make([]bool, len(safe))
-		redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
-			for i, raw := range encoded {
-				keep[i] = raw != nil && safeMCPMetadata(current, raw)
-			}
-		})
-		kept := 0
-		for i, ok := range keep {
-			if ok {
-				safe[kept] = safe[i]
-				kept++
-			}
-		}
-		clear(safe[kept:])
-		safe = safe[:kept]
-		return safe
+		return filterDescriptorsAgainstCurrentSecrets(safe)
 	}
 	s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, safe}
 	return safe
+}
+
+func filterDescriptorsAgainstCurrentSecrets(safe []Descriptor) []Descriptor {
+	// Preserve descriptors proven safe against the current material without caching this mixed view.
+	encoded := make([][]byte, len(safe))
+	for i := range safe {
+		if raw, err := json.Marshal(safe[i]); err == nil {
+			encoded[i] = raw
+		}
+	}
+	keep := make([]bool, len(safe))
+	redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
+		for i, raw := range encoded {
+			keep[i] = raw != nil && safeMCPMetadata(current, raw)
+		}
+	})
+	kept := 0
+	for i, ok := range keep {
+		if ok {
+			safe[kept] = safe[i]
+			kept++
+		}
+	}
+	clear(safe[kept:])
+	return safe[:kept]
+}
+
+func buildMCPDescriptorCorpus(descriptors []Descriptor) *redact.BinaryCorpus {
+	var builder redact.BinaryCorpusBuilder
+	for i := range descriptors {
+		raw, err := json.Marshal(descriptors[i])
+		if err != nil {
+			return nil
+		}
+		if err := builder.AddJSON(raw); err != nil {
+			return nil
+		}
+	}
+	return builder.Build()
 }
 
 func safeMCPDescriptor(snapshot *redact.SecretSnapshot, descriptor Descriptor) bool {
@@ -206,8 +241,14 @@ func (p *MCPProvider) normalizeDiscovery(source SourceRef, discovered []MCPToolD
 	slices.SortFunc(availabilitySources, func(a, b SourceRef) int {
 		return strings.Compare(sourceKey(a), sourceKey(b))
 	})
-	snapshot := &mcpDiscoverySnapshot{source: source, content: content, raw: raw, descriptors: descriptors,
-		availabilitySources: availabilitySources}
+	snapshot := &mcpDiscoverySnapshot{
+		source:              source,
+		content:             content,
+		raw:                 raw,
+		descriptors:         descriptors,
+		descriptorCorpus:    buildMCPDescriptorCorpus(descriptors),
+		availabilitySources: availabilitySources,
+	}
 	p.discovered.Store(source, snapshot)
 	return cloneDescriptors(snapshot.currentDescriptors()), nil
 }

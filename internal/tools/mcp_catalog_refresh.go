@@ -17,12 +17,13 @@ const (
 )
 
 type mcpCatalogRefresh struct {
-	mu         sync.Mutex
-	scopes     map[Scope]int
-	authority  func(context.Context, Scope, []SourceRef) ([]SourceRef, error)
-	wake       chan struct{}
-	invalidate func()
-	logger     *slog.Logger
+	mu            sync.Mutex
+	scopes        map[Scope]int
+	authority     func(context.Context, Scope, []SourceRef) ([]SourceRef, error)
+	demandContext func(context.Context) context.Context
+	wake          chan struct{}
+	invalidate    func()
+	logger        *slog.Logger
 }
 
 // WithMCPBackgroundDiscovery enables cache-only hosted reads and a daemon-owned refresh worker.
@@ -69,6 +70,16 @@ func (p *MCPProvider) SetHostedCatalogAuthority(
 	if p.catalog != nil {
 		p.catalog.mu.Lock()
 		p.catalog.authority = authority
+		p.catalog.mu.Unlock()
+	}
+}
+
+// SetHostedCatalogContext wraps the context once per catalogDemand sweep so all bound scopes
+// share policy and workspace resolution caches within the same tick.
+func (p *MCPProvider) SetHostedCatalogContext(prepare func(context.Context) context.Context) {
+	if p.catalog != nil {
+		p.catalog.mu.Lock()
+		p.catalog.demandContext = prepare
 		p.catalog.mu.Unlock()
 	}
 }
@@ -194,7 +205,14 @@ func (p *MCPProvider) catalogDemand(ctx context.Context, sources []SourceRef) ma
 	p.catalog.mu.Lock()
 	scopes := maps.Clone(p.catalog.scopes)
 	authority := p.catalog.authority
+	prepare := p.catalog.demandContext
 	p.catalog.mu.Unlock()
+	if len(scopes) == 0 {
+		return nil
+	}
+	if prepare != nil {
+		ctx = prepare(ctx)
+	}
 	demand := make(map[SourceRef][]Scope)
 	for scope := range scopes {
 		admitted := MCPSourcesForScope(sources, scope)

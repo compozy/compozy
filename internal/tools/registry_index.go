@@ -60,9 +60,18 @@ func (r *RuntimeRegistry) buildUncachedIndex(
 	if err != nil {
 		return nil, err
 	}
+	estimated := 0
+	for _, provider := range r.providers {
+		if include != nil && !include(provider) {
+			continue
+		}
+		if native, ok := provider.(*NativeProvider); ok {
+			estimated += len(native.ids)
+		}
+	}
 	index := &registryIndex{
-		entries: make([]*registryEntry, 0),
-		byID:    make(map[ToolID]*registryEntry),
+		entries: make([]*registryEntry, 0, estimated),
+		byID:    make(map[ToolID]*registryEntry, estimated),
 	}
 	for providerIndex, provider := range r.providers {
 		if include != nil && !include(provider) {
@@ -119,12 +128,12 @@ func (r *RuntimeRegistry) evaluatorFor(ctx context.Context, scope Scope, ids []T
 		if err != nil {
 			return nil, err
 		}
-		return NewEffectivePolicyEvaluator(inputs, r.toolsets, ids)
+		return newEffectivePolicyEvaluatorWithNormalizedUniverse(inputs, r.toolsets, ids)
 	}
 	if r.evaluator != nil {
 		return r.evaluator, nil
 	}
-	return NewEffectivePolicyEvaluator(DefaultPolicyInputs(), ToolsetCatalog{}, ids)
+	return newEffectivePolicyEvaluatorWithNormalizedUniverse(DefaultPolicyInputs(), ToolsetCatalog{}, ids)
 }
 
 func (r *RuntimeRegistry) policyInputsFor(ctx context.Context, scope Scope) (PolicyInputs, error) {

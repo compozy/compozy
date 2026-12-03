@@ -36,7 +36,7 @@ func (c *sqliteReadConnector) Connect(ctx context.Context) (driver.Conn, error) 
 	if _, err := exec.ExecContext(ctx, "PRAGMA query_only = ON", nil); err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
-	return conn, nil
+	return WrapSQLiteConnWithStatementCache(conn, defaultSQLiteStmtCacheLimit), nil
 }
 
 func openInitializedSQLiteReadPool(

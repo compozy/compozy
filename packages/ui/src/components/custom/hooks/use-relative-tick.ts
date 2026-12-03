@@ -5,6 +5,67 @@ interface ClockReading {
   now: number;
 }
 
+interface SharedClockBucket {
+  listeners: Set<() => void>;
+  timer: ReturnType<typeof setInterval> | null;
+}
+
+const sharedClocks = new Map<number, SharedClockBucket>();
+let visibilityListening = false;
+
+function isDocumentHidden() {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
+function startBucket(refreshMs: number, bucket: SharedClockBucket) {
+  if (bucket.timer !== null || isDocumentHidden()) return;
+  bucket.timer = setInterval(() => {
+    for (const listener of bucket.listeners) listener();
+  }, refreshMs);
+}
+
+function stopBucket(bucket: SharedClockBucket) {
+  if (bucket.timer === null) return;
+  clearInterval(bucket.timer);
+  bucket.timer = null;
+}
+
+function handleVisibilityChange() {
+  if (isDocumentHidden()) {
+    for (const bucket of sharedClocks.values()) stopBucket(bucket);
+    return;
+  }
+  for (const [refreshMs, bucket] of sharedClocks) {
+    for (const listener of bucket.listeners) listener();
+    startBucket(refreshMs, bucket);
+  }
+}
+
+function subscribeClock(refreshMs: number, listener: () => void) {
+  let bucket = sharedClocks.get(refreshMs);
+  if (!bucket) {
+    bucket = { listeners: new Set(), timer: null };
+    sharedClocks.set(refreshMs, bucket);
+  }
+  bucket.listeners.add(listener);
+  startBucket(refreshMs, bucket);
+  if (!visibilityListening && typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    visibilityListening = true;
+  }
+  return () => {
+    bucket.listeners.delete(listener);
+    if (bucket.listeners.size === 0) {
+      stopBucket(bucket);
+      sharedClocks.delete(refreshMs);
+    }
+    if (sharedClocks.size === 0 && visibilityListening && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      visibilityListening = false;
+    }
+  };
+}
+
 function readClock(key: string): ClockReading {
   return { key, now: Date.now() };
 }
@@ -19,11 +80,9 @@ export function useRelativeTick(refreshMs: number, key: string): number {
   const [reading, setReading] = React.useState(() => readClock(key));
   // Adjusting state during render: React discards this render and re-renders at once.
   if (reading.key !== key) setReading(readClock(key));
-  React.useEffect(() => {
-    const id = setInterval(() => {
-      setReading(current => readClock(current.key));
-    }, refreshMs);
-    return () => clearInterval(id);
-  }, [refreshMs]);
+  React.useEffect(
+    () => subscribeClock(refreshMs, () => setReading(current => readClock(current.key))),
+    [refreshMs]
+  );
   return reading.now;
 }

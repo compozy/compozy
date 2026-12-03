@@ -82,19 +82,20 @@ export function invalidateAgentInstances(queryClient: QueryClient, computerId?: 
   });
 }
 
-function useAgentInstancesRead(computerId?: ComputerId) {
+function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
   const remote = isRemoteComputerId(computerId);
   const { key, names: localNames } = useProfilePerProfileScope();
-  const remoteProfiles = useProfiles(remote, remote ? computerId : undefined);
+  const remoteProfiles = useProfiles(enabled && remote, remote ? computerId : undefined);
   const names = remote ? (remoteProfiles.data ?? []).map(profile => profile.name) : localNames;
   const viewKey = remote ? "remote-all" : key;
   const query = useQuery({
     ...agentInstancesOptions(viewKey, names, computerId),
-    enabled: names.length > 0,
+    enabled: enabled && names.length > 0,
   });
   return {
     query,
     settled:
+      !enabled ||
       !query.isPending ||
       (names.length === 0 &&
         (!remote || remoteProfiles.data !== undefined || remoteProfiles.isError)),
@@ -125,10 +126,10 @@ export function useAgentInstances(computerId?: ComputerId): readonly AgentInstan
  * The slots of the profile a new instance would land in, as the daemon reports them. `profile`
  * names another one, e.g. the profile a duplicate's copy lands in.
  */
-export function useAgentInstanceCapacity(profile?: string) {
+export function useAgentInstanceCapacity(profile?: string, enabled = true) {
   const { destination } = useProfilePerProfileScope();
   return agentInstanceCapacity(
-    useAgentInstancesRead().query.data?.capacity[profile ?? destination]
+    useAgentInstancesRead(undefined, enabled).query.data?.capacity[profile ?? destination]
   );
 }
 

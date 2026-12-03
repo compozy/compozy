@@ -162,7 +162,7 @@ func taskInboxFilter(query taskpkg.InboxQuery) ([]string, []any) {
 }
 
 func taskInboxBaseFilter(query taskpkg.InboxQuery) ([]string, []any) {
-	return taskCatalogBaseFilter(taskpkg.CatalogQuery{
+	where, args := taskCatalogBaseFilter(taskpkg.CatalogQuery{
 		ReadScope:        query.ReadScope,
 		Scope:            query.Scope,
 		WorkspaceID:      query.WorkspaceID,
@@ -174,6 +174,15 @@ func taskInboxBaseFilter(query taskpkg.InboxQuery) ([]string, []any) {
 		Search:           strings.ToLower(query.Search),
 		ExcludeCreatedBy: query.ExcludeCreatedBy,
 	})
+	// Narrow base_tasks to a sound superset of single-lane inbox queries so
+	// attention polls avoid materializing unrelated historical tasks and runs.
+	switch query.Lane {
+	case taskpkg.InboxLaneApprovals:
+		where = append(where, "approval_policy = 'manual'", "approval_state = 'pending'")
+	case taskpkg.InboxLaneFailedRuns:
+		where = append(where, "id IN (SELECT DISTINCT task_id FROM task_runs WHERE status = 'failed')")
+	}
+	return where, args
 }
 
 func taskInboxPageFilter(

@@ -62,11 +62,21 @@ export function transcriptPageMatchesFence(
   );
 }
 
+const flattenedEntriesByData = new WeakMap<
+  SessionTranscriptData,
+  NormalizedSessionTranscriptEntry[]
+>();
+
 export function flattenTranscriptEntries(
   data: SessionTranscriptData | undefined
 ): NormalizedSessionTranscriptEntry[] {
-  if (!data) return [];
-  return mergeTranscriptEntries(...data.pages.map(page => page.entries));
+  if (!data || data.pages.length === 0) return [];
+  if (data.pages.length === 1) return data.pages[0]!.entries;
+  const cached = flattenedEntriesByData.get(data);
+  if (cached) return cached;
+  const flattened = mergeTranscriptEntries(...data.pages.map(page => page.entries));
+  flattenedEntriesByData.set(data, flattened);
+  return flattened;
 }
 
 export function flattenTranscriptMessages(
@@ -348,6 +358,27 @@ export function appendSyntheticTranscriptMessage(
 function mergeTranscriptEntries(
   ...collections: readonly NormalizedSessionTranscriptEntry[][]
 ): NormalizedSessionTranscriptEntry[] {
+  // Fast path: live tail deltas typically append or update a single entry at the end of
+  // an already-sorted head page, avoiding a full Map build and O(N log N) sort per token.
+  if (collections.length === 2) {
+    const base = collections[0]!;
+    const incoming = collections[1]!;
+    if (incoming.length === 0) return base;
+    if (incoming.length === 1) {
+      const entry = incoming[0]!;
+      const last = base[base.length - 1];
+      if (!last) return [entry];
+      if (entry.start_sequence > last.start_sequence) {
+        return [...base, entry];
+      }
+      if (entry.start_sequence === last.start_sequence) {
+        if (entry.sequence < last.sequence) return base;
+        const next = base.slice();
+        next[next.length - 1] = entry;
+        return next;
+      }
+    }
+  }
   const entriesByStart = new Map<number, NormalizedSessionTranscriptEntry>();
   for (const entries of collections) {
     for (const entry of entries) {

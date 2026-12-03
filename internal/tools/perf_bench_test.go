@@ -259,3 +259,89 @@ func BenchmarkRuntimeRegistryNativeSessionProjection(b *testing.B) {
 		})
 	}
 }
+
+type benchMCPExecutor struct {
+	*fakeMCPExecutor
+}
+
+func (b *benchMCPExecutor) CallTool(
+	_ context.Context,
+	_ SourceRef,
+	_ MCPToolCallRequest,
+) (ToolResult, error) {
+	return ToolResult{Preview: "ok"}, nil
+}
+
+func BenchmarkRegistryDispatchSingleTool(b *testing.B) {
+	nativeTools := make([]NativeTool, 128)
+	for i := range nativeTools {
+		descriptor := validDescriptor()
+		descriptor.ID = ToolID(fmt.Sprintf("compozy__native_%03d", i))
+		descriptor.Backend.NativeName = fmt.Sprintf("native_%03d", i)
+		descriptor.InputSchema = json.RawMessage(`{"type":"object"}`)
+		nativeTools[i] = NativeTool{
+			Descriptor: descriptor,
+			Call: func(context.Context, Scope, CallRequest) (ToolResult, error) {
+				return ToolResult{Preview: "ok"}, nil
+			},
+		}
+	}
+	nativeProvider, err := NewNativeProvider(nativeTools[0].Descriptor.Source, nativeTools...)
+	if err != nil {
+		b.Fatalf("NewNativeProvider() error = %v", err)
+	}
+	mcpDescriptors := make([]MCPToolDescriptor, 64)
+	for i := range mcpDescriptors {
+		mcpDescriptors[i] = MCPToolDescriptor{
+			RawName:     fmt.Sprintf("op_%02d", i),
+			ReadOnly:    true,
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+		}
+	}
+	executor := &benchMCPExecutor{fakeMCPExecutor: newFakeMCPExecutor(mcpDescriptors)}
+	sources := make([]SourceRef, 4)
+	for i := range sources {
+		name := fmt.Sprintf("server_%02d", i)
+		sources[i] = SourceRef{Kind: SourceMCP, Owner: name, RawServerName: name, Scope: "user"}
+	}
+	mcpProvider, err := NewMCPProvider(MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) {
+		return sources, nil
+	}), executor, executor)
+	if err != nil {
+		b.Fatalf("NewMCPProvider() error = %v", err)
+	}
+	scope := Scope{ProfileID: "profile", WorkspaceID: "workspace-1", SessionID: "session-1"}
+	listed, err := mcpProvider.List(b.Context(), scope)
+	if err != nil || len(listed) != len(sources)*len(mcpDescriptors) {
+		b.Fatalf("warm MCP provider len=%d err=%v", len(listed), err)
+	}
+	inputs := DefaultPolicyInputs()
+	inputs.SystemPermissionMode = PermissionModeApproveAll
+	inputs.ExternalDefault = ExternalDefaultEnabled
+	registry, err := NewRegistry(
+		WithProviders(nativeProvider, mcpProvider),
+		WithPolicyInputs(inputs, ToolsetCatalog{}),
+	)
+	if err != nil {
+		b.Fatalf("NewRegistry() error = %v", err)
+	}
+	ctx := WithCachedMCPProjection(b.Context())
+	for _, tc := range []struct {
+		name   string
+		toolID ToolID
+	}{
+		{name: "Native", toolID: "compozy__native_064"},
+		{name: "MCP", toolID: "mcp__server_02__op_32"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			req := CallRequest{ToolID: tc.toolID, Input: json.RawMessage(`{}`)}
+			b.ReportAllocs()
+			for b.Loop() {
+				res, callErr := registry.Call(ctx, scope, req)
+				if callErr != nil || res.Preview != "ok" {
+					b.Fatalf("Call(%s) = (%+v, %v)", tc.toolID, res, callErr)
+				}
+			}
+		})
+	}
+}

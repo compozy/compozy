@@ -57,6 +57,7 @@ type nativeToolPolicyResolver struct {
 	authorityMu              sync.Mutex
 	authorityCache           map[authorityPolicyKey]authorityPolicyValue
 	projectionDefinitions    map[projectionDefinitionKey]projectionDefinition
+	observedHeartbeats       map[string]cachedObservedHeartbeat
 	heartbeatCatalogRevision func() int64
 	approvalGrants           toolspkg.ApprovalGrantStore
 	approvalProjection       mcpProjectionGrantReader
