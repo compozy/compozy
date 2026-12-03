@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Dialog, DialogContent, DialogTitle } from "../dialog";
@@ -33,6 +34,44 @@ function ContextMenuExample({ onClose, onPin }: { onClose?: () => void; onPin?: 
         <ContextMenuItem variant="destructive">Close other tabs</ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
+  );
+}
+
+function AnchoredContextMenuExample({
+  anchor,
+  onArchive,
+  onOpenChange,
+}: {
+  anchor: { getBoundingClientRect: () => DOMRect };
+  onArchive?: () => void;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <div
+        onContextMenu={event => {
+          event.preventDefault();
+          setOpen(true);
+        }}
+      >
+        Session card
+      </div>
+      {open ? (
+        <ContextMenu
+          open
+          onOpenChange={next => {
+            onOpenChange?.(next);
+            setOpen(next);
+          }}
+        >
+          <ContextMenuContent anchor={anchor} alignOffset={0}>
+            <ContextMenuItem onClick={onArchive}>Archive session</ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      ) : null}
+    </>
   );
 }
 
@@ -141,5 +180,45 @@ describe("ContextMenu", () => {
     expect(pinItem).toHaveAttribute("data-disabled");
     fireEvent.click(pinItem);
     expect(onPin).not.toHaveBeenCalled();
+  });
+
+  it("Should open a controlled menu at an explicit anchor without ContextMenuTrigger", async () => {
+    const onArchive = vi.fn();
+    const onOpenChange = vi.fn();
+    const getBoundingClientRect = vi.fn(() =>
+      DOMRect.fromRect({ x: 120, y: 80, width: 0, height: 0 })
+    );
+    const anchor = { getBoundingClientRect };
+
+    render(
+      <AnchoredContextMenuExample
+        anchor={anchor}
+        onArchive={onArchive}
+        onOpenChange={onOpenChange}
+      />
+    );
+    expect(screen.queryByRole("menuitem", { name: "Archive session" })).not.toBeInTheDocument();
+
+    fireEvent.contextMenu(screen.getByText("Session card"));
+
+    const archiveItem = await screen.findByRole("menuitem", { name: "Archive session" });
+    const menu = screen.getByRole("menu");
+    const positioner = menu.parentElement!;
+
+    // The zero-width test viewport flips default side="right" to "left" at the explicit anchor.
+    await waitFor(() => {
+      expect(getBoundingClientRect).toHaveBeenCalled();
+      expect(menu).toHaveAttribute("data-side", "left");
+      expect(positioner.style.transform).toBe("translate(120px, 80px)");
+    });
+
+    const user = userEvent.setup();
+    await user.click(archiveItem);
+
+    expect(onArchive).toHaveBeenCalledOnce();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    await waitFor(() =>
+      expect(screen.queryByRole("menuitem", { name: "Archive session" })).not.toBeInTheDocument()
+    );
   });
 });
