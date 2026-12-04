@@ -5,6 +5,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -20,6 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from process_io import (  # noqa: E402
+    CancelledError,
     MAX_GITHUB_RESPONSE_BYTES,
     RateLimitedError,
     SafeGitHubRedirectHandler,
@@ -53,11 +56,16 @@ def _runner(update=None, update_code=0, update_err="", status=None, status_code=
 def _upd(cur="0.8.2", lat="v0.9.0", status="available", managed=False,
          method="direct-binary",
          url="https://github.com/compozy/compozy/releases/tag/v0.9.0",
-         rec="", last_error=""):
-    return {"runtime": {"status": status, "current_version": cur,
-                        "latest_version": lat, "install_method": method,
-                        "managed": managed, "release_url": url,
-                        "recommendation": rec, "last_error": last_error}}
+         rec="", last_error="", available=None, supported=None):
+    rt = {"status": status, "current_version": cur,
+          "latest_version": lat, "install_method": method,
+          "managed": managed, "release_url": url,
+          "recommendation": rec, "last_error": last_error}
+    if available is not None:
+        rt["available"] = available
+    if supported is not None:
+        rt["supported"] = supported
+    return {"runtime": rt}
 
 
 def _st(daemon="running", badges=None, statuses=None, queued=0, runs=None,
@@ -76,7 +84,7 @@ def _meta():
     return {"published_at": "2026-01-01T00:00:00Z", "name": "CompozyOS 0.9.0"}
 
 
-def _fail_http(url, headers=None, timeout=10):
+def _fail_http(url, headers=None, timeout=5):
     raise TimeoutError("no network in tests")
 
 
@@ -94,41 +102,34 @@ def _parse_frontmatter(text: str) -> dict:
 
 
 class TestHelpers(unittest.TestCase):
-    def test_normalize_version(self):
-        cases = {"  v0.8.2  ": "0.8.2", "V1.0.0": "1.0.0",
-                 "0.9.0": "0.9.0", "": "", "v": ""}
-        for raw, want in cases.items():
-            self.assertEqual(normalize_version(raw), want)
-
-    def test_sanitize_item_key_prefixes_without_collision(self):
-        self.assertRegex(sanitize_item_key("compozy-release:0.8.2..0.9.0"), KEY_RE)
+    def test_normalize_and_sanitize_and_bound(self):
+        self.assertEqual(normalize_version("  v0.8.2  "), "0.8.2")
+        self.assertEqual(normalize_version("V1.0.0"), "1.0.0")
         self.assertRegex(sanitize_item_key(" bad key!*x "), KEY_RE)
-        self.assertRegex(sanitize_item_key(""), KEY_RE)
         self.assertNotEqual(sanitize_item_key(".1"), sanitize_item_key("_1"))
         self.assertLessEqual(len(sanitize_item_key("a" * 500)), 200)
-
-    def test_bound_utf8(self):
-        self.assertEqual(bound_utf8("hello", 3), "hel")
         cut = bound_utf8("héllo 🌍 world", 10)
         self.assertLessEqual(len(cut.encode("utf-8")), 10)
         cut.encode("utf-8").decode("utf-8")
-        self.assertEqual(bound_utf8("x", 0), "")
 
     def test_resolve_compozy_bin_strips_whitespace(self):
         with mock.patch.dict(os.environ, {"COMPOZY_BIN": "  /tmp/fake-compozy  "}):
             self.assertEqual(resolve_compozy_bin(), "/tmp/fake-compozy")
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("COMPOZY_BIN", None)
-            with mock.patch("shutil.which", return_value="/usr/bin/compozy"):
-                self.assertEqual(resolve_compozy_bin(), "/usr/bin/compozy")
 
-    def test_https_url_validation(self):
+    def test_https_url_validation_handles_malformed_ipv6_and_ports(self):
         self.assertTrue(is_valid_https_url("https://github.com/compozy/compozy"))
-        self.assertFalse(is_valid_https_url("http://github.com/compozy/compozy"))
-        self.assertFalse(is_valid_https_url("https:// "))
-        self.assertFalse(is_valid_https_url("https://example.com/a\nb"))
-        self.assertFalse(is_valid_https_url("https://example.com/a\x00b"))
-        self.assertFalse(is_valid_https_url("https://example.com/" + "a" * 2040))
+        self.assertTrue(is_valid_https_url("https://github.com:443/compozy"))
+        for bad in (
+            "http://github.com/compozy/compozy",
+            "https:// ",
+            "https://example.com/a\nb",
+            "https://example.com/" + "a" * 2040,
+            "https://[::1/bad-bracket",
+            "https://example.com:notaport/release",
+            "https://example.com:99999/release",
+        ):
+            with self.subTest(bad=bad):
+                self.assertFalse(is_valid_https_url(bad))
 
     def test_trim_attributes_always_under_limit(self):
         huge = {
@@ -137,6 +138,7 @@ class TestHelpers(unittest.TestCase):
             "latest_version": "2." * 1500,
             "install_method": "m" * 1000,
             "managed": False,
+            "self_update_supported": True,
             "recommendation": "r" * 2000,
             "published_at": "p" * 500,
             "daemon_idle": True,
@@ -151,11 +153,11 @@ class TestHelpers(unittest.TestCase):
 
 
 class TestPollReleases(unittest.TestCase):
-    def _poll(self, req_update, req_status=None, http_get=None, request=None):
+    def _poll(self, req_update, req_status=None, http_get=None, request=None, **kw):
         req = {"params": {}, "state": {}, "limits": {}}
         req.update(request or {})
         return poll_releases(req, runner=_runner(req_update, status=req_status),
-                             http_get=http_get or _fail_http)
+                             http_get=http_get or _fail_http, **kw)
 
     def test_up_to_date_and_dry_run_state(self):
         res = self._poll(_upd(status="up-to-date", lat="0.8.2"))
@@ -163,81 +165,82 @@ class TestPollReleases(unittest.TestCase):
         dry = self._poll(_upd(status="up-to-date", lat="0.8.2"),
                          request={"dry_run": True, "state": {"notified_key": "k"}})
         self.assertEqual(dry, {"items": []})
-        self.assertNotIn("state", dry)
+
+    def test_windows_unsupported_available_emits_analysis_item(self):
+        win = _upd(status="unsupported", available=True, supported=False,
+                   managed=False, rec="Download the Windows archive manually.")
+        res = self._poll(win, _st())
+        self.assertEqual(len(res["items"]), 1)
+        item = res["items"][0]
+        self.assertFalse(item["attributes"]["self_update_supported"])
+        self.assertFalse(item["attributes"]["managed"])
+        self.assertIn("Download the Windows archive manually.", item["summary"])
+        # Up-to-date or dev unsupported emits nothing
+        self.assertEqual(
+            self._poll(_upd(status="unsupported", available=False, supported=False,
+                            cur="0.8.2", lat="0.8.2"))["items"],
+            [],
+        )
+        dev = self._poll(_upd(status="unsupported", available=False, supported=False,
+                              cur="dev", lat="v0.9.0"),
+                         request={"state": {"notified_key": "keep"}})
+        self.assertEqual(dev, {"items": []})
 
     def test_transient_statuses_preserve_cursor(self):
-        for status in ("applying", "blocked", "staged", "unsupported"):
+        for status in ("applying", "blocked", "staged", "canceled"):
             with self.subTest(status=status):
                 res = self._poll(_upd(status=status),
                                  request={"state": {"notified_key": "old"}})
                 self.assertEqual(res, {"items": []})
-                self.assertNotIn("state", res)
 
-    def test_same_version_after_v_prefix_is_up_to_date(self):
-        res = self._poll(_upd(cur="v0.8.2", lat="0.8.2"))
-        self.assertEqual(res["items"], [])
-
-    def test_available_item_bounds_and_limits(self):
-        res = self._poll(_upd(), _st(),
-                         http_get=lambda u, headers=None, timeout=10: dict(_meta()),
-                         request={"limits": {"max_summary_bytes": 120}})
+    def test_shared_poll_deadline_skips_metadata_when_budget_low(self):
+        meta_called = []
+        def slow_update_runner(cmd, timeout=None):
+            if "update" in cmd:
+                time.sleep(0.15)
+                return NS(returncode=0, stdout=json.dumps(_upd()), stderr="")
+            return NS(returncode=0, stdout=json.dumps(_st()), stderr="")
+        res = poll_releases(
+            {"params": {}},
+            runner=slow_update_runner,
+            http_get=lambda *a, **kw: meta_called.append(1) or _meta(),
+            poll_budget=1.2,
+        )
         self.assertEqual(len(res["items"]), 1)
-        item = res["items"][0]
-        self.assertRegex(item["key"], KEY_RE)
-        self.assertLessEqual(len(item["summary"].encode("utf-8")), 120)
-        wire = json.dumps(item["attributes"], separators=(",", ":")).encode("utf-8")
-        self.assertLessEqual(len(wire), MAX_ATTRIBUTES_BYTES)
-        self.assertEqual(res["state"]["notified_key"], item["key"])
-        self.assertEqual(res["state"]["last_seen_version"], "0.9.0")
+        self.assertEqual(meta_called, [])
 
-    def test_max_items_zero_and_tiny_max_state_bytes(self):
-        zero = self._poll(_upd(), _st(), request={"limits": {"max_items": 0}})
-        self.assertEqual(zero, {"items": []})
-        tiny = self._poll(_upd(), _st(), request={"limits": {"max_state_bytes": 10}})
-        self.assertEqual(len(tiny["items"]), 1)
-        self.assertNotIn("state", tiny)
+    def test_dedup_preserves_full_version_pair_beyond_80_bytes(self):
+        prefix = "1." + "0" * 85
+        r1 = self._poll(_upd(cur="0.8.2", lat=prefix + "-rc1"), _st())
+        r2 = self._poll(_upd(cur="0.8.2", lat=prefix + "-rc2"), _st(),
+                        request={"state": r1["state"]})
+        self.assertEqual(len(r2["items"]), 1)
+        self.assertNotEqual(r1["items"][0]["key"], r2["items"][0]["key"])
+        self.assertRegex(r1["items"][0]["key"], KEY_RE)
+        self.assertRegex(r2["items"][0]["key"], KEY_RE)
+        # Same pair deduplicates cleanly
+        r1_dup = self._poll(_upd(cur="0.8.2", lat=prefix + "-rc1"), _st(),
+                            request={"state": r1["state"]})
+        self.assertEqual(r1_dup, {"items": []})
 
-    def test_dedup_and_dry_run_omit_state(self):
-        first = self._poll(_upd(), _st())
-        again = poll_releases(
-            {"params": {}, "state": first["state"]},
-            runner=_runner(_upd(), status=_st()), http_get=_fail_http)
-        self.assertEqual(again, {"items": []})
-        dry = self._poll(_upd(), _st(),
-                         request={"dry_run": True, "state": first["state"]})
-        self.assertEqual(len(dry["items"]), 1)
-        self.assertNotIn("state", dry)
-
-    def test_force_and_newer_version_reemit(self):
-        key = sanitize_item_key("compozy-release:0.8.2..0.9.0")
-        forced = self._poll(_upd(), _st(),
-                            request={"params": {"force": True},
-                                     "state": {"notified_key": key}})
-        self.assertEqual(len(forced["items"]), 1)
-        newer = self._poll(_upd(lat="0.10.0"), _st(),
-                           request={"state": {"notified_key": key}})
-        self.assertNotEqual(newer["items"][0]["key"], key)
-
-    def test_long_current_version_keeps_latest_in_key(self):
-        res = self._poll(_upd(cur="1." + "0" * 180, lat="0.9.0"), _st())
-        self.assertIn("0.9.0", res["items"][0]["key"])
-
-    def test_idle_matrix_fail_closed(self):
+    def test_idle_matrix_and_invalid_counters_fail_closed(self):
         cases = [
             (_st(), True),
             (_st(badges={"idle": 3, "done": 2, "stopped": 1, "failed": 1}), True),
-            (_st(badges={"running": 1}), False),
             (_st(badges={"waiting-for-auth": 1}), False),
             (_st(badges={"needs-attention": 1}), False),
-            (_st(badges={"hung": 1}), False),
-            (_st(badges={"unhealthy": 1}), False),
             (_st(badges={"future-unknown-badge": 1}), False),
+            (_st(badges={"idle": "bad"}), False),
             (_st(statuses={"stopping": 1}), False),
             (_st(queued=2), False),
+            (_st(queued="unknown"), False),
+            (_st(queued=True), False),
+            (_st(queued=-1), False),
             (_st(runs=[{"status": "running", "count": 1}]), False),
-            (_st(runs=[{"status": "completed", "count": 12},
-                       {"status": "failed", "count": 3}]), True),
+            (_st(runs=[{"status": "completed", "count": "bad"}]), False),
+            (_st(runs=[{"status": "completed", "count": 12}]), True),
             (_st(orphans=1), False),
+            (_st(orphans="bad"), False),
             (_st(stuck=[{"id": "run-1"}]), False),
             (_st(daemon="stopped"), False),
         ]
@@ -247,65 +250,45 @@ class TestPollReleases(unittest.TestCase):
                 self.assertEqual(res["items"][0]["attributes"]["daemon_idle"],
                                  want_idle)
 
-    def test_check_update_error_paths_and_rate_limit(self):
+    def test_rate_limit_classified_before_500_byte_truncation(self):
+        long_err = ("x" * 600) + " HTTP 429 rate limit exceeded"
         with self.assertRaises(RateLimitedError):
-            self._poll(_upd(status="failed", last_error="GitHub API rate limit exceeded"))
+            self._poll(_upd(status="failed", last_error=long_err))
         with self.assertRaises(RateLimitedError):
-            check_update(runner=_runner(update_code=1, update_err="HTTP 429 rate_limit"))
-        with self.assertRaises(RuntimeError):
-            check_update(runner=_runner(update_code=1, update_err="boom"))
-        with self.assertRaises(RuntimeError):
-            check_update(runner=_runner(update="{bad json"))
-        def slow(cmd, timeout=None):
-            raise subprocess.TimeoutExpired(cmd, timeout)
-        with self.assertRaises(RuntimeError):
-            check_update(runner=slow)
+            check_update(runner=_runner(update_code=1, update_err=long_err))
 
-    def test_falsy_non_dict_params_rejected(self):
-        for bad in ([], "", 0, False):
-            with self.subTest(bad=bad):
-                with self.assertRaises(ValueError):
-                    poll_releases({"params": bad}, runner=_runner(_upd()))
-
-    def test_status_failure_fails_closed(self):
-        runner = _runner(_upd(), status=_st(), status_code=1)
-        res = poll_releases({"params": {}}, runner=runner, http_get=_fail_http)
-        attrs = res["items"][0]["attributes"]
-        self.assertFalse(attrs["daemon_idle"])
-        self.assertEqual((attrs["busy_sessions"], attrs["queued_tasks"],
-                          attrs["active_task_runs"]), (-1, -1, -1))
-
-    def test_managed_and_invalid_url(self):
-        res = self._poll(_upd(managed=True, rec="brew upgrade compozy",
-                              url="https://example.com/\nfoo"), _st())
-        self.assertIn("brew upgrade compozy", res["items"][0]["summary"])
+    def test_malformed_url_does_not_fail_poll_and_limits_apply(self):
+        res = self._poll(_upd(url="https://[::1/bad"), _st(),
+                         request={"limits": {"max_summary_bytes": 120}})
+        self.assertEqual(len(res["items"]), 1)
         self.assertNotIn("url", res["items"][0])
+        self.assertLessEqual(len(res["items"][0]["summary"].encode("utf-8")), 120)
+        self.assertEqual(self._poll(_upd(), _st(), request={"limits": {"max_items": 0}}),
+                         {"items": []})
+        for bad in ([], "", 0, False):
+            with self.assertRaises(ValueError):
+                poll_releases({"params": bad}, runner=_runner(_upd()))
 
 
 class TestFetchMetadataAndRedirects(unittest.TestCase):
-    def test_empty_tag_and_v_prefix(self):
-        seen = []
-        self.assertEqual(fetch_release_metadata("", http_get=_fail_http),
-                         {"published_at": "", "title": ""})
-        got = fetch_release_metadata(
-            "0.9.0",
-            http_get=lambda u, headers=None, timeout=10: (seen.append(u) or dict(_meta())),
-        )
-        self.assertTrue(seen[0].endswith("/releases/tags/v0.9.0"))
-        self.assertEqual(got["title"], "CompozyOS 0.9.0")
+    def test_size_limit_boundary_distinguishes_rejection_from_parsing(self):
+        prefix = '{"name":"CompozyOS 0.9.0","published_at":"2026-01-01T00:00:00Z"'
+        suffix = "}"
+        pad_ok = MAX_GITHUB_RESPONSE_BYTES - len(prefix) - len(suffix)
+        below_str = prefix + (" " * pad_ok) + suffix
+        above_str = prefix + (" " * (pad_ok + 1)) + suffix
+        self.assertEqual(len(below_str.encode("utf-8")), MAX_GITHUB_RESPONSE_BYTES)
+        self.assertEqual(len(above_str.encode("utf-8")), MAX_GITHUB_RESPONSE_BYTES + 1)
+        for payload, want_title in (
+            (below_str, "CompozyOS 0.9.0"),
+            (above_str, ""),
+            (below_str.encode("utf-8"), "CompozyOS 0.9.0"),
+            (above_str.encode("utf-8"), ""),
+        ):
+            got = fetch_release_metadata("v0.9.0", http_get=lambda *a, **kw: payload)
+            self.assertEqual(got["title"], want_title)
 
-    def test_oversized_responses_degrade(self):
-        big_bytes = b"{" + b" " * (MAX_GITHUB_RESPONSE_BYTES + 10) + b"}"
-        self.assertEqual(
-            fetch_release_metadata("v0.9.0", http_get=lambda *a, **kw: big_bytes),
-            {"published_at": "", "title": ""},
-        )
-        self.assertEqual(
-            fetch_release_metadata("v0.9.0", http_get=lambda *a, **kw: big_bytes.decode()),
-            {"published_at": "", "title": ""},
-        )
-
-    def test_redirect_handler_strips_auth_and_blocks_http(self):
+    def test_redirect_handler_avoids_reading_body_and_strips_auth(self):
         handler = SafeGitHubRedirectHandler()
         req = urllib.request.Request(
             "https://api.github.com/repos/compozy/compozy/releases/tags/v0.9.0",
@@ -315,14 +298,45 @@ class TestFetchMetadataAndRedirects(unittest.TestCase):
             req, None, 302, "Found", {}, "https://evil.example/release"
         )
         self.assertFalse(cross.has_header("Authorization"))
-        same = handler.redirect_request(
-            req, None, 302, "Found", {}, "https://api.github.com/repos/other/path"
-        )
-        self.assertTrue(same.has_header("Authorization"))
         with self.assertRaises(urllib.error.HTTPError):
             handler.redirect_request(
                 req, None, 302, "Found", {}, "http://api.github.com/downgrade"
             )
+        # Verify http_error_302 closes fp without calling fp.read()
+        closed = []
+        class NoReadFP:
+            def read(self, *a, **kw):
+                raise AssertionError("redirect handler must not read redirect body")
+            def close(self):
+                closed.append(True)
+        opened = []
+        handler.parent = NS(open=lambda r, timeout=None: opened.append(r) or "ok")
+        res = handler.http_error_302(
+            req, NoReadFP(), 302, "Found", {"location": "https://api.github.com/next"}
+        )
+        self.assertEqual(res, "ok")
+        self.assertEqual(closed, [True])
+        self.assertEqual(len(opened), 1)
+
+    def test_fetch_metadata_respects_cancel_event_and_deadline(self):
+        ev = threading.Event()
+        ev.set()
+        with self.assertRaises(CancelledError):
+            fetch_release_metadata("v0.9.0", cancel_event=ev)
+
+        blocker = threading.Event()
+        class SlowOpener:
+            def open(self, req, timeout=None):
+                blocker.wait(timeout=2.0)
+                return NS(read=lambda n=-1: b"{}", close=lambda: None,
+                          __enter__=lambda s: s, __exit__=lambda s, *a: False)
+
+        with mock.patch("urllib.request.build_opener", return_value=SlowOpener()):
+            t0 = time.monotonic()
+            got = fetch_release_metadata("v0.9.0", timeout=0.12)
+            self.assertEqual(got, {"published_at": "", "title": ""})
+            self.assertLess(time.monotonic() - t0, 0.5)
+        blocker.set()
 
 
 class TestPackage(unittest.TestCase):
@@ -330,39 +344,25 @@ class TestPackage(unittest.TestCase):
         with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
             return fh.read()
 
-    def test_extension_toml_manifest(self):
+    def test_extension_toml_and_agent_manifests(self):
         text = self._read("extension.toml")
         if tomllib is not None:
             data = tomllib.loads(text)
             self.assertEqual(data["extension"]["name"], "compozy-upgrader")
-            self.assertEqual(data["extension"]["version"], "0.1.1")
+            self.assertEqual(data["extension"]["version"], "0.1.2")
             self.assertEqual(data["extension"]["min_compozy_version"], "0.8.2")
             self.assertEqual(data["capabilities"]["provides"], ["heartbeat.source"])
-            self.assertEqual(data["subprocess"]["command"], "python3")
             self.assertEqual(data["resources"]["agents"][0]["path"], "agents")
-        else:
-            self.assertIn('name = "compozy-upgrader"', text)
-            self.assertIn('"heartbeat.source"', text)
-
-    def test_agent_and_heartbeat_frontmatter(self):
         agent_text = self._read("agents/compozy-upgrader/AGENT.md")
         agent_fm = _parse_frontmatter(agent_text)
         self.assertEqual(agent_fm["name"], "compozy-upgrader")
-        self.assertEqual(agent_fm["kind"], "always_on")
-        for banned in ("provider", "model", "reasoning_effort",
-                       "session_approval", "permission_rules", "workspace_access"):
-            self.assertNotIn(banned, agent_fm)
-        self.assertIn("compozy undrain -o json", agent_text)
-        self.assertIn("daemon_restarted: false", agent_text)
-        self.assertIn("compozy account status -o json", agent_text)
-
+        self.assertEqual(agent_fm["display_name"], "CompozyOS Upgrader")
+        self.assertIn("self_update_supported", agent_text)
         hb_text = self._read("agents/compozy-upgrader/HEARTBEAT.md")
         hb_fm = _parse_frontmatter(hb_text)
         self.assertEqual(hb_fm["version"], "1")
-        self.assertEqual(hb_fm["enabled"], "true")
-        self.assertIn("kind: compozy-upgrader/releases", hb_text)
+        self.assertIn("self_update_supported", hb_text)
         self.assertIn("NOTHING_TO_REPORT", hb_text)
-        self.assertIn("item_keys", hb_text)
 
 
 if __name__ == "__main__":

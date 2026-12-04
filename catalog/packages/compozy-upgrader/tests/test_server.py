@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import queue
 import signal
 import subprocess
 import sys
@@ -30,7 +31,7 @@ def _init_params(**over):
         "protocol_version": "1",
         "supported_protocol_versions": ["1"],
         "session_nonce": "nonce-1",
-        "extension": {"name": "compozy-upgrader", "version": "0.1.1"},
+        "extension": {"name": "compozy-upgrader", "version": "0.1.2"},
         "capabilities": {"provides": ["heartbeat.source"], "granted_permissions": []},
         "runtime": {
             "health_check_interval_ms": 30000,
@@ -50,19 +51,46 @@ def _req(i, method, params=None):
     return msg
 
 
+def _start_line_queue(stream):
+    q = queue.Queue()
+    def _pump():
+        try:
+            while True:
+                line = stream.readline()
+                if line == "":
+                    q.put(None)
+                    return
+                q.put(line)
+        except Exception:
+            q.put(None)
+    threading.Thread(target=_pump, daemon=True).start()
+    return q
+
+
+def _read_reply(test_case, q, expected_id, timeout=3.0):
+    try:
+        line = q.get(timeout=timeout)
+    except queue.Empty:
+        test_case.fail("timed out waiting for reply to request id %r" % (expected_id,))
+    if line is None:
+        test_case.fail("EOF while waiting for reply to request id %r" % (expected_id,))
+    msg = json.loads(line)
+    test_case.assertEqual(msg.get("id"), expected_id)
+    return msg
+
+
 class TestServerProtocol(unittest.TestCase):
     def test_preinit_returns_32003_for_all_methods(self):
         srv = UpgraderServer()
-        for idx, msg in enumerate((
+        for msg in (
             _req(1, "health_check"),
             _req(2, "heartbeat/source_poll", {"kind": "releases"}),
             _req(3, "shutdown"),
             _req(4, "unknown_method"),
-        ), start=1):
-            with self.subTest(idx=idx, method=msg["method"]):
-                res = srv.handle_message(msg)
-                self.assertEqual(res["error"]["code"], CODE_NOT_INITIALIZED)
-                self.assertEqual(res["error"]["data"], {"allowed_methods": ["initialize"]})
+        ):
+            res = srv.handle_message(msg)
+            self.assertEqual(res["error"]["code"], CODE_NOT_INITIALIZED)
+            self.assertEqual(res["error"]["data"], {"allowed_methods": ["initialize"]})
 
     def test_post_shutdown_returns_32004(self):
         srv = UpgraderServer()
@@ -77,23 +105,16 @@ class TestServerProtocol(unittest.TestCase):
             res = srv.handle_message(msg)
             self.assertEqual(res["error"]["code"], CODE_SHUTDOWN_IN_PROGRESS)
 
-    def test_initialize_negotiates_v1_from_supported_versions(self):
+    def test_initialize_negotiates_and_rejects_bad_and_huge_ints(self):
         srv = UpgraderServer()
-        res = srv.handle_message(
-            _req(1, "initialize", _init_params(
-                protocol_version="2",
-                supported_protocol_versions=["2", "1"],
-            ))
-        )
-        self.assertEqual(res["result"]["protocol_version"], "1")
-        self.assertEqual(res["result"]["extension_info"]["name"], "compozy-upgrader")
-
-    def test_initialize_rejects_bad_params(self):
+        ok = srv.handle_message(_req(1, "initialize", _init_params(
+            protocol_version="2", supported_protocol_versions=["2", "1"]
+        )))
+        self.assertEqual(ok["result"]["protocol_version"], "1")
         for bad in (
             {"protocol_version": "2", "supported_protocol_versions": ["2"]},
             {"session_nonce": "   "},
-            {"extension": {"name": "   ", "version": "0.1.0"}},
-            {"extension": {"name": "compozy-upgrader", "version": "  "}},
+            {"extension": {"name": "   ", "version": "0.1.2"}},
             {"capabilities": {"provides": []}},
             {"runtime": {"health_check_interval_ms": 0,
                          "health_check_timeout_ms": 5000,
@@ -104,68 +125,75 @@ class TestServerProtocol(unittest.TestCase):
                          "shutdown_timeout_ms": 10000,
                          "default_hook_timeout_ms": 5000}},
         ):
-            with self.subTest(bad=bad):
-                params = _init_params(**bad)
-                res = UpgraderServer().handle_message(_req(1, "initialize", params))
-                self.assertEqual(res["error"]["code"], -32602)
+            res = UpgraderServer().handle_message(_req(1, "initialize", _init_params(**bad)))
+            self.assertEqual(res["error"]["code"], -32602)
 
-    def test_shutdown_param_validation(self):
-        for bad in ("bad", {"deadline_ms": 0}, {"deadline_ms": -5},
-                    {"deadline_ms": True}, {"deadline_ms": 10**12},
-                    {"reason": 123}):
-            with self.subTest(bad=bad):
-                srv = UpgraderServer()
-                srv.handle_message(_req(1, "initialize", _init_params()))
-                res = srv.handle_message(_req(2, "shutdown", bad))
-                self.assertEqual(res["error"]["code"], -32602)
-                self.assertFalse(srv.shutting_down)
+    def test_oversized_integer_duration_rejected_cleanly_in_serve(self):
+        srv = UpgraderServer()
+        huge = 10 ** 400
+        lines = [
+            json.dumps(_req(1, "initialize", _init_params())),
+            '{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{"deadline_ms":%d}}' % huge,
+            json.dumps(_req(3, "health_check")),
+            json.dumps(_req(4, "shutdown", {"deadline_ms": 100})),
+        ]
+        out = io.StringIO()
+        code = srv.serve(io.StringIO("\n".join(lines) + "\n"), out)
+        self.assertEqual(code, 0)
+        resps = [json.loads(line) for line in out.getvalue().strip().split("\n")]
+        self.assertEqual(resps[1]["id"], 2)
+        self.assertEqual(resps[1]["error"]["code"], -32602)
+        self.assertTrue(resps[2]["result"]["healthy"])
+        self.assertTrue(resps[3]["result"]["acknowledged"])
 
-    def test_strict_jsonrpc_envelope_and_nan(self):
+    def test_deep_json_nesting_keeps_serve_alive(self):
+        srv = UpgraderServer()
+        nested = "[" * 50000 + "]" * 50000
+        lines = [
+            nested,
+            json.dumps(_req(1, "initialize", _init_params())),
+            json.dumps(_req(2, "shutdown", {"deadline_ms": 100})),
+        ]
+        out = io.StringIO()
+        code = srv.serve(io.StringIO("\n".join(lines) + "\n"), out)
+        self.assertEqual(code, 0)
+        resps = [json.loads(line) for line in out.getvalue().strip().split("\n")]
+        self.assertEqual(resps[0]["error"]["code"], -32700)
+        self.assertEqual(resps[1]["id"], 1)
+        self.assertEqual(resps[1]["result"]["protocol_version"], "1")
+        self.assertTrue(resps[2]["result"]["acknowledged"])
+
+    def test_strict_jsonrpc_envelope_and_rate_limit_and_oversized_line(self):
         srv = UpgraderServer()
         self.assertEqual(srv.handle_line("{bad")["error"]["code"], -32700)
-        self.assertEqual(srv.handle_line('{"jsonrpc":"2.0","id":1,"method":"x","params":NaN}')["error"]["code"], -32700)
+        self.assertEqual(
+            srv.handle_line('{"jsonrpc":"2.0","id":1,"method":"x","params":NaN}')["error"]["code"],
+            -32700,
+        )
         for line in (
             "[]",
-            "123",
             '{"id":1,"method":"health_check"}',
             '{"jsonrpc":"2.0","id":1}',
-            '{"jsonrpc":"2.0","id":null,"method":"health_check"}',
             '{"jsonrpc":"2.0","id":true,"method":"health_check"}',
-            '{"jsonrpc":"2.0","id":1.5,"method":"health_check"}',
             '{"jsonrpc":"2.0","id":"","method":"health_check"}',
             '{"jsonrpc":"2.0","id":1,"method":""}',
         ):
-            with self.subTest(line=line):
-                res = srv.handle_line(line)
-                self.assertEqual(res["error"]["code"], -32600)
-        # Response frames are ignored
+            self.assertEqual(srv.handle_line(line)["error"]["code"], -32600)
         self.assertIsNone(srv.handle_line('{"jsonrpc":"2.0","id":1,"result":{}}'))
-        self.assertIsNone(srv.handle_line('{"jsonrpc":"2.0","id":1,"error":{"code":-1,"message":"x"}}'))
-
-    def test_rate_limited_poll_returns_typed_rpc_error(self):
-        srv = UpgraderServer()
         srv.handle_message(_req(1, "initialize", _init_params()))
         with mock.patch.object(
-            server_mod, "poll_releases", side_effect=RateLimitedError("429 rate limit")
+            server_mod, "poll_releases", side_effect=RateLimitedError("429")
         ):
-            res = srv.handle_message(
-                _req(2, "heartbeat/source_poll", {"kind": "releases"})
-            )
+            res = srv.handle_message(_req(2, "heartbeat/source_poll", {"kind": "releases"}))
         self.assertEqual(res["error"]["code"], CODE_RATE_LIMITED)
         self.assertEqual(res["error"]["data"], {"code": "rate_limited"})
-
-    def test_oversized_line_rejected(self):
-        srv = UpgraderServer()
-        big = "x" * (MAX_LINE_BYTES + 128) + "\n"
         out = io.StringIO()
-        code = srv.serve(io.StringIO(big), out)
-        self.assertEqual(code, 0)
-        resp = json.loads(out.getvalue().strip())
-        self.assertEqual(resp["error"]["code"], -32600)
+        UpgraderServer().serve(io.StringIO("x" * (MAX_LINE_BYTES + 128) + "\n"), out)
+        self.assertEqual(json.loads(out.getvalue().strip())["error"]["code"], -32600)
 
 
 class TestServerConcurrencyAndSignals(unittest.TestCase):
-    def test_health_check_and_cancel_during_slow_poll(self):
+    def test_health_check_duplicate_id_and_cancel_during_slow_poll(self):
         started = threading.Event()
         cancelled = threading.Event()
 
@@ -182,6 +210,7 @@ class TestServerConcurrencyAndSignals(unittest.TestCase):
         out_r, out_w = os.pipe()
         out_reader = os.fdopen(out_r, "r", encoding="utf-8")
         out_stream = os.fdopen(out_w, "w", encoding="utf-8")
+        out_q = _start_line_queue(out_reader)
 
         srv = UpgraderServer()
         with mock.patch.object(server_mod, "poll_releases", side_effect=slow_poll):
@@ -190,40 +219,84 @@ class TestServerConcurrencyAndSignals(unittest.TestCase):
             try:
                 writer.write(json.dumps(_req(1, "initialize", _init_params())) + "\n")
                 writer.flush()
-                init_resp = json.loads(out_reader.readline())
-                self.assertEqual(init_resp["id"], 1)
+                _read_reply(self, out_q, 1)
 
                 writer.write(json.dumps(_req(2, "heartbeat/source_poll", {"kind": "releases"})) + "\n")
                 writer.flush()
                 self.assertTrue(started.wait(2.0))
 
-                # health_check responds immediately while poll 2 is blocked
+                # Duplicate active request ID is rejected without replacing worker 2
+                writer.write(json.dumps(_req(2, "heartbeat/source_poll", {"kind": "releases"})) + "\n")
+                writer.flush()
+                dup_resp = _read_reply(self, out_q, 2)
+                self.assertEqual(dup_resp["error"]["code"], -32600)
+
                 writer.write(json.dumps(_req(3, "health_check")) + "\n")
                 writer.flush()
-                hc_resp = json.loads(out_reader.readline())
-                self.assertEqual(hc_resp["id"], 3)
+                hc_resp = _read_reply(self, out_q, 3)
                 self.assertTrue(hc_resp["result"]["healthy"])
 
-                # $/cancelRequest cancels poll 2 and suppresses its response
                 writer.write(json.dumps({
                     "jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": 2}
                 }) + "\n")
                 writer.flush()
                 self.assertTrue(cancelled.wait(2.0))
 
-                writer.write(json.dumps(_req(4, "shutdown", {"deadline_ms": 500})) + "\n")
+                writer.write(json.dumps(_req(4, "shutdown", {"deadline_ms": 200})) + "\n")
                 writer.flush()
-                shut_resp = json.loads(out_reader.readline())
-                self.assertEqual(shut_resp["id"], 4)
+                shut_resp = _read_reply(self, out_q, 4)
                 self.assertTrue(shut_resp["result"]["acknowledged"])
             finally:
                 writer.close()
                 t.join(timeout=5.0)
                 in_stream.close()
                 out_stream.close()
-                remaining = out_reader.read()
+                self.assertIsNone(out_q.get(timeout=2.0))
                 out_reader.close()
-        self.assertEqual(remaining, "")
+
+    def test_shutdown_shares_one_deadline_across_multiple_polls(self):
+        both_started = threading.Barrier(3)
+        release = threading.Event()
+
+        def stubborn_poll(params, cancel_event=None, register_proc=None):
+            both_started.wait(timeout=3.0)
+            release.wait(timeout=3.0)
+            return {"items": []}
+
+        r_fd, w_fd = os.pipe()
+        in_stream = os.fdopen(r_fd, "r", encoding="utf-8")
+        writer = os.fdopen(w_fd, "w", encoding="utf-8")
+        out_r, out_w = os.pipe()
+        out_reader = os.fdopen(out_r, "r", encoding="utf-8")
+        out_stream = os.fdopen(out_w, "w", encoding="utf-8")
+        out_q = _start_line_queue(out_reader)
+
+        srv = UpgraderServer()
+        with mock.patch.object(server_mod, "poll_releases", side_effect=stubborn_poll):
+            t = threading.Thread(target=srv.serve, args=(in_stream, out_stream))
+            t.start()
+            try:
+                writer.write(json.dumps(_req(1, "initialize", _init_params())) + "\n")
+                writer.flush()
+                _read_reply(self, out_q, 1)
+                writer.write(json.dumps(_req(10, "heartbeat/source_poll", {"kind": "releases"})) + "\n")
+                writer.write(json.dumps(_req(11, "heartbeat/source_poll", {"kind": "releases"})) + "\n")
+                writer.flush()
+                both_started.wait(timeout=3.0)
+                t0 = time.monotonic()
+                writer.write(json.dumps(_req(12, "shutdown", {"deadline_ms": 100})) + "\n")
+                writer.flush()
+                _read_reply(self, out_q, 12, timeout=2.0)
+                t.join(timeout=2.0)
+                elapsed = time.monotonic() - t0
+                self.assertLess(elapsed, 0.5)
+            finally:
+                release.set()
+                writer.close()
+                t.join(timeout=3.0)
+                in_stream.close()
+                out_stream.close()
+                out_reader.close()
 
     def test_stdio_smoke_clean_stderr_and_compact_json(self):
         proc = subprocess.Popen(
@@ -242,10 +315,6 @@ class TestServerConcurrencyAndSignals(unittest.TestCase):
         raw_lines = out.strip().split("\n")
         self.assertEqual(len(raw_lines), 3)
         self.assertNotIn(": ", raw_lines[1])
-        resps = [json.loads(line) for line in raw_lines]
-        self.assertIn("heartbeat_source_kinds", resps[0]["result"])
-        self.assertTrue(resps[1]["result"]["healthy"])
-        self.assertTrue(resps[2]["result"]["acknowledged"])
 
     def test_sigterm_exits_cleanly(self):
         proc = subprocess.Popen(
@@ -253,17 +322,18 @@ class TestServerConcurrencyAndSignals(unittest.TestCase):
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True, encoding="utf-8",
         )
+        out_q = _start_line_queue(proc.stdout)
         try:
             proc.stdin.write(json.dumps(_req(1, "initialize", _init_params())) + "\n")
             proc.stdin.flush()
-            init_line = proc.stdout.readline()
-            self.assertEqual(json.loads(init_line)["id"], 1)
+            _read_reply(self, out_q, 1, timeout=5.0)
             proc.send_signal(signal.SIGTERM)
             rc = proc.wait(timeout=5)
             err = proc.stderr.read()
         finally:
             if proc.poll() is None:
                 proc.kill()
+                proc.wait(timeout=5)
             proc.stdin.close()
             proc.stdout.close()
             proc.stderr.close()

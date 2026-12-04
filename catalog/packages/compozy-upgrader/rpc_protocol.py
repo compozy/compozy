@@ -6,7 +6,7 @@ import math
 from process_io import bound_utf8
 
 EXTENSION_NAME = "compozy-upgrader"
-EXTENSION_VERSION = "0.1.1"
+EXTENSION_VERSION = "0.1.2"
 PROTOCOL_VERSION = "1"
 MAX_LINE_BYTES = 1024 * 1024
 MAX_SHUTDOWN_DEADLINE_MS = 86_400_000
@@ -19,9 +19,9 @@ INITIALIZE_RESPONSE = {
     "protocol_version": "1",
     "extension_info": {
         "name": "compozy-upgrader",
-        "version": "0.1.1",
+        "version": "0.1.2",
         "sdk_name": "compozy-upgrader-python",
-        "sdk_version": "0.1.1",
+        "sdk_version": "0.1.2",
     },
     "accepted_capabilities": {
         "provides": ["heartbeat.source"],
@@ -82,6 +82,8 @@ def is_valid_id(value) -> bool:
 def is_positive_finite(value) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
+    if isinstance(value, int):
+        return value > 0
     return math.isfinite(value) and value > 0
 
 

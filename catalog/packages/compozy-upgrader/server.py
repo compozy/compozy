@@ -9,6 +9,7 @@ import os
 import signal
 import sys
 import threading
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -47,6 +48,7 @@ class UpgraderServer:
         self._write_lock = threading.Lock()
         self._active_polls = {}
         self._write_failed = False
+        self._shutdown_deadline = None
 
     def _lifecycle_error(self, message_id):
         if self.shutting_down:
@@ -99,7 +101,7 @@ class UpgraderServer:
         """Parse one stdio line and return a response dict, if any."""
         try:
             msg = json.loads(line, parse_constant=reject_json_constant)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             return make_error(None, -32700, "parse error")
         try:
             return self.handle_message(msg)
@@ -117,7 +119,8 @@ class UpgraderServer:
         if method == "shutdown":
             self.shutting_down = True
             self.shutdown_seen = True
-            self.cancel_all()
+            self._shutdown_deadline = time.monotonic() + 1.0
+            self.cancel_all(deadline=self._shutdown_deadline)
         elif method == "$/cancelRequest":
             params = msg.get("params")
             if isinstance(params, dict) and is_valid_id(params.get("id")):
@@ -143,7 +146,8 @@ class UpgraderServer:
             return make_error(message_id, -32602, problem)
         self.shutting_down = True
         self.shutdown_seen = True
-        self.cancel_all(wait_seconds=deadline_s)
+        self._shutdown_deadline = time.monotonic() + deadline_s
+        self.cancel_all(deadline=self._shutdown_deadline)
         return make_result(message_id, {"acknowledged": True})
 
     def _run_poll_sync(
@@ -182,9 +186,11 @@ class UpgraderServer:
             entry["cancel"].set()
             proc = entry.get("proc")
         if proc is not None:
-            terminate_proc(proc)
+            terminate_proc(proc, timeout=0.5)
 
-    def cancel_all(self, wait_seconds: float = 1.0):
+    def cancel_all(self, wait_seconds: float = 1.0, deadline=None):
+        """Cancel active polls and terminate processes within one shared deadline."""
+        end = deadline if deadline is not None else (time.monotonic() + max(0.0, wait_seconds))
         with self._lock:
             entries = list(self._active_polls.values())
             for entry in entries:
@@ -192,10 +198,17 @@ class UpgraderServer:
             procs = [e.get("proc") for e in entries if e.get("proc") is not None]
             threads = [e.get("thread") for e in entries if e.get("thread") is not None]
         for proc in procs:
-            terminate_proc(proc)
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
+        for proc in procs:
+            terminate_proc(proc, timeout=max(0.0, end - time.monotonic()))
         for thread in threads:
             if thread is not threading.current_thread():
-                thread.join(timeout=wait_seconds)
+                rem = max(0.0, end - time.monotonic())
+                thread.join(timeout=rem)
 
     def _write_response(self, out_stream, response) -> bool:
         if response is None:
@@ -211,7 +224,7 @@ class UpgraderServer:
                 print("write failed: %s" % exc, file=sys.stderr)
                 return False
 
-    def _spawn_poll(self, message_id, params, out_stream):
+    def _spawn_poll(self, message_id, params, out_stream) -> bool:
         cancel_event = threading.Event()
         entry = {"cancel": cancel_event, "proc": None, "thread": None}
 
@@ -219,7 +232,12 @@ class UpgraderServer:
             with self._lock:
                 entry["proc"] = proc
             if proc is not None and (cancel_event.is_set() or self.shutting_down):
-                terminate_proc(proc)
+                rem = (
+                    max(0.0, self._shutdown_deadline - time.monotonic())
+                    if self._shutdown_deadline is not None
+                    else 0.5
+                )
+                terminate_proc(proc, timeout=rem)
 
         def worker():
             try:
@@ -240,8 +258,11 @@ class UpgraderServer:
         thread = threading.Thread(target=worker, daemon=True)
         entry["thread"] = thread
         with self._lock:
+            if message_id in self._active_polls:
+                return False
             self._active_polls[message_id] = entry
         thread.start()
+        return True
 
     def _read_bounded_line(self, in_stream):
         line = in_stream.readline(MAX_LINE_BYTES + 1)
@@ -275,7 +296,7 @@ class UpgraderServer:
                     continue
                 try:
                     msg = json.loads(line, parse_constant=reject_json_constant)
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, RecursionError):
                     if not self._write_response(
                         out_stream, make_error(None, -32700, "parse error")
                     ):
@@ -307,9 +328,19 @@ class UpgraderServer:
                         if not self._write_response(out_stream, param_err):
                             return 1
                         continue
-                    self._spawn_poll(message_id, params, out_stream)
+                    if not self._spawn_poll(message_id, params, out_stream):
+                        dup_err = make_error(
+                            message_id, -32600, "duplicate active request id"
+                        )
+                        if not self._write_response(out_stream, dup_err):
+                            return 1
                     continue
-                response = self._dispatch_request(message_id, method, raw_msg)
+                try:
+                    response = self._dispatch_request(message_id, method, raw_msg)
+                except Exception as exc:
+                    response = make_error(
+                        message_id, -32603, "internal error: %s" % exc
+                    )
                 if not self._write_response(out_stream, response):
                     return 1
                 if self.shutdown_seen or self._write_failed:
@@ -317,7 +348,10 @@ class UpgraderServer:
         except _SignalExit:
             self.shutting_down = True
         finally:
-            self.cancel_all(wait_seconds=1.0)
+            if self._shutdown_deadline is not None:
+                self.cancel_all(deadline=self._shutdown_deadline)
+            else:
+                self.cancel_all(wait_seconds=1.0)
         return 1 if self._write_failed else 0
 
 

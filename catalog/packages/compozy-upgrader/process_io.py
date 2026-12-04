@@ -12,8 +12,9 @@ import urllib.parse
 import urllib.request
 from types import SimpleNamespace
 
-EXTENSION_VERSION = "0.1.1"
-GITHUB_TIMEOUT = 10
+EXTENSION_VERSION = "0.1.2"
+GITHUB_TIMEOUT = 5.0
+MAX_REDIRECTS = 5
 MAX_URL_BYTES = 2048
 MAX_GITHUB_RESPONSE_BYTES = 256 * 1024
 MAX_SUBPROCESS_OUTPUT_BYTES = 1024 * 1024
@@ -70,13 +71,17 @@ def resolve_compozy_bin() -> str:
 
 
 def is_valid_https_url(raw: str) -> bool:
-    """Check strict HTTPS URL validity and CompozyOS 2048-byte bound."""
+    """Check strict HTTPS URL validity, port parsing, and 2048-byte bound."""
     cleaned = (raw or "").strip()
     if not cleaned or len(cleaned.encode("utf-8")) > MAX_URL_BYTES:
         return False
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in cleaned):
         return False
-    parsed = urllib.parse.urlparse(cleaned)
+    try:
+        parsed = urllib.parse.urlparse(cleaned)
+        _ = parsed.port
+    except ValueError:
+        return False
     return parsed.scheme == "https" and bool(parsed.hostname)
 
 
@@ -101,21 +106,30 @@ def _read_bounded_stream(stream, limit: int, box: list):
             pass
 
 
-def terminate_proc(proc):
-    """Terminate a child process gracefully, escalating to kill if needed."""
+def terminate_proc(proc, timeout: float = 1.0):
+    """Terminate a child process within timeout, escalating to kill if needed."""
     if proc.poll() is not None:
         return
+    budget = max(0.0, float(timeout))
+    deadline = time.monotonic() + budget
     try:
         proc.terminate()
     except OSError:
         return
-    try:
-        proc.wait(timeout=1.0)
-    except subprocess.TimeoutExpired:
+    wait_grace = min(0.5, max(0.0, deadline - time.monotonic()))
+    if wait_grace > 0:
+        try:
+            proc.wait(timeout=wait_grace)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    if proc.poll() is None:
         try:
             proc.kill()
-            proc.wait(timeout=1.0)
-        except OSError:
+            rem = max(0.0, deadline - time.monotonic())
+            if rem > 0:
+                proc.wait(timeout=rem)
+        except (OSError, subprocess.TimeoutExpired):
             pass
 
 
@@ -195,23 +209,35 @@ def _github_tag(version: str) -> str:
 
 
 class SafeGitHubRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Deny non-HTTPS redirects and strip Authorization across origins."""
+    """Deny non-HTTPS redirects, strip cross-origin auth, and avoid reading bodies."""
+
+    def __init__(self, deadline=None, cancel_event=None):
+        super().__init__()
+        self._deadline = deadline
+        self._cancel_event = cancel_event
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = urllib.parse.urljoin(req.full_url, newurl)
-        src = urllib.parse.urlparse(req.full_url)
-        dst = urllib.parse.urlparse(target)
+        try:
+            src = urllib.parse.urlparse(req.full_url)
+            dst = urllib.parse.urlparse(target)
+            src_port = src.port
+            dst_port = dst.port
+        except ValueError:
+            raise urllib.error.HTTPError(
+                target, code, "blocked malformed redirect", headers, fp
+            )
         if dst.scheme != "https" or not dst.hostname:
             raise urllib.error.HTTPError(
                 target, code, "blocked non-https redirect", headers, fp
             )
-        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        new_req = super().redirect_request(req, fp, code, msg, headers, target)
         if new_req is None:
             return None
         same_origin = (
             src.scheme == dst.scheme
             and (src.hostname or "").lower() == (dst.hostname or "").lower()
-            and src.port == dst.port
+            and src_port == dst_port
         )
         if not same_origin:
             new_req.remove_header("Authorization")
@@ -219,8 +245,63 @@ class SafeGitHubRedirectHandler(urllib.request.HTTPRedirectHandler):
             new_req.headers.pop("Authorization", None)
         return new_req
 
+    def http_error_302(self, req, fp, code, msg, headers):
+        if "location" in headers:
+            newurl = headers["location"]
+        elif "uri" in headers:
+            newurl = headers["uri"]
+        else:
+            return None
+        if self._cancel_event is not None and self._cancel_event.is_set():
+            fp.close()
+            raise CancelledError("poll cancelled")
+        if self._deadline is not None:
+            rem = self._deadline - time.monotonic()
+            if rem <= 0:
+                fp.close()
+                raise TimeoutError("metadata fetch deadline expired")
+        else:
+            rem = GITHUB_TIMEOUT
+        visited = getattr(req, "redirect_dict", None) or {}
+        if sum(visited.values()) >= MAX_REDIRECTS:
+            fp.close()
+            raise urllib.error.HTTPError(req.full_url, code, "too many redirects", headers, fp)
+        try:
+            new_req = self.redirect_request(req, fp, code, msg, headers, newurl)
+        finally:
+            fp.close()
+        if new_req is None:
+            return None
+        visited = dict(visited)
+        visited[new_req.full_url] = visited.get(new_req.full_url, 0) + 1
+        new_req.redirect_dict = visited
+        return self.parent.open(new_req, timeout=max(0.05, rem))
 
-def _parse_bounded_json_response(response):
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+def _read_bounded_http_body(response, deadline=None, cancel_event=None):
+    chunks = []
+    total = 0
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            raise CancelledError("poll cancelled")
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("metadata read deadline expired")
+        step = min(16384, MAX_GITHUB_RESPONSE_BYTES + 1 - total)
+        chunk = response.read(step)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > MAX_GITHUB_RESPONSE_BYTES:
+            return None
+    if not chunks:
+        return b""
+    return (b"" if isinstance(chunks[0], bytes) else "").join(chunks)
+
+
+def _parse_bounded_json_response(response, deadline=None, cancel_event=None):
     if isinstance(response, dict):
         return response
     if isinstance(response, bytes):
@@ -232,16 +313,75 @@ def _parse_bounded_json_response(response):
             return None
         return json.loads(response)
     if hasattr(response, "read"):
-        raw = response.read(MAX_GITHUB_RESPONSE_BYTES + 1)
-        if len(raw) > MAX_GITHUB_RESPONSE_BYTES:
+        raw = _read_bounded_http_body(response, deadline=deadline, cancel_event=cancel_event)
+        if raw is None:
             return None
         text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
         return json.loads(text)
     return None
 
 
-def fetch_release_metadata(tag: str, http_get=None) -> dict:
-    """Fetch GitHub release metadata; degrade gracefully on any failure."""
+def _open_with_deadline(url, headers, deadline, cancel_event):
+    result_box = []
+    err_box = []
+    done = threading.Event()
+    resp_holder = []
+
+    def worker():
+        try:
+            rem = max(0.05, deadline - time.monotonic())
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            handler = SafeGitHubRedirectHandler(deadline=deadline, cancel_event=cancel_event)
+            opener = urllib.request.build_opener(handler)
+            with opener.open(req, timeout=rem) as resp:
+                resp_holder.append(resp)
+                payload = _parse_bounded_json_response(
+                    resp, deadline=deadline, cancel_event=cancel_event
+                )
+            result_box.append(payload)
+        except Exception as exc:
+            err_box.append(exc)
+        finally:
+            done.set()
+
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    while not done.is_set():
+        if cancel_event is not None and cancel_event.is_set():
+            for resp in list(resp_holder):
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+            raise CancelledError("poll cancelled")
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            for resp in list(resp_holder):
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+            return None
+        step = min(0.05, rem)
+        if cancel_event is not None:
+            cancel_event.wait(step)
+        else:
+            done.wait(step)
+    if err_box:
+        if isinstance(err_box[0], CancelledError):
+            raise err_box[0]
+        return None
+    return result_box[0] if result_box else None
+
+
+def fetch_release_metadata(
+    tag: str, http_get=None, timeout: float = GITHUB_TIMEOUT, cancel_event=None
+) -> dict:
+    """Fetch GitHub release metadata under one deadline; degrade gracefully."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise CancelledError("poll cancelled")
+    if timeout <= 0:
+        return empty_metadata()
     try:
         clean_tag = _github_tag(tag)
         if not clean_tag:
@@ -257,20 +397,22 @@ def fetch_release_metadata(tag: str, http_get=None) -> dict:
         token = os.environ.get("GITHUB_TOKEN", "").strip()
         if token:
             headers["Authorization"] = "Bearer " + token
+        deadline = time.monotonic() + float(timeout)
         if http_get is not None:
             payload = _parse_bounded_json_response(
-                http_get(url, headers=headers, timeout=GITHUB_TIMEOUT)
+                http_get(url, headers=headers, timeout=timeout),
+                deadline=deadline,
+                cancel_event=cancel_event,
             )
         else:
-            request = urllib.request.Request(url, headers=headers, method="GET")
-            opener = urllib.request.build_opener(SafeGitHubRedirectHandler())
-            with opener.open(request, timeout=GITHUB_TIMEOUT) as response:
-                payload = _parse_bounded_json_response(response)
+            payload = _open_with_deadline(url, headers, deadline, cancel_event)
         if not isinstance(payload, dict):
             return empty_metadata()
         return {
             "published_at": str(payload.get("published_at") or ""),
             "title": str(payload.get("name") or payload.get("title") or ""),
         }
+    except CancelledError:
+        raise
     except Exception:
         return empty_metadata()

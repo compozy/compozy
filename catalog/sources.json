@@ -22,7 +22,7 @@
             "entry_id": "compozy-upgrader",
             "name": "CompozyOS Upgrader",
             "description": "Zero-token CompozyOS release monitor and approval-gated safe upgrade agent.",
-            "published_at": "2026-12-04T03:21:40Z",
+            "published_at": "2026-12-04T03:42:40Z",
             "install_slug": "filipemb/compozy-upgrader",
             "tier": "community",
             "format": "compozy",
