@@ -1,5 +1,12 @@
 package builtin
 
+// subagentLabelsDescription documents the labels object of the delegate schema.
+// It is concatenated so the reserved-key list stays readable and every source
+// line stays under the lll line limit.
+const subagentLabelsDescription = "Optional labels: 16 keys max, 32/256-byte key/value, 2048 bytes total. " +
+	"Keys and values are trimmed; trimmed keys must be nonempty and unique. " +
+	"Reserved keys are rejected: subagent_id, parent_session_id, workspace_id, event, timestamp, status."
+
 const subagentDelegateInputSchema = `{
   "type": "object",
   "properties": {
@@ -174,7 +181,7 @@ const subagentDelegateInputSchema = `{
       "additionalProperties": {
         "type": "string"
       },
-      "description": "Optional labels: 16 keys max, 32/256-byte key/value, 2048 bytes total, no subagent_id."
+      "description": "` + subagentLabelsDescription + `"
     },
     "isolation": {
       "type": "string",
