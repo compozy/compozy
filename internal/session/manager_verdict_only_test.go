@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
-	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/testutil"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 // UT-160: an isolated verdict session must be able to run an agent that
@@ -134,7 +134,11 @@ func TestVerdictOnlyAgentDefDropsToolsOnly(t *testing.T) {
 		t.Fatalf("verdictOnlyAgentDef().MCPServers = %v, want empty", toolFree.MCPServers)
 	}
 	if toolFree.Permissions != string(compozyconfig.PermissionModeDenyAll) {
-		t.Fatalf("verdictOnlyAgentDef().Permissions = %q, want %q", toolFree.Permissions, compozyconfig.PermissionModeDenyAll)
+		t.Fatalf(
+			"verdictOnlyAgentDef().Permissions = %q, want %q",
+			toolFree.Permissions,
+			compozyconfig.PermissionModeDenyAll,
+		)
 	}
 	if toolFree.Provider != agent.Provider || toolFree.Model != agent.Model ||
 		toolFree.ReasoningEffort != agent.ReasoningEffort || toolFree.Prompt != agent.Prompt {
