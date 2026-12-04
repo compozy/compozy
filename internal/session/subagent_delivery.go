@@ -16,7 +16,7 @@ import (
 const subagentPlanNone = string(ChecksNone)
 const subagentWakeKind = "subagent_wake"
 
-func planSubagentDelivery(row store.SessionSubagent, parent subagentSnapshot, dispatched bool) string {
+func planSubagentDelivery(row *store.SessionSubagent, parent subagentSnapshot, dispatched bool) string {
 	if store.IsSubagentDeliveryFinal(row.Delivery) {
 		return subagentPlanNone
 	}
@@ -57,7 +57,7 @@ func (s *subagentService) planDelivery(ctx context.Context, row store.SessionSub
 			dispatched = true
 		}
 	}
-	switch planSubagentDelivery(row, snap, dispatched) {
+	switch planSubagentDelivery(&row, snap, dispatched) {
 	case subagentPlanNone:
 		return nil
 	case "dispose":
@@ -113,16 +113,18 @@ func (s *subagentService) claim(ctx context.Context, parent string, ids []string
 			return err
 		}
 		var available []string
-		for _, row := range pending {
-			s.publish(ctx, row)
+		for i := range pending {
+			row := &pending[i]
+			s.publish(ctx, *row)
 			if !s.deletingDelivery(row.ID) {
 				available = append(available, row.ID)
 			}
 		}
 		return s.claim(ctx, parent, available)
 	}
-	for _, row := range rows {
-		s.publish(ctx, row)
+	for i := range rows {
+		row := &rows[i]
+		s.publish(ctx, *row)
 	}
 	if wake.InputEntryID != "" {
 		return s.rewriteWake(ctx, wake, rows)
@@ -143,7 +145,8 @@ func subagentWakeText(rows []store.SessionSubagent) string {
 		return cmp.Or(a.SettledAt.Compare(*b.SettledAt), cmp.Compare(a.ID, b.ID))
 	})
 	var lines []string
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		title := strings.Join(strings.Fields(strings.ReplaceAll(row.Title, "\"", "'")), " ")
 		line := fmt.Sprintf("Subagent %q (%s) finished: %s.", title, row.ID, row.Status)
 		if row.Isolation == SubagentIsolationWorktree && row.WorktreeState().Branch != "" {
@@ -167,7 +170,8 @@ func subagentWakeText(rows []store.SessionSubagent) string {
 }
 func subagentWakeMeta(rows []store.SessionSubagent) acp.PromptSyntheticMeta {
 	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		ids = append(ids, row.ID)
 	}
 	return acp.PromptSyntheticMeta{Kind: subagentWakeKind, SubagentIDs: ids, Reason: "subagent_settled"}
@@ -191,7 +195,8 @@ func canSteerSubagentWake(parent subagentSnapshot, rows []store.SessionSubagent)
 	if !parent.Active || !parent.CanSteer || parent.UserSteer {
 		return false
 	}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.WakePolicy != store.SubagentWakePolicyAlways {
 			return false
 		}
@@ -281,8 +286,9 @@ func (s *subagentService) deferFullWake(ctx context.Context, wake store.SessionS
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		s.publish(ctx, row)
+	for i := range rows {
+		row := &rows[i]
+		s.publish(ctx, *row)
 	}
 	s.logger.InfoContext(
 		ctx,
@@ -314,12 +320,14 @@ func (s *subagentService) dispose(ctx context.Context, filter store.SubagentDisp
 		return err
 	}
 	disposed := make(map[string]bool, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		disposed[row.ID] = true
-		s.publish(ctx, row)
+		s.publish(ctx, *row)
 	}
 	remaining := make(map[string]bool)
-	for _, row := range members {
+	for i := range members {
+		row := &members[i]
 		if row.WakeMessageID != nil && row.Delivery == store.SubagentDeliveryClaimed {
 			id := *row.WakeMessageID
 			remaining[id] = remaining[id] || !disposed[row.ID]

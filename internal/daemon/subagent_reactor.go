@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
@@ -49,6 +50,7 @@ type subagentSettledBridge struct{ state *bootState }
 
 var _ session.SubagentSettledDispatcher = subagentSettledBridge{}
 
+//nolint:gocritic // session.SubagentSettledDispatcher owns this by-value callback contract.
 func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row store.SessionSubagent) error {
 	if b.state.hooks == nil {
 		return nil
@@ -61,7 +63,7 @@ func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row 
 	}
 	payload := hooks.SubagentSettledPayload{
 		Isolation:       row.Isolation,
-		Worktree:        subagentSettledWorktree(row),
+		Worktree:        subagentSettledWorktree(&row),
 		Event:           hooks.HookSubagentSettled,
 		Timestamp:       row.UpdatedAt,
 		WorkspaceID:     row.WorkspaceID,
@@ -71,6 +73,11 @@ func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row 
 		Origin:          row.Origin,
 		Status:          row.Status,
 		Runtime:         hooks.SubagentRuntimePayload{Provider: row.RuntimeProvider, Model: row.RuntimeModel},
+		Role:            row.Role,
+		Depth:           row.Depth,
+		TaskChars:       int(row.TaskChars),
+		ResultTruncated: row.ResultTruncated,
+		Labels:          maps.Clone(row.Labels),
 	}
 	if payload.Isolation == "" {
 		payload.Isolation = "shared"
@@ -88,11 +95,53 @@ func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row 
 		}
 		payload.ProfileID = profile
 	}
+	payload.Usage = b.settledUsage(ctx, &row)
 	_, err := dispatcher.DispatchSubagentSettled(ctx, payload)
 	return err
 }
 
-func subagentSettledWorktree(row store.SessionSubagent) *hooks.SubagentWorktreePayload {
+func (b subagentSettledBridge) settledUsage(
+	ctx context.Context,
+	row *store.SessionSubagent,
+) *hooks.SubagentUsagePayload {
+	if row.Usage != nil {
+		return &hooks.SubagentUsagePayload{
+			TotalTokens: new(row.Usage.TotalTokens),
+			ToolUses:    new(row.Usage.ToolUses),
+		}
+	}
+	if row.ChildSessionID == nil || *row.ChildSessionID == "" || b.state.observer == nil {
+		return nil
+	}
+	stats, err := b.state.observer.QueryTokenStats(ctx, store.TokenStatsQuery{SessionID: *row.ChildSessionID})
+	if err != nil {
+		if b.state.logger != nil {
+			b.state.logger.Warn(
+				"subagent settled: query child token stats failed",
+				"subagent_id", row.ID,
+				"child_session_id", *row.ChildSessionID,
+				"error", err,
+			)
+		}
+		return nil
+	}
+	var total int64
+	var reported bool
+	for _, stat := range stats {
+		if stat.TotalTokens != nil {
+			total += *stat.TotalTokens
+			reported = true
+		}
+	}
+	if !reported {
+		return nil
+	}
+	return &hooks.SubagentUsagePayload{
+		TotalTokens: new(total),
+	}
+}
+
+func subagentSettledWorktree(row *store.SessionSubagent) *hooks.SubagentWorktreePayload {
 	wt := row.WorktreeState()
 	if row.Isolation != worktreeKey || wt.ID == "" {
 		return nil

@@ -332,7 +332,8 @@ func (s *subagentService) replayNativeTurn(
 		turn = ""
 	}
 	calls := make(map[string]*nativeReplayCall, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		calls[row.ProviderToolCallID] = &nativeReplayCall{}
 	}
 	types := []string{acp.EventTypeNativeTask}
@@ -362,8 +363,9 @@ func (s *subagentService) replayNativeTurn(
 		after = next
 	}
 	var errs []error
-	for _, row := range rows {
-		if err := s.replayNativeCall(ctx, row, calls[row.ProviderToolCallID]); err != nil {
+	for i := range rows {
+		row := &rows[i]
+		if err := s.replayNativeCall(ctx, *row, calls[row.ProviderToolCallID]); err != nil {
 			errs = append(errs, fmt.Errorf("session: replay native row %s: %w", row.ID, err))
 		}
 	}
@@ -432,7 +434,8 @@ func (s *subagentService) replayNativeCall(
 func groupNativeReplayRows(rows []store.SessionSubagent, perTurn bool) [][]store.SessionSubagent {
 	index := make(map[[2]string]int)
 	var groups [][]store.SessionSubagent
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		key := [2]string{row.ParentSessionID, ""}
 		if perTurn {
 			key[1] = row.ParentTurnID
@@ -443,7 +446,7 @@ func groupNativeReplayRows(rows []store.SessionSubagent, perTurn bool) [][]store
 			index[key] = at
 			groups = append(groups, nil)
 		}
-		groups[at] = append(groups[at], row)
+		groups[at] = append(groups[at], *row)
 	}
 	return groups
 }

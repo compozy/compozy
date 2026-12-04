@@ -255,7 +255,7 @@ func (s *subagentService) Get(ctx context.Context, workspace, id string) (Subage
 	if err != nil {
 		return Subagent{}, err
 	}
-	result := presentSubagent(row)
+	result := presentSubagent(&row)
 	if row.ChildSessionID != nil && !store.IsSubagentStatusTerminal(row.Status) {
 		snapshot, readErr := s.runtime.Snapshot(ctx, *row.ChildSessionID)
 		if readErr != nil && !errors.Is(readErr, ErrSessionNotFound) {

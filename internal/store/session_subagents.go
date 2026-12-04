@@ -122,7 +122,8 @@ type SessionSubagent struct {
 	Isolation string
 	Worktree  *SubagentWorktreeState
 	// Usage is nil until the provider reports usage for the run.
-	Usage *SubagentUsage
+	Usage  *SubagentUsage
+	Labels map[string]string `json:"labels,omitempty"`
 
 	ID                 string
 	WorkspaceID        string
@@ -173,6 +174,8 @@ type SubagentWorktreeState struct {
 }
 
 // WorktreeState returns the optional checkout state as a value, safe for shared rows.
+//
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func (s SessionSubagent) WorktreeState() SubagentWorktreeState {
 	if s.Worktree == nil {
 		return SubagentWorktreeState{}
@@ -237,6 +240,8 @@ const (
 // SubagentUrgencyRank orders rows active work first, as clients display them:
 // waiting, working (a resumed child included), then failed, queued, settled.
 // It mirrors the ranking in ListSubagentsByParentUrgency.
+//
+//nolint:gocritic // Session-bound value row exceeded 512 bytes when labels were added.
 func SubagentUrgencyRank(row SessionSubagent) int {
 	if IsSubagentStatusTerminal(row.Status) && row.ChildActivity == SubagentChildActivityWorking {
 		return 1

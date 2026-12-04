@@ -177,7 +177,7 @@ func (s *subagentService) finalizeAvailable(
 		ctx,
 		store.SubagentFinalize{
 			ID:              row.ID,
-			WorktreeFacts:   subagentFinalFacts(row),
+			WorktreeFacts:   subagentFinalFacts(&row),
 			Status:          status,
 			WorkState:       store.SubagentWorkStateResultAvailable,
 			ChildActivity:   activity,
@@ -267,7 +267,7 @@ func (s *subagentService) observeSubagentWorktree(
 	)
 	return row
 }
-func subagentFinalFacts(row store.SessionSubagent) *store.SubagentWorktreeFacts {
+func subagentFinalFacts(row *store.SessionSubagent) *store.SubagentWorktreeFacts {
 	if row.Isolation != SubagentIsolationWorktree {
 		return nil
 	}

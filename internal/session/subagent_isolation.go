@@ -194,6 +194,7 @@ func (s *subagentService) rollbackIsolatedWorktree(
 	}
 	return retained, nil
 }
+
 func (s *subagentService) hasIsolatedAdmission(ctx context.Context, row store.SessionSubagent) (bool, error) {
 	if row.ChildSessionID == nil {
 		return false, nil
@@ -274,6 +275,7 @@ func (s *subagentService) failIsolatedDelegation(
 	)
 	return Subagent{}, errors.Join(public, cleanupErr)
 }
+
 func (s *subagentService) recoverIsolation(ctx context.Context, row store.SessionSubagent) error {
 	retained, err := s.compensateIsolation(ctx, &row, "")
 	if err != nil {
@@ -351,11 +353,12 @@ func (s *subagentService) recoverIsolationCleanup(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if !store.IsSubagentStatusTerminal(row.Status) || s.inFlight(row.ID) {
 			continue
 		}
-		if _, err := s.compensateIsolation(ctx, &row, ""); err != nil {
+		if _, err := s.compensateIsolation(ctx, row, ""); err != nil {
 			s.recoveryResult(ctx, row.ID, "worktree_cleanup", fmt.Errorf("retry rollback: %w", err))
 		}
 	}

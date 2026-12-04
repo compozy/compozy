@@ -158,7 +158,7 @@ func TestSubagentTargetAndPermissions(t *testing.T) {
 	t.Run("Should default omitted runtime speed to normal", func(t *testing.T) {
 		t.Parallel()
 		target := resolveSubagentTarget(SubagentTarget{}, SubagentTarget{}, SubagentTarget{}, false)
-		row := presentSubagent(store.SessionSubagent{Origin: store.SubagentOriginDelegated})
+		row := presentSubagent(&store.SessionSubagent{Origin: store.SubagentOriginDelegated})
 		if target.Speed != "normal" || row.RuntimeSpeed != "normal" {
 			t.Fatal(target, row)
 		}
@@ -839,23 +839,24 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 		t.Parallel()
 		row := store.SessionSubagent{WakePolicy: "always", ParentTurnID: "turn", Delivery: "none"}
 		parent := subagentSnapshot{Info: &Info{State: StateActive}, TurnID: "turn", Active: true}
-		if planSubagentDelivery(row, parent, false) != "claim" || planSubagentDelivery(row, parent, true) != "pending" {
+		if planSubagentDelivery(&row, parent, false) != "claim" ||
+			planSubagentDelivery(&row, parent, true) != "pending" {
 			t.Fatal("async route")
 		}
 		row.WakePolicy = "settled_only"
-		if planSubagentDelivery(row, parent, false) != "none" {
+		if planSubagentDelivery(&row, parent, false) != "none" {
 			t.Fatal("wait route")
 		}
 		parent.Active = false
-		if planSubagentDelivery(row, parent, false) != "claim" {
+		if planSubagentDelivery(&row, parent, false) != "claim" {
 			t.Fatal("settled wait")
 		}
 		parent.Info.State = StateStopped
-		if planSubagentDelivery(row, parent, false) != "dispose" {
+		if planSubagentDelivery(&row, parent, false) != "dispose" {
 			t.Fatal("stop route")
 		}
 		row.Delivery = "disposed"
-		if planSubagentDelivery(row, parent, false) != "none" {
+		if planSubagentDelivery(&row, parent, false) != "none" {
 			t.Fatal("final delivery changed")
 		}
 	})
@@ -4228,7 +4229,9 @@ func TestSubagentRecoveryCorruptChild(t *testing.T) {
 		req := subagentTestRequest()
 		req.IdempotencyKey = "healthy"
 		healthy := requireSubagent(t, s, req)
-		for _, row := range []Subagent{bad, healthy} {
+		rows := []Subagent{bad, healthy}
+		for index := range rows {
+			row := &rows[index]
 			snap := r.snapshots[*row.ChildSessionID]
 			snap.Active = false
 			r.snapshots[*row.ChildSessionID] = snap
@@ -5170,6 +5173,19 @@ func TestSubagentFingerprintCompatibility(t *testing.T) {
 		}
 		if emptyPolicy == inheritPolicy {
 			t.Fatalf("explicit inherit must remain distinct from omitted policy")
+		}
+	})
+	t.Run("Should ignore observe-only labels", func(t *testing.T) {
+		t.Parallel()
+		without, err := subagentFingerprint(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		with := base
+		with.Labels = map[string]string{"team": "runtime"}
+		got, err := subagentFingerprint(with)
+		if err != nil || got != without {
+			t.Fatalf("fingerprint = %q, %v; want %q", got, err, without)
 		}
 	})
 }

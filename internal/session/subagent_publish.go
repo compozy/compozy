@@ -84,7 +84,7 @@ func (s *subagentService) SubscribeSubagentUpdates(
 func (s *subagentService) publish(_ context.Context, row store.SessionSubagent) {
 	s.publishUpdate(row.ParentSessionID, row.ID, &SubagentUpdate{
 		ParentSessionID: row.ParentSessionID,
-		Subagent:        presentSubagent(row),
+		Subagent:        presentSubagent(&row),
 	})
 }
 

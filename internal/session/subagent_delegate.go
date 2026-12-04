@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 	"unicode/utf8"
 
@@ -188,15 +189,15 @@ func (s *subagentService) startDelegation(
 		if row.Isolation == SubagentIsolationWorktree {
 			return s.stopCanceledDelegation(ctx, row, current, child)
 		}
-		return presentSubagent(current), nil
+		return presentSubagent(&current), nil
 	}
-	if err = s.runtime.Admit(ctx, row, subagentFirstPrompt(row, req.Task), false); err != nil {
+	if err = s.runtime.Admit(ctx, row, subagentFirstPrompt(&row, req.Task), false); err != nil {
 		if current, readErr := s.store.GetSubagentByID(ctx, id); readErr == nil &&
 			store.IsSubagentStatusTerminal(current.Status) {
 			if row.Isolation == SubagentIsolationWorktree {
 				return s.stopCanceledDelegation(ctx, row, current, child)
 			}
-			return presentSubagent(current), nil
+			return presentSubagent(&current), nil
 		}
 		return s.failDelegation(ctx, row, child, err)
 	}
@@ -226,7 +227,7 @@ func (s *subagentService) stopCanceledDelegation(
 	} else if err := s.runtime.Stop(ctx, child); err != nil {
 		return Subagent{}, err
 	}
-	return presentSubagent(current), nil
+	return presentSubagent(&current), nil
 }
 
 func (s *subagentService) handleSubagentSpawnFailure(
@@ -306,18 +307,18 @@ func (s *subagentService) failDelegation(
 	if err != nil {
 		return Subagent{}, errors.Join(cause, err)
 	}
-	return presentSubagent(settled), nil
+	return presentSubagent(&settled), nil
 }
 
 func (s *subagentService) replay(ctx context.Context, row store.SessionSubagent) (Subagent, error) {
 	if row.Status != store.SubagentStatusQueued {
-		return presentSubagent(row), nil
+		return presentSubagent(&row), nil
 	}
 	s.mu.Lock()
 	flight := s.flights[row.ID]
 	s.mu.Unlock()
 	if flight == nil {
-		return presentSubagent(row), nil
+		return presentSubagent(&row), nil
 	}
 	timer := time.NewTimer(defaultLifecycleTimeout)
 	defer timer.Stop()
@@ -400,6 +401,7 @@ func (s *subagentService) reserveDelegation(
 		ParentTurnID: req.Caller.TurnID, ParentToolCallID: req.Caller.ToolCallID,
 		Origin: store.SubagentOriginDelegated, IdempotencyKey: req.IdempotencyKey, RequestFingerprint: fingerprint,
 		Title: req.Title, Role: req.Role, TaskChars: taskChars, PendingTask: &req.Task,
+		Labels:       maps.Clone(req.Labels),
 		RuntimeAgent: target.Agent, RuntimeProvider: target.Provider, RuntimeModel: target.Model,
 		RuntimeEffort: target.ReasoningEffort, RuntimeSpeed: target.Speed, Depth: depth + 1,
 		Status: store.SubagentStatusQueued, WorkState: store.SubagentWorkStateWorking,

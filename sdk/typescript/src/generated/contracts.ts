@@ -4653,6 +4653,11 @@ export interface SubagentRuntimePayload {
   model: string;
 }
 
+export interface SubagentUsagePayload {
+  total_tokens?: number;
+  tool_uses?: number;
+}
+
 export interface SubagentSettledPayload {
   event: HookEvent;
   timestamp: ISODateTime;
@@ -4667,6 +4672,12 @@ export interface SubagentSettledPayload {
   status: string;
   runtime: SubagentRuntimePayload;
   duration_ms: number;
+  role: string;
+  depth: number;
+  task_chars: number;
+  result_truncated: boolean;
+  usage?: SubagentUsagePayload;
+  labels?: Record<string, string>;
 }
 
 export type Priority = string;

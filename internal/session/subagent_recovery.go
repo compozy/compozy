@@ -18,19 +18,20 @@ func (s *subagentService) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, row := range stale {
+	for i := range stale {
+		row := &stale[i]
 		if s.inFlight(row.ID) {
 			continue
 		}
 		if row.Isolation == SubagentIsolationWorktree {
-			s.recoveryResult(ctx, row.ID, "isolation", s.recoverIsolation(ctx, row))
+			s.recoveryResult(ctx, row.ID, "isolation", s.recoverIsolation(ctx, *row))
 			continue
 		}
 		child := ""
 		if row.ChildSessionID != nil {
 			child = *row.ChildSessionID
 		}
-		s.recoveryResult(ctx, row.ID, "stale_reservation", s.failRecovered(ctx, row, child))
+		s.recoveryResult(ctx, row.ID, "stale_reservation", s.failRecovered(ctx, *row, child))
 	}
 	if err := s.recoverRunning(ctx); err != nil {
 		return err
@@ -65,7 +66,8 @@ func (s *subagentService) recoverRunning(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Status == store.SubagentStatusQueued {
 			continue
 		}
@@ -79,19 +81,19 @@ func (s *subagentService) recoverRunning(ctx context.Context) error {
 			// rows keep their own path, which also releases the worktree and wakes the
 			// parent.
 			if row.Isolation == SubagentIsolationWorktree {
-				if err := s.recoverOrphanedIsolation(ctx, row); err != nil {
+				if err := s.recoverOrphanedIsolation(ctx, *row); err != nil {
 					s.recoveryResult(ctx, row.ID, "orphaned_isolation", err)
 				}
 				continue
 			}
-			s.recoveryResult(ctx, row.ID, "orphaned_delegation", s.failRecovered(ctx, row, ""))
+			s.recoveryResult(ctx, row.ID, "orphaned_delegation", s.failRecovered(ctx, *row, ""))
 			continue
 		}
 		if row.Isolation == SubagentIsolationWorktree {
-			s.recoveryResult(ctx, row.ID, "isolation", s.recoverIsolation(ctx, row))
+			s.recoveryResult(ctx, row.ID, "isolation", s.recoverIsolation(ctx, *row))
 			continue
 		}
-		s.recoveryResult(ctx, row.ID, "child_reconciled", s.recoverChild(ctx, row))
+		s.recoveryResult(ctx, row.ID, "child_reconciled", s.recoverChild(ctx, *row))
 	}
 	return nil
 }
@@ -158,7 +160,7 @@ func (s *subagentService) recoverChild(ctx context.Context, row store.SessionSub
 		if row.PendingTask == nil {
 			return s.failRecovered(ctx, row, *row.ChildSessionID)
 		}
-		if err := s.runtime.Admit(ctx, row, subagentFirstPrompt(row, *row.PendingTask), true); err != nil {
+		if err := s.runtime.Admit(ctx, row, subagentFirstPrompt(&row, *row.PendingTask), true); err != nil {
 			return errors.Join(err, s.failRecovered(ctx, row, *row.ChildSessionID))
 		}
 	}
@@ -214,9 +216,10 @@ func (s *subagentService) recoverNative(ctx context.Context, rows []store.Sessio
 	// Committed tool results and task evidence win over interruption; a row
 	// they settled makes the interrupt below a no-op.
 	err = s.replayNativeTurn(ctx, rows, true)
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if err == nil {
-			err = s.finalizeInterruptedNative(ctx, row)
+			err = s.finalizeInterruptedNative(ctx, *row)
 		}
 	}
 	if err == nil {
@@ -299,8 +302,9 @@ func (s *subagentService) recoverPending(ctx context.Context) error {
 	// A successor claims every pending row for its parent in one batch. Save all
 	// retained checkout facts before composing any parent's completion message.
 	seen := make(map[string]bool)
-	for _, row := range pending {
-		factsErr := s.recoverDeletedChildFacts(ctx, row)
+	for i := range pending {
+		row := &pending[i]
+		factsErr := s.recoverDeletedChildFacts(ctx, *row)
 		if factsErr != nil && !errors.Is(factsErr, store.ErrSubagentNotFound) {
 			s.recoveryResult(ctx, row.ID, "deleted_child_facts", factsErr)
 			// Keep this parent's batch pending, without blocking other recovery or boot.
@@ -308,7 +312,8 @@ func (s *subagentService) recoverPending(ctx context.Context) error {
 			seen[row.ParentSessionID] = true
 		}
 	}
-	for _, row := range pending {
+	for i := range pending {
+		row := &pending[i]
 		if seen[row.ParentSessionID] {
 			continue
 		}
@@ -345,8 +350,9 @@ func (s *subagentService) recoverPendingFacts(ctx context.Context, parent string
 	if err != nil {
 		return err
 	}
-	for _, row := range pending {
-		if err := s.recoverDeletedChildFacts(ctx, row); err != nil && !errors.Is(err, store.ErrSubagentNotFound) {
+	for i := range pending {
+		row := &pending[i]
+		if err := s.recoverDeletedChildFacts(ctx, *row); err != nil && !errors.Is(err, store.ErrSubagentNotFound) {
 			return err
 		}
 	}

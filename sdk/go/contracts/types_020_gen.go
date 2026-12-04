@@ -236,6 +236,12 @@ type SubagentSettledPayload struct {
 	Status          string                   `json:"status"`
 	Runtime         SubagentRuntimePayload   `json:"runtime"`
 	DurationMS      int64                    `json:"duration_ms"`
+	Role            string                   `json:"role"`
+	Depth           int                      `json:"depth"`
+	TaskChars       int                      `json:"task_chars"`
+	ResultTruncated bool                     `json:"result_truncated"`
+	Usage           *SubagentUsagePayload    `json:"usage,omitempty"`
+	Labels          map[string]string        `json:"labels,omitempty"`
 }
 
 type SubagentSpawnPayload struct {
@@ -244,6 +250,11 @@ type SubagentSpawnPayload struct {
 	Title      string `json:"title"`
 	Role       string `json:"role"`
 	TaskChars  int    `json:"task_chars"`
+}
+
+type SubagentUsagePayload struct {
+	TotalTokens *int64 `json:"total_tokens,omitempty"`
+	ToolUses    *int64 `json:"tool_uses,omitempty"`
 }
 
 type SubagentWorktreePayload struct {
@@ -329,10 +340,4 @@ type TaskBlockedPayload struct {
 	Details        json.RawMessage `json:"details,omitempty"`
 	ClearedAt      time.Time       `json:"cleared_at,omitzero"`
 	ClearNote      string          `json:"clear_note,omitempty"`
-}
-
-type TaskCancelParams struct {
-	ID       string          `json:"id"`
-	Reason   string          `json:"reason,omitempty"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
 }

@@ -11395,6 +11395,9 @@ export type SubagentPayload = {
   error: string | null;
   hint?: string;
   isolation: string;
+  labels?: {
+    [key: string]: string;
+  };
   origin: string;
   parent_session_id: string;
   parent_turn_id: string;

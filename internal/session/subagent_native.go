@@ -181,7 +181,8 @@ func (s *subagentService) settleBackgroundNative(
 		at = s.now().UTC()
 	}
 	changed := false
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Origin != store.SubagentOriginProviderNative || store.IsSubagentStatusTerminal(row.Status) ||
 			row.ParentTurnID != turn || !calls[row.ProviderToolCallID].background {
 			continue
@@ -256,12 +257,13 @@ func (s *subagentService) interruptNative(ctx context.Context, parent, turn stri
 		return err
 	}
 	changed := false
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Origin != store.SubagentOriginProviderNative || store.IsSubagentStatusTerminal(row.Status) ||
 			(turn != "" && row.ParentTurnID != turn) {
 			continue
 		}
-		if err := s.finalizeInterruptedNative(ctx, row); err != nil {
+		if err := s.finalizeInterruptedNative(ctx, *row); err != nil {
 			return err
 		}
 		changed = true

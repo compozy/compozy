@@ -260,8 +260,8 @@ func parseSubagentListQuery(c *gin.Context) (store.SubagentListQuery, error) {
 
 func subagentPagePayloads(page store.SubagentPage) []contract.SubagentPayload {
 	payloads := make([]contract.SubagentPayload, 0, len(page.Items))
-	for _, row := range page.Items {
-		payloads = append(payloads, contract.SubagentFromDomain(&session.Subagent{SessionSubagent: row}))
+	for i := range page.Items {
+		payloads = append(payloads, contract.SubagentFromDomain(&session.Subagent{SessionSubagent: page.Items[i]}))
 	}
 	return payloads
 }

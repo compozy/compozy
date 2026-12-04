@@ -69,10 +69,10 @@ func (s *subagentService) recoverChildActivity(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		s.publish(ctx, row)
-		s.runtime.PublishParent(ctx, row.ParentSessionID)
-		s.recoveryResult(ctx, row.ID, "child_activity_stopped", nil)
+	for index := range rows {
+		s.publish(ctx, rows[index])
+		s.runtime.PublishParent(ctx, rows[index].ParentSessionID)
+		s.recoveryResult(ctx, rows[index].ID, "child_activity_stopped", nil)
 	}
 	return nil
 }

@@ -424,6 +424,45 @@ func TestGlobalDBSubagents(t *testing.T) {
 			t.Fatalf("orphans=%v %v", orphans, err)
 		}
 	})
+	t.Run("Should persist optional subagent labels", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, now := subagentFixture(t)
+		labels := map[string]string{"team": "runtime"}
+		row, created, err := db.ReserveSubagent(t.Context(), store.SessionSubagent{
+			ID:                 "labeled",
+			WorkspaceID:        workspace,
+			ParentSessionID:    parent,
+			ParentTurnID:       "turn",
+			Origin:             store.SubagentOriginDelegated,
+			IdempotencyKey:     "labeled",
+			RequestFingerprint: "fingerprint",
+			Title:              "labeled",
+			Depth:              1,
+			WakePolicy:         store.SubagentWakePolicySettledOnly,
+			PendingTask: new(
+				"perform task",
+			),
+			CreatedAt: now,
+			UpdatedAt: now,
+			Labels:    labels,
+		})
+		if err != nil || !created {
+			t.Fatalf("reserve = %#v, %v, %v", row, created, err)
+		}
+		got, err := db.GetSubagent(t.Context(), workspace, row.ID)
+		if err != nil || !reflect.DeepEqual(got.Labels, labels) {
+			t.Fatalf("get = %#v, %v", got.Labels, err)
+		}
+		page, err := db.ListSubagents(t.Context(), store.SubagentListQuery{ParentSessionID: parent})
+		if err != nil || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0].Labels, labels) {
+			t.Fatalf("list = %#v, %v", page.Items, err)
+		}
+		plain := reserveSubagent(t, db.SessionRepo, workspace, parent, "plain", now)
+		plain, err = db.GetSubagent(t.Context(), workspace, plain.ID)
+		if err != nil || !reflect.DeepEqual(plain.Labels, map[string]string(nil)) {
+			t.Fatalf("plain = %#v, %v", plain.Labels, err)
+		}
+	})
 	// UT-056: one open batch; cancellation returns rows to a successor batch.
 	t.Run("Should join one open wake and settle or cancel claimed rows atomically", func(t *testing.T) {
 		t.Parallel()
@@ -701,7 +740,8 @@ func TestGlobalDBSubagents(t *testing.T) {
 			if err != nil {
 				t.Fatalf("urgency page = %v", err)
 			}
-			for _, row := range page.Items {
+			for index := range page.Items {
+				row := &page.Items[index]
 				got = append(got, row.ID)
 			}
 			if page.NextCursor == "" {
@@ -751,7 +791,8 @@ func TestGlobalDBSubagents(t *testing.T) {
 					if err != nil {
 						t.Fatalf("version 1 cursor at %s = %v", tc.id, err)
 					}
-					for _, row := range got.Items {
+					for index := range got.Items {
+						row := &got.Items[index]
 						rest = append(rest, row.ID)
 					}
 					if got.NextCursor == "" {
@@ -866,7 +907,8 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 							t.Fatal(err)
 						}
 						var order []string
-						for _, row := range page.Items {
+						for index := range page.Items {
+							row := &page.Items[index]
 							order = append(order, row.ID)
 						}
 						if !slices.Equal(order, wantOrder) {
@@ -1088,7 +1130,8 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 		if err != nil || len(rows) != 2 {
 			t.Fatal(rows, err)
 		}
-		for _, row := range rows {
+		for index := range rows {
+			row := &rows[index]
 			if (row.ID != "working" && row.ID != "idle") || row.ChildActivity != store.SubagentChildActivityStopped {
 				t.Fatal(row)
 			}
@@ -1842,7 +1885,8 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 			if err != nil || pages > 3 {
 				t.Fatal(page, err, pages)
 			}
-			for _, row := range page {
+			for index := range page {
+				row := &page[index]
 				got = append(got, row.ID)
 			}
 			if len(page) < 2 {

@@ -120,6 +120,7 @@ func (r managerSubagentRuntime) Admit(
 	}
 	return nil
 }
+
 func (r managerSubagentRuntime) HasAdmission(ctx context.Context, row store.SessionSubagent) (bool, error) {
 	if row.ChildSessionID == nil {
 		return false, nil
