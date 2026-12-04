@@ -179,18 +179,28 @@ func (in nativeSubagentDelegateInput) validate() error {
 	) {
 		return invalid("target.runtime_policy must be inherit or pinned.")
 	}
-	if in.Target.RuntimePolicy == session.RuntimePolicyPinned {
-		if strings.TrimSpace(in.Target.Agent) == "" {
-			return invalid("target.agent is required when target.runtime_policy is pinned.")
-		}
-		if strings.TrimSpace(in.Target.Provider) != "" ||
-			strings.TrimSpace(in.Target.Model) != "" ||
-			strings.TrimSpace(in.Target.ReasoningEffort) != "" ||
-			strings.TrimSpace(in.Target.Speed) != "" {
-			return invalid(
-				"target.runtime_policy pinned cannot be combined with explicit provider, model, reasoning_effort, or speed.",
-			)
-		}
+	return in.validatePinnedRuntimePolicy(invalid)
+}
+
+// validatePinnedRuntimePolicy checks the target fields that a pinned runtime
+// policy forbids. A pinned policy resolves the runtime from the agent catalog,
+// so an explicit provider, model, reasoning effort or speed would contradict it.
+func (in nativeSubagentDelegateInput) validatePinnedRuntimePolicy(
+	invalid func(message string) error,
+) error {
+	if in.Target.RuntimePolicy != session.RuntimePolicyPinned {
+		return nil
+	}
+	if strings.TrimSpace(in.Target.Agent) == "" {
+		return invalid("target.agent is required when target.runtime_policy is pinned.")
+	}
+	if strings.TrimSpace(in.Target.Provider) != "" ||
+		strings.TrimSpace(in.Target.Model) != "" ||
+		strings.TrimSpace(in.Target.ReasoningEffort) != "" ||
+		strings.TrimSpace(in.Target.Speed) != "" {
+		return invalid(
+			"target.runtime_policy pinned cannot be combined with explicit provider, model, reasoning_effort, or speed.",
+		)
 	}
 	return nil
 }

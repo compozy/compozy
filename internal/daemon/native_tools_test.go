@@ -15801,8 +15801,25 @@ func TestNativeSubagentBindings(t *testing.T) {
 		if labelsSchema.Type != "object" || labelsSchema.MaxProperties != 16 ||
 			labelsSchema.AdditionalProperties.Type != "string" ||
 			!strings.Contains(labelsSchema.Description, "2048 bytes") ||
-			!strings.Contains(labelsSchema.Description, "subagent_id") {
+			!strings.Contains(labelsSchema.Description, "trimmed") ||
+			!strings.Contains(labelsSchema.Description, "nonempty and unique") {
 			t.Fatalf("labels input schema = %#v", labelsSchema)
+		}
+		for _, reserved := range []string{
+			"subagent_id",
+			"parent_session_id",
+			"workspace_id",
+			"event",
+			"timestamp",
+			"status",
+		} {
+			if !strings.Contains(labelsSchema.Description, reserved) {
+				t.Fatalf(
+					"labels input schema description = %q, missing reserved key %q",
+					labelsSchema.Description,
+					reserved,
+				)
+			}
 		}
 	})
 	t.Run("Should carry isolation inputs and expose optional worktree facts", func(t *testing.T) {

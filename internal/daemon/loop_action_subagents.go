@@ -63,7 +63,8 @@ func (a *loopActionSubagentAwaiter) ListHostSubagents(
 		if err != nil {
 			return nil, err
 		}
-		for _, row := range page.Items {
+		for index := range page.Items {
+			row := &page.Items[index]
 			if !isHostMediatedSubagent(row) {
 				continue
 			}
@@ -110,11 +111,12 @@ func (a *loopActionSubagentAwaiter) SubscribeHostSubagents(
 					return
 				}
 			}
-			if !update.Removed && !isHostMediatedSubagent(update.Subagent.SessionSubagent) {
+			row := &update.Subagent.SessionSubagent
+			if !update.Removed && !isHostMediatedSubagent(row) {
 				continue
 			}
 			mapped := looppkg.ActionSubagentUpdate{
-				Subagent: summarizeHostSubagent(update.Subagent.SessionSubagent, 0),
+				Subagent: summarizeHostSubagent(row, 0),
 				Removed:  update.Removed,
 			}
 			select {
@@ -184,11 +186,11 @@ func (a *loopActionSubagentAwaiter) childSessionTokens(ctx context.Context, chil
 	return sessionTokenUsageTotal(usage)
 }
 
-func isHostMediatedSubagent(row store.SessionSubagent) bool {
+func isHostMediatedSubagent(row *store.SessionSubagent) bool {
 	return row.Origin == store.SubagentOriginDelegated
 }
 
-func summarizeHostSubagent(row store.SessionSubagent, tokensUsed int64) looppkg.ActionSubagentSummary {
+func summarizeHostSubagent(row *store.SessionSubagent, tokensUsed int64) looppkg.ActionSubagentSummary {
 	return looppkg.ActionSubagentSummary{
 		ID:         row.ID,
 		Status:     row.Status,
