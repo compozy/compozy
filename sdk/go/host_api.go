@@ -12,6 +12,10 @@ type HostAPIMethod string
 const (
 	// HostAPIMethodSessionsList lists sessions visible to the extension.
 	HostAPIMethodSessionsList HostAPIMethod = "sessions/list"
+	// HostAPIMethodSessionsVerdict runs an isolated verdict turn.
+	HostAPIMethodSessionsVerdict HostAPIMethod = "sessions/verdict"
+	// HostAPIMethodSessionsUsage returns session token usage.
+	HostAPIMethodSessionsUsage HostAPIMethod = "sessions/usage"
 	// HostAPIMethodSessionsCreate creates a session.
 	HostAPIMethodSessionsCreate HostAPIMethod = "sessions/create"
 	// HostAPIMethodSessionsPrompt prompts a session.

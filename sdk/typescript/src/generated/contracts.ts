@@ -58,6 +58,8 @@ export type HostAPIMethod =
   | "sessions/status/get"
   | "sessions/stop"
   | "sessions/unarchive"
+  | "sessions/usage"
+  | "sessions/verdict"
   | "skills/list"
   | "tasks"
   | "tasks/cancel"
@@ -4362,6 +4364,19 @@ export interface SessionTargetParams {
   session_id: string;
 }
 
+export interface SessionUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  total_tokens?: number;
+  total_cost?: number;
+  cost_currency?: string;
+  cost_status?: string;
+  cost_source?: string;
+  turn_count: number;
+}
+
 export interface SessionsCreateParams {
   agent: string;
   workspace?: string;
@@ -4381,6 +4396,29 @@ export interface SessionsPromptParams {
   mode?: PromptMode;
   expected_turn_id?: string;
   runtime?: PromptRuntimeSelectionPayload;
+}
+
+export interface SessionsVerdictParams {
+  workspace?: string;
+  agent: string;
+  prompt: string;
+  contract?: string;
+  runtime?: PromptRuntimeSelectionPayload;
+  timeout_ms?: number;
+  max_tokens?: number;
+  invocation_id?: string;
+}
+
+export interface SessionsVerdictResult {
+  session_id: string;
+  text: string;
+  tokens?: number;
+  tokens_reported: boolean;
+  status: string;
+  stop_reason: string;
+  stop_error?: string;
+  archive_error?: string;
+  duration_ms: number;
 }
 
 export interface ShutdownRequest {
@@ -7200,6 +7238,14 @@ export interface HostAPIMethodMap {
   "sessions/status/get": {
     params: SessionStatusGetParams;
     result: SessionStatusResponse;
+  };
+  "sessions/verdict": {
+    params: SessionsVerdictParams;
+    result: SessionsVerdictResult;
+  };
+  "sessions/usage": {
+    params: SessionTargetParams;
+    result: SessionUsage;
   };
   "observe/health": {
     params: undefined;

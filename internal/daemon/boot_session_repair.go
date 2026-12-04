@@ -53,6 +53,7 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 	if err != nil {
 		return err
 	}
+	reapBootVerdictSessions(ctx, state.sessions, state.logger, infos)
 	unsettled := bootUnsettledSessions(infos, watermarks)
 	if err := captureBootRestartInterruptions(ctx, state.sessions, unsettled); err != nil {
 		return err

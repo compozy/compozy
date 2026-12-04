@@ -43,6 +43,9 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 		agentDef = compozyconfig.CloneAgentDef(agentDef)
 		agentDef.Permissions = string(compozyconfig.PermissionModeApproveReads)
 	}
+	if strings.EqualFold(spec.runtimeMode, RuntimeModeVerdictOnly) {
+		agentDef = verdictOnlyAgentDef(agentDef)
+	}
 	resolved, err := runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, compozyconfig.RuntimeOverrides{
 		Provider: spec.provider, Model: spec.model, Reasoning: spec.reasoningEffort, Command: spec.command,
 		SessionEnv: spec.sessionEnv,

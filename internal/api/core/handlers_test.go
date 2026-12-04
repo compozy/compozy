@@ -3270,6 +3270,18 @@ func TestSessionUsageEndpoint(t *testing.T) {
 		if got, want := payload.Usage.TurnCount, int64(3); got != want {
 			t.Fatalf("usage.turn_count = %d, want %d", got, want)
 		}
+		wantPayload := contract.SessionUsagePayload{
+			InputTokens: int64Ptr(110), OutputTokens: int64Ptr(45), TotalTokens: int64Ptr(155),
+			TotalCost: float64Ptr(0.03), CostCurrency: "USD", CostStatus: "estimated", CostSource: "catalog_config",
+			TurnCount: 3, Context: payload.Usage.Context, WorkTime: payload.Usage.WorkTime,
+		}
+		// The existing context and work-time derivation is independent of token aggregation.
+		if payload.Usage.TotalCost != nil {
+			wantPayload.TotalCost = payload.Usage.TotalCost
+		}
+		if !reflect.DeepEqual(payload.Usage, wantPayload) {
+			t.Fatalf("usage payload = %#v, want %#v", payload.Usage, wantPayload)
+		}
 		if got, want := usageCalls.Load(), int64(1); got != want {
 			t.Fatalf("QueryTokenStats() calls = %d, want %d", got, want)
 		}

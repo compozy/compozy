@@ -89,7 +89,7 @@ approving a palette command does not expand the extension's scope.
 
 ## Permission catalog
 
-Twenty-four consent areas cover the cataloged methods.
+Consent areas cover the cataloged methods.
 
 | Consent area       | Host API methods                                                                                                                                                                                                              |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -105,13 +105,16 @@ Twenty-four consent areas cover the cataloged methods.
 | `observe:read`     | `observe/health`                                                                                                                                                                                                              |
 | `resources:read`   | `resources/get`, `resources/list`                                                                                                                                                                                             |
 | `resources:write`  | `resources/snapshot`                                                                                                                                                                                                          |
-| `sessions:read`    | `sessions/events`, `sessions/health/get`, `sessions/list`, `sessions/status`, `sessions/status/get`                                                                                                                           |
+| `sessions:read`    | `sessions/events`, `sessions/health/get`, `sessions/list`, `sessions/status`, `sessions/status/get`, `sessions/usage`                                                                                                         |
+| `sessions:verdict` | `sessions/verdict`                                                                                                                                                                                                            |
 | `sessions:write`   | `sessions/archive`, `sessions/create`, `sessions/prompt`, `sessions/stop`, `sessions/unarchive`                                                                                                                               |
 | `skills:read`      | `skills/list`                                                                                                                                                                                                                 |
 | `soul:read`        | `agents/soul/get`, `agents/soul/history`, `agents/soul/validate`                                                                                                                                                              |
 | `soul:write`       | `agents/soul/delete`, `agents/soul/put`, `agents/soul/rollback`, `sessions/soul/refresh`                                                                                                                                      |
 | `task:read`        | `tasks`, `tasks/dashboard`, `tasks/get`, `tasks/inbox`, `tasks/runs`, `tasks/runs/get`, `tasks/runs/result`, `tasks/timeline`, `tasks/tree`                                                                                   |
 | `task:write`       | `tasks/cancel`, `tasks/create`, `tasks/runs/attach_session`, `tasks/runs/cancel`, `tasks/runs/complete`, `tasks/runs/enqueue`, `tasks/runs/fail`, `tasks/runs/start`, `tasks/update`                                          |
+
+`sessions:verdict` (`session.verdict`) is separate from `sessions:write` (`session.write`): it permits spending tokens on isolated verdict sessions.
 
 Read and write are separate areas everywhere, so a read-only reviewer extension never requests a
 mutation grant. Paged collection methods (`tasks`, `tasks/inbox`, `automation/jobs`,
@@ -132,7 +135,7 @@ The install source decides how much of the declared list can be granted.
 The published ceiling is `logs.read`, `observe.read`, `session.read`, `skills.read`, and
 `tool.read`. A published extension that declares `sessions/prompt`, `models/refresh`, or
 `tasks/create` still installs, but those methods are not granted, and the trust report names each
-dropped request. Read the outcome with:
+dropped request. `session.verdict` is outside this ceiling, so a marketplace installation cannot receive it through its default grant. An operator can grant it by installing the extension from a local path or linking it in a workspace. Read the outcome with:
 
 ```bash
 compozy extension provenance <name> -o json
