@@ -81,6 +81,17 @@ func TestVerdictOnlySessionRunsToolEnabledAgent(t *testing.T) {
 		if created.AgentName != "tooled-judge" {
 			t.Fatalf("created.AgentName = %q, want %q", created.AgentName, "tooled-judge")
 		}
+		// The tool-free copy keeps the runtime of the agent it replaces, so the
+		// judge does not silently run on a different provider, model or effort.
+		if created.Provider != "claude" {
+			t.Fatalf("created.Provider = %q, want %q", created.Provider, "claude")
+		}
+		if created.Model != "test-model" {
+			t.Fatalf("created.Model = %q, want %q", created.Model, "test-model")
+		}
+		if created.ReasoningEffort != "medium" {
+			t.Fatalf("created.ReasoningEffort = %q, want %q", created.ReasoningEffort, "medium")
+		}
 	})
 }
 
