@@ -16,6 +16,7 @@ var errSessionListWorkspaceResolution = errors.New("api: session list workspace 
 
 // ListSessions returns one bounded page from the shared public session catalog.
 func (h *BaseHandlers) ListSessions(c *gin.Context) {
+	c.Request = c.Request.WithContext(h.toolReadContext(c.Request.Context()))
 	if !h.requireOperatorOrGrantedAgent(c, "session catalog") {
 		return
 	}

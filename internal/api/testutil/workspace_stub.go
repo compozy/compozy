@@ -73,6 +73,15 @@ func (s StubWorkspaceService) ResolveRegistration(ctx context.Context, ref strin
 	if s.ResolveRegistrationFn != nil {
 		return s.ResolveRegistrationFn(ctx, ref)
 	}
+	// The registration is a subset of the full resolution, so a stub that
+	// resolves a workspace also exposes its registration.
+	if s.ResolveFn != nil {
+		resolved, err := s.ResolveFn(ctx, ref)
+		if err != nil {
+			return workspacepkg.Workspace{}, err
+		}
+		return resolved.Workspace, nil
+	}
 	return workspacepkg.Workspace{}, workspacepkg.ErrWorkspaceNotFound
 }
 

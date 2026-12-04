@@ -39,6 +39,9 @@ func normalizeExecutablePath(path string) (string, error) {
 }
 
 func sameExecutablePath(expected string, actual string) (bool, error) {
+	if expected != "" && expected == actual && filepath.IsAbs(expected) {
+		return true, nil
+	}
 	expectedPath, err := normalizeExecutablePath(expected)
 	if err != nil {
 		return false, err

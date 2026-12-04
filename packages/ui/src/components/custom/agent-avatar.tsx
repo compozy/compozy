@@ -1,7 +1,6 @@
 "use client";
 
 import { Blobatar } from "@blobatar/react";
-import { idle, sad, sleepy, surprised, thinking } from "blobatar/expression";
 import "blobatar/motion.css";
 import { useReducedMotionConfig } from "motion/react";
 import type * as React from "react";
@@ -12,6 +11,7 @@ import {
   type AgentAvatarState,
 } from "../../lib/agent-avatar";
 import { agentAvatarHue, agentAvatarTones } from "../../lib/agent-avatar-tones";
+import { AGENT_AVATAR_POSE, staticAgentAvatarUri } from "../../lib/agent-avatar-uri";
 import {
   identityColorsFor,
   identityInkOn,
@@ -24,16 +24,6 @@ import { KindIcon } from "./kind-icon";
 import { providerKindIconRegistry } from "./kind-icon-registry";
 import { SpriteIcon } from "./sprite-icon";
 import { StatusDot, type StatusDotTone } from "./status-dot";
-
-const POSE: Record<AgentAvatarState, typeof idle> = {
-  working: thinking,
-  "needs-you": surprised,
-  failed: sad,
-  paused: sleepy,
-  idle,
-  starting: idle,
-  unknown: idle,
-};
 
 /** The accompanying signal: `unknown` makes no claim and `needs-you` wears its own mark. */
 const DOT: Partial<Record<AgentAvatarState, StatusDotTone>> = {
@@ -85,20 +75,30 @@ function GeneratedMark({
   const theme = useDocumentTheme();
   const reduced = useReducedMotionConfig();
   const drawn = Math.round(size * BODY_FILL);
+  const animated = state === "working" && !reduced;
   return (
     <span
       aria-hidden="true"
       className="absolute top-1/2 left-1/2 grid -translate-x-1/2 -translate-y-1/2 place-items-center [&>img]:max-w-none"
       style={{ height: drawn, width: drawn }}
     >
-      <Blobatar
-        animate={state === "working" && !reduced ? "hover" : undefined}
-        expression={POSE[state]}
-        hue={appearance.color ? agentAvatarHue(appearance.color) : undefined}
-        name={appearance.seed}
-        size={drawn}
-        traits={{ tone: [...agentAvatarTones(appearance.generation, theme)] }}
-      />
+      {animated ? (
+        <Blobatar
+          animate="hover"
+          expression={AGENT_AVATAR_POSE[state]}
+          hue={appearance.color ? agentAvatarHue(appearance.color) : undefined}
+          name={appearance.seed}
+          size={drawn}
+          traits={{ tone: [...agentAvatarTones(appearance.generation, theme)] }}
+        />
+      ) : (
+        <img
+          alt=""
+          height={drawn}
+          src={staticAgentAvatarUri(appearance, state, theme, drawn)}
+          width={drawn}
+        />
+      )}
     </span>
   );
 }

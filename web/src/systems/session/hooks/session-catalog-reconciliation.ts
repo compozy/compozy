@@ -204,7 +204,7 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     focused && (typeof document === "undefined" || document.visibilityState !== "hidden");
   const scheduleRenames = () => {
     if (renamedPages.size === 0 || renameTimer !== undefined || !visible()) return;
-    // Batch replayed renames and repeated edits to the same page.
+    // Batch replayed renames and repeated edits to the same page without delaying single renames.
     renameTimer = setTimeout(() => {
       renameTimer = undefined;
       if (!visible()) return;
@@ -224,7 +224,7 @@ export function createCatalogReconciler(queryClient: QueryClient) {
           { cancelRefetch: false }
         );
       }
-    }, 150);
+    }, 25);
   };
   const flush = () => {
     timer = undefined;

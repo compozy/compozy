@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/filesnap"
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/oklog/ulid/v2"
 )
@@ -88,7 +89,61 @@ func ensureIdentity(
 	if err != nil {
 		return Identity{}, err
 	}
+	return ensureIdentityAtCanonicalRoot(ctx, root, now, idGenerator, nil)
+}
+
+type cachedIdentityEntry struct {
+	snap     filesnap.Snapshot
+	identity Identity
+}
+
+func ensureIdentityAtCanonicalRoot(
+	ctx context.Context,
+	root string,
+	now func() time.Time,
+	idGenerator identityIDGenerator,
+	cache *Resolver,
+) (Identity, error) {
+	if err := checkContext(ctx); err != nil {
+		return Identity{}, err
+	}
+	if now == nil {
+		now = time.Now
+	}
+	if idGenerator == nil {
+		idGenerator = NewWorkspaceID
+	}
+
 	path := identityPath(root)
+	if cache != nil {
+		if snap, statErr := filesnap.FromPath(path); statErr == nil {
+			cache.mu.RLock()
+			entry, ok := cache.identityCache[path]
+			cache.mu.RUnlock()
+			if ok && entry.snap.Equal(snap) {
+				return entry.identity, nil
+			}
+			identity, err := loadIdentityFile(path)
+			if err == nil {
+				identity.Path = path
+				cache.mu.Lock()
+				if cache.identityCache == nil {
+					cache.identityCache = make(map[string]cachedIdentityEntry)
+				}
+				cache.identityCache[path] = cachedIdentityEntry{snap: snap, identity: identity}
+				cache.mu.Unlock()
+				return identity, nil
+			}
+			switch {
+			case errors.Is(err, os.ErrNotExist):
+				return createIdentityFile(ctx, root, path, now, idGenerator)
+			case errors.Is(err, ErrWorkspaceIdentityInvalid), errors.Is(err, ErrWorkspaceIdentityPermissionDenied):
+				return Identity{}, err
+			default:
+				return Identity{}, fmt.Errorf("workspace: load identity %q: %w", path, err)
+			}
+		}
+	}
 	identity, err := loadIdentityFile(path)
 	switch {
 	case err == nil:

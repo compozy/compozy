@@ -216,6 +216,24 @@ func TestAssembleReadsCanonicalEnvelopeAndStableOrdering(t *testing.T) {
 		"Should assemble canonical runtime payloads in stable event order",
 		testAssembleReadsCanonicalEnvelopeAndStableOrdering,
 	)
+	t.Run("Should preserve escaped camelCase toolCallId alias in canonical payloads", func(t *testing.T) {
+		t.Parallel()
+
+		ts := time.Date(2026, 12, 3, 18, 0, 0, 0, time.UTC)
+		decoded := decodeStoredEvent(store.SessionEvent{
+			ID:        "ev-escaped-alias",
+			SessionID: "sess-escaped",
+			TurnID:    "turn-escaped",
+			Sequence:  1,
+			Type:      acp.EventTypeToolCall,
+			Content: `{"schema":"` + CanonicalSchema + `","type":"tool_call",` +
+				`"tool_name":"Read","toolCall\u0049d":"call-escaped"}`,
+			Timestamp: ts,
+		})
+		if got, want := decoded.parsed.ToolCallID, "call-escaped"; got != want {
+			t.Fatalf("decoded.parsed.ToolCallID = %q, want %q", got, want)
+		}
+	})
 }
 
 func TestAssemblePreservesAttachmentOnlyUserTurns(t *testing.T) {

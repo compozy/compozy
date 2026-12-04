@@ -19,6 +19,7 @@ const (
 	defaultBusyTimeoutMS  = 5000
 	defaultMaxOpenConns   = 8
 	defaultMaxIdleConns   = 8
+	defaultSQLiteCacheKB  = -16384
 	maxSQLiteReadMapBytes = 64 << 20
 )
 
@@ -63,7 +64,9 @@ func sqliteReadPoolDSN(path string, queryOnly bool) string {
 	query := u.Query()
 	query.Set("mode", "ro")
 	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", defaultBusyTimeoutMS))
-	if runtime.GOOS == "linux" {
+	query.Add("_pragma", "temp_store(MEMORY)")
+	query.Add("_pragma", fmt.Sprintf("cache_size(%d)", defaultSQLiteCacheKB))
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		// SQLite can fetch mapped database pages without taking its global page-cache
 		// mutex. WAL frames and pages beyond this per-file limit still use the pager.
 		query.Add("_pragma", fmt.Sprintf("mmap_size(%d)", maxSQLiteReadMapBytes))
@@ -101,6 +104,10 @@ func sqliteDSNWithPragmas(path string, runtimePragmas bool, extraPragmas ...stri
 		// its journal to a temp file inside the write transaction, and that
 		// file create/write waits on filesystem journal commits (#1344).
 		query.Add("_pragma", "temp_store(MEMORY)")
+		query.Add("_pragma", fmt.Sprintf("cache_size(%d)", defaultSQLiteCacheKB))
+		if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+			query.Add("_pragma", fmt.Sprintf("mmap_size(%d)", maxSQLiteReadMapBytes))
+		}
 	}
 	for _, pragma := range extraPragmas {
 		if trimmed := strings.TrimSpace(pragma); trimmed != "" {

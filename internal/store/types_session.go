@@ -136,6 +136,40 @@ func (f SessionArchiveFilter) Validate() error {
 
 // Validate accepts persisted Global sessions without a workspace and validates their remaining identity.
 func (s *SessionInfo) Validate() error {
+	return s.validate(false)
+}
+
+// ValidateScanned validates fields not already verified during catalog row decoding.
+func (s *SessionInfo) ValidateScanned() error {
+	return s.validate(true)
+}
+
+func (s *SessionInfo) validate(scanned bool) error {
+	if err := s.validateRequiredFields(); err != nil {
+		return err
+	}
+	if err := ValidateSessionLineageForType(s.SessionType, s.Lineage); err != nil {
+		return err
+	}
+	if err := validateSessionStopReason(s.StopReason); err != nil {
+		return err
+	}
+	if err := validateSessionSpeedMetadata(s.Speed, s.SpeedResolution); err != nil {
+		return err
+	}
+	if err := ValidateSessionRuntimeSelection(s.SelectedRuntime, s.RuntimeSelectionRevision); err != nil {
+		return err
+	}
+	if err := validateSessionSoulProvenance(s.SoulSnapshotID, s.SoulDigest); err != nil {
+		return err
+	}
+	if scanned {
+		return nil
+	}
+	return s.validateUnscannedFields()
+}
+
+func (s *SessionInfo) validateRequiredFields() error {
 	if err := requireField(s.ID, "session id"); err != nil {
 		return err
 	}
@@ -145,16 +179,11 @@ func (s *SessionInfo) Validate() error {
 	if err := requireField(s.AgentName, "session agent name"); err != nil {
 		return err
 	}
-	if err := requireField(s.State, "session state"); err != nil {
-		return err
-	}
+	return requireField(s.State, "session state")
+}
+
+func (s *SessionInfo) validateUnscannedFields() error {
 	if err := ValidateSessionLineage(s.ID, s.Lineage); err != nil {
-		return err
-	}
-	if err := ValidateSessionLineageForType(s.SessionType, s.Lineage); err != nil {
-		return err
-	}
-	if err := validateSessionStopReason(s.StopReason); err != nil {
 		return err
 	}
 	if err := validateSessionRuntime(s.RuntimeStatus, s.RuntimeTransition, s.RuntimeFailure); err != nil {
@@ -167,25 +196,14 @@ func (s *SessionInfo) Validate() error {
 	); err != nil {
 		return err
 	}
-	if err := validateSessionSpeedMetadata(s.Speed, s.SpeedResolution); err != nil {
-		return err
-	}
 	if err := ValidateSessionACPOptionSelections(s.ACPOptionsValue()); err != nil {
 		return fmt.Errorf("store: validate session ACP options: %w", err)
-	}
-	if err := ValidateSessionRuntimeSelection(s.SelectedRuntime, s.RuntimeSelectionRevision); err != nil {
-		return err
 	}
 	if err := s.Liveness.Validate(); err != nil {
 		return err
 	}
-	if err := validateSessionSoulProvenance(s.SoulSnapshotID, s.SoulDigest); err != nil {
-		return err
-	}
 	if s.Failure != nil {
-		if err := s.Failure.Validate(); err != nil {
-			return err
-		}
+		return s.Failure.Validate()
 	}
 	return nil
 }

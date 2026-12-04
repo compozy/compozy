@@ -1,3 +1,4 @@
+import { SessionBoardCardRollupMark } from "./session-board-card-rollup-mark";
 import { SessionBoardCardTitle } from "./session-board-card-title";
 import { useContext, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import {
@@ -9,21 +10,11 @@ import {
   GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestDraft,
-  ListTree,
   type LucideIcon,
   PencilLine,
 } from "@compozy/ui/icons";
 
-import {
-  formatAbsoluteTime,
-  formatRelativeTime,
-  Pill,
-  StateGlyph,
-  Time,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@compozy/ui";
+import { formatAbsoluteTime, formatRelativeTime, Pill, StateGlyph, Time } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { cn } from "@/lib/utils";
@@ -440,44 +431,5 @@ function SessionBoardCardFooter({
         mode="compact"
       />
     </span>
-  );
-}
-
-function SessionBoardCardRollupMark({
-  sessionId,
-  rollup,
-}: {
-  sessionId: string;
-  rollup: SessionBoardCardRollup;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            className="relative z-10 inline-flex shrink-0 items-center gap-1 text-muted-foreground tabular-nums"
-            data-needs-you={rollup.needsYou ? "true" : undefined}
-            data-testid={`session-board-card-children-${sessionId}`}
-          />
-        }
-      >
-        <ListTree aria-hidden="true" className="size-3 text-subtle" />
-        {rollup.total}
-        {rollup.needsYou ? <Pill.Dot className="ml-px" tone="attn" /> : null}
-      </TooltipTrigger>
-      <TooltipContent className="flex-col items-stretch gap-0">
-        <div>
-          {rollup.total} child {rollup.total === 1 ? "session" : "sessions"}
-        </div>
-        <div className="mt-1.5 grid gap-0.5">
-          {rollup.breakdown.map(row => (
-            <div className="flex justify-between gap-4 whitespace-nowrap" key={row.label}>
-              <span className="font-normal text-subtle">{row.label}</span>
-              <span className="tabular-nums">{row.count}</span>
-            </div>
-          ))}
-        </div>
-      </TooltipContent>
-    </Tooltip>
   );
 }

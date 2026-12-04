@@ -1,13 +1,9 @@
+import type * as React from "react";
 import { useState } from "react";
 
-import {
-  KindIcon,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  providerKindIconRegistry,
-} from "@compozy/ui";
+import { KindIcon, Tooltip, TooltipContent, providerKindIconRegistry } from "@compozy/ui";
 
+import { useDelayedHoverAnchor } from "../../hooks/use-delayed-hover-anchor";
 import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
 
 export interface SessionListProviderMarkProps {
@@ -44,37 +40,46 @@ export function SessionListProviderMark({
   onClick,
   delay,
 }: SessionListProviderMarkProps) {
-  const [hovered, setHovered] = useState(false);
+  const { hoverAnchor, openHover, closeHover } = useDelayedHoverAnchor(delay);
+  const [focusAnchor, setFocusAnchor] = useState<HTMLSpanElement | null>(null);
   const [dismissedFocus, setDismissedFocus] = useState<number | null>(null);
+
   if (runtime === null) return null;
-  const open = hovered || (keyboardFocus !== null && keyboardFocus !== dismissedFocus);
+  const keyboardOpen = keyboardFocus !== null && keyboardFocus !== dismissedFocus;
+  const tooltipAnchor = hoverAnchor ?? (keyboardOpen ? focusAnchor : null);
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      closeHover();
+      if (keyboardFocus !== null) setDismissedFocus(keyboardFocus);
+    }
+  };
   return (
-    <Tooltip
-      open={open}
-      onOpenChange={next => {
-        setHovered(next);
-        if (!next && keyboardFocus !== null) setDismissedFocus(keyboardFocus);
-      }}
-    >
-      <TooltipTrigger
-        delay={delay}
-        render={
-          <KindIcon
-            aria-hidden="true"
-            data-testid={`session-provider-mark-${sessionId}`}
-            kind={runtime.provider}
-            registry={providerKindIconRegistry}
-            size="xs"
-            tone="muted"
-            className="relative z-10 shrink-0"
-            onClick={onClick}
-          />
-        }
+    <>
+      <KindIcon
+        aria-hidden="true"
+        className="relative z-10 shrink-0"
+        data-testid={`session-provider-mark-${sessionId}`}
+        kind={runtime.provider}
+        onClick={onClick}
+        onMouseEnter={openHover}
+        onMouseLeave={closeHover}
+        onPointerEnter={openHover}
+        onPointerLeave={closeHover}
+        ref={keyboardOpen ? setFocusAnchor : undefined}
+        registry={providerKindIconRegistry}
+        size="xs"
+        tone="muted"
       />
-      <TooltipContent>
-        {runtime.label}
-        {runtime.next ? <span className="block">Next message: {runtime.next.label}</span> : null}
-      </TooltipContent>
-    </Tooltip>
+      {tooltipAnchor !== null ? (
+        <Tooltip onOpenChange={handleOpenChange} open>
+          <TooltipContent anchor={tooltipAnchor}>
+            {runtime.label}
+            {runtime.next ? (
+              <span className="block">Next message: {runtime.next.label}</span>
+            ) : null}
+          </TooltipContent>
+        </Tooltip>
+      ) : null}
+    </>
   );
 }

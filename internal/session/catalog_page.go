@@ -87,11 +87,12 @@ type ListQuery struct {
 	Archive              store.SessionArchiveFilter
 	Later                store.SessionLaterFilter
 	// Pinned narrows the read to pinned sessions or leaves them out; empty includes them.
-	Pinned    store.SessionPinnedFilter
-	Sort      string
-	Cursor    string
-	Limit     int
-	SkipTotal bool
+	Pinned          store.SessionPinnedFilter
+	Sort            string
+	Cursor          string
+	Limit           int
+	SkipTotal       bool
+	SkipDecorations bool
 }
 
 // ListPage contains one bounded public session catalog result.
@@ -189,8 +190,12 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		return ListPage{}, err
 	}
 
-	repositoryKeys := m.catalogRepositoryKeys(ctx, normalized)
-	defaultBranches := m.catalogDefaultBranches(ctx, normalized)
+	var repositoryKeys map[string]string
+	var defaultBranches map[string][]string
+	if !normalized.SkipDecorations || len(normalized.Columns) > 0 {
+		repositoryKeys = m.catalogRepositoryKeys(ctx, normalized)
+		defaultBranches = m.catalogDefaultBranches(ctx, normalized)
+	}
 	durableQuery := sessionCatalogPageQuery(normalized, after, nil)
 	durableQuery.RepositoryKeys = repositoryKeys
 	durableQuery.DefaultBranches = defaultBranches
@@ -199,9 +204,12 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		return ListPage{}, err
 	}
 
-	placements, err := m.sessionCatalogPlacements(ctx, durable.Sessions, activeMatches)
-	if err != nil {
-		return ListPage{}, err
+	var placements map[string]store.SessionPlacement
+	if !normalized.SkipDecorations || normalized.Sort == ListSortManual || normalized.Folder != "" {
+		placements, err = m.sessionCatalogPlacements(ctx, durable.Sessions, activeMatches)
+		if err != nil {
+			return ListPage{}, err
+		}
 	}
 	position := func(info *store.SessionInfo) store.SessionCatalogPosition {
 		return sessionCatalogPlacedPosition(info, normalized.Sort, placements)
@@ -219,18 +227,20 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		page.NeedsYou = new(durable.NeedsYou + needsYou)
 	}
 	page.Sessions = projectSessionCatalogPage(candidates, activeByID)
-	m.decorateMCPAuthorities(ctx, page.Sessions, nil)
-	if err := m.populateCatalogRelations(
-		ctx,
-		normalized,
-		page.Sessions,
-		activeByID,
-		repositoryKeys,
-		defaultBranches,
-	); err != nil {
-		return ListPage{}, err
+	if !normalized.SkipDecorations {
+		m.decorateMCPAuthorities(ctx, page.Sessions, nil)
+		if err := m.populateCatalogRelations(
+			ctx,
+			normalized,
+			page.Sessions,
+			activeByID,
+			repositoryKeys,
+			defaultBranches,
+		); err != nil {
+			return ListPage{}, err
+		}
+		page.Placements = pageSessionPlacements(candidates, placements)
 	}
-	page.Placements = pageSessionPlacements(candidates, placements)
 	if page.HasMore && len(candidates) > 0 {
 		page.NextCursor, err = encodeSessionListCursor(
 			fingerprint,

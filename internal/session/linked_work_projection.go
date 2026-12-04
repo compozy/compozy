@@ -3,7 +3,6 @@ package session
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/compozy/compozy/internal/store"
@@ -61,11 +60,11 @@ func (m *Manager) sessionLinkedWork(
 	if len(ids) == 0 {
 		return out, nil
 	}
-	reads, err := readLinkedWork(ctx, links, branches, reader, infos, ids)
+	reads, refreshedInline, err := readLinkedWork(ctx, links, branches, reader, infos, ids, roots, refresh)
 	if err != nil {
 		return nil, err
 	}
-	if refresh && len(reads.keys) != 0 {
+	if refresh && !refreshedInline && len(reads.keys) != 0 {
 		requestDisplayedLinkedWork(ctx, reader, reads, roots)
 	}
 	for _, member := range reads.family {
@@ -88,36 +87,83 @@ func readLinkedWork(
 	reader PullRequestReader,
 	infos []*Info,
 	ids []string,
-) (linkedWorkReads, error) {
+	roots map[string]*Info,
+	refresh bool,
+) (linkedWorkReads, bool, error) {
 	family, err := links.SessionWorkFamily(ctx, ids)
 	if err != nil || len(family) == 0 {
-		return linkedWorkReads{}, err
+		return linkedWorkReads{}, false, err
 	}
-	all := make([]string, 0, len(family))
-	for _, member := range family {
-		all = append(all, member.ID)
-	}
-	// A descendant can appear under several roots. Each storage row is needed only once.
-	slices.Sort(all)
-	all = slices.Compact(all)
+	all, allHaveBranch := collectWorkFamilyIDs(family)
 	stored, err := links.SessionWorkLinks(ctx, all)
 	if err != nil {
-		return linkedWorkReads{}, err
+		return linkedWorkReads{}, false, err
 	}
-	snapshots, err := branches.SessionBranches(ctx, all)
+	snapshots, hasAnyBranch, err := readWorkFamilyBranches(ctx, branches, family, all, allHaveBranch)
 	if err != nil {
-		return linkedWorkReads{}, err
+		return linkedWorkReads{}, false, err
 	}
 	pending, err := links.SessionPendingWork(ctx, ids)
 	if err != nil {
-		return linkedWorkReads{}, err
+		return linkedWorkReads{}, false, err
 	}
 	reads := linkedWorkReads{
 		family: family, stored: stored, snapshots: snapshots, pending: pending,
 	}
-	if len(stored) == 0 && !slices.ContainsFunc(all, func(id string) bool { return snapshots[id] != "" }) {
-		return reads, nil
+	if len(stored) == 0 && !hasAnyBranch {
+		return reads, false, nil
 	}
+	return resolveLinkedWorkPullRequests(ctx, reader, infos, roots, reads, refresh)
+}
+
+func collectWorkFamilyIDs(family []store.SessionWorkMember) ([]string, bool) {
+	all := make([]string, 0, len(family))
+	allHaveBranch := true
+	for _, member := range family {
+		all = append(all, member.ID)
+		if !member.HasBranch {
+			allHaveBranch = false
+		}
+	}
+	// A descendant can appear under several roots. Each storage row is needed only once.
+	slices.Sort(all)
+	return slices.Compact(all), allHaveBranch
+}
+
+func readWorkFamilyBranches(
+	ctx context.Context,
+	branches BranchSnapshotReader,
+	family []store.SessionWorkMember,
+	all []string,
+	allHaveBranch bool,
+) (map[string]string, bool, error) {
+	if allHaveBranch {
+		snapshots := make(map[string]string, len(all))
+		hasAny := false
+		for _, member := range family {
+			if member.Branch != "" {
+				snapshots[member.ID] = member.Branch
+				hasAny = true
+			}
+		}
+		return snapshots, hasAny, nil
+	}
+	snapshots, err := branches.SessionBranches(ctx, all)
+	if err != nil {
+		return nil, false, err
+	}
+	hasAny := slices.ContainsFunc(all, func(id string) bool { return snapshots[id] != "" })
+	return snapshots, hasAny, nil
+}
+
+func resolveLinkedWorkPullRequests(
+	ctx context.Context,
+	reader PullRequestReader,
+	infos []*Info,
+	roots map[string]*Info,
+	reads linkedWorkReads,
+	refresh bool,
+) (linkedWorkReads, bool, error) {
 	reads.repos = linkedWorkRepositories(ctx, reader, infos)
 	keys, explicit := reads.branchKeys()
 	if r, ok := reader.(interface {
@@ -132,8 +178,21 @@ func readLinkedWork(
 		}
 	}
 	reads.keys = filtered
+	if refresh && len(filtered) != 0 {
+		if batchReader, ok := reader.(interface {
+			PullRequestsWithRefresh(
+				ctx context.Context,
+				keys []BranchKey,
+				refreshKeys map[BranchKey]bool,
+			) map[BranchKey]PullRequestView
+		}); ok {
+			eligible := eligibleRefreshBranchKeys(reads, roots)
+			reads.views = batchReader.PullRequestsWithRefresh(ctx, filtered, eligible)
+			return reads, true, nil
+		}
+	}
 	reads.views = reader.PullRequests(ctx, filtered)
-	return reads, nil
+	return reads, false, nil
 }
 
 func linkedWorkRepositories(
@@ -293,20 +352,28 @@ func compareLinkedWorkOwner(a, b LinkedWorkItem) int {
 	return 1
 }
 
+type linkedWorkDedupKey struct {
+	repo   string
+	branch string
+	pr     int
+}
+
 // uniqueLinkedWork keeps the first item for each PR, or for each branch without one.
 func uniqueLinkedWork(items []LinkedWorkItem) []LinkedWorkItem {
+	if len(items) <= 1 {
+		return items
+	}
 	unique := make([]LinkedWorkItem, 0, len(items))
-	seen := map[string]bool{}
+	seen := make(map[linkedWorkDedupKey]struct{}, len(items))
 	for _, item := range items {
-		key := item.Repository + ":" + item.Branch
-		if item.PRNumber > 0 {
-			key = fmt.Sprintf("%s:#%d", item.Repository, item.PRNumber)
-		}
+		key := linkedWorkDedupKey{repo: item.Repository, branch: item.Branch}
 		if item.PullRequest != nil {
-			key = fmt.Sprintf("%s:#%d", item.Repository, item.PullRequest.Number)
+			key = linkedWorkDedupKey{repo: item.Repository, pr: item.PullRequest.Number}
+		} else if item.PRNumber > 0 {
+			key = linkedWorkDedupKey{repo: item.Repository, pr: item.PRNumber}
 		}
-		if !seen[key] {
-			seen[key] = true
+		if _, ok := seen[key]; !ok {
+			seen[key] = struct{}{}
 			unique = append(unique, item)
 		}
 	}
@@ -314,26 +381,30 @@ func uniqueLinkedWork(items []LinkedWorkItem) []LinkedWorkItem {
 }
 
 func finishLinkedWorkProjection(p LinkedWorkProjection) LinkedWorkProjection {
-	slices.SortStableFunc(p.Items, func(a, b LinkedWorkItem) int {
-		if owner := compareLinkedWorkOwner(a, b); owner != 0 {
-			return owner
-		}
-		return cmp.Compare(a.Branch, b.Branch)
-	})
-	unique := uniqueLinkedWork(p.Items)
-	slices.SortStableFunc(unique, func(a, b LinkedWorkItem) int {
-		if rank := cmp.Compare(linkedWorkUrgency(a), linkedWorkUrgency(b)); rank != 0 {
-			return rank
-		}
-		if a.RunsHere != b.RunsHere {
-			if a.RunsHere {
-				return -1
+	if len(p.Items) > 1 {
+		slices.SortStableFunc(p.Items, func(a, b LinkedWorkItem) int {
+			if owner := compareLinkedWorkOwner(a, b); owner != 0 {
+				return owner
 			}
-			return 1
+			return cmp.Compare(a.Branch, b.Branch)
+		})
+		p.Items = uniqueLinkedWork(p.Items)
+		if len(p.Items) > 1 {
+			slices.SortStableFunc(p.Items, func(a, b LinkedWorkItem) int {
+				if rank := cmp.Compare(linkedWorkUrgency(a), linkedWorkUrgency(b)); rank != 0 {
+					return rank
+				}
+				if a.RunsHere != b.RunsHere {
+					if a.RunsHere {
+						return -1
+					}
+					return 1
+				}
+				return compareLinkedWorkOwner(a, b)
+			})
 		}
-		return compareLinkedWorkOwner(a, b)
-	})
-	p.Items = unique
+	}
+	unique := p.Items
 	p.Summary.Total = len(unique)
 	for _, item := range unique {
 		if item.PullRequest != nil || item.PRNumber > 0 {

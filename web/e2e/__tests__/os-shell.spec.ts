@@ -4844,9 +4844,13 @@ test("operator sees one nested worktree tree across all three workspace-listing 
     await appPage.keyboard.press("Escape");
 
     // Selection scopes the reads themselves, server-side, for sessions and tasks.
+    // The Sessions list reads only while a sessions surface is open, so open one.
+    await openSessionsCatalog(appPage);
     await expect
       .poll(() => scopedRequests.some(url => url.includes("/api/sessions")), { timeout: 15_000 })
       .toBe(true);
+    await appPage.keyboard.press("Escape");
+    await expect(appPage.getByTestId("os-sessions-modal")).toHaveCount(0);
     await expect
       .poll(() => scopedRequests.some(url => url.includes("/api/tasks")), { timeout: 15_000 })
       .toBe(true);
@@ -4856,9 +4860,11 @@ test("operator sees one nested worktree tree across all three workspace-listing 
     await appPage.locator('[data-slot="os-menubar-workspace"]').click();
     await appPage.getByTestId(`os-workspace-option-${workspace.id}`).click();
     await expect(appPage.locator('[data-slot="os-menubar-worktree"]')).toHaveCount(0);
+    await openSessionsCatalog(appPage);
     await expect
       .poll(() => parentRequests.some(url => url.includes("/api/sessions")), { timeout: 15_000 })
       .toBe(true);
+    await appPage.keyboard.press("Escape");
     await expect
       .poll(() => parentRequests.some(url => url.includes("/api/tasks")), { timeout: 15_000 })
       .toBe(true);
