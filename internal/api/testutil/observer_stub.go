@@ -29,6 +29,7 @@ type StubObserver struct {
 		observe.TaskInboxQuery,
 		taskpkg.ActorIdentity,
 	) (observe.TaskInboxView, error)
+	QueryAutonomyFn        func(context.Context, observe.AutonomyQuery) (observe.AutonomyResult, error)
 	QueryObserveOverviewFn func(context.Context, observe.OverviewQuery) (observe.OverviewView, error)
 }
 
@@ -76,6 +77,16 @@ func (s StubObserver) QueryTaskInbox(
 		return s.QueryTaskInboxFn(ctx, query, actor)
 	}
 	return observe.TaskInboxView{}, nil
+}
+
+func (s StubObserver) QueryAutonomy(
+	ctx context.Context,
+	query observe.AutonomyQuery,
+) (observe.AutonomyResult, error) {
+	if s.QueryAutonomyFn != nil {
+		return s.QueryAutonomyFn(ctx, query)
+	}
+	return observe.AutonomyResult{}, nil
 }
 
 func (s StubObserver) QueryObserveOverview(

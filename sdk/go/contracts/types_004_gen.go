@@ -163,8 +163,30 @@ type AutonomyMatcher struct {
 	ReleaseReason        string `json:"release_reason,omitempty"`
 }
 
+type AutonomyMetric struct {
+	Value       *float64 `json:"value"`
+	Numerator   int64    `json:"numerator"`
+	Denominator int64    `json:"denominator"`
+	Sample      int64    `json:"sample"`
+	Source      string   `json:"source"`
+}
+
 type AutonomyObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
+}
+
+type AutonomyQuery struct {
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id,omitempty"`
+	From        time.Time `json:"from,omitzero"`
+	To          time.Time `json:"to,omitzero"`
+}
+
+type AutonomyResult struct {
+	ReworkRate            AutonomyMetric `json:"rework_rate"`
+	BlockedRate           AutonomyMetric `json:"blocked_rate"`
+	TimeToFirstEvidenceMS AutonomyMetric `json:"time_to_first_evidence_ms"`
+	ComputedAt            time.Time      `json:"computed_at"`
 }
 
 type BackendKind string
@@ -180,15 +202,3 @@ type BackendRef struct {
 }
 
 type Badge string
-
-type BlockKind string
-
-type BlockedReason struct {
-	Source           BlockedSource `json:"source"`
-	Kind             BlockKind     `json:"kind,omitempty"`
-	Reason           string        `json:"reason,omitempty"`
-	BlockID          string        `json:"block_id,omitempty"`
-	DependsOnTaskIDs []string      `json:"depends_on_task_ids,omitempty"`
-}
-
-type BlockedSource string

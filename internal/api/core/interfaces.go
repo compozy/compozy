@@ -72,6 +72,7 @@ type Observer interface {
 		query observe.TaskInboxQuery,
 		actor taskpkg.ActorIdentity,
 	) (observe.TaskInboxView, error)
+	QueryAutonomy(ctx context.Context, query observe.AutonomyQuery) (observe.AutonomyResult, error)
 	QueryObserveOverview(ctx context.Context, query observe.OverviewQuery) (observe.OverviewView, error)
 }
 

@@ -31,6 +31,9 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 	extensionprotocol.HostAPIMethodObserveHealth: {
 		Reason: "observe is outside the approved MCP families",
 	},
+	extensionprotocol.HostAPIMethodObserveAutonomy: {
+		Reason: "observe is outside the approved MCP families",
+	},
 	extensionprotocol.HostAPIMethodListLogs: {Reason: "logs are outside the approved MCP families"},
 	extensionprotocol.HostAPIMethodSkillsList: {
 		Reason: "skills are outside the approved MCP families",

@@ -184,6 +184,14 @@ type ListLogsParams struct {
 	Limit         int       `json:"limit,omitempty"`
 }
 
+// AutonomyQuery filters durable consumer-autonomy facts for one workspace.
+type AutonomyQuery struct {
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id,omitempty"`
+	From        time.Time `json:"from,omitzero"`
+	To          time.Time `json:"to,omitzero"`
+}
+
 // SkillsListParams filters skills by workspace scope.
 type SkillsListParams struct {
 	Workspace string `json:"workspace,omitempty"`

@@ -23,6 +23,7 @@ const (
 	HostAPIMethodSessionsHealthGet        = extensionprotocol.HostAPIMethodSessionsHealthGet
 	HostAPIMethodSessionsStatusGet        = extensionprotocol.HostAPIMethodSessionsStatusGet
 	HostAPIMethodObserveHealth            = extensionprotocol.HostAPIMethodObserveHealth
+	HostAPIMethodObserveAutonomy          = extensionprotocol.HostAPIMethodObserveAutonomy
 	HostAPIMethodListLogs                 = extensionprotocol.HostAPIMethodListLogs
 	HostAPIMethodLoopsUsage               = extensionprotocol.HostAPIMethodLoopsUsage
 	HostAPIMethodSkillsList               = extensionprotocol.HostAPIMethodSkillsList

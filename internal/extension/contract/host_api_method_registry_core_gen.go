@@ -100,6 +100,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		OptionalParams: true,
 	},
 	{
+		Method: HostAPIMethod("observe/autonomy"),
+		Params: NamedType{Name: "AutonomyQuery", Value: AutonomyQuery{}},
+		Result: NamedType{Name: "AutonomyResult", Value: AutonomyResult{}},
+	},
+	{
 		Method:         HostAPIMethod("logs/list"),
 		Params:         NamedType{Name: "ListLogsParams", Value: ListLogsParams{}},
 		Result:         NamedType{Name: "SessionEvent", Value: []SessionEvent{}},

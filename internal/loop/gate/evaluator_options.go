@@ -1,6 +1,10 @@
 package gate
 
-import "github.com/compozy/compozy/internal/loop/dsl"
+import (
+	"time"
+
+	"github.com/compozy/compozy/internal/loop/dsl"
+)
 
 // Evaluator evaluates gate criteria using injected runtime boundaries.
 type Evaluator struct {
@@ -9,12 +13,19 @@ type Evaluator struct {
 	tools                  ToolCaller
 	maxRevisionsCeiling    int
 	brokenJudgeStreakLimit int
+	autonomyRecorder       AutonomyEventRecorder
+	now                    func() time.Time
 }
 
 var _ GateEvaluator = (*Evaluator)(nil)
 
 // Option configures an Evaluator.
 type Option func(*Evaluator)
+
+// WithAutonomyEventRecorder injects optional best-effort autonomy history recording.
+func WithAutonomyEventRecorder(recorder AutonomyEventRecorder) Option {
+	return func(e *Evaluator) { e.autonomyRecorder = recorder }
+}
 
 // WithCommandRunner injects command criterion execution.
 func WithCommandRunner(runner CommandRunner) Option {
@@ -56,6 +67,7 @@ func NewEvaluator(opts ...Option) *Evaluator {
 	evaluator := &Evaluator{
 		maxRevisionsCeiling:    dsl.GateMaxRevisionsCeiling,
 		brokenJudgeStreakLimit: DefaultBrokenJudgeStreakLimit,
+		now:                    time.Now,
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -67,6 +79,9 @@ func NewEvaluator(opts ...Option) *Evaluator {
 	}
 	if evaluator.brokenJudgeStreakLimit <= 0 {
 		evaluator.brokenJudgeStreakLimit = DefaultBrokenJudgeStreakLimit
+	}
+	if evaluator.now == nil {
+		evaluator.now = time.Now
 	}
 	return evaluator
 }

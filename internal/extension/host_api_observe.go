@@ -7,6 +7,9 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
+
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	observepkg "github.com/compozy/compozy/internal/observe"
 )
 
 func (h *HostAPIHandler) handleObserveHealth(ctx context.Context, _ json.RawMessage) (any, error) {
@@ -14,6 +17,35 @@ func (h *HostAPIHandler) handleObserveHealth(ctx context.Context, _ json.RawMess
 		return nil, errors.New("extension: observer is not configured")
 	}
 	return h.observer.Health(ctx)
+}
+
+func (h *HostAPIHandler) handleObserveAutonomy(ctx context.Context, raw json.RawMessage) (any, error) {
+	if h.observer == nil {
+		return nil, errors.New("extension: observer is not configured")
+	}
+	var params extensioncontract.AutonomyQuery
+	if err := decodeHostAPIParams(raw, &params); err != nil {
+		return nil, err
+	}
+	workspaceID, err := h.resolveRequiredWorkspaceID(ctx, params.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	callerProfile := hostAPIProfileID(ctx)
+	if requested := strings.TrimSpace(params.ProfileID); requested != "" && requested != callerProfile {
+		return nil, invalidParamsRPCError(
+			errors.New("profile_id must match the calling profile; scope is forced"),
+		)
+	}
+	return h.observer.QueryAutonomy(
+		ctx,
+		observepkg.AutonomyQuery{
+			WorkspaceID: workspaceID,
+			ProfileID:   callerProfile,
+			From:        params.From,
+			To:          params.To,
+		},
+	)
 }
 
 func (h *HostAPIHandler) handleListLogs(ctx context.Context, raw json.RawMessage) (any, error) {
