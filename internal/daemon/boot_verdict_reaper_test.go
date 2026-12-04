@@ -72,6 +72,14 @@ func TestReapBootVerdictSessions(t *testing.T) {
 			State:       session.StateStopped,
 			StopDetail:  "loop judge completed",
 		},
+		// Boot reconciliation runs before this sweep and turns a verdict session
+		// whose start never completed into a stopped session with the
+		// "start did not complete" detail. Without that recognition the record
+		// stays unarchived on every later boot.
+		{
+			ID: "start-incomplete", WorkspaceID: "ws", VerdictOnly: true, State: session.StateStopped,
+			StopDetail: session.ResumeStopDetailStartIncomplete,
+		},
 		{ID: "other", State: session.StateActive},
 		{ID: "terminal", VerdictOnly: true, State: "failed"},
 	}}
@@ -79,6 +87,7 @@ func TestReapBootVerdictSessions(t *testing.T) {
 	reapBootVerdictSessions(t.Context(), m, logger, m.infos)
 	want := []string{
 		"stop:failure", "stop:active", "archive:active", "archive:shutdown-stopped", "archive:unarchived",
+		"archive:start-incomplete",
 	}
 	if !reflect.DeepEqual(m.calls, want) {
 		t.Fatalf("calls = %v, want %v", m.calls, want)

@@ -43,7 +43,14 @@ func reapBootVerdictSessions(ctx context.Context, sessions SessionManager, logge
 			// host-visible prefix identifies an extension verdict whose archive
 			// failed, which is retried instead of being erased with the loop's
 			// intentionally visible judge record.
+			//
+			// Boot reconciliation runs RecoverPendingStops before this sweep, and
+			// that recovery turns an interrupted StateStarting session into
+			// StateStopped with the "start did not complete" detail. Recognizing
+			// that outcome keeps the interrupted verdict out of the unarchived set
+			// on every later boot.
 			if info.StopDetail != verdictReaperStopDetail && info.StopDetail != restartDetail &&
+				info.StopDetail != session.ResumeStopDetailStartIncomplete &&
 				!strings.HasPrefix(info.StopDetail, verdictpkg.HostVisibleStopDetailPrefix) {
 				continue
 			}
