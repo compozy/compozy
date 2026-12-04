@@ -70,6 +70,38 @@ type ControlPatch struct {
 	DenyReason string `json:"deny_reason,omitempty"`
 }
 
+type ConversationDaySession struct {
+	SessionID    string     `json:"session_id"`
+	Title        string     `json:"title,omitempty"`
+	Agent        string     `json:"agent,omitempty"`
+	StartedAt    time.Time  `json:"started_at"`
+	EndedAt      *time.Time `json:"ended_at,omitempty"`
+	MessageCount int        `json:"message_count"`
+	UserMessages []string   `json:"user_messages"`
+	AgentSummary []string   `json:"agent_summary"`
+	Decisions    []string   `json:"decisions,omitempty"`
+	Artifacts    []string   `json:"artifacts,omitempty"`
+	Truncated    bool       `json:"truncated"`
+}
+
+type ConversationsDayParams struct {
+	ProfileID   string    `json:"profile_id,omitempty"`
+	WorkspaceID string    `json:"workspace_id,omitempty"`
+	From        time.Time `json:"from"`
+	To          time.Time `json:"to"`
+	Limit       int       `json:"limit,omitempty"`
+	MaxBytes    int       `json:"max_bytes,omitempty"`
+}
+
+type ConversationsDayResult struct {
+	From       time.Time                `json:"from"`
+	To         time.Time                `json:"to"`
+	Sessions   []ConversationDaySession `json:"sessions"`
+	Total      int                      `json:"total"`
+	Truncated  bool                     `json:"truncated"`
+	Redactions int                      `json:"redactions"`
+}
+
 type CoordinatorContext struct {
 	ProfileID            string `json:"profile_id,omitempty"`
 	WorkspaceID          string `json:"workspace_id,omitempty"`
@@ -242,38 +274,4 @@ type DescribeInput struct {
 type DescribeInputBinding struct {
 	Type string `json:"type"`
 	Name string `json:"name"`
-}
-
-type DescribePayload struct {
-	Name                 string                           `json:"name"`
-	Version              string                           `json:"version"`
-	Description          string                           `json:"description,omitempty"`
-	Provides             []string                         `json:"provides"`
-	Permissions          []string                         `json:"permissions"`
-	RequiresEnv          []string                         `json:"requires_env,omitempty"`
-	Inputs               []DescribeInput                  `json:"inputs,omitempty"`
-	Profiles             []DescribeProfile                `json:"profiles,omitempty"`
-	Resources            DescribeResources                `json:"resources"`
-	Subprocess           DescribeSubprocess               `json:"subprocess"`
-	Tools                []ExtensionToolRuntimeDescriptor `json:"tools,omitempty"`
-	HookEvents           []DescribeHookEvent              `json:"hook_events,omitempty"`
-	HeartbeatSourceKinds []HeartbeatSourceKind            `json:"heartbeat_source_kinds,omitempty"`
-	WatchSourceKinds     []string                         `json:"watch_source_kinds,omitempty"`
-	CmdPaletteViews      []string                         `json:"cmd_palette_views,omitempty"`
-	CommandGroups        []ExtensionCommandGroupSpec      `json:"command_groups,omitempty"`
-	SDK                  DescribeSDKInfo                  `json:"sdk"`
-}
-
-type DescribeProfile struct {
-	Name        string                      `json:"name"`
-	Color       string                      `json:"color,omitempty"`
-	Icon        string                      `json:"icon,omitempty"`
-	Emoji       string                      `json:"emoji,omitempty"`
-	Defaults    DescribeProfileDefaults     `json:"defaults,omitzero"`
-	Credentials []DescribeProfileCredential `json:"credentials,omitempty"`
-}
-
-type DescribeProfileCredential struct {
-	Provider string `json:"provider"`
-	Slot     string `json:"slot"`
 }

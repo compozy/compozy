@@ -20,6 +20,7 @@ const (
 	HostAPIMethodSessionsSoulRefresh      HostAPIMethod = "sessions/soul/refresh"
 	HostAPIMethodSessionsHealthGet        HostAPIMethod = "sessions/health/get"
 	HostAPIMethodSessionsStatusGet        HostAPIMethod = "sessions/status/get"
+	HostAPIMethodConversationsDay         HostAPIMethod = "conversations/day"
 	HostAPIMethodObserveHealth            HostAPIMethod = "observe/health"
 	HostAPIMethodListLogs                 HostAPIMethod = "logs/list"
 	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"
@@ -99,6 +100,7 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodSessionsSoulRefresh,
 	HostAPIMethodSessionsHealthGet,
 	HostAPIMethodSessionsStatusGet,
+	HostAPIMethodConversationsDay,
 	HostAPIMethodObserveHealth,
 	HostAPIMethodListLogs,
 	HostAPIMethodLoopsUsage,

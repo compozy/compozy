@@ -88,6 +88,74 @@ func TestHostAPIHandlerSessionsListReturnsAuthorizedSessions(t *testing.T) {
 	}
 }
 
+func TestHostAPIHandlerConversationsDay(t *testing.T) {
+	// Invariant: the daily digest is workspace-bound and retains the Host API authorization boundary.
+	// Owner: extension Host API; canonical suite: TestHostAPIHandlerConversationsDay.
+	t.Parallel()
+
+	env := newHostAPITestEnv(t)
+	from := env.currentTime().Add(-time.Hour)
+	to := env.currentTime().Add(time.Hour)
+	env.createSession(t)
+
+	t.Run("Should return the bound workspace digest", func(t *testing.T) {
+		extensionName := "ext-conversations-day"
+		env.grant(extensionName, []string{"conversations/day"}, []string{"session.read"})
+		foreignWorkspace := env.addForeignWorkspace(t)
+		foreign, err := env.sessions.Create(testutil.Context(t), new(session.CreateOpts{
+			AgentName: "coder",
+			Workspace: foreignWorkspace.ID,
+			Type:      session.SessionTypeSystem,
+		}))
+		if err != nil {
+			t.Fatalf("sessions.Create(foreign) error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := env.sessions.Stop(testutil.Context(t), foreign.ID); err != nil {
+				t.Errorf("sessions.Stop(foreign) cleanup error = %v", err)
+			}
+		})
+
+		result, err := env.callFromWorkspace(t, extensionName, "conversations/day", map[string]any{
+			"from": from, "to": to,
+		})
+		if err != nil {
+			t.Fatalf("Handle(conversations/day) error = %v", err)
+		}
+		var digest apicontract.ConversationsDayResult
+		decodeResult(t, result, &digest)
+		if digest.Total != 1 || len(digest.Sessions) != 1 {
+			t.Fatalf("conversations/day = %#v, want one bound session", digest)
+		}
+		for _, sessionDigest := range digest.Sessions {
+			if sessionDigest.SessionID == foreign.ID {
+				t.Fatalf("conversations/day returned foreign session %q", foreign.ID)
+			}
+		}
+	})
+
+	t.Run("Should reject an invalid window", func(t *testing.T) {
+		extensionName := "ext-conversations-day-invalid"
+		env.grant(extensionName, []string{"conversations/day"}, []string{"session.read"})
+		_, err := env.callFromWorkspace(t, extensionName, "conversations/day", map[string]any{
+			"from": to, "to": from,
+		})
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+	})
+
+	t.Run("Should deny a missing permission", func(t *testing.T) {
+		const extensionName = "ext-conversations-day-denied"
+		// The extension is known and may call another Host API method, but it never
+		// holds session.read, so the denial isolates the consent check.
+		env.grant(extensionName, []string{"tasks/create"}, nil)
+
+		_, err := env.callFromWorkspace(t, extensionName, "conversations/day", map[string]any{
+			"from": from, "to": to,
+		})
+		assertRPCErrorCode(t, err, CapabilityDeniedCode)
+	})
+}
+
 func TestHostAPIHandlerBindsWorkspaceScopedExtensionCalls(t *testing.T) {
 	t.Parallel()
 

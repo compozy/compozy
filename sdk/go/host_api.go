@@ -32,6 +32,8 @@ const (
 	HostAPIMethodSessionsSoulRefresh HostAPIMethod = "sessions/soul/refresh"
 	// HostAPIMethodSessionsHealthGet returns metadata-only session health.
 	HostAPIMethodSessionsHealthGet HostAPIMethod = "sessions/health/get"
+	// HostAPIMethodConversationsDay returns a bounded, redacted daily session digest.
+	HostAPIMethodConversationsDay HostAPIMethod = "conversations/day"
 	// HostAPIMethodAgentsSoulGet returns a managed Soul read model.
 	HostAPIMethodAgentsSoulGet HostAPIMethod = "agents/soul/get"
 	// HostAPIMethodAgentsSoulValidate validates Soul content through the managed service.

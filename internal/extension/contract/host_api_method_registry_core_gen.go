@@ -94,6 +94,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "SessionStatusResponse", Value: apicontract.SessionStatusResponse{}},
 	},
 	{
+		Method: HostAPIMethod("conversations/day"),
+		Params: NamedType{Name: "ConversationsDayParams", Value: apicontract.ConversationsDayParams{}},
+		Result: NamedType{Name: "ConversationsDayResult", Value: apicontract.ConversationsDayResult{}},
+	},
+	{
 		Method:         HostAPIMethod("observe/health"),
 		Params:         NamedType{Name: "EmptyResult", Value: EmptyResult{}},
 		Result:         NamedType{Name: "ObserveHealth", Value: ObserveHealth{}},
