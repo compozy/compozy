@@ -31,7 +31,7 @@ def _init_params(**over):
         "protocol_version": "1",
         "supported_protocol_versions": ["1"],
         "session_nonce": "nonce-1",
-        "extension": {"name": "compozy-upgrader", "version": "0.1.2"},
+        "extension": {"name": "compozy-upgrader", "version": "0.1.3"},
         "capabilities": {"provides": ["heartbeat.source"], "granted_permissions": []},
         "runtime": {
             "health_check_interval_ms": 30000,
@@ -114,7 +114,7 @@ class TestServerProtocol(unittest.TestCase):
         for bad in (
             {"protocol_version": "2", "supported_protocol_versions": ["2"]},
             {"session_nonce": "   "},
-            {"extension": {"name": "   ", "version": "0.1.2"}},
+            {"extension": {"name": "   ", "version": "0.1.3"}},
             {"capabilities": {"provides": []}},
             {"runtime": {"health_check_interval_ms": 0,
                          "health_check_timeout_ms": 5000,
@@ -127,6 +127,22 @@ class TestServerProtocol(unittest.TestCase):
         ):
             res = UpgraderServer().handle_message(_req(1, "initialize", _init_params(**bad)))
             self.assertEqual(res["error"]["code"], -32602)
+        dup = srv.handle_message(_req(2, "initialize", _init_params()))
+        self.assertEqual(dup["error"]["code"], -32602)
+        self.assertEqual(srv.handle_message(_req(3, "nope"))["error"]["code"], -32601)
+        bad_kind = srv.handle_message(_req(4, "heartbeat/source_poll", {"kind": "other"}))
+        self.assertEqual(bad_kind["error"]["code"], -32602)
+
+    def test_shutdown_param_validation(self):
+        for bad in ("bad", {"deadline_ms": 0}, {"deadline_ms": -5},
+                    {"deadline_ms": True}, {"deadline_ms": 10**12},
+                    {"reason": 123}):
+            with self.subTest(bad=bad):
+                srv = UpgraderServer()
+                srv.handle_message(_req(1, "initialize", _init_params()))
+                res = srv.handle_message(_req(2, "shutdown", bad))
+                self.assertEqual(res["error"]["code"], -32602)
+                self.assertFalse(srv.shutting_down)
 
     def test_oversized_integer_duration_rejected_cleanly_in_serve(self):
         srv = UpgraderServer()

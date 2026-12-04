@@ -81,16 +81,21 @@ def _sum_active_tasks(tasks: dict):
             parsed = strict_nonneg_int(entry.get("count"))
             if parsed is None:
                 return None, None
-            run_status = str(entry.get("status") or "").strip().lower()
-            if run_status and run_status not in TERMINAL_TASK_RUN_STATUSES:
+            raw_status = entry.get("status")
+            if not isinstance(raw_status, str) or not raw_status.strip():
+                return None, None
+            run_status = raw_status.strip().lower()
+            if run_status not in TERMINAL_TASK_RUN_STATUSES:
                 active += parsed
     elif isinstance(run_totals, dict):
         for run_status, count in run_totals.items():
             parsed = strict_nonneg_int(count)
             if parsed is None:
                 return None, None
-            norm = str(run_status).strip().lower()
-            if norm and norm not in TERMINAL_TASK_RUN_STATUSES:
+            if not isinstance(run_status, str) or not run_status.strip():
+                return None, None
+            norm = run_status.strip().lower()
+            if norm not in TERMINAL_TASK_RUN_STATUSES:
                 active += parsed
     elif run_totals is not None:
         return None, None
@@ -143,9 +148,12 @@ def check_daemon_idle(
         payload = json.loads(getattr(result, "stdout", "") or "")
         if not isinstance(payload, dict):
             return closed_idle()
-        daemon = payload.get("daemon") or {}
-        sessions = payload.get("sessions") or {}
-        tasks = payload.get("tasks") or {}
+        raw_daemon = payload.get("daemon")
+        raw_sessions = payload.get("sessions")
+        raw_tasks = payload.get("tasks")
+        daemon = {} if raw_daemon is None else raw_daemon
+        sessions = {} if raw_sessions is None else raw_sessions
+        tasks = {} if raw_tasks is None else raw_tasks
         if not (isinstance(daemon, dict) and isinstance(sessions, dict) and isinstance(tasks, dict)):
             return closed_idle()
         daemon_status = str(daemon.get("status", "unknown") or "unknown")

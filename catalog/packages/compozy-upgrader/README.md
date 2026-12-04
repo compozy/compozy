@@ -12,7 +12,7 @@ Native CompozyOS extension that watches official releases and runs approved upda
 From a published GitHub release archive:
 
 ```bash
-compozy extension install github:filipemb/compozy-upgrader@v0.1.2 --allow-unverified --enable
+compozy extension install github:filipemb/compozy-upgrader@v0.1.3 --allow-unverified --enable
 ```
 
 Or from a local checkout directory:

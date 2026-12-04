@@ -237,18 +237,69 @@ class TestPollReleases(unittest.TestCase):
             (_st(queued=True), False),
             (_st(queued=-1), False),
             (_st(runs=[{"status": "running", "count": 1}]), False),
+            (_st(runs=[{"count": 1}]), False),
+            (_st(runs=[{"status": "", "count": 1}]), False),
+            (_st(runs={"": 1}), False),
             (_st(runs=[{"status": "completed", "count": "bad"}]), False),
             (_st(runs=[{"status": "completed", "count": 12}]), True),
             (_st(orphans=1), False),
             (_st(orphans="bad"), False),
             (_st(stuck=[{"id": "run-1"}]), False),
             (_st(daemon="stopped"), False),
+            ({"daemon": {"status": "running"}, "sessions": [], "tasks": {}}, False),
+            ({"daemon": {"status": "running"}, "sessions": False, "tasks": {}}, False),
+            ({"daemon": {"status": "running"}, "sessions": "", "tasks": {}}, False),
+            ({"daemon": {"status": "running"}, "sessions": {}, "tasks": []}, False),
+            ({"daemon": {"status": "running"}, "sessions": {}, "tasks": 0}, False),
+            ({"daemon": [], "sessions": {}, "tasks": {}}, False),
         ]
         for payload, want_idle in cases:
             with self.subTest(payload=payload):
                 res = self._poll(_upd(), payload)
                 self.assertEqual(res["items"][0]["attributes"]["daemon_idle"],
                                  want_idle)
+
+    def test_check_update_failure_paths_and_status_failure(self):
+        with self.assertRaises(RuntimeError):
+            check_update(runner=_runner(update_code=1, update_err="network down"))
+        with self.assertRaises(RuntimeError):
+            check_update(runner=_runner(update="{bad json"))
+        with self.assertRaises(RuntimeError):
+            check_update(runner=_runner(update="[]"))
+        def slow_timeout(cmd, timeout=None):
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        with self.assertRaises(RuntimeError):
+            check_update(runner=slow_timeout)
+        res = poll_releases(
+            {"params": {}},
+            runner=_runner(_upd(), status=_st(), status_code=1),
+            http_get=_fail_http,
+        )
+        attrs = res["items"][0]["attributes"]
+        self.assertFalse(attrs["daemon_idle"])
+        self.assertEqual(
+            (attrs["busy_sessions"], attrs["queued_tasks"], attrs["active_task_runs"]),
+            (-1, -1, -1),
+        )
+
+    def test_force_newer_managed_and_fetch_disabled(self):
+        key = sanitize_item_key("compozy-release:0.8.2..0.9.0")
+        forced = self._poll(_upd(), _st(),
+                            request={"params": {"force": True},
+                                     "state": {"notified_key": key}})
+        self.assertEqual(len(forced["items"]), 1)
+        newer = self._poll(_upd(lat="0.10.0"), _st(),
+                           request={"state": {"notified_key": key}})
+        self.assertNotEqual(newer["items"][0]["key"], key)
+        managed = self._poll(_upd(managed=True, rec="brew upgrade compozy"), _st())
+        self.assertIn("brew upgrade compozy", managed["items"][0]["summary"])
+        self.assertTrue(managed["items"][0]["attributes"]["managed"])
+        self.assertFalse(managed["items"][0]["attributes"]["self_update_supported"])
+        def boom(*a, **kw):
+            raise AssertionError("http should not be called")
+        no_http = self._poll(_upd(), _st(), http_get=boom,
+                             request={"params": {"fetch_github_release": False}})
+        self.assertEqual(len(no_http["items"]), 1)
 
     def test_rate_limit_classified_before_500_byte_truncation(self):
         long_err = ("x" * 600) + " HTTP 429 rate limit exceeded"
@@ -349,7 +400,7 @@ class TestPackage(unittest.TestCase):
         if tomllib is not None:
             data = tomllib.loads(text)
             self.assertEqual(data["extension"]["name"], "compozy-upgrader")
-            self.assertEqual(data["extension"]["version"], "0.1.2")
+            self.assertEqual(data["extension"]["version"], "0.1.3")
             self.assertEqual(data["extension"]["min_compozy_version"], "0.8.2")
             self.assertEqual(data["capabilities"]["provides"], ["heartbeat.source"])
             self.assertEqual(data["resources"]["agents"][0]["path"], "agents")
