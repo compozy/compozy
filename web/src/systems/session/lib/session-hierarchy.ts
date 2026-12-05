@@ -2,6 +2,7 @@ import type { StateGlyphState } from "@compozy/ui";
 
 import { sessionBadgeSignal } from "./session-badge";
 import { sessionOriginKind } from "./session-origin";
+import { hasActivePrompt } from "./session-running";
 import { sessionComputerOf, sessionRowKey, sessionRowKeyFor } from "./session-row-ref";
 import type { SessionPayload } from "../types";
 
@@ -15,6 +16,14 @@ export interface SessionListTree {
 /** A delegated subagent's own session (ADR-005): summarized on its parent, never a list row. */
 export function isSubagentSession(session: SessionPayload): boolean {
   return session.lineage?.spawn_role === "subagent";
+}
+
+/**
+ * A subagent session archives on its own only once settled: no turn runs in it. The daemon
+ * stops an idle child first, and refuses a working one (`subagent_archive_requires_settled`).
+ */
+export function isSettledSubagentSession(session: SessionPayload): boolean {
+  return isSubagentSession(session) && !hasActivePrompt(session);
 }
 
 /**

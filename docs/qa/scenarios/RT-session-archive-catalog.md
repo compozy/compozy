@@ -76,9 +76,21 @@ hook unmount; E2E-PROC-002 owns the real browser receipt.
 
 ## Native error parity — 2026-10-28
 
-Native archival refusals (#1012): a subagent child returns `subagent_archive_follows_parent` through both CLI and native tools. A runtime-detached but lifecycle-active session returns `session_archive_requires_stopped`. After stopping, native archive succeeds. Verify retained state after each refusal.
+The [targeted report](../reports/2026-10-28-native-tool-errors.md) records the historical
+archive refusal and the real isolated-daemon re-walk.
 
-The [targeted report](../reports/2026-10-28-native-tool-errors.md) records the real isolated-daemon re-walk, automated evidence, and limits. Broader scenario status is unchanged.
+## Independent subagent archive
+
+1. Archive a live delegated subagent through its HTTP and UDS routes. Expect 409 `subagent_archive_requires_settled`.
+2. Start a follow-up turn in a settled subagent. Archive through the child route with `stop=true`. Confirm the turn continues.
+3. Wait for the child to become idle. Archive while the original result is pending. Confirm archive stops the child and the parent receives the result.
+4. List the parent roster with the default filter, `archived=only`, and `archived=include`. Confirm membership and `archived_at`.
+5. Restore the subagent. Archive its parent and confirm the default archived parent roster includes the child.
+6. Try to restore the child while its parent is archived. Expect 409 `subagent_unarchive_parent_archived`.
+7. Restore the parent. Confirm the child and its history return.
+8. Repeat independent archive and restore through the CLI and native tools. Confirm the same refusals and persisted state.
+
+The store and transport suites own automated verification. The manual walk is pending.
 
 ## Child sessions — #1130
 
@@ -152,7 +164,7 @@ second project.
 2. Without `--dry-run` the same counts print with `Archived`; every member of each archived thread
    is archived, and the skipped threads are untouched. `-o json` prints the HTTP response unchanged;
    unarchiving its `archived[].restore_ids` in order restores every thread, subagents included
-   (each restores with its parent; unarchiving a subagent directly is refused).
+   (each restores with its parent).
 3. Run it from the project directory without `--workspace`: it targets that project.
    `--all-workspaces` covers both projects and prints `in all projects.`; archived projects are left
    out.

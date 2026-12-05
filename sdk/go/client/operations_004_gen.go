@@ -10,6 +10,20 @@ import (
 	"strings"
 )
 
+// CancelWorktreeExitAction Cancel a worktree exit action
+func (c *Client) CancelWorktreeExitAction(ctx context.Context, params CancelWorktreeExitActionParams, body CancelWorktreeExitActionRequest) error {
+	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
+// CaptureDaemonProfileParams carries the path, query, and header parameters.
+type CaptureDaemonProfileParams struct {
+	Kind    string `url:"kind"`
+	Seconds *int   `url:"seconds"`
+}
+
 // CaptureDaemonProfile Capture a runtime profile over the local socket Experimental: pin the exact SDK version.
 func (c *Client) CaptureDaemonProfile(ctx context.Context, params CaptureDaemonProfileParams) (*[]byte, error) {
 	path := "/api/daemon/profile/{kind}"
@@ -422,23 +436,4 @@ type ContinueSessionParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`
-}
-
-// ContinueSession Continue a session with another agent, runtime, or declared route
-func (c *Client) ContinueSession(ctx context.Context, params ContinueSessionParams, body ContinueSessionRequest) (*SessionDeriveResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/continue"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionDeriveResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

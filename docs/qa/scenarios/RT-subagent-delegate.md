@@ -241,3 +241,18 @@ deliverable with its final retained-checkout facts. A later roster-delete retry 
 successfully. `TestSubagentDelete` owns this failure-boundary coverage; its context-checking store
 fake verifies reconciliation has a fresh cleanup lifetime even when observing checkout facts
 exhausts its separate deadline. Final-head CI remains the execution authority for this change.
+
+## Subagent lifecycle actions
+
+1. Rename a delegated subagent through the roster route. Confirm the child session name changes.
+2. Rename through the child session route. Confirm the roster title changes.
+3. Check that blank titles and titles longer than 64 characters fail. Confirm both titles stay the same.
+4. Mark a child as seen through its session route. Confirm its roster no longer reports `attention_dismissible`.
+5. Run CLI cancel, delete, archive, and unarchive with a missing ID between valid IDs. Use `-o json`.
+6. Confirm three receipts in argument order, exit status 1, and success for both valid IDs.
+7. Run native rename, archive, unarchive, and delete against your own delegated subagent.
+8. Attempt each native action from a different parent. Confirm the tools return `subagent_not_found`.
+9. Run the mutation routes on a provider-native row. Confirm each action returns its corresponding 409 refusal.
+
+See [Independent subagent archive](RT-session-archive-catalog.md#independent-subagent-archive)
+for archive eligibility, filters, and pending delivery. The manual walk is pending.

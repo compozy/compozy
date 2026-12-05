@@ -88,3 +88,145 @@ export async function cancelSubagent(
   }
   return requireResponseData(data, response, `Failed to stop subagent "${subagentId}"`);
 }
+
+export type SubagentActionResponse = OperationResponse<"archiveSubagent", 200>;
+
+type SubagentLifecycleRoute =
+  | "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive"
+  | "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive";
+
+async function postSubagentLifecycle(
+  route: SubagentLifecycleRoute,
+  verb: "archive" | "unarchive",
+  workspaceId: string,
+  subagentId: string,
+  profile: string,
+  computerId?: ComputerId
+): Promise<SubagentActionResponse> {
+  const { data, error, response } = await apiClientFor(computerId).POST(route, {
+    params: {
+      path: { workspace_id: sessionWorkspacePath(workspaceId), subagent_id: subagentId },
+      query: { profile },
+    },
+  });
+  const fallback = `Failed to ${verb} subagent "${subagentId}"`;
+  if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
+  return requireResponseData(data, response, fallback);
+}
+
+/**
+ * Archives a settled delegated subagent and its child session in the parent's profile.
+ * A live row is refused (409 `subagent_archive_requires_settled`).
+ */
+export function archiveSubagent(
+  workspaceId: string,
+  subagentId: string,
+  profile: string,
+  computerId?: ComputerId
+): Promise<SubagentActionResponse> {
+  return postSubagentLifecycle(
+    "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive",
+    "archive",
+    workspaceId,
+    subagentId,
+    profile,
+    computerId
+  );
+}
+
+/**
+ * Restores an archived subagent. The daemon refuses it while the parent stays archived
+ * (409 `subagent_unarchive_parent_archived`).
+ */
+export function unarchiveSubagent(
+  workspaceId: string,
+  subagentId: string,
+  profile: string,
+  computerId?: ComputerId
+): Promise<SubagentActionResponse> {
+  return postSubagentLifecycle(
+    "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive",
+    "unarchive",
+    workspaceId,
+    subagentId,
+    profile,
+    computerId
+  );
+}
+
+/** Renames a delegated subagent: the roster title and the child session name change together. */
+export async function renameSubagent(
+  workspaceId: string,
+  subagentId: string,
+  profile: string,
+  title: string,
+  computerId?: ComputerId
+): Promise<SubagentActionResponse> {
+  const { data, error, response } = await apiClientFor(computerId).PATCH(
+    "/api/workspaces/{workspace_id}/subagents/{subagent_id}",
+    {
+      params: {
+        path: { workspace_id: sessionWorkspacePath(workspaceId), subagent_id: subagentId },
+        query: { profile },
+      },
+      body: { title },
+    }
+  );
+  const fallback = `Failed to rename subagent "${subagentId}"`;
+  if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
+  return requireResponseData(data, response, fallback);
+}
+
+/**
+ * Finds the delegated roster row whose child session is `childSessionId`, paging the
+ * parent's roster across profiles (archived rows included). `null` when no row names that child.
+ */
+export async function findSubagentForChildSession(
+  workspaceId: string,
+  parentSessionId: string,
+  childSessionId: string,
+  computerId?: ComputerId
+): Promise<SubagentPayload | null> {
+  let cursor: string | undefined;
+  do {
+    const page = await fetchSessionSubagents(
+      workspaceId,
+      parentSessionId,
+      {
+        origin: "delegated",
+        archived: "include",
+        limit: 200,
+        ...(cursor ? { cursor } : {}),
+      },
+      undefined,
+      computerId
+    );
+    const match = page.subagents.find(row => row.child_session_id === childSessionId);
+    if (match) return match;
+    cursor = page.next_cursor || undefined;
+  } while (cursor);
+  return null;
+}
+
+/**
+ * Deletes a subagent's child session through its roster row, so the row leaves with it.
+ * Resolves `false` when no delegated row names that child; the caller then deletes the
+ * session itself.
+ */
+export async function deleteSubagentOfChildSession(
+  workspaceId: string,
+  parentSessionId: string,
+  childSessionId: string,
+  profile: string,
+  computerId?: ComputerId
+): Promise<boolean> {
+  const row = await findSubagentForChildSession(
+    workspaceId,
+    parentSessionId,
+    childSessionId,
+    computerId
+  );
+  if (!row) return false;
+  await deleteSubagent(workspaceId, row.subagent_id, profile, undefined, computerId);
+  return true;
+}

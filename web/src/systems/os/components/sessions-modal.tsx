@@ -95,6 +95,7 @@ export function OsSessionsDialogHost({
           childSessions={lifecycle.deleteDialog.childSessions}
           sideChats={lifecycle.deleteDialog.sideChats}
           onConfirm={lifecycle.deleteDialog.onConfirm}
+          subagents={lifecycle.deleteDialog.subagents}
         />
       ) : null}
       {lifecycle.processDialog.open ? (

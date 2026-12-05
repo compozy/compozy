@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/store"
@@ -13,7 +14,7 @@ import (
 
 const SessionNameMaxRunes = 64
 
-// Rename changes the durable display name of one user session without altering
+// Rename changes the durable display name of a user session or a delegated subagent without altering
 // its runtime lifecycle or transcript identity.
 func (m *Manager) Rename(
 	ctx context.Context,
@@ -58,11 +59,13 @@ func normalizeManualSessionName(name string) (string, error) {
 	return normalized, nil
 }
 
-func validateManualSessionRename(workspaceID string, sessionType Type, expectedWorkspaceID string) error {
+func validateManualSessionRename(
+	workspaceID string, sessionType Type, expectedWorkspaceID string, lineage *store.SessionLineage,
+) error {
 	if strings.TrimSpace(workspaceID) != strings.TrimSpace(expectedWorkspaceID) {
 		return ErrSessionNotFound
 	}
-	if normalizeSessionType(sessionType) != SessionTypeUser {
+	if normalizeSessionType(sessionType) != SessionTypeUser && !isSubagentLineage(lineage) {
 		return fmt.Errorf("%w: managed sessions cannot be renamed", ErrValidation)
 	}
 	return nil
@@ -78,11 +81,11 @@ func (m *Manager) renameActiveSession(
 	defer active.persistMu.Unlock()
 
 	active.mu.Lock()
-	if err := validateManualSessionRename(workspaceID, active.Type, active.WorkspaceID); err != nil {
+	if err := validateManualSessionRename(workspaceID, active.Type, active.WorkspaceID, active.Lineage); err != nil {
 		active.mu.Unlock()
 		return nil, err
 	}
-	if active.Name == name {
+	if active.Name == name && !isSubagentLineage(active.Lineage) {
 		info := active.infoLocked()
 		active.mu.Unlock()
 		return info, nil
@@ -93,7 +96,11 @@ func (m *Manager) renameActiveSession(
 	active.UpdatedAt = m.now()
 	meta := active.metaLocked()
 	info := active.infoLocked()
-	if err := m.persistSessionIdentitySnapshot(ctx, active.metaPath, &meta, info); err != nil {
+	persist := m.persistSessionIdentitySnapshot
+	if isSubagentLineage(info.Lineage) {
+		persist = m.persistSubagentRename
+	}
+	if err := persist(ctx, active.metaPath, &meta, info); err != nil {
 		active.Name = previousMeta.Name
 		active.UpdatedAt = previousMeta.UpdatedAt
 		if rollbackErr := store.WriteSessionMeta(active.metaPath, &previousMeta); rollbackErr != nil {
@@ -104,7 +111,7 @@ func (m *Manager) renameActiveSession(
 		return nil, err
 	}
 	active.mu.Unlock()
-	m.publishSessionRename(info)
+	m.publishSessionRename(ctx, info)
 	return info, nil
 }
 
@@ -127,14 +134,14 @@ func (m *Manager) renameInactiveSession(
 	if err != nil {
 		return nil, err
 	}
-	if err := validateManualSessionRename(workspaceID, Type(meta.SessionType), meta.WorkspaceID); err != nil {
+	if err := validateManualSessionRename(workspaceID, Type(meta.SessionType), meta.WorkspaceID, meta.Lineage); err != nil {
 		return nil, err
 	}
 	info := m.sessionInfoFromMeta(ctx, &meta)
 	if err := m.populateCatalogMetadata(ctx, info); err != nil {
 		return nil, err
 	}
-	if meta.Name == name {
+	if meta.Name == name && !isSubagentLineage(meta.Lineage) {
 		return info, nil
 	}
 
@@ -144,21 +151,46 @@ func (m *Manager) renameInactiveSession(
 	info.Name = name
 	info.UpdatedAt = meta.UpdatedAt
 	metaPath := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
-	if err := store.WriteSessionMeta(metaPath, &meta); err != nil {
-		return nil, fmt.Errorf("session: persist rename for %q: %w", target, err)
-	}
-	if err := m.persistSessionCatalogSnapshot(ctx, &meta, info); err != nil {
+	if err := m.persistInactiveRename(ctx, metaPath, &meta, info); err != nil {
 		if rollbackErr := store.WriteSessionMeta(metaPath, &previousMeta); rollbackErr != nil {
 			return nil, errors.Join(err, fmt.Errorf("session: roll back rename: %w", rollbackErr))
 		}
 		return nil, err
 	}
-	m.publishSessionRename(info)
+	m.publishSessionRename(ctx, info)
 	return info, nil
 }
 
-func (m *Manager) publishSessionRename(info *Info) {
+func (m *Manager) persistInactiveRename(ctx context.Context, path string, meta *store.SessionMeta, info *Info) error {
+	if isSubagentLineage(info.Lineage) {
+		return m.persistSubagentRename(ctx, path, meta, info)
+	}
+	if err := store.WriteSessionMeta(path, meta); err != nil {
+		return fmt.Errorf("session: persist rename for %q: %w", meta.ID, err)
+	}
+	return m.persistSessionCatalogSnapshot(ctx, meta, info)
+}
+
+func (m *Manager) persistSubagentRename(ctx context.Context, path string, meta *store.SessionMeta, info *Info) error {
+	renamer, ok := m.sessionCatalog.(interface {
+		RenameSubagentSession(context.Context, string, string, string, time.Time) error
+	})
+	if !ok {
+		return errors.New("session: subagent rename store is unavailable")
+	}
+	if err := store.WriteSessionMeta(path, meta); err != nil {
+		return err
+	}
+	return renamer.RenameSubagentSession(ctx, info.WorkspaceID, info.ID, info.Name, info.UpdatedAt)
+}
+
+func isSubagentLineage(lineage *store.SessionLineage) bool {
+	return lineage != nil && lineage.SpawnRole == store.SubagentSpawnRole
+}
+
+func (m *Manager) publishSessionRename(ctx context.Context, info *Info) {
 	event := sessionCatalogEventFromInfo(CatalogEventUpserted, info)
 	event.NameChanged = event.Name == CatalogEventNameChanged
 	m.publishSessionCatalogEvent(event)
+	m.publishSubagentChildFields(ctx, info)
 }

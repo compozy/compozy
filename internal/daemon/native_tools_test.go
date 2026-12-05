@@ -15888,13 +15888,15 @@ func TestNativeSubagentBindings(t *testing.T) {
 	)
 	t.Run("Should reject every subagent operation outside an active caller turn", func(t *testing.T) {
 		t.Parallel()
-		n := &daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+		n := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+			Subagents: func() session.SubagentService { return &nativeSubagentServiceStub{} },
+		}}
 		for id, binding := range n.subagentToolBindings() {
 			input := json.RawMessage(`{}`)
 			if id == toolspkg.ToolIDSubagentDelegate {
 				input = json.RawMessage(`{"task":"work"}`)
 			}
-			if id == toolspkg.ToolIDSubagentStatus || id == toolspkg.ToolIDSubagentCancel {
+			if id != toolspkg.ToolIDSubagentCapabilities && id != toolspkg.ToolIDSubagentDelegate {
 				input = json.RawMessage(`{"subagent_id":"sub"}`)
 			}
 			result, err := binding.call(t.Context(), toolspkg.Scope{}, toolspkg.CallRequest{ToolID: id, Input: input})
@@ -15909,6 +15911,81 @@ func TestNativeSubagentBindings(t *testing.T) {
 			)
 		}
 	})
+	t.Run("Should route each mutation with the verified actor and workspace", func(t *testing.T) {
+		t.Parallel()
+		const target = "sub"
+		calls := []string{}
+		row := session.Subagent{ID: target, WorkspaceID: "ws", ParentSessionID: "parent", Title: "Original"}
+		record := func(actor session.SubagentActor, workspace, id, verb string) {
+			t.Helper()
+			if workspace != "ws" || id != target || (actor.Kind == session.SubagentActorAgent &&
+				(actor.Caller == nil || actor.Caller.SessionID != "parent")) {
+				t.Fatalf("%s scope = %#v %s/%s", verb, actor, workspace, id)
+			}
+			calls = append(calls, actor.Kind+" "+verb)
+		}
+		svc := &nativeSubagentServiceStub{
+			get: func(context.Context, string, string) (session.Subagent, error) { return row, nil },
+			delete: func(_ context.Context, actor session.SubagentActor, workspace, id string) error {
+				record(actor, workspace, id, "delete")
+				return nil
+			},
+			archive: func(
+				_ context.Context, actor session.SubagentActor, workspace, id string, archived bool,
+			) (session.Subagent, error) {
+				if archived {
+					record(actor, workspace, id, "archive")
+					return session.Subagent{}, store.ErrSubagentArchiveRequiresSettled
+				}
+				record(actor, workspace, id, "unarchive")
+				return row, nil
+			},
+			rename: func(
+				_ context.Context, actor session.SubagentActor, workspace, id, title string,
+			) (session.Subagent, error) {
+				record(actor, workspace, id, "rename")
+				out := row
+				out.Title = title
+				return out, nil
+			},
+		}
+		n := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+			Subagents:  func() session.SubagentService { return svc },
+			Workspaces: nativeTestWorkspaceService(t),
+			Sessions: &apitest.StubSessionManager{
+				ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+					return session.PromptRunIdentity{SessionID: "parent", WorkspaceID: "ws"}, nil
+				},
+				StatusFn: func(context.Context, string) (*session.Info, error) {
+					return &session.Info{ID: "parent", WorkspaceID: "ws", State: session.StateActive}, nil
+				},
+			},
+		}}
+		for _, tc := range []struct {
+			id          toolspkg.ToolID
+			input, want string
+			operator    bool
+		}{
+			{toolspkg.ToolIDSubagentArchive, `{"subagent_id":"sub"}`, `"code":"subagent_archive_requires_settled"`, false},
+			{toolspkg.ToolIDSubagentUnarchive, `{"subagent_id":"sub"}`, `"archived_at":null`, false},
+			{toolspkg.ToolIDSubagentRename, `{"subagent_id":"sub","title":"New title"}`, `"title":"New title"`, false},
+			{toolspkg.ToolIDSubagentDelete, `{"subagent_id":"sub"}`, `"deleted":true`, true},
+		} {
+			scope := toolspkg.Scope{SessionID: "parent", WorkspaceID: "ws", Operator: tc.operator}
+			result, err := n.subagentToolBindings()[tc.id].call(
+				t.Context(), scope,
+				toolspkg.CallRequest{ToolID: tc.id, Input: json.RawMessage(tc.input), TurnID: "turn"},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireNativeStructuredContains(t, result, []byte(tc.want))
+		}
+		if want := []string{"agent archive", "agent unarchive", "agent rename", "operator delete"}; !slices.Equal(calls, want) {
+			t.Fatalf("calls = %v, want %v", calls, want)
+		}
+	})
+
 	t.Run("Should preserve timeout bounds defaults and runtime overrides", func(t *testing.T) {
 		t.Parallel()
 		for _, ms := range []int64{-1, 999, 1000, 3600000, 9223372036854775807} {
@@ -16057,6 +16134,10 @@ type nativeSubagentServiceStub struct {
 	delegate     func(context.Context, session.SubagentRequest) (session.Subagent, error)
 	status       func(context.Context, session.SubagentCaller, string) (session.Subagent, error)
 	cancel       func(context.Context, session.SubagentActor, string, string) (session.SubagentCancelOutcome, error)
+	get          func(context.Context, string, string) (session.Subagent, error)
+	delete       func(context.Context, session.SubagentActor, string, string) error
+	archive      func(context.Context, session.SubagentActor, string, string, bool) (session.Subagent, error)
+	rename       func(context.Context, session.SubagentActor, string, string, string) (session.Subagent, error)
 }
 
 var _ session.SubagentService = (*nativeSubagentServiceStub)(nil)
@@ -16091,6 +16172,26 @@ func (s *nativeSubagentServiceStub) Cancel(
 	id, reason string,
 ) (session.SubagentCancelOutcome, error) {
 	return s.cancel(c, a, id, reason)
+}
+
+func (s *nativeSubagentServiceStub) Get(c context.Context, workspace, id string) (session.Subagent, error) {
+	return s.get(c, workspace, id)
+}
+
+func (s *nativeSubagentServiceStub) Delete(c context.Context, actor session.SubagentActor, workspace, id string) error {
+	return s.delete(c, actor, workspace, id)
+}
+
+func (s *nativeSubagentServiceStub) SetArchived(
+	c context.Context, actor session.SubagentActor, workspace, id string, archive bool,
+) (session.Subagent, error) {
+	return s.archive(c, actor, workspace, id, archive)
+}
+
+func (s *nativeSubagentServiceStub) Rename(
+	c context.Context, actor session.SubagentActor, workspace, id, title string,
+) (session.Subagent, error) {
+	return s.rename(c, actor, workspace, id, title)
 }
 
 func TestNativeSubagentPermissionBoundary(t *testing.T) {

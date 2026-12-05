@@ -8,6 +8,9 @@ func registrySubagentOperations() []OperationSpec {
 	const subagentPath = "/api/workspaces/{workspace_id}/subagents/{subagent_id}"
 	return []OperationSpec{
 		workspaceSessionCatalogListOperation(),
+		subagentMutationOperation(httpMethodPost, subagentPath+"/archive", "archiveSubagent", "Archive a settled subagent", nil),
+		subagentMutationOperation(httpMethodPost, subagentPath+"/unarchive", "unarchiveSubagent", "Restore an archived subagent", nil),
+		subagentMutationOperation(httpMethodPatch, subagentPath, "renameSubagent", "Rename a delegated subagent", contract.SubagentRenameRequest{}),
 		{
 			Method:      httpMethodGet,
 			Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",
@@ -18,6 +21,7 @@ func registrySubagentOperations() []OperationSpec {
 				pathParam("workspace_id", "Workspace id"),
 				pathParam("session_id", "Parent session id"),
 				enumQueryParam("origin", "Subagent origin", []string{"delegated", "provider_native"}),
+				enumQueryParam("archived", "Archive filter. Defaults to include for archived parents and exclude otherwise.", []string{"exclude", "include", "only"}),
 				queryParam("status", "Comma-separated subagent statuses", false),
 				intQueryParam("limit", "Subagents per page (default 50, maximum 200)"),
 				queryParam("cursor", "Opaque next_cursor from the previous page", false),
@@ -83,6 +87,18 @@ func registrySubagentOperations() []OperationSpec {
 				},
 			),
 		},
+	}
+}
+
+func subagentMutationOperation(method, path, id, summary string, request any) OperationSpec {
+	return OperationSpec{
+		Method: method, Path: path, OperationID: id, Summary: summary,
+		AppAccess: AppAccessAllowed, Tags: []string{specSessionsKey},
+		Transports:  []Transport{TransportHTTP, TransportUDS},
+		Parameters:  withProfileSelector(pathParam("workspace_id", "Workspace id"), pathParam("subagent_id", "Subagent id")),
+		RequestBody: request,
+		Responses: append(subagentResponses(200, contract.SubagentPayload{}),
+			ResponseSpec{Status: 409, Description: "Subagent lifecycle conflict", Body: contract.ErrorPayload{}}),
 	}
 }
 

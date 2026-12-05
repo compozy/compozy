@@ -119,8 +119,10 @@ type SubagentUsage struct {
 
 // SessionSubagent is the durable parent-side record of one subagent.
 type SessionSubagent struct {
-	Isolation string
-	Worktree  *SubagentWorktreeState
+	ArchivedAt           *time.Time
+	AttentionDismissible bool
+	Isolation            string
+	Worktree             *SubagentWorktreeState
 	// Usage is nil until the provider reports usage for the run.
 	Usage *SubagentUsage
 
@@ -217,6 +219,7 @@ type SubagentSummary struct {
 
 // SubagentListQuery pages a parent's (or a workspace's) subagent rows, newest first.
 type SubagentListQuery struct {
+	Archive         SessionArchiveFilter `json:",omitempty"`
 	WorkspaceID     string
 	ParentSessionID string
 	Origins         []string

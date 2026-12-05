@@ -113,12 +113,17 @@ func (m *Manager) ArchiveWithChildren(
 		)
 		return err
 	}
+	archiveWithIdleStop := func() error {
+		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, archiveOnce)
+	}
 	attempt := func() error {
-		return m.archiveStoppingSideMembers(ctx, sessionID, archiveOnce)
+		return m.archiveStoppingSideMembers(ctx, sessionID, archiveWithIdleStop)
 	}
 	switch {
 	case opts.StoppedOnly:
 		err = archiveOnce()
+	case m.isSubagentArchiveTarget(ctx, workspaceID, sessionID):
+		err = archiveWithIdleStop()
 	case opts.Stop:
 		err = m.archiveStoppingLiveMembers(ctx, sessionID, attempt, nil)
 	default:
@@ -137,6 +142,7 @@ func (m *Manager) ArchiveWithChildren(
 			m.logger.Warn("session: release watches of archived member", "session_id", member.ID, "error", err)
 		}
 		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, member))
+		m.publishSubagentChildFields(ctx, member)
 	}
 	return tree, nil
 }
@@ -178,6 +184,9 @@ func (m *Manager) archiveTreeWithResumeGuard(
 	m.resumeLifecycle.mu.Lock()
 	defer m.resumeLifecycle.mu.Unlock()
 	if m.resumeLifecycle.runs[sessionID] != nil {
+		if m.isSubagentArchiveTarget(ctx, workspaceID, sessionID) {
+			return store.SessionTreeArchive{}, store.ErrSubagentArchiveRequiresSettled
+		}
 		return store.SessionTreeArchive{}, newArchiveRequiresStoppedError(sessionID, nil)
 	}
 	for i := range descendants {

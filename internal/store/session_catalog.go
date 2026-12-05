@@ -7,7 +7,13 @@ import (
 )
 
 var (
-	ErrSessionIsInstanceMain = errors.New("session_is_instance_main")
+	ErrSubagentArchiveRequiresSettled = errors.New("subagent must settle and its child session must be idle or stopped")
+	// ErrSubagentArchiveNeedsIdleStop asks the manager to stop an idle child before archive.
+	ErrSubagentArchiveNeedsIdleStop    = errors.New("subagent child session is still active")
+	ErrSubagentUnarchiveParentArchived = errors.New("restore the parent session before restoring its subagent")
+	ErrSubagentNotArchivable           = errors.New("subagent has no delegated child session to archive or restore")
+	ErrSubagentNotRenamable            = errors.New("subagent has no delegated child session to rename")
+	ErrSessionIsInstanceMain           = errors.New("session_is_instance_main")
 	// ErrSubagentArchiveFollowsParent rejects independent subagent archive changes.
 	ErrSubagentArchiveFollowsParent = errors.New("store: subagent archive follows parent")
 	// ErrSessionArchived reports an attempt to reactivate an archived session.

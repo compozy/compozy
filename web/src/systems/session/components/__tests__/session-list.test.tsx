@@ -991,6 +991,7 @@ describe("SessionList subagents", () => {
     delivery: "none",
     depth: 1,
     wait_timed_out: false,
+    archived_at: null,
     runtime: { agent: "coder", provider: "claude", model: "", reasoning_effort: "", speed: "" },
     started_at: `2026-10-08T12:${String(index).padStart(2, "0")}:00Z`,
     settled_at: null,

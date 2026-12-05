@@ -1,0 +1,160 @@
+/**
+ * Subagent rows in the rail's bulk selection. A roster row is not a catalog session, so it joins
+ * the selection under its own key: the parent's row key plus the subagent id. These rules are
+ * pure; the selection hook counts with them and the bulk verbs skip with them.
+ */
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+
+import { isSubagentLive } from "../components/subagents/subagent-format";
+import type { SubagentView } from "../components/subagents/types";
+import { sessionRowKey } from "./session-row-ref";
+
+/** The parent row a subagent verb acts on: its own workspace, session, and profile. */
+export interface SubagentActionScope {
+  workspaceId: string;
+  sessionId: string;
+  profile: string;
+  computerId?: ComputerId;
+}
+
+/** One selected subagent: its key in the selection, its latest roster view, and its parent scope. */
+export interface SubagentSelectionEntry {
+  key: string;
+  subagent: SubagentView;
+  scope: SubagentActionScope;
+}
+
+const SUBAGENT_KEY_PREFIX = "subagent\u0001";
+const SUBAGENT_KEY_SEP = "\u0001";
+
+/** The parent session's row key; a branch's subagent rows follow it in the visible order. */
+export function subagentParentRowKey(scope: Pick<SubagentActionScope, "sessionId" | "computerId">) {
+  return sessionRowKey({
+    computerId: scope.computerId ?? LOCAL_COMPUTER_ID,
+    sessionId: scope.sessionId,
+  });
+}
+
+/** A subagent's selection key: never equal to a session row key, unique across parents. */
+export function subagentSelectionKey(
+  scope: Pick<SubagentActionScope, "sessionId" | "computerId">,
+  subagentId: string
+): string {
+  return `${SUBAGENT_KEY_PREFIX}${subagentParentRowKey(scope)}${SUBAGENT_KEY_SEP}${subagentId}`;
+}
+
+export function isSubagentSelectionKey(key: string): boolean {
+  return key.startsWith(SUBAGENT_KEY_PREFIX);
+}
+
+/** Only a delegated row has a child session to act on; a provider-native row follows its turn. */
+export function isSubagentSelectable(subagent: SubagentView): boolean {
+  return subagent.origin === "delegated";
+}
+
+export function isSubagentArchived(subagent: SubagentView): boolean {
+  return Boolean(subagent.archived_at);
+}
+
+/** The verbs a delegated subagent row takes on its own and in a selection. */
+export type SubagentVerb = "stop" | "archive" | "unarchive" | "mark-seen" | "delete";
+
+/** The receipt reason when a provider-native row reaches a verb. */
+export const SUBAGENT_NATIVE_SKIP = "follow their parent turn";
+
+/** Why a selected subagent sits a verb out; `null` when the verb applies to it. */
+export function subagentSkipReason(verb: SubagentVerb, subagent: SubagentView): string | null {
+  if (!isSubagentSelectable(subagent)) return SUBAGENT_NATIVE_SKIP;
+  const archived = isSubagentArchived(subagent);
+  const live = isSubagentLive(subagent.status);
+  switch (verb) {
+    case "stop":
+      return live && !archived ? null : "not running";
+    case "archive":
+      // The daemon archives a settled subagent whose child runs no turn; it stops an idle child
+      // first, never a working one.
+      if (archived) return "already archived";
+      return live || subagent.child_activity === "working" ? "still running" : null;
+    case "unarchive":
+      return archived ? null : "not archived";
+    case "mark-seen":
+      return subagent.attention_dismissible === true ? null : "nothing to mark as seen";
+    case "delete":
+      return null;
+  }
+}
+
+/** The menu's view of one subagent: which verbs its row offers. */
+export function subagentVerbAllowed(verb: SubagentVerb, subagent: SubagentView): boolean {
+  return subagentSkipReason(verb, subagent) === null;
+}
+
+/** How many selected subagents each verb applies to, for the selection menu's counts. */
+export function subagentSelectionCounts(entries: readonly SubagentSelectionEntry[]) {
+  const count = (verb: SubagentVerb) =>
+    entries.filter(entry => subagentVerbAllowed(verb, entry.subagent)).length;
+  return {
+    stoppable: count("stop"),
+    archivable: count("archive"),
+    unarchivable: count("unarchive"),
+    markSeenable: count("mark-seen"),
+    branches: entries.filter(entry => subagentBranchName(entry.subagent) !== null).length,
+  };
+}
+
+/** The isolated subagent's branch, or `null` for a shared one. */
+export function subagentBranchName(subagent: SubagentView): string | null {
+  return subagent.worktree?.branch?.trim() || null;
+}
+
+/** The isolated subagent's pull request link, once the settle snapshot found one. */
+export function subagentPullRequestUrl(subagent: SubagentView): string | null {
+  return subagent.worktree?.pull_request?.url ?? null;
+}
+
+/**
+ * The visible order with each loaded subagent branch after its parent row, so ranges and
+ * Select all cross from sessions into subagents the way the rail shows them.
+ */
+export function withSubagentOrder(
+  visibleOrder: readonly string[],
+  branches: Readonly<Record<string, readonly string[]>>
+): readonly string[] {
+  if (Object.keys(branches).length === 0) return visibleOrder;
+  return visibleOrder.flatMap(id => [id, ...(branches[id] ?? [])]);
+}
+
+/** Groups skip reasons for one receipt: "2 skipped: 1 still running, 1 not archived". */
+export function subagentSkips(
+  verb: SubagentVerb,
+  entries: readonly SubagentSelectionEntry[]
+): { eligible: SubagentSelectionEntry[]; skipped: Map<string, number> } {
+  const eligible: SubagentSelectionEntry[] = [];
+  const skipped = new Map<string, number>();
+  for (const entry of entries) {
+    const reason = subagentSkipReason(verb, entry.subagent);
+    if (reason === null) eligible.push(entry);
+    else skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
+  }
+  return { eligible, skipped };
+}
+
+/** Error copy for the daemon's subagent lifecycle refusals; other errors keep their message. */
+export function subagentActionErrorMessage(error: unknown, fallback: string): string {
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? (error as { code: unknown }).code
+      : null;
+  switch (code) {
+    case "subagent_archive_requires_settled":
+      return "Stop the subagent before you archive it.";
+    case "subagent_unarchive_parent_archived":
+      return "Unarchive the parent session first.";
+    case "subagent_not_archivable":
+    case "subagent_not_renamable":
+    case "subagent_not_deletable":
+    case "subagent_not_cancelable":
+      return "This subagent follows its parent turn.";
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}

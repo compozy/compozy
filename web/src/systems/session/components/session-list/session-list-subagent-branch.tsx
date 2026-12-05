@@ -1,12 +1,13 @@
-import { use, useMemo, type MouseEvent } from "react";
+import { use, type MouseEvent } from "react";
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { computerCanOperateSessions, useComputers } from "@/systems/computers";
 import { sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SubagentDrawerContext } from "../../contexts/subagent-drawer-context";
-import { SessionSubagentActionsContext } from "../../contexts/session-subagent-actions-context-value";
 import { Button, TreeBranchNode } from "@compozy/ui";
 
+import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { useSessionSubagentBranch } from "../../hooks/use-session-subagent-branch";
+import { useSubagentBranchVerbs } from "../../hooks/use-subagent-branch-verbs";
 import { subagentNavigationTarget } from "../../lib/subagent-navigation";
 import { SUBAGENT_BRANCH_PAGE_SIZE } from "../../lib/subagent-query-options";
 import type { SessionListTarget } from "../../types";
@@ -26,6 +27,8 @@ export interface SessionListSubagentBranchProps {
   currentSessionId?: string;
   onSelectSession: (target: SessionListTarget) => void;
   testIdPrefix: string;
+  /** The list's bulk selection; delegated rows join it when it carries the subagent registry. */
+  selection?: SessionRowSelection;
 }
 
 /**
@@ -46,6 +49,7 @@ export function SessionListSubagentBranch({
   currentSessionId,
   onSelectSession,
   testIdPrefix,
+  selection,
 }: SessionListSubagentBranchProps) {
   const drawer = use(SubagentDrawerContext);
   const remote = isRemoteComputerId(computerId);
@@ -54,23 +58,18 @@ export function SessionListSubagentBranch({
   const canOperate =
     !remote ||
     (computer?.status === "connected" && computerCanOperateSessions(computer.scopes, false));
-  const actions = use(SessionSubagentActionsContext);
   const branch = useSessionSubagentBranch(workspaceId, sessionId, total, computerId, canOperate);
   // The branch's rows carry this parent's scope; the actions owner lives above
   // the threads, so a confirmation outlives this branch.
-  const verbs = useMemo(() => {
-    if (!actions || !canOperate) return {};
-    const scope = {
-      workspaceId,
-      sessionId,
-      profile: profile ?? "",
-      ...(remote ? { computerId } : {}),
-    };
-    return {
-      onDelete: (subagent: SubagentView) => actions.openDelete(subagent, scope),
-      onStop: (subagent: SubagentView) => actions.stop(subagent, scope),
-    };
-  }, [actions, canOperate, workspaceId, sessionId, profile, computerId, remote]);
+  const { verbsOf, bulkOf } = useSubagentBranchVerbs({
+    workspaceId,
+    sessionId,
+    profile,
+    ...(remote ? { computerId } : {}),
+    canOperate,
+    rows: branch.rows,
+    selection,
+  });
   const open = (subagent: SubagentView, event: MouseEvent<HTMLButtonElement>) => {
     if (drawer) {
       drawer.open(
@@ -107,8 +106,9 @@ export function SessionListSubagentBranch({
             workspace={workspace}
             profile={profile}
             menuTestId={`${testIdPrefix}-subagent-menu-${subagent.id}`}
-            onDelete={verbs.onDelete}
-            onStop={verbs.onStop}
+            testIdPrefix={testIdPrefix}
+            verbs={verbsOf(subagent)}
+            bulk={bulkOf(subagent)}
             current={
               subagent.child_session_id !== null &&
               sessionRowKeyFor({ id: subagent.child_session_id, computerId }) === currentSessionId

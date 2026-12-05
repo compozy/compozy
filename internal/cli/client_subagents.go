@@ -12,10 +12,11 @@ import (
 )
 
 type SubagentListQuery struct {
-	Origin string
-	Status string
-	Limit  int
-	Cursor string
+	Archived string
+	Origin   string
+	Status   string
+	Limit    int
+	Cursor   string
 }
 
 type sessionSubagentsClient interface {
@@ -23,6 +24,8 @@ type sessionSubagentsClient interface {
 	GetSubagent(context.Context, string, string) (contract.SubagentPayload, error)
 	CancelSubagent(context.Context, string, string, string) (contract.SubagentCancelPayload, error)
 	DeleteSubagent(context.Context, string, string) error
+	SetSubagentArchived(context.Context, string, string, bool) (contract.SubagentPayload, error)
+	RenameSubagent(context.Context, string, string, string) (contract.SubagentPayload, error)
 }
 
 var _ sessionSubagentsClient = (*daemonClient)(nil)
@@ -38,6 +41,9 @@ func (c *daemonClient) ListSessionSubagents(
 		return result, subagentClientError(err, "session_not_found", "Session "+id+" not found.")
 	}
 	values := url.Values{}
+	if query.Archived != "" {
+		values.Set("archived", query.Archived)
+	}
 	if query.Origin != "" {
 		values.Set("origin", query.Origin)
 	}
@@ -92,6 +98,34 @@ func (c *daemonClient) DeleteSubagent(ctx context.Context, workspaceID, id strin
 		return fmt.Errorf("%s: %w", apiError.payload.Code, err)
 	}
 	return err
+}
+
+func (c *daemonClient) SetSubagentArchived(
+	ctx context.Context, workspaceID, id string, archive bool,
+) (contract.SubagentPayload, error) {
+	suffix := "/unarchive"
+	if archive {
+		suffix = "/archive"
+	}
+	return c.mutateSubagent(ctx, workspaceID, id, http.MethodPost, suffix, nil)
+}
+
+func (c *daemonClient) RenameSubagent(
+	ctx context.Context, workspaceID, id, title string,
+) (contract.SubagentPayload, error) {
+	return c.mutateSubagent(ctx, workspaceID, id, http.MethodPatch, "", contract.SubagentRenameRequest{Title: title})
+}
+
+func (c *daemonClient) mutateSubagent(
+	ctx context.Context, workspaceID, id, method, suffix string, request any,
+) (contract.SubagentPayload, error) {
+	var result contract.SubagentPayload
+	path, err := subagentClientPath(workspaceID, id)
+	if err != nil {
+		return result, err
+	}
+	err = c.doJSON(ctx, method, path+suffix, nil, request, &result)
+	return result, subagentClientError(err, "subagent_not_found", "subagent "+id+" not found")
 }
 
 func subagentClientPath(workspaceID, id string) (string, error) {

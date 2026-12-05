@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"encoding/json"
+	"strings"
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -62,6 +63,14 @@ func subagentDescriptors() []toolspkg.Descriptor {
 			false,
 			false,
 		),
+		subagentMutationDescriptor(toolspkg.ToolIDSubagentDelete, "Delete Subagent",
+			"Permanently delete a delegated subagent and its child session.", subagentMutationInputSchema, toolspkg.RiskDestructive),
+		subagentMutationDescriptor(toolspkg.ToolIDSubagentArchive, "Archive Subagent",
+			"Archive a settled subagent. Stop its idle child session if necessary.", subagentMutationInputSchema, toolspkg.RiskMutating),
+		subagentMutationDescriptor(toolspkg.ToolIDSubagentUnarchive, "Unarchive Subagent",
+			"Restore a delegated subagent while its parent is unarchived.", subagentMutationInputSchema, toolspkg.RiskMutating),
+		subagentMutationDescriptor(toolspkg.ToolIDSubagentRename, "Rename Subagent",
+			"Rename a delegated subagent and its child session.", subagentRenameInputSchema, toolspkg.RiskMutating),
 		subagentDescriptor(
 			toolspkg.ToolIDSubagentCancel,
 			"subagent_cancel",
@@ -106,4 +115,10 @@ func subagentDescriptor(
 	descriptor.ToolExecutionMetadata = &metadata
 	descriptor.OutputSchema = json.RawMessage(output)
 	return descriptor
+}
+
+func subagentMutationDescriptor(id toolspkg.ToolID, title, description, input string, risk toolspkg.RiskClass) toolspkg.Descriptor {
+	return subagentDescriptor(id, strings.TrimPrefix(id.String(), "compozy__"), title,
+		description+" Agents can only act on their own subagents.",
+		input, subagentMutationOutputSchema, risk, false, risk == toolspkg.RiskDestructive, false)
 }

@@ -197,6 +197,7 @@ export function SessionBoardWindow({
                 results={deleteDialog.results}
                 session={deleteDialog.session}
                 sessions={deleteDialog.sessions}
+                subagents={deleteDialog.subagents}
               />
             </Suspense>
           ) : null}

@@ -66,6 +66,7 @@ func (s *subagentService) SubscribeSubagentUpdates(
 				if !found {
 					break
 				}
+				s.decorateSubagentChild(ctx, &update.Subagent.SessionSubagent)
 				select {
 				case <-ctx.Done():
 					return

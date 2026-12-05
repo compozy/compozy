@@ -1,41 +1,92 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
-import { use, useCallback } from "react";
+import { use, useCallback, useState } from "react";
 
 import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
 import { toast } from "@compozy/ui";
 
-import { cancelSubagent, deleteSubagent } from "../adapters/subagent-api";
+import { deleteSubagent, renameSubagent } from "../adapters/subagent-api";
 import type { SubagentView } from "../components/subagents/types";
-import { sessionKeys } from "../lib/query-keys";
 import { SubagentDrawerContext } from "../contexts/subagent-drawer-context";
-import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
-import { applySubagentRemoved, type SubagentRoster } from "../lib/subagent-roster";
+import type { SessionBatchResult } from "../lib/session-batch";
+import {
+  subagentActionErrorMessage,
+  subagentSelectionKey,
+  subagentSkips,
+  type SubagentSelectionEntry,
+  type SubagentVerb,
+} from "../lib/subagent-selection";
 import {
   sessionSubagentActionsLogic,
   type PendingSubagentDelete,
   type SubagentActionScope,
 } from "../stores/session-subagent-actions-store";
+import type { SubagentSelectionRegistryStore } from "../stores/subagent-selection-registry-store";
+import {
+  refreshSubagentParents,
+  reportSubagentBatch,
+  runSubagentBatch,
+  runSubagentVerb,
+} from "./subagent-action-runner";
 
 export type { SubagentActionScope } from "../stores/session-subagent-actions-store";
 
-/** The confirmation one subagent delete shows; `failure` stays on screen with the dialog open. */
+/** One row of a selection's delete confirmation and its latest receipt. */
+export interface SubagentDeleteRow {
+  key: string;
+  subagent: SubagentView;
+  result?: SessionBatchResult;
+}
+
+/** The confirmation a subagent delete shows; `failure` stays on screen with the dialog open. */
 export interface SubagentDeleteDialogModel {
   open: boolean;
+  /** The single row, or the first of a selection. */
   subagent: SubagentView | null;
+  /** Present when the confirmation deletes a selection of subagents. */
+  rows?: readonly SubagentDeleteRow[];
   isDeleting: boolean;
   failure: string | null;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
 }
 
+export interface SubagentRenameDialogModel {
+  open: boolean;
+  subagent: SubagentView | null;
+  isRenaming: boolean;
+  failure: string | null;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: (title: string) => void;
+}
+
+/** The selection verbs a subagent member takes besides delete. */
+export type SubagentBulkVerb = Exclude<SubagentVerb, "delete">;
+
 export interface SessionSubagentActionsModel {
   /** The row whose delete confirmation is open, or null. */
   deleteTarget: SubagentView | null;
   openDelete: (subagent: SubagentView, scope: SubagentActionScope) => void;
+  /** Opens one confirmation for a selection of subagents; failures stay selected. */
+  openDeleteMany: (
+    entries: readonly SubagentSelectionEntry[],
+    onSelectionChange?: (remainingKeys: readonly string[]) => void
+  ) => void;
   /** Cancels a live delegated row; the parent stream settles the roster. */
   stop: (subagent: SubagentView, scope: SubagentActionScope) => void;
+  openRename: (subagent: SubagentView, scope: SubagentActionScope) => void;
+  /** Archive, unarchive or mark seen on one row; a refusal reads as a toast. */
+  act: (verb: SubagentBulkVerb, subagent: SubagentView, scope: SubagentActionScope) => void;
+  /** Runs a verb over a selection with per-row receipts; skipped rows are named in the toast. */
+  actOnMany: (
+    verb: SubagentBulkVerb,
+    entries: readonly SubagentSelectionEntry[],
+    onRemoved?: (keys: readonly string[]) => void
+  ) => void;
+  /** A selection batch or a single delete is running. */
+  pending: boolean;
   dialog: SubagentDeleteDialogModel;
+  renameDialog: SubagentRenameDialogModel;
 }
 
 /** A rail row always carries both ids and a profile; an empty scope disables the mutations. */
@@ -45,19 +96,63 @@ function hasSubagentScope(scope: SubagentActionScope): boolean {
   );
 }
 
+const entryOf = (subagent: SubagentView, scope: SubagentActionScope): SubagentSelectionEntry => ({
+  key: subagentSelectionKey(scope, subagent.id),
+  subagent,
+  scope,
+});
+
 /**
- * The rail's subagent row verbs: Stop (delegated, live) and Delete (delegated).
- * The caller supplies each row's scope, so this owner lives above the threads
- * and outlives the branch whose row opened it: a delete drops the row from the
- * roster the parent stream owns, then rereads that parent's branch, list and
- * the operator catalogs; a stop leaves the roster to the stream. The dialog state
- * lives in the owning XState store, not in React state.
+ * The rail's subagent verbs: Rename, Mark as seen, Stop, Archive, Unarchive and Delete, for one
+ * row or a selection. The caller supplies each row's scope, so this owner lives above the threads
+ * and outlives the branch whose row opened a dialog. A delete or archive drops the row from the
+ * rail registry, then rereads that parent's roster, the catalogs and Needs you. Dialog state lives
+ * in the owning XState store.
  */
-export function useSessionSubagentActions(): SessionSubagentActionsModel {
+export function useSessionSubagentActions(
+  registry?: SubagentSelectionRegistryStore
+): SessionSubagentActionsModel {
   const drawer = use(SubagentDrawerContext);
   const queryClient = useQueryClient();
   const store = useStore(sessionSubagentActionsLogic);
-  const { pending, failure } = useSelector(store, snapshot => snapshot.context);
+  const { pending, pendingMany, failure, renaming, renameFailure } = useSelector(
+    store,
+    snapshot => snapshot.context
+  );
+  const [batchResults, setBatchResults] = useState<readonly SessionBatchResult[]>([]);
+  const [batching, setBatching] = useState(false);
+
+  /** Rows that left the rail: out of the registry and the drawer. */
+  const forgetRows = useCallback(
+    (entries: readonly SubagentSelectionEntry[]) => {
+      registry?.trigger.removed({ keys: entries.map(entry => entry.key) });
+      const selected = drawer?.store.getSnapshot().context.selected;
+      if (
+        selected &&
+        entries.some(
+          ({ subagent, scope }) =>
+            selected.workspaceId === scope.workspaceId &&
+            selected.subagent.id === subagent.id &&
+            normalizeComputerId(selected.computerId) === normalizeComputerId(scope.computerId)
+        )
+      )
+        drawer?.store.trigger.closed();
+    },
+    [drawer, registry]
+  );
+
+  /** Rows that left the rail: out of the roster cache too. */
+  const settleRemoved = useCallback(
+    (entries: readonly SubagentSelectionEntry[], removed: boolean) => {
+      refreshSubagentParents(
+        queryClient,
+        entries,
+        removed ? new Set(entries.map(entry => entry.subagent.id)) : undefined
+      );
+      forgetRows(entries);
+    },
+    [forgetRows, queryClient]
+  );
 
   const deletion = useMutation({
     mutationFn: ({ subagent, scope }: PendingSubagentDelete) =>
@@ -65,27 +160,9 @@ export function useSessionSubagentActions(): SessionSubagentActionsModel {
         ? deleteSubagent(scope.workspaceId, subagent.id, scope.profile, undefined, scope.computerId)
         : deleteSubagent(scope.workspaceId, subagent.id, scope.profile),
     onSuccess: (_data, { subagent, scope }) => {
-      const { workspaceId, sessionId, computerId } = scope;
-      const keys = sessionKeys.forComputer(computerId);
-      queryClient.setQueryData<SubagentRoster>(
-        keys.subagentRoster(workspaceId, sessionId),
-        existing => (existing ? applySubagentRemoved(existing, subagent.id) : existing)
-      );
-      void queryClient.invalidateQueries({
-        queryKey: keys.subagentBranch(workspaceId, sessionId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: keys.subagents(workspaceId, sessionId),
-      });
-      void invalidateWorkspaceSessionCatalog(queryClient, workspaceId, computerId);
-      void queryClient.invalidateQueries({ queryKey: keys.attentionSummary() });
-      const selected = drawer?.store.getSnapshot().context.selected;
-      if (
-        selected?.workspaceId === workspaceId &&
-        selected.subagent.id === subagent.id &&
-        normalizeComputerId(selected.computerId) === normalizeComputerId(computerId)
-      )
-        drawer?.store.trigger.closed();
+      const entries = [entryOf(subagent, scope)];
+      refreshSubagentParents(queryClient, entries, new Set([subagent.id]));
+      forgetRows(entries);
       store.trigger.deleteClosed();
     },
     onError: error => {
@@ -97,6 +174,26 @@ export function useSessionSubagentActions(): SessionSubagentActionsModel {
     },
   });
 
+  const rename = useMutation({
+    mutationFn: ({ subagent, scope, title }: PendingSubagentDelete & { title: string }) =>
+      renameSubagent(
+        scope.workspaceId,
+        subagent.id,
+        scope.profile,
+        title,
+        isRemoteComputerId(scope.computerId) ? scope.computerId : undefined
+      ),
+    onSuccess: (_data, { subagent, scope }) => {
+      refreshSubagentParents(queryClient, [entryOf(subagent, scope)]);
+      store.trigger.renameClosed();
+    },
+    onError: error => {
+      store.trigger.renameFailed({
+        failure: subagentActionErrorMessage(error, "Couldn't rename the subagent."),
+      });
+    },
+  });
+
   const openDelete = useCallback(
     (subagent: SubagentView, scope: SubagentActionScope) => {
       store.trigger.deleteOpened({ pending: { subagent, scope } });
@@ -104,40 +201,83 @@ export function useSessionSubagentActions(): SessionSubagentActionsModel {
     [store]
   );
 
+  const openDeleteMany = useCallback(
+    (
+      entries: readonly SubagentSelectionEntry[],
+      onSelectionChange?: (remainingKeys: readonly string[]) => void
+    ) => {
+      if (entries.length === 0 || batching) return;
+      setBatchResults([]);
+      store.trigger.deleteManyOpened({ pendingMany: { entries, onSelectionChange } });
+    },
+    [batching, store]
+  );
+
+  const deleting = deletion.isPending || (batching && pendingMany !== null);
+
   const onOpenChange = useCallback(
     (open: boolean) => {
       if (open) return;
       // The dialog owns the wait: a dismissal during the request would hide its outcome.
-      if (deletion.isPending) return;
+      if (deleting) return;
       store.trigger.deleteClosed();
+      setBatchResults([]);
     },
-    [deletion.isPending, store]
+    [deleting, store]
   );
 
-  const onConfirm = useCallback(() => {
+  /** Deletes the selection, or retries only its failures, and keeps the failed rows selected. */
+  const confirmMany = () => {
+    if (!pendingMany || batching) return;
+    const failed = new Set(
+      batchResults.flatMap(result => (result.status === "failed" ? [result.id] : []))
+    );
+    const targets =
+      failed.size > 0
+        ? pendingMany.entries.filter(entry => failed.has(entry.key))
+        : pendingMany.entries;
+    setBatching(true);
+    void runSubagentBatch({
+      verb: "delete",
+      entries: targets,
+      previous: batchResults,
+      onProgress: setBatchResults,
+    })
+      .then(results => {
+        const doneKeys = new Set(
+          results.flatMap(result => (result.status === "done" ? [result.id] : []))
+        );
+        settleRemoved(
+          targets.filter(entry => doneKeys.has(entry.key)),
+          true
+        );
+        const remaining = results.flatMap(result =>
+          result.status === "failed" ? [result.id] : []
+        );
+        pendingMany.onSelectionChange?.(remaining);
+        if (remaining.length === 0) {
+          reportSubagentBatch("delete", results, pendingMany.entries);
+          store.trigger.deleteClosed();
+          setBatchResults([]);
+        }
+      })
+      .finally(() => setBatching(false));
+  };
+
+  const onConfirm = () => {
+    if (pendingMany) {
+      confirmMany();
+      return;
+    }
     if (!pending || !hasSubagentScope(pending.scope) || deletion.isPending) return;
     deletion.mutate(pending);
-  }, [deletion, pending]);
+  };
 
   const stop = useCallback(
     (subagent: SubagentView, scope: SubagentActionScope) => {
       if (!hasSubagentScope(scope)) return;
-      const { workspaceId, sessionId, profile, computerId } = scope;
-      const keys = sessionKeys.forComputer(computerId);
-      const request = isRemoteComputerId(computerId)
-        ? cancelSubagent(workspaceId, subagent.id, profile, "", computerId)
-        : cancelSubagent(workspaceId, subagent.id, profile);
-      void request
-        .then(() =>
-          Promise.all([
-            queryClient.invalidateQueries({
-              queryKey: keys.subagentBranch(workspaceId, sessionId),
-            }),
-            queryClient.invalidateQueries({
-              queryKey: keys.subagents(workspaceId, sessionId),
-            }),
-          ])
-        )
+      void runSubagentVerb("stop", entryOf(subagent, scope))
+        .then(() => refreshSubagentParents(queryClient, [entryOf(subagent, scope)]))
         .catch(error => {
           console.error("Failed to stop subagent", error);
           toast.error("Could not stop subagent");
@@ -146,17 +286,111 @@ export function useSessionSubagentActions(): SessionSubagentActionsModel {
     [queryClient]
   );
 
+  const act = useCallback(
+    (verb: SubagentBulkVerb, subagent: SubagentView, scope: SubagentActionScope) => {
+      if (verb === "stop") {
+        stop(subagent, scope);
+        return;
+      }
+      if (!hasSubagentScope(scope)) return;
+      const entry = entryOf(subagent, scope);
+      void runSubagentVerb(verb, entry)
+        // An archived subagent leaves its parent's fold, like an archived child session.
+        .then(() =>
+          verb === "mark-seen"
+            ? refreshSubagentParents(queryClient, [entry])
+            : settleRemoved([entry], false)
+        )
+        .catch(error => {
+          toast.error(SINGLE_FAILED[verb], {
+            description: subagentActionErrorMessage(error, SINGLE_FAILED[verb]),
+          });
+        });
+    },
+    [queryClient, settleRemoved, stop]
+  );
+
+  const actOnMany = useCallback(
+    (
+      verb: SubagentBulkVerb,
+      entries: readonly SubagentSelectionEntry[],
+      onRemoved?: (keys: readonly string[]) => void
+    ) => {
+      if (batching) return;
+      const { eligible, skipped } = subagentSkips(verb, entries);
+      if (eligible.length === 0) {
+        reportSubagentBatch(verb, [], entries, skipped);
+        return;
+      }
+      setBatching(true);
+      void runSubagentBatch({ verb, entries: eligible })
+        .then(results => {
+          const doneKeys = new Set(
+            results.flatMap(result => (result.status === "done" ? [result.id] : []))
+          );
+          const done = eligible.filter(entry => doneKeys.has(entry.key));
+          const leaves = verb === "archive" || verb === "unarchive";
+          if (leaves) {
+            settleRemoved(done, false);
+            onRemoved?.(done.map(entry => entry.key));
+          } else refreshSubagentParents(queryClient, eligible);
+          reportSubagentBatch(verb, results, entries, skipped);
+        })
+        .finally(() => setBatching(false));
+    },
+    [batching, queryClient, settleRemoved]
+  );
+
+  const manyRows: readonly SubagentDeleteRow[] | undefined = pendingMany
+    ? pendingMany.entries.map(entry => ({
+        key: entry.key,
+        subagent: entry.subagent,
+        result: batchResults.find(result => result.id === entry.key),
+      }))
+    : undefined;
+  const failedMany = batchResults.filter(result => result.status === "failed").length;
+
   return {
     deleteTarget: pending?.subagent ?? null,
     openDelete,
+    openDeleteMany,
     stop,
+    openRename: (subagent, scope) => {
+      if (hasSubagentScope(scope)) store.trigger.renameOpened({ renaming: { subagent, scope } });
+    },
+    act,
+    actOnMany,
+    pending: batching || deletion.isPending,
     dialog: {
-      open: pending !== null,
-      subagent: pending?.subagent ?? null,
-      isDeleting: deletion.isPending,
-      failure,
+      open: pending !== null || pendingMany !== null,
+      subagent: pending?.subagent ?? pendingMany?.entries[0]?.subagent ?? null,
+      ...(manyRows && manyRows.length > 1 ? { rows: manyRows } : {}),
+      isDeleting: deleting,
+      failure:
+        pendingMany && !batching && failedMany > 0
+          ? `${failedMany} couldn't be deleted. They stay selected.`
+          : failure,
       onOpenChange,
       onConfirm,
     },
+    renameDialog: {
+      open: renaming !== null,
+      subagent: renaming?.subagent ?? null,
+      isRenaming: rename.isPending,
+      failure: renameFailure,
+      onOpenChange: open => {
+        if (!open && !rename.isPending) store.trigger.renameClosed();
+      },
+      onConfirm: title => {
+        if (!renaming || rename.isPending) return;
+        rename.mutate({ ...renaming, title });
+      },
+    },
   };
 }
+
+const SINGLE_FAILED: Record<Exclude<SubagentBulkVerb, "stop">, string> = {
+  archive: "Could not archive subagent",
+  unarchive: "Could not unarchive subagent",
+  "mark-seen": "Could not mark subagent as seen",
+};

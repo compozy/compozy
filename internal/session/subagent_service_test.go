@@ -19,6 +19,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -898,6 +899,165 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 }
 func TestSubagentLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("Should archive a completed subagent with an idle child in one call", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		h := newDeriveHarness(t)
+		parent := createSession(t, h.harness)
+		child, err := h.manager.Create(ctx, &CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, Name: "Child", Type: SessionTypeSpawned,
+			Lineage: &store.SessionLineage{
+				Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole,
+				ParentSessionID: parent.ID, RootSessionID: parent.ID, SpawnDepth: 1,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := store.SessionSubagent{
+			ID: "sub-archive", WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
+			Origin: store.SubagentOriginDelegated, IdempotencyKey: "archive", RequestFingerprint: "archive",
+			Title: "Child", Depth: 1, WakePolicy: store.SubagentWakePolicyAlways,
+		}
+		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+		now := child.Info().CreatedAt
+		if _, err := h.db.LinkChild(ctx, row.ID, child.ID, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: row.ID, Status: store.SubagentStatusCompleted, Result: new("retained result"), SettledAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		const wakeID = "archive-wake"
+		if _, err := h.db.OpenOrJoinWake(ctx, parent.ID, []string{row.ID}, wakeID); err != nil {
+			t.Fatal(err)
+		}
+		svc, err := NewSubagentService(h.db, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.manager.SetSubagentService(svc)
+		gate := make(chan acp.AgentEvent, 1)
+		started := make(chan acp.AgentEvent, 1)
+		releasePrompt := sync.OnceFunc(func() { close(gate) })
+		defer releasePrompt()
+		h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			started <- acp.AgentEvent{
+				Type: acp.EventTypeDone, TurnID: req.TurnID, SessionID: proc.handle.SessionID,
+				PromptStopReason: acp.PromptStopReasonEndTurn, StopReason: string(acp.PromptStopReasonEndTurn),
+			}
+			return gate, nil
+		}
+		events, err := h.manager.Prompt(ctx, child.ID, "Follow-up")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var done acp.AgentEvent
+		select {
+		case done = <-started:
+		case <-ctx.Done():
+			t.Fatal("follow-up prompt did not start")
+		}
+		actor := SubagentActor{Kind: SubagentActorOperator}
+		if _, err := svc.SetArchived(ctx, actor, h.workspaceID, row.ID, true); !errors.Is(err, store.ErrSubagentArchiveRequiresSettled) {
+			t.Fatalf("archive with turn in flight = %v", err)
+		}
+		if !child.IsPrompting() || child.Info().State != StateActive {
+			t.Fatal("archive stopped the active turn")
+		}
+		promptDone := child.currentPromptCompletion()
+		gate <- done
+		releasePrompt()
+		collectEvents(t, events)
+		select {
+		case <-promptDone:
+		case <-ctx.Done():
+			t.Fatal("follow-up prompt did not finish")
+		}
+		if child.IsPrompting() || child.Info().State != StateActive {
+			t.Fatal("the child did not settle into an idle, active session")
+		}
+		archived, err := svc.SetArchived(ctx, actor, h.workspaceID, row.ID, true)
+		if err != nil || archived.ArchivedAt == nil {
+			t.Fatalf("archive idle child = %#v, %v", archived, err)
+		}
+		info, err := h.manager.Status(ctx, child.ID)
+		if err != nil || info.State != StateStopped || info.ArchivedAt == nil {
+			t.Fatalf("child after archive = %#v, %v", info, err)
+		}
+		_, rows, err := h.db.GetWake(ctx, wakeID)
+		if err != nil || len(rows) != 1 || rows[0].Result == nil || *rows[0].Result != "retained result" ||
+			rows[0].Delivery != store.SubagentDeliveryClaimed {
+			t.Fatalf("parent delivery after archive = %#v, %v", rows, err)
+		}
+	})
+
+	t.Run("Should refuse lifecycle actions on another parent's subagent", func(t *testing.T) {
+		t.Parallel()
+		s, _, runtime := newSubagentTestService(t)
+		ctx := t.Context()
+		row := requireSubagent(t, s, subagentTestRequest())
+		other := runtime.snapshots["parent"]
+		info := *other.Info
+		info.ID = "another-parent"
+		other.Info = &info
+		runtime.snapshots[info.ID] = other
+		actor := SubagentActor{Kind: SubagentActorAgent, ID: info.ID, Caller: &SubagentCaller{
+			WorkspaceID: row.WorkspaceID, SessionID: info.ID, AgentName: info.AgentName,
+		}}
+		if _, err := s.SetArchived(ctx, actor, row.WorkspaceID, row.ID, true); !errors.Is(err, ErrSubagentNotFound) {
+			t.Fatalf("foreign archive = %v", err)
+		}
+		if _, err := s.Rename(ctx, actor, row.WorkspaceID, row.ID, "Forbidden"); !errors.Is(err, ErrSubagentNotFound) {
+			t.Fatalf("foreign rename = %v", err)
+		}
+	})
+
+	t.Run("Should persist one title through both rename surfaces", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newProfileMoveHarness(t)
+		parent := h.stoppedSource(t, "", "")
+		child := h.stoppedSource(t, "", parent.ID, store.SubagentSpawnRole)
+		svc, err := NewSubagentService(h.db, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := store.SessionSubagent{
+			ID: "sub-title", WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
+			Origin: store.SubagentOriginDelegated, IdempotencyKey: "title", RequestFingerprint: "title",
+			Title: "Original", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
+		}
+		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.db.LinkChild(ctx, row.ID, child.ID, child.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		actor := SubagentActor{Kind: SubagentActorOperator}
+		if _, err := svc.Rename(ctx, actor, h.workspaceID, row.ID, "  "); !errors.Is(err, ErrValidation) {
+			t.Fatalf("blank title = %v", err)
+		}
+		renamed, err := svc.Rename(ctx, actor, h.workspaceID, row.ID, "  Review   changes ")
+		if err != nil || renamed.Title != "Review changes" {
+			t.Fatalf("subagent rename = %#v, %v", renamed, err)
+		}
+		info, err := h.manager.Status(ctx, child.ID)
+		if err != nil || info.Name != "Review changes" {
+			t.Fatalf("child after subagent rename = %#v, %v", info, err)
+		}
+		if _, err := h.manager.Rename(ctx, h.workspaceID, child.ID, "Check tests"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := h.db.GetSubagent(ctx, h.workspaceID, row.ID)
+		if err != nil || got.Title != "Check tests" {
+			t.Fatalf("roster after session rename = %#v, %v", got, err)
+		}
+	})
+
 	t.Run("Should finalize once and retain result limit UT-020 UT-032 UT-043", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

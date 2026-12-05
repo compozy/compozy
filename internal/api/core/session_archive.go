@@ -6,6 +6,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -31,15 +32,6 @@ func (h *BaseHandlers) setSessionArchived(c *gin.Context, archived bool) {
 		return
 	}
 	var err error
-	if existing.Lineage != nil && existing.Lineage.SpawnRole == "subagent" {
-		subagentError(
-			c,
-			http.StatusConflict,
-			"subagent_archive_follows_parent",
-			"Subagent sessions are archived with their parent session.",
-		)
-		return
-	}
 	policy := contract.SessionProcessPolicy(c.Query("processes"))
 	if archived && !h.prepareProcessPolicy(c, policy) {
 		return
@@ -64,7 +56,7 @@ func (h *BaseHandlers) setSessionArchived(c *gin.Context, archived bool) {
 			return
 		}
 		archive := archiver.Archive
-		if stop {
+		if stop || (existing.Lineage != nil && existing.Lineage.SpawnRole == store.SubagentSpawnRole) {
 			archive = archiver.ArchiveWithStop
 		}
 		info, err = archive(c.Request.Context(), scope.SessionWorkspaceID(), sessionID)

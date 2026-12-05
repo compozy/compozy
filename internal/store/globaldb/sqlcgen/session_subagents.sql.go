@@ -1359,29 +1359,41 @@ func (q *Queries) ListSubagentWorktreeCleanupPending(ctx context.Context) ([]Ses
 }
 
 const listSubagentsByParent = `-- name: ListSubagentsByParent :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents
-WHERE parent_session_id = ?1
- AND (?2 = '' OR workspace_id = ?2)
- AND (?3 = '[]' OR origin IN (SELECT value FROM json_each(?3)))
- AND (?4 = '[]' OR status IN (SELECT value FROM json_each(?4)))
- AND (?5 = '' OR (created_at,id) < (?6,?5))
-ORDER BY created_at DESC,id DESC LIMIT ?7
+SELECT session_subagents.id, session_subagents.workspace_id, session_subagents.parent_session_id, session_subagents.parent_turn_id, session_subagents.parent_tool_call_id, session_subagents.child_session_id, session_subagents.origin, session_subagents.provider_tool_call_id, session_subagents.idempotency_key, session_subagents.request_fingerprint, session_subagents.title, session_subagents.role, session_subagents.task_chars, session_subagents.pending_task, session_subagents.runtime_agent, session_subagents.runtime_provider, session_subagents.runtime_model, session_subagents.runtime_reasoning_effort, session_subagents.runtime_speed, session_subagents.depth, session_subagents.status, session_subagents.work_state, session_subagents.progress, session_subagents.result, session_subagents.result_truncated, session_subagents.error, session_subagents.wake_policy, session_subagents.delivery, session_subagents.wake_message_id, session_subagents.acknowledged_turn_id, session_subagents.started_at, session_subagents.settled_at, session_subagents.created_at, session_subagents.updated_at, session_subagents.isolation, session_subagents.worktree_id, session_subagents.worktree_name, session_subagents.worktree_branch, session_subagents.worktree_base_ref, session_subagents.worktree_path, session_subagents.worktree_base_sha, session_subagents.worktree_cleanup, session_subagents.git_head_sha, session_subagents.git_commits_ahead, session_subagents.git_dirty_files, session_subagents.git_observed_at, session_subagents.pr_status, session_subagents.pr_url, session_subagents.pr_number, session_subagents.child_activity, session_subagents.usage_total_tokens, session_subagents.usage_tool_uses, session_subagents.usage_run_id, child.archived_at AS child_archived_at
+FROM session_subagents
+LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
+ AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
+WHERE session_subagents.parent_session_id = ?1
+ AND (?2 = '' OR session_subagents.workspace_id = ?2)
+ AND (CAST(sqlc.arg(archive_filter) AS TEXT) NOT IN ('exclude','only') OR
+  (CAST(?3 AS TEXT) = 'only') = (child.archived_at IS NOT NULL))
+ AND (?4 = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(?4)))
+ AND (?5 = '[]' OR session_subagents.status IN (SELECT value FROM json_each(?5)))
+ AND (?6 = '' OR (session_subagents.created_at,session_subagents.id) < (?7,?6))
+ORDER BY session_subagents.created_at DESC,session_subagents.id DESC LIMIT ?8
 `
 
 type ListSubagentsByParentParams struct {
-	Parent     string `json:"parent"`
-	Workspace  any    `json:"workspace"`
-	Origins    any    `json:"origins"`
-	Statuses   any    `json:"statuses"`
-	CursorID   any    `json:"cursor_id"`
-	CursorTime string `json:"cursor_time"`
-	PageLimit  int64  `json:"page_limit"`
+	Parent        string `json:"parent"`
+	Workspace     any    `json:"workspace"`
+	ArchiveFilter string `json:"archive_filter"`
+	Origins       any    `json:"origins"`
+	Statuses      any    `json:"statuses"`
+	CursorID      any    `json:"cursor_id"`
+	CursorTime    string `json:"cursor_time"`
+	PageLimit     int64  `json:"page_limit"`
 }
 
-func (q *Queries) ListSubagentsByParent(ctx context.Context, arg ListSubagentsByParentParams) ([]SessionSubagent, error) {
+type ListSubagentsByParentRow struct {
+	SessionSubagent SessionSubagent `json:"session_subagent"`
+	ChildArchivedAt sql.NullString  `json:"child_archived_at"`
+}
+
+func (q *Queries) ListSubagentsByParent(ctx context.Context, arg ListSubagentsByParentParams) ([]ListSubagentsByParentRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSubagentsByParent,
 		arg.Parent,
 		arg.Workspace,
+		arg.ArchiveFilter,
 		arg.Origins,
 		arg.Statuses,
 		arg.CursorID,
@@ -1392,63 +1404,64 @@ func (q *Queries) ListSubagentsByParent(ctx context.Context, arg ListSubagentsBy
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SessionSubagent{}
+	items := []ListSubagentsByParentRow{}
 	for rows.Next() {
-		var i SessionSubagent
+		var i ListSubagentsByParentRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.ParentSessionID,
-			&i.ParentTurnID,
-			&i.ParentToolCallID,
-			&i.ChildSessionID,
-			&i.Origin,
-			&i.ProviderToolCallID,
-			&i.IdempotencyKey,
-			&i.RequestFingerprint,
-			&i.Title,
-			&i.Role,
-			&i.TaskChars,
-			&i.PendingTask,
-			&i.RuntimeAgent,
-			&i.RuntimeProvider,
-			&i.RuntimeModel,
-			&i.RuntimeReasoningEffort,
-			&i.RuntimeSpeed,
-			&i.Depth,
-			&i.Status,
-			&i.WorkState,
-			&i.Progress,
-			&i.Result,
-			&i.ResultTruncated,
-			&i.Error,
-			&i.WakePolicy,
-			&i.Delivery,
-			&i.WakeMessageID,
-			&i.AcknowledgedTurnID,
-			&i.StartedAt,
-			&i.SettledAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Isolation,
-			&i.WorktreeID,
-			&i.WorktreeName,
-			&i.WorktreeBranch,
-			&i.WorktreeBaseRef,
-			&i.WorktreePath,
-			&i.WorktreeBaseSha,
-			&i.WorktreeCleanup,
-			&i.GitHeadSha,
-			&i.GitCommitsAhead,
-			&i.GitDirtyFiles,
-			&i.GitObservedAt,
-			&i.PrStatus,
-			&i.PrUrl,
-			&i.PrNumber,
-			&i.ChildActivity,
-			&i.UsageTotalTokens,
-			&i.UsageToolUses,
-			&i.UsageRunID,
+			&i.SessionSubagent.ID,
+			&i.SessionSubagent.WorkspaceID,
+			&i.SessionSubagent.ParentSessionID,
+			&i.SessionSubagent.ParentTurnID,
+			&i.SessionSubagent.ParentToolCallID,
+			&i.SessionSubagent.ChildSessionID,
+			&i.SessionSubagent.Origin,
+			&i.SessionSubagent.ProviderToolCallID,
+			&i.SessionSubagent.IdempotencyKey,
+			&i.SessionSubagent.RequestFingerprint,
+			&i.SessionSubagent.Title,
+			&i.SessionSubagent.Role,
+			&i.SessionSubagent.TaskChars,
+			&i.SessionSubagent.PendingTask,
+			&i.SessionSubagent.RuntimeAgent,
+			&i.SessionSubagent.RuntimeProvider,
+			&i.SessionSubagent.RuntimeModel,
+			&i.SessionSubagent.RuntimeReasoningEffort,
+			&i.SessionSubagent.RuntimeSpeed,
+			&i.SessionSubagent.Depth,
+			&i.SessionSubagent.Status,
+			&i.SessionSubagent.WorkState,
+			&i.SessionSubagent.Progress,
+			&i.SessionSubagent.Result,
+			&i.SessionSubagent.ResultTruncated,
+			&i.SessionSubagent.Error,
+			&i.SessionSubagent.WakePolicy,
+			&i.SessionSubagent.Delivery,
+			&i.SessionSubagent.WakeMessageID,
+			&i.SessionSubagent.AcknowledgedTurnID,
+			&i.SessionSubagent.StartedAt,
+			&i.SessionSubagent.SettledAt,
+			&i.SessionSubagent.CreatedAt,
+			&i.SessionSubagent.UpdatedAt,
+			&i.SessionSubagent.Isolation,
+			&i.SessionSubagent.WorktreeID,
+			&i.SessionSubagent.WorktreeName,
+			&i.SessionSubagent.WorktreeBranch,
+			&i.SessionSubagent.WorktreeBaseRef,
+			&i.SessionSubagent.WorktreePath,
+			&i.SessionSubagent.WorktreeBaseSha,
+			&i.SessionSubagent.WorktreeCleanup,
+			&i.SessionSubagent.GitHeadSha,
+			&i.SessionSubagent.GitCommitsAhead,
+			&i.SessionSubagent.GitDirtyFiles,
+			&i.SessionSubagent.GitObservedAt,
+			&i.SessionSubagent.PrStatus,
+			&i.SessionSubagent.PrUrl,
+			&i.SessionSubagent.PrNumber,
+			&i.SessionSubagent.ChildActivity,
+			&i.SessionSubagent.UsageTotalTokens,
+			&i.SessionSubagent.UsageToolUses,
+			&i.SessionSubagent.UsageRunID,
+			&i.ChildArchivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1464,42 +1477,54 @@ func (q *Queries) ListSubagentsByParent(ctx context.Context, arg ListSubagentsBy
 }
 
 const listSubagentsByParentUrgency = `-- name: ListSubagentsByParentUrgency :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents
-WHERE parent_session_id = ?1
- AND (?2 = '' OR workspace_id = ?2)
- AND (?3 = '[]' OR origin IN (SELECT value FROM json_each(?3)))
- AND (?4 = '[]' OR status IN (SELECT value FROM json_each(?4)))
- AND (?5 = '' OR
-  (CASE WHEN status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1
-   WHEN status = 'waiting' THEN 0 WHEN status = 'running' THEN 1 WHEN status = 'failed' THEN 2
-   WHEN status = 'queued' THEN 3 ELSE 4 END) > CAST(?6 AS INTEGER) OR
-  ((CASE WHEN status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1
-   WHEN status = 'waiting' THEN 0 WHEN status = 'running' THEN 1 WHEN status = 'failed' THEN 2
-   WHEN status = 'queued' THEN 3 ELSE 4 END) = CAST(?6 AS INTEGER) AND
-   (created_at,id) < (?7,?5)))
-ORDER BY CASE WHEN status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1
-  WHEN status = 'waiting' THEN 0 WHEN status = 'running' THEN 1 WHEN status = 'failed' THEN 2
-  WHEN status = 'queued' THEN 3 ELSE 4 END,
- created_at DESC,id DESC LIMIT ?8
+SELECT session_subagents.id, session_subagents.workspace_id, session_subagents.parent_session_id, session_subagents.parent_turn_id, session_subagents.parent_tool_call_id, session_subagents.child_session_id, session_subagents.origin, session_subagents.provider_tool_call_id, session_subagents.idempotency_key, session_subagents.request_fingerprint, session_subagents.title, session_subagents.role, session_subagents.task_chars, session_subagents.pending_task, session_subagents.runtime_agent, session_subagents.runtime_provider, session_subagents.runtime_model, session_subagents.runtime_reasoning_effort, session_subagents.runtime_speed, session_subagents.depth, session_subagents.status, session_subagents.work_state, session_subagents.progress, session_subagents.result, session_subagents.result_truncated, session_subagents.error, session_subagents.wake_policy, session_subagents.delivery, session_subagents.wake_message_id, session_subagents.acknowledged_turn_id, session_subagents.started_at, session_subagents.settled_at, session_subagents.created_at, session_subagents.updated_at, session_subagents.isolation, session_subagents.worktree_id, session_subagents.worktree_name, session_subagents.worktree_branch, session_subagents.worktree_base_ref, session_subagents.worktree_path, session_subagents.worktree_base_sha, session_subagents.worktree_cleanup, session_subagents.git_head_sha, session_subagents.git_commits_ahead, session_subagents.git_dirty_files, session_subagents.git_observed_at, session_subagents.pr_status, session_subagents.pr_url, session_subagents.pr_number, session_subagents.child_activity, session_subagents.usage_total_tokens, session_subagents.usage_tool_uses, session_subagents.usage_run_id, child.archived_at AS child_archived_at
+FROM session_subagents
+LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
+ AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
+WHERE session_subagents.parent_session_id = ?1
+ AND (?2 = '' OR session_subagents.workspace_id = ?2)
+ AND (CAST(sqlc.arg(archive_filter) AS TEXT) NOT IN ('exclude','only') OR
+  (CAST(?3 AS TEXT) = 'only') = (child.archived_at IS NOT NULL))
+ AND (?4 = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(?4)))
+ AND (?5 = '[]' OR session_subagents.status IN (SELECT value FROM json_each(?5)))
+ AND (?6 = '' OR
+  (CASE WHEN session_subagents.status IN ('completed','failed','canceled','interrupted') AND session_subagents.child_activity = 'working' THEN 1
+   WHEN session_subagents.status = 'waiting' THEN 0 WHEN session_subagents.status = 'running' THEN 1 WHEN session_subagents.status = 'failed' THEN 2
+   WHEN session_subagents.status = 'queued' THEN 3 ELSE 4 END) > CAST(?7 AS INTEGER) OR
+  ((CASE WHEN session_subagents.status IN ('completed','failed','canceled','interrupted') AND session_subagents.child_activity = 'working' THEN 1
+   WHEN session_subagents.status = 'waiting' THEN 0 WHEN session_subagents.status = 'running' THEN 1 WHEN session_subagents.status = 'failed' THEN 2
+   WHEN session_subagents.status = 'queued' THEN 3 ELSE 4 END) = CAST(?7 AS INTEGER) AND
+   (session_subagents.created_at,session_subagents.id) < (?8,?6)))
+ORDER BY CASE WHEN session_subagents.status IN ('completed','failed','canceled','interrupted') AND session_subagents.child_activity = 'working' THEN 1
+  WHEN session_subagents.status = 'waiting' THEN 0 WHEN session_subagents.status = 'running' THEN 1 WHEN session_subagents.status = 'failed' THEN 2
+  WHEN session_subagents.status = 'queued' THEN 3 ELSE 4 END,
+ session_subagents.created_at DESC,session_subagents.id DESC LIMIT ?9
 `
 
 type ListSubagentsByParentUrgencyParams struct {
-	Parent     string `json:"parent"`
-	Workspace  any    `json:"workspace"`
-	Origins    any    `json:"origins"`
-	Statuses   any    `json:"statuses"`
-	CursorID   any    `json:"cursor_id"`
-	CursorRank int64  `json:"cursor_rank"`
-	CursorTime string `json:"cursor_time"`
-	PageLimit  int64  `json:"page_limit"`
+	Parent        string `json:"parent"`
+	Workspace     any    `json:"workspace"`
+	ArchiveFilter string `json:"archive_filter"`
+	Origins       any    `json:"origins"`
+	Statuses      any    `json:"statuses"`
+	CursorID      any    `json:"cursor_id"`
+	CursorRank    int64  `json:"cursor_rank"`
+	CursorTime    string `json:"cursor_time"`
+	PageLimit     int64  `json:"page_limit"`
+}
+
+type ListSubagentsByParentUrgencyRow struct {
+	SessionSubagent SessionSubagent `json:"session_subagent"`
+	ChildArchivedAt sql.NullString  `json:"child_archived_at"`
 }
 
 // Active work first, matching the clients' display order: waiting, working
 // (a resumed child included), then failed, queued, settled; then newest.
-func (q *Queries) ListSubagentsByParentUrgency(ctx context.Context, arg ListSubagentsByParentUrgencyParams) ([]SessionSubagent, error) {
+func (q *Queries) ListSubagentsByParentUrgency(ctx context.Context, arg ListSubagentsByParentUrgencyParams) ([]ListSubagentsByParentUrgencyRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSubagentsByParentUrgency,
 		arg.Parent,
 		arg.Workspace,
+		arg.ArchiveFilter,
 		arg.Origins,
 		arg.Statuses,
 		arg.CursorID,
@@ -1511,63 +1536,64 @@ func (q *Queries) ListSubagentsByParentUrgency(ctx context.Context, arg ListSuba
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SessionSubagent{}
+	items := []ListSubagentsByParentUrgencyRow{}
 	for rows.Next() {
-		var i SessionSubagent
+		var i ListSubagentsByParentUrgencyRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.ParentSessionID,
-			&i.ParentTurnID,
-			&i.ParentToolCallID,
-			&i.ChildSessionID,
-			&i.Origin,
-			&i.ProviderToolCallID,
-			&i.IdempotencyKey,
-			&i.RequestFingerprint,
-			&i.Title,
-			&i.Role,
-			&i.TaskChars,
-			&i.PendingTask,
-			&i.RuntimeAgent,
-			&i.RuntimeProvider,
-			&i.RuntimeModel,
-			&i.RuntimeReasoningEffort,
-			&i.RuntimeSpeed,
-			&i.Depth,
-			&i.Status,
-			&i.WorkState,
-			&i.Progress,
-			&i.Result,
-			&i.ResultTruncated,
-			&i.Error,
-			&i.WakePolicy,
-			&i.Delivery,
-			&i.WakeMessageID,
-			&i.AcknowledgedTurnID,
-			&i.StartedAt,
-			&i.SettledAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Isolation,
-			&i.WorktreeID,
-			&i.WorktreeName,
-			&i.WorktreeBranch,
-			&i.WorktreeBaseRef,
-			&i.WorktreePath,
-			&i.WorktreeBaseSha,
-			&i.WorktreeCleanup,
-			&i.GitHeadSha,
-			&i.GitCommitsAhead,
-			&i.GitDirtyFiles,
-			&i.GitObservedAt,
-			&i.PrStatus,
-			&i.PrUrl,
-			&i.PrNumber,
-			&i.ChildActivity,
-			&i.UsageTotalTokens,
-			&i.UsageToolUses,
-			&i.UsageRunID,
+			&i.SessionSubagent.ID,
+			&i.SessionSubagent.WorkspaceID,
+			&i.SessionSubagent.ParentSessionID,
+			&i.SessionSubagent.ParentTurnID,
+			&i.SessionSubagent.ParentToolCallID,
+			&i.SessionSubagent.ChildSessionID,
+			&i.SessionSubagent.Origin,
+			&i.SessionSubagent.ProviderToolCallID,
+			&i.SessionSubagent.IdempotencyKey,
+			&i.SessionSubagent.RequestFingerprint,
+			&i.SessionSubagent.Title,
+			&i.SessionSubagent.Role,
+			&i.SessionSubagent.TaskChars,
+			&i.SessionSubagent.PendingTask,
+			&i.SessionSubagent.RuntimeAgent,
+			&i.SessionSubagent.RuntimeProvider,
+			&i.SessionSubagent.RuntimeModel,
+			&i.SessionSubagent.RuntimeReasoningEffort,
+			&i.SessionSubagent.RuntimeSpeed,
+			&i.SessionSubagent.Depth,
+			&i.SessionSubagent.Status,
+			&i.SessionSubagent.WorkState,
+			&i.SessionSubagent.Progress,
+			&i.SessionSubagent.Result,
+			&i.SessionSubagent.ResultTruncated,
+			&i.SessionSubagent.Error,
+			&i.SessionSubagent.WakePolicy,
+			&i.SessionSubagent.Delivery,
+			&i.SessionSubagent.WakeMessageID,
+			&i.SessionSubagent.AcknowledgedTurnID,
+			&i.SessionSubagent.StartedAt,
+			&i.SessionSubagent.SettledAt,
+			&i.SessionSubagent.CreatedAt,
+			&i.SessionSubagent.UpdatedAt,
+			&i.SessionSubagent.Isolation,
+			&i.SessionSubagent.WorktreeID,
+			&i.SessionSubagent.WorktreeName,
+			&i.SessionSubagent.WorktreeBranch,
+			&i.SessionSubagent.WorktreeBaseRef,
+			&i.SessionSubagent.WorktreePath,
+			&i.SessionSubagent.WorktreeBaseSha,
+			&i.SessionSubagent.WorktreeCleanup,
+			&i.SessionSubagent.GitHeadSha,
+			&i.SessionSubagent.GitCommitsAhead,
+			&i.SessionSubagent.GitDirtyFiles,
+			&i.SessionSubagent.GitObservedAt,
+			&i.SessionSubagent.PrStatus,
+			&i.SessionSubagent.PrUrl,
+			&i.SessionSubagent.PrNumber,
+			&i.SessionSubagent.ChildActivity,
+			&i.SessionSubagent.UsageTotalTokens,
+			&i.SessionSubagent.UsageToolUses,
+			&i.SessionSubagent.UsageRunID,
+			&i.ChildArchivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1583,26 +1609,38 @@ func (q *Queries) ListSubagentsByParentUrgency(ctx context.Context, arg ListSuba
 }
 
 const listSubagentsByWorkspace = `-- name: ListSubagentsByWorkspace :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents
-WHERE workspace_id = ?1
- AND (?2 = '[]' OR origin IN (SELECT value FROM json_each(?2)))
- AND (?3 = '[]' OR status IN (SELECT value FROM json_each(?3)))
- AND (?4 = '' OR (created_at,id) < (?5,?4))
-ORDER BY created_at DESC,id DESC LIMIT ?6
+SELECT session_subagents.id, session_subagents.workspace_id, session_subagents.parent_session_id, session_subagents.parent_turn_id, session_subagents.parent_tool_call_id, session_subagents.child_session_id, session_subagents.origin, session_subagents.provider_tool_call_id, session_subagents.idempotency_key, session_subagents.request_fingerprint, session_subagents.title, session_subagents.role, session_subagents.task_chars, session_subagents.pending_task, session_subagents.runtime_agent, session_subagents.runtime_provider, session_subagents.runtime_model, session_subagents.runtime_reasoning_effort, session_subagents.runtime_speed, session_subagents.depth, session_subagents.status, session_subagents.work_state, session_subagents.progress, session_subagents.result, session_subagents.result_truncated, session_subagents.error, session_subagents.wake_policy, session_subagents.delivery, session_subagents.wake_message_id, session_subagents.acknowledged_turn_id, session_subagents.started_at, session_subagents.settled_at, session_subagents.created_at, session_subagents.updated_at, session_subagents.isolation, session_subagents.worktree_id, session_subagents.worktree_name, session_subagents.worktree_branch, session_subagents.worktree_base_ref, session_subagents.worktree_path, session_subagents.worktree_base_sha, session_subagents.worktree_cleanup, session_subagents.git_head_sha, session_subagents.git_commits_ahead, session_subagents.git_dirty_files, session_subagents.git_observed_at, session_subagents.pr_status, session_subagents.pr_url, session_subagents.pr_number, session_subagents.child_activity, session_subagents.usage_total_tokens, session_subagents.usage_tool_uses, session_subagents.usage_run_id, child.archived_at AS child_archived_at
+FROM session_subagents
+LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
+ AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
+WHERE session_subagents.workspace_id = ?1
+ AND (CAST(sqlc.arg(archive_filter) AS TEXT) NOT IN ('exclude','only') OR
+  (CAST(?2 AS TEXT) = 'only') = (child.archived_at IS NOT NULL))
+ AND (?3 = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(?3)))
+ AND (?4 = '[]' OR session_subagents.status IN (SELECT value FROM json_each(?4)))
+ AND (?5 = '' OR (session_subagents.created_at,session_subagents.id) < (?6,?5))
+ORDER BY session_subagents.created_at DESC,session_subagents.id DESC LIMIT ?7
 `
 
 type ListSubagentsByWorkspaceParams struct {
-	Workspace  string `json:"workspace"`
-	Origins    any    `json:"origins"`
-	Statuses   any    `json:"statuses"`
-	CursorID   any    `json:"cursor_id"`
-	CursorTime string `json:"cursor_time"`
-	PageLimit  int64  `json:"page_limit"`
+	Workspace     string `json:"workspace"`
+	ArchiveFilter string `json:"archive_filter"`
+	Origins       any    `json:"origins"`
+	Statuses      any    `json:"statuses"`
+	CursorID      any    `json:"cursor_id"`
+	CursorTime    string `json:"cursor_time"`
+	PageLimit     int64  `json:"page_limit"`
 }
 
-func (q *Queries) ListSubagentsByWorkspace(ctx context.Context, arg ListSubagentsByWorkspaceParams) ([]SessionSubagent, error) {
+type ListSubagentsByWorkspaceRow struct {
+	SessionSubagent SessionSubagent `json:"session_subagent"`
+	ChildArchivedAt sql.NullString  `json:"child_archived_at"`
+}
+
+func (q *Queries) ListSubagentsByWorkspace(ctx context.Context, arg ListSubagentsByWorkspaceParams) ([]ListSubagentsByWorkspaceRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSubagentsByWorkspace,
 		arg.Workspace,
+		arg.ArchiveFilter,
 		arg.Origins,
 		arg.Statuses,
 		arg.CursorID,
@@ -1613,63 +1651,64 @@ func (q *Queries) ListSubagentsByWorkspace(ctx context.Context, arg ListSubagent
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SessionSubagent{}
+	items := []ListSubagentsByWorkspaceRow{}
 	for rows.Next() {
-		var i SessionSubagent
+		var i ListSubagentsByWorkspaceRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.ParentSessionID,
-			&i.ParentTurnID,
-			&i.ParentToolCallID,
-			&i.ChildSessionID,
-			&i.Origin,
-			&i.ProviderToolCallID,
-			&i.IdempotencyKey,
-			&i.RequestFingerprint,
-			&i.Title,
-			&i.Role,
-			&i.TaskChars,
-			&i.PendingTask,
-			&i.RuntimeAgent,
-			&i.RuntimeProvider,
-			&i.RuntimeModel,
-			&i.RuntimeReasoningEffort,
-			&i.RuntimeSpeed,
-			&i.Depth,
-			&i.Status,
-			&i.WorkState,
-			&i.Progress,
-			&i.Result,
-			&i.ResultTruncated,
-			&i.Error,
-			&i.WakePolicy,
-			&i.Delivery,
-			&i.WakeMessageID,
-			&i.AcknowledgedTurnID,
-			&i.StartedAt,
-			&i.SettledAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Isolation,
-			&i.WorktreeID,
-			&i.WorktreeName,
-			&i.WorktreeBranch,
-			&i.WorktreeBaseRef,
-			&i.WorktreePath,
-			&i.WorktreeBaseSha,
-			&i.WorktreeCleanup,
-			&i.GitHeadSha,
-			&i.GitCommitsAhead,
-			&i.GitDirtyFiles,
-			&i.GitObservedAt,
-			&i.PrStatus,
-			&i.PrUrl,
-			&i.PrNumber,
-			&i.ChildActivity,
-			&i.UsageTotalTokens,
-			&i.UsageToolUses,
-			&i.UsageRunID,
+			&i.SessionSubagent.ID,
+			&i.SessionSubagent.WorkspaceID,
+			&i.SessionSubagent.ParentSessionID,
+			&i.SessionSubagent.ParentTurnID,
+			&i.SessionSubagent.ParentToolCallID,
+			&i.SessionSubagent.ChildSessionID,
+			&i.SessionSubagent.Origin,
+			&i.SessionSubagent.ProviderToolCallID,
+			&i.SessionSubagent.IdempotencyKey,
+			&i.SessionSubagent.RequestFingerprint,
+			&i.SessionSubagent.Title,
+			&i.SessionSubagent.Role,
+			&i.SessionSubagent.TaskChars,
+			&i.SessionSubagent.PendingTask,
+			&i.SessionSubagent.RuntimeAgent,
+			&i.SessionSubagent.RuntimeProvider,
+			&i.SessionSubagent.RuntimeModel,
+			&i.SessionSubagent.RuntimeReasoningEffort,
+			&i.SessionSubagent.RuntimeSpeed,
+			&i.SessionSubagent.Depth,
+			&i.SessionSubagent.Status,
+			&i.SessionSubagent.WorkState,
+			&i.SessionSubagent.Progress,
+			&i.SessionSubagent.Result,
+			&i.SessionSubagent.ResultTruncated,
+			&i.SessionSubagent.Error,
+			&i.SessionSubagent.WakePolicy,
+			&i.SessionSubagent.Delivery,
+			&i.SessionSubagent.WakeMessageID,
+			&i.SessionSubagent.AcknowledgedTurnID,
+			&i.SessionSubagent.StartedAt,
+			&i.SessionSubagent.SettledAt,
+			&i.SessionSubagent.CreatedAt,
+			&i.SessionSubagent.UpdatedAt,
+			&i.SessionSubagent.Isolation,
+			&i.SessionSubagent.WorktreeID,
+			&i.SessionSubagent.WorktreeName,
+			&i.SessionSubagent.WorktreeBranch,
+			&i.SessionSubagent.WorktreeBaseRef,
+			&i.SessionSubagent.WorktreePath,
+			&i.SessionSubagent.WorktreeBaseSha,
+			&i.SessionSubagent.WorktreeCleanup,
+			&i.SessionSubagent.GitHeadSha,
+			&i.SessionSubagent.GitCommitsAhead,
+			&i.SessionSubagent.GitDirtyFiles,
+			&i.SessionSubagent.GitObservedAt,
+			&i.SessionSubagent.PrStatus,
+			&i.SessionSubagent.PrUrl,
+			&i.SessionSubagent.PrNumber,
+			&i.SessionSubagent.ChildActivity,
+			&i.SessionSubagent.UsageTotalTokens,
+			&i.SessionSubagent.UsageToolUses,
+			&i.SessionSubagent.UsageRunID,
+			&i.ChildArchivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1980,6 +2019,32 @@ func (q *Queries) ReconcileStoppedSubagentChildActivity(ctx context.Context, now
 		return nil, err
 	}
 	return items, nil
+}
+
+const renameDelegatedSubagentByChild = `-- name: RenameDelegatedSubagentByChild :execrows
+UPDATE session_subagents SET title = ?1,
+ updated_at = CASE WHEN title <> ?1 THEN MAX(updated_at, ?2) ELSE updated_at END
+WHERE workspace_id = ?3 AND child_session_id = ?4 AND origin = 'delegated'
+`
+
+type RenameDelegatedSubagentByChildParams struct {
+	Title          string         `json:"title"`
+	Now            any            `json:"now"`
+	WorkspaceID    string         `json:"workspace_id"`
+	ChildSessionID sql.NullString `json:"child_session_id"`
+}
+
+func (q *Queries) RenameDelegatedSubagentByChild(ctx context.Context, arg RenameDelegatedSubagentByChildParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameDelegatedSubagentByChild,
+		arg.Title,
+		arg.Now,
+		arg.WorkspaceID,
+		arg.ChildSessionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const reserveSubagent = `-- name: ReserveSubagent :execrows
@@ -2380,13 +2445,23 @@ func (q *Queries) StopDeletedSubagentChildActivity(ctx context.Context, arg Stop
 }
 
 const subagentSummaries = `-- name: SubagentSummaries :many
-SELECT parent_session_id, count(*) AS total,
- sum(CASE WHEN status IN ('queued','running','waiting') THEN 1 ELSE 0 END) AS live,
- sum(CASE WHEN status = 'failed' AND child_activity <> 'working' THEN 1 ELSE 0 END) AS failed,
- sum(CASE WHEN status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1 ELSE 0 END) AS resumed,
- sum(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END) AS attention
-FROM session_subagents WHERE parent_session_id IN (SELECT value FROM json_each(?1)) GROUP BY parent_session_id
+SELECT r.parent_session_id, count(*) AS total,
+ sum(CASE WHEN r.status IN ('queued','running','waiting') THEN 1 ELSE 0 END) AS live,
+ sum(CASE WHEN r.status = 'failed' AND child_activity <> 'working' THEN 1 ELSE 0 END) AS failed,
+ sum(CASE WHEN r.status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1 ELSE 0 END) AS resumed,
+ sum(CASE WHEN r.status = 'waiting' THEN 1 ELSE 0 END) AS attention
+FROM session_subagents r
+LEFT JOIN sessions parent ON parent.id = r.parent_session_id AND parent.workspace_id = r.workspace_id
+LEFT JOIN sessions child ON child.id = r.child_session_id AND child.workspace_id = r.workspace_id AND r.origin = 'delegated'
+WHERE r.parent_session_id IN (SELECT value FROM json_each(?1))
+ AND (CAST(?2 AS INTEGER) = 0 OR parent.archived_at IS NOT NULL OR child.archived_at IS NULL)
+GROUP BY r.parent_session_id
 `
+
+type SubagentSummariesParams struct {
+	ParentIds   any   `json:"parent_ids"`
+	VisibleOnly int64 `json:"visible_only"`
+}
 
 type SubagentSummariesRow struct {
 	ParentSessionID string          `json:"parent_session_id"`
@@ -2397,8 +2472,8 @@ type SubagentSummariesRow struct {
 	Attention       sql.NullFloat64 `json:"attention"`
 }
 
-func (q *Queries) SubagentSummaries(ctx context.Context, parentIds any) ([]SubagentSummariesRow, error) {
-	rows, err := q.db.QueryContext(ctx, subagentSummaries, parentIds)
+func (q *Queries) SubagentSummaries(ctx context.Context, arg SubagentSummariesParams) ([]SubagentSummariesRow, error) {
+	rows, err := q.db.QueryContext(ctx, subagentSummaries, arg.ParentIds, arg.VisibleOnly)
 	if err != nil {
 		return nil, err
 	}

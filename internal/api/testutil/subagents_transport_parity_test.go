@@ -66,8 +66,19 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		{"bad limit", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?limit=201", "", `"code":"invalid_request"`, 400},
 		{"bad cursor", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?cursor=bad", "", `"code":"invalid_request"`, 400},
 		{"malformed body", "POST", "/api/workspaces/ws-public/subagents/sub-1/cancel", `{`, `"code":"invalid_request"`, 400},
-		{"archive child", "POST", "/api/workspaces/ws-public/sessions/child/archive", `{}`, `"code":"subagent_archive_follows_parent"`, 409},
-		{"unarchive child", "POST", "/api/workspaces/ws-public/sessions/child/unarchive", `{}`, `"code":"subagent_archive_follows_parent"`, 409},
+		{"refuse archive of busy child even with stop flag", "POST", "/api/workspaces/ws-public/sessions/child/archive?stop=true", "", `"code":"subagent_archive_requires_settled"`, 409},
+		{"archive idle child without stop flag", "POST", "/api/workspaces/ws-public/sessions/idle-child/archive", "", `"archived_at":"2026-10-09T00:00:00Z"`, 200},
+		{"restore child with archived parent", "POST", "/api/workspaces/ws-public/sessions/child/unarchive", "", `"code":"subagent_unarchive_parent_archived"`, 409},
+		{"archive delegated row", "POST", "/api/workspaces/ws-public/subagents/completed/archive", "", `"archived_at":"2026-10-09T00:00:00Z"`, 200},
+		{"restore delegated row", "POST", "/api/workspaces/ws-public/subagents/completed/unarchive", "", `"archived_at":null`, 200},
+		{"archive native row", "POST", "/api/workspaces/ws-public/subagents/native/archive", "", `"code":"subagent_not_archivable"`, 409},
+		{"restore native row", "POST", "/api/workspaces/ws-public/subagents/native/unarchive", "", `"code":"subagent_not_archivable"`, 409},
+		{"rename delegated row", "PATCH", "/api/workspaces/ws-public/subagents/completed", `{"title":"Review"}`, `"title":"Review"`, 200},
+		{"rename native row", "PATCH", "/api/workspaces/ws-public/subagents/native", `{"title":"Review"}`, `"code":"subagent_not_renamable"`, 409},
+		{"rename wrong profile", "PATCH", "/api/workspaces/ws-public/subagents/private?profile=default", `{"title":"Review"}`, `"code":"subagent_not_found"`, 404},
+		{"list invalid archive filter", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?archived=bad", "", `"code":"invalid_request"`, 400},
+		{"list archived rows", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?archived=only", "", `"subagent_id":"only"`, 200},
+		{"list rows under archived parent", "GET", "/api/workspaces/ws-public/sessions/archived-parent/subagents", "", `"subagent_id":"include"`, 200},
 	} {
 		t.Run("Should match "+tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -187,12 +198,12 @@ func (s *subagentParityService) List(_ context.Context, q store.SubagentListQuer
 		}
 		return store.SubagentPage{Items: []store.SessionSubagent{}, NextCursor: "next"}, nil
 	}
-	if (q.ParentSessionID != "parent" && q.ParentSessionID != "private") ||
+	if (q.ParentSessionID != "parent" && q.ParentSessionID != "private" && q.ParentSessionID != "archived-parent") ||
 		q.WorkspaceID != "ws-registry" || q.Limit != 50 {
 		return store.SubagentPage{}, errors.New("unexpected query")
 	}
 	return store.SubagentPage{
-		Items: []store.SessionSubagent{{ID: "sub-1", ParentSessionID: q.ParentSessionID, WorkspaceID: q.WorkspaceID}},
+		Items: []store.SessionSubagent{{ID: string(q.Archive), ParentSessionID: q.ParentSessionID, WorkspaceID: q.WorkspaceID}},
 	}, nil
 }
 
@@ -221,6 +232,30 @@ func (s *subagentParityService) Delete(_ context.Context, _ session.SubagentActo
 	}
 	return nil
 }
+func (s *subagentParityService) SetArchived(
+	ctx context.Context, _ session.SubagentActor, workspaceID, id string, archived bool,
+) (session.Subagent, error) {
+	if id == "native" {
+		return session.Subagent{}, store.ErrSubagentNotArchivable
+	}
+	row, err := s.Get(ctx, workspaceID, id)
+	if archived {
+		row.ArchivedAt = new(row.CreatedAt)
+	}
+	return row, err
+}
+
+func (s *subagentParityService) Rename(
+	ctx context.Context, _ session.SubagentActor, workspaceID, id, title string,
+) (session.Subagent, error) {
+	if id == "native" {
+		return session.Subagent{}, store.ErrSubagentNotRenamable
+	}
+	row, err := s.Get(ctx, workspaceID, id)
+	row.Title = title
+	return row, err
+}
+
 func (s *subagentParityService) Summaries(_ context.Context, ids []string) (map[string]store.SubagentSummary, error) {
 	s.summaries++
 	if len(ids) != 1 || ids[0] != "parent" {
@@ -233,6 +268,16 @@ func (s *subagentParityService) Summaries(_ context.Context, ids []string) (map[
 func subagentParityRouters(t *testing.T, service *subagentParityService) (http.Handler, http.Handler) {
 	t.Helper()
 	manager := &testutil.StubSessionManager{
+		ArchiveWithStopFn: func(_ context.Context, workspace, id string) (*session.Info, error) {
+			if id == "idle-child" {
+				return &session.Info{ID: id, WorkspaceID: workspace, State: session.StateStopped,
+					ArchivedAt: new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))}, nil
+			}
+			return nil, store.ErrSubagentArchiveRequiresSettled
+		},
+		UnarchiveFn: func(context.Context, string, string) (*session.Info, error) {
+			return nil, store.ErrSubagentUnarchiveParentArchived
+		},
 		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 			if id == "missing" {
 				return nil, session.ErrSessionNotFound
@@ -249,7 +294,10 @@ func subagentParityRouters(t *testing.T, service *subagentParityService) (http.H
 			if id == "private" {
 				info.ProfileID = "other-profile"
 			}
-			if id == "child" {
+			if id == "archived-parent" {
+				info.ArchivedAt = new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))
+			}
+			if id == "child" || id == "idle-child" {
 				info.Lineage = &store.SessionLineage{SpawnRole: store.SubagentSpawnRole}
 			}
 			return info, nil
