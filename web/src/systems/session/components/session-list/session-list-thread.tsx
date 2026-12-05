@@ -294,6 +294,7 @@ function SessionListBranchRow({
           onSelectSession={onSelectSession}
           testIdPrefix={testIdPrefix}
           selection={selection}
+          parentArchived={Boolean(session.archived_at)}
         />
       </TreeBranch>
     );

@@ -15,6 +15,7 @@ import { runSessionBatch, type SessionBatchResult } from "../lib/session-batch";
 import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
 import { applySubagentRemoved, type SubagentRoster } from "../lib/subagent-roster";
 import {
+  SUBAGENT_PARENT_ARCHIVED_SKIP,
   subagentActionErrorMessage,
   type SubagentActionScope,
   type SubagentSelectionEntry,
@@ -128,7 +129,10 @@ export function subagentSkipNote(skipped: ReadonlyMap<string, number>): string |
   const total = [...skipped.values()].reduce((sum, count) => sum + count, 0);
   if (total === 0) return undefined;
   const reasons = [...skipped].map(([reason, count]) => `${count} ${reason}`).join(", ");
-  return `${total} skipped: ${reasons}.`;
+  const next = skipped.has(SUBAGENT_PARENT_ARCHIVED_SKIP)
+    ? " Unarchive the parent session first."
+    : "";
+  return `${total} skipped: ${reasons}.${next}`;
 }
 
 /** One toast per subagent batch: the done count, each failure by title, and the skipped rows. */

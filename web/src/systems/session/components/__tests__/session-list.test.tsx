@@ -2174,6 +2174,25 @@ describe("SessionList subagents", () => {
     await close();
   });
 
+  // Invariant: the daemon refuses to unarchive a subagent while its parent stays archived, so an
+  // archived row under an archived parent offers no Unarchive; Rename and Delete stay. Owner:
+  // rail's subagent row menu.
+  it("Should hide Unarchive on an archived subagent under an archived parent", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(
+      rosterServer([{ ...wireSubagent(1, "completed"), archived_at: "2026-10-08T13:00:00Z" }])
+    );
+    renderList({
+      sessions: [row("parent", { ...summary(0, 1), archived_at: "2026-10-08T14:00:00Z" })],
+      subagentThreadIds: ["parent"],
+    });
+
+    fireEvent.contextMenu(await openSubagent(1));
+    expect(await screen.findByRole("menuitem", { name: "Delete subagent" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Rename subagent" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Unarchive subagent" })).not.toBeInTheDocument();
+  });
+
   // Invariant: Delete confirms, then permanently removes the delegated row and its child
   // session in the parent's profile; the rail drops the row and closes only its matching drawer.
   // Owner: rail's subagent actions + branch; canonical suite: this sidebar suite.
@@ -2464,6 +2483,34 @@ describe("SessionList subagents", () => {
       })
     );
     success.mockRestore();
+  });
+
+  // Invariant: bulk Unarchive never sends a subagent whose parent is archived; the batch skips
+  // it with a receipt that names the next step. Owner: the rail's subagent bulk verbs.
+  it("Should skip subagents under an archived parent in a bulk unarchive", async () => {
+    const user = userEvent.setup();
+    const fetcher = rosterServer([
+      { ...wireSubagent(1, "completed"), archived_at: "2026-10-08T13:00:00Z" },
+    ]);
+    vi.mocked(globalThis.fetch).mockImplementation(fetcher);
+    renderList({
+      sessions: [row("parent", { ...summary(0, 1), archived_at: "2026-10-08T14:00:00Z" })],
+      subagentThreadIds: ["parent"],
+    });
+
+    fireEvent.click(await openSubagent(1), { metaKey: true });
+    fireEvent.click(screen.getByTestId("session-sidebar-session-parent"), { metaKey: true });
+    const info = vi.spyOn(toast, "info");
+    await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    await user.click(await screen.findByTestId("session-sidebar-selection-unarchive"));
+
+    await waitFor(() =>
+      expect(info).toHaveBeenCalledWith("No subagents unarchived", {
+        description: "1 skipped: 1 under an archived parent. Unarchive the parent session first.",
+      })
+    );
+    expect(writes(fetcher)).toEqual([]);
+    info.mockRestore();
   });
 
   // Invariant: Rename on a delegated row renames the roster row and its child session together

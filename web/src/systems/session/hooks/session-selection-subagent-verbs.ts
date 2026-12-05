@@ -3,6 +3,8 @@ import { toast } from "@compozy/ui";
 import { copySessionText } from "../lib/session-copy";
 import type { SessionSelectionVerbs } from "../lib/session-selection-verbs";
 import {
+  isSubagentArchived,
+  isSubagentSelectable,
   subagentBranchName,
   subagentSelectionCounts,
   type SubagentSelectionEntry,
@@ -73,6 +75,11 @@ export function withSubagentVerbs(
   const run = (verb: "stop" | "archive" | "unarchive" | "mark-seen") => () =>
     actions.actOnMany(verb, entries);
   const skip = entries.length;
+  // Archived subagents under an archived parent sit Unarchive out, but the half still runs so
+  // its receipt names them.
+  const archived = entries.filter(
+    entry => isSubagentSelectable(entry.subagent) && isSubagentArchived(entry.subagent)
+  ).length;
   const { moveUnder, folders } = verbs;
   return {
     ...verbs,
@@ -84,7 +91,7 @@ export function withSubagentVerbs(
     disabled: verbs.disabled || actions.pending,
     onStop: both(verbs.onStop, verbs.stoppable, run("stop"), sub.stoppable),
     onArchive: both(verbs.onArchive, verbs.archivable, run("archive"), sub.archivable),
-    onUnarchive: both(verbs.onUnarchive, verbs.unarchivable, run("unarchive"), sub.unarchivable),
+    onUnarchive: both(verbs.onUnarchive, verbs.unarchivable, run("unarchive"), archived),
     onMarkSeen: both(verbs.onMarkSeen, verbs.markSeenable, run("mark-seen"), sub.markSeenable),
     onMoveToLater: sessionsOnly(verbs.onMoveToLater, skip),
     onBackFromLater: sessionsOnly(verbs.onBackFromLater, skip),

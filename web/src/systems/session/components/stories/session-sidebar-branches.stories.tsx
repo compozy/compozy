@@ -222,8 +222,8 @@ export const SubagentRowMenu: Story = {
 };
 
 /**
- * The Archived shelf: an archived parent lists its archived subagents, and an archived row
- * offers Unarchive in Archive's place.
+ * The Archived shelf: an archived parent lists its archived subagents. They cannot unarchive
+ * before their parent, so the row offers no Unarchive; Copy, Rename and Delete stay.
  */
 export const ArchivedSubagentMenu: Story = {
   ...SubagentRows,
@@ -245,7 +245,9 @@ export const ArchivedSubagentMenu: Story = {
   play: async ({ canvasElement }) => {
     openRowMenu(await subagentRow(canvasElement, "Backfill audit rows", "sess-parity-archived"));
     const body = within(canvasElement.ownerDocument.body);
-    await expect(await body.findByRole("menuitem", { name: "Unarchive subagent" })).toBeVisible();
+    await expect(await body.findByRole("menuitem", { name: "Delete subagent" })).toBeVisible();
+    await expect(body.getByRole("menuitem", { name: "Rename subagent" })).toBeVisible();
+    await expect(body.queryByRole("menuitem", { name: "Unarchive subagent" })).toBeNull();
   },
 };
 

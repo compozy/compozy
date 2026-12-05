@@ -15,6 +15,8 @@ export interface SubagentActionScope {
   sessionId: string;
   profile: string;
   computerId?: ComputerId;
+  /** The parent is archived: its subagents cannot unarchive until the parent does. */
+  parentArchived?: boolean;
 }
 
 /** One selected subagent: its key in the selection, its latest roster view, and its parent scope. */
@@ -62,8 +64,15 @@ export type SubagentVerb = "stop" | "archive" | "unarchive" | "mark-seen" | "del
 /** The receipt reason when a provider-native row reaches a verb. */
 export const SUBAGENT_NATIVE_SKIP = "follow their parent turn";
 
+/** The receipt reason when an archived subagent's parent is archived too. */
+export const SUBAGENT_PARENT_ARCHIVED_SKIP = "under an archived parent";
+
 /** Why a selected subagent sits a verb out; `null` when the verb applies to it. */
-export function subagentSkipReason(verb: SubagentVerb, subagent: SubagentView): string | null {
+export function subagentSkipReason(
+  verb: SubagentVerb,
+  subagent: SubagentView,
+  parentArchived = false
+): string | null {
   if (!isSubagentSelectable(subagent)) return SUBAGENT_NATIVE_SKIP;
   const archived = isSubagentArchived(subagent);
   const live = isSubagentLive(subagent.status);
@@ -76,7 +85,9 @@ export function subagentSkipReason(verb: SubagentVerb, subagent: SubagentView): 
       if (archived) return "already archived";
       return live || subagent.child_activity === "working" ? "still running" : null;
     case "unarchive":
-      return archived ? null : "not archived";
+      // The daemon refuses it while the parent stays archived.
+      if (!archived) return "not archived";
+      return parentArchived ? SUBAGENT_PARENT_ARCHIVED_SKIP : null;
     case "mark-seen":
       return subagent.attention_dismissible === true ? null : "nothing to mark as seen";
     case "delete":
@@ -85,14 +96,19 @@ export function subagentSkipReason(verb: SubagentVerb, subagent: SubagentView): 
 }
 
 /** The menu's view of one subagent: which verbs its row offers. */
-export function subagentVerbAllowed(verb: SubagentVerb, subagent: SubagentView): boolean {
-  return subagentSkipReason(verb, subagent) === null;
+export function subagentVerbAllowed(
+  verb: SubagentVerb,
+  subagent: SubagentView,
+  parentArchived = false
+): boolean {
+  return subagentSkipReason(verb, subagent, parentArchived) === null;
 }
 
 /** How many selected subagents each verb applies to, for the selection menu's counts. */
 export function subagentSelectionCounts(entries: readonly SubagentSelectionEntry[]) {
   const count = (verb: SubagentVerb) =>
-    entries.filter(entry => subagentVerbAllowed(verb, entry.subagent)).length;
+    entries.filter(entry => subagentVerbAllowed(verb, entry.subagent, entry.scope.parentArchived))
+      .length;
   return {
     stoppable: count("stop"),
     archivable: count("archive"),
@@ -132,7 +148,7 @@ export function subagentSkips(
   const eligible: SubagentSelectionEntry[] = [];
   const skipped = new Map<string, number>();
   for (const entry of entries) {
-    const reason = subagentSkipReason(verb, entry.subagent);
+    const reason = subagentSkipReason(verb, entry.subagent, entry.scope.parentArchived);
     if (reason === null) eligible.push(entry);
     else skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
   }

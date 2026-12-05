@@ -28,10 +28,13 @@ export function useSubagentBranchVerbs(input: {
   /** Present only for a remote parent. */
   computerId?: ComputerId;
   canOperate: boolean;
+  /** The parent is archived: its subagents cannot unarchive until it does. */
+  parentArchived?: boolean;
   rows: readonly SubagentView[];
   selection?: SessionRowSelection;
 }) {
   const { workspaceId, sessionId, profile, computerId, canOperate, rows, selection } = input;
+  const parentArchived = input.parentArchived === true;
   const actions = use(SessionSubagentActionsContext);
   const scope = useMemo<SubagentActionScope>(
     () => ({
@@ -39,8 +42,9 @@ export function useSubagentBranchVerbs(input: {
       sessionId,
       profile: profile ?? "",
       ...(computerId ? { computerId } : {}),
+      ...(parentArchived ? { parentArchived } : {}),
     }),
-    [workspaceId, sessionId, profile, computerId]
+    [workspaceId, sessionId, profile, computerId, parentArchived]
   );
   const registry = canOperate && actions ? selection?.subagentRegistry : undefined;
   const parentKey = subagentParentRowKey(scope);
@@ -68,7 +72,10 @@ export function useSubagentBranchVerbs(input: {
           onMarkSeen: () => actions.act("mark-seen", subagent, scope),
           onStop: () => actions.stop(subagent, scope),
           onArchive: () => actions.act("archive", subagent, scope),
-          onUnarchive: () => actions.act("unarchive", subagent, scope),
+          // Unarchive can only fail under an archived parent, so the row does not offer it.
+          ...(parentArchived
+            ? {}
+            : { onUnarchive: () => actions.act("unarchive", subagent, scope) }),
           onDelete: () => actions.openDelete(subagent, scope),
         }
       : undefined;

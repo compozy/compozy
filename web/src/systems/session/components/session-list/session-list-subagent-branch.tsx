@@ -29,6 +29,8 @@ export interface SessionListSubagentBranchProps {
   testIdPrefix: string;
   /** The list's bulk selection; delegated rows join it when it carries the subagent registry. */
   selection?: SessionRowSelection;
+  /** The parent session is archived; its archived subagents wait for it to unarchive. */
+  parentArchived?: boolean;
 }
 
 /**
@@ -50,6 +52,7 @@ export function SessionListSubagentBranch({
   onSelectSession,
   testIdPrefix,
   selection,
+  parentArchived,
 }: SessionListSubagentBranchProps) {
   const drawer = use(SubagentDrawerContext);
   const remote = isRemoteComputerId(computerId);
@@ -67,6 +70,7 @@ export function SessionListSubagentBranch({
     profile,
     ...(remote ? { computerId } : {}),
     canOperate,
+    parentArchived,
     rows: branch.rows,
     selection,
   });

@@ -203,11 +203,17 @@ has the session row's verbs. Its menu reads `Rename subagent`, `Copy ▸` (`Copy
 `Copy session ID`, `Copy title`, plus `Copy branch name` and `Copy pull request link` when the
 isolated subagent has them), `Mark as seen` when it needs you, `Stop subagent` on a live row,
 `Archive subagent` on a settled row whose child runs no turn, `Unarchive subagent` on an archived
-row, and `Delete subagent`. A provider-native row offers Copy only. Later, Pin, Move, Move to
+row whose parent session is not archived, and `Delete subagent`. Under an archived parent, an
+archived row offers Copy, Rename, and Delete only, because the daemon refuses to unarchive it before
+its parent. A bulk Unarchive never sends those rows: its receipt reads "{N} skipped: {n} under an
+archived parent. Unarchive the parent session first.". A provider-native row offers Copy only. Later, Pin, Move, Move to
 profile, Fork, and Continue never show. Archive removes the row from its parent's list; the roster
 hides archived subagents by default. Rename sends `PATCH /subagents/:id` and renames the child
 session too. A refused archive toasts "Could not archive subagent" with "Stop the subagent before
 you archive it.". Walk: settle a delegated subagent, archive it from the rail, confirm the row
-leaves, then rename and delete another one. Automated owners: the `SessionList subagents` cases in
-`session-list.test.tsx` (menu gating per row kind and state, rename route) and the
+leaves, then rename and delete another one. Archive the parent, open it on the Archived shelf,
+and confirm its archived subagent row offers no Unarchive; select the parent and that row, run
+Unarchive, and confirm the receipt names the skipped row and no subagent unarchive request leaves. Automated owners: the `SessionList subagents` cases in
+`session-list.test.tsx` (menu gating per row kind and state, Unarchive hidden under an archived
+parent, bulk Unarchive skip receipt, rename route) and the
 `profile-bound subagents` adapter cases. Live walk pending; verdict unchanged.
