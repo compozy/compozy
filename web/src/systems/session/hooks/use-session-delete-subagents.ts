@@ -14,6 +14,11 @@ const doneIds = (results: readonly SessionBatchResult[]) =>
 
 type EntryTest = (entry: SubagentSelectionEntry) => boolean;
 
+interface DeleteRunOptions {
+  skip?: EntryTest;
+  covered?: EntryTest;
+}
+
 /** The subagent half of a session delete confirmation, in the confirmation's own state. */
 export interface SessionDeleteSubagents {
   entries: readonly SubagentSelectionEntry[];
@@ -27,7 +32,7 @@ export interface SessionDeleteSubagents {
    * Deletes the rows not yet deleted (only the failed ones after a partial run). `skip` rows wait
    * for a later run; a `covered` row is done without a request.
    */
-  run: (options?: { skip?: EntryTest; covered?: EntryTest }) => Promise<SessionBatchResult[]>;
+  run: (options?: DeleteRunOptions) => Promise<SessionBatchResult[]>;
   /**
    * A mixed delete in dependency order: each subagent goes before its parent, since a parent's
    * delete cascades its roster rows and leaves their child sessions behind. A subagent whose child
@@ -60,7 +65,7 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
     setResults(next);
   };
 
-  const run: SessionDeleteSubagents["run"] = async ({ skip, covered } = {}) => {
+  const run = async ({ skip, covered }: DeleteRunOptions = {}): Promise<SessionBatchResult[]> => {
     const done = doneIds(latest.current);
     const targets = entries.filter(entry => !done.has(entry.key) && !skip?.(entry));
     if (targets.length === 0 || running) return [...latest.current];
