@@ -4,8 +4,9 @@
 // new session replaces this one in the window; the source gets no prompt. Choosing the session's
 // own agent or Cancel disarms the switch, `/side` keeps first claim, files are refused even without
 // text, a retry of the same send replays its key, a session created before a refusal stays
-// reachable, only the quote that was sent leaves the composer, and the switch is absent where
-// Continue is (remote, always-on main or not yet classified, archived, non-user sessions).
+// reachable, only the quote that was sent leaves the composer, the switch is absent where
+// Continue is (remote, always-on main or not yet classified, archived, non-user sessions), and a
+// chosen switch that stops being offered refuses sends instead of prompting this session.
 // Owning layer: `useSessionWindowAgentSwitch` over `useSessionComposerAgentSwitch` and MSW.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -77,16 +78,16 @@ function renderSwitch({
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
   const hook = renderHook(
-    () =>
+    ({ alwaysOnMain: main }: { alwaysOnMain: boolean | null }) =>
       useSessionWindowAgentSwitch({
         session,
         workspaceId,
         computerId,
-        alwaysOnMain,
+        alwaysOnMain: main,
         sideChatInterceptor: { claims: sideClaims, submit: sideSubmit },
         openInThisWindow,
       }),
-    { wrapper }
+    { wrapper, initialProps: { alwaysOnMain } }
   );
   return { ...hook, openInThisWindow, sideSubmit };
 }
@@ -466,11 +467,43 @@ describe("useSessionWindowAgentSwitch", () => {
   ])("Should offer no switch on %s", (_label, options) => {
     const { result } = renderSwitch(options);
 
-    act(() => result.current.agentSwitch.selectAgent("codex"));
-
     expect(result.current.agentSwitch.offered).toBe(false);
     expect(result.current.agentSwitch.agents).toEqual([]);
     expect(result.current.agentSwitch.target).toBeNull();
+    expect(result.current.agentSwitch.held).toBe(false);
+    expect(result.current.submitInterceptor.claims("Implement the spec")).toBe(false);
+  });
+
+  it("Should refuse sends, never prompt this session, while a chosen switch is no longer offered", async () => {
+    const sent: ContinueSessionRequest[] = [];
+    const { result, rerender, sideSubmit } = renderSwitch({
+      onContinue: request => sent.push(request),
+    });
+
+    act(() => result.current.agentSwitch.selectAgent("codex"));
+    rerender({ alwaysOnMain: null });
+
+    expect(result.current.agentSwitch.held).toBe(true);
+    expect(result.current.agentSwitch.target).toBeNull();
+    expect(result.current.submitInterceptor.claims("Implement the spec")).toBe(true);
+    let cleared: boolean | undefined;
+    await act(async () => {
+      cleared = await result.current.submitInterceptor.submit({
+        text: "Implement the spec",
+        attachmentCount: 0,
+      });
+    });
+    expect(cleared).toBe(false);
+    expect(sent).toHaveLength(0);
+    expect(sideSubmit).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Can't switch agents right now. Try again, or cancel the switch."
+    );
+
+    rerender({ alwaysOnMain: false });
+    expect(result.current.agentSwitch.target).toBe("codex");
+    act(() => result.current.agentSwitch.cancelSwitch());
+    expect(result.current.agentSwitch.held).toBe(false);
     expect(result.current.submitInterceptor.claims("Implement the spec")).toBe(false);
   });
 });

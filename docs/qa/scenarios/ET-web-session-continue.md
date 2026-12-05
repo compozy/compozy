@@ -75,7 +75,10 @@ commands:
     with or without text, keeps the draft and shows "Files can't go to another agent yet. Send the
     message alone." A staged terminal excerpt goes into the child's first message and its chip
     clears. A refusal after the child was created shows "The new session was already created."
-    with "Open new session", which opens the child in this window. The picker is absent on a remote
+    with "Open new session", which opens the child in this window. If the switch stops being offered while an agent is chosen
+    (for example, a failed always-on instances read), the row shows "Agent switch unavailable"
+    with Cancel, and a send is refused with "Can't switch agents right now. Try again, or cancel
+    the switch." It never prompts the source session. The picker is absent on a remote
     computer's session and an always-on main.
 
 Automated evidence at authoring time: `session-continue-dialog.test.tsx`, `use-session-derive.test.ts`,

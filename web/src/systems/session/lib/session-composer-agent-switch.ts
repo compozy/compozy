@@ -15,6 +15,13 @@ export const SESSION_COMPOSER_SWITCH_OPEN_CHILD = "Open new session";
 /** Shown when opening the created session fails without a message. */
 export const SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED = "Couldn't open the new session.";
 
+/** A chosen agent the composer can't switch to right now: the send waits, it never reaches this agent. */
+export const SESSION_COMPOSER_SWITCH_UNAVAILABLE =
+  "Can't switch agents right now. Try again, or cancel the switch.";
+
+/** The note while a chosen switch can't start. */
+export const SESSION_COMPOSER_SWITCH_HELD = "Agent switch unavailable";
+
 /** The continue request carries text only, so files stay in the composer. */
 export const SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED =
   "Files can't go to another agent yet. Send the message alone.";

@@ -17,6 +17,7 @@ import {
   SESSION_COMPOSER_SWITCH_FAILED,
   SESSION_COMPOSER_SWITCH_OPEN_CHILD,
   SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED,
+  SESSION_COMPOSER_SWITCH_UNAVAILABLE,
   sessionComposerSwitchAgents,
   sessionComposerSwitchTarget,
 } from "../lib/session-composer-agent-switch";
@@ -75,7 +76,11 @@ export function useSessionComposerAgentSwitch({
   const mutation = useSessionContinue();
   const abort = useSessionDeriveAbort();
 
-  const target = offered ? sessionComposerSwitchTarget(armed, session) : null;
+  // A chosen agent keeps its claim on sends even while the switch is not offered (for example,
+  // while a failed instances read leaves the always-on check unknown): those sends are refused,
+  // never quietly sent to this session's agent.
+  const chosenTarget = sessionComposerSwitchTarget(armed, session);
+  const target = offered ? chosenTarget : null;
   const agents = offered ? sessionComposerSwitchAgents(catalog.data ?? [], session.agent_name) : [];
 
   /**
@@ -151,7 +156,11 @@ export function useSessionComposerAgentSwitch({
     text: string;
     attachmentCount: number;
   }): Promise<boolean> => {
-    if (!target || !armed) return false;
+    if (!chosenTarget || !armed) return false;
+    if (!target) {
+      report(SESSION_COMPOSER_SWITCH_UNAVAILABLE, committed);
+      return false;
+    }
     if (attachmentCount > 0) {
       report(SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED, committed);
       return false;
@@ -194,6 +203,8 @@ export function useSessionComposerAgentSwitch({
     agentName: target ?? session.agent_name,
     /** The agent the next send continues with; null sends to this session. */
     target,
+    /** A chosen agent the composer can't switch to right now; sends wait until it can, or cancel. */
+    held: !offered && chosenTarget !== null,
     isSwitching: mutation.isPending,
     selectAgent: (agentName: string | null) => {
       if (!agentName) return;
@@ -210,7 +221,7 @@ export function useSessionComposerAgentSwitch({
      * staged terminal quote never reach this session behind the operator's back.
      */
     submitInterceptor: {
-      claims: () => target !== null,
+      claims: () => chosenTarget !== null,
       submit,
     },
   };

@@ -4,6 +4,7 @@ import { useId } from "react";
 import { AgentCommandSelect } from "@/systems/agent";
 
 import type { SessionComposerAgentSwitch } from "../hooks/use-session-composer-agent-switch";
+import { SESSION_COMPOSER_SWITCH_HELD } from "../lib/session-composer-agent-switch";
 import { SessionPromptRuntimeSelector } from "./session-prompt-runtime-selector";
 
 export interface SessionComposerAgentControlProps {
@@ -12,7 +13,10 @@ export interface SessionComposerAgentControlProps {
 }
 
 /** What the next send does once another agent is chosen; the model picker belongs to this session. */
-function SwitchNote({ switching }: { switching: boolean }) {
+function SwitchNote({ switching, held = false }: { switching: boolean; held?: boolean }) {
+  let note = "Send continues in a new session";
+  if (switching) note = "Starting the new session…";
+  else if (held) note = SESSION_COMPOSER_SWITCH_HELD;
   return (
     <p
       role="status"
@@ -21,8 +25,23 @@ function SwitchNote({ switching }: { switching: boolean }) {
       className="flex min-w-0 items-center gap-1.5 truncate text-form-hint text-subtle"
     >
       {switching ? <Spinner aria-hidden="true" className="size-3" /> : null}
-      {switching ? "Starting the new session…" : "Send continues in a new session"}
+      {note}
     </p>
+  );
+}
+
+/** Sends go to this session again; it needs no catalog, so it works when the picker can't. */
+function CancelSwitch({ onCancel }: { onCancel: () => void }) {
+  return (
+    <Button
+      data-testid="session-composer-agent-switch-cancel"
+      onClick={onCancel}
+      size="xs"
+      type="button"
+      variant="ghost"
+    >
+      Cancel
+    </Button>
   );
 }
 
@@ -30,13 +49,22 @@ function SwitchNote({ switching }: { switching: boolean }) {
  * The composer's agent and model controls. The agent picker lists on-demand agents; choosing
  * another one makes the next send continue this conversation with that agent in a new session,
  * so the model picker gives way to a note and a Cancel control until the switch lands or is undone.
- * Cancel works even when the catalog no longer lists this session's agent.
+ * Cancel works even when the catalog no longer lists this session's agent. A chosen switch that
+ * can't start right now keeps its note and Cancel, so no send quietly reaches this session's agent.
  */
 export function SessionComposerAgentControl({
   agentSwitch,
   canPrompt,
 }: SessionComposerAgentControlProps) {
   const triggerId = useId();
+  if (agentSwitch.held) {
+    return (
+      <div className="flex min-w-0 items-center gap-1">
+        <SwitchNote switching={false} held />
+        <CancelSwitch onCancel={agentSwitch.cancelSwitch} />
+      </div>
+    );
+  }
   if (!agentSwitch.offered) return <SessionPromptRuntimeSelector canPrompt={canPrompt} />;
   return (
     <div className="flex min-w-0 items-center gap-1">
@@ -54,17 +82,7 @@ export function SessionComposerAgentControl({
       {agentSwitch.target ? (
         <>
           <SwitchNote switching={agentSwitch.isSwitching} />
-          {agentSwitch.isSwitching ? null : (
-            <Button
-              data-testid="session-composer-agent-switch-cancel"
-              onClick={agentSwitch.cancelSwitch}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              Cancel
-            </Button>
-          )}
+          {agentSwitch.isSwitching ? null : <CancelSwitch onCancel={agentSwitch.cancelSwitch} />}
         </>
       ) : (
         <SessionPromptRuntimeSelector canPrompt={canPrompt} />
