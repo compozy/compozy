@@ -16,6 +16,8 @@ import { useSessionComposerAgentSwitch } from "@/systems/session/hooks/use-sessi
 import type { SessionPayload } from "@/systems/session/types";
 import { SubagentComposerControl } from "@/systems/session/components/subagents/subagent-composer-control";
 import { primarySessionFixture, sessionProcessTreesFixture } from "@/systems/session/mocks";
+import { agentFixtures } from "@/systems/agent/mocks";
+import type { AgentPayload } from "@/systems/agent";
 
 import { baseArgs, composerToolbarArgs } from "./session-thread-story-runtime";
 import { mixedStreamingTranscript, transcriptPayload } from "./session-thread-story-transcripts";
@@ -250,17 +252,47 @@ function AgentSwitchHost(args: ComponentProps<typeof SessionThread>) {
   );
 }
 
+/**
+ * The daemon sends each agent's display name as `label` (`AgentDef.Label()`); the shared
+ * fixtures carry slugs there, so the picker stories serve the names the daemon would.
+ */
+const AGENT_DISPLAY_NAMES: Record<string, string> = {
+  "cto-agent": "CTO",
+  "cfo-agent": "CFO",
+  "product-manager-agent": "Product Manager",
+  "frontend-engineer-agent": "Frontend Engineer",
+  "platform-engineer-agent": "Platform Engineer",
+  "release-manager-agent": "Release Manager",
+  "marketing-lead-agent": "Marketing Lead",
+  "copywriter-agent": "Copywriter",
+  "support-lead-agent": "Support Lead",
+  "fraud-ops-agent": "Fraud Ops",
+  "compliance-review-agent": "Compliance Review",
+};
+
+const agentSwitchAgents: AgentPayload[] = agentFixtures.map(agent => ({
+  ...agent,
+  label: AGENT_DISPLAY_NAMES[agent.name] ?? agent.label,
+}));
+
+const agentSwitchParameters = storybookMswParameters({
+  agent: [
+    compozyApiMock.get("/api/agents", () => HttpResponse.json({ agents: agentSwitchAgents })),
+  ],
+});
+
 async function openAgentPicker(canvasElement: HTMLElement) {
   const trigger = await within(canvasElement).findByTestId("session-composer-agent-select");
   // The trigger stays disabled until the agent catalog's first page arrives.
   await waitFor(() => expect(trigger).toBeEnabled());
   await userEvent.click(trigger);
-  return screen.findByRole("option", { name: /cto/i });
+  return screen.findByRole("option", { name: /^CTO/ });
 }
 
 /** The agent picker leads the control row with the session's own agent; the model picker follows. */
 export const AgentSwitch: Story = {
   args: { ...baseArgs, ...composerToolbarArgs },
+  parameters: agentSwitchParameters,
   render: args => <AgentSwitchHost {...args} />,
 };
 
@@ -268,6 +300,7 @@ export const AgentSwitch: Story = {
 export const AgentSwitchPicker: Story = {
   tags: ["play-fn"],
   args: { ...baseArgs, ...composerToolbarArgs },
+  parameters: agentSwitchParameters,
   render: args => <AgentSwitchHost {...args} />,
   play: async ({ canvasElement }) => {
     await expect(await openAgentPicker(canvasElement)).toBeInTheDocument();
@@ -281,6 +314,7 @@ export const AgentSwitchPicker: Story = {
 export const AgentSwitchArmed: Story = {
   tags: ["play-fn"],
   args: { ...baseArgs, ...composerToolbarArgs },
+  parameters: agentSwitchParameters,
   render: args => <AgentSwitchHost {...args} />,
   play: async ({ canvasElement }) => {
     await userEvent.click(await openAgentPicker(canvasElement));
