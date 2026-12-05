@@ -392,7 +392,7 @@ func subagentToon(value any) string {
 		for _, receipt := range row {
 			status := "ok"
 			if receipt.Error != "" {
-				status = "failed"
+				status = observeLabelFailed
 			} else {
 				switch result := receipt.Result.(type) {
 				case contract.SubagentCancelPayload:
@@ -403,7 +403,7 @@ func subagentToon(value any) string {
 			}
 			rows = append(rows, []string{receipt.SubagentID, status, receipt.Error})
 		}
-		return renderToonArray("subagents", []string{subagentIDKey, automationStatusKey, "error"}, rows)
+		return renderToonArray("subagents", []string{subagentIDKey, automationStatusKey, automationErrorKey}, rows)
 	case contract.SubagentCancelPayload:
 		return renderToonObject(
 			"subagent",

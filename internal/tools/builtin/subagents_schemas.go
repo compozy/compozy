@@ -224,7 +224,11 @@ const subagentDeleteInputSchema = `{
     "subagent_id": {"type": "string", "minLength": 1},
     "workspace": {"type": "string"},
     "with_children": {"type": "boolean", "description": "Also delete descendants of the child session."},
-    "processes": {"type": "string", "enum": ["keep", "terminate"], "description": "Keep or terminate session-owned processes. Defaults to keep."}
+    "processes": {
+      "type": "string",
+      "enum": ["keep", "terminate"],
+      "description": "Keep or terminate session-owned processes. Defaults to keep."
+    }
   },
   "required": ["subagent_id"],
   "additionalProperties": false

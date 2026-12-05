@@ -3737,7 +3737,6 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 		if at, err := db.SessionArchivedAt(ctx, workspace, parent); err != nil || at != nil {
 			t.Fatalf("parent was archived independently: %v, %v", at, err)
 		}
-
 	})
 	t.Run("Should keep an independently archived child when restoring its parent", func(t *testing.T) {
 		t.Parallel()
@@ -3782,7 +3781,6 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 			t.Fatalf("cascade child after parent restore = %v, %v", at, err)
 		}
 	})
-
 }
 
 func TestGlobalDBSessionTree(t *testing.T) {
