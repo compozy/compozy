@@ -1040,8 +1040,11 @@ func TestSubagentLifecycle(t *testing.T) {
 		descendant, err := h.manager.Create(ctx, &CreateOpts{
 			AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeSpawned,
 			Lineage: &store.SessionLineage{
-				Kind: store.LineageKindSpawn, ParentSessionID: root.ID,
-				RootSessionID: root.Lineage.RootSessionID, SpawnDepth: root.Lineage.SpawnDepth + 1,
+				Kind:            store.LineageKindSpawn,
+				ParentSessionID: root.ID,
+				RootSessionID:   root.Lineage.RootSessionID,
+				SpawnDepth:      root.Lineage.SpawnDepth + 1,
+				TTLExpiresAt:    new(h.manager.now().UTC().Add(time.Hour)),
 			},
 		})
 		if err != nil {
