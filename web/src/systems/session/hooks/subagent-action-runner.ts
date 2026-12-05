@@ -77,17 +77,22 @@ export function refreshSubagentParents(
   }
 }
 
-/** Runs one verb over the entries with the session batch runner's lanes and per-row receipts. */
+/**
+ * Runs one verb over the entries with the session batch runner's lanes and per-row receipts. A
+ * `covered` row is done without a request: its parent's own verb already acted on it.
+ */
 export function runSubagentBatch({
   verb,
   entries,
   previous = [],
   onProgress = () => {},
+  covered,
 }: {
   verb: SubagentVerb;
   entries: readonly SubagentSelectionEntry[];
   previous?: readonly SessionBatchResult[];
   onProgress?: (results: readonly SessionBatchResult[]) => void;
+  covered?: (entry: SubagentSelectionEntry) => boolean;
 }): Promise<SessionBatchResult[]> {
   const byKey = new Map(entries.map(entry => [entry.key, entry]));
   return runSessionBatch({
@@ -96,8 +101,10 @@ export function runSubagentBatch({
     previous,
     onProgress,
     execute: async key => {
+      const entry = byKey.get(key)!;
+      if (covered?.(entry)) return;
       try {
-        await runSubagentVerb(verb, byKey.get(key)!);
+        await runSubagentVerb(verb, entry);
       } catch (error) {
         throw new Error(subagentActionErrorMessage(error, SUBAGENT_FAILED[verb]));
       }

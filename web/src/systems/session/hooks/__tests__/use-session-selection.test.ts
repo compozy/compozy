@@ -6,6 +6,9 @@ import { primarySessionFixture } from "../../testing";
 import type { SessionPayload } from "../../types";
 import type { SessionListShelf } from "../../lib/session-list-shelf";
 import { parseSessionRowKey, withSessionComputer, sessionRowKey } from "../../lib/session-row-ref";
+import type { SubagentView } from "../../components/subagents/types";
+import type { SubagentSelectionEntry } from "../../lib/subagent-selection";
+import { subagentSelectionRegistryLogic } from "../../stores/subagent-selection-registry-store";
 import { sessionSelectionCounts, useSessionSelection } from "../use-session-selection";
 
 // Invariant: selection belongs to one list identity and ranges use only rendered order.
@@ -192,5 +195,44 @@ describe("useSessionSelection", () => {
     expect(result.current.selectedIds).toEqual([remoteKey]);
     rerender({ catalog: [localSession] });
     expect(result.current.selectedIds).toEqual([]);
+  });
+});
+
+// Invariant: the registry holds what the rail shows. A row an open branch stops showing left its
+// roster from outside this window, so it leaves the selection; a folded branch keeps its rows.
+// Owner: the rail's subagent selection registry, read by useSessionSelection's `keepSubagent`.
+describe("subagentSelectionRegistryLogic", () => {
+  const entry = (id: string): SubagentSelectionEntry => ({
+    key: `subagent\u0001local\u0001parent\u0001${id}`,
+    subagent: { id, status: "completed" } as SubagentView,
+    scope: { workspaceId: "ws", sessionId: "parent", profile: "default" },
+  });
+
+  it("Should drop a row its open branch stops showing and keep a folded branch's rows", () => {
+    const registry = subagentSelectionRegistryLogic.createStore();
+    const [first, second] = [entry("sub-1"), entry("sub-2")];
+    registry.trigger.published({ parentKey: "parent", entries: [first, second] });
+    const { result, rerender } = renderHook(() =>
+      useSessionSelection(
+        "workspace",
+        "active",
+        [],
+        undefined,
+        key => key in registry.getSnapshot().context.entries
+      )
+    );
+    act(() => result.current.toggle(first.key));
+    act(() => result.current.toggle(second.key));
+
+    registry.trigger.published({ parentKey: "parent", entries: [second] });
+    rerender();
+    expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([second.key]);
+    expect(result.current.selectedIds).toEqual([second.key]);
+
+    // A fold withdraws the branch; a remount that shows fewer rows drops nothing.
+    registry.trigger.left({ parentKey: "parent" });
+    registry.trigger.published({ parentKey: "parent", entries: [] });
+    rerender();
+    expect(result.current.selectedIds).toEqual([second.key]);
   });
 });

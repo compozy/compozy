@@ -2,7 +2,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationQuery, OperationResponse } from "@/lib/api-contract";
 
-import { throwSessionRequestError } from "./session-api-errors";
+import { isSessionUnavailable, throwSessionRequestError } from "./session-api-errors";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
 export type SubagentListQuery = Omit<
@@ -210,8 +210,8 @@ export async function findSubagentForChildSession(
 
 /**
  * Deletes a subagent's child session through its roster row, so the row leaves with it.
- * Resolves `false` when no delegated row names that child; the caller then deletes the
- * session itself.
+ * Resolves `false` when no delegated row names that child, or when the parent is gone (its
+ * roster read answers 404); the caller then deletes the session itself.
  */
 export async function deleteSubagentOfChildSession(
   workspaceId: string,
@@ -225,7 +225,11 @@ export async function deleteSubagentOfChildSession(
     parentSessionId,
     childSessionId,
     computerId
-  );
+  ).catch((error: unknown) => {
+    // A deleted parent took its roster with it: the child session has no row left.
+    if (isSessionUnavailable(error)) return null;
+    throw error;
+  });
   if (!row) return false;
   await deleteSubagent(workspaceId, row.subagent_id, profile, undefined, computerId);
   return true;

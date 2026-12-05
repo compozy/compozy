@@ -138,11 +138,13 @@ export function useSessionSelection(
   useEffect(() => {
     if (!pruneTo) return;
     const selected = store.getSnapshot().context.selectedIds;
-    const subagentIds = selected.filter(id => isSubagentSelectionKey(id) && present(id));
+    const subagentIds = selected.filter(
+      id => isSubagentSelectionKey(id) && (keepSubagent?.(id) ?? false)
+    );
     store.trigger.prune({
       ids: [...pruneTo.map(session => sessionRowKeyFor(session)), ...subagentIds],
     });
-  });
+  }, [store, pruneTo, keepSubagent]);
   const selectedIds =
     sessionIds && !held ? context.selectedIds.filter(present) : context.selectedIds;
   const anchorId =

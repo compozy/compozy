@@ -61,7 +61,14 @@ export function SessionListSubagentBranch({
   const canOperate =
     !remote ||
     (computer?.status === "connected" && computerCanOperateSessions(computer.scopes, false));
-  const branch = useSessionSubagentBranch(workspaceId, sessionId, total, computerId, canOperate);
+  const branch = useSessionSubagentBranch(
+    workspaceId,
+    sessionId,
+    total,
+    computerId,
+    canOperate,
+    parentArchived
+  );
   // The branch's rows carry this parent's scope; the actions owner lives above
   // the threads, so a confirmation outlives this branch.
   const { verbsOf, bulkOf } = useSubagentBranchVerbs({

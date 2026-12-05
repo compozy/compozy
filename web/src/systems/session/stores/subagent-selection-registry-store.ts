@@ -24,7 +24,7 @@ function sameKeys(left: readonly string[] | undefined, right: readonly string[])
 /**
  * The rail's loaded subagent rows, for the bulk selection. Branches publish what they show and
  * leave when they fold; entries outlive the branch, so a selected subagent keeps its verbs while
- * its parent folds or its page scrolls away.
+ * its parent folds or its page scrolls away. A row an open branch stops showing is dropped.
  */
 export const subagentSelectionRegistryLogic = createStoreLogic({
   context: (): SubagentSelectionRegistryContext => ({ entries: {}, branches: {} }),
@@ -39,8 +39,14 @@ export const subagentSelectionRegistryLogic = createStoreLogic({
         const previous = context.entries[entry.key];
         return !previous || entrySignature(previous) !== entrySignature(entry);
       });
-      if (changed.length === 0 && sameKeys(context.branches[parentKey], keys)) return context;
+      // A row the open branch showed and no longer shows left its roster (an archive or delete
+      // from an agent, the CLI, or another window): its entry leaves the selection with it.
+      const shown = new Set(keys);
+      const gone = (context.branches[parentKey] ?? []).filter(key => !shown.has(key));
+      if (changed.length === 0 && gone.length === 0 && sameKeys(context.branches[parentKey], keys))
+        return context;
       const next = { ...context.entries };
+      for (const key of gone) delete next[key];
       for (const entry of changed) next[entry.key] = entry;
       return { entries: next, branches: { ...context.branches, [parentKey]: keys } };
     },

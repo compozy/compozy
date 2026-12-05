@@ -11,6 +11,9 @@ export type BatchVerb = "stop" | "archive" | "unarchive" | "later" | "back-from-
 /** The skip reason of a subagent session that follows its parent; `batchSkipNote` words it. */
 export const BATCH_CHILD_SKIP = "child";
 
+/** The skip reason of a selected subagent row a session-only verb leaves out. */
+export const BATCH_SUBAGENT_SKIP = "subagent";
+
 /** Why a selected session sits a verb out; `null` when the verb applies to it. */
 export function batchSkipReason(action: BatchVerb, session: SessionPayload): string | null {
   const archived = session.archived_at !== null;

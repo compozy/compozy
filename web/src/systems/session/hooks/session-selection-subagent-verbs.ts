@@ -1,11 +1,13 @@
 import { toast } from "@compozy/ui";
 
 import { copySessionText } from "../lib/session-copy";
+import { sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionSelectionVerbs } from "../lib/session-selection-verbs";
 import {
   isSubagentArchived,
   isSubagentSelectable,
   subagentBranchName,
+  subagentParentRowKey,
   subagentSelectionCounts,
   type SubagentSelectionEntry,
 } from "../lib/subagent-selection";
@@ -59,9 +61,9 @@ function sessionsOnly<T extends unknown[]>(
 
 /**
  * The selection's verbs with its subagent members merged in: one count, one set of verbs. Delete
- * is the caller's; Stop, Archive, Unarchive and Mark as seen run each half
- * through its own owner; Later, Back from Later, Make top-level, Move under and folder moves apply
- * to the session members and skip the subagents with a receipt.
+ * is the caller's; Stop, Archive, Unarchive and Mark as seen run each half through its own owner;
+ * Back from Later, Make top-level, Move under and folder moves apply to the session members and
+ * skip the subagents with a receipt. Later's own receipt names them once its dialog confirms.
  */
 export function withSubagentVerbs(
   verbs: SessionSelectionVerbs,
@@ -72,11 +74,17 @@ export function withSubagentVerbs(
 ): SessionSelectionVerbs {
   if (entries.length === 0 || !actions) return verbs;
   const sub = subagentSelectionCounts(entries);
+  // A selected parent's archive takes its own subagents with it: the subagent half leaves them.
+  const parents = new Set(sessions.map(session => sessionRowKeyFor(session)));
+  const own = (verb: string) =>
+    verb === "archive"
+      ? entries.filter(entry => !parents.has(subagentParentRowKey(entry.scope)))
+      : entries;
   const run = (verb: "stop" | "archive" | "unarchive" | "mark-seen") => () =>
-    actions.actOnMany(verb, entries);
+    actions.actOnMany(verb, own(verb));
   const skip = entries.length;
-  // Archived subagents under an archived parent sit Unarchive out, but the half still runs so
-  // its receipt names them.
+  // Archived subagents under an archived parent sit Unarchive out, but they count and the half
+  // still runs, so the verb shows and its receipt names them.
   const archived = entries.filter(
     entry => isSubagentSelectable(entry.subagent) && isSubagentArchived(entry.subagent)
   ).length;
@@ -86,14 +94,14 @@ export function withSubagentVerbs(
     count: verbs.count + entries.length,
     stoppable: verbs.stoppable + sub.stoppable,
     archivable: verbs.archivable + sub.archivable,
-    unarchivable: verbs.unarchivable + sub.unarchivable,
+    unarchivable: verbs.unarchivable + archived,
     markSeenable: verbs.markSeenable + sub.markSeenable,
     disabled: verbs.disabled || actions.pending,
     onStop: both(verbs.onStop, verbs.stoppable, run("stop"), sub.stoppable),
     onArchive: both(verbs.onArchive, verbs.archivable, run("archive"), sub.archivable),
     onUnarchive: both(verbs.onUnarchive, verbs.unarchivable, run("unarchive"), archived),
     onMarkSeen: both(verbs.onMarkSeen, verbs.markSeenable, run("mark-seen"), sub.markSeenable),
-    onMoveToLater: sessionsOnly(verbs.onMoveToLater, skip),
+    onMoveToLater: verbs.onMoveToLater,
     onBackFromLater: sessionsOnly(verbs.onBackFromLater, skip),
     onMakeTopLevel: sessionsOnly(verbs.onMakeTopLevel, skip),
     ...(moveUnder

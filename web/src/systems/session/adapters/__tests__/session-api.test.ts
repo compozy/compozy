@@ -1820,6 +1820,30 @@ describe("profile-bound subagents", () => {
     ).resolves.toBe(false);
     expect(globalThis.fetch).toHaveBeenCalledTimes(3);
   });
+
+  // Invariant: a subagent child session whose parent is gone still deletes: a 404 on the parent's
+  // roster read answers `false`, so the caller falls back to the plain session delete. Other
+  // roster failures (403) and a failed row delete stay errors.
+  it("falls back to a plain session delete only when the parent is gone", async () => {
+    mockJsonResponse({ code: "session_not_found", message: "Session not found" }, { status: 404 });
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-gone", "child-1", "design")
+    ).resolves.toBe(false);
+
+    mockJsonResponse({ code: "forbidden", message: "Forbidden" }, { status: 403 });
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-1", "design")
+    ).rejects.toMatchObject({ status: 403 });
+
+    mockJsonResponse({ subagents: [{ subagent_id: "sub-1", child_session_id: "child-1" }] });
+    mockJsonResponse(
+      { code: "subagent_not_found", message: "Subagent not found" },
+      { status: 404 }
+    );
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-1", "design")
+    ).rejects.toMatchObject({ status: 404, code: "subagent_not_found" });
+  });
 });
 
 describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () => {

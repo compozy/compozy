@@ -2,7 +2,7 @@ import { toast } from "@compozy/ui";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { SessionPayload } from "../types";
 import { sessionBatchFailureMessage, type SessionBatchResult } from "./session-batch";
-import { BATCH_CHILD_SKIP, type BatchVerb } from "./session-batch-eligibility";
+import { BATCH_CHILD_SKIP, BATCH_SUBAGENT_SKIP, type BatchVerb } from "./session-batch-eligibility";
 import { getSessionDisplayTitle } from "./session-display-title";
 import { parseSessionRowKey, sessionComputerOf, sessionRowKeyFor } from "./session-row-ref";
 
@@ -30,16 +30,18 @@ function batchFailureTitle(action: FeedbackVerb, count: string): string {
 }
 
 /** The selection a verb skipped, by reason: "2 skipped: 1 already archived, 1 not running". */
+function skipReasonText(reason: string, count: number): string {
+  if (reason === BATCH_CHILD_SKIP)
+    return `${count} ${count === 1 ? "child session follows its parent" : "child sessions follow their parent"}`;
+  if (reason === BATCH_SUBAGENT_SKIP)
+    return `${count} ${count === 1 ? "subagent follows its parent session" : "subagents follow their parent session"}`;
+  return `${count} ${reason}`;
+}
+
 export function batchSkipNote(skipped: ReadonlyMap<string, number>): string | undefined {
   const total = [...skipped.values()].reduce((sum, count) => sum + count, 0);
   if (total === 0) return undefined;
-  const reasons = [...skipped]
-    .map(([reason, count]) =>
-      reason !== BATCH_CHILD_SKIP
-        ? `${count} ${reason}`
-        : `${count} ${count === 1 ? "child session follows its parent" : "child sessions follow their parent"}`
-    )
-    .join(", ");
+  const reasons = [...skipped].map(([reason, count]) => skipReasonText(reason, count)).join(", ");
   return `${total} skipped: ${reasons}.`;
 }
 

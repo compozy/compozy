@@ -15,6 +15,7 @@ import {
   useSessionListBulkFolders,
   type SessionBulkFolderSource,
 } from "./use-session-list-bulk-folders";
+import { BATCH_SUBAGENT_SKIP } from "../lib/session-batch-eligibility";
 import { copySessionText } from "../lib/session-copy";
 import { sessionAdoptRefusal } from "../lib/session-reparent";
 import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
@@ -105,6 +106,16 @@ function selectionMoveUnder(
 /** Binds an optional bulk verb to the current selection; absent verbs stay absent. */
 function bindToSelection(handler: ManyHandler, selected: readonly SessionPayload[]) {
   return handler ? () => handler(selected) : undefined;
+}
+
+/** Later opens its dialog; its receipt names the subagent rows it leaves out, once it runs. */
+function bindLater(
+  handler: SessionLifecycleActionHandlers["onMoveToLaterMany"],
+  selected: readonly SessionPayload[],
+  subagents: number
+) {
+  const skipped = new Map<string, number>(subagents > 0 ? [[BATCH_SUBAGENT_SKIP, subagents]] : []);
+  return handler ? () => handler(selected, skipped) : undefined;
 }
 
 /**
@@ -210,7 +221,11 @@ export function useSessionListBulkSelection({
     onStop: bindToSelection(sessionActions.onStopMany, selectedSessions),
     onArchive: bindToSelection(sessionActions.onArchiveMany, selectedSessions),
     onUnarchive: bindToSelection(sessionActions.onUnarchiveMany, selectedSessions),
-    onMoveToLater: bindToSelection(sessionActions.onMoveToLaterMany, selectedSessions),
+    onMoveToLater: bindLater(
+      sessionActions.onMoveToLaterMany,
+      selectedSessions,
+      subagents ? selectedSubagents.length : 0
+    ),
     onBackFromLater: bindToSelection(sessionActions.onBackFromLaterMany, selectedSessions),
     onMarkSeen: bindToSelection(sessionActions.onMarkSeenMany, selectedSessions),
     onMakeTopLevel: bindToSelection(sessionActions.onMakeTopLevelMany, selectedSessions),

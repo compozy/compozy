@@ -276,25 +276,20 @@ export function useSessionLifecycleActions(
       failedIds.size > 0
         ? deleteTarget.sessions.filter(session => failedIds.has(sessionRowKeyFor(session)))
         : deleteTarget.sessions;
-    const results = await runBatch(
-      "delete",
-      targets,
-      batchResults,
-      deletePolicy.current,
-      readErrors,
-      trees
+    // The selection's subagents delete through their own route, each before its parent.
+    const settled = await subagentDeletes.aroundSessions(trees, () =>
+      runBatch("delete", targets, batchResults, deletePolicy.current, readErrors, trees)
     );
-    if (!results) return;
-    // The selection's subagents delete through their own route once the sessions settled.
-    const subagentResults = await subagentDeletes.run();
-    const failures = [...results, ...subagentResults].filter(result => result.status === "failed");
+    if (!settled) return;
+    const { results, subagentResults } = settled;
     const doneKeys = new Set(
       results.flatMap(result => (result.status === "done" ? [result.id] : []))
     );
+    const failures = [...results, ...subagentResults].filter(result => result.status === "failed");
     deleteTarget.onSelectionChange?.(failures.map(result => result.id));
     if (failures.length === 0) {
       setDeleteTarget(target => (target ? { ...target, open: false } : null));
-      reportDeletedSessions([...results, ...subagentResults]);
+      reportDeletedSessions(results, subagentResults);
     } else
       narrowDeleteTarget(
         deleteTarget.sessions.flatMap(session => {
@@ -370,7 +365,7 @@ export function useSessionLifecycleActions(
       deleteTarget.onSelectionChange?.(failed);
       if (failed.length > 0) return;
       setDeleteTarget(target => (target ? { ...target, open: false } : null));
-      reportDeletedSessions([...batchResults, ...results]);
+      reportDeletedSessions(batchResults, results);
     });
     return true;
   };
@@ -477,7 +472,7 @@ export function useSessionLifecycleActions(
               settled.flatMap(result => (result.status === "failed" ? [result.id] : []))
             );
           }
-          if (deleteTarget.bulk) reportDeletedSessions(settled);
+          if (deleteTarget.bulk) reportDeletedSessions(batchResults, subagentDeletes.results);
           subagentDeletes.clear();
           closeDeleteTarget();
         }

@@ -41,7 +41,11 @@ export interface SessionLifecycleActionHandlers {
   onUnarchiveMany?: (sessions: readonly SessionPayload[]) => void;
   /** Opens Move to Later; absent where the host renders no Later dialog. */
   onMoveToLater?: (session: SessionPayload) => void;
-  onMoveToLaterMany?: (sessions: readonly SessionPayload[]) => void;
+  /** `skipped` adds the selection's other skips (its subagent rows) to the batch's receipt. */
+  onMoveToLaterMany?: (
+    sessions: readonly SessionPayload[],
+    skipped?: ReadonlyMap<string, number>
+  ) => void;
   onBackFromLater?: (session: SessionPayload) => void;
   onBackFromLaterMany?: (sessions: readonly SessionPayload[]) => void;
   /** Clears a dismissible Needs you; absent where the host offers no Mark as seen. */

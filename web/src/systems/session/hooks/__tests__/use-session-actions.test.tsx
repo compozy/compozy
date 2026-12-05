@@ -91,6 +91,14 @@ vi.mock("../../adapters/session-later-api", () => ({
 }));
 import { moveSessionToLater, resumeSessionFromLater } from "../../adapters/session-later-api";
 
+vi.mock("../../adapters/subagent-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../../adapters/subagent-api")>()),
+  deleteSubagent: vi.fn(),
+}));
+import { deleteSubagent } from "../../adapters/subagent-api";
+import type { SubagentView } from "../../components/subagents/types";
+import { subagentSelectionKey } from "../../lib/subagent-selection";
+
 vi.mock("../../adapters/session-owner-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../../adapters/session-owner-api")>()),
   fetchSessionById: vi.fn(),
@@ -2839,6 +2847,45 @@ describe("session lifecycle batches", () => {
       expect(vi.mocked(deleteSession).mock.calls[1]?.[4]).toBe(processes);
     }
   );
+
+  // Invariant: a mixed delete runs in dependency order. A parent's delete cascades its roster
+  // rows, so each selected subagent deletes through its own route first, then its parent; the
+  // batch reports once and names both kinds. Owner: lifecycle batch hook, adapter I/O mocked.
+  it("Should delete a selected subagent before its selected parent with one receipt", async () => {
+    const order: string[] = [];
+    vi.mocked(deleteSubagent).mockImplementation(async (_workspace, id) => {
+      order.push(`subagent:${id}`);
+    });
+    vi.mocked(deleteSession).mockImplementation(async (_workspace, id) => {
+      order.push(`session:${id}`);
+    });
+    const scope = {
+      workspaceId: createdSession.workspace_id ?? "",
+      sessionId: createdSession.id,
+      profile: createdSession.profile_name,
+    };
+    const entry = {
+      key: subagentSelectionKey(scope, "sub-1"),
+      subagent: {
+        id: "sub-1",
+        origin: "delegated",
+        status: "completed",
+        child_session_id: "child-1",
+      } as SubagentView,
+      scope,
+    };
+    const selectionChanged = vi.fn();
+    const { result } = lifecycle();
+    act(() => result.current.actions.onDeleteMany?.([createdSession], selectionChanged, [entry]));
+    await waitFor(() => expect(result.current.deleteDialog.open).toBe(true));
+    act(() => result.current.deleteDialog.onConfirm());
+    await waitFor(() => expect(result.current.deleteDialog.open).toBe(false));
+
+    expect(order).toEqual(["subagent:sub-1", `session:${createdSession.id}`]);
+    expect(selectionChanged).toHaveBeenLastCalledWith([]);
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("1 session and 1 subagent deleted");
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 
   it("deletes independent sessions concurrently, keeps failures selected, and retries only their ids", async () => {
     const targets = [

@@ -1754,6 +1754,47 @@ describe("SessionList subagents", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  // Invariant: the stream's roster holds archived rows too; the live branch shows them like the
+  // list route does, only under an archived parent. An archive from the rail then leaves the
+  // branch at once while the parent's conversation stays open. Owner: the live branch projection.
+  it.each([
+    { parent: "active", archivedAt: null, shown: ["Subagent 2"] },
+    { parent: "archived", archivedAt: "2026-10-08T14:00:00Z", shown: ["Subagent 1", "Subagent 2"] },
+  ])(
+    "Should show archived live roster rows only under an archived parent: $parent",
+    async ({ archivedAt, shown }) => {
+      const user = userEvent.setup();
+      const parent = row("parent", { ...summary(0, 2), archived_at: archivedAt });
+      const { queryClient } = renderList({ sessions: [parent] });
+      const workspaceId = primarySessionFixture.workspace_id ?? "";
+      queryClient.setQueryData(sessionKeys.subagentRoster(workspaceId, "parent"), {
+        rows: [
+          { ...wireSubagent(1, "completed"), archived_at: "2026-10-08T13:00:00Z" },
+          wireSubagent(2, "completed"),
+        ].map(payload => subagentViewFromPayload(payload as never)),
+        staleIds: new Set<string>(),
+      });
+      renderHook(() => useSubagentRoster(workspaceId, "parent"), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      });
+      await user.click(screen.getByRole("button", { name: "2 subagents" }));
+
+      const branch = await screen.findByTestId("session-sidebar-subagents-parent");
+      await waitFor(() =>
+        expect(branch.querySelectorAll('[data-slot="session-subagent-row"]')).toHaveLength(
+          shown.length
+        )
+      );
+      for (const title of ["Subagent 1", "Subagent 2"]) {
+        if (shown.includes(title)) expect(within(branch).getByText(title)).toBeInTheDocument();
+        else expect(within(branch).queryByText(title)).not.toBeInTheDocument();
+      }
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    }
+  );
+
   // M9: an open parent's stream-fed roster feeds the branch; the list route stays cold.
   // Invariant: only this parent's workspace-qualified roster updates its live
   // branch; removing its last stream observer restores the authoritative list.
@@ -2486,7 +2527,8 @@ describe("SessionList subagents", () => {
   });
 
   // Invariant: bulk Unarchive never sends a subagent whose parent is archived; the batch skips
-  // it with a receipt that names the next step. Owner: the rail's subagent bulk verbs.
+  // it with a receipt that names the next step, even when such rows are the whole selection.
+  // Owner: the rail's subagent bulk verbs.
   it("Should skip subagents under an archived parent in a bulk unarchive", async () => {
     const user = userEvent.setup();
     const fetcher = rosterServer([
@@ -2498,8 +2540,8 @@ describe("SessionList subagents", () => {
       subagentThreadIds: ["parent"],
     });
 
+    // Only that row is selected: the verb still shows, so its receipt can name the next step.
     fireEvent.click(await openSubagent(1), { metaKey: true });
-    fireEvent.click(screen.getByTestId("session-sidebar-session-parent"), { metaKey: true });
     const info = vi.spyOn(toast, "info");
     await user.click(screen.getByTestId("session-sidebar-selection-more"));
     await user.click(await screen.findByTestId("session-sidebar-selection-unarchive"));
