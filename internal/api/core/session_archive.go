@@ -31,6 +31,13 @@ func (h *BaseHandlers) setSessionArchived(c *gin.Context, archived bool) {
 	if !ok {
 		return
 	}
+	operation := "subagent.unarchive"
+	if archived {
+		operation = "subagent.archive"
+	}
+	if !h.authorizeSubagentChildMutation(c, existing, operation) {
+		return
+	}
 	var err error
 	policy := contract.SessionProcessPolicy(c.Query("processes"))
 	if archived && !h.prepareProcessPolicy(c, policy) {

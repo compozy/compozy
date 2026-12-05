@@ -105,23 +105,52 @@ func (r managerSubagentRuntime) subagentChildInfo(ctx context.Context, id string
 }
 
 func (s *subagentService) readSubagentChildFields(
-	ctx context.Context,
-	row *store.SessionSubagent,
-) store.SubagentChildFields {
+	ctx context.Context, row *store.SessionSubagent,
+) (store.SubagentChildFields, error) {
 	reader, ok := s.runtime.(interface {
 		subagentChildInfo(context.Context, string) (*Info, error)
 	})
 	if !ok || row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
-		return store.SubagentChildFields{}
+		return store.SubagentChildFields{}, nil
 	}
 	info, err := reader.subagentChildInfo(ctx, *row.ChildSessionID)
-	if err == nil {
-		return subagentChildFields(row, info)
+	if errors.Is(err, ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
+		return store.SubagentChildFields{}, nil
 	}
-	if !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, store.ErrSessionNotFound) {
-		s.logError(ctx, "read_child_fields", err)
+	return subagentChildFields(row, info), err
+}
+
+func (r managerSubagentRuntime) subagentChildInfos(ctx context.Context, ids []string) (map[string]*Info, error) {
+	infos := make(map[string]*Info, len(ids))
+	var missing []string
+	for _, id := range ids {
+		if child, ok := r.m.Get(id); ok {
+			infos[id] = child.Info()
+		} else {
+			missing = append(missing, id)
+		}
 	}
-	return store.SubagentChildFields{}
+	if len(missing) == 0 {
+		return infos, nil
+	}
+	if r.m.sessionCatalog == nil {
+		return nil, errors.New("session: subagent child catalog is unavailable")
+	}
+	ctx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+	defer cancel()
+	rows, err := r.m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
+		ReadScope: store.ReadScope{AllProfiles: true},
+		Archive:   store.SessionArchiveInclude,
+		IDs:       missing,
+		Limit:     len(missing),
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		infos[rows[i].ID] = sessionInfoFromCatalog(&rows[i])
+	}
+	return infos, nil
 }
 
 func subagentChildFields(row *store.SessionSubagent, info *Info) store.SubagentChildFields {

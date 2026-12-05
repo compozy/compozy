@@ -96,10 +96,7 @@ func (c *daemonClient) DeleteSubagent(
 		return err
 	}
 	err = c.doJSON(ctx, http.MethodDelete, path, sessionDeleteQuery(withChildren, policy), nil, nil)
-	if apiError, ok := errors.AsType[*daemonAPIError](err); ok && apiError.payload.Code != "" {
-		return fmt.Errorf("%s: %w", apiError.payload.Code, err)
-	}
-	return err
+	return subagentMutationClientError(err)
 }
 
 func (c *daemonClient) SetSubagentArchived(
@@ -127,7 +124,14 @@ func (c *daemonClient) mutateSubagent(
 		return result, err
 	}
 	err = c.doJSON(ctx, method, path+suffix, nil, request, &result)
-	return result, subagentClientError(err, "subagent_not_found", "subagent "+id+" not found")
+	return result, subagentMutationClientError(err)
+}
+
+func subagentMutationClientError(err error) error {
+	if apiError, ok := errors.AsType[*daemonAPIError](err); ok && apiError.payload.Code != "" {
+		return fmt.Errorf("%s: %w", apiError.payload.Code, err)
+	}
+	return err
 }
 
 func subagentClientPath(workspaceID, id string) (string, error) {

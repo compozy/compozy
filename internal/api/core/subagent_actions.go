@@ -81,6 +81,22 @@ func (h *BaseHandlers) subagentMutationActor(
 	}, true
 }
 
+func (h *BaseHandlers) authorizeSubagentChildMutation(c *gin.Context, child *session.Info, operation string) bool {
+	if child.Lineage == nil || child.Lineage.SpawnRole != store.SubagentSpawnRole {
+		return true
+	}
+	actor, ok := h.subagentMutationActor(c, child.WorkspaceID, operation)
+	if !ok {
+		return false
+	}
+	if actor.Kind == session.SubagentActorOperator ||
+		(actor.Caller != nil && actor.Caller.SessionID == child.Lineage.ParentSessionID) {
+		return true
+	}
+	h.respondError(c, http.StatusNotFound, session.ErrSessionNotFound)
+	return false
+}
+
 func isSubagentActionConflict(err error) bool {
 	return subagentActionErrorCode(err) != ""
 }

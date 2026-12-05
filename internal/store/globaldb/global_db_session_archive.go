@@ -209,7 +209,7 @@ func guardSideUnarchive(ctx context.Context, exec globalSQLExecutor, current *st
 	return nil
 }
 
-// Restore only side-owned members stamped by this source archive; independently closed sides stay closed.
+// Restore only family members that share the root archive stamp.
 func sessionArchiveFamilyIDs(ctx context.Context, exec globalSQLExecutor, current *store.SessionInfo,
 	family []sqlcgen.ListSubagentArchiveFamilyRow, archived bool) ([]string, error) {
 	ids := make([]string, 0, len(family))
@@ -223,7 +223,8 @@ func sessionArchiveFamilyIDs(ctx context.Context, exec globalSQLExecutor, curren
 				return nil, err
 			}
 			if child.Lineage != nil &&
-				(child.Lineage.Kind == store.LineageKindSide || child.Lineage.SpawnRole == "auto-title") &&
+				(child.Lineage.Kind == store.LineageKindSide || child.Lineage.SpawnRole == "auto-title" ||
+					child.Lineage.SpawnRole == store.SubagentSpawnRole) &&
 				(child.ArchivedAt == nil || current.ArchivedAt == nil || !child.ArchivedAt.Equal(*current.ArchivedAt)) {
 				continue
 			}

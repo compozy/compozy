@@ -107,6 +107,8 @@ func nativeAllowsMissingWorkspace(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDSessionDescribe,
 		toolspkg.ToolIDSessionArchive,
 		toolspkg.ToolIDSessionUnarchive,
+		toolspkg.ToolIDSubagentArchive,
+		toolspkg.ToolIDSubagentUnarchive,
 		toolspkg.ToolIDSessionCleanup,
 		toolspkg.ToolIDSessionLater,
 		toolspkg.ToolIDSessionResumeLater,

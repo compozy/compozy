@@ -259,7 +259,10 @@ func (s *subagentService) Get(ctx context.Context, workspace, id string) (Subage
 	}
 	result := presentSubagent(row)
 	if row.ChildSessionID == nil || store.IsSubagentStatusTerminal(row.Status) {
-		result.SubagentChildFields = s.readSubagentChildFields(ctx, &row)
+		result.SubagentChildFields, err = s.readSubagentChildFields(ctx, &row)
+		if err != nil {
+			return Subagent{}, err
+		}
 	} else {
 		snapshot, readErr := s.runtime.Snapshot(ctx, *row.ChildSessionID)
 		if readErr != nil && !errors.Is(readErr, ErrSessionNotFound) {
@@ -277,19 +280,42 @@ func (s *subagentService) List(ctx context.Context, q store.SubagentListQuery) (
 	if err != nil {
 		return page, err
 	}
+	err = s.enrichSubagentPageAttention(ctx, &page)
+	return page, err
+}
+
+func (s *subagentService) enrichSubagentPageAttention(ctx context.Context, page *store.SubagentPage) error {
+	reader, ok := s.runtime.(interface {
+		subagentChildInfos(context.Context, []string) (map[string]*Info, error)
+	})
+	if !ok {
+		return nil
+	}
+	ids := make([]string, 0, len(page.Items))
+	for i := range page.Items {
+		row := &page.Items[i]
+		if row.Origin == store.SubagentOriginDelegated && row.ChildSessionID != nil {
+			ids = append(ids, *row.ChildSessionID)
+		}
+	}
+	infos, err := reader.subagentChildInfos(ctx, ids)
+	if err != nil {
+		return err
+	}
 	if page.ChildFields == nil {
 		page.ChildFields = make(map[string]store.SubagentChildFields)
 	}
 	for i := range page.Items {
 		row := &page.Items[i]
-		if s.readSubagentChildFields(ctx, row).AttentionDismissible {
+		if row.ChildSessionID != nil && subagentChildFields(row, infos[*row.ChildSessionID]).AttentionDismissible {
 			fields := page.ChildFields[row.ID]
 			fields.AttentionDismissible = true
 			page.ChildFields[row.ID] = fields
 		}
 	}
-	return page, nil
+	return nil
 }
+
 func (s *subagentService) Summaries(ctx context.Context, ids []string) (map[string]store.SubagentSummary, error) {
 	if reader, ok := s.store.(interface {
 		VisibleSubagentSummaries(context.Context, []string) (map[string]store.SubagentSummary, error)

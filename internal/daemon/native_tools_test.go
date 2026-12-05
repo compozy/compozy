@@ -15999,6 +15999,45 @@ func TestNativeSubagentBindings(t *testing.T) {
 		}
 	})
 
+	t.Run("Should archive and restore subagents from a workspace with a missing root", func(t *testing.T) {
+		t.Parallel()
+		workspaces := nativeTestWorkspaceService(t)
+		workspaces.ResolveFn = func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+			return workspacepkg.ResolvedWorkspace{}, workspacepkg.ErrWorkspaceRootMissing
+		}
+		row := session.Subagent{ID: "sub", WorkspaceID: "ws-1", ParentSessionID: "sess-1"}
+		var archiveCalls []bool
+		service := &nativeSubagentServiceStub{
+			get: func(context.Context, string, string) (session.Subagent, error) { return row, nil },
+			archive: func(
+				_ context.Context, _ session.SubagentActor, workspace, id string, archived bool,
+			) (session.Subagent, error) {
+				if workspace != row.WorkspaceID || id != row.ID {
+					t.Fatalf("mutation target = %s/%s", workspace, id)
+				}
+				archiveCalls = append(archiveCalls, archived)
+				return row, nil
+			},
+		}
+		n := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+			Subagents:  func() session.SubagentService { return service },
+			Workspaces: workspaces, Sessions: nativeTestSessionManager("ws-1"),
+		}}
+		for _, toolID := range []toolspkg.ToolID{toolspkg.ToolIDSubagentArchive, toolspkg.ToolIDSubagentUnarchive} {
+			result, err := n.subagentToolBindings()[toolID].call(
+				t.Context(), toolspkg.Scope{Operator: true, WorkspaceID: "ws-1"},
+				toolspkg.CallRequest{ToolID: toolID, Input: json.RawMessage(`{"subagent_id":"sub"}`)},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireNativeStructuredContains(t, result, []byte(`"subagent_id":"sub"`))
+		}
+		if !slices.Equal(archiveCalls, []bool{true, false}) {
+			t.Fatalf("archive calls = %v", archiveCalls)
+		}
+	})
+
 	t.Run("Should preserve timeout bounds defaults and runtime overrides", func(t *testing.T) {
 		t.Parallel()
 		for _, ms := range []int64{-1, 999, 1000, 3600000, 9223372036854775807} {

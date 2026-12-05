@@ -3737,27 +3737,52 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 		if at, err := db.SessionArchivedAt(ctx, workspace, parent); err != nil || at != nil {
 			t.Fatalf("parent was archived independently: %v, %v", at, err)
 		}
-		if _, err := db.SetSessionArchived(ctx, workspace, parent, true); err != nil {
-			t.Fatal(err)
+
+	})
+	t.Run("Should keep an independently archived child when restoring its parent", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		for _, id := range []string{"independent", "cascade"} {
+			child := id + "-child"
+			registerSubagentSession(t, db, workspace, child, parent, store.SubagentSpawnRole, now)
+			reserveSubagent(t, db.SessionRepo, workspace, parent, id, now)
+			if _, err := db.LinkChild(ctx, id, child, now); err != nil {
+				t.Fatal(err)
+			}
+			finalizeSubagent(t, db, id, now)
 		}
-		if _, err := db.SetSessionArchived(
-			ctx,
-			workspace,
-			child,
-			false,
-		); !errors.Is(
-			err,
-			store.ErrSubagentUnarchiveParentArchived,
+		db.now = func() time.Time { return now.Add(time.Minute) }
+		independent, err := db.SetSessionArchived(ctx, workspace, "independent-child", true)
+		if err != nil || independent.ArchivedAt == nil {
+			t.Fatalf("archive child = %v, %v", independent.ArchivedAt, err)
+		}
+		db.now = func() time.Time { return now.Add(2 * time.Minute) }
+		archived, err := db.SetSessionArchived(ctx, workspace, parent, true)
+		if err != nil || archived.ArchivedAt == nil {
+			t.Fatalf("archive parent = %v, %v", archived.ArchivedAt, err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, "cascade-child"); err != nil ||
+			at == nil || !at.Equal(*archived.ArchivedAt) {
+			t.Fatalf("cascade archive timestamp = %v, %v", at, err)
+		}
+		if _, err := db.SetSessionArchived(ctx, workspace, "independent-child", false); !errors.Is(
+			err, store.ErrSubagentUnarchiveParentArchived,
 		) {
 			t.Fatalf("restore child under archived parent = %v", err)
 		}
 		if _, err := db.SetSessionArchived(ctx, workspace, parent, false); err != nil {
 			t.Fatal(err)
 		}
-		if at, err := db.SessionArchivedAt(ctx, workspace, child); err != nil || at != nil {
-			t.Fatalf("parent restore left child archived: %v, %v", at, err)
+		if at, err := db.SessionArchivedAt(ctx, workspace, "independent-child"); err != nil ||
+			at == nil || !at.Equal(*independent.ArchivedAt) {
+			t.Fatalf("independent archive timestamp after parent restore = %v, %v", at, err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, "cascade-child"); err != nil || at != nil {
+			t.Fatalf("cascade child after parent restore = %v, %v", at, err)
 		}
 	})
+
 }
 
 func TestGlobalDBSessionTree(t *testing.T) {

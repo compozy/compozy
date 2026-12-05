@@ -122,10 +122,13 @@ func (m *Manager) ArchiveWithChildren(
 	switch {
 	case opts.StoppedOnly:
 		err = archiveOnce()
+	case opts.Stop:
+		subagentRoot := m.isSubagentArchiveTarget(ctx, workspaceID, sessionID)
+		err = m.archiveStoppingLiveMembers(ctx, sessionID, attempt, func(member string) bool {
+			return !subagentRoot || member != sessionID
+		})
 	case m.isSubagentArchiveTarget(ctx, workspaceID, sessionID):
 		err = archiveWithIdleStop()
-	case opts.Stop:
-		err = m.archiveStoppingLiveMembers(ctx, sessionID, attempt, nil)
 	default:
 		err = attempt()
 	}

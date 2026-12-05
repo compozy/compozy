@@ -146,6 +146,11 @@ func (m *Manager) renameInactiveSession(
 	if err := m.populateCatalogMetadata(ctx, info); err != nil {
 		return nil, err
 	}
+	if isSubagentLineage(meta.Lineage) {
+		if err := m.hydrateSessionInfoAttention(ctx, info); err != nil {
+			return nil, err
+		}
+	}
 	if meta.Name == name && !isSubagentLineage(meta.Lineage) {
 		return info, nil
 	}

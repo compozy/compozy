@@ -5529,6 +5529,16 @@ func TestSubagentCommands(t *testing.T) {
 			})
 		}
 	})
+	t.Run("Should render every batch result in TOON", func(t *testing.T) {
+		t.Parallel()
+		client := &subagentCommandStub{DaemonClient: newDefaultProfileTestClient(&stubClient{})}
+		code, stdout, stderr := executeRootCommandWithExit(t, newTestDeps(t, client),
+			"session", "subagents", "cancel", "sub-1", "missing", "-o", "toon")
+		if code != 1 || !strings.Contains(stdout, "subagents[2]{subagent_id,status,error}:") ||
+			!strings.Contains(stdout, "sub-1,cancel_requested,") || !strings.Contains(stdout, "missing,failed,") {
+			t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+	})
 	t.Run("Should forward tree and process flags for each deletion", func(t *testing.T) {
 		t.Parallel()
 		client := &subagentCommandStub{DaemonClient: newDefaultProfileTestClient(&stubClient{})}

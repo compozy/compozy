@@ -88,7 +88,9 @@ archive refusal and the real isolated-daemon re-walk.
 5. Restore the subagent. Archive its parent and confirm the default archived parent roster includes the child.
 6. Try to restore the child while its parent is archived. Expect 409 `subagent_unarchive_parent_archived`.
 7. Restore the parent. Confirm the child and its history return.
-8. Repeat independent archive and restore through the CLI and native tools. Confirm the same refusals and persisted state.
+8. Archive the child independently. Archive and restore the parent again. Confirm that the child stays archived.
+9. Repeat independent archive and restore through the CLI and native tools. Confirm the same refusals and persisted state.
+10. Use another parent as the agent caller. Try to archive the child with `stop=true`. Expect 404 and confirm the child keeps running.
 
 The store and transport suites own automated verification. The manual walk is pending.
 

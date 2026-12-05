@@ -219,7 +219,6 @@ func runSubagentBatch(
 		return writeCommandOutput(cmd, subagentOutput(receipts[0].Result, render))
 	}
 	bundle := subagentOutput(receipts, render)
-	bundle.toon = render
 	bundle.jsonl = func(cmd *cobra.Command) error {
 		for _, receipt := range receipts {
 			if err := writeJSONLineWithoutWorkspaceResolution(cmd, receipt); err != nil {
@@ -388,6 +387,23 @@ func subagentDetails(row contract.SubagentPayload, now time.Time) string {
 
 func subagentToon(value any) string {
 	switch row := value.(type) {
+	case []subagentCommandReceipt:
+		rows := make([][]string, 0, len(row))
+		for _, receipt := range row {
+			status := "ok"
+			if receipt.Error != "" {
+				status = "failed"
+			} else {
+				switch result := receipt.Result.(type) {
+				case contract.SubagentCancelPayload:
+					status = result.Status
+				case contract.SubagentPayload:
+					status = result.Status
+				}
+			}
+			rows = append(rows, []string{receipt.SubagentID, status, receipt.Error})
+		}
+		return renderToonArray("subagents", []string{subagentIDKey, automationStatusKey, "error"}, rows)
 	case contract.SubagentCancelPayload:
 		return renderToonObject(
 			"subagent",
