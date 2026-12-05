@@ -23,6 +23,7 @@ import { SessionWindowClearDialog, SessionWindowRowDialogs } from "./session-win
 import { useForkDeadSession } from "./use-fork-dead-session";
 import { useSessionWindowController } from "./use-session-window-controller";
 import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
+import { useSessionWindowAgentSwitch } from "./use-session-window-agent-switch";
 import { useSessionWindowWorktreeDialogs } from "./hooks/use-session-window-worktree-dialogs";
 import type { useSessionWindowDerive } from "./use-session-window-derive";
 import { useQueryClient } from "@tanstack/react-query";
@@ -36,7 +37,7 @@ import {
   type SessionPayload,
   SessionEnvironmentControl,
   type SessionEnvironmentControlHandle,
-  SessionPromptRuntimeSelector,
+  SessionComposerAgentControl,
   SessionClearContext,
   SessionDeriveHost,
   SessionLinkDialogHost,
@@ -269,6 +270,14 @@ export function SessionWindowContent({
     promptRuntimeSnapshot
   );
   const openSubagent = subagentOpener(sidebar.openSession, workspaceId, computerId);
+  const { agentSwitch, submitInterceptor } = useSessionWindowAgentSwitch({
+    session,
+    workspaceId,
+    computerId,
+    alwaysOnMain,
+    sideChatInterceptor: sideChat.submitInterceptor,
+    openInThisWindow: sidebar.onSelectSession,
+  });
   const sessionTitle = session.name ?? sessionId;
   const workspaceName = session.workspace_path ?? workspaceId;
 
@@ -376,7 +385,10 @@ export function SessionWindowContent({
                           monitorControl={<SessionComposerMonitors session={session} />}
                           processControl={<SessionComposerProcesses session={session} />}
                           runtimeControl={
-                            <SessionPromptRuntimeSelector canPrompt={controls.canPrompt} />
+                            <SessionComposerAgentControl
+                              agentSwitch={agentSwitch}
+                              canPrompt={controls.canPrompt}
+                            />
                           }
                           environmentControl={
                             <SessionEnvironmentControl
@@ -397,7 +409,7 @@ export function SessionWindowContent({
                             environmentControl.current?.openFork();
                             return true;
                           }}
-                          submitInterceptor={sideChat.submitInterceptor}
+                          submitInterceptor={submitInterceptor}
                           promptImageCapability={promptImageCapability}
                           promptEmbeddedContextCapability={promptEmbeddedContextCapability}
                           subagentNavigation={{

@@ -244,6 +244,25 @@ screen keeps running and keeps its unsent draft; pick it again from the window's
 A session that already has its own window focuses that window. When you fork or continue a session,
 choose **New window** to keep both conversations on screen side by side.
 
+## Switch agents from the composer
+
+The composer's control row starts with the agent picker, before the model picker. It lists your
+on-demand agents. Always-on agents are not listed: they run as their own instances.
+
+1. Choose another agent, for example a spec agent when you are ready to implement.
+   The model picker gives way to the note "Send continues in a new session".
+2. Type the message and send it.
+
+CompozyOS continues the conversation with that agent, the same way as **Continue with another
+agent**, and sends your message as its first message. The new session uses the agent's default
+model and replaces the current one in this window. The original session stays unchanged in the
+sessions list. To cancel before you send, choose the session's own agent again.
+
+The picker is not available on remote computers, archived sessions, sessions an agent spawned, and
+an always-on agent's main session. Files cannot go with the message yet: send the text alone, then
+attach files in the new session. To pick a model or a route for the new session, use **Continue
+with another agent** from the session menu.
+
 ## Resize the sessions sidebar
 
 Drag the edge between the sessions sidebar and the conversation to give long session titles more

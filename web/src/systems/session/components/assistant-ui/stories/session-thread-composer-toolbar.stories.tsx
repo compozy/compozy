@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { ComponentProps } from "react";
 import { HttpResponse } from "msw";
-import { expect, screen, userEvent, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 
 import { SessionThread } from "@/components/assistant-ui/session-thread";
 import { storybookMswParameters } from "@/storybook/msw";
@@ -8,7 +9,11 @@ import { compozyApiMock } from "@/storybook/openapi-msw";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
 import type { SessionMonitorPayload } from "@/systems/session/adapters/session-monitor-api";
 import { MonitorComposerControl } from "@/systems/session/components/monitor-composer-control";
+import { SessionComposerAgentControl } from "@/systems/session/components/session-composer-agent-control";
 import { SessionProcessesComposerControl } from "@/systems/session/components/session-processes-composer-control";
+import { SessionPromptRuntimeProvider } from "@/systems/session/contexts/session-prompt-runtime-context";
+import { useSessionComposerAgentSwitch } from "@/systems/session/hooks/use-session-composer-agent-switch";
+import type { SessionPayload } from "@/systems/session/types";
 import { SubagentComposerControl } from "@/systems/session/components/subagents/subagent-composer-control";
 import { primarySessionFixture, sessionProcessTreesFixture } from "@/systems/session/mocks";
 
@@ -213,5 +218,74 @@ export const ProcessesLoading: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByTestId("composer-processes-button"));
     await expect(await screen.findByText("Loading processes")).toBeInTheDocument();
+  },
+};
+
+const agentSwitchSession: SessionPayload = {
+  ...primarySessionFixture,
+  type: "user",
+  archived_at: null,
+  badge: "idle",
+};
+
+/**
+ * The session window's agent control: the agent picker beside the model picker, wired to the
+ * production switch hook and the composer's submit interceptor over the agent mocks.
+ */
+function AgentSwitchHost(args: ComponentProps<typeof SessionThread>) {
+  const agentSwitch = useSessionComposerAgentSwitch({
+    session: agentSwitchSession,
+    workspaceId: storyWorkspaceId,
+    offered: true,
+    openInThisWindow: () => undefined,
+  });
+  return (
+    <SessionPromptRuntimeProvider canPrompt session={agentSwitchSession}>
+      <SessionThread
+        {...args}
+        runtimeControl={<SessionComposerAgentControl agentSwitch={agentSwitch} canPrompt />}
+        submitInterceptor={agentSwitch.submitInterceptor}
+      />
+    </SessionPromptRuntimeProvider>
+  );
+}
+
+async function openAgentPicker(canvasElement: HTMLElement) {
+  const trigger = await within(canvasElement).findByTestId("session-composer-agent-select");
+  // The trigger stays disabled until the agent catalog's first page arrives.
+  await waitFor(() => expect(trigger).toBeEnabled());
+  await userEvent.click(trigger);
+  return screen.findByRole("option", { name: /cto/i });
+}
+
+/** The agent picker leads the control row with the session's own agent; the model picker follows. */
+export const AgentSwitch: Story = {
+  args: { ...baseArgs, ...composerToolbarArgs },
+  render: args => <AgentSwitchHost {...args} />,
+};
+
+/** The picker lists on-demand agents; the session's own agent is checked. */
+export const AgentSwitchPicker: Story = {
+  tags: ["play-fn"],
+  args: { ...baseArgs, ...composerToolbarArgs },
+  render: args => <AgentSwitchHost {...args} />,
+  play: async ({ canvasElement }) => {
+    await expect(await openAgentPicker(canvasElement)).toBeInTheDocument();
+  },
+};
+
+/**
+ * Another agent chosen: the next send continues this conversation with it in a new session, so
+ * the model picker gives way to the note until the switch lands or the own agent is chosen again.
+ */
+export const AgentSwitchArmed: Story = {
+  tags: ["play-fn"],
+  args: { ...baseArgs, ...composerToolbarArgs },
+  render: args => <AgentSwitchHost {...args} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await openAgentPicker(canvasElement));
+    await expect(
+      await within(canvasElement).findByTestId("session-composer-agent-switch-note")
+    ).toHaveTextContent("Send continues in a new session");
   },
 };
