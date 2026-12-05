@@ -1,20 +1,15 @@
-import { useRef, type HTMLAttributes, type ReactElement } from "react";
+import { useRef, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuTrigger,
-  MenuTreeItems,
-  tidyMenuTree,
-  type MenuTreeNode,
-} from "@compozy/ui";
-import { Clipboard, Copy, Hash, Square, Trash2 } from "@compozy/ui/icons";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger, MenuTreeItems } from "@compozy/ui";
 
 import { openContextMenuFromKeyboard } from "@/systems/os/lib/context-menu-keyboard";
 
 import { copySessionText } from "../../lib/session-copy";
-import { isSubagentStoppable } from "../subagents/subagent-format";
+import { subagentMenuTree, type SubagentMenuHandlers } from "../../lib/subagent-menu-tree";
 import type { SubagentView } from "../subagents/types";
+
+/** The row verbs a branch hands its subagent rows; an absent verb is hidden. */
+export type SubagentRowVerbs = Omit<SubagentMenuHandlers, "onCopy">;
 
 export interface SessionListSubagentMenuProps {
   subagent: SubagentView;
@@ -22,77 +17,27 @@ export interface SessionListSubagentMenuProps {
   menuTestId: string;
   /** The row element; it becomes the right-click and Shift+F10 target. */
   render: ReactElement<HTMLAttributes<HTMLElement>>;
-  onStop?: (subagent: SubagentView) => void;
-  onDelete?: (subagent: SubagentView) => void;
+  verbs?: SubagentRowVerbs;
+  /** A row inside a multi-selection offers the selection's verbs instead of its own. */
+  selectionMenu?: ReactNode;
 }
 
 /**
- * Right-click (and Shift+F10) menu for one subagent row on the rail: the verbs a
- * delegated row can take. Copy is always offered; Stop only while it is live and
- * delegated; Delete only for a delegated row, behind its confirmation. A
- * provider-native row follows its parent turn, so it offers neither.
+ * Right-click (and Shift+F10) menu for one subagent row on the rail, in the session menu's order
+ * (`subagentMenuTree`). A provider-native row follows its parent turn, so it offers Copy only.
  */
 export function SessionListSubagentMenu({
   subagent,
   menuTestId,
   render,
-  onStop,
-  onDelete,
+  verbs = {},
+  selectionMenu,
 }: SessionListSubagentMenuProps) {
   const trigger = useRef<HTMLDivElement>(null);
-  const nodes = tidyMenuTree([
-    {
-      kind: "sub",
-      id: "copy",
-      label: "Copy",
-      icon: Clipboard,
-      testId: `${menuTestId}-copy`,
-      children: [
-        {
-          kind: "item",
-          id: "copy-id",
-          label: "Copy subagent ID",
-          icon: Hash,
-          testId: `${menuTestId}-copy-id`,
-          onSelect: () => void copySessionText(subagent.id, "Subagent ID"),
-        },
-        {
-          kind: "item",
-          id: "copy-title",
-          label: "Copy title",
-          icon: Copy,
-          testId: `${menuTestId}-copy-title`,
-          onSelect: () => void copySessionText(subagent.title, "Subagent title"),
-        },
-      ],
-    },
-    ...(onStop && isSubagentStoppable(subagent)
-      ? [
-          {
-            kind: "item",
-            id: "stop",
-            label: "Stop subagent",
-            icon: Square,
-            testId: `${menuTestId}-stop`,
-            onSelect: () => onStop(subagent),
-          } as const,
-        ]
-      : []),
-    ...(onDelete && subagent.origin !== "provider_native"
-      ? [
-          { kind: "separator", id: "delete-separator" } as const,
-          {
-            kind: "item",
-            id: "delete",
-            label: "Delete subagent",
-            icon: Trash2,
-            destructive: true,
-            testId: `${menuTestId}-delete`,
-            onSelect: () => onDelete(subagent),
-          } as const,
-        ]
-      : []),
-  ] satisfies MenuTreeNode[]);
+  const nodes = subagentMenuTree(subagent, menuTestId, {
+    ...verbs,
+    onCopy: (text, kind) => void copySessionText(text, kind),
+  });
 
   return (
     <ContextMenu>
@@ -109,7 +54,7 @@ export function SessionListSubagentMenu({
           closeType === "keyboard" ? subagentRowFocusTarget(trigger.current) : false
         }
       >
-        <MenuTreeItems host="context" nodes={nodes} />
+        {selectionMenu ?? <MenuTreeItems host="context" nodes={nodes} />}
       </ContextMenuContent>
     </ContextMenu>
   );

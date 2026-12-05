@@ -79,6 +79,7 @@ function SessionListThreadView({
   const revealed = childSessions.filter(isSubagentSession);
   const branch = (
     <SessionListBranchRow
+      selection={selection}
       session={session}
       childSessions={foldable}
       selectedIds={selection?.selectedIds}
@@ -113,6 +114,7 @@ function SessionListThreadView({
         return (
           <TreeBranchNode key={sessionRowKeyFor(child)}>
             <SessionListBranchRow
+              selection={selection}
               session={child}
               childSessions={[]}
               collapsed
@@ -154,6 +156,7 @@ function SessionListThreadView({
           {revealed.map(child => (
             <TreeBranchNode key={sessionRowKeyFor(child)}>
               <SessionListBranchRow
+                selection={selection}
                 session={child}
                 childSessions={[]}
                 collapsed
@@ -239,10 +242,13 @@ function SessionListBranchRow({
   row,
   childRow,
   selectedIds,
+  selection,
 }: {
   session: SessionPayload;
   childSessions: readonly SessionPayload[];
   selectedIds?: ReadonlySet<string>;
+  /** The list's bulk selection, which delegated subagent rows join. */
+  selection?: SessionRowSelection;
   collapsed: boolean;
   subagentThreads: SessionSubagentFolds;
   onThreadBranchChange: SessionThreadBranchChange;
@@ -287,6 +293,7 @@ function SessionListBranchRow({
           currentSessionId={currentSessionId}
           onSelectSession={onSelectSession}
           testIdPrefix={testIdPrefix}
+          selection={selection}
         />
       </TreeBranch>
     );

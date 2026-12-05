@@ -89,6 +89,10 @@ export type SubagentView = Pick<
     work_state?: SubagentWorkState | null;
     /** Absent from older daemons and provider-native rows. */
     child_activity?: SubagentChildActivity | null;
+    /** When the delegated child session was archived; absent or `null` while it is not. */
+    archived_at?: string | null;
+    /** The child session's Needs you can be marked as seen; absent reads `false`. */
+    attention_dismissible?: boolean;
     created_at: string;
     /** Absent reads as `shared` (older daemons, fixtures). */
     isolation?: SubagentIsolation;

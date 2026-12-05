@@ -12,22 +12,39 @@ import { subagentDisplay, type SubagentDisplay } from "../subagents/subagent-for
 import { subagentRuntimeWords } from "../subagents/subagent-row-format";
 import type { SubagentView } from "../subagents/types";
 import { SessionListAgentMark } from "./session-list-agent-mark";
-import { SessionListSubagentMenu } from "./session-list-subagent-menu";
+import type { SessionRowSelection } from "../../hooks/use-session-selection";
+import { sessionSelectionGesture } from "../../lib/session-selection-gesture";
+import { SessionListSubagentMenu, type SubagentRowVerbs } from "./session-list-subagent-menu";
+import { SessionRowCheckbox } from "./session-list-row-parts";
+import { SessionSelectionContextItems } from "./session-list-selection-menu";
 import { SessionListProviderMark } from "./session-list-provider-mark";
 import { SESSION_ROW_MARK_TOOLTIP_DELAY, SUBAGENT_ROW_FRAME } from "./session-list-row-frame";
 
-/** One direct subagent on its parent's rail; `SessionListSubagentBranch` pages and opens them. */
+/** A delegated row's place in the rail's bulk selection. */
+export interface SubagentRowSelection {
+  /** The row's selection key (`subagentSelectionKey`). */
+  key: string;
+  selection: SessionRowSelection;
+}
+
+/**
+ * One direct subagent on its parent's rail; `SessionListSubagentBranch` pages and opens them. A
+ * delegated row joins the bulk selection with the session rows' gestures: the checkbox,
+ * ⌘/Ctrl-click, Shift-click, and a context menu that offers the selection's verbs inside a
+ * multi-selection. A provider-native row is never selectable.
+ */
 export function SessionListSubagentRow({
   subagent,
   current,
   onOpen,
-  onStop,
-  onDelete,
+  verbs,
+  bulk,
   menuTestId,
   workspace,
   workspaceId,
   computerId,
   profile,
+  testIdPrefix = "session-sidebar",
 }: {
   subagent: SubagentView;
   current: boolean;
@@ -36,14 +53,20 @@ export function SessionListSubagentRow({
   computerId?: ComputerId;
   profile?: string;
   onOpen?: (event: MouseEvent<HTMLButtonElement>) => void;
-  /** Opens the delete confirmation; absent hides the verb. */
-  onDelete?: (subagent: SubagentView) => void;
-  /** Stops a live delegated row; absent hides the verb. */
-  onStop?: (subagent: SubagentView) => void;
+  /** The row's own verbs; absent ones are hidden. */
+  verbs?: SubagentRowVerbs;
+  /** The list's bulk selection; absent leaves the row unselectable. */
+  bulk?: SubagentRowSelection;
   /** The right-click trigger's test id; the row derives its menu items from it. */
   menuTestId?: string;
+  testIdPrefix?: string;
 }) {
-  const selected = useSubagentDrawerSelected(subagent.id, workspaceId, computerId);
+  const drawerSelected = useSubagentDrawerSelected(subagent.id, workspaceId, computerId);
+  const selection = bulk?.selection;
+  const checked = bulk ? (selection?.selectedIds.has(bulk.key) ?? false) : false;
+  const selected = drawerSelected || checked;
+  const selectionVerbs =
+    checked && selection?.verbs && selection.verbs.count > 1 ? selection.verbs : null;
   const display = subagentDisplay(subagent);
   const word = display.word;
   const identity = useAgentIdentityView(subagent.runtime.agent ?? "", { workspace, profile });
@@ -51,7 +74,15 @@ export function SessionListSubagentRow({
   const body = (
     <>
       {/* The mark sits on the title line, where the branch elbow lands, not between both lines. */}
-      <span className="flex h-5 items-center justify-center self-start">
+      <span
+        className={cn(
+          "flex h-5 items-center justify-center self-start",
+          // The selection checkbox takes the mark's place on hover, focus, and in a selection.
+          bulk &&
+            "transition-opacity duration-fast motion-reduce:transition-none group-hover/session-row:opacity-0 group-focus-within/session-row:opacity-0",
+          bulk && selection?.mode && "opacity-0"
+        )}
+      >
         <StateGlyph size="sm" state={display.glyph} />
       </span>
       <span className="flex min-w-0 flex-col">
@@ -72,19 +103,48 @@ export function SessionListSubagentRow({
     <SessionListSubagentMenu
       subagent={subagent}
       menuTestId={resolvedMenuTestId}
-      onDelete={onDelete}
-      onStop={onStop}
+      verbs={verbs}
       render={row}
+      selectionMenu={
+        selectionVerbs ? (
+          <SessionSelectionContextItems
+            testId={`${testIdPrefix}-selection-menu`}
+            verbs={selectionVerbs}
+          />
+        ) : undefined
+      }
     />
   );
+  const activate = (event: MouseEvent<HTMLButtonElement>) => {
+    if (bulk) {
+      const gesture = sessionSelectionGesture(event, bulk.selection.mode);
+      if (gesture === "range") return bulk.selection.toggleRange(bulk.key);
+      if (gesture === "toggle") return bulk.selection.toggle(bulk.key);
+    }
+    onOpen?.(event);
+  };
 
   return (
     <TreeBranchNode
       data-slot="session-subagent-row"
       data-status={subagent.status}
       data-state={display.glyph}
+      data-selected={checked ? "true" : undefined}
+      className={bulk ? "group/session-row" : undefined}
+      // Finder's retarget: a context click outside the selection selects that row alone.
+      onContextMenu={
+        bulk && selection?.mode && !checked ? () => selection.selectOnly(bulk.key) : undefined
+      }
     >
-      {onOpen
+      {bulk && selection ? (
+        <SessionRowCheckbox
+          title={subagent.title}
+          sessionId={bulk.key}
+          selected={checked}
+          selection={selection}
+        />
+      ) : null}
+      {onOpen || bulk
         ? menu(
             <button
               type="button"
@@ -94,8 +154,8 @@ export function SessionListSubagentRow({
               )}
               aria-label={`Open ${subagent.title} · ${runtime.label}`}
               aria-description={word}
-              aria-current={current || selected ? "true" : undefined}
-              onClick={onOpen}
+              aria-current={current || drawerSelected ? "true" : undefined}
+              onClick={activate}
             >
               {body}
             </button>

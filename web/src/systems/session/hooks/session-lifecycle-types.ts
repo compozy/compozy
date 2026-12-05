@@ -1,6 +1,7 @@
 import type { SessionProcessPolicy } from "../adapters/session-processes-api";
 import type { SessionBatchResult } from "../lib/session-batch";
 import type { SessionChildrenChoice, SessionChildrenScope } from "../lib/session-tree";
+import type { SubagentSelectionEntry } from "../lib/subagent-selection";
 import type { SessionPayload } from "../types";
 import type { SessionLaterConfirmation } from "./use-session-later-actions";
 
@@ -49,9 +50,11 @@ export interface SessionLifecycleActionHandlers {
   onMakeTopLevelMany?: (sessions: readonly SessionPayload[]) => void;
   /** Moves every selected session that can go under `parent` there; the rest are skipped. */
   onMoveUnderMany?: (sessions: readonly SessionPayload[], parent: SessionPayload) => void;
+  /** `subagents` join the same confirmation and delete through the subagent route. */
   onDeleteMany?: (
     sessions: readonly SessionPayload[],
-    onSelectionChange?: (remainingIds: readonly string[]) => void
+    onSelectionChange?: (remainingIds: readonly string[]) => void,
+    subagents?: readonly SubagentSelectionEntry[]
   ) => void;
   /**
    * Nests a top-level session under `parent` (dropped onto its row); absent where the host
@@ -63,6 +66,12 @@ export interface SessionLifecycleActionHandlers {
   /** Pin to top and Unpin; a session list adds them, a board card has none. */
   onPin?: (session: SessionPayload) => void;
   onUnpin?: (session: SessionPayload) => void;
+}
+
+/** The subagent rows a session delete confirmation also removes, with their receipts. */
+export interface SessionDeleteSubagentRows {
+  entries: readonly SubagentSelectionEntry[];
+  results: readonly SessionBatchResult[];
 }
 
 export interface SessionDeleteConfirmation {
@@ -78,6 +87,8 @@ export interface SessionDeleteConfirmation {
   processCount: number;
   /** A single target has side chats (open or closed), which are deleted with it. */
   sideChats?: boolean;
+  /** A mixed selection's subagents: counted in this confirmation, deleted through their route. */
+  subagents?: SessionDeleteSubagentRows;
   onOpenChange: (open: boolean) => void;
   /** `processes` answers what happens to running processes; absent when none run. */
   onConfirm: (processes?: SessionProcessPolicy) => void;

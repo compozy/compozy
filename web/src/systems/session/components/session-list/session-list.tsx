@@ -271,7 +271,7 @@ function SessionListCore({
   );
   const folders = useSessionListFolderLayout(view, threads, filtering);
   const { layout } = folders;
-  const { bulk, groupSelection } = useSessionListSelection({
+  const { bulk, groupSelection, subagentActions } = useSessionListSelection({
     selectionKey: view.selectionKey,
     shelf: view.shelf,
     grouped: grouped || isRemoteOrMulti,
@@ -302,7 +302,7 @@ function SessionListCore({
 
   return (
     <SessionMenuOpenContext value={onSelectSession}>
-      <SessionListSubagentActionsHost>
+      <SessionListSubagentActionsHost actions={subagentActions}>
         <div
           className="flex min-h-0 flex-1 flex-col"
           data-testid={`${testIdPrefix}-content`}
