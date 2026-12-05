@@ -284,61 +284,75 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("Should keep a session created before a refusal reachable through later refusals", async () => {
-    const sent: ContinueSessionRequest[] = [];
-    const child = continuedSessionFixture(source, "codex");
-    const { result, openInThisWindow } = renderSwitch({
-      result: [
-        {
-          status: 422,
-          error: 'acp: model "gone" is unavailable',
-          code: "model_unavailable",
-          child_session_id: child.id,
-        },
-        {
-          status: 409,
-          error: "idempotency key was used with a different request",
-          code: "idempotency_conflict",
-        },
-      ],
-      committedChild: child,
-      onContinue: request => sent.push(request),
-    });
-
-    stageSessionTerminalQuote({
-      sessionId: source.id,
-      terminalId: "term-1",
-      fromLine: 3,
-      lines: ["panic: nil map write"],
-    });
-    act(() => result.current.agentSwitch.selectAgent("codex"));
-    for (const text of ["Implement", "Implement the spec"]) {
-      let cleared: boolean | undefined;
-      await act(async () => {
-        cleared = await result.current.submitInterceptor.submit({ text, attachmentCount: 0 });
+  it.each([
+    ["clears the quote that request carried", null, null],
+    ["keeps a quote staged for the retry", ["newer excerpt"], ["newer excerpt"]],
+  ])(
+    "Should keep a session created before a refusal reachable, and opening it %s",
+    async (_label, retryQuote, quoteAfterOpen) => {
+      const sent: ContinueSessionRequest[] = [];
+      const child = continuedSessionFixture(source, "codex");
+      const { result, openInThisWindow } = renderSwitch({
+        result: [
+          {
+            status: 422,
+            error: 'acp: model "gone" is unavailable',
+            code: "model_unavailable",
+            child_session_id: child.id,
+          },
+          {
+            status: 409,
+            error: "idempotency key was used with a different request",
+            code: "idempotency_conflict",
+          },
+        ],
+        committedChild: child,
+        onContinue: request => sent.push(request),
       });
-      expect(cleared).toBe(false);
+
+      stageSessionTerminalQuote({
+        sessionId: source.id,
+        terminalId: "term-1",
+        fromLine: 3,
+        lines: ["panic: nil map write"],
+      });
+      act(() => result.current.agentSwitch.selectAgent("codex"));
+      for (const text of ["Implement", "Implement the spec"]) {
+        if (text === "Implement the spec" && retryQuote) {
+          stageSessionTerminalQuote({
+            sessionId: source.id,
+            terminalId: "term-1",
+            fromLine: 9,
+            lines: retryQuote,
+          });
+        }
+        let cleared: boolean | undefined;
+        await act(async () => {
+          cleared = await result.current.submitInterceptor.submit({ text, attachmentCount: 0 });
+        });
+        expect(cleared).toBe(false);
+      }
+
+      expect(sent).toHaveLength(2);
+      expect(sent[1]?.idempotency_key).toBe(sent[0]?.idempotency_key);
+      expect(openInThisWindow).not.toHaveBeenCalled();
+      const refusal = vi.mocked(toast.error).mock.calls.at(-1);
+      expect(refusal?.[0]).toBe("idempotency key was used with a different request");
+      const options = refusal?.[1] as {
+        description?: string;
+        action?: { label: string; onClick: () => void };
+      };
+      expect(options.description).toBe("The new session was already created.");
+      expect(options.action?.label).toBe("Open new session");
+
+      act(() => options.action?.onClick());
+
+      await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
+      expect(openInThisWindow.mock.calls[0]?.[0].id).toBe(child.id);
+      expect(result.current.agentSwitch.target).toBeNull();
+      expect(peekSessionTerminalQuote(source.id)?.lines ?? null).toEqual(quoteAfterOpen);
     }
-
-    expect(sent).toHaveLength(2);
-    expect(sent[1]?.idempotency_key).toBe(sent[0]?.idempotency_key);
-    expect(openInThisWindow).not.toHaveBeenCalled();
-    const refusal = vi.mocked(toast.error).mock.calls.at(-1);
-    expect(refusal?.[0]).toBe("idempotency key was used with a different request");
-    const options = refusal?.[1] as {
-      description?: string;
-      action?: { label: string; onClick: () => void };
-    };
-    expect(options.description).toBe("The new session was already created.");
-    expect(options.action?.label).toBe("Open new session");
-
-    act(() => options.action?.onClick());
-
-    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
-    expect(openInThisWindow.mock.calls[0]?.[0].id).toBe(child.id);
-    expect(result.current.agentSwitch.target).toBeNull();
-    expect(peekSessionTerminalQuote(source.id)).toBeNull();
-  });
+  );
 
   it("Should keep the text on a refusal and replay the same key when the same send is retried", async () => {
     const sent: ContinueSessionRequest[] = [];

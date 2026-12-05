@@ -1,5 +1,7 @@
 import { createStoreLogic } from "@xstate/store";
 
+import type { TerminalQuote } from "@/systems/terminal";
+
 /** The agent the composer's next send continues with, set in one session. */
 export interface SessionComposerArmedSwitch {
   sessionId: string;
@@ -11,6 +13,8 @@ export interface SessionComposerArmedSwitch {
    * message reusing the key is an idempotency conflict that names no child) never hides it.
    */
   committedChildId: string | null;
+  /** The terminal quote that request carried; opening that session clears only this quote. */
+  committedQuote: TerminalQuote | null;
 }
 
 interface SessionComposerAgentSwitchContext {
@@ -39,12 +43,16 @@ export const sessionComposerAgentSwitchLogic = createStoreLogic({
           agentName: event.agentName,
           idempotencyKey: event.idempotencyKey,
           committedChildId: null,
+          committedQuote: null,
         },
       };
     },
-    childCommitted: (context, { childSessionId }: { childSessionId: string }) =>
+    childCommitted: (
+      context,
+      { childSessionId, quote }: { childSessionId: string; quote: TerminalQuote | null }
+    ) =>
       context.armed && context.armed.committedChildId === null
-        ? { armed: { ...context.armed, committedChildId: childSessionId } }
+        ? { armed: { ...context.armed, committedChildId: childSessionId, committedQuote: quote } }
         : context,
     switchLanded: () => ({ armed: null }),
     /** Sends go to this session again, whatever agents the catalog still lists. */

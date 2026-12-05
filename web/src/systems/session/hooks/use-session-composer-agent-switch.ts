@@ -4,7 +4,7 @@ import { toast } from "@compozy/ui";
 import { use } from "react";
 
 import { AgentIdentityScopeContext, useAgents } from "@/systems/agent";
-import type { TerminalQuote } from "@/systems/terminal/lib/terminal-quote";
+import type { TerminalQuote } from "@/systems/terminal";
 
 import {
   SessionDeriveCommittedError,
@@ -105,29 +105,33 @@ export function useSessionComposerAgentSwitch({
     }
   };
 
+  /**
+   * Shows a refusal. Once a request created a session, every later refusal offers to open it,
+   * with the quote that request carried: a quote staged for a later retry never went there.
+   */
   const refuse = (
     error: unknown,
-    committedChildId: string | null,
+    committed: { childSessionId: string; quote: TerminalQuote | null } | null,
     sentQuote: TerminalQuote | null
   ) => {
-    let childSessionId = committedChildId;
+    let opened = committed;
     if (error instanceof SessionDeriveCommittedError) {
-      store.trigger.childCommitted({ childSessionId: error.childSessionId });
-      childSessionId ??= error.childSessionId;
+      store.trigger.childCommitted({ childSessionId: error.childSessionId, quote: sentQuote });
+      opened ??= { childSessionId: error.childSessionId, quote: sentQuote };
     }
     const failure = error instanceof Error ? sessionDeriveFailureText(error) : "";
     if (failure === null) return;
     const message = failure || SESSION_COMPOSER_SWITCH_FAILED;
-    if (!childSessionId) {
+    if (!opened) {
       toast.error(message);
       return;
     }
-    const childId = childSessionId;
+    const { childSessionId, quote } = opened;
     toast.error(message, {
       description: SESSION_COMPOSER_SWITCH_COMMITTED,
       action: {
         label: SESSION_COMPOSER_SWITCH_OPEN_CHILD,
-        onClick: () => void openCommittedChild(childId, sentQuote),
+        onClick: () => void openCommittedChild(childSessionId, quote),
       },
     });
   };
@@ -167,7 +171,13 @@ export function useSessionComposerAgentSwitch({
       land(child, sentQuote);
       return true;
     } catch (error) {
-      refuse(error, armed.committedChildId, sentQuote);
+      refuse(
+        error,
+        armed.committedChildId
+          ? { childSessionId: armed.committedChildId, quote: armed.committedQuote }
+          : null,
+        sentQuote
+      );
       return false;
     }
   };
