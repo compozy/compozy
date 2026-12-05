@@ -47,10 +47,7 @@
             "x-compozy": {
                 "category": "development",
                 "featured": true,
-                "supersedes": [
-                    "compozy-plugins/context7",
-                    "claude-plugins-official/context7"
-                ]
+                "supersedes": ["compozy-plugins/context7", "claude-plugins-official/context7"]
             }
         },
         {
@@ -66,10 +63,7 @@
             "x-compozy": {
                 "category": "development",
                 "featured": true,
-                "supersedes": [
-                    "compozy-plugins/github",
-                    "claude-plugins-official/github"
-                ]
+                "supersedes": ["compozy-plugins/github", "claude-plugins-official/github"]
             }
         },
         {
@@ -85,10 +79,7 @@
             "x-compozy": {
                 "category": "productivity",
                 "featured": true,
-                "supersedes": [
-                    "compozy-plugins/linear",
-                    "claude-plugins-official/linear"
-                ]
+                "supersedes": ["compozy-plugins/linear", "claude-plugins-official/linear"]
             }
         },
         {
@@ -104,10 +95,7 @@
             "x-compozy": {
                 "category": "productivity",
                 "featured": true,
-                "supersedes": [
-                    "compozy-plugins/notion",
-                    "claude-plugins-official/notion"
-                ]
+                "supersedes": ["compozy-plugins/notion", "claude-plugins-official/notion"]
             }
         },
         {
@@ -123,10 +111,7 @@
             "x-compozy": {
                 "category": "development",
                 "featured": false,
-                "supersedes": [
-                    "compozy-plugins/sentry",
-                    "claude-plugins-official/sentry"
-                ]
+                "supersedes": ["compozy-plugins/sentry", "claude-plugins-official/sentry"]
             }
         },
         {
@@ -158,9 +143,7 @@
             "x-compozy": {
                 "category": "data",
                 "featured": false,
-                "supersedes": [
-                    "claude-plugins-official/supabase"
-                ]
+                "supersedes": ["claude-plugins-official/supabase"]
             }
         },
         {
@@ -192,10 +175,7 @@
             "x-compozy": {
                 "category": "development",
                 "featured": false,
-                "supersedes": [
-                    "compozy-plugins/playwright",
-                    "claude-plugins-official/playwright"
-                ]
+                "supersedes": ["compozy-plugins/playwright", "claude-plugins-official/playwright"]
             }
         },
         {
@@ -211,10 +191,7 @@
             "x-compozy": {
                 "category": "finance",
                 "featured": true,
-                "supersedes": [
-                    "compozy-plugins/stripe",
-                    "claude-plugins-official/stripe"
-                ]
+                "supersedes": ["compozy-plugins/stripe", "claude-plugins-official/stripe"]
             }
         },
         {
@@ -230,10 +207,7 @@
             "x-compozy": {
                 "category": "data",
                 "featured": false,
-                "supersedes": [
-                    "compozy-plugins/posthog",
-                    "claude-plugins-official/posthog"
-                ]
+                "supersedes": ["compozy-plugins/posthog", "claude-plugins-official/posthog"]
             }
         },
         {
@@ -249,10 +223,7 @@
             "x-compozy": {
                 "category": "productivity",
                 "featured": false,
-                "supersedes": [
-                    "compozy-plugins/airtable",
-                    "claude-plugins-official/airtable"
-                ]
+                "supersedes": ["compozy-plugins/airtable", "claude-plugins-official/airtable"]
             }
         },
         {
@@ -268,10 +239,7 @@
             "x-compozy": {
                 "category": "development",
                 "featured": false,
-                "supersedes": [
-                    "compozy-plugins/gitlab",
-                    "claude-plugins-official/gitlab"
-                ]
+                "supersedes": ["compozy-plugins/gitlab", "claude-plugins-official/gitlab"]
             }
         },
         {
@@ -287,10 +255,7 @@
             "x-compozy": {
                 "category": "productivity",
                 "featured": false,
-                "supersedes": [
-                    "compozy-plugins/atlassian",
-                    "claude-plugins-official/atlassian"
-                ]
+                "supersedes": ["compozy-plugins/atlassian", "claude-plugins-official/atlassian"]
             }
         },
         {
@@ -343,10 +308,7 @@
             "x-compozy": {
                 "category": "development",
                 "featured": false,
-                "supersedes": [
-                    "compozy-plugins/cloudflare",
-                    "claude-plugins-official/cloudflare"
-                ]
+                "supersedes": ["compozy-plugins/cloudflare", "claude-plugins-official/cloudflare"]
             }
         }
     ]
