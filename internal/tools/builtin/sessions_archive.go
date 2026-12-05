@@ -10,7 +10,8 @@ func sessionArchiveDescriptor(archived bool) toolspkg.Descriptor {
 	title := "Session Archive"
 	description := "Archive a stopped session without deleting its history. Set stop=true to stop a live " +
 		"session through the normal stop path (canceling any active turn) and archive it in one call. " +
-		"Set with_children=true to also archive its child sessions, recursively, in one transaction."
+		"Set with_children=true to also archive its child sessions, recursively, in one transaction. " +
+		"Archive a settled subagent in one call. Its child must have no turn in flight."
 	keywords := []string{"archive session", "hide session", "stop and archive session"}
 	inputSchema := sessionArchiveInputSchema
 	if !archived {

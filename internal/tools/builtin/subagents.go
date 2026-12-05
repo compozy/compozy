@@ -66,7 +66,7 @@ func subagentDescriptors() []toolspkg.Descriptor {
 		subagentMutationDescriptor(toolspkg.ToolIDSubagentDelete, "Delete Subagent",
 			"Permanently delete a delegated subagent and its child session.", subagentMutationInputSchema, toolspkg.RiskDestructive),
 		subagentMutationDescriptor(toolspkg.ToolIDSubagentArchive, "Archive Subagent",
-			"Archive a settled subagent whose child session is stopped.", subagentMutationInputSchema, toolspkg.RiskMutating),
+			"Archive a settled subagent. Stop its idle child session if necessary.", subagentMutationInputSchema, toolspkg.RiskMutating),
 		subagentMutationDescriptor(toolspkg.ToolIDSubagentUnarchive, "Unarchive Subagent",
 			"Restore a delegated subagent while its parent is unarchived.", subagentMutationInputSchema, toolspkg.RiskMutating),
 		subagentMutationDescriptor(toolspkg.ToolIDSubagentRename, "Rename Subagent",

@@ -66,7 +66,8 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		{"bad limit", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?limit=201", "", `"code":"invalid_request"`, 400},
 		{"bad cursor", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?cursor=bad", "", `"code":"invalid_request"`, 400},
 		{"malformed body", "POST", "/api/workspaces/ws-public/subagents/sub-1/cancel", `{`, `"code":"invalid_request"`, 400},
-		{"archive live child without stopping", "POST", "/api/workspaces/ws-public/sessions/child/archive?stop=true", "", `"code":"subagent_archive_requires_settled"`, 409},
+		{"refuse archive of busy child even with stop flag", "POST", "/api/workspaces/ws-public/sessions/child/archive?stop=true", "", `"code":"subagent_archive_requires_settled"`, 409},
+		{"archive idle child without stop flag", "POST", "/api/workspaces/ws-public/sessions/idle-child/archive", "", `"archived_at":"2026-10-09T00:00:00Z"`, 200},
 		{"restore child with archived parent", "POST", "/api/workspaces/ws-public/sessions/child/unarchive", "", `"code":"subagent_unarchive_parent_archived"`, 409},
 		{"archive delegated row", "POST", "/api/workspaces/ws-public/subagents/completed/archive", "", `"archived_at":"2026-10-09T00:00:00Z"`, 200},
 		{"restore delegated row", "POST", "/api/workspaces/ws-public/subagents/completed/unarchive", "", `"archived_at":null`, 200},
@@ -267,7 +268,11 @@ func (s *subagentParityService) Summaries(_ context.Context, ids []string) (map[
 func subagentParityRouters(t *testing.T, service *subagentParityService) (http.Handler, http.Handler) {
 	t.Helper()
 	manager := &testutil.StubSessionManager{
-		ArchiveFn: func(context.Context, string, string) (*session.Info, error) {
+		ArchiveWithStopFn: func(_ context.Context, workspace, id string) (*session.Info, error) {
+			if id == "idle-child" {
+				return &session.Info{ID: id, WorkspaceID: workspace, State: session.StateStopped,
+					ArchivedAt: new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))}, nil
+			}
 			return nil, store.ErrSubagentArchiveRequiresSettled
 		},
 		UnarchiveFn: func(context.Context, string, string) (*session.Info, error) {
@@ -292,7 +297,7 @@ func subagentParityRouters(t *testing.T, service *subagentParityService) (http.H
 			if id == "archived-parent" {
 				info.ArchivedAt = new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))
 			}
-			if id == "child" {
+			if id == "child" || id == "idle-child" {
 				info.Lineage = &store.SessionLineage{SpawnRole: store.SubagentSpawnRole}
 			}
 			return info, nil

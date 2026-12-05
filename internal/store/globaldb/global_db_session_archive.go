@@ -142,8 +142,11 @@ func guardIndependentSubagentArchive(
 		return err
 	}
 	if archived {
-		if !store.IsSubagentStatusTerminal(row.Status) || current.State != globalDBSessionStateStopped {
+		if !store.IsSubagentStatusTerminal(row.Status) {
 			return store.ErrSubagentArchiveRequiresSettled
+		}
+		if current.State != globalDBSessionStateStopped {
+			return store.ErrSubagentArchiveNeedsIdleStop
 		}
 		return nil
 	}

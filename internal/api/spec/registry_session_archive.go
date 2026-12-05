@@ -15,7 +15,8 @@ func archiveSessionOperationSpec() OperationSpec {
 		pathParam("session_id", "Session id"),
 		boolQueryParam(
 			"stop",
-			"Stop a live session through the normal stop path before archiving it; a failed stop leaves it unarchived",
+			"Stop a live session before archiving it. A subagent must settle before archive. "+
+				"Its child must have no turn in flight.",
 		),
 		boolQueryParam(
 			"with_children",

@@ -131,12 +131,22 @@ func (s *Session) finishPromptSetup() {
 }
 
 func (s *Session) prepareStop(now time.Time, cause StopCause, detail string) (bool, <-chan struct{}, error) {
+	return s.prepareStopWithIdleGuard(now, cause, detail, false)
+}
+
+func (s *Session) prepareStopWithIdleGuard(
+	now time.Time, cause StopCause, detail string, idleOnly bool,
+) (bool, <-chan struct{}, error) {
 	if s == nil {
 		return false, nil, errors.New("session: session is required")
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if idleOnly && s.isPromptingLocked() {
+		return false, nil, store.ErrSubagentArchiveRequiresSettled
+	}
 
 	if s.promptSetupDone == nil {
 		s.promptSetupDone = closedSignalChan()

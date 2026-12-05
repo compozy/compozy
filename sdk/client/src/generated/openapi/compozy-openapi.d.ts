@@ -61321,7 +61321,7 @@ export interface operations {
       query?: {
         /** @description Keep (default) or terminate attributed session processes */
         processes?: "keep" | "terminate";
-        /** @description Stop a live session through the normal stop path before archiving it; a failed stop leaves it unarchived */
+        /** @description Stop a live session before archiving it. A subagent must settle before archive. Its child must have no turn in flight. */
         stop?: boolean;
         /** @description Also archive the session's child sessions, recursively, in one transaction; with stop=true their live members stop first and a failed stop archives nothing */
         with_children?: boolean;

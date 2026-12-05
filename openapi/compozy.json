@@ -107494,7 +107494,7 @@
             }
           },
           {
-            "description": "Stop a live session through the normal stop path before archiving it; a failed stop leaves it unarchived",
+            "description": "Stop a live session before archiving it. A subagent must settle before archive. Its child must have no turn in flight.",
             "in": "query",
             "name": "stop",
             "schema": {

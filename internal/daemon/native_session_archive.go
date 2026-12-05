@@ -57,13 +57,15 @@ func (n *daemonNativeTools) setSessionArchived(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
+	target, err := n.nativeSessionInWorkspace(ctx, scope, req.ToolID, workspaceID, input.SessionID)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	if archived {
+		input.Stop = input.Stop || (target.Lineage != nil && target.Lineage.SpawnRole == store.SubagentSpawnRole)
 		if err := n.refuseCallerArchive(ctx, req.ToolID, scope.SessionID, input); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
-	}
-	if _, err := n.nativeSessionInWorkspace(ctx, scope, req.ToolID, workspaceID, input.SessionID); err != nil {
-		return toolspkg.ToolResult{}, err
 	}
 	manager, ok := n.deps.Sessions.(core.SessionArchiveManager)
 	if !ok {

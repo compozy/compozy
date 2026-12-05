@@ -7,7 +7,9 @@ import (
 )
 
 var (
-	ErrSubagentArchiveRequiresSettled  = errors.New("subagent must settle and its child session must stop before archive")
+	ErrSubagentArchiveRequiresSettled = errors.New("subagent must settle and its child session must be idle or stopped")
+	// ErrSubagentArchiveNeedsIdleStop asks the manager to stop an idle child before archive.
+	ErrSubagentArchiveNeedsIdleStop    = errors.New("subagent child session is still active")
 	ErrSubagentUnarchiveParentArchived = errors.New("restore the parent session before restoring its subagent")
 	ErrSubagentNotArchivable           = errors.New("subagent has no delegated child session to archive or restore")
 	ErrSubagentNotRenamable            = errors.New("subagent has no delegated child session to rename")

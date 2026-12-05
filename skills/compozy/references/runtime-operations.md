@@ -1305,8 +1305,8 @@ Lifecycle rules that matter for operations:
 - Stopping a parent cancels its live delegated subagents depth-first in the same stop, and no wake
   follows. Interrupting a parent turn keeps that turn's subagents running, but their results no longer
   wake the parent; read them with `compozy session subagents show`.
-- To archive a delegated subagent directly, its delegation must be terminal and its child session must be stopped.
-  A live delegation or child session returns 409 `subagent_archive_requires_settled`. Archive does not stop the child.
+- To archive a subagent directly, its delegation must be terminal. Archive stops an idle child session first.
+  A live delegation or a child with a turn in flight returns 409 `subagent_archive_requires_settled`.
   The parent still receives a pending result. Archiving or unarchiving the parent still applies to its delegated subagents.
   A direct unarchive under an archived parent returns 409 `subagent_unarchive_parent_archived`.
 - A rename through either route updates the roster title and the child session name. A title must contain 1 to 64 characters after whitespace normalization.

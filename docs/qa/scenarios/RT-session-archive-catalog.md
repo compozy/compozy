@@ -82,8 +82,8 @@ archive refusal and the real isolated-daemon re-walk.
 ## Independent subagent archive
 
 1. Archive a live delegated subagent through its HTTP and UDS routes. Expect 409 `subagent_archive_requires_settled`.
-2. Repeat on the child session route with `stop=true`. Confirm the child stays live.
-3. Let the delegation settle and stop its child. Archive it while its result is pending. Confirm the parent receives the result.
+2. Start a follow-up turn in a settled subagent. Archive through the child route with `stop=true`. Confirm the turn continues.
+3. Wait for the child to become idle. Archive while the original result is pending. Confirm archive stops the child and the parent receives the result.
 4. List the parent roster with the default filter, `archived=only`, and `archived=include`. Confirm membership and `archived_at`.
 5. Restore the subagent. Archive its parent and confirm the default archived parent roster includes the child.
 6. Try to restore the child while its parent is archived. Expect 409 `subagent_unarchive_parent_archived`.

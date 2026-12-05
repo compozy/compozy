@@ -16,7 +16,7 @@ type subagentChildActions interface {
 var _ subagentChildActions = managerSubagentRuntime{}
 
 func (r managerSubagentRuntime) Archive(ctx context.Context, workspace, id string) (*Info, error) {
-	return r.m.Archive(ctx, workspace, id)
+	return r.m.ArchiveWithStop(ctx, workspace, id)
 }
 
 func (r managerSubagentRuntime) Unarchive(ctx context.Context, workspace, id string) (*Info, error) {

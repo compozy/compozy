@@ -52,7 +52,7 @@ authoritative. The error envelope is unchanged; messages can include a bounded, 
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `daemon_starting` with `retryable: true`       | Boot recovery is still running. Wait for daemon readiness, then retry the same message identity.                                           |
 | `subagent_archive_follows_parent`              | Legacy archive conflict code. Earlier daemons required the parent to own the archive.                                                      |
-| `subagent_archive_requires_settled`            | The delegation must settle and its child session must stop before archive.                                                                 |
+| `subagent_archive_requires_settled`            | The delegation must settle. The child session must have no turn in flight.                                                                 |
 | `subagent_unarchive_parent_archived`           | Restore the parent session first.                                                                                                          |
 | `subagent_not_archivable`                      | The subagent has no delegated child session to archive or restore.                                                                         |
 | `subagent_not_renamable`                       | The subagent has no delegated child session to rename.                                                                                     |
@@ -433,7 +433,7 @@ Subagent tools, also in the `sessions` toolset: `compozy__subagent_capabilities`
 Agent calls require an active turn. A missing active turn returns `parent_not_active`.
 An agent can act on subagents from its own session. Operator calls to delete, archive, unarchive,
 and rename use the selected workspace and profile. Pass `subagent_id` to each tool.
-Pass `title` to rename. Archive requires a terminal delegation and a stopped child session.
+Pass `title` to rename. Archive requires a terminal delegation. It stops an idle child session first.
 Unarchive requires an unarchived parent. Delete permanently removes the child session and roster row.
 
 Use the workflow below when the operator asks to use subagents, delegate, spawn agents, or parallelize

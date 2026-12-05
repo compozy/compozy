@@ -288,8 +288,10 @@ func (h *BaseHandlers) respondSubagentError(c *gin.Context, err error) {
 			"subagent_not_deletable",
 			"Provider-native subagents cannot be deleted; stop the parent turn instead.",
 		)
-	case isSubagentActionConflict(err):
-		h.respondError(c, http.StatusConflict, err)
+	case isSubagentActionConflict(err),
+		errors.Is(err, session.ErrSessionArchiveStopFailed),
+		errors.Is(err, session.ErrSessionArchiveRequiresStopped):
+		h.respondError(c, StatusForSessionError(err), err)
 	case errors.Is(err, session.ErrValidation):
 		subagentError(c, http.StatusBadRequest, cmdPaletteInvalidRequestError, err.Error())
 	case errors.Is(err, session.ErrSubagentParentNotActive):

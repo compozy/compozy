@@ -111,7 +111,7 @@ func (m *Manager) stopWithCauseReceipt(ctx context.Context, id string, cause Sto
 }
 
 func (m *Manager) guardedStopWithCauseReceipt(
-	ctx context.Context, id string, cause StopCause, detail string, guard stopGuard, onCommitted func(),
+	ctx context.Context, id string, cause StopCause, detail string, guard *stopGuard, onCommitted func(),
 ) (bool, error) {
 	if cause == CauseNone {
 		cause = CauseUserRequested
@@ -235,6 +235,10 @@ func (m *Manager) prepareStopWithCauseMode(
 	if observedProcessExit && !stopWasAlreadyRequested && !fatalPromptFailure {
 		appliedCause = CauseNone
 		appliedDetail = ""
+	}
+
+	if run != nil && run.guard != nil && run.guard.idleOnly && session.IsPrompting() {
+		return nil, nil, false, false, false, store.ErrSubagentArchiveRequiresSettled
 	}
 
 	if session.Info().State == StateActive && (!observedProcessExit || fatalPromptFailure) {

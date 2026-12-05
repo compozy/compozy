@@ -56,7 +56,7 @@ func (h *BaseHandlers) setSessionArchived(c *gin.Context, archived bool) {
 			return
 		}
 		archive := archiver.Archive
-		if stop && (existing.Lineage == nil || existing.Lineage.SpawnRole != store.SubagentSpawnRole) {
+		if stop || (existing.Lineage != nil && existing.Lineage.SpawnRole == store.SubagentSpawnRole) {
 			archive = archiver.ArchiveWithStop
 		}
 		info, err = archive(c.Request.Context(), scope.SessionWorkspaceID(), sessionID)
