@@ -67,18 +67,18 @@ export function useSubagentBranchVerbs(input: {
     return () => registry.trigger.left({ parentKey });
   }, [registry, parentKey]);
   // A complete read is authoritative: selected rows it no longer names are gone. The key list is
-  // joined so a re-sorted copy of the same roster does not run the effect again.
-  const rosterKeys = input.roster
-    ?.flatMap(subagent =>
-      isSubagentSelectable(subagent) ? [subagentSelectionKey(scope, subagent.id)] : []
-    )
-    .join("\u0001");
+  // serialized so a new copy of the same roster does not run the effect again. Selection keys
+  // hold the U+0001 separator themselves, so only JSON keeps each key whole.
+  const rosterKeys =
+    input.roster &&
+    JSON.stringify(
+      input.roster.flatMap(subagent =>
+        isSubagentSelectable(subagent) ? [subagentSelectionKey(scope, subagent.id)] : []
+      )
+    );
   useEffect(() => {
-    if (registry && rosterKeys !== undefined)
-      registry.trigger.rosterRead({
-        parentKey,
-        keys: rosterKeys === "" ? [] : rosterKeys.split("\u0001"),
-      });
+    if (registry && rosterKeys)
+      registry.trigger.rosterRead({ parentKey, keys: JSON.parse(rosterKeys) as string[] });
   }, [registry, parentKey, rosterKeys]);
 
   const verbsOf = (subagent: SubagentView): SubagentRowVerbs | undefined =>

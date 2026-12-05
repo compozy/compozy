@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { createElement, useLayoutEffect, type ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -7,9 +7,11 @@ import type { SessionPayload } from "../../types";
 import type { SessionListShelf } from "../../lib/session-list-shelf";
 import { parseSessionRowKey, withSessionComputer, sessionRowKey } from "../../lib/session-row-ref";
 import type { SubagentView } from "../../components/subagents/types";
-import type { SubagentSelectionEntry } from "../../lib/subagent-selection";
+import { SessionSubagentActionsContext } from "../../contexts/session-subagent-actions-context-value";
+import { subagentSelectionKey, type SubagentSelectionEntry } from "../../lib/subagent-selection";
 import { subagentSelectionRegistryLogic } from "../../stores/subagent-selection-registry-store";
 import { sessionSelectionCounts, useSessionSelection } from "../use-session-selection";
+import { useSubagentBranchVerbs } from "../use-subagent-branch-verbs";
 
 // Invariant: selection belongs to one list identity and ranges use only rendered order.
 // Owner: useSessionSelection; no existing hook suite owns this interaction state.
@@ -251,5 +253,57 @@ describe("subagentSelectionRegistryLogic", () => {
     expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([first.key, second.key]);
     registry.trigger.rosterRead({ parentKey: "parent", keys: [first.key] });
     expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([first.key]);
+  });
+
+  // Invariant: a branch's complete roster read reaches the registry with whole selection keys. A
+  // selected subagent the roster still lists stays selected; one it no longer lists leaves.
+  // Owner: useSubagentBranchVerbs over the registry, read back through useSessionSelection.
+  it("Should keep a listed subagent selected and drop an unlisted one after a complete roster read", () => {
+    const registry = subagentSelectionRegistryLogic.createStore();
+    const view = (id: string) => ({ id, status: "completed", origin: "delegated" }) as SubagentView;
+    const rows = [view("sub-1"), view("sub-2")];
+    const [listed, unlisted] = ["sub-1", "sub-2"].map(id =>
+      subagentSelectionKey({ sessionId: "parent" }, id)
+    );
+    const actions = { openDelete: vi.fn(), stop: vi.fn(), openRename: vi.fn(), act: vi.fn() };
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(SessionSubagentActionsContext.Provider, { value: actions }, children);
+    const { result, rerender } = renderHook(
+      ({ roster }: { roster: readonly SubagentView[] | null }) => {
+        const selection = useSessionSelection(
+          "workspace",
+          "active",
+          [],
+          undefined,
+          key => key in registry.getSnapshot().context.entries
+        );
+        useSubagentBranchVerbs({
+          workspaceId: "ws",
+          sessionId: "parent",
+          profile: "default",
+          canOperate: true,
+          rows,
+          roster,
+          selection: {
+            selectedIds: new Set(selection.selectedIds),
+            mode: selection.mode,
+            toggle: selection.toggle,
+            toggleRange: id => selection.toggleRange(id, []),
+            selectOnly: selection.selectOnly,
+            subagentRegistry: registry,
+          },
+        });
+        return selection;
+      },
+      { initialProps: { roster: null as readonly SubagentView[] | null }, wrapper }
+    );
+    act(() => result.current.toggle(listed!));
+    act(() => result.current.toggle(unlisted!));
+    expect(result.current.selectedIds).toEqual([listed, unlisted]);
+
+    rerender({ roster: [rows[0]!] });
+    rerender({ roster: [rows[0]!] });
+    expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([listed]);
+    expect(result.current.selectedIds).toEqual([listed]);
   });
 });
