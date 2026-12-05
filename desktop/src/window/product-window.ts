@@ -4,7 +4,7 @@ import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../de
 import { writeWindowState, readWindowState, type StoredWindowState } from "./window-state-store";
 import { CrashRecoveryBudget } from "./crash-recovery-policy";
 import { guardWindowNavigation } from "./security";
-import { productWindowChrome } from "./product-window-chrome";
+import { linuxWindowIcon, productWindowChrome } from "./product-window-chrome";
 import { presentWindow, type WindowPresentation } from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
 import { MINIMUM_WINDOW_SIZE, restoreWindowBounds } from "./window-state-policy";
@@ -37,6 +37,7 @@ export class ProductWindow {
   readonly #origin: string;
   readonly #windowStatePath: string;
   readonly #preloadPath: string;
+  readonly #iconPath?: string;
   readonly #presentation: WindowPresentation;
   readonly #links: DeepLinkQueue;
   readonly #theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
@@ -60,6 +61,7 @@ export class ProductWindow {
     origin: string;
     windowStatePath: string;
     preloadPath: string;
+    iconPath?: string;
     presentation: WindowPresentation;
     links: DeepLinkQueue;
     theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
@@ -70,6 +72,7 @@ export class ProductWindow {
     this.#origin = options.origin;
     this.#windowStatePath = options.windowStatePath;
     this.#preloadPath = options.preloadPath;
+    this.#iconPath = options.iconPath;
     this.#presentation = options.presentation;
     this.#theme = options.theme;
     this.#links = options.links;
@@ -89,6 +92,7 @@ export class ProductWindow {
     const window = new BrowserWindow({
       ...bounds,
       ...productWindowChrome(process.platform, this.#theme.dark),
+      ...linuxWindowIcon(process.platform, this.#iconPath),
       minWidth: MINIMUM_WINDOW_SIZE.width,
       minHeight: MINIMUM_WINDOW_SIZE.height,
       show: false,

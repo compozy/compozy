@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -12,16 +13,27 @@ export function linuxDesktopEntry(executable: string, version: string): string {
   return `[Desktop Entry]\nType=Application\nName=CompozyOS\nComment=CompozyOS Electron desktop shell\nExec="${quoted}" %u\nIcon=compozyos\nTerminal=false\nCategories=Development;\nMimeType=x-scheme-handler/compozyos;\nStartupWMClass=compozyos\nX-Compozy-Version=${version}\nX-AppImage-Version=${version}\n`;
 }
 
+export function linuxDesktopIconTarget(dataHome: string): string {
+  return join(dataHome, "icons", "hicolor", "512x512", "apps", "compozyos.png");
+}
+
 export async function registerLinuxDesktop(
   executable: string,
   version: string,
-  dataHome: string
+  dataHome: string,
+  iconSourcePath?: string
 ): Promise<void> {
   const applications = join(dataHome, "applications");
   await mkdir(applications, { recursive: true });
   await writeFile(join(applications, "compozyos.desktop"), linuxDesktopEntry(executable, version), {
     mode: 0o644,
   });
+  if (iconSourcePath && existsSync(iconSourcePath)) {
+    const iconTarget = linuxDesktopIconTarget(dataHome);
+    await mkdir(join(dataHome, "icons", "hicolor", "512x512", "apps"), { recursive: true });
+    await copyFile(iconSourcePath, iconTarget);
+    await chmod(iconTarget, 0o644);
+  }
   await promisify(execFile)(
     "xdg-mime",
     ["default", "compozyos.desktop", "x-scheme-handler/compozyos"],
