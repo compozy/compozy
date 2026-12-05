@@ -1805,6 +1805,85 @@ func TestMCPProjectionDiscoveryIsBounded(t *testing.T) {
 		}
 	})
 
+	// Invariant: signaling a catalog refresh wakes background discovery immediately for already-bound scopes.
+	// Owner: MCP background catalog refresh; canonical suite: TestMCPProjectionDiscoveryIsBounded.
+	t.Run("Should wake background discovery immediately when SignalCatalogRefresh is called", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			source := SourceRef{Kind: SourceMCP, Owner: "sentry", Scope: mcpSourceScopeWorkspace, WorkspaceID: "ws-a"}
+			executor := newFakeMCPExecutor([]MCPToolDescriptor{{
+				RawName: "echo", InputSchema: json.RawMessage(`{"type":"object"}`),
+			}})
+			var mu sync.Mutex
+			admitted := false
+			invalidations := 0
+			provider, err := NewMCPProvider(
+				MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) {
+					return []SourceRef{source}, nil
+				}),
+				executor,
+				nil,
+				WithMCPBackgroundDiscovery(func() {
+					mu.Lock()
+					invalidations++
+					mu.Unlock()
+				}, nil),
+				WithMCPConsent(func(context.Context, SourceRef, string) (bool, error) {
+					mu.Lock()
+					defer mu.Unlock()
+					return admitted, nil
+				}),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry := newMCPRegistry(t, provider)
+			release := registry.BindHostedCatalog(Scope{WorkspaceID: "ws-a", SessionID: "sess-1"})
+			defer release()
+			workerCtx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				provider.RunCatalogRefresh(workerCtx)
+			}()
+			defer func() {
+				cancel()
+				<-done
+			}()
+
+			synctest.Wait()
+			executor.mu.Lock()
+			beforeCount := len(executor.listedSources)
+			executor.mu.Unlock()
+			if beforeCount != 0 {
+				t.Fatalf("listedSources before consent = %d, want 0", beforeCount)
+			}
+
+			mu.Lock()
+			admitted = true
+			mu.Unlock()
+			provider.SignalCatalogRefresh()
+			synctest.Wait()
+
+			executor.mu.Lock()
+			afterCount := len(executor.listedSources)
+			executor.mu.Unlock()
+			if afterCount != 1 {
+				t.Fatalf("listedSources after SignalCatalogRefresh = %d, want 1", afterCount)
+			}
+			mu.Lock()
+			gotInvalidations := invalidations
+			mu.Unlock()
+			if gotInvalidations != 1 {
+				t.Fatalf("invalidations after SignalCatalogRefresh = %d, want 1", gotInvalidations)
+			}
+			views := provider.cachedSourceDescriptors(source)
+			if len(views) != 1 || views[0].ID != "mcp__sentry__echo" {
+				t.Fatalf("cachedSourceDescriptors = %+v, want mcp__sentry__echo", views)
+			}
+		})
+	})
+
 	t.Run("Should omit a stalled source within budget and still discover healthy sources", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

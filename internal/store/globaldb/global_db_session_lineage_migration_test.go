@@ -38,7 +38,7 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open prefix before 00122 error = %v", err)
 		}
-		ctx := globalMigrationTestContext(t)
+		ctx := t.Context()
 		now := store.FormatTimestamp(time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC))
 		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO workspaces (
 			id, root_dir, add_dirs, name, created_at, updated_at
@@ -175,12 +175,10 @@ func TestSideLineageMigration(t *testing.T) {
 	t.Run("Should preserve sessions and receipts across a crash and admit only the new side kind", func(t *testing.T) {
 		t.Parallel()
 		// IT-005
-		ctx := globalMigrationTestContext(t)
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prefix := globalMigrationPrefixBefore(t, "00210_schema.sql")
-		db, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
-			return store.Apply(ctx, db, prefix)
-		})
+		db, err := openGlobalMigrationPrefixDatabase(t, path, prefix)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -240,10 +238,11 @@ func TestSideLineageMigration(t *testing.T) {
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSideLineageMigration$")
+		crashCtx := globalMigrationTestContext(t)
+		cmd := exec.CommandContext(crashCtx, os.Args[0], "-test.run=^TestSideLineageMigration$")
 		cmd.Env = append(cmd.Environ(), sideMigrationCrashPathEnv+"="+path)
 		output, err := cmd.CombinedOutput()
-		if _, exited := errors.AsType[*exec.ExitError](err); !exited || ctx.Err() != nil ||
+		if _, exited := errors.AsType[*exec.ExitError](err); !exited || crashCtx.Err() != nil ||
 			!bytes.Contains(output, []byte(sideMigrationCrashMarker)) || bytes.Contains(output, []byte("FAIL")) {
 			t.Fatalf("expected migration subprocess to be killed before rename, got %v\n%s", err, output)
 		}

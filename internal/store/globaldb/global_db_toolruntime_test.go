@@ -55,7 +55,7 @@ func TestGlobalDBSessionProcessObservations(t *testing.T) {
 	// Invariant: the additive token migration preserves legacy observations across reopen.
 	t.Run("Should preserve observations while adding kernel identity", func(t *testing.T) {
 		t.Parallel()
-		ctx := globalMigrationTestContext(t)
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00158_schema.sql"))
 		if err != nil {
@@ -188,7 +188,7 @@ func TestGlobalDBSessionMonitorKindMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open prefix before 00175 error = %v", err)
 		}
-		ctx := globalMigrationTestContext(t)
+		ctx := t.Context()
 		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO session_monitors (
 			id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, timeout_ms, status,
 			created_at, deadline_at, exit_code, owner_binding, version
@@ -342,7 +342,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		})
 	}
 	t.Parallel()
-	ctx := globalMigrationTestContext(t)
+	ctx := t.Context()
 	suite := t
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 	copyCurrentSchemaGlobalDBSeed(t, path)
