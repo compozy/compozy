@@ -122,14 +122,9 @@ export function useSessionSubagentActions(
   const [batchResults, setBatchResults] = useState<readonly SessionBatchResult[]>([]);
   const [batching, setBatching] = useState(false);
 
-  /** Rows that left the rail: out of the registry, the drawer, and the roster cache. */
-  const settleRemoved = useCallback(
-    (entries: readonly SubagentSelectionEntry[], removed: boolean) => {
-      refreshSubagentParents(
-        queryClient,
-        entries,
-        removed ? new Set(entries.map(entry => entry.subagent.id)) : undefined
-      );
+  /** Rows that left the rail: out of the registry and the drawer. */
+  const forgetRows = useCallback(
+    (entries: readonly SubagentSelectionEntry[]) => {
       registry?.trigger.removed({ keys: entries.map(entry => entry.key) });
       const selected = drawer?.store.getSnapshot().context.selected;
       if (
@@ -143,7 +138,20 @@ export function useSessionSubagentActions(
       )
         drawer?.store.trigger.closed();
     },
-    [drawer, queryClient, registry]
+    [drawer, registry]
+  );
+
+  /** Rows that left the rail: out of the roster cache too. */
+  const settleRemoved = useCallback(
+    (entries: readonly SubagentSelectionEntry[], removed: boolean) => {
+      refreshSubagentParents(
+        queryClient,
+        entries,
+        removed ? new Set(entries.map(entry => entry.subagent.id)) : undefined
+      );
+      forgetRows(entries);
+    },
+    [forgetRows, queryClient]
   );
 
   const deletion = useMutation({
@@ -152,7 +160,9 @@ export function useSessionSubagentActions(
         ? deleteSubagent(scope.workspaceId, subagent.id, scope.profile, undefined, scope.computerId)
         : deleteSubagent(scope.workspaceId, subagent.id, scope.profile),
     onSuccess: (_data, { subagent, scope }) => {
-      settleRemoved([entryOf(subagent, scope)], true);
+      const entries = [entryOf(subagent, scope)];
+      refreshSubagentParents(queryClient, entries, new Set([subagent.id]));
+      forgetRows(entries);
       store.trigger.deleteClosed();
     },
     onError: error => {

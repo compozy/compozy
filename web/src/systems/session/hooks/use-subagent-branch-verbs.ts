@@ -3,7 +3,7 @@ import { use, useEffect, useMemo } from "react";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type { SubagentRowVerbs } from "../components/session-list/session-list-subagent-menu";
-import type { SubagentRowSelection } from "../components/session-list/session-list-subagent-row";
+import type { SubagentRowSelection } from "./use-subagent-row-selection";
 import type { SubagentView } from "../components/subagents/types";
 import { SessionSubagentActionsContext } from "../contexts/session-subagent-actions-context-value";
 import {
