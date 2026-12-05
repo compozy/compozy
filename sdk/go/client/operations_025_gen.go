@@ -187,6 +187,7 @@ type ListSessionsParams struct {
 	AllWorkspaces             *bool     `url:"all_workspaces"`
 	WorkspaceIds              *[]string `url:"workspace_ids"`
 	IncludeHealth             *bool     `url:"include_health"`
+	IncludeAncestors          *bool     `url:"include_ancestors"`
 	SkipTotal                 *bool     `url:"skip_total"`
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
@@ -234,6 +235,9 @@ func (c *Client) ListSessions(ctx context.Context, params ListSessionsParams) (*
 	}
 	if params.IncludeHealth != nil {
 		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
+	}
+	if params.IncludeAncestors != nil {
+		query.Set("include_ancestors", strconv.FormatBool(*params.IncludeAncestors))
 	}
 	if params.SkipTotal != nil {
 		query.Set("skip_total", strconv.FormatBool(*params.SkipTotal))

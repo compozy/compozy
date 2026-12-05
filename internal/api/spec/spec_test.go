@@ -3500,6 +3500,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addCheckInToolSchemaFields(baseline)
 		addSessionCatalogExcludeRootParameter(baseline, current)
 		addSessionCatalogFolderParameter(t, baseline)
+		addSessionCatalogAncestorsSchema(t, baseline)
 		// #1926: the session list page counts its running sessions beside its total.
 		addSessionCatalogPageWorkingSchema(t, baseline)
 		addDaemonReadinessSchema(t, baseline, current)
@@ -5923,6 +5924,33 @@ func addSessionCatalogPinnedParameter(t *testing.T, baseline map[string]any) {
 			schema := parameter["schema"].(map[string]any)
 			schema["enum"] = append(schema["enum"].([]any), "pinned")
 		}
+	}
+}
+
+func addSessionCatalogAncestorsSchema(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions"} {
+		operation := paths[path].(map[string]any)["get"].(map[string]any)
+		parameters := operation["parameters"].([]any)
+		health := slices.IndexFunc(parameters, func(parameter any) bool {
+			return parameter.(map[string]any)["name"] == "include_health"
+		})
+		if health < 0 {
+			t.Fatalf("session ancestors: %s has no include_health parameter", path)
+		}
+		operation["parameters"] = slices.Insert(parameters, health+1, any(map[string]any{
+			"in": "query", "name": "include_ancestors", "schema": map[string]any{"type": "boolean"},
+		}))
+		schema := operation
+		for _, key := range []string{"responses", "200", "content", "application/json", "schema"} {
+			schema = schema[key].(map[string]any)
+		}
+		properties := schema["properties"].(map[string]any)
+		if properties["sessions"] == nil {
+			t.Fatalf("session ancestors: %s has no sessions schema", path)
+		}
+		properties["ancestors"] = properties["sessions"]
 	}
 }
 
