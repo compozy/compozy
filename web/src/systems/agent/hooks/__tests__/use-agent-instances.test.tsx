@@ -347,6 +347,24 @@ describe("instance routes and the selected profile", () => {
     expect(result.current.settled).toBe(true);
   });
 
+  // Invariant: a profile whose read failed is reported unread, so its instances are unknown.
+  // Owner: instance read state; canonical agent instance route suite.
+  it("Should report a profile whose instance read failed under the aggregate", async () => {
+    setProfileView({ kind: "aggregate" });
+    serveProfiles({ default: [] });
+    server.use(
+      http.get("*/api/agent-instances", ({ request }) =>
+        new URL(request.url).searchParams.get("profile") === "marketing"
+          ? HttpResponse.json({ error: "profile unavailable" }, { status: 500 })
+          : undefined
+      )
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current).toMatchObject({ failed: false, unreadProfiles: ["marketing"] });
+  });
+
   it("Should read every profile under the aggregate and act on a row in its own", async () => {
     setProfileView({ kind: "aggregate" });
     const seen = serveProfiles({

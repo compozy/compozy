@@ -95,6 +95,19 @@ function buildWorktreeTopbarProps(
   };
 }
 
+/**
+ * Whether the instances read tells if this session is an always-on main: the read succeeded and
+ * reached the session's profile. A profile the read could not reach leaves the answer unknown.
+ */
+function alwaysOnClassificationKnown(
+  read: { settled: boolean; failed: boolean; unreadProfiles: readonly string[] },
+  profile: string | null | undefined
+): boolean {
+  if (!read.settled || read.failed) return false;
+  if (read.unreadProfiles.length === 0) return true;
+  return profile ? !read.unreadProfiles.includes(profile) : false;
+}
+
 /** Coordinates session window reads and projects query state into inspector view models. */
 export function useSessionWindowController(input: {
   windowId: string;
@@ -182,11 +195,8 @@ export function useSessionWindowController(input: {
     queuePrompt: controls.handleQueuePrompt,
   });
 
-  const {
-    instances,
-    settled: instancesSettled,
-    failed: instancesFailed,
-  } = useAgentInstancesState(computerId);
+  const instancesRead = useAgentInstancesState(computerId);
+  const instances = instancesRead.instances;
   const successorId = sessionSuccessorId(session, instances);
   const linkedWork = useSessionLinkedWork({ session, workspaceId, enabled: liveDataEnabled });
   const remoteGuard = useRemoteSessionGuard();
@@ -253,8 +263,8 @@ export function useSessionWindowController(input: {
     successorId,
     /** An always-on agent's current main: its window drops the message trail and context meter. */
     alwaysOnMain: alwaysOnMainInstance(instances, session.id) !== undefined,
-    /** Whether `alwaysOnMain` is known: false until the always-on instances read succeeds. */
-    alwaysOnMainKnown: instancesSettled && !instancesFailed,
+    /** Whether `alwaysOnMain` is known: the instances read succeeded and reached this profile. */
+    alwaysOnMainKnown: alwaysOnClassificationKnown(instancesRead, session.profile_name),
     /** Dialogs and progress of an exit action started from the PR chip. */
     pullRequestExitSurface: pullRequest.exitSurface,
     promptRuntimeSnapshot,

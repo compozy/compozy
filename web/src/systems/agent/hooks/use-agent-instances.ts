@@ -30,6 +30,7 @@ import type {
 } from "../types";
 
 const NO_INSTANCES: readonly AgentInstancePayload[] = [];
+const NO_PROFILES: readonly string[] = [];
 
 /**
  * Merges one instance into every view that holds it; an unknown id rereads, since order is the
@@ -140,12 +141,15 @@ export function useAgentInstancesState(computerId?: ComputerId): {
   instances: readonly AgentInstancePayload[];
   settled: boolean;
   failed: boolean;
+  /** Profiles the last read could not reach; their instances are unknown. */
+  unreadProfiles: readonly string[];
 } {
   const { query, settled, failed } = useAgentInstancesRead(computerId);
   return {
     instances: query.data?.instances ?? NO_INSTANCES,
     settled,
     failed,
+    unreadProfiles: query.data?.unreadProfiles ?? NO_PROFILES,
   };
 }
 

@@ -20,7 +20,7 @@ import {
 const mocks = vi.hoisted(() => ({
   inspectorOpen: false,
   instances: new Map<string, AgentInstancePayload[]>(),
-  instancesRead: { settled: true, failed: false },
+  instancesRead: { settled: true, failed: false, unreadProfiles: [] as string[] },
   hasLiveGoal: undefined as boolean | undefined,
   sessionCommands: vi.fn(),
   sessionTopbar: vi.fn(),
@@ -145,7 +145,7 @@ describe("useSessionWindowController", () => {
   beforeEach(() => {
     mocks.inspectorOpen = false;
     mocks.instances.clear();
-    mocks.instancesRead = { settled: true, failed: false };
+    mocks.instancesRead = { settled: true, failed: false, unreadProfiles: [] };
     mocks.hasLiveGoal = undefined;
     mocks.sessionCommands.mockReset();
     mocks.sessionTopbar.mockReset();
@@ -221,12 +221,22 @@ describe("useSessionWindowController", () => {
     }
   );
 
-  // Invariant: an always-on main is known only from a successful instances read; a pending or
-  // failed read leaves it unknown, never "not a main".
+  // Invariant: an always-on main is known only from a successful instances read that reached the
+  // session's profile; a pending, failed, or partial read without that profile leaves it unknown.
   it.each([
-    ["pending", { settled: false, failed: false }, false],
-    ["failed", { settled: true, failed: true }, false],
-    ["answered", { settled: true, failed: false }, true],
+    ["pending", { settled: false, failed: false, unreadProfiles: [] }, false],
+    ["failed", { settled: true, failed: true, unreadProfiles: [] }, false],
+    [
+      "partial, missing this profile",
+      { settled: true, failed: false, unreadProfiles: ["work"] },
+      false,
+    ],
+    [
+      "partial, missing another profile",
+      { settled: true, failed: false, unreadProfiles: ["home"] },
+      true,
+    ],
+    ["answered", { settled: true, failed: false, unreadProfiles: [] }, true],
   ])(
     "Should report whether the always-on classification is known after a %s instances read",
     (_label, read, known) => {
@@ -236,7 +246,7 @@ describe("useSessionWindowController", () => {
           windowId: "window:sess-1",
           sessionId: "sess-1",
           workspaceId: "ws-1",
-          session,
+          session: { ...session, profile_name: "work" },
           liveDataEnabled: true,
         })
       );
