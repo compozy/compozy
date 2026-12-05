@@ -29,6 +29,7 @@ import (
 func TestSubagentHTTPUDSParity(t *testing.T) {
 	t.Parallel()
 	const processUnavailable = `{"error":"Session processes are unavailable.","code":"session_processes_unavailable"}`
+	const invalidWithChildren = `query parameter \"with_children\" must be a boolean`
 	for _, tc := range []struct {
 		name, method, path, body, contains string
 		status                             int
@@ -47,7 +48,7 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		{"delete", "DELETE", "/api/workspaces/ws-public/subagents/sub-1", "", "", 204},
 		{"delete tree and keep processes", "DELETE", "/api/workspaces/ws-public/subagents/tree?with_children=true&processes=keep", "", "", 204},
 		{"delete tree and terminate processes", "DELETE", "/api/workspaces/ws-public/subagents/tree?with_children=true&processes=terminate", "", "", 204},
-		{"delete invalid tree value", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?with_children=invalid", "", "", 400},
+		{"delete invalid tree value", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?with_children=invalid", "", invalidWithChildren, 400},
 		{"delete invalid process policy", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?processes=invalid", "", "processes must be keep or terminate", 400},
 		{"delete terminate with no process service", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?processes=terminate", "", processUnavailable, 503},
 		{"session delete terminate with no process service", "DELETE", "/api/workspaces/ws-public/sessions/idle-child?processes=terminate", "", processUnavailable, 503},

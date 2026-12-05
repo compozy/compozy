@@ -637,6 +637,9 @@ func (r *subagentTestRuntime) Result(_ context.Context, id string) (subagentTurn
 
 func (r *subagentTestRuntime) DeleteLinkedChild(ctx context.Context, target subagentChildDelete) (bool, error) {
 	if target.BeforeDelete != nil {
+		if err := r.Stop(ctx, target.child); err != nil {
+			return false, err
+		}
 		snapshot, err := r.Snapshot(ctx, target.child)
 		if err != nil {
 			return false, err

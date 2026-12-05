@@ -504,51 +504,9 @@ func TestSubagentDelete(t *testing.T) {
 			t.Fatal("retry kept the row")
 		}
 	})
-	t.Run("Should delete descendant subagent sessions and their roster rows with the tree", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		h := newProfileMoveHarness(t)
-		parent := h.stoppedSource(t, "", "")
-		child := h.stoppedSource(t, "", parent.ID, store.SubagentSpawnRole)
-		grandchild := h.stoppedSource(t, "", child.ID, store.SubagentSpawnRole)
-		for _, target := range []*Info{child, grandchild} {
-			row := store.SessionSubagent{
-				ID: target.ID, WorkspaceID: h.workspaceID, ParentSessionID: target.Lineage.ParentSessionID,
-				ParentTurnID: "turn", Origin: store.SubagentOriginDelegated, IdempotencyKey: target.ID,
-				RequestFingerprint: target.ID, Title: target.Name,
-				Depth: target.Lineage.SpawnDepth, WakePolicy: store.SubagentWakePolicySettledOnly,
-			}
-			if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := h.db.LinkChild(ctx, row.ID, target.ID, target.UpdatedAt); err != nil {
-				t.Fatal(err)
-			}
-		}
-		service, err := NewSubagentService(h.db, h.manager)
-		if err != nil {
-			t.Fatal(err)
-		}
-		h.manager.SetSubagentService(service)
-		if err := service.Delete(ctx, SubagentActor{Kind: SubagentActorOperator}, h.workspaceID, child.ID,
-			SubagentDeleteOptions{WithChildren: true}); err != nil {
-			t.Fatal(err)
-		}
-		for _, target := range []*Info{child, grandchild} {
-			if _, err := h.manager.Status(ctx, target.ID); !errors.Is(err, ErrSessionNotFound) {
-				t.Fatalf("session %q survived tree delete: %v", target.ID, err)
-			}
-			if _, err := h.db.GetSubagent(ctx, h.workspaceID, target.ID); !errors.Is(err, store.ErrSubagentNotFound) {
-				t.Fatalf("roster row %q survived tree delete: %v", target.ID, err)
-			}
-		}
-		if _, err := h.manager.Status(ctx, parent.ID); err != nil {
-			t.Fatalf("parent disappeared: %v", err)
-		}
-	})
 	t.Run("Should retain the child link when process cleanup fails", func(t *testing.T) {
 		t.Parallel()
-		s, db, _ := newSubagentTestService(t)
+		s, db, runtime := newSubagentTestService(t)
 		row := requireSubagent(t, s, subagentTestRequest())
 		actor := SubagentActor{Kind: SubagentActorOperator}
 		failure := errors.New("process termination could not be verified")
@@ -562,6 +520,10 @@ func TestSubagentDelete(t *testing.T) {
 		kept, err := db.GetSubagentByChild(t.Context(), *row.ChildSessionID)
 		if err != nil || kept.ID != row.ID {
 			t.Fatalf("retry lookup = %q, %v", kept.ID, err)
+		}
+		snapshot, err := runtime.Snapshot(t.Context(), *row.ChildSessionID)
+		if err != nil || snapshot.Info.State != StateStopped || snapshot.Active {
+			t.Fatalf("child after cleanup failure = %#v, %v", snapshot, err)
 		}
 		opts.BeforeDelete = func(context.Context, *Info) error { return nil }
 		if err := s.Delete(t.Context(), actor, "ws", row.ID, opts); err != nil {

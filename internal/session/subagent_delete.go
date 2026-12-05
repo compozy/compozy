@@ -86,7 +86,11 @@ func (r managerSubagentRuntime) DeleteLinkedChild(ctx context.Context, target su
 		err = deleteOne(ctx, target.child)
 	}
 	if errors.Is(err, ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
-		return false, nil
+		// A tree member or a cleanup callback can report a missing session too.
+		_, rootErr := r.m.durableSessionInfoForLifecycleTransition(ctx, target.child)
+		if errors.Is(rootErr, ErrSessionNotFound) {
+			return false, nil
+		}
 	}
 	if target.ContinueCleanup != nil && errors.Is(err, ErrDeleteStopAccepted) {
 		r.continueChildDeleteCleanup(ctx, target, err)

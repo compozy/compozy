@@ -220,13 +220,20 @@ func (m *Manager) DeleteWithChildren(
 
 func (m *Manager) deleteWithChildren(
 	ctx context.Context, workspaceID, sessionID string, deleteOne func(context.Context, string) error,
-) ([]string, error) {
+) (_ []string, err error) {
 	sessionID = strings.TrimSpace(sessionID)
 	treeStore, err := m.sessionTreeStore()
 	if err != nil {
 		return nil, err
 	}
-	if err := m.stopDeleteTree(ctx, treeStore, workspaceID, sessionID); err != nil {
+	stopAccepted, err := m.stopDeleteTree(ctx, treeStore, workspaceID, sessionID)
+	defer func() {
+		if stopAccepted && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) &&
+			!errors.Is(err, ErrDeleteStopAccepted) {
+			err = errors.Join(ErrDeleteStopAccepted, err)
+		}
+	}()
+	if err != nil {
 		return nil, err
 	}
 	deleted := make([]string, 0)
@@ -264,25 +271,31 @@ func (m *Manager) stopDeleteTree(
 	treeStore store.SessionTreeStore,
 	workspaceID string,
 	sessionID string,
-) error {
+) (bool, error) {
 	seen := make(map[string]struct{})
 	pending := []string{sessionID}
+	stopAccepted := false
 	for range maxDeleteTreePasses {
 		for _, id := range pending {
 			seen[id] = struct{}{}
 			if _, active := m.Get(id); !active {
 				continue
 			}
-			if err := stopSessionBeforeDelete(ctx, id, m.stopWithDeleteReceipt); err != nil {
-				return fmt.Errorf("session: stop %q before delete: %w", id, err)
+			err := m.stopWithDeleteReceipt(ctx, id, CauseUserRequested, "session deleted")
+			if errors.Is(err, ErrSessionNotFound) {
+				continue
 			}
+			if err != nil {
+				return stopAccepted, fmt.Errorf("session: stop %q before delete: %w", id, err)
+			}
+			stopAccepted = true
 		}
 		if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
-			return err
+			return stopAccepted, err
 		}
 		descendants, err := treeStore.ListSessionDescendants(ctx, workspaceID, sessionID)
 		if err != nil {
-			return err
+			return stopAccepted, err
 		}
 		pending = pending[:0]
 		for i := range descendants {
@@ -291,10 +304,10 @@ func (m *Manager) stopDeleteTree(
 			}
 		}
 		if len(pending) == 0 {
-			return nil
+			return stopAccepted, nil
 		}
 	}
-	return fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
+	return stopAccepted, fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
 }
 
 // waitForAdmittedSpawnsContext is waitForAdmittedSpawns for a request: Spawn can
