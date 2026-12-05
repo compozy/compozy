@@ -3135,15 +3135,32 @@ describe("session lifecycle batches", () => {
         permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
       },
     };
-    act(() => result.current.actions.onArchiveMany?.([createdSession, stopped, archived, child]));
+    // A settled subagent session archives on its own; a live one follows its parent.
+    const liveChild = {
+      ...child,
+      id: "live-child",
+      state: "active" as const,
+      activity: { turn_id: "turn-1" } as SessionPayload["activity"],
+    };
+    act(() =>
+      result.current.actions.onArchiveMany?.([createdSession, stopped, archived, child, liveChild])
+    );
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("2 sessions archived", {
+      expect(toast.success).toHaveBeenCalledWith("3 sessions archived", {
         description: "2 skipped: 1 already archived, 1 child session follows its parent.",
       })
     );
     // Every row archives through the stop-first operation, so a stopped parent with a
     // still-live subagent session archives too.
-    expect(archiveSession).toHaveBeenCalledTimes(2);
+    expect(archiveSession).toHaveBeenCalledTimes(3);
+    expect(archiveSession).toHaveBeenNthCalledWith(
+      3,
+      WORKSPACE_ID,
+      "child",
+      createdSession.profile_name,
+      expect.any(AbortSignal),
+      true
+    );
     expect(archiveSession).toHaveBeenNthCalledWith(
       1,
       WORKSPACE_ID,
