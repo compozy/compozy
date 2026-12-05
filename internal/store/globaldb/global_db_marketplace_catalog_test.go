@@ -847,7 +847,7 @@ func refreshMarketplaceUpgradeCatalog(t *testing.T, db *GlobalDB) {
 		t.Fatal(err)
 	}
 	page, err := catalog.BrowseSource(ctx, marketplace.CompozyCatalogSource, "", 0, 100)
-	if err != nil || page.Total != 18 || len(page.Entries) != 18 {
+	if err != nil || page.Total != 19 || len(page.Entries) != 19 {
 		t.Fatalf("v3 refresh after upgrade = %d/%d entries: %v", page.Total, len(page.Entries), err)
 	}
 	document, err := source.Fetch(ctx)
