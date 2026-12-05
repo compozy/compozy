@@ -182,7 +182,11 @@ export function useSessionWindowController(input: {
     queuePrompt: controls.handleQueuePrompt,
   });
 
-  const { instances, settled: instancesSettled } = useAgentInstancesState(computerId);
+  const {
+    instances,
+    settled: instancesSettled,
+    failed: instancesFailed,
+  } = useAgentInstancesState(computerId);
   const successorId = sessionSuccessorId(session, instances);
   const linkedWork = useSessionLinkedWork({ session, workspaceId, enabled: liveDataEnabled });
   const remoteGuard = useRemoteSessionGuard();
@@ -249,8 +253,8 @@ export function useSessionWindowController(input: {
     successorId,
     /** An always-on agent's current main: its window drops the message trail and context meter. */
     alwaysOnMain: alwaysOnMainInstance(instances, session.id) !== undefined,
-    /** Whether `alwaysOnMain` is known: false until the always-on instances read settles. */
-    alwaysOnMainKnown: instancesSettled,
+    /** Whether `alwaysOnMain` is known: false until the always-on instances read succeeds. */
+    alwaysOnMainKnown: instancesSettled && !instancesFailed,
     /** Dialogs and progress of an exit action started from the PR chip. */
     pullRequestExitSurface: pullRequest.exitSurface,
     promptRuntimeSnapshot,

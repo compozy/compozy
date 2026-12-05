@@ -354,6 +354,44 @@ describe("useSessionWindowAgentSwitch", () => {
     }
   );
 
+  it("Should clear only the created session's quote when a retry replays that session", async () => {
+    const child = continuedSessionFixture(source, "codex");
+    const { result, openInThisWindow } = renderSwitch({
+      result: [
+        {
+          status: 422,
+          error: 'acp: model "gone" is unavailable',
+          code: "model_unavailable",
+          child_session_id: child.id,
+        },
+        {
+          ...deriveResultFixture(child),
+          derived: { ...deriveResultFixture(child).derived, replayed: true },
+        },
+      ],
+      committedChild: child,
+    });
+    const excerpt = {
+      sessionId: source.id,
+      terminalId: "term-1",
+      fromLine: 3,
+      lines: ["panic: nil map write"],
+    };
+    stageSessionTerminalQuote(excerpt);
+
+    act(() => result.current.agentSwitch.selectAgent("codex"));
+    await act(async () => {
+      await result.current.submitInterceptor.submit({ text: "Implement", attachmentCount: 0 });
+    });
+    const restaged = stageSessionTerminalQuote(excerpt);
+    await act(async () => {
+      await result.current.submitInterceptor.submit({ text: "Implement", attachmentCount: 0 });
+    });
+
+    expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(child);
+    expect(peekSessionTerminalQuote(source.id)).toBe(restaged);
+  });
+
   it("Should keep the text on a refusal and replay the same key when the same send is retried", async () => {
     const sent: ContinueSessionRequest[] = [];
     const child = continuedSessionFixture(source, "codex");

@@ -105,15 +105,19 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
 /**
  * The instances with whether their read has settled: answered, failed, or never enabled. Surfaces
  * that act on an instance's profile wait for this rather than treating "not loaded" as "none".
+ * `failed` is true while a failed read left no instances: the empty list then means "unknown",
+ * never "none".
  */
 export function useAgentInstancesState(computerId?: ComputerId): {
   instances: readonly AgentInstancePayload[];
   settled: boolean;
+  failed: boolean;
 } {
   const { query, settled } = useAgentInstancesRead(computerId);
   return {
     instances: query.data?.instances ?? NO_INSTANCES,
     settled,
+    failed: query.isError && query.data === undefined,
   };
 }
 

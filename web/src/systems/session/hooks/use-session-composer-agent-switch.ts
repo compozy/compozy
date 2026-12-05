@@ -168,7 +168,8 @@ export function useSessionComposerAgentSwitch({
         toast.error(SESSION_COMPOSER_SWITCH_FAILED);
         return false;
       }
-      land(child, sentQuote);
+      // A retry that replays the created session lands with the quote that request carried.
+      land(child, child.id === armed.committedChildId ? armed.committedQuote : sentQuote);
       return true;
     } catch (error) {
       refuse(

@@ -20,6 +20,7 @@ import {
 const mocks = vi.hoisted(() => ({
   inspectorOpen: false,
   instances: new Map<string, AgentInstancePayload[]>(),
+  instancesRead: { settled: true, failed: false },
   hasLiveGoal: undefined as boolean | undefined,
   sessionCommands: vi.fn(),
   sessionTopbar: vi.fn(),
@@ -43,7 +44,7 @@ vi.mock("@/systems/agent", async importOriginal => ({
   useAgentInstances: (computerId = "local") => mocks.instances.get(computerId) ?? [],
   useAgentInstancesState: (computerId = "local") => ({
     instances: mocks.instances.get(computerId) ?? [],
-    settled: true,
+    ...mocks.instancesRead,
   }),
 }));
 
@@ -144,6 +145,7 @@ describe("useSessionWindowController", () => {
   beforeEach(() => {
     mocks.inspectorOpen = false;
     mocks.instances.clear();
+    mocks.instancesRead = { settled: true, failed: false };
     mocks.hasLiveGoal = undefined;
     mocks.sessionCommands.mockReset();
     mocks.sessionTopbar.mockReset();
@@ -216,6 +218,30 @@ describe("useSessionWindowController", () => {
       expect(mocks.sessionTopbar).toHaveBeenLastCalledWith(
         expect.objectContaining({ hasLiveGoal })
       );
+    }
+  );
+
+  // Invariant: an always-on main is known only from a successful instances read; a pending or
+  // failed read leaves it unknown, never "not a main".
+  it.each([
+    ["pending", { settled: false, failed: false }, false],
+    ["failed", { settled: true, failed: true }, false],
+    ["answered", { settled: true, failed: false }, true],
+  ])(
+    "Should report whether the always-on classification is known after a %s instances read",
+    (_label, read, known) => {
+      mocks.instancesRead = read;
+      const { result } = renderHook(() =>
+        useSessionWindowController({
+          windowId: "window:sess-1",
+          sessionId: "sess-1",
+          workspaceId: "ws-1",
+          session,
+          liveDataEnabled: true,
+        })
+      );
+      expect(result.current.alwaysOnMain).toBe(false);
+      expect(result.current.alwaysOnMainKnown).toBe(known);
     }
   );
 
