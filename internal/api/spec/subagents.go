@@ -2,37 +2,33 @@ package spec
 
 import "github.com/compozy/compozy/internal/api/contract"
 
-// registrySubagentOperations describes roster reads, delegated cancellation, and
-// delegated permanent deletion.
+// registrySubagentOperations describes the roster and subagent lifecycle actions.
 func registrySubagentOperations() []OperationSpec {
 	const subagentPath = "/api/workspaces/{workspace_id}/subagents/{subagent_id}"
 	return []OperationSpec{
 		workspaceSessionCatalogListOperation(),
-		subagentMutationOperation(httpMethodPost, subagentPath+"/archive", "archiveSubagent", "Archive a settled subagent", nil),
-		subagentMutationOperation(httpMethodPost, subagentPath+"/unarchive", "unarchiveSubagent", "Restore an archived subagent", nil),
-		subagentMutationOperation(httpMethodPatch, subagentPath, "renameSubagent", "Rename a delegated subagent", contract.SubagentRenameRequest{}),
-		{
-			Method:      httpMethodGet,
-			Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",
-			AppAccess:   AppAccessAllowed,
-			OperationID: "listSessionSubagents", Summary: "List a session's subagents", Tags: []string{specSessionsKey},
-			Transports: []Transport{TransportHTTP, TransportUDS},
-			Parameters: []ParameterSpec{
-				pathParam("workspace_id", "Workspace id"),
-				pathParam("session_id", "Parent session id"),
-				enumQueryParam("origin", "Subagent origin", []string{"delegated", "provider_native"}),
-				enumQueryParam("archived", "Archive filter. Defaults to include for archived parents and exclude otherwise.", []string{"exclude", "include", "only"}),
-				queryParam("status", "Comma-separated subagent statuses", false),
-				intQueryParam("limit", "Subagents per page (default 50, maximum 200)"),
-				queryParam("cursor", "Opaque next_cursor from the previous page", false),
-				enumQueryParam(
-					"order",
-					"Row order: newest first (default), or most urgent first (waiting, working, failed, queued, settled) then newest",
-					[]string{"newest", "urgency"},
-				),
-			},
-			Responses: subagentResponses(200, contract.SubagentListPayload{}),
-		},
+		subagentMutationOperation(
+			httpMethodPost,
+			subagentPath+"/archive",
+			"archiveSubagent",
+			"Archive a settled subagent",
+			nil,
+		),
+		subagentMutationOperation(
+			httpMethodPost,
+			subagentPath+"/unarchive",
+			"unarchiveSubagent",
+			"Restore an archived subagent",
+			nil,
+		),
+		subagentMutationOperation(
+			httpMethodPatch,
+			subagentPath,
+			"renameSubagent",
+			"Rename a delegated subagent",
+			contract.SubagentRenameRequest{},
+		),
+		listSessionSubagentsOperation(),
 		{
 			Method:      httpMethodGet,
 			Path:        subagentPath,
@@ -63,39 +59,79 @@ func registrySubagentOperations() []OperationSpec {
 			Responses: append(subagentResponses(202, contract.SubagentCancelPayload{}),
 				ResponseSpec{Status: 409, Description: "Subagent is not cancelable", Body: contract.ErrorPayload{}}),
 		},
-		{
-			Method:      httpMethodDelete,
-			Path:        subagentPath,
-			AppAccess:   AppAccessAllowed,
-			OperationID: "deleteSubagent",
-			Summary:     "Delete a delegated subagent and its child session",
-			Tags:        []string{specSessionsKey},
-			Transports:  []Transport{TransportHTTP, TransportUDS},
-			Parameters: withProfileSelector(
-				pathParam("workspace_id", "Workspace id"),
-				pathParam("subagent_id", "Subagent id"),
+		deleteSubagentOperation(subagentPath),
+	}
+}
+
+func deleteSubagentOperation(path string) OperationSpec {
+	return OperationSpec{
+		Method:      httpMethodDelete,
+		Path:        path,
+		AppAccess:   AppAccessAllowed,
+		OperationID: "deleteSubagent",
+		Summary:     "Delete a delegated subagent and its child session",
+		Tags:        []string{specSessionsKey},
+		Transports:  []Transport{TransportHTTP, TransportUDS},
+		Parameters: withProfileSelector(
+			pathParam("workspace_id", "Workspace id"),
+			pathParam("subagent_id", "Subagent id"),
+		),
+		Responses: append(
+			append(
+				[]ResponseSpec{{Status: 204, Description: specNoContentDescription}},
+				subagentErrorResponses()...,
 			),
-			Responses: append(
-				append(
-					[]ResponseSpec{{Status: 204, Description: specNoContentDescription}},
-					subagentErrorResponses()...,
-				),
-				ResponseSpec{
-					Status:      409,
-					Description: "Subagent is provider-native and follows its parent turn",
-					Body:        contract.ErrorPayload{},
-				},
+			ResponseSpec{
+				Status:      409,
+				Description: "Subagent is provider-native and follows its parent turn",
+				Body:        contract.ErrorPayload{},
+			},
+		),
+	}
+}
+
+func listSessionSubagentsOperation() OperationSpec {
+	return OperationSpec{
+		Method:      httpMethodGet,
+		Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",
+		AppAccess:   AppAccessAllowed,
+		OperationID: "listSessionSubagents", Summary: "List a session's subagents", Tags: []string{specSessionsKey},
+		Transports: []Transport{TransportHTTP, TransportUDS},
+		Parameters: []ParameterSpec{
+			pathParam("workspace_id", "Workspace id"),
+			pathParam("session_id", "Parent session id"),
+			enumQueryParam("origin", "Subagent origin", []string{"delegated", "provider_native"}),
+			enumQueryParam(
+				"archived",
+				"Archive filter. Defaults to include for archived parents and exclude otherwise.",
+				[]string{specExcludeKey, specIncludeKey, specOnlyKey},
+			),
+			queryParam("status", "Comma-separated subagent statuses", false),
+			intQueryParam("limit", "Subagents per page (default 50, maximum 200)"),
+			queryParam("cursor", "Opaque next_cursor from the previous page", false),
+			enumQueryParam(
+				"order",
+				"Row order: newest first (default), or most urgent first (waiting, working, failed, queued, settled) then newest",
+				[]string{"newest", "urgency"},
 			),
 		},
+		Responses: subagentResponses(200, contract.SubagentListPayload{}),
 	}
 }
 
 func subagentMutationOperation(method, path, id, summary string, request any) OperationSpec {
 	return OperationSpec{
-		Method: method, Path: path, OperationID: id, Summary: summary,
-		AppAccess: AppAccessAllowed, Tags: []string{specSessionsKey},
+		Method:      method,
+		Path:        path,
+		OperationID: id,
+		Summary:     summary,
+		AppAccess:   AppAccessAllowed,
+		Tags:        []string{specSessionsKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
-		Parameters:  withProfileSelector(pathParam("workspace_id", "Workspace id"), pathParam("subagent_id", "Subagent id")),
+		Parameters: withProfileSelector(
+			pathParam("workspace_id", "Workspace id"),
+			pathParam("subagent_id", "Subagent id"),
+		),
 		RequestBody: request,
 		Responses: append(subagentResponses(200, contract.SubagentPayload{}),
 			ResponseSpec{Status: 409, Description: "Subagent lifecycle conflict", Body: contract.ErrorPayload{}}),

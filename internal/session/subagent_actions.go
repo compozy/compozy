@@ -75,7 +75,8 @@ func (s *subagentService) mutationRow(
 		return store.SessionSubagent{}, err
 	}
 	row, err := s.store.GetSubagent(ctx, workspace, id)
-	if errors.Is(err, store.ErrSubagentNotFound) || (err == nil && callerSession != "" && row.ParentSessionID != callerSession) {
+	if errors.Is(err, store.ErrSubagentNotFound) ||
+		(err == nil && callerSession != "" && row.ParentSessionID != callerSession) {
 		return store.SessionSubagent{}, ErrSubagentNotFound
 	}
 	return row, err

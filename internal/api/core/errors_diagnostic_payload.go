@@ -150,14 +150,6 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 	case errors.Is(err, session.ErrSubagentArchiveFollows), errors.Is(err, store.ErrSubagentArchiveFollowsParent):
 		payload.Code = "subagent_archive_follows_parent"
 		payload.Error = "Subagent sessions are archived with their parent session."
-	case errors.Is(err, store.ErrSubagentArchiveRequiresSettled):
-		payload.Code = "subagent_archive_requires_settled"
-	case errors.Is(err, store.ErrSubagentUnarchiveParentArchived):
-		payload.Code = "subagent_unarchive_parent_archived"
-	case errors.Is(err, store.ErrSubagentNotArchivable):
-		payload.Code = "subagent_not_archivable"
-	case errors.Is(err, store.ErrSubagentNotRenamable):
-		payload.Code = "subagent_not_renamable"
 	case errors.Is(err, session.ErrSessionArchiveStopFailed):
 		payload.Code = "session_archive_stop_failed"
 	case errors.Is(err, session.ErrCompactionUnsupported):
@@ -186,6 +178,8 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 	case errors.Is(err, session.ErrPromptNotInProgress), errors.Is(err, session.ErrSessionNotActive),
 		errors.Is(err, session.ErrSessionArchived), errors.Is(err, store.ErrSessionArchived):
 		payload.Code = "session_not_promptable"
+	default:
+		payload.Code = cmp.Or(subagentActionErrorCode(err), payload.Code)
 	}
 }
 

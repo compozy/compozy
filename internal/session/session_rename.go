@@ -134,7 +134,12 @@ func (m *Manager) renameInactiveSession(
 	if err != nil {
 		return nil, err
 	}
-	if err := validateManualSessionRename(workspaceID, Type(meta.SessionType), meta.WorkspaceID, meta.Lineage); err != nil {
+	if err := validateManualSessionRename(
+		workspaceID,
+		Type(meta.SessionType),
+		meta.WorkspaceID,
+		meta.Lineage,
+	); err != nil {
 		return nil, err
 	}
 	info := m.sessionInfoFromMeta(ctx, &meta)

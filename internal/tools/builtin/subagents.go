@@ -21,7 +21,7 @@ const subagentDelegateDescription = "Delegate a self-contained task to a new age
 	"compozy__subagent_status reports status \"waiting\"."
 
 func subagentDescriptors() []toolspkg.Descriptor {
-	return []toolspkg.Descriptor{
+	base := []toolspkg.Descriptor{
 		withResultViews(subagentDescriptor(
 			toolspkg.ToolIDSubagentCapabilities,
 			"subagent_capabilities",
@@ -63,14 +63,6 @@ func subagentDescriptors() []toolspkg.Descriptor {
 			false,
 			false,
 		),
-		subagentMutationDescriptor(toolspkg.ToolIDSubagentDelete, "Delete Subagent",
-			"Permanently delete a delegated subagent and its child session.", subagentMutationInputSchema, toolspkg.RiskDestructive),
-		subagentMutationDescriptor(toolspkg.ToolIDSubagentArchive, "Archive Subagent",
-			"Archive a settled subagent. Stop its idle child session if necessary.", subagentMutationInputSchema, toolspkg.RiskMutating),
-		subagentMutationDescriptor(toolspkg.ToolIDSubagentUnarchive, "Unarchive Subagent",
-			"Restore a delegated subagent while its parent is unarchived.", subagentMutationInputSchema, toolspkg.RiskMutating),
-		subagentMutationDescriptor(toolspkg.ToolIDSubagentRename, "Rename Subagent",
-			"Rename a delegated subagent and its child session.", subagentRenameInputSchema, toolspkg.RiskMutating),
 		subagentDescriptor(
 			toolspkg.ToolIDSubagentCancel,
 			"subagent_cancel",
@@ -84,6 +76,35 @@ func subagentDescriptors() []toolspkg.Descriptor {
 			true,
 			false,
 		),
+	}
+	return append(base, subagentMutationDescriptors()...)
+}
+
+func subagentMutationDescriptors() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		subagentMutationDescriptor(
+			toolspkg.ToolIDSubagentDelete,
+			"Delete Subagent",
+			"Permanently delete a delegated subagent and its child session.",
+			subagentMutationInputSchema,
+			toolspkg.RiskDestructive,
+		),
+		subagentMutationDescriptor(
+			toolspkg.ToolIDSubagentArchive,
+			"Archive Subagent",
+			"Archive a settled subagent. Stop its idle child session if necessary.",
+			subagentMutationInputSchema,
+			toolspkg.RiskMutating,
+		),
+		subagentMutationDescriptor(
+			toolspkg.ToolIDSubagentUnarchive,
+			"Unarchive Subagent",
+			"Restore a delegated subagent while its parent is unarchived.",
+			subagentMutationInputSchema,
+			toolspkg.RiskMutating,
+		),
+		subagentMutationDescriptor(toolspkg.ToolIDSubagentRename, "Rename Subagent",
+			"Rename a delegated subagent and its child session.", subagentRenameInputSchema, toolspkg.RiskMutating),
 	}
 }
 
@@ -117,7 +138,11 @@ func subagentDescriptor(
 	return descriptor
 }
 
-func subagentMutationDescriptor(id toolspkg.ToolID, title, description, input string, risk toolspkg.RiskClass) toolspkg.Descriptor {
+func subagentMutationDescriptor(
+	id toolspkg.ToolID,
+	title, description, input string,
+	risk toolspkg.RiskClass,
+) toolspkg.Descriptor {
 	return subagentDescriptor(id, strings.TrimPrefix(id.String(), "compozy__"), title,
 		description+" Agents can only act on their own subagents.",
 		input, subagentMutationOutputSchema, risk, false, risk == toolspkg.RiskDestructive, false)

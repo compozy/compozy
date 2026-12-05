@@ -15981,7 +15981,15 @@ func TestNativeSubagentBindings(t *testing.T) {
 			}
 			requireNativeStructuredContains(t, result, []byte(tc.want))
 		}
-		if want := []string{"agent archive", "agent unarchive", "agent rename", "operator delete"}; !slices.Equal(calls, want) {
+		if want := []string{
+			"agent archive",
+			"agent unarchive",
+			"agent rename",
+			"operator delete",
+		}; !slices.Equal(
+			calls,
+			want,
+		) {
 			t.Fatalf("calls = %v, want %v", calls, want)
 		}
 	})

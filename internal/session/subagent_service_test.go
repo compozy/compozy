@@ -962,7 +962,16 @@ func TestSubagentLifecycle(t *testing.T) {
 			t.Fatal("follow-up prompt did not start")
 		}
 		actor := SubagentActor{Kind: SubagentActorOperator}
-		if _, err := svc.SetArchived(ctx, actor, h.workspaceID, row.ID, true); !errors.Is(err, store.ErrSubagentArchiveRequiresSettled) {
+		if _, err := svc.SetArchived(
+			ctx,
+			actor,
+			h.workspaceID,
+			row.ID,
+			true,
+		); !errors.Is(
+			err,
+			store.ErrSubagentArchiveRequiresSettled,
+		) {
 			t.Fatalf("archive with turn in flight = %v", err)
 		}
 		if !child.IsPrompting() || child.Info().State != StateActive {

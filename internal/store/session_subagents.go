@@ -119,10 +119,9 @@ type SubagentUsage struct {
 
 // SessionSubagent is the durable parent-side record of one subagent.
 type SessionSubagent struct {
-	ArchivedAt           *time.Time
-	AttentionDismissible bool
-	Isolation            string
-	Worktree             *SubagentWorktreeState
+	ArchivedAt *time.Time
+	Isolation  string
+	Worktree   *SubagentWorktreeState
 	// Usage is nil until the provider reports usage for the run.
 	Usage *SubagentUsage
 
@@ -138,10 +137,11 @@ type SessionSubagent struct {
 	RequestFingerprint string
 	Title              string
 	Role               string
-	// These three share one word: the row sits right below the hugeParam limit.
-	TaskChars       int32
-	ResultTruncated bool
-	ChildActivity   SubagentChildActivity
+	// These fields share one word to keep the roster record within 512 bytes.
+	TaskChars            int32
+	ResultTruncated      bool
+	ChildActivity        SubagentChildActivity
+	AttentionDismissible bool
 	// PendingTask holds the child's first-prompt text from reserve until the
 	// first prompt is admitted (MarkFirstPromptAdmitted clears it), so boot
 	// recovery can re-admit it. NULL afterwards; the task then lives in the

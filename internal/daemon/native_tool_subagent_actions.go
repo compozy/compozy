@@ -11,6 +11,8 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+const nativeSubagentIDKey = "subagent_id"
+
 type nativeSubagentMutationInput struct {
 	SubagentID string `json:"subagent_id"`
 	Workspace  string `json:"workspace"`
@@ -43,7 +45,7 @@ func (n *daemonNativeTools) subagentMutation(
 		if err := service.Delete(ctx, actor, workspace, id); err != nil {
 			return subagentFailure(err, id)
 		}
-		return structuredResult(map[string]any{"subagent_id": id, "deleted": true}, id)
+		return structuredResult(map[string]any{nativeSubagentIDKey: id, "deleted": true}, id)
 	case toolspkg.ToolIDSubagentRename:
 		row, err := service.Rename(ctx, actor, workspace, id, input.Title)
 		return subagentLifecycleResult(&row, id, err)
@@ -110,7 +112,10 @@ func subagentLifecycleResult(row *session.Subagent, id string, err error) (tools
 		return subagentFailure(err, id)
 	}
 	return structuredResult(map[string]any{
-		"subagent_id": row.ID, "child_session_id": row.ChildSessionID, "title": row.Title, "archived_at": row.ArchivedAt,
+		nativeSubagentIDKey: row.ID,
+		"child_session_id":  row.ChildSessionID,
+		"title":             row.Title,
+		"archived_at":       row.ArchivedAt,
 	}, row.ID)
 }
 

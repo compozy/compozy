@@ -225,7 +225,10 @@ func (g *SessionRepo) Summaries(ctx context.Context, parentIDs []string) (map[st
 	return g.subagentSummaries(ctx, parentIDs, 0)
 }
 
-func (g *SessionRepo) VisibleSubagentSummaries(ctx context.Context, parentIDs []string) (map[string]store.SubagentSummary, error) {
+func (g *SessionRepo) VisibleSubagentSummaries(
+	ctx context.Context,
+	parentIDs []string,
+) (map[string]store.SubagentSummary, error) {
 	return g.subagentSummaries(ctx, parentIDs, 1)
 }
 
@@ -239,7 +242,10 @@ func (g *SessionRepo) subagentSummaries(
 	if err != nil {
 		return nil, err
 	}
-	rows, err := g.readQueries.SubagentSummaries(ctx, sqlcgen.SubagentSummariesParams{ParentIds: ids, VisibleOnly: visibleOnly})
+	rows, err := g.readQueries.SubagentSummaries(
+		ctx,
+		sqlcgen.SubagentSummariesParams{ParentIds: ids, VisibleOnly: visibleOnly},
+	)
 	if err != nil {
 		return nil, err
 	}

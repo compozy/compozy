@@ -114,7 +114,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 			"Subagent session visibility (default include)",
 			[]string{specIncludeKey, specExcludeKey, specOnlyKey},
 		),
-		enumQueryParam("children", "Managed child visibility", []string{"include", "exclude"}),
+		enumQueryParam("children", "Managed child visibility", []string{specIncludeKey, specExcludeKey}),
 		queryParam("parent", "Filter by exact parent session id", false),
 		queryParam("root", "Filter by exact root session id (includes the root itself)", false),
 		queryParam(

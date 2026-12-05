@@ -84,7 +84,7 @@ func nonNilSubagentStrings(v []string) []string {
 
 func subagentPayload(s *session.Subagent) map[string]any {
 	p := map[string]any{
-		"subagent_id":       s.ID,
+		nativeSubagentIDKey: s.ID,
 		"parent_session_id": s.ParentSessionID,
 		"parent_turn_id":    s.ParentTurnID,
 		"child_session_id":  s.ChildSessionID,

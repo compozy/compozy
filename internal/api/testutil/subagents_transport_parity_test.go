@@ -203,7 +203,9 @@ func (s *subagentParityService) List(_ context.Context, q store.SubagentListQuer
 		return store.SubagentPage{}, errors.New("unexpected query")
 	}
 	return store.SubagentPage{
-		Items: []store.SessionSubagent{{ID: string(q.Archive), ParentSessionID: q.ParentSessionID, WorkspaceID: q.WorkspaceID}},
+		Items: []store.SessionSubagent{
+			{ID: string(q.Archive), ParentSessionID: q.ParentSessionID, WorkspaceID: q.WorkspaceID},
+		},
 	}, nil
 }
 
@@ -258,10 +260,15 @@ func (s *subagentParityService) Rename(
 
 func (s *subagentParityService) Summaries(_ context.Context, ids []string) (map[string]store.SubagentSummary, error) {
 	s.summaries++
-	if len(ids) != 1 || ids[0] != "parent" {
-		return nil, errors.New("unexpected summary ids")
+	if len(ids) == 1 {
+		switch ids[0] {
+		case "parent":
+			return map[string]store.SubagentSummary{"parent": {Total: 30, Live: 3}}, nil
+		case "idle-child":
+			return nil, nil
+		}
 	}
-	return map[string]store.SubagentSummary{"parent": {Total: 30, Live: 3}}, nil
+	return nil, errors.New("unexpected summary ids")
 }
 
 // subagentParityRouters gives HTTP and UDS the same workspace and profile authorization fixtures.

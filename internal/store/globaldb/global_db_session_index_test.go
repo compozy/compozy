@@ -3692,10 +3692,25 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 		if _, err := db.LinkChild(ctx, sub, child, now); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.SetSessionArchived(ctx, workspace, child, true); !errors.Is(err, store.ErrSubagentArchiveRequiresSettled) {
+		if _, err := db.SetSessionArchived(
+			ctx,
+			workspace,
+			child,
+			true,
+		); !errors.Is(
+			err,
+			store.ErrSubagentArchiveRequiresSettled,
+		) {
 			t.Fatalf("archive live delegation = %v", err)
 		}
-		if _, err := db.ArchiveSessionTree(ctx, workspace, child); !errors.Is(err, store.ErrSubagentArchiveRequiresSettled) {
+		if _, err := db.ArchiveSessionTree(
+			ctx,
+			workspace,
+			child,
+		); !errors.Is(
+			err,
+			store.ErrSubagentArchiveRequiresSettled,
+		) {
 			t.Fatalf("archive live delegation tree = %v", err)
 		}
 		finalizeSubagent(t, db, sub, now)
@@ -3725,7 +3740,15 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 		if _, err := db.SetSessionArchived(ctx, workspace, parent, true); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.SetSessionArchived(ctx, workspace, child, false); !errors.Is(err, store.ErrSubagentUnarchiveParentArchived) {
+		if _, err := db.SetSessionArchived(
+			ctx,
+			workspace,
+			child,
+			false,
+		); !errors.Is(
+			err,
+			store.ErrSubagentUnarchiveParentArchived,
+		) {
 			t.Fatalf("restore child under archived parent = %v", err)
 		}
 		if _, err := db.SetSessionArchived(ctx, workspace, parent, false); err != nil {
@@ -3735,7 +3758,6 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 			t.Fatalf("parent restore left child archived: %v, %v", at, err)
 		}
 	})
-
 }
 
 func TestGlobalDBSessionTree(t *testing.T) {

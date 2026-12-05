@@ -121,7 +121,11 @@ func TestGlobalDBSubagents(t *testing.T) {
 		if _, err := db.SetSessionArchived(ctx, workspace, "child-archived", true); err != nil {
 			t.Fatal(err)
 		}
-		if summaries, err := db.VisibleSubagentSummaries(ctx, []string{parent}); err != nil || summaries[parent].Total != 2 {
+		if summaries, err := db.VisibleSubagentSummaries(
+			ctx,
+			[]string{parent},
+		); err != nil ||
+			summaries[parent].Total != 2 {
 			t.Fatalf("active parent summary = %#v, %v", summaries, err)
 		}
 
@@ -152,10 +156,13 @@ func TestGlobalDBSubagents(t *testing.T) {
 		if _, err := db.SetSessionArchived(ctx, workspace, parent, true); err != nil {
 			t.Fatal(err)
 		}
-		if summaries, err := db.VisibleSubagentSummaries(ctx, []string{parent}); err != nil || summaries[parent].Total != 3 {
+		if summaries, err := db.VisibleSubagentSummaries(
+			ctx,
+			[]string{parent},
+		); err != nil ||
+			summaries[parent].Total != 3 {
 			t.Fatalf("archived parent summary = %#v, %v", summaries, err)
 		}
-
 	})
 
 	t.Run("Should release a wait once a wait-mode child returned its result", func(t *testing.T) {

@@ -57,7 +57,10 @@ func (h *BaseHandlers) respondSubagentMutation(c *gin.Context, row *session.Suba
 	c.JSON(http.StatusOK, contract.SubagentFromDomain(row))
 }
 
-func (h *BaseHandlers) subagentMutationActor(c *gin.Context, workspaceID, operation string) (session.SubagentActor, bool) {
+func (h *BaseHandlers) subagentMutationActor(
+	c *gin.Context,
+	workspaceID, operation string,
+) (session.SubagentActor, bool) {
 	credentials := agentCallerCredentialsFromRequest(c)
 	if !hasAgentCallerIdentityCredentials(credentials) {
 		return session.SubagentActor{Kind: session.SubagentActorOperator}, true
@@ -79,8 +82,20 @@ func (h *BaseHandlers) subagentMutationActor(c *gin.Context, workspaceID, operat
 }
 
 func isSubagentActionConflict(err error) bool {
-	return errors.Is(err, store.ErrSubagentArchiveRequiresSettled) ||
-		errors.Is(err, store.ErrSubagentUnarchiveParentArchived) ||
-		errors.Is(err, store.ErrSubagentNotArchivable) ||
-		errors.Is(err, store.ErrSubagentNotRenamable)
+	return subagentActionErrorCode(err) != ""
+}
+
+func subagentActionErrorCode(err error) string {
+	switch {
+	case errors.Is(err, store.ErrSubagentArchiveRequiresSettled):
+		return "subagent_archive_requires_settled"
+	case errors.Is(err, store.ErrSubagentUnarchiveParentArchived):
+		return "subagent_unarchive_parent_archived"
+	case errors.Is(err, store.ErrSubagentNotArchivable):
+		return "subagent_not_archivable"
+	case errors.Is(err, store.ErrSubagentNotRenamable):
+		return "subagent_not_renamable"
+	default:
+		return ""
+	}
 }
