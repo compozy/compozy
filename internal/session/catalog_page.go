@@ -93,11 +93,15 @@ type ListQuery struct {
 	Limit           int
 	SkipTotal       bool
 	SkipDecorations bool
+	// IncludeAncestors adds matching hierarchy context to a decorated page.
+	IncludeAncestors bool
 }
 
 // ListPage contains one bounded public session catalog result.
 type ListPage struct {
-	Sessions   []*Info
+	Sessions []*Info
+	// Ancestors provides missing parents outside the ranked page.
+	Ancestors  []*Info
 	NextCursor string
 	HasMore    bool
 	Total      int
@@ -228,18 +232,10 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 	}
 	page.Sessions = projectSessionCatalogPage(candidates, activeByID)
 	if !normalized.SkipDecorations {
-		m.decorateMCPAuthorities(ctx, page.Sessions, nil)
-		if err := m.populateCatalogRelations(
-			ctx,
-			normalized,
-			page.Sessions,
-			activeByID,
-			repositoryKeys,
-			defaultBranches,
-		); err != nil {
+		page.Placements = pageSessionPlacements(candidates, placements)
+		if err := m.decorateCatalogPage(ctx, normalized, durableQuery, activeByID, activeMatches, &page); err != nil {
 			return ListPage{}, err
 		}
-		page.Placements = pageSessionPlacements(candidates, placements)
 	}
 	if page.HasMore && len(candidates) > 0 {
 		page.NextCursor, err = encodeSessionListCursor(

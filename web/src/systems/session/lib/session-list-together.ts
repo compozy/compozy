@@ -2,6 +2,7 @@ import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
+import { withCatalogAncestors } from "./session-catalog-ancestors";
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import { getSessionDisplayTitle } from "./session-display-title";
 import { sessionBadgeSignal } from "./session-badge";
@@ -19,6 +20,8 @@ import type { SessionPayload } from "../types";
 export interface TogetherFlatPageEntry {
   source: ComputerSessionsSource;
   sessions: readonly SessionPayload[];
+  /** Present when this read includes hierarchy context, even if the page has none. */
+  ancestors?: readonly SessionPayload[];
   hasMore: boolean;
   nextCursor: string | null;
 }
@@ -154,10 +157,22 @@ export function mergeTogetherFlatRows(
     }
   }
   rows.sort((left, right) => compareTogetherRows(left, right, sort));
-  const frontier = nextTogetherPage(entries, sort);
-  if (!frontier?.tail) return rows;
-  const tail = frontier.tail;
-  return rows.filter(row => compareTogetherRows(row, tail, sort) <= 0);
+  const tail = nextTogetherPage(entries, sort)?.tail;
+  const deferred = tail ? rows.findIndex(row => compareTogetherRows(row, tail, sort) > 0) : -1;
+  const visible = deferred === -1 ? rows : rows.slice(0, deferred);
+  const hierarchyEntries = entries.filter(entry => entry.ancestors !== undefined);
+  if (hierarchyEntries.length === 0) return visible;
+  const context = hierarchyEntries.flatMap(entry =>
+    (entry.ancestors ?? []).map(session => ({
+      session,
+      computerId: entry.source.key,
+      computerName: entry.source.name,
+      offline: entry.source.read === "offline",
+    }))
+  );
+  // A parent can be ranked on its own computer's page and deferred by the shared frontier.
+  if (deferred !== -1) context.push(...rows.slice(deferred));
+  return withCatalogAncestors(visible, context, row => row.session);
 }
 
 function compareTogetherRows(
@@ -202,7 +217,7 @@ export function buildTogetherComputerMap(
       offline: entry.source.read === "offline",
       canOperate: entry.source.canOperate,
     };
-    for (const session of entry.sessions) {
+    for (const session of [...entry.sessions, ...(entry.ancestors ?? [])]) {
       map.set(sessionRowKey({ computerId: entry.source.key, sessionId: session.id }), info);
     }
   }

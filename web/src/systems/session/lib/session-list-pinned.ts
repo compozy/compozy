@@ -58,8 +58,9 @@ export function sessionListHasPinnedRows(view: {
  * operator's Pinned order (a new pin on top).
  */
 export function sessionListPinnedFilters(groupFilters: SessionListFilters): SessionListFilters {
+  const { include_ancestors: _ancestors, ...filters } = groupFilters;
   return {
-    ...groupFilters,
+    ...filters,
     pinned: "only",
     sort: "pinned",
     limit: SESSION_LIST_PINNED_LIMIT,
