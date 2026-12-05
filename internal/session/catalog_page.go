@@ -87,17 +87,19 @@ type ListQuery struct {
 	Archive              store.SessionArchiveFilter
 	Later                store.SessionLaterFilter
 	// Pinned narrows the read to pinned sessions or leaves them out; empty includes them.
-	Pinned          store.SessionPinnedFilter
-	Sort            string
-	Cursor          string
-	Limit           int
-	SkipTotal       bool
-	SkipDecorations bool
+	Pinned           store.SessionPinnedFilter
+	Sort             string
+	Cursor           string
+	Limit            int
+	SkipTotal        bool
+	SkipDecorations  bool
+	IncludeAncestors bool
 }
 
 // ListPage contains one bounded public session catalog result.
 type ListPage struct {
 	Sessions   []*Info
+	Ancestors  []*Info
 	NextCursor string
 	HasMore    bool
 	Total      int
