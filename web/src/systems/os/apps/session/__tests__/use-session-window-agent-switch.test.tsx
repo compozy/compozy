@@ -354,6 +354,35 @@ describe("useSessionWindowAgentSwitch", () => {
     }
   );
 
+  it("Should keep offering the created session when a later send is refused for its files", async () => {
+    const child = continuedSessionFixture(source, "codex");
+    const { result, openInThisWindow } = renderSwitch({
+      result: { status: 422, error: "provider not authenticated", child_session_id: child.id },
+      committedChild: child,
+    });
+
+    act(() => result.current.agentSwitch.selectAgent("codex"));
+    await act(async () => {
+      await result.current.submitInterceptor.submit({ text: "Implement", attachmentCount: 0 });
+    });
+    let cleared: boolean | undefined;
+    await act(async () => {
+      cleared = await result.current.submitInterceptor.submit({
+        text: "Implement",
+        attachmentCount: 1,
+      });
+    });
+
+    expect(cleared).toBe(false);
+    const refusal = vi.mocked(toast.error).mock.calls.at(-1);
+    expect(refusal?.[0]).toBe("Files can't go to another agent yet. Send the message alone.");
+    const action = (refusal?.[1] as { action?: { label: string; onClick: () => void } }).action;
+    expect(action?.label).toBe("Open new session");
+    act(() => action?.onClick());
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
+    expect(openInThisWindow.mock.calls[0]?.[0].id).toBe(child.id);
+  });
+
   it("Should clear only the created session's quote when a retry replays that session", async () => {
     const child = continuedSessionFixture(source, "codex");
     const { result, openInThisWindow } = renderSwitch({

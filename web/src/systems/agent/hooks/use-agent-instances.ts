@@ -84,7 +84,7 @@ export function invalidateAgentInstances(queryClient: QueryClient, computerId?: 
 
 function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
   const remote = isRemoteComputerId(computerId);
-  const { key, names: localNames } = useProfilePerProfileScope();
+  const { key, names: localNames, listPending, listFailed } = useProfilePerProfileScope();
   const remoteProfiles = useProfiles(enabled && remote, remote ? computerId : undefined);
   const names = remote ? (remoteProfiles.data ?? []).map(profile => profile.name) : localNames;
   const viewKey = remote ? "remote-all" : key;
@@ -92,32 +92,40 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
     ...agentInstancesOptions(viewKey, names, computerId),
     enabled: enabled && names.length > 0,
   });
+  // An empty profile list settles the read only once that list answered or failed.
+  const profileListSettled = remote
+    ? remoteProfiles.data !== undefined || remoteProfiles.isError
+    : !listPending;
+  const profileListFailed = remote
+    ? remoteProfiles.isError && remoteProfiles.data === undefined
+    : listFailed;
   return {
     query,
-    settled:
-      !enabled ||
-      !query.isPending ||
-      (names.length === 0 &&
-        (!remote || remoteProfiles.data !== undefined || remoteProfiles.isError)),
+    settled: !enabled || !query.isPending || (names.length === 0 && profileListSettled),
+    /** No instances because a read failed: the list of profiles, or the instances themselves. */
+    failed:
+      enabled &&
+      query.data === undefined &&
+      (query.isError || (names.length === 0 && profileListFailed)),
   };
 }
 
 /**
  * The instances with whether their read has settled: answered, failed, or never enabled. Surfaces
  * that act on an instance's profile wait for this rather than treating "not loaded" as "none".
- * `failed` is true while a failed read left no instances: the empty list then means "unknown",
- * never "none".
+ * `failed` is true while a failed read (the profile list or the instances) left no instances: the
+ * empty list then means "unknown", never "none".
  */
 export function useAgentInstancesState(computerId?: ComputerId): {
   instances: readonly AgentInstancePayload[];
   settled: boolean;
   failed: boolean;
 } {
-  const { query, settled } = useAgentInstancesRead(computerId);
+  const { query, settled, failed } = useAgentInstancesRead(computerId);
   return {
     instances: query.data?.instances ?? NO_INSTANCES,
     settled,
-    failed: query.isError && query.data === undefined,
+    failed,
   };
 }
 

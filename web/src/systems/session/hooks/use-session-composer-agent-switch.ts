@@ -105,28 +105,21 @@ export function useSessionComposerAgentSwitch({
     }
   };
 
-  /**
-   * Shows a refusal. Once a request created a session, every later refusal offers to open it,
-   * with the quote that request carried: a quote staged for a later retry never went there.
-   */
-  const refuse = (
-    error: unknown,
-    committed: { childSessionId: string; quote: TerminalQuote | null } | null,
-    sentQuote: TerminalQuote | null
+  /** The session an earlier request of this switch created, with the quote that request carried. */
+  const committed = armed?.committedChildId
+    ? { childSessionId: armed.committedChildId, quote: armed.committedQuote }
+    : null;
+
+  /** Shows a refusal; once a request created a session, the toast offers to open it. */
+  const report = (
+    message: string,
+    created: { childSessionId: string; quote: TerminalQuote | null } | null
   ) => {
-    let opened = committed;
-    if (error instanceof SessionDeriveCommittedError) {
-      store.trigger.childCommitted({ childSessionId: error.childSessionId, quote: sentQuote });
-      opened ??= { childSessionId: error.childSessionId, quote: sentQuote };
-    }
-    const failure = error instanceof Error ? sessionDeriveFailureText(error) : "";
-    if (failure === null) return;
-    const message = failure || SESSION_COMPOSER_SWITCH_FAILED;
-    if (!opened) {
+    if (!created) {
       toast.error(message);
       return;
     }
-    const { childSessionId, quote } = opened;
+    const { childSessionId, quote } = created;
     toast.error(message, {
       description: SESSION_COMPOSER_SWITCH_COMMITTED,
       action: {
@@ -134,6 +127,21 @@ export function useSessionComposerAgentSwitch({
         onClick: () => void openCommittedChild(childSessionId, quote),
       },
     });
+  };
+
+  /**
+   * Shows a failed request. The first created session stays offered, with the quote its request
+   * carried: a quote staged for a later retry never went there.
+   */
+  const refuse = (error: unknown, sentQuote: TerminalQuote | null) => {
+    let created = committed;
+    if (error instanceof SessionDeriveCommittedError) {
+      store.trigger.childCommitted({ childSessionId: error.childSessionId, quote: sentQuote });
+      created ??= { childSessionId: error.childSessionId, quote: sentQuote };
+    }
+    const failure = error instanceof Error ? sessionDeriveFailureText(error) : "";
+    if (failure === null) return;
+    report(failure || SESSION_COMPOSER_SWITCH_FAILED, created);
   };
 
   const submit = async ({
@@ -145,7 +153,7 @@ export function useSessionComposerAgentSwitch({
   }): Promise<boolean> => {
     if (!target || !armed) return false;
     if (attachmentCount > 0) {
-      toast.error(SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED);
+      report(SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED, committed);
       return false;
     }
     const sentQuote = peekSessionTerminalQuote(session.id);
@@ -172,13 +180,7 @@ export function useSessionComposerAgentSwitch({
       land(child, child.id === armed.committedChildId ? armed.committedQuote : sentQuote);
       return true;
     } catch (error) {
-      refuse(
-        error,
-        armed.committedChildId
-          ? { childSessionId: armed.committedChildId, quote: armed.committedQuote }
-          : null,
-        sentQuote
-      );
+      refuse(error, sentQuote);
       return false;
     }
   };
