@@ -44,6 +44,24 @@ function pagedSubagentRows(pages: readonly SubagentListResponse[] | undefined): 
   return [...rows.values()];
 }
 
+interface BranchPageRead {
+  isSuccess: boolean;
+  hasNextPage: boolean;
+  isFetchedAfterMount: boolean;
+  isFetching: boolean;
+}
+
+/**
+ * Whether the branch holds the parent's whole roster, and whether that roster may reconcile the
+ * selection. Only a roster this branch read is current: cached pages, and a refetch still in
+ * flight, can predate rows the selection already holds.
+ */
+function branchRosterRead(usesLiveRoster: boolean, read: BranchPageRead) {
+  if (usesLiveRoster) return { complete: true, current: true };
+  const complete = read.isSuccess && !read.hasNextPage;
+  return { complete, current: complete && read.isFetchedAfterMount && !read.isFetching };
+}
+
 function visibleSubagentRows(
   loaded: readonly SubagentView[],
   limit: number,
@@ -99,7 +117,7 @@ export function useSessionSubagentBranch(
   const loaded = sortSubagentsByUrgency(
     liveRows ?? pagedSubagentRows(scoped ? query.data?.pages : undefined)
   );
-  const complete = usesLiveRoster || (query.isSuccess && !hasNextPage);
+  const { complete, current } = branchRosterRead(usesLiveRoster, query);
   const { rows, shown, remaining, allLoadedActive } = visibleSubagentRows(
     loaded,
     limit,
@@ -107,9 +125,6 @@ export function useSessionSubagentBranch(
     complete
   );
   const failed = readPages && isError;
-  // Only a roster this branch read is current. Cached pages, and a refetch still in flight, can
-  // predate rows the selection already holds, so they reconcile nothing.
-  const current = usesLiveRoster || (query.isFetchedAfterMount && !isFetching);
   // Every loaded row is active, so the next page may hold more active work.
   const activeTail = !usesLiveRoster && allLoadedActive;
   // Wait for any read in flight: fetchNextPage would cancel a first-page refetch.
@@ -124,7 +139,7 @@ export function useSessionSubagentBranch(
     loading: !usesLiveRoster && query.isLoading && !failed,
     loadingMore: isFetchingNextPage,
     failed,
-    roster: scoped && complete && current ? loaded : null,
+    roster: scoped && current ? loaded : null,
     showMore: () => {
       const next = shown + SUBAGENT_BRANCH_PAGE_SIZE;
       setLimit(next);
