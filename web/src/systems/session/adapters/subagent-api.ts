@@ -238,7 +238,8 @@ export async function findSubagentForChildSession(
 // The row a failed delete resolved, by child session, so a retry reuses it without a roster read.
 const resolvedRows = new Map<string, string>();
 
-const isRowGone = (error: unknown) =>
+/** The daemon no longer holds the roster row (`404 subagent_not_found`). */
+export const isSubagentRowGone = (error: unknown) =>
   error instanceof SessionApiError && error.status === 404 && error.code === "subagent_not_found";
 
 /** Deletes a resolved row and remembers it only while a retry can still delete it. */
@@ -251,7 +252,7 @@ async function deleteResolvedRow(
     await deleteSubagent(...request);
     resolvedRows.delete(key);
   } catch (error) {
-    if (isRowGone(error)) resolvedRows.delete(key);
+    if (isSubagentRowGone(error)) resolvedRows.delete(key);
     else resolvedRows.set(key, subagentId);
     throw error;
   }
@@ -287,7 +288,7 @@ export async function deleteSubagentOfChildSession(
       return true;
     } catch (error) {
       // A row deleted elsewhere since the last try: resolve the child again below.
-      if (!isRowGone(error)) throw error;
+      if (!isSubagentRowGone(error)) throw error;
     }
   }
   const row = await findSubagentForChildSession(

@@ -9,6 +9,7 @@ import {
   archiveSubagent,
   cancelSubagent,
   deleteSubagent,
+  isSubagentRowGone,
   unarchiveSubagent,
 } from "../adapters/subagent-api";
 import { sessionKeys } from "../lib/query-keys";
@@ -94,7 +95,8 @@ export function refreshSubagentParents(
 
 /**
  * Runs one verb over the entries with the session batch runner's lanes and per-row receipts. A
- * `covered` row is done without a request: its parent's own verb already acted on it.
+ * `covered` row is done without a request: its parent's own verb already acted on it. A `goneIsDone`
+ * row is done when the daemon no longer holds its roster row: an earlier verb already removed it.
  */
 export function runSubagentBatch({
   verb,
@@ -102,6 +104,7 @@ export function runSubagentBatch({
   previous = [],
   onProgress = () => {},
   covered,
+  goneIsDone,
   processes,
 }: {
   verb: SubagentVerb;
@@ -109,6 +112,7 @@ export function runSubagentBatch({
   previous?: readonly SessionBatchResult[];
   onProgress?: (results: readonly SessionBatchResult[]) => void;
   covered?: (entry: SubagentSelectionEntry) => boolean;
+  goneIsDone?: (entry: SubagentSelectionEntry) => boolean;
   /** A delete's confirmed process answer. */
   processes?: SessionProcessPolicy;
 }): Promise<SessionBatchResult[]> {
@@ -124,6 +128,7 @@ export function runSubagentBatch({
       try {
         await runSubagentVerb(verb, entry, processes);
       } catch (error) {
+        if (goneIsDone?.(entry) && isSubagentRowGone(error)) return;
         throw new Error(subagentActionErrorMessage(error, SUBAGENT_FAILED[verb]));
       }
     },

@@ -24,6 +24,8 @@ export const SUBAGENT_DELETE_WITHHELD =
 interface DeleteRunOptions {
   skip?: EntryTest;
   covered?: EntryTest;
+  /** Done when the daemon no longer holds the row: an earlier delete already removed it. */
+  goneIsDone?: EntryTest;
   /** The confirmed process answer; omitted keeps the daemon default. */
   processes?: SessionProcessPolicy;
 }
@@ -93,7 +95,7 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
   const publish = (next: readonly SessionBatchResult[]) =>
     store.trigger.resultsChanged({ results: next });
 
-  const run = async ({ skip, covered, processes }: DeleteRunOptions = {}): Promise<
+  const run = async ({ skip, covered, goneIsDone, processes }: DeleteRunOptions = {}): Promise<
     SessionBatchResult[]
   > => {
     const latest = current();
@@ -108,6 +110,7 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
         previous: latest.results,
         onProgress: publish,
         covered,
+        goneIsDone,
         ...(processes ? { processes } : {}),
       });
       publish(next);
@@ -141,7 +144,9 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
     const sessionResults = await runSessions(withheld);
     if (!sessionResults) return null;
     const deletedParents = doneIds(sessionResults);
-    // A family member whose root failed still has its parent: it deletes on its own route.
+    // A family member whose root failed deletes on its own route. A partial tree delete may have
+    // taken its parent, and that cascade its roster row: a row the daemon no longer holds is done,
+    // and the root's own Retry deletes whatever is left of the tree.
     // A row that just failed waits for the operator's Retry, beside its withheld parent.
     const subagentResults = await run({
       skip: entry => failed.has(entry.key),
@@ -149,6 +154,7 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
         const root = familyRootOf(trees, entry);
         return root !== null && deletedParents.has(root);
       },
+      goneIsDone: inFamily,
       processes,
     });
     return { results: sessionResults, subagentResults };

@@ -1513,6 +1513,50 @@ describe("session actions", () => {
       expect(selectionChanged).toHaveBeenLastCalledWith([]);
     });
 
+    // Invariant: a tree delete that fails part way can take a covered subagent's parent, and with
+    // it the subagent's roster row. That row is then deleted, not a Retry: only the root stays.
+    it("Should count a subagent removed by a partial tree delete as deleted", async () => {
+      const subagentChild = { ...createdSession, id: "sub-child" };
+      vi.mocked(listSessionDescendants).mockImplementation(async (_workspace, id) =>
+        id === createdSession.id ? [child, subagentChild] : []
+      );
+      vi.mocked(deleteSessionTree).mockRejectedValue(new Error("A tree member is busy"));
+      vi.mocked(deleteSubagent).mockRejectedValue(
+        new SessionApiError("Subagent not found", 404, undefined, { code: "subagent_not_found" })
+      );
+      const scope = {
+        workspaceId: createdSession.workspace_id ?? "",
+        sessionId: child.id,
+        profile: createdSession.profile_name,
+      };
+      const entry = {
+        key: subagentSelectionKey(scope, "sub-1"),
+        subagent: {
+          id: "sub-1",
+          origin: "delegated",
+          status: "completed",
+          child_session_id: subagentChild.id,
+        } as SubagentView,
+        scope,
+      };
+      const selectionChanged = vi.fn();
+      const { result } = renderHook(() => useSessionLifecycleActions(), {
+        wrapper: createWrapper(treeClient()),
+      });
+      act(() => result.current.actions.onDeleteMany?.([createdSession], selectionChanged, [entry]));
+      await waitFor(() => expect(result.current.deleteDialog.childSessions?.pending).toBe(false));
+      act(() => result.current.deleteDialog.childSessions?.onIncludedChange(true));
+      act(() => result.current.deleteDialog.onConfirm());
+
+      await waitFor(() => expect(selectionChanged).toHaveBeenCalled());
+      expect(deleteSubagent).toHaveBeenCalledOnce();
+      expect(result.current.deleteDialog.subagents?.results).toEqual([
+        { id: entry.key, status: "done" },
+      ]);
+      expect(selectionChanged).toHaveBeenLastCalledWith([createdSession.id]);
+      expect(result.current.deleteDialog.open).toBe(true);
+    });
+
     it("counts a child's processes only while children are included, subagents too", async () => {
       const subagent = withSessionProcessSummary({
         ...createdSession,
