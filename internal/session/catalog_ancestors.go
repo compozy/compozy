@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -44,14 +45,16 @@ func (m *Manager) addCatalogAncestors(
 	for _, row := range page.Sessions {
 		seen[row.ID] = struct{}{}
 	}
-	pager := m.sessionCatalog.(store.SessionCatalogPager)
-	query.After, query.SkipTotal = nil, true
+	ids := missingCatalogParentIDs(page.Sessions, seen)
+	if len(ids) == 0 {
+		return nil
+	}
+	reader, ok := m.sessionCatalog.(store.SessionCatalogAncestorReader)
+	if !ok {
+		return errors.New("session: catalog ancestor reader is required")
+	}
 	if filter.ExcludeInstanceMain {
 		query.ExcludeIDs = filter.InstanceMainIDs
-	}
-	query.IncludeIDs = missingCatalogParentIDs(page.Sessions, seen)
-	if len(query.IncludeIDs) == 0 {
-		return nil
 	}
 	activeMatchesByID := make(map[string]*store.SessionInfo, len(activeMatches))
 	for index := range activeMatches {
@@ -59,19 +62,18 @@ func (m *Manager) addCatalogAncestors(
 		activeMatchesByID[row.ID] = row
 	}
 	for range maxCatalogAncestorHops {
-		if len(query.IncludeIDs) == 0 {
+		if len(ids) == 0 {
 			break
 		}
-		query.Limit = len(query.IncludeIDs)
-		durable, err := pager.PageSessions(ctx, query)
+		durable, err := reader.SessionCatalogAncestors(ctx, query, ids)
 		if err != nil {
 			return fmt.Errorf("session: read catalog ancestors: %w", err)
 		}
-		rows := slices.DeleteFunc(durable.Sessions, func(row store.SessionInfo) bool {
+		rows := slices.DeleteFunc(durable, func(row store.SessionInfo) bool {
 			_, live := activeByID[row.ID]
 			return live
 		})
-		for _, id := range query.IncludeIDs {
+		for _, id := range ids {
 			if row := activeMatchesByID[id]; row != nil {
 				rows = append(rows, *row)
 			}
@@ -89,7 +91,7 @@ func (m *Manager) addCatalogAncestors(
 		}
 		maps.Copy(page.Placements, placements)
 		page.Ancestors = append(page.Ancestors, frontier...)
-		query.IncludeIDs = missingCatalogParentIDs(frontier, seen)
+		ids = missingCatalogParentIDs(frontier, seen)
 	}
 	return nil
 }

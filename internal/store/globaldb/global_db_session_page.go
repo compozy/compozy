@@ -197,12 +197,8 @@ func querySessionCatalogRows(
 	baseWhere []string,
 	baseArgs []any,
 ) (sessions []store.SessionInfo, err error) {
-	where, args, err := appendSessionCatalogIncludedIDs(
-		append([]string(nil), baseWhere...), append([]any(nil), baseArgs...), query.IncludeIDs,
-	)
-	if err != nil {
-		return nil, err
-	}
+	where := append([]string(nil), baseWhere...)
+	args := append([]any(nil), baseArgs...)
 	if query.After != nil {
 		cursorClause, cursorArgs := sessionCatalogCursorClause(query.Sort, *query.After)
 		where = append(where, cursorClause)
@@ -371,17 +367,6 @@ func sessionCatalogPageFilters(
 		return nil, nil, err
 	}
 	return where, args, nil
-}
-
-func appendSessionCatalogIncludedIDs(where []string, args []any, ids []string) ([]string, []any, error) {
-	if len(ids) == 0 {
-		return where, args, nil
-	}
-	encoded, err := json.Marshal(ids)
-	if err != nil {
-		return nil, nil, fmt.Errorf("store: encode session catalog ids: %w", err)
-	}
-	return append(where, "id IN (SELECT CAST(value AS TEXT) FROM json_each(?))"), append(args, string(encoded)), nil
 }
 
 func appendSessionArchiveFilter(

@@ -104,11 +104,9 @@ type SessionCatalogPageQuery struct {
 	Sort                 string
 	Limit                int
 	After                *SessionCatalogPosition
-	// IncludeIDs restricts the ranked row read to these IDs for context hydration.
-	IncludeIDs          []string
-	ExcludeIDs          []string
-	ExcludeSessionTypes []string
-	ExcludeSpawnRoles   []string
+	ExcludeIDs           []string
+	ExcludeSessionTypes  []string
+	ExcludeSpawnRoles    []string
 }
 
 // Validate ensures the durable query is bounded and its anchor is usable.
@@ -200,6 +198,11 @@ type SessionCatalogPage struct {
 // SessionCatalogPager exposes the bounded catalog read used by public session lists.
 type SessionCatalogPager interface {
 	PageSessions(ctx context.Context, query SessionCatalogPageQuery) (SessionCatalogPage, error)
+}
+
+// SessionCatalogAncestorReader reads matching parents by exact ID outside the page cursor.
+type SessionCatalogAncestorReader interface {
+	SessionCatalogAncestors(ctx context.Context, query SessionCatalogPageQuery, ids []string) ([]SessionInfo, error)
 }
 
 // SessionAutomationRunCandidate is one live hierarchy member the
