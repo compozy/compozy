@@ -1,6 +1,7 @@
 import { createStoreLogic } from "@xstate/store";
 
 import type { SubagentView } from "../components/subagents/types";
+import type { SessionBatchResult } from "../lib/session-batch";
 import type { SubagentActionScope, SubagentSelectionEntry } from "../lib/subagent-selection";
 
 export type { SubagentActionScope } from "../lib/subagent-selection";
@@ -28,6 +29,10 @@ interface SubagentActionsContext {
   renaming: PendingSubagentDelete | null;
   /** The last rename refusal, shown in the open dialog. */
   renameFailure: string | null;
+  /** A selection batch is running; one at a time. */
+  batching: boolean;
+  /** The open selection delete's receipts, by selection key. */
+  batchResults: readonly SessionBatchResult[];
 }
 
 const closed: SubagentActionsContext = {
@@ -36,11 +41,13 @@ const closed: SubagentActionsContext = {
   failure: null,
   renaming: null,
   renameFailure: null,
+  batching: false,
+  batchResults: [],
 };
 
 /**
- * The rail's subagent confirmation state. One store per list host, above the
- * threads, so a dialog survives the branch whose row opened it.
+ * The rail's subagent confirmation and batch state. One store per list host, above the
+ * threads, so a dialog and its receipts survive the branch whose row opened it.
  */
 export const sessionSubagentActionsLogic = createStoreLogic({
   context: (): SubagentActionsContext => closed,
@@ -56,9 +63,22 @@ export const sessionSubagentActionsLogic = createStoreLogic({
       pending: null,
       pendingMany,
       failure: null,
+      batchResults: [],
     }),
     deleteFailed: (context, { failure }: { failure: string | null }) => ({ ...context, failure }),
-    deleteClosed: context => ({ ...context, pending: null, pendingMany: null, failure: null }),
+    deleteClosed: context => ({
+      ...context,
+      pending: null,
+      pendingMany: null,
+      failure: null,
+      batchResults: [],
+    }),
+    batchStarted: context => ({ ...context, batching: true }),
+    batchProgressed: (context, { results }: { results: readonly SessionBatchResult[] }) => ({
+      ...context,
+      batchResults: results,
+    }),
+    batchSettled: context => ({ ...context, batching: false }),
     renameOpened: (context, { renaming }: { renaming: PendingSubagentDelete }) => ({
       ...context,
       renaming,

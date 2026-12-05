@@ -211,14 +211,17 @@ export async function findSubagentForChildSession(
 /**
  * Deletes a subagent's child session through its roster row, so the row leaves with it.
  * Resolves `false` when no delegated row names that child, or when the parent is gone (its
- * roster read answers 404); the caller then deletes the session itself.
+ * roster read answers 404); the caller then deletes the session itself. `deleteChildFirst`
+ * removes the child on another route before the row goes (the row route takes no tree or
+ * process answer).
  */
 export async function deleteSubagentOfChildSession(
   workspaceId: string,
   parentSessionId: string,
   childSessionId: string,
   profile: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  deleteChildFirst?: () => Promise<unknown>
 ): Promise<boolean> {
   const row = await findSubagentForChildSession(
     workspaceId,
@@ -231,6 +234,7 @@ export async function deleteSubagentOfChildSession(
     throw error;
   });
   if (!row) return false;
+  await deleteChildFirst?.();
   await deleteSubagent(workspaceId, row.subagent_id, profile, undefined, computerId);
   return true;
 }

@@ -10,8 +10,6 @@ import {
   archiveSessionTree,
   createSession,
   type CreateSessionParams,
-  deleteSession,
-  deleteSessionTree,
   renameSession,
   stopSession,
   unarchiveSession,
@@ -50,7 +48,7 @@ import { notifyUser } from "@/lib/user-feedback";
 import { useAbortableMutationRequest } from "./use-abortable-mutation-request";
 import { requireWorkspace } from "./session-action-workspace";
 import type { SessionProcessPolicy } from "../adapters/session-processes-api";
-import { deleteSubagentOfChildSession } from "../adapters/subagent-api";
+import { deleteSessionTarget, subagentParentOf } from "./session-delete-request";
 
 /** A captured session without a project belongs to User, unlike an absent UI selection. */
 function sessionOwnerWorkspace(workspaceId: string | null | undefined): string {
@@ -276,13 +274,6 @@ export interface DeleteSessionParams extends SessionActionTarget {
   lineage?: SessionPayload["lineage"];
 }
 
-/** The parent a subagent child session is delegated from; `null` for every other session. */
-function subagentParentOf(lineage: SessionPayload["lineage"] | undefined): string | null {
-  return lineage?.spawn_role === "subagent" && lineage.parent_session_id
-    ? lineage.parent_session_id
-    : null;
-}
-
 /** Deletes the captured owner-scoped target and reconciles detail, catalog, and attention caches. */
 export function useDeleteSession(
   options: { onDeleteSuccess?: (session: SessionActionTarget) => void | Promise<void> } = {}
@@ -299,47 +290,14 @@ export function useDeleteSession(
       lineage,
       ...session
     }: DeleteSessionParams) => {
-      const workspaceId = sessionOwnerWorkspace(session.workspace_id);
-      const remote = isRemoteComputerId(computerId);
-      // Deleting the child session alone would leave an orphan roster row (risk 3 in the audit).
-      const subagentParent = subagentParentOf(lineage);
-      if (
-        subagentParent &&
-        (await deleteSubagentOfChildSession(
-          workspaceId,
-          subagentParent,
-          session.id,
-          session.profile_name,
-          remote ? computerId : undefined
-        ))
-      )
-        return;
-      if (descendants) {
-        return remote
-          ? deleteSessionTree(
-              workspaceId,
-              session.id,
-              session.profile_name,
-              undefined,
-              processes,
-              computerId
-            )
-          : deleteSessionTree(workspaceId, session.id, session.profile_name, undefined, processes);
-      }
-      // Omitted keeps the processes, the daemon default, so only an answer is sent.
-      if (remote) {
-        return deleteSession(
-          workspaceId,
-          session.id,
-          session.profile_name,
-          undefined,
-          processes,
-          computerId
-        );
-      }
-      return processes
-        ? deleteSession(workspaceId, session.id, session.profile_name, undefined, processes)
-        : deleteSession(workspaceId, session.id, session.profile_name);
+      // A subagent's child session deletes through its roster row, with the answers given.
+      await deleteSessionTarget({
+        workspaceId: sessionOwnerWorkspace(session.workspace_id),
+        session: { ...session, lineage },
+        processes,
+        tree: Boolean(descendants),
+        computerId,
+      });
     },
     onMutate: async ({ id, workspace_id, computerId }) => {
       const deleteWorkspaceId = sessionOwnerWorkspace(workspace_id);

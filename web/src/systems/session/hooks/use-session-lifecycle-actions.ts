@@ -277,9 +277,10 @@ export function useSessionLifecycleActions(
         ? deleteTarget.sessions.filter(session => failedIds.has(sessionRowKeyFor(session)))
         : deleteTarget.sessions;
     // The selection's subagents delete through their own route, each before its parent.
-    const settled = await subagentDeletes.aroundSessions(trees, () =>
-      runBatch("delete", targets, batchResults, deletePolicy.current, readErrors, trees)
-    );
+    const settled = await subagentDeletes.aroundSessions(trees, withheld => {
+      const errors = new Map([...(readErrors ?? []), ...withheld]);
+      return runBatch("delete", targets, batchResults, deletePolicy.current, errors, trees);
+    });
     if (!settled) return;
     const { results, subagentResults } = settled;
     const doneKeys = new Set(

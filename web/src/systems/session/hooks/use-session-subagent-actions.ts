@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
-import { use, useCallback, useState } from "react";
+import { use, useCallback } from "react";
 
 import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
 import { toast } from "@compozy/ui";
@@ -115,12 +115,14 @@ export function useSessionSubagentActions(
   const drawer = use(SubagentDrawerContext);
   const queryClient = useQueryClient();
   const store = useStore(sessionSubagentActionsLogic);
-  const { pending, pendingMany, failure, renaming, renameFailure } = useSelector(
-    store,
-    snapshot => snapshot.context
+  const { pending, pendingMany, failure, renaming, renameFailure, batching, batchResults } =
+    useSelector(store, snapshot => snapshot.context);
+  // Guards read the store, not the render: two clicks before a render must not start two runs.
+  const batchRunning = useCallback(() => store.getSnapshot().context.batching, [store]);
+  const publishResults = useCallback(
+    (results: readonly SessionBatchResult[]) => store.trigger.batchProgressed({ results }),
+    [store]
   );
-  const [batchResults, setBatchResults] = useState<readonly SessionBatchResult[]>([]);
-  const [batching, setBatching] = useState(false);
 
   /** Rows that left the rail: out of the registry and the drawer. */
   const forgetRows = useCallback(
@@ -206,11 +208,10 @@ export function useSessionSubagentActions(
       entries: readonly SubagentSelectionEntry[],
       onSelectionChange?: (remainingKeys: readonly string[]) => void
     ) => {
-      if (entries.length === 0 || batching) return;
-      setBatchResults([]);
+      if (entries.length === 0 || batchRunning()) return;
       store.trigger.deleteManyOpened({ pendingMany: { entries, onSelectionChange } });
     },
-    [batching, store]
+    [batchRunning, store]
   );
 
   const deleting = deletion.isPending || (batching && pendingMany !== null);
@@ -221,27 +222,26 @@ export function useSessionSubagentActions(
       // The dialog owns the wait: a dismissal during the request would hide its outcome.
       if (deleting) return;
       store.trigger.deleteClosed();
-      setBatchResults([]);
     },
     [deleting, store]
   );
 
   /** Deletes the selection, or retries only its failures, and keeps the failed rows selected. */
   const confirmMany = () => {
-    if (!pendingMany || batching) return;
+    const current = store.getSnapshot().context;
+    const many = current.pendingMany;
+    if (!many || current.batching) return;
     const failed = new Set(
-      batchResults.flatMap(result => (result.status === "failed" ? [result.id] : []))
+      current.batchResults.flatMap(result => (result.status === "failed" ? [result.id] : []))
     );
     const targets =
-      failed.size > 0
-        ? pendingMany.entries.filter(entry => failed.has(entry.key))
-        : pendingMany.entries;
-    setBatching(true);
+      failed.size > 0 ? many.entries.filter(entry => failed.has(entry.key)) : many.entries;
+    store.trigger.batchStarted();
     void runSubagentBatch({
       verb: "delete",
       entries: targets,
-      previous: batchResults,
-      onProgress: setBatchResults,
+      previous: current.batchResults,
+      onProgress: publishResults,
     })
       .then(results => {
         const doneKeys = new Set(
@@ -254,14 +254,14 @@ export function useSessionSubagentActions(
         const remaining = results.flatMap(result =>
           result.status === "failed" ? [result.id] : []
         );
-        pendingMany.onSelectionChange?.(remaining);
+        many.onSelectionChange?.(remaining);
+        publishResults(results);
         if (remaining.length === 0) {
-          reportSubagentBatch("delete", results, pendingMany.entries);
+          reportSubagentBatch("delete", results, many.entries);
           store.trigger.deleteClosed();
-          setBatchResults([]);
         }
       })
-      .finally(() => setBatching(false));
+      .finally(() => store.trigger.batchSettled());
   };
 
   const onConfirm = () => {
@@ -316,13 +316,13 @@ export function useSessionSubagentActions(
       entries: readonly SubagentSelectionEntry[],
       onRemoved?: (keys: readonly string[]) => void
     ) => {
-      if (batching) return;
+      if (batchRunning()) return;
       const { eligible, skipped } = subagentSkips(verb, entries);
       if (eligible.length === 0) {
         reportSubagentBatch(verb, [], entries, skipped);
         return;
       }
-      setBatching(true);
+      store.trigger.batchStarted();
       void runSubagentBatch({ verb, entries: eligible })
         .then(results => {
           const doneKeys = new Set(
@@ -336,9 +336,9 @@ export function useSessionSubagentActions(
           } else refreshSubagentParents(queryClient, eligible);
           reportSubagentBatch(verb, results, entries, skipped);
         })
-        .finally(() => setBatching(false));
+        .finally(() => store.trigger.batchSettled());
     },
-    [batching, queryClient, settleRemoved]
+    [batchRunning, queryClient, settleRemoved, store]
   );
 
   const manyRows: readonly SubagentDeleteRow[] | undefined = pendingMany

@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useSelector, useStore } from "@xstate/store-react";
 
 import type { SessionBatchResult } from "../lib/session-batch";
 import type { SessionTrees } from "../lib/session-tree";
 import { subagentParentRowKey, type SubagentSelectionEntry } from "../lib/subagent-selection";
+import { sessionDeleteSubagentsLogic } from "../stores/session-delete-subagents-store";
 import { refreshSubagentParents, runSubagentBatch } from "./subagent-action-runner";
 
 const failedIds = (results: readonly SessionBatchResult[]) =>
@@ -14,12 +15,16 @@ const doneIds = (results: readonly SessionBatchResult[]) =>
 
 type EntryTest = (entry: SubagentSelectionEntry) => boolean;
 
+/** Why a selected parent stays when one of its selected subagents did not delete. */
+export const SUBAGENT_DELETE_WITHHELD =
+  "A selected subagent of this session was not deleted. Retry to delete both.";
+
 interface DeleteRunOptions {
   skip?: EntryTest;
   covered?: EntryTest;
 }
 
-/** The subagent half of a session delete confirmation, in the confirmation's own state. */
+/** The subagent half of a session delete confirmation; its state lives in the owning store. */
 export interface SessionDeleteSubagents {
   entries: readonly SubagentSelectionEntry[];
   results: readonly SessionBatchResult[];
@@ -37,10 +42,14 @@ export interface SessionDeleteSubagents {
    * A mixed delete in dependency order: each subagent goes before its parent, since a parent's
    * delete cascades its roster rows and leaves their child sessions behind. A subagent whose child
    * session is in its selected parent's included tree goes with that family delete instead.
+   * `withheld` names the parents whose subagent delete failed: they must not delete, since their
+   * cascade would drop the row a retry needs.
    */
   aroundSessions: (
     trees: SessionTrees | undefined,
-    runSessions: () => Promise<readonly SessionBatchResult[] | null | undefined>
+    runSessions: (
+      withheld: ReadonlyMap<string, Error>
+    ) => Promise<readonly SessionBatchResult[] | null | undefined>
   ) => Promise<{
     results: readonly SessionBatchResult[];
     subagentResults: readonly SessionBatchResult[];
@@ -54,27 +63,24 @@ export interface SessionDeleteSubagents {
  */
 export function useSessionDeleteSubagents(): SessionDeleteSubagents {
   const queryClient = useQueryClient();
-  const [entries, setEntries] = useState<readonly SubagentSelectionEntry[]>([]);
-  const [results, setResults] = useState<readonly SessionBatchResult[]>([]);
-  const [running, setRunning] = useState(false);
+  const store = useStore(sessionDeleteSubagentsLogic);
+  const { entries, results, running } = useSelector(store, snapshot => snapshot.context);
   // Two runs in one confirmation read the first run's receipts before a render shows them.
-  const latest = useRef<readonly SessionBatchResult[]>([]);
-
-  const publish = (next: readonly SessionBatchResult[]) => {
-    latest.current = next;
-    setResults(next);
-  };
+  const current = () => store.getSnapshot().context;
+  const publish = (next: readonly SessionBatchResult[]) =>
+    store.trigger.resultsChanged({ results: next });
 
   const run = async ({ skip, covered }: DeleteRunOptions = {}): Promise<SessionBatchResult[]> => {
-    const done = doneIds(latest.current);
-    const targets = entries.filter(entry => !done.has(entry.key) && !skip?.(entry));
-    if (targets.length === 0 || running) return [...latest.current];
-    setRunning(true);
+    const latest = current();
+    const done = doneIds(latest.results);
+    const targets = latest.entries.filter(entry => !done.has(entry.key) && !skip?.(entry));
+    if (targets.length === 0 || latest.running) return [...latest.results];
+    store.trigger.runStarted();
     try {
       const next = await runSubagentBatch({
         verb: "delete",
         entries: targets,
-        previous: latest.current,
+        previous: latest.results,
         onProgress: publish,
         covered,
       });
@@ -88,7 +94,7 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
       );
       return next;
     } finally {
-      setRunning(false);
+      store.trigger.runSettled();
     }
   };
 
@@ -97,12 +103,21 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
       (trees?.get(subagentParentRowKey(entry.scope)) ?? []).some(
         session => session.id === entry.subagent.child_session_id
       );
-    await run({ skip: inFamily });
-    const sessionResults = await runSessions();
+    const failed = new Set(failedIds(await run({ skip: inFamily })));
+    const withheld = new Map(
+      current().entries.flatMap(entry =>
+        failed.has(entry.key) && !inFamily(entry)
+          ? [[subagentParentRowKey(entry.scope), new Error(SUBAGENT_DELETE_WITHHELD)] as const]
+          : []
+      )
+    );
+    const sessionResults = await runSessions(withheld);
     if (!sessionResults) return null;
     const deletedParents = doneIds(sessionResults);
     // A family member whose parent failed still has its parent: it deletes on its own route.
+    // A row that just failed waits for the operator's Retry, beside its withheld parent.
     const subagentResults = await run({
+      skip: entry => failed.has(entry.key),
       covered: entry => inFamily(entry) && deletedParents.has(subagentParentRowKey(entry.scope)),
     });
     return { results: sessionResults, subagentResults };
@@ -113,14 +128,8 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
     results,
     running,
     failed: failedIds(results),
-    set: next => {
-      setEntries(next);
-      publish([]);
-    },
-    clear: () => {
-      setEntries([]);
-      publish([]);
-    },
+    set: next => store.trigger.entriesSet({ entries: next }),
+    clear: () => store.trigger.entriesSet({ entries: [] }),
     run,
     aroundSessions,
   };

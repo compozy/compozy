@@ -1802,9 +1802,22 @@ describe("profile-bound subagents", () => {
         )
       )
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    // A confirmed tree or process answer deletes the child on its own route between the two.
+    const requestsBeforeChildDelete: number[] = [];
+    const deleteChildFirst = vi.fn(async () => {
+      requestsBeforeChildDelete.push(vi.mocked(globalThis.fetch).mock.calls.length);
+    });
     await expect(
-      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-2", "design")
+      deleteSubagentOfChildSession(
+        WORKSPACE_ID,
+        "sess-001",
+        "child-2",
+        "design",
+        undefined,
+        deleteChildFirst
+      )
     ).resolves.toBe(true);
+    expect(requestsBeforeChildDelete).toEqual([1]);
     await expectFetchRequest({
       path: "/api/workspaces/ws_alpha/sessions/sess-001/subagents?all_profiles=true&origin=delegated&archived=include&limit=200",
     });
@@ -1816,8 +1829,16 @@ describe("profile-bound subagents", () => {
 
     mockJsonResponse({ subagents: [], next_cursor: null });
     await expect(
-      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-9", "design")
+      deleteSubagentOfChildSession(
+        WORKSPACE_ID,
+        "sess-001",
+        "child-9",
+        "design",
+        undefined,
+        deleteChildFirst
+      )
     ).resolves.toBe(false);
+    expect(deleteChildFirst).toHaveBeenCalledOnce();
     expect(globalThis.fetch).toHaveBeenCalledTimes(3);
   });
 
@@ -1835,11 +1856,19 @@ describe("profile-bound subagents", () => {
       deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-1", "design")
     ).rejects.toMatchObject({ status: 403 });
 
-    mockJsonResponse({ subagents: [{ subagent_id: "sub-1", child_session_id: "child-1" }] });
-    mockJsonResponse(
-      { code: "subagent_not_found", message: "Subagent not found" },
-      { status: 404 }
-    );
+    // One response per request: the roster read finds the row, the row delete answers 404.
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        json({ subagents: [{ subagent_id: "sub-1", child_session_id: "child-1" }] })
+      )
+      .mockResolvedValueOnce(
+        json({ code: "subagent_not_found", message: "Subagent not found" }, 404)
+      );
     await expect(
       deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-1", "design")
     ).rejects.toMatchObject({ status: 404, code: "subagent_not_found" });

@@ -94,8 +94,9 @@ import { moveSessionToLater, resumeSessionFromLater } from "../../adapters/sessi
 vi.mock("../../adapters/subagent-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../../adapters/subagent-api")>()),
   deleteSubagent: vi.fn(),
+  deleteSubagentOfChildSession: vi.fn(),
 }));
-import { deleteSubagent } from "../../adapters/subagent-api";
+import { deleteSubagent, deleteSubagentOfChildSession } from "../../adapters/subagent-api";
 import type { SubagentView } from "../../components/subagents/types";
 import { subagentSelectionKey } from "../../lib/subagent-selection";
 
@@ -144,6 +145,7 @@ import { toast } from "@compozy/ui";
 import { notifyUser } from "@/lib/user-feedback";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
+import { SUBAGENT_DELETE_WITHHELD } from "../use-session-delete-subagents";
 import { SESSION_SAME_SETUP_RUNTIME_FAILED, useSessionSameSetup } from "../use-session-same-setup";
 import type { SessionLifecycleActionHandlers } from "../session-lifecycle-types";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
@@ -899,6 +901,89 @@ describe("session actions", () => {
     expect(result.current.deleted).toBe(true);
     expect(result.current.otherDeleted).toBe(false);
   });
+
+  // Invariant: a subagent's child session deletes through its roster row with the confirmed
+  // answers. The tree and process choices reach the session route before the row goes; without
+  // an answer the row route deletes the child alone.
+  // Owner: session delete mutation; canonical suite: session actions.
+  it.each([
+    { name: "tree and process answers", descendants: [createdSession], processes: "terminate" },
+    { name: "process answer only", descendants: undefined, processes: "terminate" },
+    { name: "no answer", descendants: undefined, processes: undefined },
+  ] as const)(
+    "deletes a subagent's child session through its row with $name",
+    async ({ descendants, processes }) => {
+      const order: string[] = [];
+      vi.mocked(deleteSessionTree).mockImplementation(async () => {
+        order.push("session-route");
+      });
+      vi.mocked(deleteSession).mockImplementation(async () => {
+        order.push("session-route");
+      });
+      vi.mocked(deleteSubagentOfChildSession).mockImplementationOnce(
+        async (_workspace, _parent, _child, _profile, _computer, deleteChildFirst) => {
+          await deleteChildFirst?.();
+          order.push("row-route");
+          return true;
+        }
+      );
+      const target = {
+        ...createdSession,
+        id: "sess-subagent-child",
+        lineage: {
+          kind: "spawn" as const,
+          spawn_role: "subagent" as const,
+          parent_session_id: createdSession.id,
+          root_session_id: createdSession.id,
+          spawn_depth: 1,
+          auto_stop_on_parent: false,
+          notify_creator: false,
+          spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+          permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+        },
+      };
+      const { result } = renderHook(() => useDeleteSession(), {
+        wrapper: createWrapper(new QueryClient()),
+      });
+      await act(async () => {
+        await result.current.mutateAsync({ ...target, descendants, processes });
+      });
+
+      expect(deleteSubagentOfChildSession).toHaveBeenCalledWith(
+        WORKSPACE_ID,
+        createdSession.id,
+        target.id,
+        target.profile_name,
+        undefined,
+        descendants || processes ? expect.any(Function) : undefined
+      );
+      if (descendants) {
+        expect(deleteSessionTree).toHaveBeenCalledWith(
+          WORKSPACE_ID,
+          target.id,
+          target.profile_name,
+          undefined,
+          processes
+        );
+        expect(deleteSession).not.toHaveBeenCalled();
+        expect(order).toEqual(["session-route", "row-route"]);
+      } else if (processes) {
+        expect(deleteSession).toHaveBeenCalledWith(
+          WORKSPACE_ID,
+          target.id,
+          target.profile_name,
+          undefined,
+          processes
+        );
+        expect(deleteSessionTree).not.toHaveBeenCalled();
+        expect(order).toEqual(["session-route", "row-route"]);
+      } else {
+        expect(deleteSession).not.toHaveBeenCalled();
+        expect(deleteSessionTree).not.toHaveBeenCalled();
+        expect(order).toEqual(["row-route"]);
+      }
+    }
+  );
 
   it("useDeleteSession removes cached session data and clears the draft", async () => {
     vi.mocked(deleteSession).mockImplementation(async () => {
@@ -2885,6 +2970,57 @@ describe("session lifecycle batches", () => {
     expect(selectionChanged).toHaveBeenLastCalledWith([]);
     expect(toast.success).toHaveBeenCalledExactlyOnceWith("1 session and 1 subagent deleted");
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  // Invariant: a parent whose selected subagent did not delete stays. Its delete would cascade the
+  // subagent's roster row, and a retry of that row would then fail for good. The parent fails
+  // with the reason, both stay selected, and a retry deletes both in dependency order.
+  // Owner: lifecycle batch hook, adapter I/O mocked.
+  it("Should keep a selected parent while its selected subagent fails to delete", async () => {
+    const order: string[] = [];
+    vi.mocked(deleteSubagent)
+      .mockRejectedValueOnce(new Error("Subagent is busy"))
+      .mockImplementation(async (_workspace, id) => {
+        order.push(`subagent:${id}`);
+      });
+    vi.mocked(deleteSession).mockImplementation(async (_workspace, id) => {
+      order.push(`session:${id}`);
+    });
+    const scope = {
+      workspaceId: createdSession.workspace_id ?? "",
+      sessionId: createdSession.id,
+      profile: createdSession.profile_name,
+    };
+    const entry = {
+      key: subagentSelectionKey(scope, "sub-1"),
+      subagent: {
+        id: "sub-1",
+        origin: "delegated",
+        status: "completed",
+        child_session_id: "child-1",
+      } as SubagentView,
+      scope,
+    };
+    const selectionChanged = vi.fn();
+    const { result } = lifecycle();
+    act(() => result.current.actions.onDeleteMany?.([createdSession], selectionChanged, [entry]));
+    await waitFor(() => expect(result.current.deleteDialog.open).toBe(true));
+    act(() => result.current.deleteDialog.onConfirm());
+    await waitFor(() =>
+      expect(result.current.batchResults).toEqual([
+        { id: createdSession.id, status: "failed", error: SUBAGENT_DELETE_WITHHELD },
+      ])
+    );
+    expect(deleteSession).not.toHaveBeenCalled();
+    expect(result.current.deleteDialog.open).toBe(true);
+    expect(selectionChanged).toHaveBeenLastCalledWith([createdSession.id, entry.key]);
+    expect(toast.success).not.toHaveBeenCalled();
+
+    act(() => result.current.deleteDialog.onConfirm());
+    await waitFor(() => expect(result.current.deleteDialog.open).toBe(false));
+    expect(order).toEqual(["subagent:sub-1", `session:${createdSession.id}`]);
+    expect(selectionChanged).toHaveBeenLastCalledWith([]);
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("1 session and 1 subagent deleted");
   });
 
   it("deletes independent sessions concurrently, keeps failures selected, and retries only their ids", async () => {

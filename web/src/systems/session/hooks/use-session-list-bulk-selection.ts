@@ -114,8 +114,11 @@ function bindLater(
   selected: readonly SessionPayload[],
   subagents: number
 ) {
-  const skipped = new Map<string, number>(subagents > 0 ? [[BATCH_SUBAGENT_SKIP, subagents]] : []);
-  return handler ? () => handler(selected, skipped) : undefined;
+  if (!handler) return undefined;
+  // A session-only selection opens Later exactly as before; only skipped subagents add a note.
+  if (subagents === 0) return () => handler(selected);
+  const skipped = new Map([[BATCH_SUBAGENT_SKIP, subagents]]);
+  return () => handler(selected, skipped);
 }
 
 /**
