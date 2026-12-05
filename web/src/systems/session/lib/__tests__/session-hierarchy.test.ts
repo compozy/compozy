@@ -322,6 +322,31 @@ describe("subagent context", () => {
     expect(buildSessionTree(listed).roots.map(session => session.id)).toEqual(["other", "parent"]);
   });
 
+  // Invariant: on the Archived shelf an archived subagent session nests under its active
+  // parent, read as a context row; one whose parent is on the shelf stays in that parent's
+  // subagent list instead of showing twice.
+  it("Should nest archived subagent sessions on the Archived shelf without duplicates", () => {
+    const active = treeSession("active");
+    const archivedParent = treeSession("archived-parent");
+    const underActive = subagent("under-active", "active");
+    const underArchived = subagent("under-archived", "archived-parent");
+    const input = {
+      sessions: [archivedParent, underArchived, underActive],
+      searching: false,
+      archiveShelf: true,
+    };
+
+    expect(subagentContextRequests({ ...input, loaded: new Map() })).toEqual([
+      { sessionId: "active", workspaceId: "ws-1" },
+    ]);
+    const listed = withSubagentContext({ ...input, loaded: new Map([["active", active]]) });
+    expect(ids(listed)).toEqual(["archived-parent", "active", "under-active"]);
+    expect(buildSessionTree(listed).roots.map(session => session.id)).toEqual([
+      "archived-parent",
+      "active",
+    ]);
+  });
+
   it("Should keep rows below a deleted ancestor, led by the outermost surviving row", () => {
     const middle = subagent("middle", "gone");
     const viewed = subagent("viewed", "middle");

@@ -991,7 +991,7 @@ describe("SessionList subagents", () => {
     delivery: "none",
     depth: 1,
     wait_timed_out: false,
-    archived_at: null,
+    archived_at: null as string | null,
     runtime: { agent: "coder", provider: "claude", model: "", reasoning_effort: "", speed: "" },
     started_at: `2026-10-08T12:${String(index).padStart(2, "0")}:00Z`,
     settled_at: null,
@@ -2511,6 +2511,36 @@ describe("SessionList subagents", () => {
     );
     expect(writes(fetcher)).toEqual([]);
     info.mockRestore();
+  });
+
+  // Invariant: the Archived shelf lists an archived subagent session under its active parent,
+  // read as a context row, and its session menu offers Unarchive there (the parent's subagent
+  // list hides archived rows). Owner: SessionList's subagent context on the Archived shelf.
+  it("Should offer Unarchive on an archived subagent session under an active parent on the Archived shelf", async () => {
+    const user = userEvent.setup();
+    const parent = row("parent");
+    const archived = row("sub-session", {
+      lineage: lineage("parent", "subagent"),
+      archived_at: "2026-10-08T13:00:00Z",
+      state: "stopped",
+    });
+    vi.mocked(globalThis.fetch).mockImplementation(async input => {
+      const request = input as Request;
+      return new URL(request.url).pathname.endsWith("/sessions/parent")
+        ? json({ session: parent })
+        : json({}, 404);
+    });
+    const { actions } = renderList({ sessions: [archived], view: { ...view, shelf: "archive" } });
+
+    const thread = await screen.findByTestId("session-sidebar-thread-parent");
+    const subagentRow = within(thread).getByTestId("session-sidebar-session-sub-session");
+    // It nests under its parent, never as "Subagent of a deleted session".
+    expect(subagentRow).not.toHaveTextContent("Subagent of a deleted session");
+    fireEvent.contextMenu(subagentRow);
+    await chooseItem(user, await screen.findByRole("menuitem", { name: "Unarchive session" }));
+    expect(actions.onUnarchive).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "sub-session" })
+    );
   });
 
   // Invariant: Rename on a delegated row renames the roster row and its child session together

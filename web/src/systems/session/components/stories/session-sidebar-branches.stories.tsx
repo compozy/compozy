@@ -9,6 +9,7 @@ import { SessionSidebar } from "../session-sidebar";
 import {
   ACTIVE_CHILD_SESSIONS,
   ARCHIVED_PARITY_SESSIONS,
+  ARCHIVED_SHELF_SESSIONS,
   BRANCH_SESSIONS,
   PARITY_SESSIONS,
   SUBAGENT_BRANCH_HANDLERS,
@@ -221,22 +222,49 @@ export const SubagentRowMenu: Story = {
   },
 };
 
+const archivedShelfView = sessionListViewFixture({
+  sort: "last_activity",
+  shelf: "archive",
+  setSort: fn(),
+  setShelf: fn(),
+  ownerOf: () => ({ id: "default", name: "default", archived: false }),
+});
+
 /**
- * The Archived shelf: an archived parent lists its archived subagents. They cannot unarchive
- * before their parent, so the row offers no Unarchive; Copy, Rename and Delete stay.
+ * The Archived shelf: an archived subagent session of an active parent nests under that parent,
+ * and its session menu offers Unarchive, since the parent's subagent list hides it.
  */
 export const ArchivedSubagentMenu: Story = {
   ...SubagentRows,
   tags: ["play-fn"],
   args: {
     ...SubagentRows.args,
-    view: sessionListViewFixture({
-      sort: "last_activity",
-      shelf: "archive",
-      setSort: fn(),
-      setShelf: fn(),
-      ownerOf: () => ({ id: "default", name: "default", archived: false }),
-    }),
+    view: archivedShelfView,
+    sessions: ARCHIVED_SHELF_SESSIONS,
+    collapsedThreadIds: [],
+    subagentThreadIds: [],
+    currentSessionId: "sess-old-notes",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const row = await canvas.findByTestId("session-sidebar-session-sess-backfill");
+    await expect(canvas.getByTestId("session-sidebar-thread-sess-parity")).toContainElement(row);
+    openRowMenu(row);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByRole("menuitem", { name: "Unarchive session" })).toBeVisible();
+  },
+};
+
+/**
+ * The Archived shelf: an archived parent lists its archived subagents. They cannot unarchive
+ * before their parent, so the row offers no Unarchive; Copy, Rename and Delete stay.
+ */
+export const ArchivedParentSubagentMenu: Story = {
+  ...SubagentRows,
+  tags: ["play-fn"],
+  args: {
+    ...SubagentRows.args,
+    view: archivedShelfView,
     sessions: ARCHIVED_PARITY_SESSIONS,
     collapsedThreadIds: ["sess-parity-archived"],
     subagentThreadIds: ["sess-parity-archived"],

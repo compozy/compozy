@@ -28,7 +28,7 @@ export function useSessionListLocalState(lens: string) {
 }
 
 export function useSessionListSearch(
-  view: Pick<SessionListViewModel, "search" | "selectionKey">,
+  view: Pick<SessionListViewModel, "search" | "selectionKey" | "shelf">,
   sessions: readonly SessionPayload[],
   revealedSession: SessionPayload | null | undefined
 ) {
@@ -39,7 +39,8 @@ export function useSessionListSearch(
   const listed = useSubagentContextSessions(
     sessions,
     revealedSession,
-    remoteSearch && normalizedFilter !== ""
+    remoteSearch && normalizedFilter !== "",
+    view.shelf === "archive"
   );
   const agentLabelOf = useSessionAgentLabelOf();
   const threads = buildSessionListThreads(

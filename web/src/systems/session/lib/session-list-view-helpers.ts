@@ -59,7 +59,7 @@ export function sessionListGroupFiltersFor(
     limit: SESSION_LIST_PAGE_SIZE,
     q: search,
     search_fields: "title_agent",
-    subagents: sessionListSubagentsParam(search),
+    subagents: sessionListSubagentsParam(search, shelf),
     worktree: worktreeId,
     ...sessionListShelfFilters(shelf, showAutomation),
     ...sessionListPinnedExclusion(shelf),

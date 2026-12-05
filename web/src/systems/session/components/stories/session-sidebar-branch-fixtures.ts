@@ -177,6 +177,24 @@ export const ARCHIVED_PARITY_SESSIONS: SessionPayload[] = [
   },
 ];
 
+/**
+ * The Archived shelf with an archived subagent session of the active parent: the shelf lists it
+ * under that parent, read as a context row, because the parent's subagent list hides it.
+ */
+const archivedSubagentSession = minutesAgo(
+  sidebarSession("sess-backfill", "Backfill audit rows", "claude", "done", "sess-parity"),
+  2
+);
+export const ARCHIVED_SHELF_SESSIONS: SessionPayload[] = [
+  {
+    ...archivedSubagentSession,
+    state: "stopped",
+    lineage: { ...archivedSubagentSession.lineage!, kind: "spawn", spawn_role: "subagent" },
+    archived_at: new Date(LOADED_AT - 120_000).toISOString(),
+  },
+  ...ARCHIVED_PARITY_SESSIONS,
+];
+
 const PARITY_WORKTREE = {
   id: "wt-5d1a7c0e",
   name: "refund-edge-cases-3f9a0c12",
@@ -228,8 +246,17 @@ function paritySubagent(index: number) {
   };
 }
 
-/** The list route, paged by `limit` and an offset cursor, sized by each parent's summary. */
+/**
+ * The list route, paged by `limit` and an offset cursor, sized by each parent's summary, and the
+ * detail read the Archived shelf makes for an off-shelf parent.
+ */
 export const SUBAGENT_BRANCH_HANDLERS = [
+  compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}", ({ params }) => {
+    const session = PARITY_SESSIONS.find(row => row.id === params.session_id);
+    return session
+      ? HttpResponse.json({ session } as never)
+      : HttpResponse.json({ error: "session not found" } as never, { status: 404 });
+  }),
   compozyApiMock.get(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",
     ({ params, request }) => {
