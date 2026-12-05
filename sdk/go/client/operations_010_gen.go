@@ -10,6 +10,37 @@ import (
 	"strings"
 )
 
+// GetAgentHeartbeatSources List check-in source kinds, scripts and effective limits
+func (c *Client) GetAgentHeartbeatSources(ctx context.Context, params GetAgentHeartbeatSourcesParams) (*HeartbeatSourceCatalogPayload, error) {
+	path := "/api/agents/{name}/heartbeat/sources"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out HeartbeatSourceCatalogPayload
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAgentHeartbeatStatusParams carries the path, query, and header parameters.
+type GetAgentHeartbeatStatusParams struct {
+	Name                    string  `url:"name"`
+	WorkspaceID             *string `url:"workspace_id"`
+	SessionID               *string `url:"session_id"`
+	IncludeSessionHealth    *bool   `url:"include_session_health"`
+	IncludeRecentWakeEvents *bool   `url:"include_recent_wake_events"`
+	Profile                 *string `url:"profile"`
+}
+
 // GetAgentHeartbeatStatus Read Heartbeat policy status, wake state, and optional session health
 func (c *Client) GetAgentHeartbeatStatus(ctx context.Context, params GetAgentHeartbeatStatusParams) (*HeartbeatStatusResponse, error) {
 	path := "/api/agents/{name}/heartbeat/status"
@@ -413,26 +444,4 @@ func (c *Client) GetCmdPaletteView(ctx context.Context, params GetCmdPaletteView
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetComputerParams carries the path, query, and header parameters.
-type GetComputerParams struct {
-	ID string `url:"id"`
-}
-
-// GetComputer Inspect a computer and its routes
-func (c *Client) GetComputer(ctx context.Context, params GetComputerParams) (*Computer, error) {
-	path := "/api/computers/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out Computer
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetComputerSetupParams carries the path, query, and header parameters.
-type GetComputerSetupParams struct {
-	SetupID string `url:"setup_id"`
-	WaitMs  *int   `url:"wait_ms"`
 }

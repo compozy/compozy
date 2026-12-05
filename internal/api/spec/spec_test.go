@@ -628,6 +628,9 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/unarchive", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}", method: http.MethodPatch},
 					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/cancel", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}", method: http.MethodPatch},
 					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}", method: http.MethodDelete},
 				}
 				for _, endpoint := range profileMutations {

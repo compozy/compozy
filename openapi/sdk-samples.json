@@ -183,6 +183,13 @@
             "resource": "sessions",
             "app_access": "denied"
         },
+        "archiveSubagent": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.archiveSubagent({ path: { \"workspace_id\": \"workspace_id\", \"subagent_id\": \"subagent_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ArchiveSubagent(ctx, client.ArchiveSubagentParams{WorkspaceID: \"workspace_id\", SubagentID: \"subagent_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
         "archiveTask": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.tasks.archiveTask({ path: { \"id\": \"id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ArchiveTask(ctx, client.ArchiveTaskParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3501,6 +3508,13 @@
             "resource": "sessions",
             "app_access": "allowed"
         },
+        "renameSubagent": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.renameSubagent({ path: { \"workspace_id\": \"workspace_id\", \"subagent_id\": \"subagent_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RenameSubagent(ctx, client.RenameSubagentParams{WorkspaceID: \"workspace_id\", SubagentID: \"subagent_id\"}, client.SubagentRenameRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
         "renameWorkspaceFolder": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.renameWorkspaceFolder({ path: { \"folder_id\": \"folder_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RenameWorkspaceFolder(ctx, client.RenameWorkspaceFolderParams{FolderID: \"folder_id\"}, client.RenameWorkspaceFolderRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -4190,6 +4204,13 @@
         "unarchiveSession": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.unarchiveSession({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UnarchiveSession(ctx, client.UnarchiveSessionParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
+        "unarchiveSubagent": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.unarchiveSubagent({ path: { \"workspace_id\": \"workspace_id\", \"subagent_id\": \"subagent_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UnarchiveSubagent(ctx, client.UnarchiveSubagentParams{WorkspaceID: \"workspace_id\", SubagentID: \"subagent_id\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
             "app_access": "allowed"

@@ -73,11 +73,11 @@ func (g *SessionRepo) ListSubagents(ctx context.Context, q store.SubagentListQue
 	if more {
 		rows = rows[:q.Limit]
 	}
-	out.Items, err = subagentsFromSQL(rows)
+	out.Items, err = subagentRosterFromSQL(rows)
 	if err != nil || !more {
 		return out, err
 	}
-	last := rows[len(rows)-1]
+	last := rows[len(rows)-1].SessionSubagent
 	next := subagentPosition{CreatedAt: last.CreatedAt, ID: last.ID}
 	if q.Order == store.SubagentOrderUrgency {
 		next.Rank = store.SubagentUrgencyRank(out.Items[len(out.Items)-1])
@@ -144,32 +144,64 @@ func normalizeSubagentListQuery(q store.SubagentListQuery) (store.SubagentListQu
 	if q.Order != "" && (q.Order != store.SubagentOrderUrgency || q.ParentSessionID == "") {
 		return q, fmt.Errorf("store: unsupported subagent order %q", q.Order)
 	}
+	if err := q.Archive.Validate(); err != nil {
+		return q, err
+	}
 	q.Origins = slices.Sorted(slices.Values(q.Origins))
 	q.Statuses = slices.Sorted(slices.Values(q.Statuses))
 	return q, nil
 }
 
+type subagentRosterRow = sqlcgen.ListSubagentsByParentRow
+
+func subagentRosterFromSQL(rows []subagentRosterRow) ([]store.SessionSubagent, error) {
+	out := make([]store.SessionSubagent, 0, len(rows))
+	for i := range rows {
+		row, err := subagentFromSQL(&rows[i].SessionSubagent)
+		if err != nil {
+			return nil, err
+		}
+		row.ArchivedAt, err = parseOptionalSessionInputTimestamp(rows[i].ChildArchivedAt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
 // listSubagentRows reads one page plus a lookahead row in the query's order.
 func (g *SessionRepo) listSubagentRows(
 	ctx context.Context, q store.SubagentListQuery, origins, statuses string, pos subagentPosition,
-) ([]sqlcgen.SessionSubagent, error) {
+) ([]subagentRosterRow, error) {
 	limit := int64(q.Limit) + 1
 	switch {
 	case q.Order == store.SubagentOrderUrgency:
-		return g.readQueries.ListSubagentsByParentUrgency(ctx, sqlcgen.ListSubagentsByParentUrgencyParams{
+		rows, err := g.readQueries.ListSubagentsByParentUrgency(ctx, sqlcgen.ListSubagentsByParentUrgencyParams{
 			Workspace: q.WorkspaceID, Parent: q.ParentSessionID, Origins: origins, Statuses: statuses,
-			CursorID: pos.ID, CursorRank: int64(pos.Rank), CursorTime: pos.CreatedAt, PageLimit: limit,
+			ArchiveFilter: string(q.Archive), CursorID: pos.ID, CursorRank: int64(pos.Rank),
+			CursorTime: pos.CreatedAt, PageLimit: limit,
 		})
+		out := make([]subagentRosterRow, 0, len(rows))
+		for i := range rows {
+			out = append(out, subagentRosterRow(rows[i]))
+		}
+		return out, err
 	case q.ParentSessionID != "":
 		return g.readQueries.ListSubagentsByParent(ctx, sqlcgen.ListSubagentsByParentParams{
 			Workspace: q.WorkspaceID, Parent: q.ParentSessionID, Origins: origins, Statuses: statuses,
-			CursorID: pos.ID, CursorTime: pos.CreatedAt, PageLimit: limit,
+			ArchiveFilter: string(q.Archive), CursorID: pos.ID, CursorTime: pos.CreatedAt, PageLimit: limit,
 		})
 	default:
-		return g.readQueries.ListSubagentsByWorkspace(ctx, sqlcgen.ListSubagentsByWorkspaceParams{
+		rows, err := g.readQueries.ListSubagentsByWorkspace(ctx, sqlcgen.ListSubagentsByWorkspaceParams{
 			Workspace: q.WorkspaceID, Origins: origins, Statuses: statuses,
-			CursorID: pos.ID, CursorTime: pos.CreatedAt, PageLimit: limit,
+			ArchiveFilter: string(q.Archive), CursorID: pos.ID, CursorTime: pos.CreatedAt, PageLimit: limit,
 		})
+		out := make([]subagentRosterRow, 0, len(rows))
+		for i := range rows {
+			out = append(out, subagentRosterRow(rows[i]))
+		}
+		return out, err
 	}
 }
 

@@ -792,6 +792,8 @@ export type SettingsLogTailEventPayload = {
 };
 
 export type SubagentPayload = {
+  archived_at: string | null;
+  attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
   created_at: string;

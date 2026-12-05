@@ -273,6 +273,7 @@ func statusForSessionConflictError(err error) (int, bool) {
 		errors.Is(err, session.ErrSessionArchiveRequiresStopped),
 		errors.Is(err, session.ErrSubagentArchiveFollows),
 		errors.Is(err, store.ErrSubagentArchiveFollowsParent),
+		isSubagentActionConflict(err),
 		errors.Is(err, store.ErrSessionArchived),
 		errors.Is(err, store.ErrSessionIsInstanceMain),
 		errors.Is(err, session.ErrConversationRewindBusy),

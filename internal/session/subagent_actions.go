@@ -1,0 +1,143 @@
+package session
+
+import (
+	"context"
+	"errors"
+
+	"github.com/compozy/compozy/internal/store"
+)
+
+type subagentChildActions interface {
+	Archive(context.Context, string, string) (*Info, error)
+	Unarchive(context.Context, string, string) (*Info, error)
+	Rename(context.Context, string, string, string) (*Info, error)
+}
+
+var _ subagentChildActions = managerSubagentRuntime{}
+
+func (r managerSubagentRuntime) Archive(ctx context.Context, workspace, id string) (*Info, error) {
+	return r.m.Archive(ctx, workspace, id)
+}
+
+func (r managerSubagentRuntime) Unarchive(ctx context.Context, workspace, id string) (*Info, error) {
+	return r.m.Unarchive(ctx, workspace, id)
+}
+
+func (r managerSubagentRuntime) Rename(ctx context.Context, workspace, id, title string) (*Info, error) {
+	return r.m.Rename(ctx, workspace, id, title)
+}
+
+func (s *subagentService) SetArchived(
+	ctx context.Context, actor SubagentActor, workspace, id string, archived bool,
+) (Subagent, error) {
+	row, err := s.mutationRow(ctx, actor, workspace, id)
+	if err != nil {
+		return Subagent{}, err
+	}
+	if row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
+		return Subagent{}, store.ErrSubagentNotArchivable
+	}
+	actions, ok := s.runtime.(subagentChildActions)
+	if !ok {
+		return Subagent{}, ErrSessionArchiveUnavailable
+	}
+	action := actions.Unarchive
+	if archived {
+		action = actions.Archive
+	}
+	info, err := action(ctx, workspace, *row.ChildSessionID)
+	return s.subagentMutationResult(ctx, &row, info, err)
+}
+
+func (s *subagentService) Rename(
+	ctx context.Context, actor SubagentActor, workspace, id, title string,
+) (Subagent, error) {
+	row, err := s.mutationRow(ctx, actor, workspace, id)
+	if err != nil {
+		return Subagent{}, err
+	}
+	if row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
+		return Subagent{}, store.ErrSubagentNotRenamable
+	}
+	actions, ok := s.runtime.(subagentChildActions)
+	if !ok {
+		return Subagent{}, errors.New("subagent rename: session manager is unavailable")
+	}
+	info, err := actions.Rename(ctx, workspace, *row.ChildSessionID, title)
+	return s.subagentMutationResult(ctx, &row, info, err)
+}
+
+func (s *subagentService) mutationRow(
+	ctx context.Context, actor SubagentActor, workspaceID, id string,
+) (store.SessionSubagent, error) {
+	workspace, callerSession, err := s.deleteActorScope(ctx, actor, workspaceID)
+	if err != nil {
+		return store.SessionSubagent{}, err
+	}
+	row, err := s.store.GetSubagent(ctx, workspace, id)
+	if errors.Is(err, store.ErrSubagentNotFound) || (err == nil && callerSession != "" && row.ParentSessionID != callerSession) {
+		return store.SessionSubagent{}, ErrSubagentNotFound
+	}
+	return row, err
+}
+
+func (s *subagentService) subagentMutationResult(
+	ctx context.Context, row *store.SessionSubagent, info *Info, err error,
+) (Subagent, error) {
+	if errors.Is(err, ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
+		return Subagent{}, ErrSubagentNotFound
+	}
+	if err != nil {
+		return Subagent{}, err
+	}
+	current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
+	if err != nil {
+		return Subagent{}, err
+	}
+	current.ArchivedAt = info.ArchivedAt
+	current.AttentionDismissible = AttentionDismissible(info)
+	return presentSubagent(current), nil
+}
+
+func (r managerSubagentRuntime) StoredStatus(ctx context.Context, id string) (*Info, error) {
+	return r.m.StoredStatus(ctx, id)
+}
+
+func (s *subagentService) decorateSubagentChild(ctx context.Context, row *store.SessionSubagent) {
+	reader, ok := s.runtime.(interface {
+		StoredStatus(context.Context, string) (*Info, error)
+	})
+	if !ok || row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
+		return
+	}
+	info, err := reader.StoredStatus(ctx, *row.ChildSessionID)
+	if err == nil {
+		applySubagentChildFields(row, info)
+	} else if !errors.Is(err, ErrSessionNotFound) {
+		s.logError(ctx, "read_child_fields", err)
+	}
+}
+
+func applySubagentChildFields(row *store.SessionSubagent, info *Info) {
+	if info != nil && row.Origin == store.SubagentOriginDelegated && row.WorkspaceID == info.WorkspaceID &&
+		isSubagentLineage(info.Lineage) && row.ParentSessionID == info.Lineage.ParentSessionID {
+		row.ArchivedAt = info.ArchivedAt
+		row.AttentionDismissible = AttentionDismissible(info)
+	}
+}
+
+func (m *Manager) publishSubagentChildFields(ctx context.Context, info *Info) {
+	if !isSubagentLineage(info.Lineage) {
+		return
+	}
+	service, ok := m.subagentService().(*subagentService)
+	if !ok {
+		return
+	}
+	row, err := service.store.GetSubagentByChild(ctx, info.ID)
+	if err == nil {
+		service.publish(ctx, row)
+	} else if !errors.Is(err, store.ErrSubagentNotFound) {
+		m.logSubagentError(err)
+	}
+}

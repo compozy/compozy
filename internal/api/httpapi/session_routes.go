@@ -24,6 +24,9 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	sessionOperations.GET("/workspaces/:workspace_id/subagents/:subagent_id", handlers.GetSubagent)
 	sessionOperations.POST("/workspaces/:workspace_id/subagents/:subagent_id/cancel", handlers.CancelSubagent)
 	sessionOperations.DELETE("/workspaces/:workspace_id/subagents/:subagent_id", handlers.DeleteSubagent)
+	sessionOperations.POST("/workspaces/:workspace_id/subagents/:subagent_id/archive", handlers.ArchiveSubagent)
+	sessionOperations.POST("/workspaces/:workspace_id/subagents/:subagent_id/unarchive", handlers.UnarchiveSubagent)
+	sessionOperations.PATCH("/workspaces/:workspace_id/subagents/:subagent_id", handlers.RenameSubagent)
 	registerSessionLayoutRoutes(sessionOperations, handlers)
 	const path = "/workspaces/:workspace_id/sessions"
 	workspaceSessions := sessionOperations.Group(path)

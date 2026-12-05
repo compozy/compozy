@@ -9,6 +9,23 @@ import (
 	"strings"
 )
 
+// DeleteAccount Start account deletion and sign out
+func (c *Client) DeleteAccount(ctx context.Context, body AccountDeleteRequest) (*AccountDeleteResponse, error) {
+	path := "/api/account"
+	var out AccountDeleteResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteAgentParams carries the path, query, and header parameters.
+type DeleteAgentParams struct {
+	Name      string  `url:"name"`
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
 // DeleteAgent Durably delete one effective authored agent definition
 func (c *Client) DeleteAgent(ctx context.Context, params DeleteAgentParams) (*DeleteAgentResponse, error) {
 	path := "/api/agents/{name}"
@@ -423,25 +440,4 @@ type DeleteSubagentParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SubagentID  string  `url:"subagent_id"`
 	Profile     *string `url:"profile"`
-}
-
-// DeleteSubagent Delete a delegated subagent and its child session
-func (c *Client) DeleteSubagent(ctx context.Context, params DeleteSubagentParams) error {
-	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteTaskParams carries the path, query, and header parameters.
-type DeleteTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
 }

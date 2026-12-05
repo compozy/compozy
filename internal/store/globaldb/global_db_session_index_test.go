@@ -3671,7 +3671,7 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 					archived,
 				); !errors.Is(
 					err,
-					store.ErrSubagentArchiveFollowsParent,
+					store.ErrSubagentNotArchivable,
 				) {
 					t.Fatalf("standalone=%v", err)
 				}

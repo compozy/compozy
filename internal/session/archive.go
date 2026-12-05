@@ -24,6 +24,9 @@ var (
 // Archive removes a stopped session from the default catalog without deleting
 // its history or attachments, which remain readable after unarchive.
 func (m *Manager) Archive(ctx context.Context, workspaceID string, sessionID string) (*Info, error) {
+	if m.isSubagentArchiveTarget(ctx, workspaceID, sessionID) {
+		return m.setArchived(ctx, workspaceID, sessionID, true)
+	}
 	var info *Info
 	err := m.archiveStoppingSideMembers(ctx, sessionID, func() error {
 		var err error
@@ -64,6 +67,9 @@ func newArchiveRequiresStoppedError(sessionID string, cause error) error {
 // failed stop leaves the session unarchived and reports ErrSessionArchiveStopFailed.
 func (m *Manager) ArchiveWithStop(ctx context.Context, workspaceID string, sessionID string) (*Info, error) {
 	sessionID = strings.TrimSpace(sessionID)
+	if m.isSubagentArchiveTarget(ctx, workspaceID, sessionID) {
+		return m.setArchived(ctx, workspaceID, sessionID, true)
+	}
 	var info *Info
 	err := m.archiveStoppingLiveMembers(ctx, sessionID, func() error {
 		var archiveErr error
@@ -171,7 +177,16 @@ func (m *Manager) setArchived(
 	info := sessionInfoFromCatalog(&stored)
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
 	m.publishSideFamily(ctx, workspaceID, sessionID)
+	m.publishSubagentChildFields(ctx, info)
 	return info, nil
+}
+
+func (m *Manager) isSubagentArchiveTarget(ctx context.Context, workspaceID, sessionID string) bool {
+	if ctx == nil {
+		return false
+	}
+	meta, err := m.readSessionMetaReadOnly(ctx, strings.TrimSpace(sessionID))
+	return err == nil && meta.WorkspaceID == strings.TrimSpace(workspaceID) && isSubagentLineage(meta.Lineage)
 }
 
 func archiveStoreError(sessionID string, err error) error {
@@ -211,6 +226,9 @@ func (m *Manager) setSessionArchivedWithResumeGuard(
 	m.resumeLifecycle.mu.Lock()
 	defer m.resumeLifecycle.mu.Unlock()
 	if m.resumeLifecycle.runs[sessionID] != nil {
+		if m.isSubagentArchiveTarget(ctx, workspaceID, sessionID) {
+			return store.SessionInfo{}, store.ErrSubagentArchiveRequiresSettled
+		}
 		return store.SessionInfo{}, newArchiveRequiresStoppedError(sessionID, nil)
 	}
 	return archiveStore.SetSessionArchived(ctx, workspaceID, sessionID, true)

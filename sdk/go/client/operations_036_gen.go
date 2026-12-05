@@ -10,6 +10,16 @@ import (
 	"strings"
 )
 
+// SearchSessionTranscriptParams carries the path, query, and header parameters.
+type SearchSessionTranscriptParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Q           string  `url:"q"`
+	Limit       *int    `url:"limit"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // SearchSessionTranscript Search retained transcript messages with bounded literal matches
 func (c *Client) SearchSessionTranscript(ctx context.Context, params SearchSessionTranscriptParams) (*SearchResult, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search"
@@ -436,9 +446,4 @@ func (c *Client) StartAgentTaskRun(ctx context.Context, params StartAgentTaskRun
 		return nil, err
 	}
 	return &out, nil
-}
-
-// StartBrowserSessionParams carries the path, query, and header parameters.
-type StartBrowserSessionParams struct {
-	DPoP string `url:"DPoP"`
 }

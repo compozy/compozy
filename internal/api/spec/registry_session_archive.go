@@ -63,7 +63,12 @@ func sessionDescendantsOperationSpec() OperationSpec {
 }
 
 func unarchiveSessionOperationSpec() OperationSpec {
-	return sessionArchiveOperationSpec("unarchive", "unarchiveSession", "Restore an archived session")
+	spec := sessionArchiveOperationSpec("unarchive", "unarchiveSession", "Restore an archived session")
+	spec.Responses = append(spec.Responses, ResponseSpec{
+		Status: 409, Description: "A parent archive or a session lifecycle transition prevents the restore",
+		Body: contract.ErrorPayload{},
+	})
+	return spec
 }
 
 // sessionArchiveOperationSpec shares the explicit owner selector across archive and restore.

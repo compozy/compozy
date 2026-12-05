@@ -80,8 +80,8 @@ func (g *SessionRepo) SetSessionArchived(
 			return e
 		}
 
-		if current.Lineage != nil && current.Lineage.SpawnRole == store.SubagentSpawnRole {
-			return store.ErrSubagentArchiveFollowsParent
+		if e := guardIndependentSubagentArchive(ctx, exec, &current, archived); e != nil {
+			return e
 		}
 		q := sqlcgen.New(exec)
 		if archived {
@@ -124,6 +124,37 @@ func (g *SessionRepo) SetSessionArchived(
 		return e
 	})
 	return result, err
+}
+
+func guardIndependentSubagentArchive(
+	ctx context.Context, exec globalSQLExecutor, current *store.SessionInfo, archived bool,
+) error {
+	if current.Lineage == nil || current.Lineage.SpawnRole != store.SubagentSpawnRole {
+		return nil
+	}
+	row, err := sqlcgen.New(exec).GetSubagentByChild(ctx, sql.NullString{String: current.ID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) ||
+		(err == nil && (row.Origin != store.SubagentOriginDelegated || row.WorkspaceID != current.WorkspaceID ||
+			row.ParentSessionID != current.Lineage.ParentSessionID)) {
+		return store.ErrSubagentNotArchivable
+	}
+	if err != nil {
+		return err
+	}
+	if archived {
+		if !store.IsSubagentStatusTerminal(row.Status) || current.State != globalDBSessionStateStopped {
+			return store.ErrSubagentArchiveRequiresSettled
+		}
+		return nil
+	}
+	parent, err := sessionInWorkspace(ctx, exec, row.WorkspaceID, row.ParentSessionID)
+	if err != nil {
+		return err
+	}
+	if parent.ArchivedAt != nil {
+		return store.ErrSubagentUnarchiveParentArchived
+	}
+	return nil
 }
 
 // sessionArchivedAt is the archived_at value an archive (now) or restore (NULL) writes.
