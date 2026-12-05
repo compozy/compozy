@@ -97,15 +97,21 @@ function buildWorktreeTopbarProps(
 
 /**
  * Whether the instances read tells if this session is an always-on main: the read succeeded and
- * reached the session's profile. A profile the read could not reach leaves the answer unknown.
+ * reached the session's profile. A profile the read did not ask for (another view, or an archived
+ * profile under the aggregate) or could not reach leaves the answer unknown.
  */
 function alwaysOnClassificationKnown(
-  read: { settled: boolean; failed: boolean; unreadProfiles: readonly string[] },
+  read: {
+    settled: boolean;
+    failed: boolean;
+    readProfiles: readonly string[];
+    unreadProfiles: readonly string[];
+  },
   profile: string | null | undefined
 ): boolean {
   if (!read.settled || read.failed) return false;
-  if (read.unreadProfiles.length === 0) return true;
-  return profile ? !read.unreadProfiles.includes(profile) : false;
+  if (!profile) return read.unreadProfiles.length === 0;
+  return read.readProfiles.includes(profile) && !read.unreadProfiles.includes(profile);
 }
 
 /** Coordinates session window reads and projects query state into inspector view models. */

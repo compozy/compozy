@@ -58,10 +58,11 @@ export function SessionComposerAgentControl({
 }: SessionComposerAgentControlProps) {
   const triggerId = useId();
   if (agentSwitch.held) {
+    // A request already in flight can't be called back, so Cancel waits for it, as below.
     return (
       <div className="flex min-w-0 items-center gap-1">
-        <SwitchNote switching={false} held />
-        <CancelSwitch onCancel={agentSwitch.cancelSwitch} />
+        <SwitchNote switching={agentSwitch.isSwitching} held />
+        {agentSwitch.isSwitching ? null : <CancelSwitch onCancel={agentSwitch.cancelSwitch} />}
       </div>
     );
   }

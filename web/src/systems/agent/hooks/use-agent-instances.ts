@@ -127,6 +127,7 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
     : { settled: !listPending, failed: listFailed };
   return {
     query,
+    names,
     ...instancesReadState(query, { enabled, empty: names.length === 0, profileList }),
   };
 }
@@ -141,14 +142,17 @@ export function useAgentInstancesState(computerId?: ComputerId): {
   instances: readonly AgentInstancePayload[];
   settled: boolean;
   failed: boolean;
+  /** Profiles the read asks for; a profile outside them has unknown instances. */
+  readProfiles: readonly string[];
   /** Profiles the last read could not reach; their instances are unknown. */
   unreadProfiles: readonly string[];
 } {
-  const { query, settled, failed } = useAgentInstancesRead(computerId);
+  const { query, names, settled, failed } = useAgentInstancesRead(computerId);
   return {
     instances: query.data?.instances ?? NO_INSTANCES,
     settled,
     failed,
+    readProfiles: names,
     unreadProfiles: query.data?.unreadProfiles ?? NO_PROFILES,
   };
 }

@@ -20,7 +20,12 @@ import {
 const mocks = vi.hoisted(() => ({
   inspectorOpen: false,
   instances: new Map<string, AgentInstancePayload[]>(),
-  instancesRead: { settled: true, failed: false, unreadProfiles: [] as string[] },
+  instancesRead: {
+    settled: true,
+    failed: false,
+    readProfiles: ["work", "home"] as string[],
+    unreadProfiles: [] as string[],
+  },
   hasLiveGoal: undefined as boolean | undefined,
   sessionCommands: vi.fn(),
   sessionTopbar: vi.fn(),
@@ -145,7 +150,12 @@ describe("useSessionWindowController", () => {
   beforeEach(() => {
     mocks.inspectorOpen = false;
     mocks.instances.clear();
-    mocks.instancesRead = { settled: true, failed: false, unreadProfiles: [] };
+    mocks.instancesRead = {
+      settled: true,
+      failed: false,
+      readProfiles: ["work", "home"],
+      unreadProfiles: [],
+    };
     mocks.hasLiveGoal = undefined;
     mocks.sessionCommands.mockReset();
     mocks.sessionTopbar.mockReset();
@@ -221,8 +231,8 @@ describe("useSessionWindowController", () => {
     }
   );
 
-  // Invariant: an always-on main is known only from a successful instances read that reached the
-  // session's profile; a pending, failed, or partial read without that profile leaves it unknown.
+  // Invariant: an always-on main is known only from a successful instances read that asked for and
+  // reached the session's profile; any other read leaves it unknown.
   it.each([
     ["pending", { settled: false, failed: false, unreadProfiles: [] }, false],
     ["failed", { settled: true, failed: true, unreadProfiles: [] }, false],
@@ -236,11 +246,16 @@ describe("useSessionWindowController", () => {
       { settled: true, failed: false, unreadProfiles: ["home"] },
       true,
     ],
+    [
+      "answered, without this profile",
+      { settled: true, failed: false, readProfiles: ["home"], unreadProfiles: [] },
+      false,
+    ],
     ["answered", { settled: true, failed: false, unreadProfiles: [] }, true],
   ])(
     "Should report whether the always-on classification is known after a %s instances read",
     (_label, read, known) => {
-      mocks.instancesRead = read;
+      mocks.instancesRead = { readProfiles: ["work", "home"], ...read };
       const { result } = renderHook(() =>
         useSessionWindowController({
           windowId: "window:sess-1",
