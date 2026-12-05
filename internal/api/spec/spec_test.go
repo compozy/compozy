@@ -366,6 +366,21 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 		check func(t *testing.T, doc *openapi3.T)
 	}{
 		{
+			name: "Should publish the optional subagent delete options",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const path = "/api/workspaces/{workspace_id}/subagents/{subagent_id}"
+				operation := operationFor(t, doc, path, http.MethodDelete)
+				assertParameter(t, operation, "with_children", "query", false)
+				children := parameterSchema(t, operation, "with_children", "query")
+				if children.Type == nil || !children.Type.Is("boolean") {
+					t.Fatalf("with_children schema = %#v, want boolean", children)
+				}
+				assertParameter(t, operation, "processes", "query", false)
+				assertEnumValues(t, parameterSchema(t, operation, "processes", "query"), "keep", "terminate")
+			},
+		},
+		{
 			name: "Should keep harness controls optional with their declared scalar types",
 			check: func(t *testing.T, doc *openapi3.T) {
 				t.Helper()
@@ -4372,12 +4387,6 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 		// #1130: optional child-session opt-in on session archive and delete.
 		{"/api/workspaces/{workspace_id}/sessions/{session_id}/archive", "post", []any{boolQuery("with_children")}},
 		{"/api/workspaces/{workspace_id}/sessions/{session_id}", "delete", []any{boolQuery("with_children")}},
-		{"/api/workspaces/{workspace_id}/subagents/{subagent_id}", "delete", []any{
-			map[string]any{"in": "query", "name": "processes", "schema": map[string]any{
-				"type": "string", "enum": []any{"keep", "terminate"},
-			}},
-			boolQuery("with_children"),
-		}},
 	} {
 		operation := paths[change.path].(map[string]any)[change.method].(map[string]any)
 		parameters := operation["parameters"].([]any)

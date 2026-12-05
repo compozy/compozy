@@ -28,6 +28,7 @@ import (
 // IT-018, UT-034: transport routing preserves scoped DTOs and cancellation semantics.
 func TestSubagentHTTPUDSParity(t *testing.T) {
 	t.Parallel()
+	const processUnavailable = `{"error":"Session processes are unavailable.","code":"session_processes_unavailable"}`
 	for _, tc := range []struct {
 		name, method, path, body, contains string
 		status                             int
@@ -48,7 +49,8 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		{"delete tree and terminate processes", "DELETE", "/api/workspaces/ws-public/subagents/tree?with_children=true&processes=terminate", "", "", 204},
 		{"delete invalid tree value", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?with_children=invalid", "", "", 400},
 		{"delete invalid process policy", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?processes=invalid", "", "processes must be keep or terminate", 400},
-		{"delete terminate with no process service", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?processes=terminate", "", "", 503},
+		{"delete terminate with no process service", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?processes=terminate", "", processUnavailable, 503},
+		{"session delete terminate with no process service", "DELETE", "/api/workspaces/ws-public/sessions/idle-child?processes=terminate", "", processUnavailable, 503},
 		{"delete native", "DELETE", "/api/workspaces/ws-public/subagents/native", "", `"code":"subagent_not_deletable"`, 409},
 		{"delete unknown row", "DELETE", "/api/workspaces/ws-public/subagents/missing", "", `"code":"subagent_not_found"`, 404},
 		{"delete foreign row", "DELETE", "/api/workspaces/ws-public/subagents/foreign", "", `"code":"subagent_not_found"`, 404},

@@ -20,7 +20,14 @@ func (h *BaseHandlers) prepareProcessPolicy(c *gin.Context, policy contract.Sess
 		return false
 	}
 	if h.SessionProcesses == nil {
-		return policy != contract.SessionProcessesTerminate || h.requireSessionProcesses(c)
+		if policy != contract.SessionProcessesTerminate {
+			return true
+		}
+		c.JSON(http.StatusServiceUnavailable, contract.ErrorPayload{
+			Code:  "session_processes_unavailable",
+			Error: "Session processes are unavailable.",
+		})
+		return false
 	}
 	ctx := c.Request.Context()
 	if policy != contract.SessionProcessesTerminate {
