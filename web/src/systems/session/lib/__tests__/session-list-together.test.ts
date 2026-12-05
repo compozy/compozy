@@ -271,5 +271,14 @@ describe("Together layout helpers (T-F6)", () => {
       [remote.key, child.id],
       [local.key, parent.id],
     ]);
+
+    const parentOnRemotePage = [
+      entries[0]!,
+      { ...entries[1]!, sessions: [child, parent], ancestors: [] },
+    ];
+    expect(selectNextTogetherComputer(parentOnRemotePage)?.nextCursor).toBe("local-cursor");
+    expect(
+      mergeTogetherFlatRows(parentOnRemotePage, "last_activity").map(row => row.session)
+    ).toEqual([parent, child, entries[0]!.sessions[0]]);
   });
 });

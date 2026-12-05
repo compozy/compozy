@@ -144,7 +144,7 @@ function togetherFlatPages(
     return {
       source: bucket.source,
       sessions: bucket.sessions,
-      ancestors: [...bucket.ancestors.values()],
+      ...(bucket.filters.include_ancestors && { ancestors: [...bucket.ancestors.values()] }),
       hasMore: bucket.hasMore,
       nextCursor: bucket.nextCursor,
     };
