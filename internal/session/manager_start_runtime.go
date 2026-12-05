@@ -42,11 +42,24 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 		spec.permissions = compozyconfig.PermissionModeApproveReads
 		agentDef = compozyconfig.CloneAgentDef(agentDef)
 		agentDef.Permissions = string(compozyconfig.PermissionModeApproveReads)
+		if strings.TrimSpace(spec.provider) == "" {
+			if triageProvider := compozyconfig.CanonicalProviderName(runtimeConfig.Agents.Heartbeat.TriageProvider); triageProvider != "" {
+				spec.provider = triageProvider
+			}
+		}
 	}
 	resolved, err := runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, compozyconfig.RuntimeOverrides{
 		Provider: spec.provider, Model: spec.model, Reasoning: spec.reasoningEffort, Command: spec.command,
 		SessionEnv: spec.sessionEnv,
 	})
+	if errors.Is(err, compozyconfig.ErrAgentProviderRequired) && strings.TrimSpace(spec.provider) == "" {
+		if autoProvider := m.resolveAutomaticProvider(ctx, &runtimeConfig); autoProvider != "" {
+			resolved, err = runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, compozyconfig.RuntimeOverrides{
+				Provider: autoProvider, Model: spec.model, Reasoning: spec.reasoningEffort, Command: spec.command,
+				SessionEnv: spec.sessionEnv,
+			})
+		}
+	}
 	if err != nil {
 		return sessionStartRuntime{}, fmt.Errorf("session: resolve session agent %q: %w", spec.agentName, err)
 	}

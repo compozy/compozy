@@ -780,6 +780,28 @@ func TestManagerListPageOverlaysActiveAndBindsCursor(t *testing.T) {
 		if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != ordinary.ID {
 			t.Fatalf("catalog without mains = %#v, %v", page, err)
 		}
+
+		// A direct child created by an excluded always-on main session must stay visible
+		// when HideChildren is set alongside ExcludeInstanceMain (its parent is excluded).
+		childOfMain := &Info{
+			ID:          "child-of-main",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+			AgentName:   "coder",
+			Type:        SessionTypeUser,
+			State:       StateActive,
+			Lineage: &store.SessionLineage{
+				Kind:            store.LineageKindSpawn,
+				ParentSessionID: main.ID,
+				RootSessionID:   main.ID,
+				SpawnDepth:      1,
+			},
+		}
+		queryWithHiddenChildren := query
+		queryWithHiddenChildren.HideChildren = true
+		if !sessionMatchesLineageFilters(childOfMain, queryWithHiddenChildren) {
+			t.Fatal("child of excluded instance main was hidden under HideChildren")
+		}
 	})
 
 	t.Run("Should drop live automation run sessions from the page and its counts", func(t *testing.T) {

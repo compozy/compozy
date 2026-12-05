@@ -247,8 +247,11 @@ func isPublicSessionCatalogInfo(info *Info) bool {
 }
 
 func sessionMatchesLineageFilters(info *Info, query ListQuery) bool {
-	if query.HideChildren && store.HierarchyParentSessionID(info.Lineage) != "" {
-		return false
+	if query.HideChildren {
+		if parentID := store.HierarchyParentSessionID(info.Lineage); parentID != "" &&
+			!(query.ExcludeInstanceMain && slices.Contains(query.InstanceMainIDs, parentID)) {
+			return false
+		}
 	}
 	isSubagent := info.Lineage != nil && info.Lineage.SpawnRole == store.SubagentSpawnRole
 	if (query.Subagents == childrenExclude && isSubagent) || (query.Subagents == "only" && !isSubagent) {

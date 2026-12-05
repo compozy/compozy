@@ -1303,6 +1303,109 @@ func TestSessionLeanEnvironment(t *testing.T) {
 	})
 }
 
+func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should pick an automatic provider when defaults.provider and agent.provider are empty", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.manager.automaticProviderResolver = func(_ context.Context, cfg *compozyconfig.Config) string {
+			candidates := automaticProviderCandidates(cfg)
+			if slices.Contains(candidates, "codex") {
+				t.Fatalf("disabled codex appeared in automatic candidates: %v", candidates)
+			}
+			return "claude"
+		}
+		cfg := compozyconfig.Default()
+		cfg.Defaults.Provider = ""
+		cfg.Providers = map[string]compozyconfig.ProviderConfig{
+			"codex": {Enabled: new(false)},
+		}
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+		}
+		if runtime.agent.Provider != "claude" {
+			t.Fatalf("resolved provider = %q, want claude", runtime.agent.Provider)
+		}
+	})
+
+	t.Run("Should return ErrAgentProviderRequired when automatic mode finds no usable provider", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.manager.automaticProviderResolver = func(context.Context, *compozyconfig.Config) string {
+			return ""
+		}
+		cfg := compozyconfig.Default()
+		cfg.Defaults.Provider = ""
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-none",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		_, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general"},
+		)
+		if !errors.Is(err, compozyconfig.ErrAgentProviderRequired) {
+			t.Fatalf("error = %v, want ErrAgentProviderRequired", err)
+		}
+	})
+
+	t.Run("Should route heartbeat triage to agents.heartbeat.triage_provider and its triage model", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		cfg := compozyconfig.Default()
+		cfg.Defaults.Provider = "agy"
+		cfg.Agents.Heartbeat.TriageProvider = "claude"
+		cfg.Agents.Heartbeat.TriageModels = map[string]string{"claude": "claude-haiku-4-5"}
+		spec := &sessionStartSpec{
+			sessionID:   "sess-triage-override",
+			agentName:   "watcher",
+			sessionType: SessionTypeTriage,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "watcher", Provider: "agy"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition(triage) error = %v", err)
+		}
+		if runtime.agent.Provider != "claude" || runtime.agent.Model != "claude-haiku-4-5" {
+			t.Fatalf("resolved triage = %s/%s, want claude/claude-haiku-4-5", runtime.agent.Provider, runtime.agent.Model)
+		}
+	})
+}
+
 // Invariant: launch switches preserve isolation and use the session inventory.
 // Owner: session startup; canonical suite: manager start (UT-070, UT-071, UT-073, UT-075).
 func TestRuntimeMCPStartup(t *testing.T) {

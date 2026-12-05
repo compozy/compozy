@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -565,6 +566,32 @@ func TestTriagePolicy(t *testing.T) {
 		}
 		if triageReadOnlyMode("codex", []string{"default", "read-only"}) != "read-only" {
 			t.Fatal("read only mode missing")
+		}
+		if triageReadOnlyMode("muse", []string{"allowAll", "promptUnmatched", "onRequest", "denyUnmatched"}) != "denyUnmatched" {
+			t.Fatal("muse denyUnmatched mode missing")
+		}
+		if triageReadOnlyMode("unknown", []string{"allowAll", "denyUnmatched"}) != "" {
+			t.Fatal("muse-only denyUnmatched accepted for unknown provider")
+		}
+		agyZeroTool := StartOpts{
+			PermissionPolicy: &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage},
+			ProviderName:     "agy",
+			Command:          "agy acp",
+			Permissions:      compozyconfig.PermissionModeApproveReads,
+		}
+		if err := validateNativeAgyToolPolicy(agyZeroTool); err != nil {
+			t.Fatalf("native agy zero-tool triage rejected: %v", err)
+		}
+		meta, _ := agySessionMeta(agyZeroTool).(map[string]any)
+		agyMeta, _ := meta["antigravity"].(map[string]any)
+		disabled, _ := agyMeta["disabledTools"].([]string)
+		if !slices.Contains(disabled, "run_command") || !slices.Contains(disabled, "write_file") {
+			t.Fatalf("native agy zero-tool triage disabledTools = %v, want built-in tools disabled", disabled)
+		}
+		agyWithTools := agyZeroTool
+		agyWithTools.CheckInTools = true
+		if err := validateNativeAgyToolPolicy(agyWithTools); !errors.Is(err, ErrNativeAgyToolPolicyUnsupported) {
+			t.Fatalf("native agy triage with check-in tools err = %v, want ErrNativeAgyToolPolicyUnsupported", err)
 		}
 		if _, err := constrainTriageStart(
 			StartOpts{PermissionPolicy: &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage}},

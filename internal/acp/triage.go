@@ -24,12 +24,18 @@ func triageReadOnlyMode(provider string, modes []string) string {
 			return mode
 		}
 	}
-	// These providers advertise planning as their read-only execution mode.
-	// Keep the alias provider-scoped: an arbitrary provider's "plan" is not a guarantee.
+	// These providers advertise a named non-mutating mode for read-only execution.
+	// Keep each alias provider-scoped: an arbitrary provider's mode name is not a guarantee.
 	switch compozyconfig.CanonicalProviderName(provider) {
 	case "claude", "opencode":
 		for _, mode := range modes {
 			if mode == "plan" {
+				return mode
+			}
+		}
+	case "muse":
+		for _, mode := range modes {
+			if strings.EqualFold(strings.TrimSpace(mode), "denyUnmatched") {
 				return mode
 			}
 		}

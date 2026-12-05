@@ -623,6 +623,18 @@ func TestHeartbeatConfigDefaultsAndValidation(t *testing.T) {
 		if len(cfg.TriageModels) != 0 {
 			t.Fatal("empty overlay did not clear models")
 		}
+		provider := "claude"
+		heartbeatOverlay{TriageProvider: &provider}.Apply(&cfg)
+		if cfg.TriageProvider != "claude" {
+			t.Fatalf("TriageProvider = %q, want claude", cfg.TriageProvider)
+		}
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("valid TriageProvider rejected: %v", err)
+		}
+		cfg.TriageProvider = " claude "
+		if cfg.Validate() == nil {
+			t.Fatal("untrimmed TriageProvider accepted")
+		}
 	})
 	t.Run("Should apply proactive interval and concurrency bounds under heartbeat", func(t *testing.T) {
 		t.Parallel()

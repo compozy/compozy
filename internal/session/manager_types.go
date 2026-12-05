@@ -147,6 +147,7 @@ type sessionResumeRun struct {
 type Manager struct {
 	childWakePending           sync.Map
 	checkInToolsDisabled       bool
+	automaticProviderResolver  func(context.Context, *compozyconfig.Config) string
 	mcpAuthority               atomic.Pointer[MCPAuthorityResolver]
 	instanceCeiling            InstanceCeilingReader
 	instancePaused             func(context.Context, store.InstancePauseTrip) error

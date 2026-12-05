@@ -104,6 +104,9 @@ func (c HeartbeatConfig) Validate() error {
 	if err := c.Sources.Validate(); err != nil {
 		return err
 	}
+	if c.TriageProvider != "" && c.TriageProvider != strings.TrimSpace(c.TriageProvider) {
+		return fmt.Errorf("agents.heartbeat.triage_provider must not have leading or trailing whitespace")
+	}
 	if err := validateTriageModelNames(c.TriageModels); err != nil {
 		return err
 	}

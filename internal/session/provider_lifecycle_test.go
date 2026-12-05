@@ -1030,6 +1030,26 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should defer non-core builtins and external tools for native Antigravity sessions", func(t *testing.T) {
+		t.Parallel()
+		hostedArgs := []string{"tool", "mcp", "--session", "sess-agy", toolmeta.HostedBindNonceFlag, "nonce"}
+		servers := []compozyconfig.MCPServer{
+			{Name: toolmeta.HostedServerName, Args: slices.Clone(hostedArgs)},
+		}
+		manager := Manager{hostedMCP: &activationHostedLauncher{}}
+		got := manager.hostedMCPBudgetedServers(
+			compozyconfig.ProviderHarnessACP,
+			acp.StartOpts{Command: "agy acp", MCPServers: servers},
+		)
+		want := append(
+			slices.Clone(hostedArgs),
+			toolmeta.HostedToolListThresholdFlag, "1",
+			toolmeta.HostedDeferBuiltinsFlag,
+		)
+		if !slices.Equal(got[0].Args, want) {
+			t.Fatalf("native agy launch args = %v, want %v", got[0].Args, want)
+		}
+	})
 }
 
 // Invariant: one admission compares the advertised catalog using its host's refresh capability.

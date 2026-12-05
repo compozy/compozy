@@ -40,6 +40,9 @@ func (d *Driver) applySessionMode(
 	if process.executionPolicy == ExecutionPolicyTriage {
 		modeID = triageReadOnlyMode(process.permissionModeProvider(), modes)
 		if modeID == "" {
+			if process.triageZeroToolAgy {
+				return false, nil
+			}
 			return false, ErrTriageUnsupported
 		}
 	}

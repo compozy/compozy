@@ -139,6 +139,51 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		if err != nil || parked.Later != 1 {
 			t.Fatalf("unfiltered Later count = %d, %v", parked.Later, err)
 		}
+
+		// A child whose parent is excluded as an always-on instance main stays visible
+		// when HideChildren is true, while children of visible parents stay hidden.
+		childOfMain := sessionInfoForWorkspaceStateIndexTest("child-of-main", workspaceID, globalDBSessionStateStopped, at)
+		childOfMain.Lineage = &store.SessionLineage{
+			Kind:            store.LineageKindSpawn,
+			ParentSessionID: "instance-main",
+			RootSessionID:   "instance-main",
+			SpawnDepth:      1,
+		}
+		if err := db.RegisterSession(ctx, &childOfMain); err != nil {
+			t.Fatal(err)
+		}
+		childOfOrdinary := sessionInfoForWorkspaceStateIndexTest("child-of-ordinary", workspaceID, globalDBSessionStateStopped, at)
+		childOfOrdinary.Lineage = &store.SessionLineage{
+			Kind:            store.LineageKindSpawn,
+			ParentSessionID: "instance-child",
+			RootSessionID:   "instance-child",
+			SpawnDepth:      1,
+		}
+		if err := db.RegisterSession(ctx, &childOfOrdinary); err != nil {
+			t.Fatal(err)
+		}
+		page, err := db.PageSessions(ctx, store.SessionCatalogPageQuery{
+			ReadScope:                 store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID:               workspaceID,
+			Limit:                     10,
+			Sort:                      "recent",
+			HideChildren:              true,
+			ExcludeIDs:                []string{"instance-main"},
+			ExcludeHierarchyParentIDs: []string{"instance-main"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pageIDs []string
+		for _, row := range page.Sessions {
+			pageIDs = append(pageIDs, row.ID)
+		}
+		if !slices.Contains(pageIDs, "instance-child") ||
+			!slices.Contains(pageIDs, "child-of-main") ||
+			slices.Contains(pageIDs, "child-of-ordinary") ||
+			slices.Contains(pageIDs, "instance-main") {
+			t.Fatalf("PageSessions(HideChildren+ExcludeHierarchyParentIDs) = %v", pageIDs)
+		}
 	})
 
 	t.Run("Should hide settled automation families from pages and every count", func(t *testing.T) {

@@ -433,6 +433,133 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 			t.Fatalf("response = %+v, want cancel", response)
 		}
 	})
+	t.Run("Should keep async codex elicitation alive when the active turn ends", func(t *testing.T) {
+		t.Parallel()
+
+		params := json.RawMessage(`{
+			"sessionId":"sess-direct",
+			"mode":"form",
+			"message":"How should I proceed?",
+			"_meta":{"codex":{"delivery":"async"}},
+			"requestedSchema":{"type":"object","properties":{
+				"question_0":{
+					"type":"string",
+					"description":"How should I proceed?",
+					"oneOf":[
+						{"const":"Sync now","title":"Sync now"},
+						{"const":"None of the above","title":"None of the above"}
+					]
+				},
+				"question_0_note":{
+					"type":"string",
+					"title":"Additional answer or note",
+					"_meta":{"codex":{"questionId":"question_0","role":"user_note"}}
+				}
+			}}
+		}`)
+		proc := newElicitationTestProcess(t)
+		turnCtx, cancelTurn := context.WithCancel(t.Context())
+		active, err := proc.beginPromptState(turnCtx, "async-turn", "", 0, trace.SpanContext{}, 1, cancelTurn)
+		if err != nil {
+			t.Fatalf("beginPromptState() error = %v", err)
+		}
+		turnEnded := make(chan struct{})
+		asked := 0
+		proc.elicitationAsker = func(ctx context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+			asked++
+			if q.ChoicesOnly {
+				t.Fatal("select paired with user_note should allow inline custom text")
+			}
+			<-turnEnded
+			if err := ctx.Err(); err != nil {
+				return toolspkg.ClarifyAnswer{}, err
+			}
+			return toolspkg.ClarifyAnswer{Choice: new(0)}, nil
+		}
+		go func() {
+			cancelTurn()
+			proc.finishPrompt(active)
+			close(turnEnded)
+		}()
+
+		result, reqErr := proc.handleCreateElicitation(t.Context(), params)
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		if response.Accept == nil || response.Accept.Action != "accept" {
+			t.Fatalf("response = %+v, want accept", response)
+		}
+		if asked != 1 {
+			t.Fatalf("asked = %d, want 1 (no extra note card)", asked)
+		}
+		if len(response.Accept.Content) != 1 || response.Accept.Content["question_0"] != "Sync now" {
+			t.Fatalf("content = %#v, want only question_0", response.Accept.Content)
+		}
+	})
+
+	t.Run("Should map codex user_note companion for custom text and None of the above", func(t *testing.T) {
+		t.Parallel()
+
+		codexParams := json.RawMessage(`{
+			"sessionId":"sess-direct",
+			"mode":"form",
+			"message":"Pick strategy",
+			"requestedSchema":{"type":"object","required":["question_0"],"properties":{
+				"question_0":{
+					"type":"string",
+					"description":"Pick strategy",
+					"oneOf":[
+						{"const":"Fast","title":"Fast"},
+						{"const":"None of the above","title":"None of the above"}
+					]
+				},
+				"question_0_note":{
+					"type":"string",
+					"title":"Additional answer or note",
+					"_meta":{"codex":{"questionId":"question_0","role":"user_note"}}
+				}
+			}}
+		}`)
+		// Typing custom text directly populates both None of the above and the note key in one card.
+		proc := newElicitationTestProcess(t)
+		asked := 0
+		proc.elicitationAsker = func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+			asked++
+			return toolspkg.ClarifyAnswer{Text: "custom approach"}, nil
+		}
+		res, reqErr := proc.handleCreateElicitation(t.Context(), codexParams)
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		accept := res.(acpsdk.UnstableCreateElicitationResponse).Accept
+		if accept == nil || asked != 1 ||
+			accept.Content["question_0"] != "None of the above" ||
+			accept.Content["question_0_note"] != "custom approach" {
+			t.Fatalf("custom text result = %#v (asked=%d)", accept, asked)
+		}
+
+		// Selecting "None of the above" prompts once for the optional note.
+		proc2 := newElicitationTestProcess(t)
+		var prompts []string
+		proc2.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+			prompts = append(prompts, q.Question)
+			if len(prompts) == 1 {
+				return toolspkg.ClarifyAnswer{Choice: new(1)}, nil
+			}
+			return toolspkg.ClarifyAnswer{Text: "my note"}, nil
+		}
+		res2, reqErr := proc2.handleCreateElicitation(t.Context(), codexParams)
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		accept2 := res2.(acpsdk.UnstableCreateElicitationResponse).Accept
+		if accept2 == nil || len(prompts) != 2 || prompts[1] != "Additional answer or note" ||
+			accept2.Content["question_0"] != "None of the above" ||
+			accept2.Content["question_0_note"] != "my note" {
+			t.Fatalf("none-of-the-above result = %#v prompts=%#v", accept2, prompts)
+		}
+	})
 }
 
 func cancelTurnOnClarification(t *testing.T, proc *AgentProcess) {
