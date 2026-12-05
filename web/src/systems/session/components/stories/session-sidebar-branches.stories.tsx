@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 
@@ -9,6 +9,7 @@ import { SessionSidebar } from "../session-sidebar";
 import {
   ACTIVE_CHILD_SESSIONS,
   BRANCH_SESSIONS,
+  PARITY_SESSIONS,
   SUBAGENT_BRANCH_HANDLERS,
 } from "./session-sidebar-branch-fixtures";
 
@@ -161,5 +162,151 @@ export const ActiveChildrenFirst: Story = {
     sessions: ACTIVE_CHILD_SESSIONS,
     collapsedThreadIds: [],
     currentSessionId: "sess-release",
+  },
+};
+
+/**
+ * Subagent action parity: a parent's open roster with each row kind and state — live, settled
+ * and isolated, failed and needing you, provider-native, and archived. Right-click a row for its
+ * verbs; ⌘/Ctrl-click delegated rows to select them beside sessions.
+ */
+export const SubagentRows: Story = {
+  ...BranchIndicators,
+  args: {
+    ...BranchIndicators.args,
+    sessions: PARITY_SESSIONS,
+    collapsedThreadIds: ["sess-parity"],
+    subagentThreadIds: ["sess-parity"],
+    currentSessionId: "sess-notes",
+    sessionActions: { ...BranchIndicators.args!.sessionActions!, onDeleteMany: fn() },
+  },
+};
+
+const subagentRow = async (canvasElement: HTMLElement, title: string) =>
+  within(
+    await within(canvasElement).findByTestId("session-sidebar-subagents-sess-parity")
+  ).findByRole("button", { name: new RegExp(`^Open ${title} · `) });
+
+const SELECTED_SUBAGENTS = [
+  "Map webhook retry paths",
+  "Review refund edge cases",
+  "Trace failed captures",
+];
+
+/** Right-clicks a row at its center, so the menu opens beside it as a real pointer would. */
+const openRowMenu = (row: HTMLElement) => {
+  const box = row.getBoundingClientRect();
+  fireEvent.contextMenu(row, {
+    clientX: box.left + box.width / 2,
+    clientY: box.top + box.height / 2,
+  });
+};
+
+/** ⌘-clicks each titled subagent row, as the rail's toggle gesture. */
+const selectSubagents = async (canvasElement: HTMLElement, titles: readonly string[]) => {
+  for (const title of titles) {
+    fireEvent.click(await subagentRow(canvasElement, title), { metaKey: true });
+  }
+};
+
+/** A settled, isolated delegated row's menu: Rename, Copy ▸ with branch and PR, Archive, Delete. */
+export const SubagentRowMenu: Story = {
+  ...SubagentRows,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    openRowMenu(await subagentRow(canvasElement, "Review refund edge cases"));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByRole("menuitem", { name: "Archive subagent" })).toBeVisible();
+  },
+};
+
+/** An archived delegated row offers Unarchive in Archive's place. */
+export const ArchivedSubagentMenu: Story = {
+  ...SubagentRows,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    openRowMenu(await subagentRow(canvasElement, "Backfill audit rows"));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByRole("menuitem", { name: "Unarchive subagent" })).toBeVisible();
+  },
+};
+
+/** A provider-native row follows its parent turn: Copy only. */
+export const ProviderNativeMenu: Story = {
+  ...SubagentRows,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    openRowMenu(await subagentRow(canvasElement, "Explore the ledger schema"));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByRole("menuitem", { name: "Copy" })).toBeVisible();
+    await expect(body.queryByRole("menuitem", { name: "Delete subagent" })).toBeNull();
+  },
+};
+
+/** One selected subagent row: its checkbox takes the status mark's place. */
+export const SelectedSubagent: Story = {
+  ...SubagentRows,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    await selectSubagents(canvasElement, ["Map webhook retry paths"]);
+    await expect(
+      within(canvasElement).getByTestId("session-sidebar-selection-count")
+    ).toHaveTextContent("1 selected");
+  },
+};
+
+/** Three subagents and one session in one selection: one count, one set of verbs. */
+export const MixedSelection: Story = {
+  ...SubagentRows,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    await selectSubagents(canvasElement, SELECTED_SUBAGENTS);
+    fireEvent.click(within(canvasElement).getByTestId("session-sidebar-session-sess-notes"), {
+      metaKey: true,
+    });
+    await expect(
+      within(canvasElement).getByTestId("session-sidebar-selection-count")
+    ).toHaveTextContent("4 selected");
+  },
+};
+
+/** Inside a multi-selection, a selected subagent row's menu offers the selection's verbs. */
+export const SelectionMenu: Story = {
+  ...SubagentRows,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    await selectSubagents(canvasElement, SELECTED_SUBAGENTS);
+    fireEvent.click(within(canvasElement).getByTestId("session-sidebar-session-sess-notes"), {
+      metaKey: true,
+    });
+    openRowMenu(await subagentRow(canvasElement, "Review refund edge cases"));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByTestId("session-sidebar-selection-menu-count")).toBeVisible();
+  },
+};
+
+/** A subagent-only bulk delete confirms once and lists each row. */
+export const BulkDeleteSubagents: Story = {
+  ...SubagentRows,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    await selectSubagents(canvasElement, SELECTED_SUBAGENTS);
+    fireEvent.click(within(canvasElement).getByTestId("session-sidebar-selection-delete"));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByRole("dialog", { name: "Delete 3 subagents" })).toBeVisible();
+  },
+};
+
+/** Rename from a subagent row's menu: the dialog edits the subagent's title. */
+export const RenameSubagent: Story = {
+  ...SubagentRows,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    openRowMenu(await subagentRow(canvasElement, "Review refund edge cases"));
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole("menuitem", { name: "Rename subagent" }));
+    const name = await body.findByTestId("session-rename-name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Review refund and dispute edge cases");
   },
 };

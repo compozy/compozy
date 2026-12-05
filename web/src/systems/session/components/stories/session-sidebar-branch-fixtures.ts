@@ -134,11 +134,87 @@ function subagent(parentId: string, index: number) {
   };
 }
 
+/**
+ * Subagent action parity: one parent whose roster covers each row kind and state. Rows: live,
+ * settled and isolated with a branch and pull request, failed and needing you, provider-native,
+ * and archived (shown here so its Unarchive verb can be seen; the daemon hides it by default).
+ */
+export const PARITY_SESSIONS: SessionPayload[] = [
+  minutesAgo(
+    withSubagents(
+      sidebarSession("sess-parity", "Harden the payments rail", "claude", "running"),
+      2,
+      5,
+      1,
+      1
+    ),
+    0
+  ),
+  minutesAgo(sidebarSession("sess-notes", "Write the release notes", "writer", "done"), 4),
+  minutesAgo(sidebarSession("sess-triage", "Triage flaky checkout tests", "qa", "idle"), 7),
+];
+
+const PARITY_WORKTREE = {
+  id: "wt-5d1a7c0e",
+  name: "refund-edge-cases-3f9a0c12",
+  branch: "run/refund-edge-cases-3f9a0c12",
+  base_ref: "origin/main",
+  base_sha: "4be1c9d2a7f0e6b13c5d8e9f0a1b2c3d4e5f6a7b",
+  path: "/w/refund-edge-cases-3f9a0c12",
+  head_sha: "9c41e07",
+  commits_ahead: 3,
+  dirty_files: 0,
+  observed_at: new Date(LOADED_AT - 60_000).toISOString(),
+  pull_request_status: "open",
+  pull_request: {
+    url: "https://github.com/compozy/compozy/pull/731",
+    number: 731,
+    state: "open",
+  },
+};
+
+const PARITY_ROWS = [
+  { title: "Map webhook retry paths", status: "running" },
+  {
+    title: "Review refund edge cases",
+    status: "completed",
+    isolation: "worktree",
+    worktree: PARITY_WORKTREE,
+  },
+  { title: "Trace failed captures", status: "failed", attention_dismissible: true },
+  { title: "Explore the ledger schema", status: "running", origin: "provider_native" },
+  {
+    title: "Backfill audit rows",
+    status: "completed",
+    archived_at: new Date(LOADED_AT - 120_000).toISOString(),
+  },
+] as const;
+
+function paritySubagent(index: number) {
+  const { title, status, ...patch } = PARITY_ROWS[index]!;
+  const base = subagent("sess-parity", index);
+  const settled = status === "completed" || status === "failed";
+  return {
+    ...base,
+    subagent_id: `sub-${index + 1}`,
+    title,
+    status,
+    work_state: status === "completed" ? "result_available" : "working",
+    settled_at: settled ? new Date(Date.parse(base.created_at) + 95_000).toISOString() : null,
+    ...patch,
+  };
+}
+
 /** The list route, paged by `limit` and an offset cursor, sized by each parent's summary. */
 export const SUBAGENT_BRANCH_HANDLERS = [
   compozyApiMock.get(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",
     ({ params, request }) => {
+      if (params.session_id === "sess-parity") {
+        return HttpResponse.json({
+          subagents: PARITY_ROWS.map((_, index) => paritySubagent(index)),
+        } as never);
+      }
       const parent = BRANCH_SESSIONS.find(session => session.id === params.session_id);
       const total = parent?.subagent_summary?.total ?? 0;
       const search = new URL(request.url).searchParams;
