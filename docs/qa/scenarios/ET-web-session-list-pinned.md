@@ -46,6 +46,17 @@ folder counts drop by the carried rows; pin the grandchild too and confirm it sh
 pin above another and use Move up from the keyboard, reload and open a second window to confirm
 the order; Unpin and confirm every descendant returns to its group, folder, and slot.
 
+## Unpin across an Active page boundary
+
+1. Use Created order in a project where the parent's children fill the first Active page.
+2. Pin the parent. Confirm Pinned shows the child sessions and its subagent roster.
+3. Unpin the parent. Confirm that each child on the Active page appears once, inside the parent's thread.
+4. Open the parent's subagent roster from that thread.
+5. Select Next sessions. Confirm the catalog continues from the last ranked session of the previous page.
+
+The session catalog manager suite covers SQLite, live and stopped workers, totals, and the cursor.
+The subagent navigation E2E-009 suite covers the pin controls, restored thread, and roster.
+
 Known limits: there is no bulk Pin/Unpin; pinned rows in the Pinned section are not part of a bulk
 selection; the Pinned order cannot be changed in an aggregate (All projects or all profiles) list
 or during a search; subagent sessions follow their parent. An archived or Later pin carries nothing

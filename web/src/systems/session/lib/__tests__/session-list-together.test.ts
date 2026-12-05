@@ -233,4 +233,43 @@ describe("Together layout helpers (T-F6)", () => {
     ]);
     expect(selectNextTogetherComputer(entries, "attention")?.computerId).toBe("cmp_devbox");
   });
+
+  it("Should keep a remote parent behind the merge frontier as context for its visible child", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const remote = makeSource({ key: "cmp_devbox", name: "Devbox" });
+    const parent = makeSession({ id: "parent", computerId: remote.key });
+    const child = makeSession({
+      id: "child",
+      computerId: remote.key,
+      updated_at: "2026-04-10T13:00:00.000Z",
+      lineage: { kind: "spawn", parent_session_id: parent.id } as SessionPayload["lineage"],
+    });
+    const entries = [
+      {
+        source: local,
+        sessions: [makeSession({ id: "parent", updated_at: "2026-04-10T12:00:00.000Z" })],
+        hasMore: true,
+        nextCursor: "local-cursor",
+      },
+      {
+        source: remote,
+        sessions: [child],
+        ancestors: [parent],
+        hasMore: true,
+        nextCursor: "remote-cursor",
+      },
+    ];
+    expect(selectNextTogetherComputer(entries)?.nextCursor).toBe("remote-cursor");
+    expect(mergeTogetherFlatRows(entries, "last_activity").map(row => row.session)).toEqual([
+      parent,
+      child,
+    ]);
+    const complete = entries.map(entry => ({ ...entry, hasMore: false, nextCursor: null }));
+    const merged = mergeTogetherFlatRows(complete, "last_activity");
+    expect(merged.map(row => [row.computerId, row.session.id])).toEqual([
+      [remote.key, parent.id],
+      [remote.key, child.id],
+      [local.key, parent.id],
+    ]);
+  });
 });

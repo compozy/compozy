@@ -104,9 +104,11 @@ type SessionCatalogPageQuery struct {
 	Sort                 string
 	Limit                int
 	After                *SessionCatalogPosition
-	ExcludeIDs           []string
-	ExcludeSessionTypes  []string
-	ExcludeSpawnRoles    []string
+	// IncludeIDs restricts the ranked row read to these IDs for context hydration.
+	IncludeIDs          []string
+	ExcludeIDs          []string
+	ExcludeSessionTypes []string
+	ExcludeSpawnRoles   []string
 }
 
 // Validate ensures the durable query is bounded and its anchor is usable.

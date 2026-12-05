@@ -742,6 +742,11 @@ func TestManagerListPageOverlaysActiveAndBindsCursor(t *testing.T) {
 			next.Sessions[0].ID != parentID || len(next.Ancestors) != 0 {
 			t.Fatalf("next page = %+v, %v; want the parent at its original rank", next, err)
 		}
+		activeQuery.Cursor, activeQuery.SessionType = "", SessionTypeSpawned
+		filtered, err := manager.ListPage(ctx, activeQuery)
+		if err != nil || filtered.Total != 3 || len(filtered.Sessions) != 3 || len(filtered.Ancestors) != 0 {
+			t.Fatalf("spawned page = %+v, %v; want workers without the filtered parent", filtered, err)
+		}
 	})
 
 	t.Run("Should drop instance main sessions from the page and its total", func(t *testing.T) {

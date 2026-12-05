@@ -428,4 +428,74 @@ test("E2E-009: ten subagents stay one sidebar row with a bounded branch and an i
     ).toBeVisible();
     await browserArtifacts.captureScreenshot("subagents-remote-removal-closes-drawer", appPage);
   });
+
+  // E2E-009 owns the pin control, rendered thread, and roster after an Active page refresh.
+  await test.step("unpin keeps the child rows and roster under a parent outside the Active page", async () => {
+    const firstChild = await createSession(runtime, workspace.id, childAgent, parent.id);
+    const secondChild = await createSession(runtime, workspace.id, childAgent, parent.id);
+    const liveSidebar = sessionWindow(appPage, parent.id).getByTestId("session-sidebar");
+    await liveSidebar.getByTestId(`session-sidebar-session-${parent.id}`).hover();
+    const pin = liveSidebar.getByTestId(`session-row-pin-${parent.id}`);
+    await pin.click();
+    const pinned = liveSidebar.getByTestId("session-sidebar-pinned");
+    const unpin = pinned.getByTestId(`session-row-pin-${parent.id}`);
+    await expect(unpin).toHaveAccessibleName(/^Unpin:/);
+    const pinnedThread = pinned.getByTestId(`session-sidebar-thread-${parent.id}`);
+    const pinnedChildren = pinnedThread.getByRole("button", {
+      name: "2 child sessions",
+      exact: true,
+    });
+    await expect(pinnedChildren).toBeVisible();
+    if ((await pinnedChildren.getAttribute("aria-expanded")) !== "true") {
+      await pinnedChildren.click();
+    }
+    await expect(
+      pinnedThread.getByTestId(`session-sidebar-session-${secondChild.id}`)
+    ).toBeVisible();
+    await browserArtifacts.captureScreenshot("session-paged-thread-pinned", appPage);
+
+    // Use a smaller real catalog page so both children rank ahead of their parent.
+    await appPage.route(
+      url => url.pathname === "/api/sessions" && url.searchParams.get("pinned") === "exclude",
+      async route => {
+        const url = new URL(route.request().url());
+        url.searchParams.set("limit", "2");
+        url.searchParams.set("sort", "created");
+        await route.continue({ url: url.toString() });
+      }
+    );
+    const activePage = appPage.waitForResponse(async response => {
+      const url = new URL(response.url());
+      if (url.pathname !== "/api/sessions" || url.searchParams.get("pinned") !== "exclude") {
+        return false;
+      }
+      if (!response.ok()) return false;
+      const { sessions } = (await response.json()) as { sessions: SessionPayload[] };
+      return (
+        sessions.length === 2 &&
+        sessions[0]?.id === secondChild.id &&
+        sessions[1]?.id === firstChild.id
+      );
+    });
+    await pinned.getByTestId(`session-sidebar-session-${parent.id}`).hover();
+    await unpin.click();
+    await activePage;
+    await expect(pinned).toHaveCount(0);
+
+    const thread = liveSidebar.getByTestId(`session-sidebar-thread-${parent.id}`);
+    const children = thread.getByRole("button", { name: "2 child sessions", exact: true });
+    await expect(children).toBeVisible();
+    if ((await children.getAttribute("aria-expanded")) !== "true") await children.click();
+    for (const child of [firstChild, secondChild]) {
+      const row = liveSidebar.getByTestId(`session-sidebar-session-${child.id}`);
+      await expect(row).toHaveCount(1);
+      await expect(thread.getByTestId(`session-sidebar-session-${child.id}`)).toBeVisible();
+    }
+    await browserArtifacts.captureScreenshot("session-paged-thread-unpinned", appPage);
+    const subagentsToggle = thread.getByRole("button", { name: "9 subagents", exact: true });
+    await subagentsToggle.click();
+    const branch = thread.getByTestId(`session-sidebar-subagents-${parent.id}`);
+    await expect(branch.getByRole("button", { name: /^Open Nav subagent/ }).first()).toBeVisible();
+    await browserArtifacts.captureScreenshot("session-paged-thread-roster", appPage);
+  });
 });

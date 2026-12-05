@@ -81,8 +81,9 @@ type SessionCatalogPagePayload struct {
 
 // SessionCatalogResponse is a daemon API value.
 type SessionCatalogResponse struct {
-	Sessions []SessionPayload          `json:"sessions"`
-	Page     SessionCatalogPagePayload `json:"page"`
+	Sessions  []SessionPayload          `json:"sessions"`
+	Page      SessionCatalogPagePayload `json:"page"`
+	Ancestors []SessionPayload          `json:"ancestors,omitempty"`
 }
 
 // SessionChangeBasesResponse is a daemon API value.
