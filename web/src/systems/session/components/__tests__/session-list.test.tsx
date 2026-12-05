@@ -1441,15 +1441,17 @@ describe("SessionList subagents", () => {
 
   // Invariant: only a roster the branch read itself is current. Cached pages shown during the
   // refetch, which can predate rows the selection holds, expose no roster to reconcile; the
-  // completed read does. Owner: useSessionSubagentBranch.
+  // completed read does. The cache is past the branch's stale time, so the mount reads again.
+  // Owner: useSessionSubagentBranch.
   it("Should expose a branch roster only once its own read completes", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryDefaults(agentKeys.lists(), { initialData: [], staleTime: Infinity });
     const workspaceId = primarySessionFixture.workspace_id ?? "";
-    queryClient.setQueryData(sessionKeys.subagentBranch(workspaceId, "parent"), {
-      pages: [{ subagents: [wireSubagent(5, "completed")] }],
-      pageParams: [undefined],
-    } as never);
+    queryClient.setQueryData(
+      sessionKeys.subagentBranch(workspaceId, "parent"),
+      { pages: [{ subagents: [wireSubagent(5, "completed")] }], pageParams: [""] } as never,
+      { updatedAt: Date.now() - 60_000 }
+    );
     let respond!: (response: Response) => void;
     vi.mocked(globalThis.fetch).mockImplementation(
       () =>
