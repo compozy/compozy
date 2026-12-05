@@ -34,6 +34,9 @@ func (n *daemonNativeTools) sessionStop(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	if err := authorizeNativeSubagentChildMutation(scope, req.ToolID, info); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	if err := n.prepareSessionProcessPolicy(ctx, req.ToolID, input.Processes); err != nil {
 		return toolspkg.ToolResult{}, err
 	}

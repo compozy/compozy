@@ -132,14 +132,27 @@ func guardIndependentSubagentArchive(
 	if current.Lineage == nil || current.Lineage.SpawnRole != store.SubagentSpawnRole {
 		return nil
 	}
-	row, err := sqlcgen.New(exec).GetSubagentByChild(ctx, sql.NullString{String: current.ID, Valid: true})
-	if errors.Is(err, sql.ErrNoRows) ||
-		(err == nil && (row.Origin != store.SubagentOriginDelegated || row.WorkspaceID != current.WorkspaceID ||
-			row.ParentSessionID != current.Lineage.ParentSessionID)) {
+	q := sqlcgen.New(exec)
+	row, err := q.GetSubagentByChild(ctx, sql.NullString{String: current.ID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) {
+		// Deleting a parent without its children also removes their roster rows.
+		if !archived && current.Lineage.ParentSessionID != "" {
+			_, parentErr := q.GetSessionWorkspaceID(ctx, current.Lineage.ParentSessionID)
+			if errors.Is(parentErr, sql.ErrNoRows) {
+				return nil
+			}
+			if parentErr != nil {
+				return parentErr
+			}
+		}
 		return store.ErrSubagentNotArchivable
 	}
 	if err != nil {
 		return err
+	}
+	if row.Origin != store.SubagentOriginDelegated || row.WorkspaceID != current.WorkspaceID ||
+		row.ParentSessionID != current.Lineage.ParentSessionID {
+		return store.ErrSubagentNotArchivable
 	}
 	if archived {
 		if !store.IsSubagentStatusTerminal(row.Status) {

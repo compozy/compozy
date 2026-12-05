@@ -3781,6 +3781,35 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 			t.Fatalf("cascade child after parent restore = %v, %v", at, err)
 		}
 	})
+	t.Run("Should restore an archived child after its parent is deleted without children", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		const child, subagent = "child", "subagent"
+		registerSubagentSession(t, db, workspace, child, parent, store.SubagentSpawnRole, now)
+		reserveSubagent(t, db.SessionRepo, workspace, parent, subagent, now)
+		if _, err := db.LinkChild(ctx, subagent, child, now); err != nil {
+			t.Fatal(err)
+		}
+		finalizeSubagent(t, db, subagent, now)
+		archived, err := db.SetSessionArchived(ctx, workspace, child, true)
+		if err != nil || archived.ArchivedAt == nil {
+			t.Fatalf("archive child = %v, %v", archived.ArchivedAt, err)
+		}
+		if err := db.DeleteSession(ctx, parent); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.GetSubagentByChild(ctx, child); !errors.Is(err, store.ErrSubagentNotFound) {
+			t.Fatalf("roster after deleting the parent = %v, want no row", err)
+		}
+		if archivedAt, err := db.SessionArchivedAt(ctx, workspace, child); err != nil || archivedAt == nil {
+			t.Fatalf("child archive after deleting the parent = %v, %v", archivedAt, err)
+		}
+		restored, err := db.SetSessionArchived(ctx, workspace, child, false)
+		if err != nil || restored.ArchivedAt != nil {
+			t.Fatalf("restore orphaned child = %v, %v", restored.ArchivedAt, err)
+		}
+	})
 }
 
 func TestGlobalDBSessionTree(t *testing.T) {

@@ -61,6 +61,9 @@ func (n *daemonNativeTools) setSessionArchived(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	if err := authorizeNativeSubagentChildMutation(scope, req.ToolID, target); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	if archived {
 		input.Stop = input.Stop || (target.Lineage != nil && target.Lineage.SpawnRole == store.SubagentSpawnRole)
 		if err := n.refuseCallerArchive(ctx, req.ToolID, scope.SessionID, input); err != nil {
@@ -98,6 +101,18 @@ func (n *daemonNativeTools) setSessionArchived(
 	}
 	payload := core.SessionPayloadFromInfo(info)
 	return sessionRecordViews.result(req.View, payload)
+}
+
+func authorizeNativeSubagentChildMutation(scope toolspkg.Scope, id toolspkg.ToolID, target *session.Info) error {
+	lineage := target.Lineage
+	if scope.Operator || lineage == nil || lineage.SpawnRole != store.SubagentSpawnRole {
+		return nil
+	}
+	caller := strings.TrimSpace(scope.SessionID)
+	if caller == "" || caller != lineage.ParentSessionID {
+		return nativeSessionOrchestrationError(id, session.ErrSessionNotFound)
+	}
+	return nil
 }
 
 // refuseCallerArchive denies an archive whose stop or tree reaches the caller,

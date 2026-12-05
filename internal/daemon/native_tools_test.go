@@ -2046,6 +2046,68 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should restrict native child session mutations to the delegator and operator", func(t *testing.T) {
+		t.Parallel()
+		const child, parent, workspace = "sess-child", "sess-parent", "ws-native"
+		for _, tc := range []struct {
+			name  string
+			tool  toolspkg.ToolID
+			input json.RawMessage
+		}{
+			{"Should protect stop-first archive", toolspkg.ToolIDSessionArchive,
+				json.RawMessage(`{"session_id":"sess-child","stop":true}`)},
+			{"Should protect unarchive", toolspkg.ToolIDSessionUnarchive, json.RawMessage(`{"session_id":"sess-child"}`)},
+			{"Should protect stop", toolspkg.ToolIDSessionStop, json.RawMessage(`{"session_id":"sess-child"}`)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				manager := nativeTestSessionManager(workspace)
+				status := manager.StatusFn
+				manager.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
+					info, err := status(ctx, id)
+					if err == nil && id == child {
+						info.Lineage = &store.SessionLineage{
+							ParentSessionID: parent,
+							SpawnRole:       store.SubagentSpawnRole,
+						}
+					}
+					return info, err
+				}
+				var calls int
+				mutate := func(ctx context.Context, _ string, id string) (*session.Info, error) {
+					if id != child {
+						t.Fatalf("mutation target = %q, want %q", id, child)
+					}
+					calls++
+					return status(ctx, id)
+				}
+				manager.ArchiveWithStopFn = mutate
+				manager.UnarchiveFn = mutate
+				manager.StopWithCauseFn = func(ctx context.Context, id string, _ session.StopCause, _ string) error {
+					_, err := mutate(ctx, workspace, id)
+					return err
+				}
+				registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+					Sessions: manager, Workspaces: nativeTestWorkspaceService(t),
+				}, nativeApproveAllPolicyInputs())
+				request := toolspkg.CallRequest{ToolID: tc.tool, Input: tc.input}
+				caller := toolspkg.Scope{WorkspaceID: workspace, SessionID: "sess-other", AgentName: "coder"}
+				_, err := registry.Call(t.Context(), caller, request)
+				if !errors.Is(err, session.ErrSessionNotFound) || calls != 0 {
+					t.Fatalf("foreign caller error = %v, mutations = %d", err, calls)
+				}
+				caller.SessionID = parent
+				if _, err := registry.Call(t.Context(), caller, request); err != nil || calls != 1 {
+					t.Fatalf("delegator error = %v, mutations = %d", err, calls)
+				}
+				operator := toolspkg.Scope{WorkspaceID: workspace, Operator: true}
+				if _, err := registry.Call(t.Context(), operator, request); err != nil || calls != 2 {
+					t.Fatalf("operator error = %v, mutations = %d", err, calls)
+				}
+			})
+		}
+	})
+
 	t.Run("Should deny a stop-first archive whose stop would cascade to the caller", func(t *testing.T) {
 		t.Parallel()
 
