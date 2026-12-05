@@ -1034,6 +1034,7 @@ describe("SessionInspector — Subagents", () => {
     delivery: "none",
     depth: 1,
     wait_timed_out: false,
+    archived_at: null,
     runtime: { agent: "reviewer", provider: "claude", model: "", reasoning_effort: "", speed: "" },
     started_at: "2026-10-08T12:00:00Z",
     settled_at: status === "running" ? null : "2026-10-08T12:05:00Z",

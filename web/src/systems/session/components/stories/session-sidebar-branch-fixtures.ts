@@ -125,6 +125,7 @@ function subagent(parentId: string, index: number) {
     ...("child_activity" in state ? { child_activity: state.child_activity } : {}),
     depth: 1,
     wait_timed_out: false,
+    archived_at: null,
     runtime: { agent: "coder", provider: "claude", model: "", reasoning_effort: "", speed: "" },
     started_at: status === "queued" ? null : at,
     settled_at: status === "completed" || status === "failed" ? settledAt : null,
