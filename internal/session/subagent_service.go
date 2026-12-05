@@ -257,13 +257,13 @@ func (s *subagentService) Get(ctx context.Context, workspace, id string) (Subage
 	}
 	result := presentSubagent(row)
 	if row.ChildSessionID == nil || store.IsSubagentStatusTerminal(row.Status) {
-		s.decorateSubagentChild(ctx, &result.SessionSubagent)
+		result.SubagentChildFields = s.readSubagentChildFields(ctx, &row)
 	} else {
 		snapshot, readErr := s.runtime.Snapshot(ctx, *row.ChildSessionID)
 		if readErr != nil && !errors.Is(readErr, ErrSessionNotFound) {
 			return Subagent{}, readErr
 		}
-		applySubagentChildFields(&result.SessionSubagent, snapshot.Info)
+		result.SubagentChildFields = subagentChildFields(&row, snapshot.Info)
 		if snapshot.Held {
 			result.Delivery = "held"
 		}
@@ -275,11 +275,16 @@ func (s *subagentService) List(ctx context.Context, q store.SubagentListQuery) (
 	if err != nil {
 		return page, err
 	}
+	if page.ChildFields == nil {
+		page.ChildFields = make(map[string]store.SubagentChildFields)
+	}
 	for i := range page.Items {
 		row := &page.Items[i]
-		archivedAt := row.ArchivedAt
-		s.decorateSubagentChild(ctx, row)
-		row.ArchivedAt = archivedAt // Preserve the archive state that selected the page.
+		if s.readSubagentChildFields(ctx, row).AttentionDismissible {
+			fields := page.ChildFields[row.ID]
+			fields.AttentionDismissible = true
+			page.ChildFields[row.ID] = fields
+		}
 	}
 	return page, nil
 }

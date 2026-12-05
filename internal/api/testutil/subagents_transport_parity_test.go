@@ -274,11 +274,14 @@ func (s *subagentParityService) Summaries(_ context.Context, ids []string) (map[
 // subagentParityRouters gives HTTP and UDS the same workspace and profile authorization fixtures.
 func subagentParityRouters(t *testing.T, service *subagentParityService) (http.Handler, http.Handler) {
 	t.Helper()
+	lineage := &store.SessionLineage{ParentSessionID: "parent", SpawnRole: store.SubagentSpawnRole}
 	manager := &testutil.StubSessionManager{
 		ArchiveWithStopFn: func(_ context.Context, workspace, id string) (*session.Info, error) {
 			if id == "idle-child" {
-				return &session.Info{ID: id, WorkspaceID: workspace, State: session.StateStopped,
-					ArchivedAt: new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))}, nil
+				return &session.Info{
+					ID: id, WorkspaceID: workspace, ProfileID: store.DefaultProfileID, State: session.StateStopped,
+					ArchivedAt: new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)), Lineage: lineage,
+				}, nil
 			}
 			return nil, store.ErrSubagentArchiveRequiresSettled
 		},
@@ -305,7 +308,10 @@ func subagentParityRouters(t *testing.T, service *subagentParityService) (http.H
 				info.ArchivedAt = new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))
 			}
 			if id == "child" || id == "idle-child" {
-				info.Lineage = &store.SessionLineage{SpawnRole: store.SubagentSpawnRole}
+				info.Lineage = lineage
+			}
+			if id == "idle-child" {
+				info.State = session.StateActive
 			}
 			return info, nil
 		},

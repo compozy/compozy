@@ -134,7 +134,7 @@ func TestGlobalDBSubagents(t *testing.T) {
 				Archive: store.SessionArchiveExclude}
 			first, err := db.ListSubagents(ctx, q)
 			if err != nil || len(first.Items) != 1 || first.Items[0].ID != "another" ||
-				first.Items[0].ArchivedAt != nil || first.NextCursor == "" {
+				first.ChildFields["another"].ArchivedAt != nil || first.NextCursor == "" {
 				t.Fatalf("%s first page = %#v, %v", order, first, err)
 			}
 			q.Cursor = first.NextCursor
@@ -149,7 +149,7 @@ func TestGlobalDBSubagents(t *testing.T) {
 			q.Cursor = ""
 			only, err := db.ListSubagents(ctx, q)
 			if err != nil || len(only.Items) != 1 || only.Items[0].ID != "archived" ||
-				only.Items[0].ArchivedAt == nil || only.NextCursor != "" {
+				only.ChildFields["archived"].ArchivedAt == nil || only.NextCursor != "" {
 				t.Fatalf("%s archived page = %#v, %v", order, only, err)
 			}
 		}

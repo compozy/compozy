@@ -119,9 +119,8 @@ type SubagentUsage struct {
 
 // SessionSubagent is the durable parent-side record of one subagent.
 type SessionSubagent struct {
-	ArchivedAt *time.Time
-	Isolation  string
-	Worktree   *SubagentWorktreeState
+	Isolation string
+	Worktree  *SubagentWorktreeState
 	// Usage is nil until the provider reports usage for the run.
 	Usage *SubagentUsage
 
@@ -137,11 +136,9 @@ type SessionSubagent struct {
 	RequestFingerprint string
 	Title              string
 	Role               string
-	// These fields share one word to keep the roster record within 512 bytes.
-	TaskChars            int32
-	ResultTruncated      bool
-	ChildActivity        SubagentChildActivity
-	AttentionDismissible bool
+	TaskChars          int32
+	ResultTruncated    bool
+	ChildActivity      SubagentChildActivity
 	// PendingTask holds the child's first-prompt text from reserve until the
 	// first prompt is admitted (MarkFirstPromptAdmitted clears it), so boot
 	// recovery can re-admit it. NULL afterwards; the task then lives in the
@@ -260,8 +257,15 @@ func SubagentUrgencyRank(row SessionSubagent) int {
 
 // SubagentPage is one page of subagent rows.
 type SubagentPage struct {
-	Items      []SessionSubagent
-	NextCursor string
+	Items       []SessionSubagent
+	ChildFields map[string]SubagentChildFields // keyed by subagent ID
+	NextCursor  string
+}
+
+// SubagentChildFields describes the child session at read time.
+type SubagentChildFields struct {
+	ArchivedAt           *time.Time
+	AttentionDismissible bool
 }
 
 // NativeReplayCursor is the (settled_at, id) position of the last

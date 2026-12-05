@@ -1532,8 +1532,13 @@ func TestSubagentSnapshotCarriesEveryPage(t *testing.T) {
 	t.Run("Should follow the cursor past the first page", func(t *testing.T) {
 		t.Parallel()
 		service := &subagentStreamStub{t: t, subscribed: true, pages: map[string]store.SubagentPage{
-			"":       {Items: []store.SessionSubagent{{ID: "sub-new", Status: "running"}}, NextCursor: "page-2"},
-			"page-2": {Items: []store.SessionSubagent{{ID: "sub-old", Status: "completed"}}},
+			"": {Items: []store.SessionSubagent{{ID: "sub-new", Status: "running"}}, NextCursor: "page-2"},
+			"page-2": {
+				Items: []store.SessionSubagent{{ID: "sub-old", Status: "completed"}},
+				ChildFields: map[string]store.SubagentChildFields{
+					"sub-old": {ArchivedAt: new(time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC))},
+				},
+			},
 		}}
 		handlers := &BaseHandlers{Subagents: service}
 		writer := &streamTestFlushWriter{}
@@ -1548,6 +1553,9 @@ func TestSubagentSnapshotCarriesEveryPage(t *testing.T) {
 		body := writer.String()
 		if !strings.Contains(body, `"sub-new"`) || !strings.Contains(body, `"sub-old"`) {
 			t.Fatalf("snapshot dropped a page: %s", body)
+		}
+		if !strings.Contains(body, `"archived_at":"2026-10-09T00:00:00Z"`) {
+			t.Fatalf("snapshot dropped archive state: %s", body)
 		}
 	})
 }

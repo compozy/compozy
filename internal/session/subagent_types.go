@@ -174,6 +174,7 @@ type SubagentCapabilities struct {
 // Subagent is a store row plus call-scoped presentation fields.
 type Subagent struct {
 	store.SessionSubagent
+	store.SubagentChildFields
 	WaitTimedOut  bool   // mode=wait only
 	Hint          string // set when ResultTruncated
 	ResultPreview string // first line of Result, ≤ 280

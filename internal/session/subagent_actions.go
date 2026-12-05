@@ -95,35 +95,41 @@ func (s *subagentService) subagentMutationResult(
 	if err != nil {
 		return Subagent{}, err
 	}
-	applySubagentChildFields(&current, info)
-	return presentSubagent(current), nil
+	result := presentSubagent(current)
+	result.SubagentChildFields = subagentChildFields(&current, info)
+	return result, nil
 }
 
 func (r managerSubagentRuntime) subagentChildInfo(ctx context.Context, id string) (*Info, error) {
 	return r.m.sessionInfoForAttentionEvent(ctx, id)
 }
 
-func (s *subagentService) decorateSubagentChild(ctx context.Context, row *store.SessionSubagent) {
+func (s *subagentService) readSubagentChildFields(
+	ctx context.Context,
+	row *store.SessionSubagent,
+) store.SubagentChildFields {
 	reader, ok := s.runtime.(interface {
 		subagentChildInfo(context.Context, string) (*Info, error)
 	})
 	if !ok || row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
-		return
+		return store.SubagentChildFields{}
 	}
 	info, err := reader.subagentChildInfo(ctx, *row.ChildSessionID)
 	if err == nil {
-		applySubagentChildFields(row, info)
-	} else if !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, store.ErrSessionNotFound) {
+		return subagentChildFields(row, info)
+	}
+	if !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, store.ErrSessionNotFound) {
 		s.logError(ctx, "read_child_fields", err)
 	}
+	return store.SubagentChildFields{}
 }
 
-func applySubagentChildFields(row *store.SessionSubagent, info *Info) {
+func subagentChildFields(row *store.SessionSubagent, info *Info) store.SubagentChildFields {
 	if info != nil && row.Origin == store.SubagentOriginDelegated && row.WorkspaceID == info.WorkspaceID &&
 		isSubagentLineage(info.Lineage) && row.ParentSessionID == info.Lineage.ParentSessionID {
-		row.ArchivedAt = info.ArchivedAt
-		row.AttentionDismissible = AttentionDismissible(info)
+		return store.SubagentChildFields{ArchivedAt: info.ArchivedAt, AttentionDismissible: AttentionDismissible(info)}
 	}
+	return store.SubagentChildFields{}
 }
 
 func (m *Manager) publishSubagentChildFields(ctx context.Context, info *Info) {

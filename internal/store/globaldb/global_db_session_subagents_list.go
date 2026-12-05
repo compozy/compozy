@@ -68,12 +68,11 @@ func (g *SessionRepo) ListSubagents(ctx context.Context, q store.SubagentListQue
 	if err != nil {
 		return store.SubagentPage{}, err
 	}
-	out := store.SubagentPage{}
 	more := len(rows) > q.Limit
 	if more {
 		rows = rows[:q.Limit]
 	}
-	out.Items, err = subagentRosterFromSQL(rows)
+	out, err := subagentRosterFromSQL(rows)
 	if err != nil || !more {
 		return out, err
 	}
@@ -170,18 +169,24 @@ func normalizeSubagentListQuery(q store.SubagentListQuery) (store.SubagentListQu
 
 type subagentRosterRow = sqlcgen.ListSubagentsByParentRow
 
-func subagentRosterFromSQL(rows []subagentRosterRow) ([]store.SessionSubagent, error) {
-	out := make([]store.SessionSubagent, 0, len(rows))
+func subagentRosterFromSQL(rows []subagentRosterRow) (store.SubagentPage, error) {
+	out := store.SubagentPage{
+		Items:       make([]store.SessionSubagent, 0, len(rows)),
+		ChildFields: make(map[string]store.SubagentChildFields),
+	}
 	for i := range rows {
 		row, err := subagentFromSQL(&rows[i].SessionSubagent)
 		if err != nil {
-			return nil, err
+			return store.SubagentPage{}, err
 		}
-		row.ArchivedAt, err = parseOptionalSessionInputTimestamp(rows[i].ChildArchivedAt)
+		archivedAt, err := parseOptionalSessionInputTimestamp(rows[i].ChildArchivedAt)
 		if err != nil {
-			return nil, err
+			return store.SubagentPage{}, err
 		}
-		out = append(out, row)
+		if archivedAt != nil {
+			out.ChildFields[row.ID] = store.SubagentChildFields{ArchivedAt: archivedAt}
+		}
+		out.Items = append(out.Items, row)
 	}
 	return out, nil
 }
