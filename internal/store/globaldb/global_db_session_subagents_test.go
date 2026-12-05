@@ -1130,6 +1130,38 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 			t.Fatal(got, err)
 		}
 	})
+	t.Run("Should keep the linked roster row until child deletion commits", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, now := subagentFixture(t)
+		ctx := t.Context()
+		registerSubagentSession(t, db, workspace, "child", parent, store.SubagentSpawnRole, now)
+		reserveSubagent(t, db.SessionRepo, workspace, parent, "delegation", now)
+		if _, err := db.LinkChild(ctx, "delegation", "child", now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `CREATE TRIGGER prevent_linked_delete BEFORE DELETE ON sessions
+			WHEN OLD.id = 'child' BEGIN SELECT RAISE(ABORT, 'forced delete failure'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteSessionWithSubagent(ctx, "child", workspace, "delegation"); err == nil ||
+			!strings.Contains(err.Error(), "forced delete failure") {
+			t.Fatalf("delete error = %v, want forced delete failure", err)
+		}
+		got, err := db.GetSubagentByChild(ctx, "child")
+		if err != nil || got.ID != "delegation" || !cleanupSessionExists(t, db, "child") {
+			t.Fatalf("linked delete lost retry target: %q, %v", got.ID, err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `DROP TRIGGER prevent_linked_delete`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteSessionWithSubagent(ctx, "child", workspace, "delegation"); err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.GetSubagent(ctx, workspace, "delegation")
+		if !errors.Is(err, store.ErrSubagentNotFound) || cleanupSessionExists(t, db, "child") {
+			t.Fatalf("retry kept the child or roster row: %v", err)
+		}
+	})
 	t.Run("Should reconcile stale terminal activity without a child and preserve other rows", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, now := subagentFixture(t)

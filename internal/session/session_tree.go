@@ -212,6 +212,12 @@ func (m *Manager) DeleteWithChildren(
 	workspaceID string,
 	sessionID string,
 ) ([]string, error) {
+	return m.deleteWithChildren(ctx, workspaceID, sessionID, m.Delete)
+}
+
+func (m *Manager) deleteWithChildren(
+	ctx context.Context, workspaceID, sessionID string, deleteOne func(context.Context, string) error,
+) ([]string, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	treeStore, err := m.sessionTreeStore()
 	if err != nil {
@@ -227,14 +233,14 @@ func (m *Manager) DeleteWithChildren(
 			return deleted, err
 		}
 		if len(descendants) == 0 {
-			if err := m.Delete(ctx, sessionID); err != nil {
+			if err := deleteOne(ctx, sessionID); err != nil {
 				return deleted, err
 			}
 			return append(deleted, sessionID), nil
 		}
 		for i := range slices.Backward(descendants) {
 			id := descendants[i].ID
-			if err := m.Delete(ctx, id); err != nil {
+			if err := deleteOne(ctx, id); err != nil {
 				if errors.Is(err, ErrSessionNotFound) {
 					continue
 				}

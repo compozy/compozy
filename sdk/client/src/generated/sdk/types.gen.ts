@@ -47186,6 +47186,14 @@ export type DeleteSubagentData = {
   };
   query?: {
     /**
+     * Keep (default) or terminate attributed session processes
+     */
+    processes?: "keep" | "terminate";
+    /**
+     * Also delete descendants of the subagent's child session
+     */
+    with_children?: boolean;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -47207,7 +47215,7 @@ export type DeleteSubagentErrors = {
    */
   404: ErrorPayload;
   /**
-   * Subagent is provider-native and follows its parent turn
+   * Subagent cannot be deleted or process termination could not be verified
    */
   409: ErrorPayload;
   /**

@@ -23,7 +23,7 @@ type sessionSubagentsClient interface {
 	ListSessionSubagents(context.Context, string, SubagentListQuery) (contract.SubagentListPayload, error)
 	GetSubagent(context.Context, string, string) (contract.SubagentPayload, error)
 	CancelSubagent(context.Context, string, string, string) (contract.SubagentCancelPayload, error)
-	DeleteSubagent(context.Context, string, string) error
+	DeleteSubagent(context.Context, string, string, bool, contract.SessionProcessPolicy) error
 	SetSubagentArchived(context.Context, string, string, bool) (contract.SubagentPayload, error)
 	RenameSubagent(context.Context, string, string, string) (contract.SubagentPayload, error)
 }
@@ -88,12 +88,14 @@ func (c *daemonClient) CancelSubagent(
 
 // DeleteSubagent permanently removes a delegated subagent and its child session.
 // The daemon answers 204 with no body.
-func (c *daemonClient) DeleteSubagent(ctx context.Context, workspaceID, id string) error {
+func (c *daemonClient) DeleteSubagent(
+	ctx context.Context, workspaceID, id string, withChildren bool, policy contract.SessionProcessPolicy,
+) error {
 	path, err := subagentClientPath(workspaceID, id)
 	if err != nil {
 		return err
 	}
-	err = c.doJSON(ctx, http.MethodDelete, path, nil, nil, nil)
+	err = c.doJSON(ctx, http.MethodDelete, path, sessionDeleteQuery(withChildren, policy), nil, nil)
 	if apiError, ok := errors.AsType[*daemonAPIError](err); ok && apiError.payload.Code != "" {
 		return fmt.Errorf("%s: %w", apiError.payload.Code, err)
 	}

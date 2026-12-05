@@ -37,6 +37,8 @@ type subagentRuntime interface {
 	// DeleteSession permanently removes a child session and its persisted history.
 	// A session that is already gone is reported as success.
 	DeleteSession(context.Context, string) error
+	// DeleteLinkedChild also commits the roster removal when the child still exists.
+	DeleteLinkedChild(context.Context, subagentChildDelete) (bool, error)
 	// TerminationBudget covers every phase of the cooperative stop ladder, so a
 	// caller that bounds a stop never fires its deadline before forced termination.
 	TerminationBudget() time.Duration

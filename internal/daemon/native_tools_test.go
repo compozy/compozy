@@ -15926,8 +15926,13 @@ func TestNativeSubagentBindings(t *testing.T) {
 		}
 		svc := &nativeSubagentServiceStub{
 			get: func(context.Context, string, string) (session.Subagent, error) { return row, nil },
-			delete: func(_ context.Context, actor session.SubagentActor, workspace, id string) error {
+			delete: func(
+				_ context.Context, actor session.SubagentActor, workspace, id string, opts session.SubagentDeleteOptions,
+			) error {
 				record(actor, workspace, id, "delete")
+				if !opts.WithChildren {
+					t.Fatal("delete did not receive with_children")
+				}
 				return nil
 			},
 			archive: func(
@@ -15969,7 +15974,7 @@ func TestNativeSubagentBindings(t *testing.T) {
 			{toolspkg.ToolIDSubagentArchive, `{"subagent_id":"sub"}`, `"code":"subagent_archive_requires_settled"`, false},
 			{toolspkg.ToolIDSubagentUnarchive, `{"subagent_id":"sub"}`, `"archived_at":null`, false},
 			{toolspkg.ToolIDSubagentRename, `{"subagent_id":"sub","title":"New title"}`, `"title":"New title"`, false},
-			{toolspkg.ToolIDSubagentDelete, `{"subagent_id":"sub"}`, `"deleted":true`, true},
+			{toolspkg.ToolIDSubagentDelete, `{"subagent_id":"sub","with_children":true,"processes":"keep"}`, `"deleted":true`, true},
 		} {
 			scope := toolspkg.Scope{SessionID: "parent", WorkspaceID: "ws", Operator: tc.operator}
 			result, err := n.subagentToolBindings()[tc.id].call(
@@ -16143,7 +16148,7 @@ type nativeSubagentServiceStub struct {
 	status       func(context.Context, session.SubagentCaller, string) (session.Subagent, error)
 	cancel       func(context.Context, session.SubagentActor, string, string) (session.SubagentCancelOutcome, error)
 	get          func(context.Context, string, string) (session.Subagent, error)
-	delete       func(context.Context, session.SubagentActor, string, string) error
+	delete       func(context.Context, session.SubagentActor, string, string, session.SubagentDeleteOptions) error
 	archive      func(context.Context, session.SubagentActor, string, string, bool) (session.Subagent, error)
 	rename       func(context.Context, session.SubagentActor, string, string, string) (session.Subagent, error)
 }
@@ -16186,8 +16191,10 @@ func (s *nativeSubagentServiceStub) Get(c context.Context, workspace, id string)
 	return s.get(c, workspace, id)
 }
 
-func (s *nativeSubagentServiceStub) Delete(c context.Context, actor session.SubagentActor, workspace, id string) error {
-	return s.delete(c, actor, workspace, id)
+func (s *nativeSubagentServiceStub) Delete(
+	c context.Context, actor session.SubagentActor, workspace, id string, opts session.SubagentDeleteOptions,
+) error {
+	return s.delete(c, actor, workspace, id, opts)
 }
 
 func (s *nativeSubagentServiceStub) SetArchived(

@@ -4372,6 +4372,12 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 		// #1130: optional child-session opt-in on session archive and delete.
 		{"/api/workspaces/{workspace_id}/sessions/{session_id}/archive", "post", []any{boolQuery("with_children")}},
 		{"/api/workspaces/{workspace_id}/sessions/{session_id}", "delete", []any{boolQuery("with_children")}},
+		{"/api/workspaces/{workspace_id}/subagents/{subagent_id}", "delete", []any{
+			map[string]any{"in": "query", "name": "processes", "schema": map[string]any{
+				"type": "string", "enum": []any{"keep", "terminate"},
+			}},
+			boolQuery("with_children"),
+		}},
 	} {
 		operation := paths[change.path].(map[string]any)[change.method].(map[string]any)
 		parameters := operation["parameters"].([]any)

@@ -10,6 +10,14 @@ import (
 	"strings"
 )
 
+// DownloadTerminalArtifactParams carries the path, query, and header parameters.
+type DownloadTerminalArtifactParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // DownloadTerminalArtifact Download one terminal spill artifact
 func (c *Client) DownloadTerminalArtifact(ctx context.Context, params DownloadTerminalArtifactParams) (*[]byte, error) {
 	path := "/api/workspaces/{workspace_id}/terminals/artifacts/{id}"

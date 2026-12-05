@@ -14,7 +14,10 @@ compozy session subagents delete <subagent-id> [<subagent-id>...] [flags]
 ### Options
 
 ```
-  -h, --help   help for delete
+  -h, --help                  help for delete
+      --keep-processes        Keep session-owned processes running (default)
+      --terminate-processes   Terminate session-owned background processes and terminals
+      --with-children         Also delete descendants of the subagent's child session
 ```
 
 ### Options inherited from parent commands

@@ -75,6 +75,8 @@ func deleteSubagentOperation(path string) OperationSpec {
 		Parameters: withProfileSelector(
 			pathParam("workspace_id", "Workspace id"),
 			pathParam("subagent_id", "Subagent id"),
+			sessionProcessPolicyParameter(),
+			boolQueryParam("with_children", "Also delete descendants of the subagent's child session"),
 		),
 		Responses: append(
 			append(
@@ -83,7 +85,7 @@ func deleteSubagentOperation(path string) OperationSpec {
 			),
 			ResponseSpec{
 				Status:      409,
-				Description: "Subagent is provider-native and follows its parent turn",
+				Description: "Subagent cannot be deleted or process termination could not be verified",
 				Body:        contract.ErrorPayload{},
 			},
 		),

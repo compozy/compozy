@@ -16,6 +16,12 @@ func (c *Client) DeleteSubagent(ctx context.Context, params DeleteSubagentParams
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
 	query := url.Values{}
+	if params.Processes != nil {
+		query.Set("processes", *params.Processes)
+	}
+	if params.WithChildren != nil {
+		query.Set("with_children", strconv.FormatBool(*params.WithChildren))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -437,12 +443,4 @@ func (c *Client) DownloadSupportBundle(ctx context.Context, params DownloadSuppo
 		return nil, err
 	}
 	return &out, nil
-}
-
-// DownloadTerminalArtifactParams carries the path, query, and header parameters.
-type DownloadTerminalArtifactParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

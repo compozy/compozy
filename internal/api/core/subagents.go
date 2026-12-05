@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -116,7 +117,30 @@ func (h *BaseHandlers) DeleteSubagent(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.Subagents.Delete(c.Request.Context(), actor, row.WorkspaceID, row.ID); err != nil {
+	withChildren, err := parseBoolQuery(c, withChildrenQuery)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
+	policy := contract.SessionProcessPolicy(c.Query("processes"))
+	if (withChildren || policy != "") && !h.prepareProcessPolicy(c, policy) {
+		return
+	}
+	opts := session.SubagentDeleteOptions{WithChildren: withChildren}
+	if policy == contract.SessionProcessesTerminate {
+		opts.BeforeDelete = func(ctx context.Context, info *session.Info) error {
+			if failure := h.settleProcessPolicy(ctx, info, policy); failure != nil {
+				return failure
+			}
+			return nil
+		}
+		opts.ContinueCleanup = func(id string, err error) { h.continueProcessCleanup(id, policy, err) }
+	}
+	if err := h.Subagents.Delete(c.Request.Context(), actor, row.WorkspaceID, row.ID, opts); err != nil {
+		if failure, ok := errors.AsType[*processPolicyFailure](err); ok {
+			h.respondError(c, failure.status, failure.err)
+			return
+		}
 		h.respondSubagentError(c, err)
 		return
 	}

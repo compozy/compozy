@@ -107,14 +107,16 @@ func newSubagentCancelCommand(deps commandDeps) *cobra.Command {
 }
 
 func newSubagentDeleteCommand(deps commandDeps) *cobra.Command {
-	return newSubagentBatchCommand(
+	flags := processPolicyFlags{}
+	var withChildren bool
+	cmd := newSubagentBatchCommand(
 		deps,
 		"delete",
 		"Permanently delete subagents and their child sessions",
 		func(
 			ctx context.Context, client sessionSubagentsClient, id string, row *contract.SubagentPayload,
 		) (any, string, error) {
-			if err := client.DeleteSubagent(ctx, row.WorkspaceID, id); err != nil {
+			if err := client.DeleteSubagent(ctx, row.WorkspaceID, id, withChildren, flags.policy()); err != nil {
 				return nil, "", err
 			}
 			if row.ChildSessionID != nil {
@@ -124,6 +126,10 @@ func newSubagentDeleteCommand(deps commandDeps) *cobra.Command {
 			return *row, fmt.Sprintf("Deleted subagent %s (%s).\n", id, row.Title), nil
 		},
 	)
+	flags.bind(cmd)
+	cmd.Flags().
+		BoolVar(&withChildren, "with-children", false, "Also delete descendants of the subagent's child session")
+	return cmd
 }
 
 func newSubagentArchiveCommand(deps commandDeps, archive bool) *cobra.Command {

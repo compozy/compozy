@@ -5529,6 +5529,20 @@ func TestSubagentCommands(t *testing.T) {
 			})
 		}
 	})
+	t.Run("Should forward tree and process flags for each deletion", func(t *testing.T) {
+		t.Parallel()
+		client := &subagentCommandStub{DaemonClient: newDefaultProfileTestClient(&stubClient{})}
+		code, _, stderr := executeRootCommandWithExit(t, newTestDeps(t, client),
+			"session", "subagents", "delete", "sub-1", "sub-2", "--with-children", "--terminate-processes")
+		if code != 0 || len(client.deleted) != 2 {
+			t.Fatalf("exit=%d stderr=%q calls=%+v", code, stderr, client.deleted)
+		}
+		for _, call := range client.deleted {
+			if !call.WithChildren || call.Processes != contract.SessionProcessesTerminate {
+				t.Fatalf("delete options = %+v", call)
+			}
+		}
+	})
 	t.Run("Should forward session list visibility", func(t *testing.T) {
 		t.Parallel()
 		flags := sessionListFlags{subagents: "exclude"}
@@ -5540,8 +5554,10 @@ func TestSubagentCommands(t *testing.T) {
 }
 
 type subagentDeleteCall struct {
-	WorkspaceID string
-	ID          string
+	WorkspaceID  string
+	ID           string
+	WithChildren bool
+	Processes    contract.SessionProcessPolicy
 }
 
 type subagentCommandStub struct {
@@ -5580,13 +5596,17 @@ func (s *subagentCommandStub) CancelSubagent(
 	return contract.SubagentCancelPayload{SubagentID: id, Status: "cancel_requested"}, nil
 }
 
-func (s *subagentCommandStub) DeleteSubagent(_ context.Context, workspaceID, id string) error {
+func (s *subagentCommandStub) DeleteSubagent(
+	_ context.Context, workspaceID, id string, withChildren bool, policy contract.SessionProcessPolicy,
+) error {
 	if id == "native" {
 		return errors.New(
 			"subagent_not_deletable: provider-native subagents cannot be deleted; stop the parent turn instead",
 		)
 	}
-	s.deleted = append(s.deleted, subagentDeleteCall{WorkspaceID: workspaceID, ID: id})
+	s.deleted = append(s.deleted, subagentDeleteCall{
+		WorkspaceID: workspaceID, ID: id, WithChildren: withChildren, Processes: policy,
+	})
 	return nil
 }
 func (s *subagentCommandStub) SetSubagentArchived(

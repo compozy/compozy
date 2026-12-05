@@ -637,6 +637,16 @@ func (r *subagentTestRuntime) Result(_ context.Context, id string) (subagentTurn
 
 // DeleteSession mirrors the production boundary: a session delete settles the
 // session through the manager callbacks before the history is gone.
+func (r *subagentTestRuntime) DeleteLinkedChild(ctx context.Context, target subagentChildDelete) (bool, error) {
+	if target.BeforeDelete != nil {
+		info := r.snapshots[target.child].Info
+		if err := target.BeforeDelete(ctx, info); err != nil {
+			return false, err
+		}
+	}
+	return false, r.DeleteSession(ctx, target.child)
+}
+
 func (r *subagentTestRuntime) DeleteSession(ctx context.Context, id string) error {
 	if r.deleteSettles != nil {
 		if err := r.deleteSettles(ctx, id); err != nil {

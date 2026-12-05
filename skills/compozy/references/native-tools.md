@@ -435,6 +435,9 @@ An agent can act on subagents from its own session. Operator calls to delete, ar
 and rename use the selected workspace and profile. Pass `subagent_id` to each tool.
 Pass `title` to rename. Archive requires a terminal delegation. It stops an idle child session first.
 Unarchive requires an unarchived parent. Delete permanently removes the child session and roster row.
+Pass `with_children: true` to delete descendants of the child session.
+Pass `processes: "terminate"` to terminate session-owned processes. The default is `"keep"`.
+A failed delete keeps the child link and roster row available for a retry.
 
 Use the workflow below when the operator asks to use subagents, delegate, spawn agents, or parallelize
 work. CompozyOS manages the child's runtime selection, worktree isolation, and monitor wakes. When

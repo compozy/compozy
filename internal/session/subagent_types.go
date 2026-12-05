@@ -229,6 +229,15 @@ type NativeSubagentTask struct {
 	Usage *acp.NativeTaskUsage
 }
 
+// SubagentDeleteOptions controls the child session deletion.
+type SubagentDeleteOptions struct {
+	WithChildren bool
+	// BeforeDelete runs after a session stops and before its history is removed.
+	BeforeDelete func(context.Context, *Info) error
+	// ContinueCleanup runs for sessions whose accepted stop outlived the request.
+	ContinueCleanup func(string, error)
+}
+
 // SubagentService owns subagent records, delivery, and lifecycle. Transition
 // owners are called from the session manager call sites listed in the spec.
 type SubagentService interface {
@@ -240,7 +249,7 @@ type SubagentService interface {
 	// Delete permanently removes a delegated subagent and its child session history.
 	// Provider-native rows are refused with ErrSubagentNotDeletable. An agent actor may
 	// only delete a subagent delegated by its own session.
-	Delete(ctx context.Context, actor SubagentActor, workspaceID, id string) error
+	Delete(ctx context.Context, actor SubagentActor, workspaceID, id string, opts SubagentDeleteOptions) error
 	SetArchived(ctx context.Context, actor SubagentActor, workspaceID, id string, archived bool) (Subagent, error)
 	Rename(ctx context.Context, actor SubagentActor, workspaceID, id, title string) (Subagent, error)
 	Get(ctx context.Context, workspaceID, id string) (Subagent, error)

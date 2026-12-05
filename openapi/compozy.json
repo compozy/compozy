@@ -117607,6 +117607,26 @@
             }
           },
           {
+            "description": "Keep (default) or terminate attributed session processes",
+            "in": "query",
+            "name": "processes",
+            "schema": {
+              "enum": [
+                "keep",
+                "terminate"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also delete descendants of the subagent's child session",
+            "in": "query",
+            "name": "with_children",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -117657,7 +117677,7 @@
                 }
               }
             },
-            "description": "Subagent is provider-native and follows its parent turn"
+            "description": "Subagent cannot be deleted or process termination could not be verified"
           },
           "500": {
             "content": {

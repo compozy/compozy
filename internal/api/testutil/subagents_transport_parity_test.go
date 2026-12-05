@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/httpapi"
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/api/udsapi"
 	"github.com/compozy/compozy/internal/listcursor"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
@@ -42,6 +44,11 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		{"unknown order", "GET", "/api/workspaces/ws-public/sessions/parent/subagents?order=oldest", "", `"code":"invalid_request"`, 400},
 		{"cancel native", "POST", "/api/workspaces/ws-public/subagents/native/cancel", `{}`, `"code":"subagent_not_cancelable"`, 409},
 		{"delete", "DELETE", "/api/workspaces/ws-public/subagents/sub-1", "", "", 204},
+		{"delete tree and keep processes", "DELETE", "/api/workspaces/ws-public/subagents/tree?with_children=true&processes=keep", "", "", 204},
+		{"delete tree and terminate processes", "DELETE", "/api/workspaces/ws-public/subagents/tree?with_children=true&processes=terminate", "", "", 204},
+		{"delete invalid tree value", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?with_children=invalid", "", "", 400},
+		{"delete invalid process policy", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?processes=invalid", "", "processes must be keep or terminate", 400},
+		{"delete terminate with no process service", "DELETE", "/api/workspaces/ws-public/subagents/sub-1?processes=terminate", "", "", 503},
 		{"delete native", "DELETE", "/api/workspaces/ws-public/subagents/native", "", `"code":"subagent_not_deletable"`, 409},
 		{"delete unknown row", "DELETE", "/api/workspaces/ws-public/subagents/missing", "", `"code":"subagent_not_found"`, 404},
 		{"delete foreign row", "DELETE", "/api/workspaces/ws-public/subagents/foreign", "", `"code":"subagent_not_found"`, 404},
@@ -83,6 +90,11 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		t.Run("Should match "+tc.name, func(t *testing.T) {
 			t.Parallel()
 			service := &subagentParityService{}
+			var processes *subagentParityProcesses
+			if tc.name == "delete tree and terminate processes" {
+				processes = &subagentParityProcesses{}
+				service.processes = processes
+			}
 			httpRouter, udsRouter := subagentParityRouters(t, service)
 			a := testutil.PerformRequest(t, httpRouter, tc.method, tc.path, []byte(tc.body))
 			b := testutil.PerformRequest(t, udsRouter, tc.method, tc.path, []byte(tc.body))
@@ -97,6 +109,9 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 					tc.status,
 					tc.contains,
 				)
+			}
+			if processes != nil && (processes.captures != 2 || processes.terminations != 2) {
+				t.Fatalf("captures = %d, terminations = %d", processes.captures, processes.terminations)
 			}
 		})
 	}
@@ -151,10 +166,38 @@ func TestSubagentSessionCatalog(t *testing.T) {
 	})
 }
 
+type subagentParityProcesses struct {
+	core.SessionProcessService
+	captures     int
+	terminations int
+}
+
+func (p *subagentParityProcesses) Refresh(context.Context) (sessionprocess.Snapshot, error) {
+	p.captures++
+	return sessionprocess.Snapshot{Supported: true}, nil
+}
+
+func (p *subagentParityProcesses) Terminate(
+	_ context.Context,
+	id string,
+	_ []sessionprocess.Identity,
+	scope sessionprocess.Scope,
+	allow func(sessionprocess.Owner) bool,
+) ([]sessionprocess.Result, error) {
+	if id != "child-tree" || scope != sessionprocess.AllIncludingTools ||
+		!allow(sessionprocess.Owner{WorkspaceID: "ws-registry", ProfileID: store.DefaultProfileID}) ||
+		allow(sessionprocess.Owner{WorkspaceID: "other", ProfileID: store.DefaultProfileID}) {
+		return nil, errors.New("unexpected process termination scope")
+	}
+	p.terminations++
+	return nil, nil
+}
+
 type subagentParityService struct {
 	session.SubagentService
 	summaries int
 	filter    string
+	processes core.SessionProcessService
 }
 
 var _ session.SubagentService = (*subagentParityService)(nil)
@@ -225,12 +268,23 @@ func (s *subagentParityService) Cancel(
 
 // Delete refuses a provider-native row exactly as the owner service does; the
 // transport must surface that mapping identically on HTTP and UDS.
-func (s *subagentParityService) Delete(_ context.Context, _ session.SubagentActor, workspaceID, id string) error {
+func (s *subagentParityService) Delete(
+	ctx context.Context, _ session.SubagentActor, workspaceID, id string, opts session.SubagentDeleteOptions,
+) error {
 	if workspaceID != "ws-registry" {
 		return errors.New("unexpected delete workspace")
 	}
+	if opts.WithChildren != (id == "tree") || (opts.BeforeDelete != nil) != (s.processes != nil) {
+		return errors.New("unexpected delete options")
+	}
 	if id == "native" {
 		return session.ErrSubagentNotDeletable
+	}
+	if opts.BeforeDelete != nil {
+		return opts.BeforeDelete(
+			ctx,
+			&session.Info{ID: "child-tree", WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID},
+		)
 	}
 	return nil
 }
@@ -342,8 +396,10 @@ func subagentParityRouters(t *testing.T, service *subagentParityService) (http.H
 		},
 	}
 	var dependency session.SubagentService
+	var processes core.SessionProcessService
 	if service != nil {
 		dependency = service
+		processes = service.processes
 	}
 	home := newShortParityHomePaths(t)
 	cfg := testutil.ConfigForTest(home)
@@ -370,6 +426,7 @@ func subagentParityRouters(t *testing.T, service *subagentParityService) (http.H
 		httpapi.WithObserver(testutil.StubObserver{}),
 		httpapi.WithWorkspaceResolver(workspaceService),
 		httpapi.WithSubagentService(dependency),
+		httpapi.WithSessionProcessService(processes),
 		httpapi.WithProfileService(profiles),
 	); err != nil {
 		t.Fatal(err)
@@ -384,6 +441,7 @@ func subagentParityRouters(t *testing.T, service *subagentParityService) (http.H
 		udsapi.WithObserver(testutil.StubObserver{}),
 		udsapi.WithWorkspaceResolver(workspaceService),
 		udsapi.WithSubagentService(dependency),
+		udsapi.WithSessionProcessService(processes),
 		udsapi.WithProfileService(profiles),
 	); err != nil {
 		t.Fatal(err)

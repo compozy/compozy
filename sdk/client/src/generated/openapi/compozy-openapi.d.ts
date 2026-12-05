@@ -67778,6 +67778,10 @@ export interface operations {
   deleteSubagent: {
     parameters: {
       query?: {
+        /** @description Keep (default) or terminate attributed session processes */
+        processes?: "keep" | "terminate";
+        /** @description Also delete descendants of the subagent's child session */
+        with_children?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -67826,7 +67830,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Subagent is provider-native and follows its parent turn */
+      /** @description Subagent cannot be deleted or process termination could not be verified */
       409: {
         headers: {
           [name: string]: unknown;

@@ -86,7 +86,7 @@ func subagentMutationDescriptors() []toolspkg.Descriptor {
 			toolspkg.ToolIDSubagentDelete,
 			"Delete Subagent",
 			"Permanently delete a delegated subagent and its child session.",
-			subagentMutationInputSchema,
+			subagentDeleteInputSchema,
 			toolspkg.RiskDestructive,
 		),
 		subagentMutationDescriptor(

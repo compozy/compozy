@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -14,9 +15,11 @@ import (
 const nativeSubagentIDKey = "subagent_id"
 
 type nativeSubagentMutationInput struct {
-	SubagentID string `json:"subagent_id"`
-	Workspace  string `json:"workspace"`
-	Title      string `json:"title"`
+	SubagentID   string                        `json:"subagent_id"`
+	Workspace    string                        `json:"workspace"`
+	Title        string                        `json:"title"`
+	WithChildren bool                          `json:"with_children"`
+	Processes    contract.SessionProcessPolicy `json:"processes"`
 }
 
 func (n *daemonNativeTools) subagentMutation(
@@ -42,10 +45,7 @@ func (n *daemonNativeTools) subagentMutation(
 	}
 	switch req.ToolID {
 	case toolspkg.ToolIDSubagentDelete:
-		if err := service.Delete(ctx, actor, workspace, id); err != nil {
-			return subagentFailure(err, id)
-		}
-		return structuredResult(map[string]any{nativeSubagentIDKey: id, "deleted": true}, id)
+		return n.deleteNativeSubagent(ctx, service, actor, workspace, id, &input)
 	case toolspkg.ToolIDSubagentRename:
 		row, err := service.Rename(ctx, actor, workspace, id, input.Title)
 		return subagentLifecycleResult(&row, id, err)
@@ -55,6 +55,29 @@ func (n *daemonNativeTools) subagentMutation(
 	default:
 		return subagentInvalidResult("Unknown subagent action.")
 	}
+}
+
+func (n *daemonNativeTools) deleteNativeSubagent(
+	ctx context.Context, service session.SubagentService, actor session.SubagentActor,
+	workspace, id string, input *nativeSubagentMutationInput,
+) (toolspkg.ToolResult, error) {
+	policy := input.Processes
+	if input.WithChildren || policy != "" {
+		if err := n.prepareSessionProcessPolicy(ctx, toolspkg.ToolIDSubagentDelete, policy); err != nil {
+			return toolspkg.ToolResult{}, err
+		}
+	}
+	opts := session.SubagentDeleteOptions{WithChildren: input.WithChildren}
+	if policy == contract.SessionProcessesTerminate {
+		opts.BeforeDelete = func(ctx context.Context, info *session.Info) error {
+			return n.finishSessionProcessPolicy(ctx, info, policy)
+		}
+		opts.ContinueCleanup = func(id string, err error) { n.continueSessionProcessCleanup(id, policy, err) }
+	}
+	if err := service.Delete(ctx, actor, workspace, id, opts); err != nil {
+		return subagentFailure(err, id)
+	}
+	return structuredResult(map[string]any{nativeSubagentIDKey: id, "deleted": true}, id)
 }
 
 func (n *daemonNativeTools) subagentMutationScope(

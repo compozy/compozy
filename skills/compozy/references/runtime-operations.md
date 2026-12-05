@@ -1268,7 +1268,7 @@ Use the CLI or the equivalent HTTP and UDS routes to manage a subagent:
 compozy session subagents <session-id> [--archived exclude|include|only] [--origin delegated|provider_native] [--status running,completed] [--limit 50] [--cursor <c>]
 compozy session subagents show <subagent-id> [-o json]
 compozy session subagents cancel <subagent-id> [<subagent-id>...] [--reason <text>] [-o json]
-compozy session subagents delete <subagent-id> [<subagent-id>...] [-o json]
+compozy session subagents delete <subagent-id> [<subagent-id>...] [--with-children] [--keep-processes | --terminate-processes] [-o json]
 compozy session subagents archive <subagent-id> [<subagent-id>...] [-o json]
 compozy session subagents unarchive <subagent-id> [<subagent-id>...] [-o json]
 compozy session subagents rename <subagent-id> <title> [-o json]
@@ -1295,7 +1295,10 @@ Use `/api/workspaces/{workspace_id}/subagents/{subagent_id}` for one subagent:
 | `PATCH`           | Send `{"title":"New title"}`. The response is 200 with the updated roster row. |
 | `DELETE`          | 204 after the daemon deletes the child history and the roster row.             |
 
-A failed child deletion leaves the roster row available for a retry.
+Set `with_children=true` to delete descendants of the child session in the same request.
+Set `processes=terminate` to terminate session-owned processes. The default is `keep`.
+A failure leaves the child link and the roster row available for a retry.
+Tree deletion proceeds deepest first. A retry continues with the remaining sessions.
 An inaccessible session returns `session_not_found`. An inaccessible subagent returns `subagent_not_found`.
 The roster reports `attention_dismissible` when the operator can mark the child session as seen.
 Use the child session's existing mark-seen action.
