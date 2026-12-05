@@ -67,18 +67,21 @@ export function useSubagentBranchVerbs(input: {
     return () => registry.trigger.left({ parentKey });
   }, [registry, parentKey]);
   // A complete read is authoritative: selected rows it no longer names are gone, and the rows it
-  // names take its view. The roster is serialized so a new copy of the same rows does not run the
-  // effect again; the views are plain payload data, so JSON keeps them whole.
-  const roster = input.roster && JSON.stringify(input.roster.filter(isSubagentSelectable));
+  // names take its view. A new copy of the same roster runs the effect again, and the registry
+  // leaves its state alone when nothing changed.
+  const rosterEntries = useMemo(
+    () =>
+      input.roster?.flatMap<SubagentSelectionEntry>(subagent =>
+        isSubagentSelectable(subagent)
+          ? [{ key: subagentSelectionKey(scope, subagent.id), subagent, scope }]
+          : []
+      ) ?? null,
+    [input.roster, scope]
+  );
   useEffect(() => {
-    if (!registry || !roster) return;
-    const entries = (JSON.parse(roster) as SubagentView[]).map(subagent => ({
-      key: subagentSelectionKey(scope, subagent.id),
-      subagent,
-      scope,
-    }));
-    registry.trigger.rosterRead({ parentKey, entries });
-  }, [registry, parentKey, scope, roster]);
+    if (registry && rosterEntries)
+      registry.trigger.rosterRead({ parentKey, entries: rosterEntries });
+  }, [registry, parentKey, rosterEntries]);
 
   const verbsOf = (subagent: SubagentView): SubagentRowVerbs | undefined =>
     actions && canOperate
