@@ -2095,9 +2095,11 @@ describe("SessionList subagents", () => {
     );
   });
 
-  // Invariant: provider-native rows follow the parent turn and a settled row cannot stop, so
-  // neither gets Stop; only a delegated row offers Delete. Owner: rail's subagent row menu.
-  it("Should offer Stop and Delete only on the rows that can take them", async () => {
+  // Invariant: menu gating per row kind and state. A delegated row offers Rename and Delete; Stop
+  // only while live; Archive only when settled and its child runs no turn; Unarchive only when
+  // archived; Mark as seen only with dismissible attention. A provider-native row follows the
+  // parent turn and offers Copy only. Owner: rail's subagent row menu.
+  it("Should offer each subagent verb only on the rows that can take it", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -2105,12 +2107,18 @@ describe("SessionList subagents", () => {
             wireSubagent(1, "running"),
             { ...wireSubagent(2, "completed"), settled_at: "2026-10-08T12:30:00Z" },
             { ...wireSubagent(3, "running"), origin: "provider_native" },
+            {
+              ...wireSubagent(4, "completed"),
+              archived_at: "2026-10-08T13:00:00Z",
+              attention_dismissible: true,
+            },
+            { ...wireSubagent(5, "completed"), child_activity: "working" },
           ],
         }),
         { headers: { "Content-Type": "application/json" } }
       )
     );
-    renderList({ sessions: [row("parent", summary(1, 3))], subagentThreadIds: ["parent"] });
+    renderList({ sessions: [row("parent", summary(1, 5))], subagentThreadIds: ["parent"] });
 
     const user = userEvent.setup();
     const close = async () => {
@@ -2122,19 +2130,35 @@ describe("SessionList subagents", () => {
       expect(await screen.findByRole("menuitem", { name: "Copy" })).toBeVisible();
     };
 
-    await openMenu("session-sidebar-subagent-menu-sub-1");
-    expect(screen.getByRole("menuitem", { name: "Stop subagent" })).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Delete subagent" })).toBeVisible();
-    await close();
-
+    const verbs = [
+      "Rename subagent",
+      "Mark as seen",
+      "Stop subagent",
+      "Archive subagent",
+      "Unarchive subagent",
+      "Delete subagent",
+    ];
+    const offered = () => verbs.filter(name => screen.queryByRole("menuitem", { name }) !== null);
+    const expected: Record<string, string[]> = {
+      // Live: no Archive until it settles.
+      "sub-1": ["Rename subagent", "Stop subagent", "Delete subagent"],
+      "sub-2": ["Rename subagent", "Archive subagent", "Delete subagent"],
+      // Provider-native: Copy only.
+      "sub-3": [],
+      "sub-4": ["Rename subagent", "Mark as seen", "Unarchive subagent", "Delete subagent"],
+      // Settled, but its child still runs a turn.
+      "sub-5": ["Rename subagent", "Delete subagent"],
+    };
+    for (const [id, names] of Object.entries(expected)) {
+      await openMenu(`session-sidebar-subagent-menu-${id}`);
+      expect(offered()).toEqual(names);
+      await close();
+    }
+    // Later, Pin, Move, Fork and Continue stay hidden: a subagent has no place of its own.
     await openMenu("session-sidebar-subagent-menu-sub-2");
-    expect(screen.queryByRole("menuitem", { name: "Stop subagent" })).not.toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Delete subagent" })).toBeVisible();
-    await close();
-
-    await openMenu("session-sidebar-subagent-menu-sub-3");
-    expect(screen.queryByRole("menuitem", { name: "Stop subagent" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Delete subagent" })).not.toBeInTheDocument();
+    for (const name of [/later/i, /^pin/i, /^move/i, /^fork/i, /^continue/i]) {
+      expect(screen.queryByRole("menuitem", { name })).not.toBeInTheDocument();
+    }
     await close();
   });
 
@@ -2299,6 +2323,128 @@ describe("SessionList subagents", () => {
       );
       expect(url.searchParams.get("profile")).toBe("default");
     });
+  });
+
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  /** Serves one roster; DELETE answers 204 and other writes echo the addressed row. */
+  const rosterServer = (rows: ReturnType<typeof wireSubagent>[]) =>
+    vi.fn(async (input: RequestInfo | URL) => {
+      const request = input as Request;
+      if (request.method === "GET") return json({ subagents: rows });
+      if (request.method === "DELETE") return new Response(null, { status: 204 });
+      const id = new URL(request.url).pathname.split("/").find(part => part.startsWith("sub-"));
+      return json(rows.find(item => item.subagent_id === id) ?? rows[0]);
+    });
+  const writes = (fetcher: ReturnType<typeof rosterServer>) =>
+    fetcher.mock.calls
+      .map(([input]) => input as Request)
+      .filter(request => request.method !== "GET")
+      .map(request => `${request.method} ${new URL(request.url).pathname}`);
+  const subagentPath = (rest: string) =>
+    `/api/workspaces/${primarySessionFixture.workspace_id}/subagents/${rest}`;
+  const openSubagent = (index: number) =>
+    screen.findByRole("button", { name: `Open Subagent ${index} · claude · Coder` });
+
+  // Invariant: mixed selection counts. Delegated subagent rows join the rail's selection beside
+  // session rows under one count; a provider-native row has no checkbox and its ⌘-click never
+  // selects it. Owner: the rail's bulk selection.
+  it("Should count selected subagents and sessions under one selection", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(
+      rosterServer([
+        wireSubagent(1, "running"),
+        wireSubagent(2, "completed"),
+        wireSubagent(3, "completed"),
+        { ...wireSubagent(4, "running"), origin: "provider_native" },
+      ])
+    );
+    renderList({ sessions: [row("parent", summary(1, 4))], subagentThreadIds: ["parent"] });
+
+    for (const index of [1, 2, 3]) fireEvent.click(await openSubagent(index), { ctrlKey: true });
+    fireEvent.click(screen.getByTestId("session-sidebar-session-parent"), { metaKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("4 selected");
+
+    expect(screen.queryByRole("checkbox", { name: "Select Subagent 4" })).not.toBeInTheDocument();
+    fireEvent.click(await openSubagent(4), { metaKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("4 selected");
+  });
+
+  // Invariant: a subagent-only bulk delete confirms once for every row and deletes each through
+  // `DELETE /subagents/:id`, never as a session. Owner: the rail's subagent actions.
+  it("Should bulk delete selected subagents through the subagent route", async () => {
+    const user = userEvent.setup();
+    const fetcher = rosterServer([wireSubagent(1, "running"), wireSubagent(2, "completed")]);
+    vi.mocked(globalThis.fetch).mockImplementation(fetcher);
+    const { actions } = renderList({
+      sessions: [row("parent", summary(1, 2))],
+      subagentThreadIds: ["parent"],
+    });
+
+    fireEvent.click(await openSubagent(1), { metaKey: true });
+    fireEvent.click(await openSubagent(2), { metaKey: true });
+    await user.click(screen.getByTestId("session-sidebar-selection-delete"));
+    expect(await screen.findByRole("dialog", { name: "Delete 2 subagents" })).toBeVisible();
+    await user.click(screen.getByTestId("subagent-delete-dialog-confirm"));
+
+    await waitFor(() =>
+      expect([...writes(fetcher)].sort()).toEqual([
+        `DELETE ${subagentPath("sub-1")}`,
+        `DELETE ${subagentPath("sub-2")}`,
+      ])
+    );
+    expect(actions.onDeleteMany).not.toHaveBeenCalled();
+  });
+
+  // Invariant: bulk Archive is settled-only. A live subagent in the selection sits it out with a
+  // receipt; only settled rows reach `POST /subagents/:id/archive`. Owner: the rail's subagent
+  // bulk verbs.
+  it("Should archive only the settled subagents of a selection", async () => {
+    const user = userEvent.setup();
+    const fetcher = rosterServer([
+      wireSubagent(1, "running"),
+      wireSubagent(2, "completed"),
+      wireSubagent(3, "failed"),
+    ]);
+    vi.mocked(globalThis.fetch).mockImplementation(fetcher);
+    renderList({ sessions: [row("parent", summary(1, 3))], subagentThreadIds: ["parent"] });
+
+    for (const index of [1, 2, 3]) fireEvent.click(await openSubagent(index), { metaKey: true });
+    await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    await user.click(await screen.findByTestId("session-sidebar-selection-archive"));
+
+    await waitFor(() =>
+      expect([...writes(fetcher)].sort()).toEqual([
+        `POST ${subagentPath("sub-2/archive")}`,
+        `POST ${subagentPath("sub-3/archive")}`,
+      ])
+    );
+  });
+
+  // Invariant: Rename on a delegated row renames the roster row and its child session together
+  // through `PATCH /subagents/:id`. Owner: the rail's subagent actions.
+  it("Should rename a subagent through the subagent route", async () => {
+    const user = userEvent.setup();
+    const fetcher = rosterServer([wireSubagent(1, "completed")]);
+    vi.mocked(globalThis.fetch).mockImplementation(fetcher);
+    renderList({ sessions: [row("parent", summary(0, 1))], subagentThreadIds: ["parent"] });
+
+    fireEvent.contextMenu(await openSubagent(1));
+    await user.click(await screen.findByTestId("session-sidebar-subagent-menu-sub-1-rename"));
+    expect(await screen.findByRole("dialog", { name: "Rename subagent" })).toBeVisible();
+    const name = screen.getByTestId("session-rename-name");
+    await user.clear(name);
+    await user.type(name, "Audit the rail");
+    await user.click(screen.getByTestId("session-rename-confirm"));
+
+    await waitFor(() => expect(writes(fetcher)).toEqual([`PATCH ${subagentPath("sub-1")}`]));
+    const patch = fetcher.mock.calls
+      .map(([input]) => input as Request)
+      .find(request => request.method === "PATCH");
+    expect(new URL(patch!.url).searchParams.get("profile")).toBe("default");
+    expect(await patch!.clone().json()).toEqual({ title: "Audit the rail" });
   });
 });
 

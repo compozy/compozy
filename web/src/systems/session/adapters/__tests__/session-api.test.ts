@@ -30,7 +30,15 @@ import {
 import { moveSessionToLater, resumeSessionFromLater } from "../session-later-api";
 import { markSessionSeen } from "../session-mark-seen-api";
 import { setSessionPinned } from "../session-pin-api";
-import { fetchSessionSubagents, cancelSubagent, deleteSubagent } from "../subagent-api";
+import {
+  archiveSubagent,
+  cancelSubagent,
+  deleteSubagent,
+  deleteSubagentOfChildSession,
+  fetchSessionSubagents,
+  renameSubagent,
+  unarchiveSubagent,
+} from "../subagent-api";
 import {
   createWorkspaceFolder,
   deleteWorkspaceFolder,
@@ -1746,6 +1754,71 @@ describe("profile-bound subagents", () => {
     const failure = await deleteSubagent(WORKSPACE_ID, "sub-2", "design").catch(error => error);
     expect(failure).toBeInstanceOf(SessionApiError);
     expect(failure).toMatchObject({ status: 409, code: "subagent_not_deletable" });
+  });
+
+  it("archives, unarchives, and renames a subagent in its owner's profile", async () => {
+    mockJsonResponse({});
+    await archiveSubagent(WORKSPACE_ID, "sub-1", "design");
+    await expectFetchRequest({
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/subagents/sub-1/archive?profile=design",
+    });
+    mockJsonResponse({});
+    await unarchiveSubagent(WORKSPACE_ID, "sub-1", "design");
+    await expectFetchRequest({
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/subagents/sub-1/unarchive?profile=design",
+      callIndex: 1,
+    });
+    mockJsonResponse({});
+    await renameSubagent(WORKSPACE_ID, "sub-1", "design", "Audit the rail");
+    await expectFetchRequest({
+      method: "PATCH",
+      path: "/api/workspaces/ws_alpha/subagents/sub-1?profile=design",
+      callIndex: 2,
+      body: { title: "Audit the rail" },
+    });
+
+    mockJsonResponse(
+      { code: "subagent_archive_requires_settled", message: "Subagent is still running" },
+      { status: 409 }
+    );
+    const failure = await archiveSubagent(WORKSPACE_ID, "sub-2", "design").catch(error => error);
+    expect(failure).toMatchObject({ status: 409, code: "subagent_archive_requires_settled" });
+  });
+
+  it("deletes a subagent session through the roster row that names it", async () => {
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            subagents: [
+              { subagent_id: "sub-1", child_session_id: "child-1" },
+              { subagent_id: "sub-2", child_session_id: "child-2" },
+            ],
+            next_cursor: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-2", "design")
+    ).resolves.toBe(true);
+    await expectFetchRequest({
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/subagents?all_profiles=true&origin=delegated&archived=include&limit=200",
+    });
+    await expectFetchRequest({
+      method: "DELETE",
+      path: "/api/workspaces/ws_alpha/subagents/sub-2?profile=design",
+      callIndex: 1,
+    });
+
+    mockJsonResponse({ subagents: [], next_cursor: null });
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-9", "design")
+    ).resolves.toBe(false);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
   });
 });
 

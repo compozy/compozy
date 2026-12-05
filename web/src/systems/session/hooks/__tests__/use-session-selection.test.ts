@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { primarySessionFixture } from "../../testing";
+import type { SessionPayload } from "../../types";
 import type { SessionListShelf } from "../../lib/session-list-shelf";
 import { parseSessionRowKey, withSessionComputer, sessionRowKey } from "../../lib/session-row-ref";
 import { sessionSelectionCounts, useSessionSelection } from "../use-session-selection";
@@ -121,6 +122,51 @@ describe("useSessionSelection", () => {
       backFromLaterable: 1,
       hiddenByFilter: 3,
     });
+  });
+
+  // Invariant: a settled subagent session archives on its own, a working one follows its parent,
+  // and an archived one always unarchives. Owner: sessionSelectionCounts.
+  it("Should count settled subagent sessions as archivable and archived ones as unarchivable", () => {
+    const subagent = (id: string, patch: Partial<SessionPayload>): SessionPayload => ({
+      ...primarySessionFixture,
+      id,
+      archived_at: null,
+      lineage: { parent_session_id: "parent", spawn_role: "subagent" } as SessionPayload["lineage"],
+      ...patch,
+    });
+    const sessions = [
+      subagent("settled", { state: "stopped" }),
+      subagent("working", {
+        state: "active",
+        activity: { turn_id: "turn-1" } as SessionPayload["activity"],
+      }),
+      subagent("archived", { state: "stopped", archived_at: "2026-12-01" }),
+    ];
+    expect(sessionSelectionCounts(sessions, [])).toMatchObject({
+      archivable: 1,
+      unarchivable: 1,
+    });
+  });
+
+  // Invariant: subagent rows are not catalog sessions, so catalog pruning keeps a subagent key
+  // while its row is still on the rail and drops it once the row leaves. Owner:
+  // useSessionSelection.
+  it("Should keep selected subagent keys past catalog pruning while their rows remain", () => {
+    const subagentKey = "subagent\u0001local\u0001parent\u0001sub-1";
+    const onRail = new Set([subagentKey]);
+    const catalog = [{ ...primarySessionFixture, id: "a" }];
+    const { result, rerender } = renderHook(
+      ({ sessions }) =>
+        useSessionSelection("workspace", "active", sessions, undefined, key => onRail.has(key)),
+      { initialProps: { sessions: catalog } }
+    );
+    act(() => result.current.toggle(subagentKey));
+    act(() => result.current.toggle("a"));
+    rerender({ sessions: [] });
+    expect(result.current.selectedIds).toEqual([subagentKey]);
+    onRail.clear();
+    rerender({ sessions: [] });
+    expect(result.current.selectedIds).toEqual([]);
   });
 
   it("Should key selection by (computerId, sessionId) so identical session ids on two computers never collide (T-F2)", () => {
