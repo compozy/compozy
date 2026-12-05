@@ -324,7 +324,8 @@ describe("useSessionListGroups", () => {
       expect.any(AbortSignal)
     );
     for (const [filters] of vi.mocked(fetchSessionFacets).mock.calls) {
-      expect(filters.subagents).toBe(filters.archive === "only" ? "include" : "exclude");
+      expect(filters).toBeDefined();
+      expect(filters!.subagents).toBe(filters!.archive === "only" ? "include" : "exclude");
     }
   });
 
