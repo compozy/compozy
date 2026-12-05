@@ -21,14 +21,18 @@ export const SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED =
 
 /**
  * The composer offers another agent where Continue does: a live user session on this computer.
- * An always-on main rotates on its own and keeps its agent.
+ * An always-on main rotates on its own and keeps its agent. `alwaysOnMain` is null while that is
+ * unknown, and the picker waits: a main is a user session too.
  */
 export function sessionComposerAgentSwitchOffered(
   session: SessionPayload,
-  { remote, alwaysOnMain }: { remote: boolean; alwaysOnMain: boolean }
+  { remote, alwaysOnMain }: { remote: boolean; alwaysOnMain: boolean | null }
 ): boolean {
   return (
-    !remote && !alwaysOnMain && isUserControllableSession(session) && session.archived_at === null
+    !remote &&
+    alwaysOnMain === false &&
+    isUserControllableSession(session) &&
+    session.archived_at === null
   );
 }
 

@@ -69,7 +69,8 @@ commands:
     picker. Send "Implement the spec": exactly one `POST …/continue` with that `agent_name` and
     `message`, the window retargets to the child (pill "Continued from {source agent}"), the
     child's first turn is that message, and the source transcript is unchanged. Choose the own agent
-    again before sending: the model picker returns and the send prompts the source. `/side why?`
+    again before sending, or select Cancel beside the note: the model picker returns and the send
+    prompts the source. `/side why?`
     with a switch armed opens a side chat and creates no session. A send with an attached file,
     with or without text, keeps the draft and shows "Files can't go to another agent yet. Send the
     message alone." A staged terminal excerpt goes into the child's first message and its chip

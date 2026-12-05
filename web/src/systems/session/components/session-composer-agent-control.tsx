@@ -1,4 +1,4 @@
-import { Spinner } from "@compozy/ui";
+import { Button, Spinner } from "@compozy/ui";
 import { useId } from "react";
 
 import { AgentCommandSelect } from "@/systems/agent";
@@ -29,7 +29,8 @@ function SwitchNote({ switching }: { switching: boolean }) {
 /**
  * The composer's agent and model controls. The agent picker lists on-demand agents; choosing
  * another one makes the next send continue this conversation with that agent in a new session,
- * so the model picker gives way to a note until the switch lands or is undone.
+ * so the model picker gives way to a note and a Cancel control until the switch lands or is undone.
+ * Cancel works even when the catalog no longer lists this session's agent.
  */
 export function SessionComposerAgentControl({
   agentSwitch,
@@ -51,7 +52,20 @@ export function SessionComposerAgentControl({
         variant="composer"
       />
       {agentSwitch.target ? (
-        <SwitchNote switching={agentSwitch.isSwitching} />
+        <>
+          <SwitchNote switching={agentSwitch.isSwitching} />
+          {agentSwitch.isSwitching ? null : (
+            <Button
+              data-testid="session-composer-agent-switch-cancel"
+              onClick={agentSwitch.cancelSwitch}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              Cancel
+            </Button>
+          )}
+        </>
       ) : (
         <SessionPromptRuntimeSelector canPrompt={canPrompt} />
       )}

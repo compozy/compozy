@@ -41,6 +41,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/systems/agent", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent")>()),
   useAgentInstances: (computerId = "local") => mocks.instances.get(computerId) ?? [],
+  useAgentInstancesState: (computerId = "local") => ({
+    instances: mocks.instances.get(computerId) ?? [],
+    settled: true,
+  }),
 }));
 
 vi.mock("@/hooks/routes/use-session-clear-dialog", () => ({

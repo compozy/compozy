@@ -4,6 +4,7 @@ import { toast } from "@compozy/ui";
 import { use } from "react";
 
 import { AgentIdentityScopeContext, useAgents } from "@/systems/agent";
+import type { TerminalQuote } from "@/systems/terminal/lib/terminal-quote";
 
 import {
   SessionDeriveCommittedError,
@@ -19,7 +20,10 @@ import {
   sessionComposerSwitchAgents,
   sessionComposerSwitchTarget,
 } from "../lib/session-composer-agent-switch";
-import { discardSessionTerminalQuote } from "../lib/session-terminal-quote";
+import {
+  discardSessionTerminalQuote,
+  peekSessionTerminalQuote,
+} from "../lib/session-terminal-quote";
 import { composeSessionPromptWithTerminalQuote } from "../lib/session-terminal-quote-prompt";
 import { sessionComposerAgentSwitchLogic } from "../stores/session-composer-agent-switch-store";
 import type { SessionPayload } from "../types";
@@ -74,14 +78,24 @@ export function useSessionComposerAgentSwitch({
   const target = offered ? sessionComposerSwitchTarget(armed, session) : null;
   const agents = offered ? sessionComposerSwitchAgents(catalog.data ?? [], session.agent_name) : [];
 
-  const land = (child: SessionPayload) => {
+  /**
+   * The new session takes this window. The quote that went with the send leaves the composer; a
+   * quote staged while the request flew stays.
+   */
+  const land = (child: SessionPayload, sentQuote: TerminalQuote | null) => {
     store.trigger.switchLanded();
+    if (sentQuote && peekSessionTerminalQuote(session.id) === sentQuote) {
+      discardSessionTerminalQuote(session.id);
+    }
     openInThisWindow(child);
   };
 
-  const openCommittedChild = async (childSessionId: string) => {
+  const openCommittedChild = async (childSessionId: string, sentQuote: TerminalQuote | null) => {
     try {
-      land(await queryClient.fetchQuery(sessionDetailOptions(workspaceId, childSessionId)));
+      land(
+        await queryClient.fetchQuery(sessionDetailOptions(workspaceId, childSessionId)),
+        sentQuote
+      );
     } catch (error) {
       toast.error(
         error instanceof Error && error.message
@@ -91,7 +105,11 @@ export function useSessionComposerAgentSwitch({
     }
   };
 
-  const refuse = (error: unknown, committedChildId: string | null) => {
+  const refuse = (
+    error: unknown,
+    committedChildId: string | null,
+    sentQuote: TerminalQuote | null
+  ) => {
     let childSessionId = committedChildId;
     if (error instanceof SessionDeriveCommittedError) {
       store.trigger.childCommitted({ childSessionId: error.childSessionId });
@@ -109,7 +127,7 @@ export function useSessionComposerAgentSwitch({
       description: SESSION_COMPOSER_SWITCH_COMMITTED,
       action: {
         label: SESSION_COMPOSER_SWITCH_OPEN_CHILD,
-        onClick: () => void openCommittedChild(childId),
+        onClick: () => void openCommittedChild(childId, sentQuote),
       },
     });
   };
@@ -126,6 +144,7 @@ export function useSessionComposerAgentSwitch({
       toast.error(SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED);
       return false;
     }
+    const sentQuote = peekSessionTerminalQuote(session.id);
     const message = composeSessionPromptWithTerminalQuote(session.id, text.trim()).trim();
     if (message === "") return false;
     const request: ContinueSessionRequest = {
@@ -145,11 +164,10 @@ export function useSessionComposerAgentSwitch({
         toast.error(SESSION_COMPOSER_SWITCH_FAILED);
         return false;
       }
-      discardSessionTerminalQuote(session.id);
-      land(child);
+      land(child, sentQuote);
       return true;
     } catch (error) {
-      refuse(error, armed.committedChildId);
+      refuse(error, armed.committedChildId, sentQuote);
       return false;
     }
   };
@@ -172,6 +190,8 @@ export function useSessionComposerAgentSwitch({
         idempotencyKey: newIdempotencyKey(),
       });
     },
+    /** Disarms the switch without the picker, which may no longer list this session's agent. */
+    cancelSwitch: () => store.trigger.switchCancelled(),
     /**
      * Composer submit interceptor: while a switch is armed it claims every send, so files and a
      * staged terminal quote never reach this session behind the operator's back.

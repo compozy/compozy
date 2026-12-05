@@ -19,7 +19,7 @@ interface SessionComposerAgentSwitchContext {
 
 /**
  * The composer agent switch of one session window. Choosing an agent sets the switch, a refusal
- * after the commit records the created session, and a landing clears the switch.
+ * after the commit records the created session, and a landing or a cancel clears the switch.
  */
 export const sessionComposerAgentSwitchLogic = createStoreLogic({
   context: (): SessionComposerAgentSwitchContext => ({ armed: null }),
@@ -47,5 +47,7 @@ export const sessionComposerAgentSwitchLogic = createStoreLogic({
         ? { armed: { ...context.armed, committedChildId: childSessionId } }
         : context,
     switchLanded: () => ({ armed: null }),
+    /** Sends go to this session again, whatever agents the catalog still lists. */
+    switchCancelled: () => ({ armed: null }),
   },
 });

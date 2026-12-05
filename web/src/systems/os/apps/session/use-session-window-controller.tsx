@@ -28,7 +28,7 @@ import {
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { findComputerById, useComputers } from "@/systems/computers";
-import { alwaysOnMainInstance, useAgentInstances } from "@/systems/agent";
+import { alwaysOnMainInstance, useAgentInstancesState } from "@/systems/agent";
 import type { WorktreePayload } from "@/systems/workspace";
 
 function toInspectorUsage(
@@ -182,7 +182,7 @@ export function useSessionWindowController(input: {
     queuePrompt: controls.handleQueuePrompt,
   });
 
-  const instances = useAgentInstances(computerId);
+  const { instances, settled: instancesSettled } = useAgentInstancesState(computerId);
   const successorId = sessionSuccessorId(session, instances);
   const linkedWork = useSessionLinkedWork({ session, workspaceId, enabled: liveDataEnabled });
   const remoteGuard = useRemoteSessionGuard();
@@ -249,6 +249,8 @@ export function useSessionWindowController(input: {
     successorId,
     /** An always-on agent's current main: its window drops the message trail and context meter. */
     alwaysOnMain: alwaysOnMainInstance(instances, session.id) !== undefined,
+    /** Whether `alwaysOnMain` is known: false until the always-on instances read settles. */
+    alwaysOnMainKnown: instancesSettled,
     /** Dialogs and progress of an exit action started from the PR chip. */
     pullRequestExitSurface: pullRequest.exitSurface,
     promptRuntimeSnapshot,

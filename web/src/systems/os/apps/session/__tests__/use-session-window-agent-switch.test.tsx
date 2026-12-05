@@ -2,9 +2,10 @@
 // Invariant: choosing another on-demand agent in a session window's composer makes the next send
 // continue this session with that agent and the typed text plus any staged terminal quote, and the
 // new session replaces this one in the window; the source gets no prompt. Choosing the session's
-// own agent disarms the switch, `/side` keeps first claim, files are refused even without text, a
-// retry of the same send replays its key, a session created before a refusal stays reachable, and
-// the switch is absent where Continue is (remote, always-on main, archived, non-user sessions).
+// own agent or Cancel disarms the switch, `/side` keeps first claim, files are refused even without
+// text, a retry of the same send replays its key, a session created before a refusal stays
+// reachable, only the quote that was sent leaves the composer, and the switch is absent where
+// Continue is (remote, always-on main or not yet classified, archived, non-user sessions).
 // Owning layer: `useSessionWindowAgentSwitch` over `useSessionComposerAgentSwitch` and MSW.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -55,7 +56,7 @@ let handlers: HttpHandler[] = [];
 interface RenderOptions extends SessionDeriveHandlerOptions {
   session?: SessionPayload;
   computerId?: ComputerId;
-  alwaysOnMain?: boolean;
+  alwaysOnMain?: boolean | null;
   sideClaims?: (text: string) => boolean;
 }
 
@@ -153,6 +154,48 @@ describe("useSessionWindowAgentSwitch", () => {
 
     expect(result.current.agentSwitch.target).toBeNull();
     expect(result.current.submitInterceptor.claims("Implement the spec")).toBe(false);
+  });
+
+  it("Should disarm the switch with Cancel when the catalog no longer lists the session's agent", () => {
+    agents.data = deriveAgentsFixture.filter(agent => agent.name !== source.agent_name);
+    const { result } = renderSwitch();
+
+    act(() => result.current.agentSwitch.selectAgent("codex"));
+    expect(result.current.agentSwitch.agents.map(agent => agent.name)).not.toContain(
+      source.agent_name
+    );
+    act(() => result.current.agentSwitch.cancelSwitch());
+
+    expect(result.current.agentSwitch.target).toBeNull();
+    expect(result.current.submitInterceptor.claims("Implement the spec")).toBe(false);
+  });
+
+  it("Should keep a terminal quote staged while the switch request was in flight", async () => {
+    const child = continuedSessionFixture(source, "codex");
+    stageSessionTerminalQuote({
+      sessionId: source.id,
+      terminalId: "term-1",
+      fromLine: 3,
+      lines: ["first excerpt"],
+    });
+    const { result } = renderSwitch({
+      result: deriveResultFixture(child),
+      onContinue: () => {
+        stageSessionTerminalQuote({
+          sessionId: source.id,
+          terminalId: "term-1",
+          fromLine: 9,
+          lines: ["second excerpt"],
+        });
+      },
+    });
+
+    act(() => result.current.agentSwitch.selectAgent("codex"));
+    await act(async () => {
+      await result.current.submitInterceptor.submit({ text: "Fix this", attachmentCount: 0 });
+    });
+
+    expect(peekSessionTerminalQuote(source.id)?.lines).toEqual(["second excerpt"]);
   });
 
   it("Should leave a side question to the side chat while a switch is armed", async () => {
@@ -262,6 +305,12 @@ describe("useSessionWindowAgentSwitch", () => {
       onContinue: request => sent.push(request),
     });
 
+    stageSessionTerminalQuote({
+      sessionId: source.id,
+      terminalId: "term-1",
+      fromLine: 3,
+      lines: ["panic: nil map write"],
+    });
     act(() => result.current.agentSwitch.selectAgent("codex"));
     for (const text of ["Implement", "Implement the spec"]) {
       let cleared: boolean | undefined;
@@ -288,6 +337,7 @@ describe("useSessionWindowAgentSwitch", () => {
     await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
     expect(openInThisWindow.mock.calls[0]?.[0].id).toBe(child.id);
     expect(result.current.agentSwitch.target).toBeNull();
+    expect(peekSessionTerminalQuote(source.id)).toBeNull();
   });
 
   it("Should keep the text on a refusal and replay the same key when the same send is retried", async () => {
@@ -328,6 +378,7 @@ describe("useSessionWindowAgentSwitch", () => {
   it.each([
     ["a remote session", { computerId: "cmp_remote" as ComputerId }],
     ["an always-on main", { alwaysOnMain: true }],
+    ["a session not yet classified as an always-on main", { alwaysOnMain: null }],
     ["an archived session", { session: { ...source, archived_at: "2026-12-01T10:00:00Z" } }],
     ["a spawned session", { session: { ...source, type: "spawned" } as SessionPayload }],
   ])("Should offer no switch on %s", (_label, options) => {

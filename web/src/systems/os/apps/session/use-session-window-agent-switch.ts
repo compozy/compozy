@@ -21,7 +21,8 @@ export function useSessionWindowAgentSwitch({
   session: SessionPayload;
   workspaceId: string;
   computerId: ComputerId;
-  alwaysOnMain: boolean;
+  /** Null until the always-on instances read settles. */
+  alwaysOnMain: boolean | null;
   sideChatInterceptor: SessionComposerSubmitInterceptor;
   openInThisWindow: (child: SessionPayload) => void;
 }) {

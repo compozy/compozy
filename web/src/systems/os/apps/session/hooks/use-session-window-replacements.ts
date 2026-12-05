@@ -22,7 +22,8 @@ export function useSessionWindowReplacements({
   sessionId: string;
   workspaceId: string;
   computerId: ComputerId;
-  alwaysOnMain: boolean;
+  /** Null until the always-on instances read settles. */
+  alwaysOnMain: boolean | null;
   sideChatInterceptor: SessionComposerSubmitInterceptor;
   openInThisWindow: (next: SessionPayload) => void;
 }) {

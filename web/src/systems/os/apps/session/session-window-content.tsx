@@ -251,6 +251,7 @@ export function SessionWindowContent({
     onSendPrompt,
     successorId,
     alwaysOnMain,
+    alwaysOnMainKnown,
     remoteOfflineComputerName,
     remoteEntitlementPausedComputerName,
   } = page;
@@ -273,7 +274,7 @@ export function SessionWindowContent({
     sessionId,
     workspaceId,
     computerId,
-    alwaysOnMain,
+    alwaysOnMain: alwaysOnMainKnown ? alwaysOnMain : null,
     sideChatInterceptor: sideChat.submitInterceptor,
     openInThisWindow: sidebar.onSelectSession,
   });

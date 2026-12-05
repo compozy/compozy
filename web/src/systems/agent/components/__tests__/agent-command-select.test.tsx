@@ -89,9 +89,7 @@ describe("AgentCommandSelect", () => {
 
     await user.click(trigger);
     expect((await screen.findAllByText("Operations / Launch week")).length).toBeGreaterThan(0);
-    expect(
-      screen.queryByTestId("agent-command-provider-product-launch-manager-agent")
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText("claude")).not.toBeInTheDocument();
   });
 
   it("Should show placeholder text when no agent is selected", () => {
