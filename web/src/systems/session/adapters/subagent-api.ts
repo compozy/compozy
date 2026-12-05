@@ -119,13 +119,15 @@ async function postSubagentLifecycle(
   workspaceId: string,
   subagentId: string,
   profile: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  signal?: AbortSignal
 ): Promise<SubagentActionResponse> {
   const { data, error, response } = await apiClientFor(computerId).POST(route, {
     params: {
       path: { workspace_id: sessionWorkspacePath(workspaceId), subagent_id: subagentId },
       query: { profile },
     },
+    signal,
   });
   const fallback = `Failed to ${verb} subagent "${subagentId}"`;
   if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
@@ -140,7 +142,8 @@ export function archiveSubagent(
   workspaceId: string,
   subagentId: string,
   profile: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  signal?: AbortSignal
 ): Promise<SubagentActionResponse> {
   return postSubagentLifecycle(
     "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive",
@@ -148,7 +151,8 @@ export function archiveSubagent(
     workspaceId,
     subagentId,
     profile,
-    computerId
+    computerId,
+    signal
   );
 }
 
@@ -160,7 +164,8 @@ export function unarchiveSubagent(
   workspaceId: string,
   subagentId: string,
   profile: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  signal?: AbortSignal
 ): Promise<SubagentActionResponse> {
   return postSubagentLifecycle(
     "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive",
@@ -168,7 +173,8 @@ export function unarchiveSubagent(
     workspaceId,
     subagentId,
     profile,
-    computerId
+    computerId,
+    signal
   );
 }
 
@@ -178,7 +184,8 @@ export async function renameSubagent(
   subagentId: string,
   profile: string,
   title: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  signal?: AbortSignal
 ): Promise<SubagentActionResponse> {
   const { data, error, response } = await apiClientFor(computerId).PATCH(
     "/api/workspaces/{workspace_id}/subagents/{subagent_id}",
@@ -188,6 +195,7 @@ export async function renameSubagent(
         query: { profile },
       },
       body: { title },
+      signal,
     }
   );
   const fallback = `Failed to rename subagent "${subagentId}"`;
@@ -203,7 +211,8 @@ export async function findSubagentForChildSession(
   workspaceId: string,
   parentSessionId: string,
   childSessionId: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  signal?: AbortSignal
 ): Promise<SubagentPayload | null> {
   let cursor: string | undefined;
   do {
@@ -216,7 +225,7 @@ export async function findSubagentForChildSession(
         limit: 200,
         ...(cursor ? { cursor } : {}),
       },
-      undefined,
+      signal,
       computerId
     );
     const match = page.subagents.find(row => row.child_session_id === childSessionId);
@@ -260,7 +269,8 @@ export async function deleteSubagentOfChildSession(
   childSessionId: string,
   profile: string,
   computerId?: ComputerId,
-  options: SubagentDeleteOptions = {}
+  options: SubagentDeleteOptions = {},
+  signal?: AbortSignal
 ): Promise<boolean> {
   const key = JSON.stringify([computerId ?? null, workspaceId, childSessionId]);
   const remembered = resolvedRows.get(key);
@@ -270,7 +280,7 @@ export async function deleteSubagentOfChildSession(
         workspaceId,
         remembered,
         profile,
-        undefined,
+        signal,
         computerId,
         options,
       ]);
@@ -284,7 +294,8 @@ export async function deleteSubagentOfChildSession(
     workspaceId,
     parentSessionId,
     childSessionId,
-    computerId
+    computerId,
+    signal
   ).catch((error: unknown) => {
     // A deleted parent took its roster with it: the child session has no row left.
     if (isSessionUnavailable(error)) return null;
@@ -295,7 +306,7 @@ export async function deleteSubagentOfChildSession(
     workspaceId,
     row.subagent_id,
     profile,
-    undefined,
+    signal,
     computerId,
     options,
   ]);
