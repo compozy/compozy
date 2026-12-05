@@ -57,8 +57,10 @@ LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
  AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
 WHERE session_subagents.parent_session_id = sqlc.arg(parent)
  AND (sqlc.arg(workspace) = '' OR session_subagents.workspace_id = sqlc.arg(workspace))
- AND (CAST(sqlc.arg(archive_filter) AS TEXT) NOT IN ('exclude','only') OR
-  (CAST(sqlc.arg(archive_filter) AS TEXT) = 'only') = (child.archived_at IS NOT NULL))
+ AND CASE CAST(sqlc.arg(archive_filter) AS TEXT)
+  WHEN 'exclude' THEN child.archived_at IS NULL
+  WHEN 'only' THEN child.archived_at IS NOT NULL
+  ELSE 1 END
  AND (sqlc.arg(origins) = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(sqlc.arg(origins))))
  AND (sqlc.arg(statuses) = '[]' OR session_subagents.status IN (SELECT value FROM json_each(sqlc.arg(statuses))))
  AND (sqlc.arg(cursor_id) = '' OR (session_subagents.created_at,session_subagents.id) < (sqlc.arg(cursor_time),sqlc.arg(cursor_id)))
@@ -73,8 +75,10 @@ LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
  AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
 WHERE session_subagents.parent_session_id = sqlc.arg(parent)
  AND (sqlc.arg(workspace) = '' OR session_subagents.workspace_id = sqlc.arg(workspace))
- AND (CAST(sqlc.arg(archive_filter) AS TEXT) NOT IN ('exclude','only') OR
-  (CAST(sqlc.arg(archive_filter) AS TEXT) = 'only') = (child.archived_at IS NOT NULL))
+ AND CASE CAST(sqlc.arg(archive_filter) AS TEXT)
+  WHEN 'exclude' THEN child.archived_at IS NULL
+  WHEN 'only' THEN child.archived_at IS NOT NULL
+  ELSE 1 END
  AND (sqlc.arg(origins) = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(sqlc.arg(origins))))
  AND (sqlc.arg(statuses) = '[]' OR session_subagents.status IN (SELECT value FROM json_each(sqlc.arg(statuses))))
  AND (sqlc.arg(cursor_id) = '' OR
@@ -96,8 +100,10 @@ FROM session_subagents
 LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
  AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
 WHERE session_subagents.workspace_id = sqlc.arg(workspace)
- AND (CAST(sqlc.arg(archive_filter) AS TEXT) NOT IN ('exclude','only') OR
-  (CAST(sqlc.arg(archive_filter) AS TEXT) = 'only') = (child.archived_at IS NOT NULL))
+ AND CASE CAST(sqlc.arg(archive_filter) AS TEXT)
+  WHEN 'exclude' THEN child.archived_at IS NULL
+  WHEN 'only' THEN child.archived_at IS NOT NULL
+  ELSE 1 END
  AND (sqlc.arg(origins) = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(sqlc.arg(origins))))
  AND (sqlc.arg(statuses) = '[]' OR session_subagents.status IN (SELECT value FROM json_each(sqlc.arg(statuses))))
  AND (sqlc.arg(cursor_id) = '' OR (session_subagents.created_at,session_subagents.id) < (sqlc.arg(cursor_time),sqlc.arg(cursor_id)))

@@ -1365,8 +1365,10 @@ LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
  AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
 WHERE session_subagents.parent_session_id = ?1
  AND (?2 = '' OR session_subagents.workspace_id = ?2)
- AND (CAST(sqlc.arg(archive_filter) AS TEXT) NOT IN ('exclude','only') OR
-  (CAST(?3 AS TEXT) = 'only') = (child.archived_at IS NOT NULL))
+ AND CASE CAST(?3 AS TEXT)
+  WHEN 'exclude' THEN child.archived_at IS NULL
+  WHEN 'only' THEN child.archived_at IS NOT NULL
+  ELSE 1 END
  AND (?4 = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(?4)))
  AND (?5 = '[]' OR session_subagents.status IN (SELECT value FROM json_each(?5)))
  AND (?6 = '' OR (session_subagents.created_at,session_subagents.id) < (?7,?6))
@@ -1483,8 +1485,10 @@ LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
  AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
 WHERE session_subagents.parent_session_id = ?1
  AND (?2 = '' OR session_subagents.workspace_id = ?2)
- AND (CAST(sqlc.arg(archive_filter) AS TEXT) NOT IN ('exclude','only') OR
-  (CAST(?3 AS TEXT) = 'only') = (child.archived_at IS NOT NULL))
+ AND CASE CAST(?3 AS TEXT)
+  WHEN 'exclude' THEN child.archived_at IS NULL
+  WHEN 'only' THEN child.archived_at IS NOT NULL
+  ELSE 1 END
  AND (?4 = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(?4)))
  AND (?5 = '[]' OR session_subagents.status IN (SELECT value FROM json_each(?5)))
  AND (?6 = '' OR
@@ -1614,8 +1618,10 @@ FROM session_subagents
 LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
  AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
 WHERE session_subagents.workspace_id = ?1
- AND (CAST(sqlc.arg(archive_filter) AS TEXT) NOT IN ('exclude','only') OR
-  (CAST(?2 AS TEXT) = 'only') = (child.archived_at IS NOT NULL))
+ AND CASE CAST(?2 AS TEXT)
+  WHEN 'exclude' THEN child.archived_at IS NULL
+  WHEN 'only' THEN child.archived_at IS NOT NULL
+  ELSE 1 END
  AND (?3 = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(?3)))
  AND (?4 = '[]' OR session_subagents.status IN (SELECT value FROM json_each(?4)))
  AND (?5 = '' OR (session_subagents.created_at,session_subagents.id) < (?6,?5))
