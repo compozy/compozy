@@ -9,6 +9,7 @@ import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/co
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../lib/session-catalog-options";
+import { sessionCatalogPageRows } from "../lib/session-catalog-ancestors";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 
@@ -126,7 +127,7 @@ export function sessionCatalogPageView(
   page: InfiniteQueryObserverResult<InfiniteData<SessionCatalogPageResponse>>
 ) {
   return {
-    sessions: page.data?.pages[0]?.sessions ?? [],
+    sessions: sessionCatalogPageRows(page.data?.pages[0]),
     total: page.data?.pages[0]?.page.total ?? undefined,
     /** Running sessions under the same scope and filters as `total` (#1926). */
     working: page.data?.pages[0]?.page.working ?? undefined,

@@ -8126,6 +8126,7 @@ export type SessionCatalogPagePayload = {
 };
 
 export type SessionCatalogResponse = {
+  ancestors?: Array<SessionPayload>;
   page: SessionCatalogPagePayload;
   sessions: Array<SessionPayload>;
 };
@@ -29442,6 +29443,10 @@ export type ListSessionsData = {
      */
     include_health?: boolean;
     /**
+     * Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.
+     */
+    include_ancestors?: boolean;
+    /**
      * Omit the exact catalog count for a bounded cursor read
      */
     skip_total?: boolean;
@@ -41654,6 +41659,10 @@ export type ListWorkspaceSessionsData = {
      * Include metadata-only health for returned sessions
      */
     include_health?: boolean;
+    /**
+     * Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.
+     */
+    include_ancestors?: boolean;
     /**
      * Omit the exact catalog count for a bounded cursor read
      */

@@ -296,7 +296,25 @@ func (d *TriageDispatcher) checkInGuidance(ctx context.Context, target *heartbea
 	if err != nil {
 		return "", err
 	}
-	guidance += "\nApproved actions (use an optional action id on each proposal): " + string(data)
+	guidance += "\nApproved actions: " + string(data)
+	if len(actions) > 0 {
+		example, err := json.Marshal(struct {
+			Proposals []heartbeat.TriageProposal `json:"proposals"`
+		}{Proposals: []heartbeat.TriageProposal{{
+			Action:   actions[0].ID,
+			Title:    "Review blocked task",
+			Body:     "The task is blocked and needs attention.",
+			ItemKeys: []string{"task:example:blocked"},
+		}}})
+		if err != nil {
+			return "", err
+		}
+		guidance += `
+A proposal may include the optional "action" field with an approved action ID. Omit "action" when no action applies.
+Use item keys from the digest in place of the example key.
+Example proposal with an action:
+` + string(example)
+	}
 	guidance += "\nApproved check-in write selectors: " + strings.Join(
 		selectors,
 		", ",

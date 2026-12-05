@@ -17256,6 +17256,7 @@ export interface components {
       working?: number | null;
     };
     SessionCatalogResponse: {
+      ancestors?: components["schemas"]["SessionPayload"][];
       page: components["schemas"]["SessionCatalogPagePayload"];
       sessions: components["schemas"]["SessionPayload"][];
     };
@@ -45047,6 +45048,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
+        /** @description Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option. */
+        include_ancestors?: boolean;
         /** @description Omit the exact catalog count for a bounded cursor read */
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
@@ -60932,6 +60935,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
+        /** @description Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option. */
+        include_ancestors?: boolean;
         /** @description Omit the exact catalog count for a bounded cursor read */
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */

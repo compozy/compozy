@@ -56,6 +56,7 @@ export function sessionListGroupFiltersFor(
 ): SessionListFilters {
   return {
     include_health: true,
+    ...(shelf === "active" ? { include_ancestors: true } : {}),
     limit: SESSION_LIST_PAGE_SIZE,
     q: search,
     search_fields: "title_agent",

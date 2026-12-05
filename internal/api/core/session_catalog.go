@@ -1,9 +1,11 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -61,18 +63,40 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, status, err)
 		return
 	}
-	payloads, err := h.sessionPayloadsWithOptionalHealth(c.Request.Context(), page.Sessions, includeHealth)
+	response, err := h.sessionCatalogPageResponse(c.Request.Context(), page, query.SkipTotal, includeHealth)
 	if err != nil {
 		h.respondError(c, StatusForHeartbeatError(err), err)
 		return
 	}
+	c.JSON(http.StatusOK, response)
+}
+
+func (h *BaseHandlers) sessionCatalogPageResponse(
+	ctx context.Context,
+	page session.ListPage,
+	skipTotal, includeHealth bool,
+) (contract.SessionCatalogResponse, error) {
+	payloads, err := h.sessionPayloadsWithOptionalHealth(ctx, page.Sessions, includeHealth)
+	if err != nil {
+		return contract.SessionCatalogResponse{}, err
+	}
 	ApplySessionPlacements(payloads, page.Placements)
+	var ancestors []contract.SessionPayload
+	for chunk := range slices.Chunk(page.Ancestors, session.MaxListLimit) {
+		rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, includeHealth)
+		if err != nil {
+			return contract.SessionCatalogResponse{}, err
+		}
+		ApplySessionPlacements(rows, page.Placements)
+		ancestors = append(ancestors, rows...)
+	}
 	var total *int
-	if !query.SkipTotal {
+	if !skipTotal {
 		total = &page.Total
 	}
-	c.JSON(http.StatusOK, contract.SessionCatalogResponse{
-		Sessions: payloads,
+	return contract.SessionCatalogResponse{
+		Sessions:  payloads,
+		Ancestors: ancestors,
 		Page: contract.SessionCatalogPagePayload{
 			NextCursor: page.NextCursor,
 			HasMore:    page.HasMore,
@@ -81,7 +105,7 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 			NeedsYou:   page.NeedsYou,
 			Limit:      page.Limit,
 		},
-	})
+	}, nil
 }
 
 func isSessionListWorkspaceError(err error) bool {
@@ -131,20 +155,21 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 		ExcludeFinishedAutomation: board.excludeFinishedAutomation,
 		ExcludeAutomation:         board.excludeAutomation,
 
-		Columns:         board.columns,
-		HideChildren:    board.hideChildren,
-		Subagents:       subagents,
-		SkipTotal:       flags.skipTotal,
-		ReadScope:       readScope,
-		WorkspaceID:     workspaceID,
-		AllWorkspaces:   allWorkspaces,
-		WorkspaceIDs:    workspaceIDs,
-		WorktreeID:      strings.TrimSpace(c.Query("worktree")),
-		State:           strings.TrimSpace(c.Query("state")),
-		SessionType:     sessionType,
-		AgentName:       strings.TrimSpace(c.Query("agent")),
-		ParentSessionID: strings.TrimSpace(c.Query("parent")),
-		RootSessionID:   strings.TrimSpace(c.Query("root")),
+		Columns:          board.columns,
+		HideChildren:     board.hideChildren,
+		Subagents:        subagents,
+		SkipTotal:        flags.skipTotal,
+		IncludeAncestors: flags.includeAncestors,
+		ReadScope:        readScope,
+		WorkspaceID:      workspaceID,
+		AllWorkspaces:    allWorkspaces,
+		WorkspaceIDs:     workspaceIDs,
+		WorktreeID:       strings.TrimSpace(c.Query("worktree")),
+		State:            strings.TrimSpace(c.Query("state")),
+		SessionType:      sessionType,
+		AgentName:        strings.TrimSpace(c.Query("agent")),
+		ParentSessionID:  strings.TrimSpace(c.Query("parent")),
+		RootSessionID:    strings.TrimSpace(c.Query("root")),
 		// Lists every session outside one tree, such as the parents a session may move under.
 		ExcludeRootSessionID: strings.TrimSpace(c.Query("exclude_root")),
 		SearchFields:         strings.TrimSpace(c.Query("search_fields")),
@@ -163,10 +188,11 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 }
 
 type sessionListFlags struct {
-	skipTotal     bool
-	includeHealth bool
-	resumable     bool
-	attentionOnly bool
+	skipTotal        bool
+	includeHealth    bool
+	includeAncestors bool
+	resumable        bool
+	attentionOnly    bool
 }
 
 func parseSessionListFlags(c *gin.Context) (sessionListFlags, error) {
@@ -177,6 +203,7 @@ func parseSessionListFlags(c *gin.Context) (sessionListFlags, error) {
 	}{
 		{"skip_total", &flags.skipTotal},
 		{"include_health", &flags.includeHealth},
+		{"include_ancestors", &flags.includeAncestors},
 		{"resumable", &flags.resumable},
 		{"attention", &flags.attentionOnly},
 	} {

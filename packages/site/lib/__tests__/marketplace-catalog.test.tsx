@@ -107,9 +107,10 @@ describe("marketplace catalog", () => {
     expect(container.querySelector('[data-rung="monogram"]')?.textContent).toBe("C");
   });
 
-  it("Should load all eighteen current packages without standalone skill entries", () => {
+  it("Should load all nineteen current packages without standalone skill entries", () => {
     expect(extensionFeedSchema.parse(feed()).entries).toEqual(extensionEntries);
-    expect(extensionEntries).toHaveLength(18);
+    expect(extensionEntries).toHaveLength(19);
+    expect(findEntry("compozy-upgrader")).toBeDefined();
     expect(findEntry("context7")?.inputs).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: "context7_api_key", type: "secret" })])
     );

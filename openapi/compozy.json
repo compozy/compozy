@@ -29268,6 +29268,12 @@
       },
       "SessionCatalogResponse": {
         "properties": {
+          "ancestors": {
+            "items": {
+              "$ref": "#/components/schemas/SessionPayload"
+            },
+            "type": "array"
+          },
           "page": {
             "$ref": "#/components/schemas/SessionCatalogPagePayload"
           },
@@ -82943,6 +82949,14 @@
             }
           },
           {
+            "description": "Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.",
+            "in": "query",
+            "name": "include_ancestors",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Omit the exact catalog count for a bounded cursor read",
             "in": "query",
             "name": "skip_total",
@@ -106699,6 +106713,14 @@
             "description": "Include metadata-only health for returned sessions",
             "in": "query",
             "name": "include_health",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.",
+            "in": "query",
+            "name": "include_ancestors",
             "schema": {
               "type": "boolean"
             }
