@@ -79,6 +79,7 @@ export function SessionListSubagentBranch({
     canOperate,
     parentArchived,
     rows: branch.rows,
+    roster: branch.roster,
     selection,
   });
   const open = (subagent: SubagentView, event: MouseEvent<HTMLButtonElement>) => {

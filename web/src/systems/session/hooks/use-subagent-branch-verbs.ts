@@ -31,6 +31,8 @@ export function useSubagentBranchVerbs(input: {
   /** The parent is archived: its subagents cannot unarchive until it does. */
   parentArchived?: boolean;
   rows: readonly SubagentView[];
+  /** The parent's whole roster once its read is complete; null while pages remain. */
+  roster?: readonly SubagentView[] | null;
   selection?: SessionRowSelection;
 }) {
   const { workspaceId, sessionId, profile, computerId, canOperate, rows, selection } = input;
@@ -64,6 +66,20 @@ export function useSubagentBranchVerbs(input: {
     if (!registry) return;
     return () => registry.trigger.left({ parentKey });
   }, [registry, parentKey]);
+  // A complete read is authoritative: selected rows it no longer names are gone. The key list is
+  // joined so a re-sorted copy of the same roster does not run the effect again.
+  const rosterKeys = input.roster
+    ?.flatMap(subagent =>
+      isSubagentSelectable(subagent) ? [subagentSelectionKey(scope, subagent.id)] : []
+    )
+    .join("\u0001");
+  useEffect(() => {
+    if (registry && rosterKeys !== undefined)
+      registry.trigger.rosterRead({
+        parentKey,
+        keys: rosterKeys === "" ? [] : rosterKeys.split("\u0001"),
+      });
+  }, [registry, parentKey, rosterKeys]);
 
   const verbsOf = (subagent: SubagentView): SubagentRowVerbs | undefined =>
     actions && canOperate

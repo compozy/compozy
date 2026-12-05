@@ -27,6 +27,16 @@ export interface SessionProcessChoice {
   run: (processes?: SessionProcessPolicy, withChildren?: boolean) => void;
 }
 
+/** The receipts of a session batch that ran; empty when no selected session was eligible. */
+export type SessionBatchSettled = (results: readonly SessionBatchResult[]) => void;
+
+/** What a selection adds to a lifecycle batch besides its sessions. */
+export interface SessionBatchExtras {
+  onSettled?: SessionBatchSettled;
+  /** The selection's other skips, by reason, for the batch's receipt. */
+  skipped?: ReadonlyMap<string, number>;
+}
+
 export interface SessionLifecycleActionHandlers {
   pendingAction: SessionLifecycleAction | null;
   /** Every session a pending action is working on; a parallel batch lists each running target. */
@@ -36,9 +46,17 @@ export interface SessionLifecycleActionHandlers {
   onArchive: (session: SessionPayload) => void;
   onUnarchive: (session: SessionPayload) => void;
   onDelete: (session: SessionPayload) => void;
-  onStopMany?: (sessions: readonly SessionPayload[]) => void;
-  onArchiveMany?: (sessions: readonly SessionPayload[]) => void;
-  onUnarchiveMany?: (sessions: readonly SessionPayload[]) => void;
+  /**
+   * `onSettled` receives the batch's receipts once it ran. A canceled confirmation never calls
+   * it, so work that joins the batch (a selection's subagent half) runs only when accepted.
+   */
+  onStopMany?: (sessions: readonly SessionPayload[], onSettled?: SessionBatchSettled) => void;
+  onArchiveMany?: (sessions: readonly SessionPayload[], onSettled?: SessionBatchSettled) => void;
+  /** `skipped` adds the selection's other skips to the batch's receipt. */
+  onUnarchiveMany?: (
+    sessions: readonly SessionPayload[],
+    skipped?: ReadonlyMap<string, number>
+  ) => void;
   /** Opens Move to Later; absent where the host renders no Later dialog. */
   onMoveToLater?: (session: SessionPayload) => void;
   /** `skipped` adds the selection's other skips (its subagent rows) to the batch's receipt. */

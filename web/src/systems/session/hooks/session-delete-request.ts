@@ -61,14 +61,12 @@ function deleteOnSessionRoute({
 
 /**
  * Deletes a session the way its confirmation chose. A subagent's child session goes through its
- * roster row, so the row leaves with it (deleting the child alone orphans the row). The subagent
- * route takes no tree or process answer: when the operator gave one, the session route deletes the
- * child with it first, and the row delete then removes the row.
+ * roster row with the same tree and process answers, so the row and the child leave in one commit
+ * (deleting the child alone orphans the row).
  */
 export async function deleteSessionTarget(request: SessionDeleteRequest): Promise<void> {
   const { workspaceId, session, processes, tree, computerId } = request;
   const subagentParent = subagentParentOf(session.lineage);
-  const answered = tree || processes !== undefined;
   if (
     subagentParent &&
     (await deleteSubagentOfChildSession(
@@ -77,7 +75,7 @@ export async function deleteSessionTarget(request: SessionDeleteRequest): Promis
       session.id,
       session.profile_name,
       isRemoteComputerId(computerId) ? computerId : undefined,
-      answered ? () => deleteOnSessionRoute(request) : undefined
+      { ...(tree ? { withChildren: true } : {}), ...(processes ? { processes } : {}) }
     ))
   )
     return;

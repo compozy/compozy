@@ -902,31 +902,25 @@ describe("session actions", () => {
     expect(result.current.otherDeleted).toBe(false);
   });
 
-  // Invariant: a subagent's child session deletes through its roster row with the confirmed
-  // answers. The tree and process choices reach the session route before the row goes; without
-  // an answer the row route deletes the child alone.
+  // Invariant: a subagent's child session deletes through its roster row in one request that
+  // carries the confirmed tree and process answers; the session route is not called.
   // Owner: session delete mutation; canonical suite: session actions.
   it.each([
-    { name: "tree and process answers", descendants: [createdSession], processes: "terminate" },
-    { name: "process answer only", descendants: undefined, processes: "terminate" },
-    { name: "no answer", descendants: undefined, processes: undefined },
+    {
+      name: "tree and process answers",
+      answers: { descendants: [createdSession], processes: "terminate" },
+      options: { withChildren: true, processes: "terminate" },
+    },
+    {
+      name: "process answer only",
+      answers: { processes: "keep" },
+      options: { processes: "keep" },
+    },
+    { name: "no answer", answers: {}, options: {} },
   ] as const)(
     "deletes a subagent's child session through its row with $name",
-    async ({ descendants, processes }) => {
-      const order: string[] = [];
-      vi.mocked(deleteSessionTree).mockImplementation(async () => {
-        order.push("session-route");
-      });
-      vi.mocked(deleteSession).mockImplementation(async () => {
-        order.push("session-route");
-      });
-      vi.mocked(deleteSubagentOfChildSession).mockImplementationOnce(
-        async (_workspace, _parent, _child, _profile, _computer, deleteChildFirst) => {
-          await deleteChildFirst?.();
-          order.push("row-route");
-          return true;
-        }
-      );
+    async ({ answers, options }) => {
+      vi.mocked(deleteSubagentOfChildSession).mockResolvedValueOnce(true);
       const target = {
         ...createdSession,
         id: "sess-subagent-child",
@@ -946,42 +940,19 @@ describe("session actions", () => {
         wrapper: createWrapper(new QueryClient()),
       });
       await act(async () => {
-        await result.current.mutateAsync({ ...target, descendants, processes });
+        await result.current.mutateAsync({ ...target, ...answers });
       });
 
-      expect(deleteSubagentOfChildSession).toHaveBeenCalledWith(
+      expect(deleteSubagentOfChildSession).toHaveBeenCalledExactlyOnceWith(
         WORKSPACE_ID,
         createdSession.id,
         target.id,
         target.profile_name,
         undefined,
-        descendants || processes ? expect.any(Function) : undefined
+        options
       );
-      if (descendants) {
-        expect(deleteSessionTree).toHaveBeenCalledWith(
-          WORKSPACE_ID,
-          target.id,
-          target.profile_name,
-          undefined,
-          processes
-        );
-        expect(deleteSession).not.toHaveBeenCalled();
-        expect(order).toEqual(["session-route", "row-route"]);
-      } else if (processes) {
-        expect(deleteSession).toHaveBeenCalledWith(
-          WORKSPACE_ID,
-          target.id,
-          target.profile_name,
-          undefined,
-          processes
-        );
-        expect(deleteSessionTree).not.toHaveBeenCalled();
-        expect(order).toEqual(["session-route", "row-route"]);
-      } else {
-        expect(deleteSession).not.toHaveBeenCalled();
-        expect(deleteSessionTree).not.toHaveBeenCalled();
-        expect(order).toEqual(["row-route"]);
-      }
+      expect(deleteSession).not.toHaveBeenCalled();
+      expect(deleteSessionTree).not.toHaveBeenCalled();
     }
   );
 
@@ -3274,6 +3245,40 @@ describe("session lifecycle batches", () => {
     );
     expect(stopSession).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  // Invariant: a stop batch hands its receipts to `onSettled` only once it ran. A canceled
+  // processes confirmation never reports, so work that joins the batch (a selection's subagent
+  // half) never starts. Owner: lifecycle batch hook, adapter I/O mocked.
+  it("reports a confirmed stop batch to onSettled and never a canceled one", async () => {
+    const live = withSessionProcessSummary(createdSession);
+    vi.mocked(fetchSessionById).mockImplementation(async id =>
+      withSessionProcessSummary({ ...createdSession, id })
+    );
+    vi.mocked(stopSession).mockResolvedValue({
+      session_id: createdSession.id,
+      status: "stopped",
+      state: "stopped",
+      verified: true,
+      escalated: false,
+      stop_cause: "user_requested",
+    });
+    const onSettled = vi.fn();
+    const { result } = lifecycle();
+
+    act(() => result.current.actions.onStopMany?.([live], onSettled));
+    await waitFor(() => expect(result.current.processDialog.open).toBe(true));
+    act(() => result.current.processDialog.onOpenChange(false));
+    expect(onSettled).not.toHaveBeenCalled();
+    expect(stopSession).not.toHaveBeenCalled();
+
+    act(() => result.current.actions.onStopMany?.([live], onSettled));
+    await waitFor(() => expect(result.current.processDialog.open).toBe(true));
+    act(() => result.current.processDialog.onChoose("keep"));
+    await waitFor(() =>
+      expect(onSettled).toHaveBeenCalledExactlyOnceWith([{ id: createdSession.id, status: "done" }])
+    );
+    expect(stopSession).toHaveBeenCalledOnce();
   });
 
   it("does not announce an unverified stop as stopped", async () => {

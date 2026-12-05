@@ -127,8 +127,9 @@ describe("useSessionSelection", () => {
     });
   });
 
-  // Invariant: a settled subagent session archives on its own, a working one follows its parent,
-  // and an archived one always unarchives. Owner: sessionSelectionCounts.
+  // Invariant: a settled subagent session archives on its own; a working or still starting one
+  // follows its parent (the daemon refuses it); an archived one counts as unarchivable.
+  // Owner: sessionSelectionCounts.
   it("Should count settled subagent sessions as archivable and archived ones as unarchivable", () => {
     const subagent = (id: string, patch: Partial<SessionPayload>): SessionPayload => ({
       ...primarySessionFixture,
@@ -144,6 +145,7 @@ describe("useSessionSelection", () => {
         activity: { turn_id: "turn-1" } as SessionPayload["activity"],
       }),
       subagent("archived", { state: "stopped", archived_at: "2026-12-01" }),
+      subagent("starting", { state: "starting" }),
     ];
     expect(sessionSelectionCounts(sessions, [])).toMatchObject({
       archivable: 1,
@@ -234,5 +236,20 @@ describe("subagentSelectionRegistryLogic", () => {
     registry.trigger.published({ parentKey: "parent", entries: [] });
     rerender();
     expect(result.current.selectedIds).toEqual([second.key]);
+  });
+
+  // Invariant: a complete roster read is authoritative. A retained row it no longer names was
+  // deleted or archived elsewhere (even while folded), so it leaves the selection; another
+  // parent's read drops nothing.
+  it("Should drop a retained row that a complete roster read no longer names", () => {
+    const registry = subagentSelectionRegistryLogic.createStore();
+    const [first, second] = [entry("sub-1"), entry("sub-2")];
+    registry.trigger.published({ parentKey: "parent", entries: [first, second] });
+    registry.trigger.left({ parentKey: "parent" });
+
+    registry.trigger.rosterRead({ parentKey: "other", keys: [] });
+    expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([first.key, second.key]);
+    registry.trigger.rosterRead({ parentKey: "parent", keys: [first.key] });
+    expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([first.key]);
   });
 });

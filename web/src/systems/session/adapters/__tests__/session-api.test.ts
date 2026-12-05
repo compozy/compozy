@@ -1802,44 +1802,57 @@ describe("profile-bound subagents", () => {
         )
       )
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
-    // A confirmed tree or process answer deletes the child on its own route between the two.
-    const requestsBeforeChildDelete: number[] = [];
-    const deleteChildFirst = vi.fn(async () => {
-      requestsBeforeChildDelete.push(vi.mocked(globalThis.fetch).mock.calls.length);
-    });
+    // The confirmed tree and process answers ride the row delete: one request, one commit.
     await expect(
-      deleteSubagentOfChildSession(
-        WORKSPACE_ID,
-        "sess-001",
-        "child-2",
-        "design",
-        undefined,
-        deleteChildFirst
-      )
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-2", "design", undefined, {
+        withChildren: true,
+        processes: "terminate",
+      })
     ).resolves.toBe(true);
-    expect(requestsBeforeChildDelete).toEqual([1]);
     await expectFetchRequest({
       path: "/api/workspaces/ws_alpha/sessions/sess-001/subagents?all_profiles=true&origin=delegated&archived=include&limit=200",
     });
     await expectFetchRequest({
       method: "DELETE",
-      path: "/api/workspaces/ws_alpha/subagents/sub-2?profile=design",
+      path: "/api/workspaces/ws_alpha/subagents/sub-2?profile=design&with_children=true&processes=terminate",
       callIndex: 1,
     });
 
     mockJsonResponse({ subagents: [], next_cursor: null });
     await expect(
-      deleteSubagentOfChildSession(
-        WORKSPACE_ID,
-        "sess-001",
-        "child-9",
-        "design",
-        undefined,
-        deleteChildFirst
-      )
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-9", "design")
     ).resolves.toBe(false);
-    expect(deleteChildFirst).toHaveBeenCalledOnce();
     expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  // Invariant: a retry after a failed row delete reuses the row it resolved, without a roster
+  // read, so the retry does not depend on the roster still naming the child.
+  it("retries a failed subagent session delete on the row it resolved", async () => {
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        json({ subagents: [{ subagent_id: "sub-7", child_session_id: "child-7" }] })
+      )
+      .mockResolvedValueOnce(
+        json({ code: "process_termination_unverified", message: "Not verified" }, 409)
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const remove = () =>
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-7", "design", undefined, {
+        processes: "terminate",
+      });
+    await expect(remove()).rejects.toMatchObject({ status: 409 });
+    await expect(remove()).resolves.toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    await expectFetchRequest({
+      method: "DELETE",
+      path: "/api/workspaces/ws_alpha/subagents/sub-7?profile=design&processes=terminate",
+      callIndex: 2,
+    });
   });
 
   // Invariant: a subagent child session whose parent is gone still deletes: a 404 on the parent's

@@ -27,6 +27,8 @@ export interface SessionSubagentBranchModel {
   loadingMore: boolean;
   /** The list read failed and no stream roster stands in. */
   failed: boolean;
+  /** Every row of the parent's roster once the read is complete; null while pages remain. */
+  roster: readonly SubagentView[] | null;
   showMore: () => void;
   retry: () => void;
 }
@@ -119,6 +121,7 @@ export function useSessionSubagentBranch(
     loading: !usesLiveRoster && query.isLoading && !failed,
     loadingMore: isFetchingNextPage,
     failed,
+    roster: scoped && complete ? loaded : null,
     showMore: () => {
       const next = shown + SUBAGENT_BRANCH_PAGE_SIZE;
       setLimit(next);

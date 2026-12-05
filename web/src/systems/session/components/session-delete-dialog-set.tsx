@@ -65,7 +65,8 @@ export function SessionDeleteDialogSet({
   const deleted = settled.filter(result => result.status === "done").length;
   const partial = !isDeleting && failed > 0;
   const active = sessionSelectionCounts(sessions, []).stoppable;
-  const progressIndex = results.findIndex(result => result.status === "running");
+  // Subagents delete before their parents, so the ordinal counts both kinds of receipt.
+  const progressIndex = settled.some(result => result.status === "running") ? failed + deleted : -1;
   const note = sessionDeleteNote(isDeleting, partial, active);
   const resultsById = new Map(results.map(result => [result.id, result]));
   const targetProcessCount = processCount ?? sessionsRunningProcesses(sessions);

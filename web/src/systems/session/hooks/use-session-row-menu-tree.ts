@@ -29,6 +29,8 @@ export interface SessionRowMenuOptions {
   linkedWork?: SessionMenuSourceData["linkedWork"];
   /** Opens this session: Link another… and Show all need its window. */
   onOpen?: () => void;
+  /** The session's listed parent is archived. */
+  parentArchived?: boolean;
 }
 
 /** The catalog row's own linked work: its summary's lead, before the full list is read. */
@@ -115,6 +117,7 @@ export function useSessionRowMenuTree(
       ? { onMoveUnder: (source: SessionPayload) => requestSessionParentPicker(source.id) }
       : {}),
     ...(options.layout ? { layout: options.layout } : {}),
+    ...(options.parentArchived ? { parentArchived: true } : {}),
     linkedWork: linkedWorkMenu(session, options, openSession, computerId),
     onCopy: (text, kind) => void copySessionText(text, kind),
   });

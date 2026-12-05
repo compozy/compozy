@@ -35,3 +35,19 @@ export function batchSkipReason(action: BatchVerb, session: SessionPayload): str
   if (action === "archive") return archived ? "already archived" : null;
   return archived ? null : "not archived";
 }
+
+/** The sessions a verb applies to, and the rest counted by skip reason (with `alsoSkipped`). */
+export function splitBatchTargets(
+  action: BatchVerb,
+  sessions: readonly SessionPayload[],
+  alsoSkipped?: ReadonlyMap<string, number>
+): { eligible: SessionPayload[]; skipped: Map<string, number> } {
+  const eligible: SessionPayload[] = [];
+  const skipped = new Map(alsoSkipped);
+  for (const session of sessions) {
+    const reason = batchSkipReason(action, session);
+    if (reason === null) eligible.push(session);
+    else skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
+  }
+  return { eligible, skipped };
+}

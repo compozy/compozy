@@ -115,13 +115,19 @@ export function SubagentDeleteDialog({
 
 /** The selection's rows with each one's receipt: deleted, deleting, or why it failed. */
 function SubagentDeleteRows({ rows }: { rows: readonly SubagentDeleteRow[] }) {
+  // A failed row past the preview stays listed with its error until Retry or dismissal.
+  const shown = [
+    ...rows.slice(0, VISIBLE_ROWS),
+    ...rows.slice(VISIBLE_ROWS).filter(row => row.result?.status === "failed"),
+  ];
+  const hidden = rows.length - shown.length;
   return (
     <ul
       className="overflow-hidden rounded-lg bg-sunken py-1"
       aria-label="Subagents to delete"
       data-testid="subagent-delete-dialog-rows"
     >
-      {rows.slice(0, VISIBLE_ROWS).map(({ key, subagent, result }) => (
+      {shown.map(({ key, subagent, result }) => (
         <li
           key={key}
           className="grid grid-cols-[minmax(0,1fr)_14px] items-center gap-x-2.5 px-3 py-1.5 text-form"
@@ -143,10 +149,8 @@ function SubagentDeleteRows({ rows }: { rows: readonly SubagentDeleteRow[] }) {
           ) : null}
         </li>
       ))}
-      {rows.length > VISIBLE_ROWS ? (
-        <li className="px-3 py-1.5 text-micro text-subtle">
-          and {rows.length - VISIBLE_ROWS} more
-        </li>
+      {hidden > 0 ? (
+        <li className="px-3 py-1.5 text-micro text-subtle">and {hidden} more</li>
       ) : null}
     </ul>
   );

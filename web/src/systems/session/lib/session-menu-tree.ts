@@ -103,6 +103,8 @@ export interface SessionMenuInput {
   onCopy: (text: string, kind: SessionCopyKind) => void;
   /** The agent catalog's display labels, so Copy title matches the row's title. */
   agentLabelOf?: SessionAgentLabelOf;
+  /** The session's listed parent is archived: an archived subagent session waits for it. */
+  parentArchived?: boolean;
 }
 
 type ItemNode = Extract<MenuTreeNode, { kind: "item" }>;
@@ -358,8 +360,11 @@ function lifecycleNodes(input: SessionMenuInput): MenuTreeNode[] {
     }
   }
   // A subagent session archives on its own once settled; a working one archives with its parent.
-  if (archived) nodes.push(verbNode(input, "unarchive", () => actions.onUnarchive(session)));
-  else if (!subagent || isSettledSubagentSession(session))
+  // Its archived parent must unarchive first, so the subagent session does not offer it.
+  if (archived) {
+    if (!subagent || !input.parentArchived)
+      nodes.push(verbNode(input, "unarchive", () => actions.onUnarchive(session)));
+  } else if (!subagent || isSettledSubagentSession(session))
     nodes.push(verbNode(input, "archive", () => actions.onArchive(session)));
   return nodes;
 }

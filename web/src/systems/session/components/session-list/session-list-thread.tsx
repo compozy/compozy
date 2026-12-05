@@ -77,6 +77,13 @@ function SessionListThreadView({
   // never folds away while the operator is viewing it (nav VC-02).
   const foldable = childSessions.filter(child => !isSubagentSession(child));
   const revealed = childSessions.filter(isSubagentSession);
+  // A child's listed parent is the root or another row of this thread.
+  const parentArchived = (child: SessionPayload) => {
+    const parentId = child.lineage?.parent_session_id;
+    const parent =
+      parentId === session.id ? session : childSessions.find(other => other.id === parentId);
+    return parent !== undefined && parent.archived_at !== null;
+  };
   const branch = (
     <SessionListBranchRow
       selection={selection}
@@ -130,6 +137,7 @@ function SessionListThreadView({
                   // A child in its root's profile repeats nothing; only a different owner is tagged.
                   owner={childOwner && childOwner.id !== owner?.id ? childOwner : undefined}
                   inheritsProject={(child.workspace_id ?? "") === (session.workspace_id ?? "")}
+                  parentArchived={parentArchived(child)}
                   current={sessionRowKeyFor(child) === currentSessionId}
                   onSelect={() => onSelectSession(child)}
                   selection={selection}
@@ -170,6 +178,7 @@ function SessionListThreadView({
                     {...layoutFor?.(child)}
                     session={child}
                     inheritsProject={(child.workspace_id ?? "") === (session.workspace_id ?? "")}
+                    parentArchived={parentArchived(child)}
                     current={sessionRowKeyFor(child) === currentSessionId}
                     onSelect={() => onSelectSession(child)}
                     selection={selection}

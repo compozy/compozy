@@ -347,6 +347,22 @@ describe("subagent context", () => {
     ]);
   });
 
+  // Invariant: a subagent row whose own subagents are on the shelf stays a session row, since
+  // only its branch shows them; the deepest row is the duplicate that leaves.
+  it("Should keep a middle subagent row on the Archived shelf for its own subagents", () => {
+    const parent = treeSession("p");
+    const middle = subagent("a", "p");
+    const deepest = subagent("b", "a");
+    const listed = withSubagentContext({
+      sessions: [parent, middle, deepest],
+      loaded: new Map(),
+      searching: false,
+      archiveShelf: true,
+    });
+    expect(ids(listed)).toEqual(["p", "a"]);
+    expect(buildSessionTree(listed).roots.map(session => session.id)).toEqual(["p"]);
+  });
+
   it("Should keep rows below a deleted ancestor, led by the outermost surviving row", () => {
     const middle = subagent("middle", "gone");
     const viewed = subagent("viewed", "middle");

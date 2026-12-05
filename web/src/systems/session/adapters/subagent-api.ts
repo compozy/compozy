@@ -2,7 +2,12 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationQuery, OperationResponse } from "@/lib/api-contract";
 
-import { isSessionUnavailable, throwSessionRequestError } from "./session-api-errors";
+import {
+  isSessionUnavailable,
+  SessionApiError,
+  throwSessionRequestError,
+} from "./session-api-errors";
+import type { SessionProcessPolicy } from "./session-processes-api";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
 export type SubagentListQuery = Omit<
@@ -39,6 +44,14 @@ export async function fetchSessionSubagents(
   return requireResponseData(data, response, "Failed to fetch subagents");
 }
 
+/** The session delete answers the subagent route applies with the row, in one commit. */
+export interface SubagentDeleteOptions {
+  /** Also delete the descendants of the subagent's child session. */
+  withChildren?: boolean;
+  /** Keep (the daemon default) or terminate the processes the child session left running. */
+  processes?: SessionProcessPolicy;
+}
+
 /**
  * Permanently removes a delegated subagent and its child session in the parent's
  * profile. A provider-native row is refused (409 `subagent_not_deletable`).
@@ -48,14 +61,19 @@ export async function deleteSubagent(
   subagentId: string,
   profile: string,
   signal?: AbortSignal,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  options: SubagentDeleteOptions = {}
 ): Promise<void> {
   const { error, response } = await apiClientFor(computerId).DELETE(
     "/api/workspaces/{workspace_id}/subagents/{subagent_id}",
     {
       params: {
         path: { workspace_id: sessionWorkspacePath(workspaceId), subagent_id: subagentId },
-        query: { profile },
+        query: {
+          profile,
+          ...(options.withChildren ? { with_children: true } : {}),
+          ...(options.processes ? { processes: options.processes } : {}),
+        },
       },
       signal,
     }
@@ -208,12 +226,33 @@ export async function findSubagentForChildSession(
   return null;
 }
 
+// The row a failed delete resolved, by child session, so a retry reuses it without a roster read.
+const resolvedRows = new Map<string, string>();
+
+const isRowGone = (error: unknown) =>
+  error instanceof SessionApiError && error.status === 404 && error.code === "subagent_not_found";
+
+/** Deletes a resolved row and remembers it only while a retry can still delete it. */
+async function deleteResolvedRow(
+  key: string,
+  subagentId: string,
+  request: Parameters<typeof deleteSubagent>
+): Promise<void> {
+  try {
+    await deleteSubagent(...request);
+    resolvedRows.delete(key);
+  } catch (error) {
+    if (isRowGone(error)) resolvedRows.delete(key);
+    else resolvedRows.set(key, subagentId);
+    throw error;
+  }
+}
+
 /**
- * Deletes a subagent's child session through its roster row, so the row leaves with it.
- * Resolves `false` when no delegated row names that child, or when the parent is gone (its
- * roster read answers 404); the caller then deletes the session itself. `deleteChildFirst`
- * removes the child on another route before the row goes (the row route takes no tree or
- * process answer).
+ * Deletes a subagent's child session through its roster row, so the row leaves with it. The
+ * confirmed tree and process answers ride the same request, and the daemon commits the child and
+ * the row together. Resolves `false` when no delegated row names that child, or when the parent
+ * is gone (its roster read answers 404); the caller then deletes the session itself.
  */
 export async function deleteSubagentOfChildSession(
   workspaceId: string,
@@ -221,8 +260,26 @@ export async function deleteSubagentOfChildSession(
   childSessionId: string,
   profile: string,
   computerId?: ComputerId,
-  deleteChildFirst?: () => Promise<unknown>
+  options: SubagentDeleteOptions = {}
 ): Promise<boolean> {
+  const key = JSON.stringify([computerId ?? null, workspaceId, childSessionId]);
+  const remembered = resolvedRows.get(key);
+  if (remembered) {
+    try {
+      await deleteResolvedRow(key, remembered, [
+        workspaceId,
+        remembered,
+        profile,
+        undefined,
+        computerId,
+        options,
+      ]);
+      return true;
+    } catch (error) {
+      // A row deleted elsewhere since the last try: resolve the child again below.
+      if (!isRowGone(error)) throw error;
+    }
+  }
   const row = await findSubagentForChildSession(
     workspaceId,
     parentSessionId,
@@ -234,7 +291,13 @@ export async function deleteSubagentOfChildSession(
     throw error;
   });
   if (!row) return false;
-  await deleteChildFirst?.();
-  await deleteSubagent(workspaceId, row.subagent_id, profile, undefined, computerId);
+  await deleteResolvedRow(key, row.subagent_id, [
+    workspaceId,
+    row.subagent_id,
+    profile,
+    undefined,
+    computerId,
+    options,
+  ]);
   return true;
 }

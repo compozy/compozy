@@ -3,6 +3,7 @@ import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/co
 import type { SessionPayload } from "../types";
 import { sessionBatchFailureMessage, type SessionBatchResult } from "./session-batch";
 import { BATCH_CHILD_SKIP, BATCH_SUBAGENT_SKIP, type BatchVerb } from "./session-batch-eligibility";
+import { SUBAGENT_PARENT_ARCHIVED_SKIP } from "./subagent-selection";
 import { getSessionDisplayTitle } from "./session-display-title";
 import { parseSessionRowKey, sessionComputerOf, sessionRowKeyFor } from "./session-row-ref";
 
@@ -42,7 +43,10 @@ export function batchSkipNote(skipped: ReadonlyMap<string, number>): string | un
   const total = [...skipped.values()].reduce((sum, count) => sum + count, 0);
   if (total === 0) return undefined;
   const reasons = [...skipped].map(([reason, count]) => skipReasonText(reason, count)).join(", ");
-  return `${total} skipped: ${reasons}.`;
+  const next = skipped.has(SUBAGENT_PARENT_ARCHIVED_SKIP)
+    ? " Unarchive the parent session first."
+    : "";
+  return `${total} skipped: ${reasons}.${next}`;
 }
 
 /**

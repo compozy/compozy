@@ -130,6 +130,15 @@ export function withSubagentContext(input: SubagentContextInput): readonly Sessi
   const dropped = new Set<string>();
   // A viewed subagent whose ancestry is gone has no anchor: it leads the list.
   const orphans: SessionPayload[] = [];
+  // Subagent rows whose own subagents are on the page: their branch is the only one that shows
+  // those deeper rows, so they stay session rows.
+  const parentsOfPageTargets = new Set(
+    targets.flatMap(target =>
+      onPage.has(sessionRowKeyFor(target)) && parentIdOf(target) !== ""
+        ? [sessionRowKey({ computerId: sessionComputerOf(target), sessionId: parentIdOf(target) })]
+        : []
+    )
+  );
   for (const target of targets) {
     const targetKey = sessionRowKeyFor(target);
     const walk = walkAncestors(target, onPage, input);
@@ -140,7 +149,8 @@ export function withSubagentContext(input: SubagentContextInput): readonly Sessi
       walk.chain.length === 0 &&
       input.archiveShelf &&
       !input.searching &&
-      onPage.has(targetKey)
+      onPage.has(targetKey) &&
+      !parentsOfPageTargets.has(targetKey)
     ) {
       // Its parent is on the shelf, and that parent's subagent list shows it.
       dropped.add(targetKey);

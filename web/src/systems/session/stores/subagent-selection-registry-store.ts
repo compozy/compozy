@@ -1,6 +1,6 @@
 import { createStoreLogic } from "@xstate/store";
 
-import type { SubagentSelectionEntry } from "../lib/subagent-selection";
+import { subagentParentRowKey, type SubagentSelectionEntry } from "../lib/subagent-selection";
 
 interface SubagentSelectionRegistryContext {
   /** The latest roster view of every selectable row a branch has shown, by selection key. */
@@ -56,6 +56,22 @@ export const subagentSelectionRegistryLogic = createStoreLogic({
         Object.entries(context.branches).filter(([key]) => key !== parentKey)
       );
       return { ...context, branches };
+    },
+    /**
+     * A complete roster read of one parent: a retained row it no longer names left the roster
+     * (deleted or archived elsewhere, maybe while the branch was folded), so it leaves too.
+     */
+    rosterRead: (context, { parentKey, keys }: { parentKey: string; keys: readonly string[] }) => {
+      const present = new Set(keys);
+      const gone = Object.values(context.entries).flatMap(entry =>
+        subagentParentRowKey(entry.scope) === parentKey && !present.has(entry.key)
+          ? [entry.key]
+          : []
+      );
+      if (gone.length === 0) return context;
+      const entries = { ...context.entries };
+      for (const key of gone) delete entries[key];
+      return { ...context, entries };
     },
     /** A deleted or archived subagent leaves the rail; its entry goes with it. */
     removed: (context, { keys }: { keys: readonly string[] }) => {

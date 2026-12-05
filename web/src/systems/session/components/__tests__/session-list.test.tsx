@@ -2526,6 +2526,48 @@ describe("SessionList subagents", () => {
     success.mockRestore();
   });
 
+  // Invariant: a mixed Stop or Archive runs its subagent half only once the session half's batch
+  // ran. A canceled processes confirmation never reports, so the subagents stay untouched. An
+  // archived parent takes its own subagents; under a parent whose archive failed they archive on
+  // their own. Owner: the rail's bulk selection over the lifecycle handlers.
+  it.each([
+    { verb: "stop", parent: "done", written: "sub-1/cancel" },
+    { verb: "archive", parent: "done", written: null },
+    { verb: "archive", parent: "failed", written: "sub-2/archive" },
+  ] as const)(
+    "Should run a mixed $verb's subagent half only after the session half (parent $parent)",
+    async ({ verb, parent, written }) => {
+      const user = userEvent.setup();
+      const fetcher = rosterServer([wireSubagent(1, "running"), wireSubagent(2, "completed")]);
+      vi.mocked(globalThis.fetch).mockImplementation(fetcher);
+      const { actions } = renderList({
+        sessions: [row("parent", summary(1, 2))],
+        subagentThreadIds: ["parent"],
+      });
+
+      fireEvent.click(await openSubagent(verb === "stop" ? 1 : 2), { metaKey: true });
+      fireEvent.click(screen.getByTestId("session-sidebar-session-parent"), { metaKey: true });
+      await user.click(screen.getByTestId("session-sidebar-selection-more"));
+      await user.click(await screen.findByTestId(`session-sidebar-selection-${verb}`));
+
+      const handler = verb === "stop" ? actions.onStopMany : actions.onArchiveMany;
+      expect(handler).toHaveBeenCalledExactlyOnceWith(
+        [expect.objectContaining({ id: "parent" })],
+        expect.any(Function)
+      );
+      // Until the session batch reports (a canceled confirmation never does), nothing is sent.
+      expect(writes(fetcher)).toEqual([]);
+      const onSettled = vi.mocked(handler!).mock.calls[0]![1]!;
+      act(() => onSettled([{ id: "parent", status: parent }]));
+      if (written)
+        await waitFor(() => expect(writes(fetcher)).toEqual([`POST ${subagentPath(written)}`]));
+      else {
+        await act(async () => {});
+        expect(writes(fetcher)).toEqual([]);
+      }
+    }
+  );
+
   // Invariant: bulk Unarchive never sends a subagent whose parent is archived; the batch skips
   // it with a receipt that names the next step, even when such rows are the whole selection.
   // Owner: the rail's subagent bulk verbs.
@@ -2582,6 +2624,47 @@ describe("SessionList subagents", () => {
     await chooseItem(user, await screen.findByRole("menuitem", { name: "Unarchive session" }));
     expect(actions.onUnarchive).toHaveBeenCalledWith(
       expect.objectContaining({ id: "sub-session" })
+    );
+  });
+
+  // Invariant: an archived subagent session whose listed parent is archived cannot unarchive
+  // first. Its session menu hides Unarchive, and a bulk Unarchive leaves it out with a receipt
+  // reason. Owner: SessionList's session menu and bulk selection on the Archived shelf.
+  it("Should keep an archived subagent session under an archived parent out of Unarchive", async () => {
+    const user = userEvent.setup();
+    const parent = row("parent", {
+      name: "Audit parent",
+      archived_at: "2026-10-08T14:00:00Z",
+      state: "stopped",
+    });
+    const archived = row("sub-session", {
+      name: "Audit child",
+      lineage: lineage("parent", "subagent"),
+      archived_at: "2026-10-08T13:00:00Z",
+      state: "stopped",
+    });
+    const { actions } = renderList({
+      sessions: [parent, archived],
+      view: { ...view, shelf: "archive", search: "audit", setSearch: vi.fn() },
+    });
+
+    const thread = await screen.findByTestId("session-sidebar-thread-parent");
+    const subagentRow = within(thread).getByTestId("session-sidebar-session-sub-session");
+    fireEvent.contextMenu(subagentRow);
+    expect(await screen.findByRole("menu")).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Unarchive session" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    fireEvent.click(within(thread).getByTestId("session-sidebar-session-parent"), {
+      metaKey: true,
+    });
+    fireEvent.click(subagentRow, { metaKey: true });
+    await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    await user.click(await screen.findByTestId("session-sidebar-selection-unarchive"));
+    expect(actions.onUnarchiveMany).toHaveBeenCalledExactlyOnceWith(
+      [expect.objectContaining({ id: "parent" })],
+      new Map([["under an archived parent", 1]])
     );
   });
 

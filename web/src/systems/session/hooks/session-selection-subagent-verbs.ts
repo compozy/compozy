@@ -1,7 +1,7 @@
 import { toast } from "@compozy/ui";
 
+import type { SessionBatchResult } from "../lib/session-batch";
 import { copySessionText } from "../lib/session-copy";
-import { sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionSelectionVerbs } from "../lib/session-selection-verbs";
 import {
   isSubagentArchived,
@@ -12,6 +12,7 @@ import {
   type SubagentSelectionEntry,
 } from "../lib/subagent-selection";
 import type { SessionPayload } from "../types";
+import type { SessionBatchSettled } from "./session-lifecycle-types";
 import { subagentCount } from "./subagent-action-runner";
 import type { SessionSubagentActionsModel } from "./use-session-subagent-actions";
 
@@ -22,6 +23,15 @@ export type SubagentSelectionActions = Pick<
 >;
 
 type Handler = (() => void) | undefined;
+
+/** A session half that may ask first; it reports its receipts only once the batch ran. */
+type ConfirmedHalf = ((onSettled: SessionBatchSettled) => void) | undefined;
+
+/** Stop and Archive session halves, which can open the processes confirmation first. */
+export interface ConfirmedSessionHalves {
+  stop?: (onSettled: SessionBatchSettled) => void;
+  archive?: (onSettled: SessionBatchSettled) => void;
+}
 
 /**
  * Runs the session half and the subagent half of one verb. A half with no eligible member stays
@@ -40,6 +50,20 @@ function both(
     runSessions?.();
     runSubagents?.();
   };
+}
+
+/**
+ * A verb whose session half can ask first. The subagent half joins only once the session batch
+ * ran, so a canceled confirmation leaves both halves untouched; with no session half it runs at
+ * once.
+ */
+function afterSessions(
+  sessionHalf: ConfirmedHalf,
+  sessions: number,
+  subagentHalf: ((sessionResults: readonly SessionBatchResult[]) => void) | undefined
+) {
+  if (sessions > 0 && sessionHalf) return () => sessionHalf(results => subagentHalf?.(results));
+  return subagentHalf && (() => subagentHalf([]));
 }
 
 /** A session-only verb: it runs on the session members and names the subagents it skipped. */
@@ -61,7 +85,8 @@ function sessionsOnly<T extends unknown[]>(
 
 /**
  * The selection's verbs with its subagent members merged in: one count, one set of verbs. Delete
- * is the caller's; Stop, Archive, Unarchive and Mark as seen run each half through its own owner;
+ * is the caller's; Stop, Archive, Unarchive and Mark as seen run each half through its own owner,
+ * and the subagent half of Stop and Archive waits for the session half's confirmation;
  * Back from Later, Make top-level, Move under and folder moves apply to the session members and
  * skip the subagents with a receipt. Later's own receipt names them once its dialog confirms.
  */
@@ -70,18 +95,22 @@ export function withSubagentVerbs(
   sessions: readonly SessionPayload[],
   entries: readonly SubagentSelectionEntry[],
   actions: SubagentSelectionActions | undefined,
-  titleOf: (session: SessionPayload) => string
+  titleOf: (session: SessionPayload) => string,
+  confirmed: ConfirmedSessionHalves = {}
 ): SessionSelectionVerbs {
   if (entries.length === 0 || !actions) return verbs;
   const sub = subagentSelectionCounts(entries);
-  // A selected parent's archive takes its own subagents with it: the subagent half leaves them.
-  const parents = new Set(sessions.map(session => sessionRowKeyFor(session)));
-  const own = (verb: string) =>
-    verb === "archive"
-      ? entries.filter(entry => !parents.has(subagentParentRowKey(entry.scope)))
-      : entries;
-  const run = (verb: "stop" | "archive" | "unarchive" | "mark-seen") => () =>
-    actions.actOnMany(verb, own(verb));
+  const run = (verb: "unarchive" | "mark-seen") => () => actions.actOnMany(verb, entries);
+  const stopSubagents = sub.stoppable > 0 ? () => actions.actOnMany("stop", entries) : undefined;
+  // A parent this batch archived took its own subagents with it. The rest, under a parent that
+  // failed or was not selected, archive on their own; live ones are named as skipped.
+  const archiveSubagents = (sessionResults: readonly SessionBatchResult[]) => {
+    const archived = new Set(
+      sessionResults.flatMap(result => (result.status === "done" ? [result.id] : []))
+    );
+    const rows = entries.filter(entry => !archived.has(subagentParentRowKey(entry.scope)));
+    if (rows.length > 0) actions.actOnMany("archive", rows);
+  };
   const skip = entries.length;
   // Archived subagents under an archived parent sit Unarchive out, but they count and the half
   // still runs, so the verb shows and its receipt names them.
@@ -97,8 +126,11 @@ export function withSubagentVerbs(
     unarchivable: verbs.unarchivable + archived,
     markSeenable: verbs.markSeenable + sub.markSeenable,
     disabled: verbs.disabled || actions.pending,
-    onStop: both(verbs.onStop, verbs.stoppable, run("stop"), sub.stoppable),
-    onArchive: both(verbs.onArchive, verbs.archivable, run("archive"), sub.archivable),
+    onStop: afterSessions(confirmed.stop, verbs.stoppable, stopSubagents),
+    onArchive:
+      verbs.archivable + sub.archivable > 0
+        ? afterSessions(confirmed.archive, verbs.archivable, archiveSubagents)
+        : undefined,
     onUnarchive: both(verbs.onUnarchive, verbs.unarchivable, run("unarchive"), archived),
     onMarkSeen: both(verbs.onMarkSeen, verbs.markSeenable, run("mark-seen"), sub.markSeenable),
     onMoveToLater: verbs.onMoveToLater,

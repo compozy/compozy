@@ -2,7 +2,7 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useSessionBatchMenuActions } from "@/systems/session/hooks/use-session-batch-menu-actions";
 import { batchSkipNote, batchVerbPast, reportBatch } from "../lib/session-batch-feedback";
-import { batchSkipReason } from "../lib/session-batch-eligibility";
+import { splitBatchTargets } from "../lib/session-batch-eligibility";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useRef, useState } from "react";
@@ -46,6 +46,7 @@ import { useSessionProcessChoice } from "./use-session-process-choice";
 import { useSessionDeleteSubagents } from "./use-session-delete-subagents";
 import type { SubagentSelectionEntry } from "../lib/subagent-selection";
 import type {
+  SessionBatchExtras,
   SessionLifecycleAction,
   UseSessionLifecycleActionsResult,
 } from "./session-lifecycle-types";
@@ -228,16 +229,12 @@ export function useSessionLifecycleActions(
 
   const actOnMany = (
     action: "stop" | "archive" | "unarchive",
-    sessions: readonly SessionPayload[]
+    sessions: readonly SessionPayload[],
+    { onSettled, skipped: alsoSkipped }: SessionBatchExtras = {}
   ) => {
-    const eligible: SessionPayload[] = [];
-    const skipped = new Map<string, number>();
-    for (const session of sessions) {
-      const reason = batchSkipReason(action, session);
-      if (reason === null) eligible.push(session);
-      else skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
-    }
+    const { eligible, skipped } = splitBatchTargets(action, sessions, alsoSkipped);
     if (eligible.length === 0) {
+      onSettled?.([]);
       const skipNote = batchSkipNote(skipped);
       if (skipNote) toast.info(`No sessions ${batchVerbPast(action)}`, { description: skipNote });
       return;
@@ -248,7 +245,9 @@ export function useSessionLifecycleActions(
       trees?: SessionTrees
     ) => {
       void runBatch(action, eligible, [], processes, readErrors, trees).then(results => {
-        if (results) reportBatch(action, results, eligible, skipped, computerNameOf, titleOf);
+        if (!results) return;
+        reportBatch(action, results, eligible, skipped, computerNameOf, titleOf);
+        onSettled?.(results);
       });
     };
     if (action === "unarchive") run();
@@ -442,9 +441,9 @@ export function useSessionLifecycleActions(
         });
       },
       onDelete: session => prepareDelete([session], false),
-      onStopMany: sessions => actOnMany("stop", sessions),
-      onArchiveMany: sessions => actOnMany("archive", sessions),
-      onUnarchiveMany: sessions => actOnMany("unarchive", sessions),
+      onStopMany: (sessions, onSettled) => actOnMany("stop", sessions, { onSettled }),
+      onArchiveMany: (sessions, onSettled) => actOnMany("archive", sessions, { onSettled }),
+      onUnarchiveMany: (sessions, skipped) => actOnMany("unarchive", sessions, { skipped }),
       ...later.handlers,
       onMarkSeen: markSeen.onMarkSeen,
       ...menuBatch,
