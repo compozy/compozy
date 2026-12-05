@@ -31,7 +31,16 @@ export const subagentSelectionRegistryLogic = createStoreLogic({
   on: {
     published: (
       context,
-      { parentKey, entries }: { parentKey: string; entries: readonly SubagentSelectionEntry[] }
+      {
+        parentKey,
+        entries,
+        complete,
+      }: {
+        parentKey: string;
+        entries: readonly SubagentSelectionEntry[];
+        /** The branch read its whole roster; partial or failed reads can omit held rows. */
+        complete: boolean;
+      }
     ) => {
       const keys = entries.map(entry => entry.key);
       // Branches map their pages to new views on every render: compare what the rows say.
@@ -39,10 +48,13 @@ export const subagentSelectionRegistryLogic = createStoreLogic({
         const previous = context.entries[entry.key];
         return !previous || entrySignature(previous) !== entrySignature(entry);
       });
-      // A row the open branch showed and no longer shows left its roster (an archive or delete
-      // from an agent, the CLI, or another window): its entry leaves the selection with it.
+      // With its whole roster read, a row the open branch showed and no longer shows left that
+      // roster (an archive or delete from an agent, the CLI, or another window): its entry leaves
+      // the selection with it. Partial or failed reads keep entries for a later complete read.
       const shown = new Set(keys);
-      const gone = (context.branches[parentKey] ?? []).filter(key => !shown.has(key));
+      const gone = complete
+        ? (context.branches[parentKey] ?? []).filter(key => !shown.has(key))
+        : [];
       if (changed.length === 0 && gone.length === 0 && sameKeys(context.branches[parentKey], keys))
         return context;
       const next = { ...context.entries };

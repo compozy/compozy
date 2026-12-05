@@ -276,7 +276,7 @@ export function useSessionLifecycleActions(
         ? deleteTarget.sessions.filter(session => failedIds.has(sessionRowKeyFor(session)))
         : deleteTarget.sessions;
     // The selection's subagents delete through their own route, each before its parent.
-    const settled = await subagentDeletes.aroundSessions(trees, withheld => {
+    const settled = await subagentDeletes.aroundSessions(trees, deletePolicy.current, withheld => {
       const errors = new Map([...(readErrors ?? []), ...withheld]);
       return runBatch("delete", targets, batchResults, deletePolicy.current, errors, trees);
     });
@@ -357,10 +357,12 @@ export function useSessionLifecycleActions(
   };
 
   /** Every session went and only subagents failed: a retry deletes just those subagents. */
-  const retryOnlySubagents = () => {
+  const retryOnlySubagents = (processes?: SessionProcessPolicy) => {
     const sessionsFailed = batchResults.some(result => result.status === "failed");
     if (!deleteTarget?.open || sessionsFailed || subagentDeletes.failed.length === 0) return false;
-    void subagentDeletes.run().then(results => {
+    if (processes) deletePolicy.current = processes;
+    const policy = deletePolicy.current;
+    void subagentDeletes.run(policy ? { processes: policy } : {}).then(results => {
       const failed = results.flatMap(result => (result.status === "failed" ? [result.id] : []));
       deleteTarget.onSelectionChange?.(failed);
       if (failed.length > 0) return;
@@ -477,7 +479,8 @@ export function useSessionLifecycleActions(
           closeDeleteTarget();
         }
       },
-      onConfirm: processes => (retryOnlySubagents() ? undefined : confirmDelete(processes)),
+      onConfirm: processes =>
+        retryOnlySubagents(processes) ? undefined : confirmDelete(processes),
       onRetry: () => (retryOnlySubagents() ? undefined : confirmDelete()),
     },
     processDialog,

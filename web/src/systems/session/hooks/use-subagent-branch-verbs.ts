@@ -59,9 +59,11 @@ export function useSubagentBranchVerbs(input: {
       ),
     [rows, scope]
   );
+  const rosterComplete = input.roster != null;
   useEffect(() => {
-    if (registry) registry.trigger.published({ parentKey, entries: selectable });
-  }, [registry, parentKey, selectable]);
+    if (registry)
+      registry.trigger.published({ parentKey, entries: selectable, complete: rosterComplete });
+  }, [registry, parentKey, selectable, rosterComplete]);
   useEffect(() => {
     if (!registry) return;
     return () => registry.trigger.left({ parentKey });

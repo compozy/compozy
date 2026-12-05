@@ -288,6 +288,7 @@ export function useSessionListBulkSelection({
     {
       stop: onStopMany && (onSettled => onStopMany(selectedSessions, onSettled)),
       archive: onArchiveMany && (onSettled => onArchiveMany(selectedSessions, onSettled)),
+      unarchiveWaiting: waitingForParent.size,
     }
   );
 

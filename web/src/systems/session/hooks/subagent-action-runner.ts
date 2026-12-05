@@ -4,6 +4,7 @@ import { toast } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 
 import { markSessionSeen } from "../adapters/session-mark-seen-api";
+import type { SessionProcessPolicy } from "../adapters/session-processes-api";
 import {
   archiveSubagent,
   cancelSubagent,
@@ -25,8 +26,15 @@ import {
 const remoteOf = (scope: SubagentActionScope) =>
   isRemoteComputerId(scope.computerId) ? scope.computerId : undefined;
 
-/** One verb on one delegated subagent, through the subagent routes (mark seen: its child session). */
-export function runSubagentVerb(verb: SubagentVerb, entry: SubagentSelectionEntry) {
+/**
+ * One verb on one delegated subagent, through the subagent routes (mark seen: its child session).
+ * A delete carries the confirmed process answer; omitted keeps the daemon default.
+ */
+export function runSubagentVerb(
+  verb: SubagentVerb,
+  entry: SubagentSelectionEntry,
+  processes?: SessionProcessPolicy
+) {
   const { subagent, scope } = entry;
   const { workspaceId, profile } = scope;
   const computerId = remoteOf(scope);
@@ -42,7 +50,14 @@ export function runSubagentVerb(verb: SubagentVerb, entry: SubagentSelectionEntr
         ? markSessionSeen(workspaceId, subagent.child_session_id, profile, undefined, computerId)
         : Promise.resolve(null);
     case "delete":
-      return deleteSubagent(workspaceId, subagent.id, profile, undefined, computerId);
+      return deleteSubagent(
+        workspaceId,
+        subagent.id,
+        profile,
+        undefined,
+        computerId,
+        processes ? { processes } : {}
+      );
   }
 }
 
@@ -87,12 +102,15 @@ export function runSubagentBatch({
   previous = [],
   onProgress = () => {},
   covered,
+  processes,
 }: {
   verb: SubagentVerb;
   entries: readonly SubagentSelectionEntry[];
   previous?: readonly SessionBatchResult[];
   onProgress?: (results: readonly SessionBatchResult[]) => void;
   covered?: (entry: SubagentSelectionEntry) => boolean;
+  /** A delete's confirmed process answer. */
+  processes?: SessionProcessPolicy;
 }): Promise<SessionBatchResult[]> {
   const byKey = new Map(entries.map(entry => [entry.key, entry]));
   return runSessionBatch({
@@ -104,7 +122,7 @@ export function runSubagentBatch({
       const entry = byKey.get(key)!;
       if (covered?.(entry)) return;
       try {
-        await runSubagentVerb(verb, entry);
+        await runSubagentVerb(verb, entry, processes);
       } catch (error) {
         throw new Error(subagentActionErrorMessage(error, SUBAGENT_FAILED[verb]));
       }

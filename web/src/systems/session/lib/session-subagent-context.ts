@@ -130,18 +130,14 @@ export function withSubagentContext(input: SubagentContextInput): readonly Sessi
   const dropped = new Set<string>();
   // A viewed subagent whose ancestry is gone has no anchor: it leads the list.
   const orphans: SessionPayload[] = [];
-  // Subagent rows whose own subagents are on the page: their branch is the only one that shows
-  // those deeper rows, so they stay session rows.
-  const parentsOfPageTargets = new Set(
-    targets.flatMap(target =>
-      onPage.has(sessionRowKeyFor(target)) && parentIdOf(target) !== ""
-        ? [sessionRowKey({ computerId: sessionComputerOf(target), sessionId: parentIdOf(target) })]
-        : []
-    )
+  const walks = targets.map(target => [target, walkAncestors(target, onPage, input)] as const);
+  // On-page rows that anchor another target's chain, directly or through off-page ancestors:
+  // their branch is the only one that shows those deeper rows, so they stay session rows.
+  const anchors = new Set(
+    walks.flatMap(([, walk]) => (walk.kind === "anchored" ? [walk.anchorId] : []))
   );
-  for (const target of targets) {
+  for (const [target, walk] of walks) {
     const targetKey = sessionRowKeyFor(target);
-    const walk = walkAncestors(target, onPage, input);
     const fresh = (rows: SessionPayload[]) =>
       rows.filter(row => !placed.has(sessionRowKeyFor(row)));
     if (
@@ -150,7 +146,7 @@ export function withSubagentContext(input: SubagentContextInput): readonly Sessi
       input.archiveShelf &&
       !input.searching &&
       onPage.has(targetKey) &&
-      !parentsOfPageTargets.has(targetKey)
+      !anchors.has(targetKey)
     ) {
       // Its parent is on the shelf, and that parent's subagent list shows it.
       dropped.add(targetKey);

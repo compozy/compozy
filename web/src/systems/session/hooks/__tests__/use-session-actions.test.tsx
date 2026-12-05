@@ -1472,6 +1472,47 @@ describe("session actions", () => {
       expect(deleteSession).not.toHaveBeenCalled();
     });
 
+    // Invariant: a selected subagent whose child session sits anywhere in a selected session's
+    // included tree goes with that tree delete. It sends no request of its own and is done once
+    // the tree deletes, even when its direct parent is not selected.
+    it("Should cover a selected subagent through a selected ancestor's included tree", async () => {
+      const subagentChild = { ...createdSession, id: "sub-child" };
+      vi.mocked(listSessionDescendants).mockImplementation(async (_workspace, id) =>
+        id === createdSession.id ? [child, subagentChild] : []
+      );
+      vi.mocked(deleteSessionTree).mockResolvedValue(undefined);
+      const scope = {
+        workspaceId: createdSession.workspace_id ?? "",
+        sessionId: child.id,
+        profile: createdSession.profile_name,
+      };
+      const entry = {
+        key: subagentSelectionKey(scope, "sub-1"),
+        subagent: {
+          id: "sub-1",
+          origin: "delegated",
+          status: "completed",
+          child_session_id: subagentChild.id,
+        } as SubagentView,
+        scope,
+      };
+      const selectionChanged = vi.fn();
+      const { result } = renderHook(() => useSessionLifecycleActions(), {
+        wrapper: createWrapper(treeClient()),
+      });
+      act(() => result.current.actions.onDeleteMany?.([createdSession], selectionChanged, [entry]));
+      await waitFor(() => expect(result.current.deleteDialog.childSessions?.pending).toBe(false));
+      act(() => result.current.deleteDialog.childSessions?.onIncludedChange(true));
+      act(() => result.current.deleteDialog.onConfirm());
+      await waitFor(() => expect(result.current.deleteDialog.open).toBe(false));
+
+      expect(vi.mocked(deleteSessionTree).mock.calls.map(call => call[1])).toEqual([
+        createdSession.id,
+      ]);
+      expect(deleteSubagent).not.toHaveBeenCalled();
+      expect(selectionChanged).toHaveBeenLastCalledWith([]);
+    });
+
     it("counts a child's processes only while children are included, subagents too", async () => {
       const subagent = withSessionProcessSummary({
         ...createdSession,
@@ -2992,6 +3033,46 @@ describe("session lifecycle batches", () => {
     expect(order).toEqual(["subagent:sub-1", `session:${createdSession.id}`]);
     expect(selectionChanged).toHaveBeenLastCalledWith([]);
     expect(toast.success).toHaveBeenCalledExactlyOnceWith("1 session and 1 subagent deleted");
+  });
+
+  // Invariant: the confirmed process answer reaches every subagent delete of a mixed selection,
+  // in the pass around the sessions and in a retry of only the subagents.
+  // Owner: lifecycle batch hook, adapter I/O mocked.
+  it("Should delete a mixed selection's subagents with the confirmed process choice", async () => {
+    vi.mocked(deleteSubagent)
+      .mockRejectedValueOnce(new Error("Subagent is busy"))
+      .mockResolvedValue(undefined);
+    vi.mocked(deleteSession).mockResolvedValue(undefined);
+    // The subagent's parent is not selected, so the selected session deletes on the first pass.
+    const scope = {
+      workspaceId: createdSession.workspace_id ?? "",
+      sessionId: "other-parent",
+      profile: createdSession.profile_name,
+    };
+    const entry = {
+      key: subagentSelectionKey(scope, "sub-1"),
+      subagent: {
+        id: "sub-1",
+        origin: "delegated",
+        status: "completed",
+        child_session_id: "child-1",
+      } as SubagentView,
+      scope,
+    };
+    const { result } = lifecycle();
+    act(() => result.current.actions.onDeleteMany?.([createdSession], vi.fn(), [entry]));
+    await waitFor(() => expect(result.current.deleteDialog.open).toBe(true));
+    act(() => result.current.deleteDialog.onConfirm("terminate"));
+    await waitFor(() => expect(deleteSession).toHaveBeenCalledOnce());
+    await waitFor(() => expect(result.current.deleteDialog.isDeleting).toBe(false));
+    expect(result.current.deleteDialog.open).toBe(true);
+
+    act(() => result.current.deleteDialog.onRetry?.());
+    await waitFor(() => expect(result.current.deleteDialog.open).toBe(false));
+    expect(vi.mocked(deleteSubagent).mock.calls.map(call => call[5])).toEqual([
+      { processes: "terminate" },
+      { processes: "terminate" },
+    ]);
   });
 
   it("deletes independent sessions concurrently, keeps failures selected, and retries only their ids", async () => {

@@ -53,10 +53,10 @@ export function SubagentDeleteDialog({
     >
       <DialogContent
         showCloseButton={!isDeleting}
-        className="max-w-md"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-md flex-col overflow-hidden"
         data-testid="subagent-delete-dialog"
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0">
           <DialogTitle>{label}</DialogTitle>
           <DialogDescription>
             {rows ? (
@@ -74,11 +74,11 @@ export function SubagentDeleteDialog({
         </DialogHeader>
         {rows ? <SubagentDeleteRows rows={rows} /> : null}
         {failure ? (
-          <p role="alert" className="text-small-body text-destructive">
+          <p role="alert" className="shrink-0 text-small-body text-destructive">
             Couldn't delete: {failure}
           </p>
         ) : null}
-        <DialogFooter className="flex-wrap gap-2">
+        <DialogFooter className="shrink-0 flex-wrap gap-2">
           <Button
             type="button"
             variant="ghost"
@@ -121,37 +121,44 @@ function SubagentDeleteRows({ rows }: { rows: readonly SubagentDeleteRow[] }) {
     ...rows.slice(VISIBLE_ROWS).filter(row => row.result?.status === "failed"),
   ];
   const hidden = rows.length - shown.length;
+  // Many failed rows scroll here, so the footer's Retry stays in view.
   return (
-    <ul
-      className="overflow-hidden rounded-lg bg-sunken py-1"
+    <div
+      role="region"
       aria-label="Subagents to delete"
-      data-testid="subagent-delete-dialog-rows"
+      tabIndex={0}
+      className="min-h-0 overflow-y-auto rounded-lg"
     >
-      {shown.map(({ key, subagent, result }) => (
-        <li
-          key={key}
-          className="grid grid-cols-[minmax(0,1fr)_14px] items-center gap-x-2.5 px-3 py-1.5 text-form"
-        >
-          <span className="truncate">{subagent.title}</span>
-          <span className="grid size-3.5 place-items-center">
-            {result?.status === "done" ? (
-              <StateGlyph label="Deleted" size="sm" state="done" />
-            ) : result?.status === "running" ? (
-              <StateGlyph label="Deleting" size="sm" state="running" />
-            ) : result?.status === "failed" ? (
-              <StateGlyph label="Failed" size="sm" state="failed" />
-            ) : null}
-          </span>
-          {result?.status === "failed" ? (
-            <span className="col-span-2 text-micro wrap-anywhere text-destructive">
-              Couldn't delete: {result.error}
+      <ul
+        className="overflow-hidden rounded-lg bg-sunken py-1"
+        data-testid="subagent-delete-dialog-rows"
+      >
+        {shown.map(({ key, subagent, result }) => (
+          <li
+            key={key}
+            className="grid grid-cols-[minmax(0,1fr)_14px] items-center gap-x-2.5 px-3 py-1.5 text-form"
+          >
+            <span className="truncate">{subagent.title}</span>
+            <span className="grid size-3.5 place-items-center">
+              {result?.status === "done" ? (
+                <StateGlyph label="Deleted" size="sm" state="done" />
+              ) : result?.status === "running" ? (
+                <StateGlyph label="Deleting" size="sm" state="running" />
+              ) : result?.status === "failed" ? (
+                <StateGlyph label="Failed" size="sm" state="failed" />
+              ) : null}
             </span>
-          ) : null}
-        </li>
-      ))}
-      {hidden > 0 ? (
-        <li className="px-3 py-1.5 text-micro text-subtle">and {hidden} more</li>
-      ) : null}
-    </ul>
+            {result?.status === "failed" ? (
+              <span className="col-span-2 text-micro wrap-anywhere text-destructive">
+                Couldn't delete: {result.error}
+              </span>
+            ) : null}
+          </li>
+        ))}
+        {hidden > 0 ? (
+          <li className="px-3 py-1.5 text-micro text-subtle">and {hidden} more</li>
+        ) : null}
+      </ul>
+    </div>
   );
 }

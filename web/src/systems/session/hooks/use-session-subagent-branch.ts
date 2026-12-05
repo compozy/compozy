@@ -107,6 +107,9 @@ export function useSessionSubagentBranch(
     complete
   );
   const failed = readPages && isError;
+  // Only a roster this branch read is current. Cached pages, and a refetch still in flight, can
+  // predate rows the selection already holds, so they reconcile nothing.
+  const current = usesLiveRoster || (query.isFetchedAfterMount && !isFetching);
   // Every loaded row is active, so the next page may hold more active work.
   const activeTail = !usesLiveRoster && allLoadedActive;
   // Wait for any read in flight: fetchNextPage would cancel a first-page refetch.
@@ -121,7 +124,7 @@ export function useSessionSubagentBranch(
     loading: !usesLiveRoster && query.isLoading && !failed,
     loadingMore: isFetchingNextPage,
     failed,
-    roster: scoped && complete ? loaded : null,
+    roster: scoped && complete && current ? loaded : null,
     showMore: () => {
       const next = shown + SUBAGENT_BRANCH_PAGE_SIZE;
       setLimit(next);

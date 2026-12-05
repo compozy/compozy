@@ -1439,6 +1439,40 @@ describe("SessionList subagents", () => {
       { headers: { "Content-Type": "application/json" } }
     );
 
+  // Invariant: only a roster the branch read itself is current. Cached pages shown during the
+  // refetch, which can predate rows the selection holds, expose no roster to reconcile; the
+  // completed read does. Owner: useSessionSubagentBranch.
+  it("Should expose a branch roster only once its own read completes", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryDefaults(agentKeys.lists(), { initialData: [], staleTime: Infinity });
+    const workspaceId = primarySessionFixture.workspace_id ?? "";
+    queryClient.setQueryData(sessionKeys.subagentBranch(workspaceId, "parent"), {
+      pages: [{ subagents: [wireSubagent(5, "completed")] }],
+      pageParams: [undefined],
+    } as never);
+    let respond!: (response: Response) => void;
+    vi.mocked(globalThis.fetch).mockImplementation(
+      () =>
+        new Promise<Response>(resolve => {
+          respond = resolve;
+        })
+    );
+    const { result } = renderHook(() => useSessionSubagentBranch(workspaceId, "parent", 2), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+    expect(result.current.rows.map(row => row.id)).toEqual(["sub-5"]);
+    expect(result.current.roster).toBeNull();
+
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    expect(result.current.roster).toBeNull();
+    await act(async () => respond(subagentPage(3, 5)));
+    await waitFor(() =>
+      expect(result.current.roster?.map(row => row.id).sort()).toEqual(["sub-3", "sub-4"])
+    );
+  });
+
   // Invariant: an opened branch keeps the rows' place while its first page is read, sized by the
   // parent's summary, and hands it to the real rows. Owner: the rail's subagent branch.
   it("Should hold an opened branch's place with placeholder rows until its list answers", async () => {
@@ -2664,6 +2698,41 @@ describe("SessionList subagents", () => {
     await user.click(await screen.findByTestId("session-sidebar-selection-unarchive"));
     expect(actions.onUnarchiveMany).toHaveBeenCalledExactlyOnceWith(
       [expect.objectContaining({ id: "parent" })],
+      new Map([["under an archived parent", 1]])
+    );
+  });
+
+  // Invariant: a mixed Unarchive whose session members all wait for an archived parent still runs
+  // the session half, so its receipt names them beside the subagent half's receipt.
+  // Owner: the rail's bulk selection over the lifecycle handlers.
+  it("Should name waiting sessions in a mixed Unarchive with no eligible session", async () => {
+    const user = userEvent.setup();
+    vi.mocked(globalThis.fetch).mockImplementation(
+      rosterServer([{ ...wireSubagent(1, "completed"), archived_at: "2026-10-08T13:00:00Z" }])
+    );
+    const parent = row("parent", {
+      ...summary(0, 1),
+      archived_at: "2026-10-08T14:00:00Z",
+      state: "stopped",
+    });
+    const waiting = row("sub-session", {
+      lineage: lineage("parent", "subagent"),
+      archived_at: "2026-10-08T13:00:00Z",
+      state: "stopped",
+    });
+    const { actions } = renderList({
+      sessions: [parent, waiting],
+      revealedSession: waiting,
+      subagentThreadIds: ["parent"],
+    });
+
+    fireEvent.click(await openSubagent(1), { metaKey: true });
+    fireEvent.click(screen.getByTestId("session-sidebar-session-sub-session"), { metaKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("2 selected");
+    await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    await user.click(await screen.findByTestId("session-sidebar-selection-unarchive"));
+    expect(actions.onUnarchiveMany).toHaveBeenCalledExactlyOnceWith(
+      [],
       new Map([["under an archived parent", 1]])
     );
   });

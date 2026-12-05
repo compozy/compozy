@@ -27,10 +27,16 @@ type Handler = (() => void) | undefined;
 /** A session half that may ask first; it reports its receipts only once the batch ran. */
 type ConfirmedHalf = ((onSettled: SessionBatchSettled) => void) | undefined;
 
-/** Stop and Archive session halves, which can open the processes confirmation first. */
-export interface ConfirmedSessionHalves {
+/** What the session half of a verb needs beyond its handler and its eligible count. */
+export interface SessionHalves {
+  /** Stop and Archive session halves, which can open the processes confirmation first. */
   stop?: (onSettled: SessionBatchSettled) => void;
   archive?: (onSettled: SessionBatchSettled) => void;
+  /**
+   * Selected sessions that sit Unarchive out under an archived parent. The session half still runs
+   * for them, so its receipt names them.
+   */
+  unarchiveWaiting?: number;
 }
 
 /**
@@ -96,7 +102,7 @@ export function withSubagentVerbs(
   entries: readonly SubagentSelectionEntry[],
   actions: SubagentSelectionActions | undefined,
   titleOf: (session: SessionPayload) => string,
-  confirmed: ConfirmedSessionHalves = {}
+  halves: SessionHalves = {}
 ): SessionSelectionVerbs {
   if (entries.length === 0 || !actions) return verbs;
   const sub = subagentSelectionCounts(entries);
@@ -126,12 +132,17 @@ export function withSubagentVerbs(
     unarchivable: verbs.unarchivable + archived,
     markSeenable: verbs.markSeenable + sub.markSeenable,
     disabled: verbs.disabled || actions.pending,
-    onStop: afterSessions(confirmed.stop, verbs.stoppable, stopSubagents),
+    onStop: afterSessions(halves.stop, verbs.stoppable, stopSubagents),
     onArchive:
       verbs.archivable + sub.archivable > 0
-        ? afterSessions(confirmed.archive, verbs.archivable, archiveSubagents)
+        ? afterSessions(halves.archive, verbs.archivable, archiveSubagents)
         : undefined,
-    onUnarchive: both(verbs.onUnarchive, verbs.unarchivable, run("unarchive"), archived),
+    onUnarchive: both(
+      verbs.onUnarchive,
+      verbs.unarchivable + (halves.unarchiveWaiting ?? 0),
+      run("unarchive"),
+      archived
+    ),
     onMarkSeen: both(verbs.onMarkSeen, verbs.markSeenable, run("mark-seen"), sub.markSeenable),
     onMoveToLater: verbs.onMoveToLater,
     onBackFromLater: sessionsOnly(verbs.onBackFromLater, skip),

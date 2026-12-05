@@ -363,6 +363,23 @@ describe("subagent context", () => {
     expect(buildSessionTree(listed).roots.map(session => session.id)).toEqual(["p"]);
   });
 
+  // Invariant: an on-page row that anchors another target's chain stays a session row, also when
+  // the chain reaches it through an off-page ancestor; that ancestor then nests under it.
+  it("Should keep an anchor reached through an off-page ancestor on the Archived shelf", () => {
+    const parent = treeSession("p");
+    const middle = subagent("a", "p");
+    const offPage = subagent("m", "a");
+    const deepest = subagent("b", "m");
+    const listed = withSubagentContext({
+      sessions: [parent, middle, deepest],
+      loaded: new Map([["m", offPage]]),
+      searching: false,
+      archiveShelf: true,
+    });
+    expect(ids(listed)).toEqual(["p", "a", "m", "b"]);
+    expect(buildSessionTree(listed).roots.map(session => session.id)).toEqual(["p"]);
+  });
+
   it("Should keep rows below a deleted ancestor, led by the outermost surviving row", () => {
     const middle = subagent("middle", "gone");
     const viewed = subagent("viewed", "middle");
