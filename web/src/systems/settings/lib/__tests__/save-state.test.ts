@@ -28,4 +28,22 @@ describe("deriveSettingsSaveBarState", () => {
       })
     ).toEqual({ kind: "invalid", warnings: [] });
   });
+
+  it("projects conflict state with reload and reapply actions on stale write", () => {
+    expect(
+      deriveSettingsSaveBarState({
+        isDirty: true,
+        isInvalid: false,
+        isSaving: false,
+        isConflict: true,
+        error: "Settings changed since you last loaded this section.",
+        showSaved: false,
+      })
+    ).toEqual({
+      kind: "conflict",
+      message: "Settings changed since you last loaded this section.",
+      canReload: true,
+      canReapply: true,
+    });
+  });
 });

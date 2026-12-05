@@ -1,5 +1,6 @@
 import { useState, type SetStateAction } from "react";
 
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { useSettingsPage } from "./use-settings-page";
 import { useCheckSettingsUpdate } from "./use-settings-update-mutations";
 
@@ -107,17 +108,41 @@ export function useSettingsGeneralPage() {
     if (envelope) {
       setDraft(envelope.config);
     }
+    mutation.reset();
   };
 
-  const handleSave = () => {
+  const submitSave = (expectedRevision: string | undefined) => {
     if (!draft) return;
-    const body: SettingsUpdateGeneralRequest = { config: draft };
+    const body: SettingsUpdateGeneralRequest = withExpectedRevision(
+      { config: draft },
+      expectedRevision
+    );
     mutation.mutate(body, {
       onSuccess: result => {
         // The mutation awaits the canonical refetch before releasing its submitted draft.
         setDraftState(current => releaseSavedDraft(current, draft, workspaceContextKey));
         setLastAppliedLabel(applyResultLabel(result));
       },
+    });
+  };
+
+  const handleSave = () => {
+    submitSave(envelope?.revision);
+  };
+
+  const handleReloadLatest = () => {
+    setDraftState({ draft: null, workspaceKey: workspaceContextKey });
+    mutation.reset();
+    void query.refetch();
+  };
+
+  const handleReapply = () => {
+    if (!draft) return;
+    const fallbackRevision = isSettingsStaleError(mutation.error)
+      ? mutation.error.currentRevision
+      : undefined;
+    void query.refetch().then(result => {
+      submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
     });
   };
 
@@ -129,6 +154,7 @@ export function useSettingsGeneralPage() {
     });
   };
 
+  const isSaveConflict = isSettingsStaleError(mutation.error);
   const saveError = updateActionError(mutation.error);
 
   const handleRetry = () => {
@@ -144,7 +170,10 @@ export function useSettingsGeneralPage() {
     isDirty,
     handleReset,
     handleSave,
+    handleReloadLatest,
+    handleReapply,
     isSaving: mutation.isPending,
+    isSaveConflict,
     saveError,
     warnings: mutation.data?.warnings,
     lastAppliedLabel,

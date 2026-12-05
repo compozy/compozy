@@ -23,6 +23,7 @@ import type { RoleName, SettingsRolesConfig, SettingsUpdateRolesRequest } from "
 import { useRolesDisclosure, type RolesDisclosure } from "./use-roles-disclosure";
 import { useRolesRuntimeOptions, type RolesRuntimeOptions } from "./use-roles-runtime-options";
 import { useSettingsPage } from "./use-settings-page";
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { settingsRolesDraftLogic, shouldAdoptRolesBaseline } from "./settings-roles-draft-logic";
 import {
   SettingsApiError,
@@ -165,9 +166,10 @@ export function useSettingsRolesPage() {
     }
     setNumberErrors({});
     setDraftRevision(current => current + 1);
+    mutation.reset();
   };
 
-  const handleSave = () => {
+  const submitSave = (expectedRevision: string | undefined) => {
     if (!draft) {
       return;
     }
@@ -177,9 +179,38 @@ export function useSettingsRolesPage() {
       focusField(firstRoleFieldError(errors)?.id ?? Object.keys(combined)[0] ?? null);
       return;
     }
-    const body: SettingsUpdateRolesRequest = { config: draft };
+    const body: SettingsUpdateRolesRequest = withExpectedRevision(
+      { config: draft },
+      expectedRevision
+    );
     draftLogic.trigger.saveRequested({
       execute: () => mutation.mutateAsync(body),
+    });
+  };
+
+  const handleSave = () => {
+    submitSave(envelope?.revision);
+  };
+
+  const handleReloadLatest = () => {
+    mutation.reset();
+    setNumberErrors({});
+    void Promise.all([statusQuery.refetch(), configQuery.refetch()]).then(([, latestConfig]) => {
+      const nextBaseline = latestConfig.data?.config ?? envelope?.config;
+      if (nextBaseline) {
+        draftLogic.trigger.draftReset({ baseline: nextBaseline });
+      }
+      setDraftRevision(current => current + 1);
+    });
+  };
+
+  const handleReapply = () => {
+    if (!draft) return;
+    const fallbackRevision = isSettingsStaleError(mutation.error)
+      ? mutation.error.currentRevision
+      : undefined;
+    void configQuery.refetch().then(result => {
+      submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
     });
   };
 
@@ -200,6 +231,7 @@ export function useSettingsRolesPage() {
     draftRevision,
     validationErrors,
     isSaving: draftFlow.pendingSaveAttempt !== null,
+    isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: errorMessage(mutation.error),
     warnings: mutation.data?.warnings,
     lastAppliedLabel: draftFlow.lastAppliedLabel,
@@ -216,6 +248,8 @@ export function useSettingsRolesPage() {
     registerFieldRef,
     handleSave,
     handleReset,
+    handleReloadLatest,
+    handleReapply,
     handleRetry,
   };
 }

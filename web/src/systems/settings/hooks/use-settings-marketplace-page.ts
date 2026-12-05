@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import {
   marketplaceCatalogDraftInvalid,
   sameMarketplaceCatalogConfig,
@@ -24,6 +25,20 @@ export function useSettingsMarketplacePage() {
   const isDirty =
     envelope !== null && draft !== null && !sameMarketplaceCatalogConfig(envelope.config, draft);
 
+  const submitSave = (expectedRevision: string | undefined) => {
+    if (draft === null || !isDirty) return;
+    mutation.mutate(withExpectedRevision({ config: draft }, expectedRevision), {
+      onSuccess: result => {
+        setDraftOverride(null);
+        setLastAppliedLabel(
+          result.restart_required
+            ? "Saved · restart required to apply"
+            : "Saved · applied immediately"
+        );
+      },
+    });
+  };
+
   return {
     isLoading: query.isPending,
     error: query.error,
@@ -33,27 +48,30 @@ export function useSettingsMarketplacePage() {
     isDirty,
     isInvalid: draft !== null && marketplaceCatalogDraftInvalid(draft),
     isSaving: mutation.isPending,
+    isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: mutation.error instanceof Error ? mutation.error.message : null,
     warnings: mutation.data?.warnings,
     lastAppliedLabel,
     restart: page.restart,
-    handleReset: () => setDraftOverride(null),
-    handleRetry: () => void query.refetch(),
-    handleSave: () => {
-      if (draft === null || !isDirty) return;
-      mutation.mutate(
-        { config: draft },
-        {
-          onSuccess: result => {
-            setDraftOverride(null);
-            setLastAppliedLabel(
-              result.restart_required
-                ? "Saved · restart required to apply"
-                : "Saved · applied immediately"
-            );
-          },
-        }
-      );
+    handleReset: () => {
+      setDraftOverride(null);
+      mutation.reset();
     },
+    handleReloadLatest: () => {
+      setDraftOverride(null);
+      mutation.reset();
+      void query.refetch();
+    },
+    handleReapply: () => {
+      if (draft === null || !isDirty) return;
+      const fallbackRevision = isSettingsStaleError(mutation.error)
+        ? mutation.error.currentRevision
+        : undefined;
+      void query.refetch().then(result => {
+        submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+      });
+    },
+    handleRetry: () => void query.refetch(),
+    handleSave: () => submitSave(envelope?.revision),
   };
 }

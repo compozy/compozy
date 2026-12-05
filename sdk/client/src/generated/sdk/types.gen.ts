@@ -2529,6 +2529,7 @@ export type CursorPagePayload = {
 export type DaemonIdentityPayload = {
   http_host: string;
   http_port: number;
+  os?: string;
   pid: number;
   readiness?: DaemonReadinessPayload | null;
   started_at: string;
@@ -2547,6 +2548,7 @@ export type DaemonStatusPayload = {
   http_host: string;
   http_port: number;
   min_app_version: string;
+  os?: string;
   pid: number;
   readiness?: DaemonReadinessPayload | null;
   runtime_restart?: RuntimeRestartPayload | null;
@@ -2788,6 +2790,7 @@ export type ErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;
@@ -8356,6 +8359,7 @@ export type SessionDeriveErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;
@@ -9023,6 +9027,7 @@ export type SessionPullRequestErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;
@@ -9374,6 +9379,7 @@ export type SettingsApplyResponse = {
   profile?: string;
   restart_required?: boolean;
   restart_scope?: string;
+  revision?: string;
   scope?: "user" | "profile" | "workspace" | "agent";
   section?:
     | "general"
@@ -9418,6 +9424,7 @@ export type SettingsAttentionResponse = {
   available_scopes: Array<"user" | "profile" | "workspace">;
   config: SettingsAttentionPayload;
   profile?: string;
+  revision?: string;
   scope: "user" | "profile" | "workspace";
   section:
     | "general"
@@ -9448,6 +9455,7 @@ export type SettingsAutomationResponse = {
   available_scopes: Array<"user">;
   config: SettingsAutomationConfigPayload;
   links?: Array<SettingsOperationalLinkPayload>;
+  revision?: string;
   runtime: SettingsAutomationRuntimePayload;
   scope: "user";
   section:
@@ -9492,6 +9500,7 @@ export type SettingsCmdPaletteResponse = {
   fallback_agent_enabled: boolean;
   personalization: boolean;
   profile?: string;
+  revision?: string;
   scope: "user" | "profile" | "workspace";
   section:
     | "general"
@@ -9645,6 +9654,7 @@ export type SettingsGeneralResponse = {
   available_scopes: Array<"user">;
   config: SettingsGeneralConfigPayload;
   config_paths: SettingsConfigPathsPayload;
+  revision?: string;
   runtime: SettingsDaemonRuntimePayload;
   scope: "user";
   section:
@@ -9820,6 +9830,7 @@ export type SettingsHooksExtensionsResponse = {
   config: SettingsExtensionsConfigPayload;
   hooks?: Array<SettingsHookItemPayload>;
   installed?: Array<SettingsInstalledExtensionPayload>;
+  revision?: string;
   scope: "user";
   section:
     | "general"
@@ -10089,6 +10100,7 @@ export type SettingsMarketplaceCatalogPayload = {
 export type SettingsMarketplaceResponse = {
   available_scopes: Array<"user">;
   config: SettingsMarketplaceCatalogPayload;
+  revision?: string;
   scope: "user";
   section:
     | "general"
@@ -10117,6 +10129,7 @@ export type SettingsObservabilityResponse = {
   available_scopes: Array<"user">;
   config: SettingsObservabilityConfigPayload;
   log_tail: SettingsLogTailCapabilityPayload;
+  revision?: string;
   runtime: SettingsObservabilityRuntimePayload;
   scope: "user";
   section:
@@ -10164,6 +10177,7 @@ export type SettingsPersonaResponse = {
   available_scopes: Array<"user" | "profile" | "workspace">;
   config: SettingsDefaultsPayload;
   profile?: string;
+  revision?: string;
   scope: "user" | "profile" | "workspace";
   section:
     | "general"
@@ -10327,6 +10341,7 @@ export type SettingsProviderUsageResponse = {
   available_scopes: Array<"user">;
   config: SettingsProviderUsagePayload;
   keychain_supported: boolean;
+  revision?: string;
   scope: "user";
   section:
     | "general"
@@ -10346,6 +10361,7 @@ export type SettingsProviderUsageResponse = {
 
 export type SettingsProviderUsageUpdateRequest = {
   config: SettingsProviderUsagePayload;
+  expected_revision?: string;
 };
 
 export type SettingsProviderWritePayload = {
@@ -10413,6 +10429,7 @@ export type SettingsRolesConfigPayload = {
 export type SettingsRolesResponse = {
   available_scopes: Array<"user" | "workspace">;
   config: SettingsRolesConfigPayload;
+  revision?: string;
   scope: "user" | "workspace";
   section:
     | "general"
@@ -10458,6 +10475,7 @@ export type SettingsShellMutationResponse = {
   profile?: string;
   restart_required?: boolean;
   restart_scope?: string;
+  revision?: string;
   scope?: "user" | "profile" | "workspace" | "agent";
   section?:
     | "general"
@@ -10500,6 +10518,7 @@ export type SettingsShellResponse = {
   available_scopes: Array<"user">;
   config: SettingsShellPayload;
   legacy_scope: SettingsShellLegacyScopePayload;
+  revision?: string;
   scope: "user";
   section:
     | "general"
@@ -10601,6 +10620,7 @@ export type SettingsSkillsMutationResponse = {
   profile?: string;
   restart_required?: boolean;
   restart_scope?: string;
+  revision?: string;
   runtime_available: boolean;
   scope: "user" | "profile" | "workspace" | "agent";
   section:
@@ -10648,6 +10668,7 @@ export type SettingsSkillsResponse = {
   inherits?: SettingsSkillSourceInheritancePayload | null;
   links?: Array<SettingsOperationalLinkPayload>;
   profile?: string;
+  revision?: string;
   runtime_available: boolean;
   scope: "user" | "profile" | "workspace" | "agent";
   section:
@@ -10955,6 +10976,8 @@ export type SettingsWindowManagerGapsPayload = {
 export type SettingsWindowManagerMutationError = {
   alias?: string;
   chord?: string;
+  code?: string;
+  current_revision?: string;
   error: string;
   message?: string;
   owner?: string;
@@ -10977,6 +11000,7 @@ export type SettingsWindowManagerMutationResponse = {
   };
   extension_defaults: Array<SettingsWindowManagerDefaultPayload>;
   global_shortcuts: Array<SettingsGlobalShortcutPayload>;
+  revision?: string;
   scope: "user" | "workspace";
   section:
     | "general"
@@ -11011,6 +11035,7 @@ export type SettingsWindowManagerResponse = {
   };
   extension_defaults: Array<SettingsWindowManagerDefaultPayload>;
   global_shortcuts: Array<SettingsGlobalShortcutPayload>;
+  revision?: string;
   scope: "user" | "workspace";
   section:
     | "general"
@@ -12133,6 +12158,7 @@ export type TaskQueryErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;
@@ -13910,50 +13936,61 @@ export type UpdateSettingsAttentionPayload = {
 
 export type UpdateSettingsAttentionRequest = {
   config: UpdateSettingsAttentionPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsAutomationRequest = {
   config: SettingsAutomationConfigPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsCmdPaletteRequest = {
   aliases?: {
     [key: string]: string;
   } | null;
+  expected_revision?: string;
   fallback_agent_enabled?: boolean | null;
   personalization?: boolean | null;
 };
 
 export type UpdateSettingsGeneralRequest = {
   config: SettingsGeneralConfigPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsHooksExtensionsRequest = {
   config: SettingsExtensionsConfigPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsMarketplaceRequest = {
   config: SettingsMarketplaceCatalogPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsObservabilityRequest = {
   config: SettingsObservabilityConfigPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsPersonaRequest = {
   config: SettingsDefaultsPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsRolesRequest = {
   config: SettingsRolesConfigPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsShellRequest = {
   config: SettingsShellPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsSkillsRequest = {
   config?: SettingsSkillsConfigPayload;
+  expected_revision?: string;
   override?: SettingsSkillsOverridePayload | null;
 };
 
@@ -13962,6 +13999,7 @@ export type UpdateSettingsWindowManagerRequest = {
     [key: string]: string;
   } | null;
   config?: SettingsWindowManagerConfigPayload | null;
+  expected_revision?: string;
   global_shortcuts?: {
     [key: string]: string;
   } | null;

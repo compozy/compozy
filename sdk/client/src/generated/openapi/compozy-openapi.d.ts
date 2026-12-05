@@ -11529,6 +11529,7 @@ export interface components {
     DaemonIdentityPayload: {
       http_host: string;
       http_port: number;
+      os?: string;
       pid: number;
       readiness?: components["schemas"]["DaemonReadinessPayload"] | null;
       /** Format: date-time */
@@ -11547,6 +11548,7 @@ export interface components {
       http_host: string;
       http_port: number;
       min_app_version: string;
+      os?: string;
       pid: number;
       readiness?: components["schemas"]["DaemonReadinessPayload"] | null;
       runtime_restart?: components["schemas"]["RuntimeRestartPayload"] | null;
@@ -11775,6 +11777,7 @@ export interface components {
       client_message_id?: string;
       code?: string;
       config_path?: string;
+      current_revision?: string;
       current_turn_id?: string;
       details?: {
         [key: string]: string;
@@ -17500,6 +17503,7 @@ export interface components {
       client_message_id?: string;
       code?: string;
       config_path?: string;
+      current_revision?: string;
       current_turn_id?: string;
       details?: {
         [key: string]: string;
@@ -18171,6 +18175,7 @@ export interface components {
       client_message_id?: string;
       code?: string;
       config_path?: string;
+      current_revision?: string;
       current_turn_id?: string;
       details?: {
         [key: string]: string;
@@ -18545,6 +18550,7 @@ export interface components {
       profile?: string;
       restart_required?: boolean;
       restart_scope?: string;
+      revision?: string;
       /** @enum {string} */
       scope?: "user" | "profile" | "workspace" | "agent";
       /** @enum {string} */
@@ -18590,6 +18596,7 @@ export interface components {
       available_scopes: ("user" | "profile" | "workspace")[];
       config: components["schemas"]["SettingsAttentionPayload"];
       profile?: string;
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "profile" | "workspace";
       /** @enum {string} */
@@ -18620,6 +18627,7 @@ export interface components {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsAutomationConfigPayload"];
       links?: components["schemas"]["SettingsOperationalLinkPayload"][];
+      revision?: string;
       runtime: components["schemas"]["SettingsAutomationRuntimePayload"];
       /** @enum {string} */
       scope: "user";
@@ -18665,6 +18673,7 @@ export interface components {
       fallback_agent_enabled: boolean;
       personalization: boolean;
       profile?: string;
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "profile" | "workspace";
       /** @enum {string} */
@@ -18803,6 +18812,7 @@ export interface components {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsGeneralConfigPayload"];
       config_paths: components["schemas"]["SettingsConfigPathsPayload"];
+      revision?: string;
       runtime: components["schemas"]["SettingsDaemonRuntimePayload"];
       /** @enum {string} */
       scope: "user";
@@ -18978,6 +18988,7 @@ export interface components {
       config: components["schemas"]["SettingsExtensionsConfigPayload"];
       hooks?: components["schemas"]["SettingsHookItemPayload"][];
       installed?: components["schemas"]["SettingsInstalledExtensionPayload"][];
+      revision?: string;
       /** @enum {string} */
       scope: "user";
       /** @enum {string} */
@@ -19235,6 +19246,7 @@ export interface components {
     SettingsMarketplaceResponse: {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsMarketplaceCatalogPayload"];
+      revision?: string;
       /** @enum {string} */
       scope: "user";
       /** @enum {string} */
@@ -19264,6 +19276,7 @@ export interface components {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsObservabilityConfigPayload"];
       log_tail: components["schemas"]["SettingsLogTailCapabilityPayload"];
+      revision?: string;
       runtime: components["schemas"]["SettingsObservabilityRuntimePayload"];
       /** @enum {string} */
       scope: "user";
@@ -19313,6 +19326,7 @@ export interface components {
       available_scopes: ("user" | "profile" | "workspace")[];
       config: components["schemas"]["SettingsDefaultsPayload"];
       profile?: string;
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "profile" | "workspace";
       /** @enum {string} */
@@ -19474,6 +19488,7 @@ export interface components {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsProviderUsagePayload"];
       keychain_supported: boolean;
+      revision?: string;
       /** @enum {string} */
       scope: "user";
       /** @enum {string} */
@@ -19494,6 +19509,7 @@ export interface components {
     };
     SettingsProviderUsageUpdateRequest: {
       config: components["schemas"]["SettingsProviderUsagePayload"];
+      expected_revision?: string;
     };
     SettingsProviderWritePayload: {
       auth_acp_method?: string | null;
@@ -19559,6 +19575,7 @@ export interface components {
     SettingsRolesResponse: {
       available_scopes: ("user" | "workspace")[];
       config: components["schemas"]["SettingsRolesConfigPayload"];
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "workspace";
       /** @enum {string} */
@@ -19615,6 +19632,7 @@ export interface components {
       profile?: string;
       restart_required?: boolean;
       restart_scope?: string;
+      revision?: string;
       /** @enum {string} */
       scope?: "user" | "profile" | "workspace" | "agent";
       /** @enum {string} */
@@ -19658,6 +19676,7 @@ export interface components {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsShellPayload"];
       legacy_scope: components["schemas"]["SettingsShellLegacyScopePayload"];
+      revision?: string;
       /** @enum {string} */
       scope: "user";
       /** @enum {string} */
@@ -19764,6 +19783,7 @@ export interface components {
       profile?: string;
       restart_required?: boolean;
       restart_scope?: string;
+      revision?: string;
       runtime_available: boolean;
       /** @enum {string} */
       scope: "user" | "profile" | "workspace" | "agent";
@@ -19812,6 +19832,7 @@ export interface components {
       inherits?: components["schemas"]["SettingsSkillSourceInheritancePayload"] | null;
       links?: components["schemas"]["SettingsOperationalLinkPayload"][];
       profile?: string;
+      revision?: string;
       runtime_available: boolean;
       /** @enum {string} */
       scope: "user" | "profile" | "workspace" | "agent";
@@ -20124,6 +20145,8 @@ export interface components {
     SettingsWindowManagerMutationError: {
       alias?: string;
       chord?: string;
+      code?: string;
+      current_revision?: string;
       error: string;
       message?: string;
       owner?: string;
@@ -20145,6 +20168,7 @@ export interface components {
       };
       extension_defaults: components["schemas"]["SettingsWindowManagerDefaultPayload"][];
       global_shortcuts: components["schemas"]["SettingsGlobalShortcutPayload"][];
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "workspace";
       /** @enum {string} */
@@ -20180,6 +20204,7 @@ export interface components {
       };
       extension_defaults: components["schemas"]["SettingsWindowManagerDefaultPayload"][];
       global_shortcuts: components["schemas"]["SettingsGlobalShortcutPayload"][];
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "workspace";
       /** @enum {string} */
@@ -21320,6 +21345,7 @@ export interface components {
       client_message_id?: string;
       code?: string;
       config_path?: string;
+      current_revision?: string;
       current_turn_id?: string;
       details?: {
         [key: string]: string;
@@ -23166,40 +23192,51 @@ export interface components {
     };
     UpdateSettingsAttentionRequest: {
       config: components["schemas"]["UpdateSettingsAttentionPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsAutomationRequest: {
       config: components["schemas"]["SettingsAutomationConfigPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsCmdPaletteRequest: {
       aliases?: {
         [key: string]: string;
       } | null;
+      expected_revision?: string;
       fallback_agent_enabled?: boolean | null;
       personalization?: boolean | null;
     };
     UpdateSettingsGeneralRequest: {
       config: components["schemas"]["SettingsGeneralConfigPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsHooksExtensionsRequest: {
       config: components["schemas"]["SettingsExtensionsConfigPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsMarketplaceRequest: {
       config: components["schemas"]["SettingsMarketplaceCatalogPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsObservabilityRequest: {
       config: components["schemas"]["SettingsObservabilityConfigPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsPersonaRequest: {
       config: components["schemas"]["SettingsDefaultsPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsRolesRequest: {
       config: components["schemas"]["SettingsRolesConfigPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsShellRequest: {
       config: components["schemas"]["SettingsShellPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsSkillsRequest: {
       config?: components["schemas"]["SettingsSkillsConfigPayload"];
+      expected_revision?: string;
       override?: components["schemas"]["SettingsSkillsOverridePayload"] | null;
     };
     UpdateSettingsWindowManagerRequest: {
@@ -23207,6 +23244,7 @@ export interface components {
         [key: string]: string;
       } | null;
       config?: components["schemas"]["SettingsWindowManagerConfigPayload"] | null;
+      expected_revision?: string;
       global_shortcuts?: {
         [key: string]: string;
       } | null;

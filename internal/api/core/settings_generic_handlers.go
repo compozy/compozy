@@ -1,9 +1,10 @@
 package core
 
 import (
+	"errors"
 	"fmt"
-
 	"net/http"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -11,6 +12,8 @@ import (
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/gin-gonic/gin"
 )
+
+const settingsExpectedRevisionDeprecationWarning = `299 compozy "omitting expected_revision on settings updates is deprecated; pass revision from GET as expected_revision"`
 
 func (h *BaseHandlers) getSettingsSection(c *gin.Context, section settingspkg.SectionName) {
 	if h.Settings == nil {
@@ -68,11 +71,22 @@ func (h *BaseHandlers) applySettingsSection(
 		req,
 	)
 	if err != nil {
+		if stale, ok := errors.AsType[*settingspkg.StaleRevisionError](err); ok {
+			c.JSON(http.StatusConflict, contract.ErrorPayload{
+				Code:            contract.SettingsErrorCodeStale,
+				Error:           "Settings changed since you last loaded this section. Reload the latest values or reapply your changes.",
+				CurrentRevision: stale.CurrentRevision,
+			})
+			return settingspkg.ApplyResult{}, false
+		}
 		if respondTypedError != nil && respondTypedError(c, err) {
 			return settingspkg.ApplyResult{}, false
 		}
 		h.respondError(c, StatusForSettingsError(err), err)
 		return settingspkg.ApplyResult{}, false
+	}
+	if strings.TrimSpace(req.ExpectedRevision) == "" {
+		c.Writer.Header().Add("Warning", settingsExpectedRevisionDeprecationWarning)
 	}
 	return result, true
 }

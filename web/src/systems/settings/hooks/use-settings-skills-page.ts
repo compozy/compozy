@@ -6,6 +6,7 @@ import { useStoreBinding } from "@/hooks/use-store-binding";
 import { useSettingsPage } from "./use-settings-page";
 
 import { SettingsApiError } from "../adapters/settings-api";
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { skillsDisabledConfig, skillsPolicyConfig } from "../lib/settings-skills-save";
 import type { SettingsSkillsSection } from "../types";
 import { useSettingsSkills } from "./use-settings-sections";
@@ -109,6 +110,7 @@ export function useSettingsSkillsPage() {
   const handleResetPolicy = () => {
     if (!envelope || !draft || !isUserLayer) return;
     setDraft(skillsPolicyConfig(draft, envelope.config));
+    policyMutation.reset();
   };
 
   const handleSaveDisabled = () => {
@@ -116,20 +118,52 @@ export function useSettingsSkillsPage() {
     const config = skillsDisabledConfig(envelope.config, draft);
     draftLogic.trigger.saveRequested({
       baseline: config,
-      execute: () => disabledMutation.mutateAsync({ body: { config }, filter: scope.filter }),
+      execute: () =>
+        disabledMutation.mutateAsync({
+          body: withExpectedRevision({ config }, envelope.revision),
+          filter: scope.filter,
+        }),
       kind: "disabled",
       label: "Saved · applied immediately",
     });
   };
 
-  const handleSavePolicy = () => {
+  const submitSavePolicy = (expectedRevision: string | undefined) => {
     if (!envelope || !draft || !isUserLayer) return;
     const config = skillsPolicyConfig(envelope.config, draft);
     draftLogic.trigger.saveRequested({
       baseline: config,
-      execute: () => policyMutation.mutateAsync({ body: { config }, filter: scope.filter }),
+      execute: () =>
+        policyMutation.mutateAsync({
+          body: withExpectedRevision({ config }, expectedRevision),
+          filter: scope.filter,
+        }),
       kind: "policy",
       label: "Saved · restart required to apply",
+    });
+  };
+
+  const handleSavePolicy = () => {
+    submitSavePolicy(envelope?.revision);
+  };
+
+  const handleReloadPolicy = () => {
+    policyMutation.reset();
+    void query.refetch().then(result => {
+      const latest = result.data?.config ?? envelope?.config;
+      if (latest && draft) {
+        setDraft(skillsPolicyConfig(draft, latest));
+      }
+    });
+  };
+
+  const handleReapplyPolicy = () => {
+    if (!envelope || !draft || !isUserLayer) return;
+    const fallbackRevision = isSettingsStaleError(policyMutation.error)
+      ? policyMutation.error.currentRevision
+      : undefined;
+    void query.refetch().then(result => {
+      submitSavePolicy(result.data?.revision ?? fallbackRevision ?? envelope.revision);
     });
   };
 
@@ -165,10 +199,13 @@ export function useSettingsSkillsPage() {
     isPolicyDirty,
     handleResetDisabled,
     handleResetPolicy,
+    handleReloadPolicy,
+    handleReapplyPolicy,
     handleSaveDisabled,
     handleSavePolicy,
     isSavingDisabled: draftFlow.pending.disabled !== null,
     isSavingPolicy: draftFlow.pending.policy !== null,
+    isPolicyConflict: isSettingsStaleError(policyMutation.error),
     saveDisabledError: errorMessage(disabledMutation.error),
     savePolicyError: errorMessage(policyMutation.error),
     disabledWarnings: disabledMutation.data?.warnings,

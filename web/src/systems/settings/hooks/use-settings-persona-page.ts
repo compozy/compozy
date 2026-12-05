@@ -4,6 +4,7 @@ import { useState, type SetStateAction } from "react";
 import { useProfileReadScope } from "@/systems/profiles";
 
 import { SettingsApiError } from "../adapters/settings-api";
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { settingsPersonaFilterForProfile, settingsPersonaOptions } from "../lib/query-options";
 import type { SettingsPersonaFilter, SettingsPersonaSection } from "../types";
 import { useSettingsPage } from "./use-settings-page";
@@ -51,6 +52,14 @@ export function useSettingsPersonaPage() {
       ? JSON.stringify(envelope.config) !== JSON.stringify(draft)
       : false;
 
+  const submitSave = (expectedRevision: string | undefined) => {
+    if (draft === null || pendingHere) return;
+    mutation.mutate({
+      body: withExpectedRevision({ config: draft }, expectedRevision),
+      filter,
+    });
+  };
+
   return {
     envelope,
     draft,
@@ -60,6 +69,7 @@ export function useSettingsPersonaPage() {
     error: query.error instanceof Error ? query.error : null,
     isDirty,
     isSaving: pendingHere,
+    isSaveConflict: mutationHere && isSettingsStaleError(mutation.error),
     saveError:
       mutationHere && mutation.error instanceof SettingsApiError
         ? mutation.error.message
@@ -70,11 +80,24 @@ export function useSettingsPersonaPage() {
     restart: page.restart,
     handleReset: () => {
       if (envelope !== null) setDraft(envelope.config);
+      mutation.reset();
     },
-    handleSave: () => {
+    handleReloadLatest: () => {
+      setDraftState({ draft: null, filterKey });
+      mutation.reset();
+      void query.refetch();
+    },
+    handleReapply: () => {
       if (draft === null || pendingHere) return;
-      mutation.mutate({ body: { config: draft }, filter });
+      const fallbackRevision =
+        mutationHere && isSettingsStaleError(mutation.error)
+          ? mutation.error.currentRevision
+          : undefined;
+      void query.refetch().then(result => {
+        submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+      });
     },
+    handleSave: () => submitSave(envelope?.revision),
     handleRetry: () => {
       void query.refetch();
     },

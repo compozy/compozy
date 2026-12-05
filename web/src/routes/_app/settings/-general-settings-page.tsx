@@ -319,6 +319,7 @@ export function GeneralSettingsPage() {
     isDirty: save.isDirty,
     isInvalid: false,
     isSaving: save.isSaving,
+    isConflict: save.isConflict,
     error: save.error,
     warnings: save.warnings,
     lastAppliedLabel: page.lastAppliedLabel,
@@ -367,6 +368,8 @@ export function GeneralSettingsPage() {
           state={saveBarState}
           onSave={save.onSave}
           onReset={save.onReset}
+          onReload={save.onReload}
+          onReapply={save.onReapply}
         />
       }
       slug="general"

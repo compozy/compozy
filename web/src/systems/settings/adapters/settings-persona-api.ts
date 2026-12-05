@@ -11,7 +11,11 @@ import type {
   SettingsPersonaSection,
   SettingsUpdatePersonaRequest,
 } from "../types";
-import { SettingsApiError, throwSettingsSaveTransportError } from "./settings-api-error";
+import {
+  SettingsApiError,
+  settingsApiErrorFromResponse,
+  throwSettingsSaveTransportError,
+} from "./settings-api-error";
 import { normalizeSettingsLayerFilter } from "./settings-layer-filter";
 
 export async function getSettingsPersona(
@@ -44,10 +48,7 @@ export async function updateSettingsPersona(
     })
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update profile defaults", response, error),
-      response.status
-    );
+    throw settingsApiErrorFromResponse("Failed to update profile defaults", response, error);
   }
   return requireResponseData(data, response, "Failed to update profile defaults");
 }

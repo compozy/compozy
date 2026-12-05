@@ -205,6 +205,7 @@ type SectionRequest struct {
 type SectionUpdateRequest struct {
 	Marketplace *compozyconfig.MarketplaceCatalogConfig
 	SectionRequest
+	ExpectedRevision               string
 	General                        *GeneralSettings
 	Persona                        *compozyconfig.DefaultsConfig
 	Roles                          *compozyconfig.RolesConfig
@@ -277,6 +278,7 @@ type SectionEnvelope struct {
 	Marketplace     *compozyconfig.MarketplaceCatalogConfig
 	Section         SectionName
 	Scope           ScopeKind
+	Revision        string
 	WorkspaceID     string
 	ProfileName     string
 	AgentName       string
@@ -356,6 +358,7 @@ type ApplyResult struct {
 	Record          ApplyRecord
 	Section         SectionName
 	Scope           ScopeKind
+	Revision        string
 	WriteTarget     WriteTargetKind
 	WorkspaceID     string
 	ProfileName     string

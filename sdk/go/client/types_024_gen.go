@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// SettingsHooksExtensionsResponse is a daemon API value.
+type SettingsHooksExtensionsResponse struct {
+	Section         SettingsSectionName                 `json:"section"`
+	Scope           SettingsUserScopeKind               `json:"scope"`
+	Revision        string                              `json:"revision,omitempty"`
+	AvailableScopes []SettingsUserScopeKind             `json:"available_scopes"`
+	Hooks           []SettingsHookItemPayload           `json:"hooks,omitempty"`
+	Config          SettingsExtensionsConfigPayload     `json:"config"`
+	Installed       []SettingsInstalledExtensionPayload `json:"installed,omitempty"`
+	TransportParity SettingsTransportParityPayload      `json:"transport_parity"`
+}
+
 // SettingsHooksResponse is a daemon API value.
 type SettingsHooksResponse struct {
 	Collection      SettingsCollectionName     `json:"collection"`
@@ -283,6 +295,7 @@ type SettingsMarketplaceCatalogPayload struct {
 type SettingsMarketplaceResponse struct {
 	Section         SettingsSectionName               `json:"section"`
 	Scope           SettingsUserScopeKind             `json:"scope"`
+	Revision        string                            `json:"revision,omitempty"`
 	AvailableScopes []SettingsUserScopeKind           `json:"available_scopes"`
 	Config          SettingsMarketplaceCatalogPayload `json:"config"`
 }
@@ -302,6 +315,7 @@ type SettingsObservabilityConfigPayload struct {
 type SettingsObservabilityResponse struct {
 	Section         SettingsSectionName                 `json:"section"`
 	Scope           SettingsUserScopeKind               `json:"scope"`
+	Revision        string                              `json:"revision,omitempty"`
 	AvailableScopes []SettingsUserScopeKind             `json:"available_scopes"`
 	Config          SettingsObservabilityConfigPayload  `json:"config"`
 	Runtime         SettingsObservabilityRuntimePayload `json:"runtime"`
@@ -344,6 +358,7 @@ type SettingsPermissionsPayload struct {
 type SettingsPersonaResponse struct {
 	Section         SettingsSectionName        `json:"section"`
 	Scope           SettingsLayeredScopeKind   `json:"scope"`
+	Revision        string                     `json:"revision,omitempty"`
 	WorkspaceID     string                     `json:"workspace_id,omitempty"`
 	Profile         string                     `json:"profile,omitempty"`
 	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
@@ -430,20 +445,4 @@ type SettingsProviderModelPayload struct {
 	Hidden                   *bool    `json:"hidden,omitzero"`
 	Featured                 *bool    `json:"featured,omitzero"`
 	ReleaseDate              string   `json:"release_date,omitempty"`
-}
-
-// SettingsProviderModelsDiscoveryPayload is a daemon API value.
-type SettingsProviderModelsDiscoveryPayload struct {
-	Enabled  *bool  `json:"enabled,omitzero"`
-	Command  string `json:"command,omitempty"`
-	Endpoint string `json:"endpoint,omitempty"`
-	Timeout  string `json:"timeout,omitempty"`
-}
-
-// SettingsProviderModelsPayload is a daemon API value.
-type SettingsProviderModelsPayload struct {
-	Default   string                                  `json:"default,omitempty"`
-	Curated   []SettingsProviderModelPayload          `json:"curated,omitempty"`
-	Discovery *SettingsProviderModelsDiscoveryPayload `json:"discovery,omitzero"`
-	Reasoning *SettingsProviderReasoningPayload       `json:"reasoning,omitzero"`
 }

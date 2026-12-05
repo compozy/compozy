@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { useSettingsPage } from "./use-settings-page";
 
 import {
@@ -51,10 +52,32 @@ export function useSettingsExtensionsPage() {
   const [draftOverride, setDraftOverride] = useState<PolicyConfig | undefined>();
   const draft = draftOverride ?? (envelope ? clonePolicy(envelope.config) : null);
   const isPolicyDirty = Boolean(envelope && draft && !samePolicy(envelope.config, draft));
-  const handleSavePolicy = () => {
+  const submitSavePolicy = (expectedRevision: string | undefined) => {
     if (!draft) return;
-    const body: SettingsUpdateHooksExtensionsRequest = { config: draft };
-    mutation.mutate(body);
+    const body: SettingsUpdateHooksExtensionsRequest = withExpectedRevision(
+      { config: draft },
+      expectedRevision
+    );
+    mutation.mutate(body, {
+      onSuccess: () => setDraftOverride(undefined),
+    });
+  };
+  const handleSavePolicy = () => {
+    submitSavePolicy(envelope?.revision);
+  };
+  const handleReloadPolicy = () => {
+    setDraftOverride(undefined);
+    mutation.reset();
+    void query.refetch();
+  };
+  const handleReapplyPolicy = () => {
+    if (!draft) return;
+    const fallbackRevision = isSettingsStaleError(mutation.error)
+      ? mutation.error.currentRevision
+      : undefined;
+    void query.refetch().then(result => {
+      submitSavePolicy(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+    });
   };
   return {
     canMutatePolicy: envelope?.transport_parity?.settings_http !== false,
@@ -65,10 +88,13 @@ export function useSettingsExtensionsPage() {
       if (envelope) setDraftOverride(clonePolicy(envelope.config));
       mutation.reset();
     },
+    handleReloadPolicy,
+    handleReapplyPolicy,
     handleRetry: () => void query.refetch(),
     handleSavePolicy,
     isLoading: query.isLoading,
     isPolicyDirty,
+    isPolicyConflict: isSettingsStaleError(mutation.error),
     isSavingPolicy: mutation.isPending,
     policyWarnings: mutation.data?.warnings,
     restart: page.restart,

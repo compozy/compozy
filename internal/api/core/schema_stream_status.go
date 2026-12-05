@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"runtime"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/observe"
@@ -69,6 +70,7 @@ func (h *BaseHandlers) daemonStatusPayload(
 		HTTPHost:       h.Config.HTTP.Host,
 		HTTPPort:       httpPort,
 		UserHomeDir:    h.daemonUserHomeDir(),
+		OS:             runtime.GOOS,
 		ActiveSessions: activeSessions,
 		TotalSessions:  totalSessions,
 		Version:        version,

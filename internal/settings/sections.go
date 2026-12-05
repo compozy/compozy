@@ -64,11 +64,18 @@ func (s *service) GetSection(ctx context.Context, req SectionRequest) (SectionEn
 	if err := s.populateSectionEnvelope(ctx, &envelope, &cfg, resolved); err != nil {
 		return SectionEnvelope{}, err
 	}
+	envelope.Revision = sectionRevision(envelope)
 
 	return envelope, nil
 }
 
 func (s *service) UpdateSection(ctx context.Context, req SectionUpdateRequest) (MutationResult, error) {
+	s.sectionWriteMu.Lock()
+	defer s.sectionWriteMu.Unlock()
+
+	if err := s.verifySectionExpectedRevision(ctx, req); err != nil {
+		return MutationResult{}, err
+	}
 	if req.Section == SectionSkills {
 		if req.Skills == nil && req.SkillSourcesOverride == nil {
 			return MutationResult{}, validationError(errors.New("settings: skills section payload is required"))

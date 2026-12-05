@@ -4,6 +4,7 @@ import { useProfileReadScope } from "@/systems/profiles";
 import { useProviderUsage } from "@/systems/provider-usage";
 import { isProviderEnabled } from "@/systems/providers";
 
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { providerLogoKey } from "../lib/provider-logo-key";
 import {
   PROVIDER_USAGE_COLLECTOR_IDS,
@@ -94,6 +95,26 @@ export function useSettingsProviderUsagePage() {
   const isDirty =
     envelope !== null && draft !== null && !sameProviderUsageConfig(envelope.config, draft);
 
+  const submitSave = (expectedRevision: string | undefined) => {
+    if (draft === null || !isDirty) return;
+    mutation.mutate(
+      {
+        body: withExpectedRevision({ config: draft }, expectedRevision),
+        collectionProfile: profile,
+      },
+      {
+        onSuccess: result => {
+          setDraftOverride(null);
+          setLastAppliedLabel(
+            result.restart_required
+              ? "Saved · restart required to apply"
+              : "Saved · applied immediately"
+          );
+        },
+      }
+    );
+  };
+
   return {
     // One loading area: the section and the provider list its rows come from arrive together, so
     // the Providers group is never inserted into a page that has already rendered.
@@ -108,28 +129,31 @@ export function useSettingsProviderUsagePage() {
     setDraft: (next: ProviderUsageSettingsConfig) => setDraftOverride(next),
     isDirty,
     isSaving: mutation.isPending,
+    isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: mutation.error instanceof Error ? mutation.error.message : null,
     warnings: mutation.data?.warnings,
     lastAppliedLabel,
     restart: page.restart,
-    handleReset: () => setDraftOverride(null),
+    handleReset: () => {
+      setDraftOverride(null);
+      mutation.reset();
+    },
+    handleReloadLatest: () => {
+      setDraftOverride(null);
+      mutation.reset();
+      void query.refetch();
+    },
+    handleReapply: () => {
+      if (draft === null || !isDirty) return;
+      const fallbackRevision = isSettingsStaleError(mutation.error)
+        ? mutation.error.currentRevision
+        : undefined;
+      void query.refetch().then(result => {
+        submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+      });
+    },
     handleRetry: () => void query.refetch(),
     handleRetryProviders: () => void providersQuery.refetch(),
-    handleSave: () => {
-      if (draft === null || !isDirty) return;
-      mutation.mutate(
-        { body: { config: draft }, collectionProfile: profile },
-        {
-          onSuccess: result => {
-            setDraftOverride(null);
-            setLastAppliedLabel(
-              result.restart_required
-                ? "Saved · restart required to apply"
-                : "Saved · applied immediately"
-            );
-          },
-        }
-      );
-    },
+    handleSave: () => submitSave(envelope?.revision),
   };
 }

@@ -148,4 +148,64 @@ describe("useSettingsAutomationPage", () => {
     });
     expect(updateSettingsAutomation).toHaveBeenCalled();
   });
+
+  it("Should send expected_revision, detect 409 settings_stale, and reapply with latest revision", async () => {
+    vi.mocked(getSettingsAutomation)
+      .mockResolvedValueOnce({ ...automationEnvelope, revision: "sha256:rev-1" })
+      .mockResolvedValueOnce({
+        ...automationEnvelope,
+        revision: "sha256:rev-2",
+        config: { ...automationEnvelope.config, timezone: "Europe/London" },
+      });
+
+    const staleError = Object.assign(
+      new Error("Settings changed since you last loaded this section."),
+      {
+        status: 409,
+        code: "settings_stale",
+        currentRevision: "sha256:rev-2",
+      }
+    );
+    vi.mocked(updateSettingsAutomation).mockRejectedValueOnce(staleError).mockResolvedValueOnce({
+      section: "automation",
+      scope: "user",
+      revision: "sha256:rev-3",
+      applied: true,
+      active_config_hash: "sha256:test-active",
+      active_generation: 2,
+      apply_record_id: "cfg_apply_test_2",
+      lifecycle: "live",
+      next_action: "none",
+      restart_required: false,
+      write_target: "global-config",
+    });
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsAutomationPage(), { wrapper });
+
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:rev-1"));
+
+    act(() => {
+      result.current.setDraft({ ...automationEnvelope.config, max_concurrent_jobs: 9 });
+    });
+    act(() => {
+      result.current.handleSave();
+    });
+
+    await waitFor(() => expect(result.current.isSaveConflict).toBe(true));
+    expect(updateSettingsAutomation).toHaveBeenNthCalledWith(1, {
+      config: { ...automationEnvelope.config, max_concurrent_jobs: 9 },
+      expected_revision: "sha256:rev-1",
+    });
+
+    act(() => {
+      result.current.handleReapply();
+    });
+
+    await waitFor(() => expect(result.current.isSaveConflict).toBe(false));
+    expect(updateSettingsAutomation).toHaveBeenNthCalledWith(2, {
+      config: { ...automationEnvelope.config, max_concurrent_jobs: 9 },
+      expected_revision: "sha256:rev-2",
+    });
+  });
 });

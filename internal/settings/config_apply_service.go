@@ -36,21 +36,31 @@ func (s *service) ApplySection(ctx context.Context, req SectionUpdateRequest) (A
 	configLifecycle := s.classifySectionApplyRequest(ctx, req)
 	result, err := s.UpdateSection(ctx, req)
 	if err != nil {
+		if _, ok := errors.AsType[*StaleRevisionError](err); ok {
+			return ApplyResult{}, err
+		}
 		return s.recordFailedApply(ctx, req.Section, req.Scope, req.WorkspaceID, configLifecycle, err)
 	}
-	if result.Section == SectionWindowManager && result.Scope == ScopeUser {
-		return s.recordWindowManagerSectionApply(ctx, result)
+	var applied ApplyResult
+	switch {
+	case result.Section == SectionWindowManager && result.Scope == ScopeUser:
+		applied, err = s.recordWindowManagerSectionApply(ctx, result)
+	case result.Section == SectionAttention:
+		applied, err = s.recordAttentionSectionApply(ctx, result)
+	case result.Section == SectionProviderUsage:
+		applied, err = s.recordProviderUsageSectionApply(ctx, result)
+	case result.Section == SectionShell:
+		applied, err = s.recordShellSectionApply(ctx, result)
+	default:
+		applied, err = s.recordMutationApply(ctx, result)
 	}
-	if result.Section == SectionAttention {
-		return s.recordAttentionSectionApply(ctx, result)
+	if err != nil {
+		return applied, err
 	}
-	if result.Section == SectionProviderUsage {
-		return s.recordProviderUsageSectionApply(ctx, result)
+	if updated, revErr := s.GetSection(ctx, req.SectionRequest); revErr == nil {
+		applied.Revision = updated.Revision
 	}
-	if result.Section == SectionShell {
-		return s.recordShellSectionApply(ctx, result)
-	}
-	return s.recordMutationApply(ctx, result)
+	return applied, nil
 }
 
 // ApplyCollectionItem persists a collection upsert through the config apply lifecycle.

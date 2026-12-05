@@ -146,6 +146,7 @@ type SettingsApplyNextAction string
 type SettingsApplyResponse struct {
 	Section          SettingsApplyTargetName       `json:"section,omitempty"`
 	Scope            SettingsScopeKind             `json:"scope,omitempty"`
+	Revision         string                        `json:"revision,omitempty"`
 	WriteTarget      SettingsWriteTargetKind       `json:"write_target,omitempty"`
 	WorkspaceID      string                        `json:"workspace_id,omitempty"`
 	Profile          string                        `json:"profile,omitempty"`
@@ -179,6 +180,7 @@ type SettingsAttentionPayload struct {
 type SettingsAttentionResponse struct {
 	Section         SettingsSectionName        `json:"section"`
 	Scope           SettingsLayeredScopeKind   `json:"scope"`
+	Revision        string                     `json:"revision,omitempty"`
 	WorkspaceID     string                     `json:"workspace_id,omitempty"`
 	Profile         string                     `json:"profile,omitempty"`
 	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
@@ -198,6 +200,7 @@ type SettingsAutomationConfigPayload struct {
 type SettingsAutomationResponse struct {
 	Section         SettingsSectionName              `json:"section"`
 	Scope           SettingsUserScopeKind            `json:"scope"`
+	Revision        string                           `json:"revision,omitempty"`
 	AvailableScopes []SettingsUserScopeKind          `json:"available_scopes"`
 	Config          SettingsAutomationConfigPayload  `json:"config"`
 	Runtime         SettingsAutomationRuntimePayload `json:"runtime"`
@@ -228,6 +231,7 @@ type SettingsBusyInputPayload struct {
 type SettingsCmdPaletteResponse struct {
 	Section              SettingsSectionName        `json:"section"`
 	Scope                SettingsLayeredScopeKind   `json:"scope"`
+	Revision             string                     `json:"revision,omitempty"`
 	WorkspaceID          string                     `json:"workspace_id,omitempty"`
 	Profile              string                     `json:"profile,omitempty"`
 	AvailableScopes      []SettingsLayeredScopeKind `json:"available_scopes"`
@@ -382,6 +386,7 @@ type SettingsGeneralConfigPayload struct {
 type SettingsGeneralResponse struct {
 	Section         SettingsSectionName           `json:"section"`
 	Scope           SettingsUserScopeKind         `json:"scope"`
+	Revision        string                        `json:"revision,omitempty"`
 	AvailableScopes []SettingsUserScopeKind       `json:"available_scopes"`
 	ConfigPaths     SettingsConfigPathsPayload    `json:"config_paths"`
 	Config          SettingsGeneralConfigPayload  `json:"config"`
@@ -431,15 +436,4 @@ type SettingsHookItemPayload struct {
 	Name           string                         `json:"name"`
 	Declaration    SettingsHookDeclarationPayload `json:"declaration"`
 	SourceMetadata SettingsSourceMetadataPayload  `json:"source_metadata"`
-}
-
-// SettingsHooksExtensionsResponse is a daemon API value.
-type SettingsHooksExtensionsResponse struct {
-	Section         SettingsSectionName                 `json:"section"`
-	Scope           SettingsUserScopeKind               `json:"scope"`
-	AvailableScopes []SettingsUserScopeKind             `json:"available_scopes"`
-	Hooks           []SettingsHookItemPayload           `json:"hooks,omitempty"`
-	Config          SettingsExtensionsConfigPayload     `json:"config"`
-	Installed       []SettingsInstalledExtensionPayload `json:"installed,omitempty"`
-	TransportParity SettingsTransportParityPayload      `json:"transport_parity"`
 }

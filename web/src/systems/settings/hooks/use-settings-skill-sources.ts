@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { SettingsApiError, type SettingsErrorDetail } from "../adapters/settings-api-error";
+import { withExpectedRevision } from "../lib/revision";
 import {
   addSkillSourceEntry,
   removeSkillSourceEntry,
@@ -168,7 +169,11 @@ export function useSettingsSkillSources(
     const config = skillsSourcesConfig(baseline, draft);
     input.onSaveRequested({
       baseline: config,
-      execute: () => sourcesMutation.mutateAsync({ body: { config }, filter }),
+      execute: () =>
+        sourcesMutation.mutateAsync({
+          body: withExpectedRevision({ config }, envelope?.revision),
+          filter,
+        }),
       label: APPLIED_LABEL,
     });
   };
@@ -182,7 +187,11 @@ export function useSettingsSkillSources(
     if (Object.keys(override).length === 0) return;
     input.onSaveRequested({
       baseline: skillsSourcesConfig(baseline, draft),
-      execute: () => sourcesMutation.mutateAsync({ body: { override }, filter }),
+      execute: () =>
+        sourcesMutation.mutateAsync({
+          body: withExpectedRevision({ override }, envelope?.revision),
+          filter,
+        }),
       label: APPLIED_LABEL,
     });
   };
@@ -190,7 +199,10 @@ export function useSettingsSkillSources(
   const restoreInherited = (key: SkillSourceKey) => {
     if (envelope === null || readOnly || !workspaceScope || inheritMutation.isPending) return;
     void inheritMutation
-      .mutateAsync({ body: { override: { [key]: null } }, filter })
+      .mutateAsync({
+        body: withExpectedRevision({ override: { [key]: null } }, envelope.revision),
+        filter,
+      })
       .then(() => setArmed(key, false))
       .catch(() => {
         // The mutation's error state carries the failure; nothing was applied.

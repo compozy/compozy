@@ -23,6 +23,7 @@ export function SkillsSettingsPage() {
   const policySaveState = useSettingsSaveBarState({
     isDirty: page.isPolicyDirty,
     isSaving: page.isSavingPolicy,
+    isConflict: page.isPolicyConflict,
     error: page.savePolicyError,
     warnings: page.policyWarnings,
     lastAppliedLabel: page.lastPolicyLabel,
@@ -107,6 +108,8 @@ function SkillsSettingsContent({
       saveBar={
         isPersonalPolicyScope ? (
           <SettingsSaveBar
+            onReapply={page.handleReapplyPolicy}
+            onReload={page.handleReloadPolicy}
             onReset={page.handleResetPolicy}
             onSave={page.handleSavePolicy}
             slug="skills"

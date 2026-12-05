@@ -4,6 +4,26 @@ package client
 
 import "time"
 
+// SettingsUpdateApplyStatus is a daemon API value.
+type SettingsUpdateApplyStatus string
+
+// SettingsUpdateCancelResponse is a daemon API value.
+type SettingsUpdateCancelResponse struct {
+	Status      SettingsUpdateStatusKind     `json:"status"`
+	OperationID string                       `json:"operation_id,omitempty"`
+	Message     string                       `json:"message"`
+	Holder      *SettingsUpdateHolderPayload `json:"holder,omitzero"`
+}
+
+// SettingsUpdateHolderPayload is a daemon API value.
+type SettingsUpdateHolderPayload struct {
+	PID                int                 `json:"pid"`
+	PIDStartTime       time.Time           `json:"pid_start_time"`
+	Surface            SettingsUpdateActor `json:"surface"`
+	ExecutorGeneration string              `json:"executor_generation"`
+	LeaseExpiresAt     time.Time           `json:"lease_expires_at"`
+}
+
 // SettingsUpdateInstallMethod is a daemon API value.
 type SettingsUpdateInstallMethod string
 
@@ -138,6 +158,7 @@ type SettingsWindowManagerGapsPayload struct {
 type SettingsWindowManagerMutationResponse struct {
 	Section            SettingsSectionName                      `json:"section"`
 	Scope              SettingsWorkspaceScopeKind               `json:"scope"`
+	Revision           string                                   `json:"revision,omitempty"`
 	WorkspaceID        string                                   `json:"workspace_id,omitempty"`
 	AvailableScopes    []SettingsWorkspaceScopeKind             `json:"available_scopes"`
 	Config             SettingsWindowManagerConfigPayload       `json:"config"`
@@ -155,6 +176,7 @@ type SettingsWindowManagerMutationResponse struct {
 type SettingsWindowManagerResponse struct {
 	Section            SettingsSectionName                      `json:"section"`
 	Scope              SettingsWorkspaceScopeKind               `json:"scope"`
+	Revision           string                                   `json:"revision,omitempty"`
 	WorkspaceID        string                                   `json:"workspace_id,omitempty"`
 	AvailableScopes    []SettingsWorkspaceScopeKind             `json:"available_scopes"`
 	Config             SettingsWindowManagerConfigPayload       `json:"config"`
@@ -419,29 +441,4 @@ type SpawnNewWorktreeRequest struct {
 	Name    string `json:"name,omitempty"`
 	BaseRef string `json:"base_ref,omitempty"`
 	Branch  string `json:"branch,omitempty"`
-}
-
-// SpawnPermissionPolicyPayload is a daemon API value.
-type SpawnPermissionPolicyPayload struct {
-	Tools          []string `json:"tools"`
-	Skills         []string `json:"skills"`
-	MCPServers     []string `json:"mcp_servers"`
-	WorkspacePaths []string `json:"workspace_paths"`
-}
-
-// SpawnPermissionRequestPayload is a daemon API value.
-type SpawnPermissionRequestPayload struct {
-	Tools          []string `json:"tools,omitzero"`
-	Skills         []string `json:"skills,omitzero"`
-	MCPServers     []string `json:"mcp_servers,omitzero"`
-	WorkspacePaths []string `json:"workspace_paths,omitzero"`
-}
-
-// SpawnPromptPayload is a daemon API value.
-type SpawnPromptPayload struct {
-	MessageID       string `json:"message_id"`
-	Status          string `json:"status"`
-	ReplyWatchID    string `json:"reply_watch_id,omitempty"`
-	ReplyWatchState string `json:"reply_watch_state,omitempty"`
-	Error           string `json:"error,omitempty"`
 }

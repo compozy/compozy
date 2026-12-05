@@ -17,6 +17,7 @@ export function RolesSettingsPage() {
     isDirty: page.isDirty,
     isInvalid: page.isInvalid,
     isSaving: page.isSaving,
+    isConflict: page.isSaveConflict,
     error: page.saveError,
     warnings: page.warnings,
     lastAppliedLabel: page.lastAppliedLabel,
@@ -56,6 +57,8 @@ export function RolesSettingsPage() {
           state={saveBarState}
           onSave={page.handleSave}
           onReset={page.handleReset}
+          onReload={page.handleReloadLatest}
+          onReapply={page.handleReapply}
         />
       }
       width="wide"

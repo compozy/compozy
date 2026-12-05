@@ -38,6 +38,7 @@ export function AutomationSettingsPage() {
     isDirty: page.isDirty,
     isInvalid,
     isSaving: page.isSaving,
+    isConflict: page.isSaveConflict,
     error: page.saveError,
     warnings: page.warnings,
     lastAppliedLabel: page.lastAppliedLabel,
@@ -73,6 +74,8 @@ export function AutomationSettingsPage() {
           state={saveBarState}
           onSave={page.handleSave}
           onReset={page.handleReset}
+          onReload={page.handleReloadLatest}
+          onReapply={page.handleReapply}
         />
       }
       slug="automation"

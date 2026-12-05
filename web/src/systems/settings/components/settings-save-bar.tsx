@@ -9,6 +9,8 @@ interface SettingsSaveBarProps {
   state: SettingsSaveBarState;
   onSave: () => void;
   onReset: () => void;
+  onReload?: () => void;
+  onReapply?: () => void;
   className?: string;
 }
 
@@ -28,6 +30,7 @@ function messageFor(state: Exclude<SettingsSaveBarState, { kind: "idle" }>): str
       return "Resolve validation errors before saving";
     case "saving":
       return "Saving…";
+    case "conflict":
     case "error":
     case "saved":
     case "warning":
@@ -37,12 +40,21 @@ function messageFor(state: Exclude<SettingsSaveBarState, { kind: "idle" }>): str
 
 /** Pure save-state renderer. Mutation and saved-flash orchestration live in route hooks. */
 /** Render save status and only the recovery actions allowed by the owning editor. */
-function SettingsSaveBar({ slug, state, onSave, onReset, className }: SettingsSaveBarProps) {
+function SettingsSaveBar({
+  slug,
+  state,
+  onSave,
+  onReset,
+  onReload,
+  onReapply,
+  className,
+}: SettingsSaveBarProps) {
   if (state.kind === "idle") return null;
 
   const isDirty = state.kind === "dirty" || state.kind === "invalid";
   const isSaving = state.kind === "saving";
-  const isError = state.kind === "error";
+  const isConflict = state.kind === "conflict";
+  const isError = state.kind === "error" || isConflict;
   const warnings = warningsFor(state);
   const liveRegion = isError ? "assertive" : "polite";
   const dotTone = state.kind === "saved" ? "success" : "warning";
@@ -64,12 +76,19 @@ function SettingsSaveBar({ slug, state, onSave, onReset, className }: SettingsSa
           {isSaving ? (
             <Spinner className="size-3 shrink-0 text-warning" />
           ) : isError ? (
-            <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
+            <AlertCircle
+              aria-hidden="true"
+              className={cn("size-3.5 shrink-0", isConflict ? "text-warning" : "text-destructive")}
+            />
           ) : (
             <Pill.Dot className="size-settings-save-dot" tone={dotTone} />
           )}
           <span
-            className={cn("min-w-0 break-words", isError && "text-destructive")}
+            className={cn(
+              "min-w-0 break-words",
+              state.kind === "error" && "text-destructive",
+              isConflict && "text-warning"
+            )}
             data-testid={`settings-page-${slug}-save-message`}
           >
             {messageFor(state)}
@@ -83,25 +102,51 @@ function SettingsSaveBar({ slug, state, onSave, onReset, className }: SettingsSa
             </span>
           ) : null}
         </span>
-        <Button
-          data-testid={`settings-page-${slug}-reset`}
-          disabled={!(isDirty || (state.kind === "error" && state.canDiscard)) || isSaving}
-          onClick={onReset}
-          size="sm"
-          type="button"
-          variant="ghost"
-        >
-          Discard
-        </Button>
-        <Button
-          data-testid={`settings-page-${slug}-save`}
-          disabled={state.kind !== "dirty" && !(state.kind === "error" && state.canRetry)}
-          onClick={onSave}
-          size="sm"
-          type="button"
-        >
-          Save changes
-        </Button>
+        {isConflict ? (
+          <>
+            <Button
+              data-testid={`settings-page-${slug}-reload`}
+              disabled={state.canReload === false || isSaving}
+              onClick={onReload ?? onReset}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              Reload latest
+            </Button>
+            <Button
+              data-testid={`settings-page-${slug}-reapply`}
+              disabled={!state.canReapply || isSaving}
+              onClick={onReapply ?? onSave}
+              size="sm"
+              type="button"
+            >
+              Reapply changes
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              data-testid={`settings-page-${slug}-reset`}
+              disabled={!(isDirty || (state.kind === "error" && state.canDiscard)) || isSaving}
+              onClick={onReset}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              Discard
+            </Button>
+            <Button
+              data-testid={`settings-page-${slug}-save`}
+              disabled={state.kind !== "dirty" && !(state.kind === "error" && state.canRetry)}
+              onClick={onSave}
+              size="sm"
+              type="button"
+            >
+              Save changes
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useState, type SetStateAction } from "react";
 
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { useSettingsPage } from "./use-settings-page";
 
 import {
@@ -36,13 +37,18 @@ export function useSettingsObservabilityPage() {
     if (envelope) {
       setDraft(envelope.config);
     }
+    mutation.reset();
   };
 
-  const handleSave = () => {
+  const submitSave = (expectedRevision: string | undefined) => {
     if (!draft) return;
-    const body: SettingsUpdateObservabilityRequest = { config: draft };
+    const body: SettingsUpdateObservabilityRequest = withExpectedRevision(
+      { config: draft },
+      expectedRevision
+    );
     mutation.mutate(body, {
       onSuccess: result => {
+        setDraftOverride(undefined);
         setLastAppliedLabel(
           result.restart_required
             ? "Saved · restart required to apply"
@@ -52,6 +58,27 @@ export function useSettingsObservabilityPage() {
     });
   };
 
+  const handleSave = () => {
+    submitSave(envelope?.revision);
+  };
+
+  const handleReloadLatest = () => {
+    setDraftOverride(undefined);
+    mutation.reset();
+    void query.refetch();
+  };
+
+  const handleReapply = () => {
+    if (!draft) return;
+    const fallbackRevision = isSettingsStaleError(mutation.error)
+      ? mutation.error.currentRevision
+      : undefined;
+    void query.refetch().then(result => {
+      submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+    });
+  };
+
+  const isSaveConflict = isSettingsStaleError(mutation.error);
   const saveError =
     mutation.error instanceof SettingsApiError
       ? mutation.error.message
@@ -72,7 +99,10 @@ export function useSettingsObservabilityPage() {
     isDirty,
     handleReset,
     handleSave,
+    handleReloadLatest,
+    handleReapply,
     isSaving: mutation.isPending,
+    isSaveConflict,
     saveError,
     warnings: mutation.data?.warnings,
     lastAppliedLabel,

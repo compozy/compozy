@@ -232,6 +232,7 @@ type ShellScopeRevisionStore interface {
 }
 
 type service struct {
+	sectionWriteMu              sync.Mutex
 	mcpMutationMu               sync.Mutex
 	mcpProbeMu                  sync.RWMutex
 	mcpProbeGeneration          uint64
