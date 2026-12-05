@@ -376,7 +376,8 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(cleared).toBe(false);
     const refusal = vi.mocked(toast.error).mock.calls.at(-1);
     expect(refusal?.[0]).toBe("Files can't go to another agent yet. Send the message alone.");
-    const action = (refusal?.[1] as { action?: { label: string; onClick: () => void } }).action;
+    const options = refusal?.[1] as { action?: { label: string; onClick: () => void } } | undefined;
+    const action = options?.action;
     expect(action?.label).toBe("Open new session");
     act(() => action?.onClick());
     await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
