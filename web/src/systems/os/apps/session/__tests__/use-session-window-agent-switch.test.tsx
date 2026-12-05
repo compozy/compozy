@@ -1,9 +1,10 @@
 // Suite: composer agent switch
 // Invariant: choosing another on-demand agent in a session window's composer makes the next send
-// continue this session with that agent and the typed text, and the new session replaces this one
-// in the window; the source gets no prompt. Choosing the session's own agent disarms the switch,
-// `/side` keeps first claim, files are refused, a retry of the same send replays its key, and the
-// switch is absent where Continue is (remote, always-on main, archived, non-user sessions).
+// continue this session with that agent and the typed text plus any staged terminal quote, and the
+// new session replaces this one in the window; the source gets no prompt. Choosing the session's
+// own agent disarms the switch, `/side` keeps first claim, files are refused even without text, a
+// retry of the same send replays its key, a session created before a refusal stays reachable, and
+// the switch is absent where Continue is (remote, always-on main, archived, non-user sessions).
 // Owning layer: `useSessionWindowAgentSwitch` over `useSessionComposerAgentSwitch` and MSW.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -16,6 +17,11 @@ import type { ComputerId } from "@/lib/computer-scope";
 import type { AgentPayload } from "@/systems/agent";
 import { createMswFetch } from "@/test/msw-fetch";
 import type { ContinueSessionRequest } from "@/systems/session/adapters/session-derive-api";
+import {
+  discardSessionTerminalQuote,
+  peekSessionTerminalQuote,
+  stageSessionTerminalQuote,
+} from "@/systems/session/lib/session-terminal-quote";
 import {
   continuedSessionFixture,
   deriveAgentsFixture,
@@ -95,6 +101,7 @@ describe("useSessionWindowAgentSwitch", () => {
   });
 
   afterEach(() => {
+    discardSessionTerminalQuote(source.id);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -120,7 +127,6 @@ describe("useSessionWindowAgentSwitch", () => {
     act(() => result.current.agentSwitch.selectAgent("codex"));
     expect(result.current.agentSwitch.target).toBe("codex");
     expect(result.current.submitInterceptor.claims("  Implement the spec  ")).toBe(true);
-    expect(result.current.submitInterceptor.claims("   ")).toBe(false);
 
     let cleared: boolean | undefined;
     await act(async () => {
@@ -162,27 +168,126 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(sent).toHaveLength(0);
   });
 
-  it("Should keep the text and create nothing when the send carries files", async () => {
+  it.each([
+    ["with text", "Review this"],
+    ["without text", ""],
+  ])(
+    "Should keep the draft and create nothing when the send carries files %s",
+    async (_label, text) => {
+      const sent: ContinueSessionRequest[] = [];
+      const { result, openInThisWindow } = renderSwitch({
+        onContinue: request => sent.push(request),
+      });
+
+      act(() => result.current.agentSwitch.selectAgent("codex"));
+      expect(result.current.submitInterceptor.claims(text)).toBe(true);
+      let cleared: boolean | undefined;
+      await act(async () => {
+        cleared = await result.current.submitInterceptor.submit({ text, attachmentCount: 1 });
+      });
+
+      expect(cleared).toBe(false);
+      expect(sent).toHaveLength(0);
+      expect(openInThisWindow).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith(
+        "Files can't go to another agent yet. Send the message alone."
+      );
+    }
+  );
+
+  it("Should carry a staged terminal quote into the new session and drop it once the switch lands", async () => {
     const sent: ContinueSessionRequest[] = [];
+    const child = continuedSessionFixture(source, "codex");
     const { result, openInThisWindow } = renderSwitch({
+      result: deriveResultFixture(child),
       onContinue: request => sent.push(request),
     });
+    stageSessionTerminalQuote({
+      sessionId: source.id,
+      terminalId: "term-1",
+      fromLine: 3,
+      lines: ["panic: nil map write"],
+    });
+
+    act(() => result.current.agentSwitch.selectAgent("codex"));
+    expect(result.current.submitInterceptor.claims("")).toBe(true);
+    let cleared: boolean | undefined;
+    await act(async () => {
+      cleared = await result.current.submitInterceptor.submit({
+        text: "Fix this",
+        attachmentCount: 0,
+      });
+    });
+
+    expect(cleared).toBe(true);
+    expect(sent[0]?.message).toContain("panic: nil map write");
+    expect(sent[0]?.message).toContain("Fix this");
+    expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(child);
+    expect(peekSessionTerminalQuote(source.id)).toBeNull();
+  });
+
+  it("Should send nothing when the armed composer holds no text, quote, or files", async () => {
+    const sent: ContinueSessionRequest[] = [];
+    const { result } = renderSwitch({ onContinue: request => sent.push(request) });
 
     act(() => result.current.agentSwitch.selectAgent("codex"));
     let cleared: boolean | undefined;
     await act(async () => {
-      cleared = await result.current.submitInterceptor.submit({
-        text: "Review this",
-        attachmentCount: 1,
-      });
+      cleared = await result.current.submitInterceptor.submit({ text: "  ", attachmentCount: 0 });
     });
 
     expect(cleared).toBe(false);
     expect(sent).toHaveLength(0);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("Should keep a session created before a refusal reachable through later refusals", async () => {
+    const sent: ContinueSessionRequest[] = [];
+    const child = continuedSessionFixture(source, "codex");
+    const { result, openInThisWindow } = renderSwitch({
+      result: [
+        {
+          status: 422,
+          error: 'acp: model "gone" is unavailable',
+          code: "model_unavailable",
+          child_session_id: child.id,
+        },
+        {
+          status: 409,
+          error: "idempotency key was used with a different request",
+          code: "idempotency_conflict",
+        },
+      ],
+      committedChild: child,
+      onContinue: request => sent.push(request),
+    });
+
+    act(() => result.current.agentSwitch.selectAgent("codex"));
+    for (const text of ["Implement", "Implement the spec"]) {
+      let cleared: boolean | undefined;
+      await act(async () => {
+        cleared = await result.current.submitInterceptor.submit({ text, attachmentCount: 0 });
+      });
+      expect(cleared).toBe(false);
+    }
+
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.idempotency_key).toBe(sent[0]?.idempotency_key);
     expect(openInThisWindow).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(
-      "Files can't go to another agent yet. Send the message alone."
-    );
+    const refusal = vi.mocked(toast.error).mock.calls.at(-1);
+    expect(refusal?.[0]).toBe("idempotency key was used with a different request");
+    const options = refusal?.[1] as {
+      description?: string;
+      action?: { label: string; onClick: () => void };
+    };
+    expect(options.description).toBe("The new session was already created.");
+    expect(options.action?.label).toBe("Open new session");
+
+    act(() => options.action?.onClick());
+
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
+    expect(openInThisWindow.mock.calls[0]?.[0].id).toBe(child.id);
+    expect(result.current.agentSwitch.target).toBeNull();
   });
 
   it("Should keep the text on a refusal and replay the same key when the same send is retried", async () => {

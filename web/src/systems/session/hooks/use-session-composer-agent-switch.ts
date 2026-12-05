@@ -1,15 +1,27 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useSelector, useStore } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
-import { use, useState } from "react";
+import { use } from "react";
 
 import { AgentIdentityScopeContext, useAgents } from "@/systems/agent";
 
-import type { ContinueSessionRequest } from "../adapters/session-derive-api";
+import {
+  SessionDeriveCommittedError,
+  type ContinueSessionRequest,
+} from "../adapters/session-derive-api";
+import { sessionDetailOptions } from "../lib/query-options";
 import {
   SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED,
+  SESSION_COMPOSER_SWITCH_COMMITTED,
   SESSION_COMPOSER_SWITCH_FAILED,
+  SESSION_COMPOSER_SWITCH_OPEN_CHILD,
+  SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED,
   sessionComposerSwitchAgents,
   sessionComposerSwitchTarget,
 } from "../lib/session-composer-agent-switch";
+import { discardSessionTerminalQuote } from "../lib/session-terminal-quote";
+import { composeSessionPromptWithTerminalQuote } from "../lib/session-terminal-quote-prompt";
+import { sessionComposerAgentSwitchLogic } from "../stores/session-composer-agent-switch-store";
 import type { SessionPayload } from "../types";
 import {
   sessionDeriveFailureText,
@@ -26,26 +38,21 @@ export interface UseSessionComposerAgentSwitchInput {
   openInThisWindow: (child: SessionPayload) => void;
 }
 
-interface ArmedSwitch {
-  sessionId: string;
-  agentName: string;
-  /** One key per armed switch, kept across failures like the Continue dialog's. */
-  idempotencyKey: string;
-}
-
 function newIdempotencyKey(): string {
   return `web-composer-switch-${globalThis.crypto.randomUUID()}`;
 }
 
 /**
  * The composer's agent picker. Choosing another agent arms a switch: the next send continues this
- * session with that agent and the typed message as its first message (`POST …/continue`), and the
- * new session opens in this window. This session stays unchanged, as with "Continue with another
- * agent…". Choosing this session's agent again disarms the switch.
+ * session with that agent (`POST …/continue`), and the new session opens in this window. The
+ * message is the typed text with any staged terminal quote. This session stays unchanged, as with
+ * "Continue with another agent…". Choosing this session's agent again disarms the switch.
  *
  * Each armed switch keeps one idempotency key across failures, as the dialog does: a retry after a
  * lost response replays, and a retry after a failure that followed the commit completes that same
- * session instead of creating a second one. Arming again takes a new key.
+ * session instead of creating a second one. Arming again takes a new key. A refusal after the
+ * commit keeps the created session reachable from the refusal toast, as the dialog keeps it
+ * reachable from its own footer.
  */
 export function useSessionComposerAgentSwitch({
   session,
@@ -58,12 +65,54 @@ export function useSessionComposerAgentSwitch({
     enabled: offered,
     profile: owner.profile ?? undefined,
   });
-  const [chosen, setChosen] = useState<ArmedSwitch | null>(null);
+  const store = useStore(sessionComposerAgentSwitchLogic);
+  const armed = useSelector(store, snapshot => snapshot.context.armed);
+  const queryClient = useQueryClient();
   const mutation = useSessionContinue();
   const abort = useSessionDeriveAbort();
 
-  const target = offered ? sessionComposerSwitchTarget(chosen, session) : null;
+  const target = offered ? sessionComposerSwitchTarget(armed, session) : null;
   const agents = offered ? sessionComposerSwitchAgents(catalog.data ?? [], session.agent_name) : [];
+
+  const land = (child: SessionPayload) => {
+    store.trigger.switchLanded();
+    openInThisWindow(child);
+  };
+
+  const openCommittedChild = async (childSessionId: string) => {
+    try {
+      land(await queryClient.fetchQuery(sessionDetailOptions(workspaceId, childSessionId)));
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED
+      );
+    }
+  };
+
+  const refuse = (error: unknown, committedChildId: string | null) => {
+    let childSessionId = committedChildId;
+    if (error instanceof SessionDeriveCommittedError) {
+      store.trigger.childCommitted({ childSessionId: error.childSessionId });
+      childSessionId ??= error.childSessionId;
+    }
+    const failure = error instanceof Error ? sessionDeriveFailureText(error) : "";
+    if (failure === null) return;
+    const message = failure || SESSION_COMPOSER_SWITCH_FAILED;
+    if (!childSessionId) {
+      toast.error(message);
+      return;
+    }
+    const childId = childSessionId;
+    toast.error(message, {
+      description: SESSION_COMPOSER_SWITCH_COMMITTED,
+      action: {
+        label: SESSION_COMPOSER_SWITCH_OPEN_CHILD,
+        onClick: () => void openCommittedChild(childId),
+      },
+    });
+  };
 
   const submit = async ({
     text,
@@ -72,17 +121,17 @@ export function useSessionComposerAgentSwitch({
     text: string;
     attachmentCount: number;
   }): Promise<boolean> => {
-    const agentName = target;
-    const message = text.trim();
-    if (!agentName || !chosen || message === "") return false;
+    if (!target || !armed) return false;
     if (attachmentCount > 0) {
       toast.error(SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED);
       return false;
     }
+    const message = composeSessionPromptWithTerminalQuote(session.id, text.trim()).trim();
+    if (message === "") return false;
     const request: ContinueSessionRequest = {
-      agent_name: agentName,
+      agent_name: target,
       message,
-      idempotency_key: chosen.idempotencyKey,
+      idempotency_key: armed.idempotencyKey,
     };
     try {
       const result = await mutation.mutateAsync({
@@ -96,12 +145,11 @@ export function useSessionComposerAgentSwitch({
         toast.error(SESSION_COMPOSER_SWITCH_FAILED);
         return false;
       }
-      setChosen(null);
-      openInThisWindow(child);
+      discardSessionTerminalQuote(session.id);
+      land(child);
       return true;
     } catch (error) {
-      const failure = error instanceof Error ? sessionDeriveFailureText(error) : "";
-      if (failure !== null) toast.error(failure || SESSION_COMPOSER_SWITCH_FAILED);
+      refuse(error, armed.committedChildId);
       return false;
     }
   };
@@ -118,16 +166,18 @@ export function useSessionComposerAgentSwitch({
     isSwitching: mutation.isPending,
     selectAgent: (agentName: string | null) => {
       if (!agentName) return;
-      // Picking the armed agent again keeps its key.
-      setChosen(previous =>
-        previous?.sessionId === session.id && previous.agentName === agentName
-          ? previous
-          : { sessionId: session.id, agentName, idempotencyKey: newIdempotencyKey() }
-      );
+      store.trigger.agentChosen({
+        sessionId: session.id,
+        agentName,
+        idempotencyKey: newIdempotencyKey(),
+      });
     },
-    /** Composer submit interceptor: claims every non-empty send while a switch is armed. */
+    /**
+     * Composer submit interceptor: while a switch is armed it claims every send, so files and a
+     * staged terminal quote never reach this session behind the operator's back.
+     */
     submitInterceptor: {
-      claims: (text: string) => target !== null && text.trim() !== "",
+      claims: () => target !== null,
       submit,
     },
   };

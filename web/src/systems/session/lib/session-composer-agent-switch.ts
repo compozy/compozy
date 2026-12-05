@@ -6,6 +6,15 @@ import { isUserControllableSession } from "./session-running";
 /** Shown when a composer switch fails without a daemon message. */
 export const SESSION_COMPOSER_SWITCH_FAILED = "Couldn't start the new session.";
 
+/** A refusal after the commit: the new session exists, so the toast offers to open it. */
+export const SESSION_COMPOSER_SWITCH_COMMITTED = "The new session was already created.";
+
+/** The refusal toast's action, worded like the Continue dialog's. */
+export const SESSION_COMPOSER_SWITCH_OPEN_CHILD = "Open new session";
+
+/** Shown when opening the created session fails without a message. */
+export const SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED = "Couldn't open the new session.";
+
 /** The continue request carries text only, so files stay in the composer. */
 export const SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED =
   "Files can't go to another agent yet. Send the message alone.";
