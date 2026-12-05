@@ -36,7 +36,7 @@ export function useSessionWindowAgentSwitch({
   });
   const switchInterceptor = agentSwitch.submitInterceptor;
   const submitInterceptor: SessionComposerSubmitInterceptor = {
-    claims: text => sideChatInterceptor.claims(text) || switchInterceptor.claims(text),
+    claims: text => sideChatInterceptor.claims(text) || switchInterceptor.claims(),
     submit: submission =>
       sideChatInterceptor.claims(submission.text)
         ? sideChatInterceptor.submit(submission)
