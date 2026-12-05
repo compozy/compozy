@@ -50,3 +50,10 @@ Archive bar join/drop, per-card re-render isolation), `use-session-actions.test.
 3. Confirm an eligible lifecycle action remains available.
 4. Run the action. Confirm each computer applies it to its own card.
 5. Change the computer scope or layout. Confirm the board clears the selection.
+
+QA impact 2026-12-05 (subagent action parity, PR #2161): a settled subagent session card on the
+board now joins bulk Archive, and an archived one joins Unarchive. A live subagent session card
+still skips Archive as a child session that follows its parent. Delete on a subagent session card goes through the
+subagent route, so its roster row leaves with it. Walk: select a settled subagent session card with
+a top-level card and archive both. Automated owner: `use-session-selection.test.ts` (settled subagent sessions archivable). Live
+walk pending.

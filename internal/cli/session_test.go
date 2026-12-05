@@ -5458,6 +5458,9 @@ func TestSubagentCommands(t *testing.T) {
 		{"cancel JSON", []string{"cancel", "sub-1", "--json"}, `"status":"cancel_requested"`, false},
 		{"delete", []string{"delete", "sub-1"}, "Deleted subagent sub-1 (Review).", false},
 		{"delete JSON", []string{"delete", "sub-1", "--json"}, `"subagent_id":"sub-1"`, false},
+		{"rename JSON", []string{"rename", "sub-1", "New title", "-o", "json"}, `"title":"New title"`, false},
+		{"archive JSON", []string{"archive", "sub-1", "-o", "json"}, `"archived_at":"`, false},
+		{"unarchive JSON", []string{"unarchive", "sub-1", "-o", "json"}, `"archived_at":null`, false},
 		{"delete native", []string{"delete", "native"}, "subagent_not_deletable", true},
 		{"delete missing", []string{"delete", "missing"}, "subagent_not_found: subagent missing not found", true},
 		{"invalid limit", []string{"parent", "--limit", "0"}, "--limit must be between 1 and 200", true},
@@ -5501,6 +5504,55 @@ func TestSubagentCommands(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should report each batch result in argument order and continue after an error", func(t *testing.T) {
+		t.Parallel()
+		for _, verb := range []string{"cancel", "delete", "archive", "unarchive"} {
+			t.Run("Should process the "+verb+" batch", func(t *testing.T) {
+				t.Parallel()
+				base := &stubClient{}
+				withWorkspaceResolution(base)
+				client := &subagentCommandStub{DaemonClient: newDefaultProfileTestClient(base)}
+				exit, stdout, stderr := executeRootCommandWithExit(t, newTestDeps(t, client),
+					"session", "subagents", verb, "first", "missing", "last", "-o", "json")
+				if exit != 1 || !strings.Contains(stderr, "subagent_not_found") {
+					t.Fatalf("exit=%d stderr=%q", exit, stderr)
+				}
+				var receipts []subagentCommandReceipt
+				if err := json.Unmarshal([]byte(stdout), &receipts); err != nil {
+					t.Fatal(err)
+				}
+				if len(receipts) != 3 || receipts[0].SubagentID != "first" || receipts[0].Result == nil ||
+					receipts[1].SubagentID != "missing" || receipts[1].Error == "" ||
+					receipts[2].SubagentID != "last" || receipts[2].Result == nil {
+					t.Fatalf("receipts = %#v", receipts)
+				}
+			})
+		}
+	})
+	t.Run("Should render every batch result in TOON", func(t *testing.T) {
+		t.Parallel()
+		client := &subagentCommandStub{DaemonClient: newDefaultProfileTestClient(&stubClient{})}
+		code, stdout, stderr := executeRootCommandWithExit(t, newTestDeps(t, client),
+			"session", "subagents", "cancel", "sub-1", "missing", "-o", "toon")
+		if code != 1 || !strings.Contains(stdout, "subagents[2]{subagent_id,status,error}:") ||
+			!strings.Contains(stdout, "sub-1,cancel_requested,") || !strings.Contains(stdout, "missing,failed,") {
+			t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+	})
+	t.Run("Should forward tree and process flags for each deletion", func(t *testing.T) {
+		t.Parallel()
+		client := &subagentCommandStub{DaemonClient: newDefaultProfileTestClient(&stubClient{})}
+		code, _, stderr := executeRootCommandWithExit(t, newTestDeps(t, client),
+			"session", "subagents", "delete", "sub-1", "sub-2", "--with-children", "--terminate-processes")
+		if code != 0 || len(client.deleted) != 2 {
+			t.Fatalf("exit=%d stderr=%q calls=%+v", code, stderr, client.deleted)
+		}
+		for _, call := range client.deleted {
+			if !call.WithChildren || call.Processes != contract.SessionProcessesTerminate {
+				t.Fatalf("delete options = %+v", call)
+			}
+		}
+	})
 	t.Run("Should forward session list visibility", func(t *testing.T) {
 		t.Parallel()
 		flags := sessionListFlags{subagents: "exclude"}
@@ -5512,8 +5564,10 @@ func TestSubagentCommands(t *testing.T) {
 }
 
 type subagentDeleteCall struct {
-	WorkspaceID string
-	ID          string
+	WorkspaceID  string
+	ID           string
+	WithChildren bool
+	Processes    contract.SessionProcessPolicy
 }
 
 type subagentCommandStub struct {
@@ -5539,7 +5593,9 @@ func (s *subagentCommandStub) GetSubagent(_ context.Context, _ string, id string
 	if id == "missing" {
 		return contract.SubagentPayload{}, errors.New("subagent_not_found: subagent missing not found")
 	}
-	return subagentCLIRecord(), nil
+	row := subagentCLIRecord()
+	row.SubagentID = id
+	return row, nil
 }
 
 func (s *subagentCommandStub) CancelSubagent(
@@ -5550,15 +5606,38 @@ func (s *subagentCommandStub) CancelSubagent(
 	return contract.SubagentCancelPayload{SubagentID: id, Status: "cancel_requested"}, nil
 }
 
-func (s *subagentCommandStub) DeleteSubagent(_ context.Context, workspaceID, id string) error {
+func (s *subagentCommandStub) DeleteSubagent(
+	_ context.Context, workspaceID, id string, withChildren bool, policy contract.SessionProcessPolicy,
+) error {
 	if id == "native" {
 		return errors.New(
 			"subagent_not_deletable: provider-native subagents cannot be deleted; stop the parent turn instead",
 		)
 	}
-	s.deleted = append(s.deleted, subagentDeleteCall{WorkspaceID: workspaceID, ID: id})
+	s.deleted = append(s.deleted, subagentDeleteCall{
+		WorkspaceID: workspaceID, ID: id, WithChildren: withChildren, Processes: policy,
+	})
 	return nil
 }
+func (s *subagentCommandStub) SetSubagentArchived(
+	_ context.Context, _ string, id string, archived bool,
+) (contract.SubagentPayload, error) {
+	row := subagentCLIRecord()
+	row.SubagentID = id
+	if archived {
+		row.ArchivedAt = new(fixedTestNow)
+	}
+	return row, nil
+}
+
+func (s *subagentCommandStub) RenameSubagent(
+	_ context.Context, _ string, id, title string,
+) (contract.SubagentPayload, error) {
+	row := subagentCLIRecord()
+	row.SubagentID, row.Title = id, title
+	return row, nil
+}
+
 func subagentCLIRecord() contract.SubagentPayload {
 	return contract.SubagentPayload{
 		SubagentID:  "sub-1",

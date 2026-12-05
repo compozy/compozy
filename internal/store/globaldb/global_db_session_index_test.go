@@ -3671,7 +3671,7 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 					archived,
 				); !errors.Is(
 					err,
-					store.ErrSubagentArchiveFollowsParent,
+					store.ErrSubagentNotArchivable,
 				) {
 					t.Fatalf("standalone=%v", err)
 				}
@@ -3682,6 +3682,134 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should archive a settled child and preserve its claimed result", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		const child, sub, wake = "child", "sub", "wake"
+		registerSubagentSession(t, db, workspace, child, parent, store.SubagentSpawnRole, now)
+		reserveSubagentWithPolicy(t, db, workspace, parent, sub, store.SubagentWakePolicyAlways, now)
+		if _, err := db.LinkChild(ctx, sub, child, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.SetSessionArchived(
+			ctx,
+			workspace,
+			child,
+			true,
+		); !errors.Is(
+			err,
+			store.ErrSubagentArchiveRequiresSettled,
+		) {
+			t.Fatalf("archive live delegation = %v", err)
+		}
+		if _, err := db.ArchiveSessionTree(
+			ctx,
+			workspace,
+			child,
+		); !errors.Is(
+			err,
+			store.ErrSubagentArchiveRequiresSettled,
+		) {
+			t.Fatalf("archive live delegation tree = %v", err)
+		}
+		finalizeSubagent(t, db, sub, now)
+		if _, err := db.OpenOrJoinWake(ctx, parent, []string{sub}, wake); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SetWakeInput(ctx, wake, "queue", "wake-input"); err != nil {
+			t.Fatal(err)
+		}
+		before, rows, err := db.GetWake(ctx, wake)
+		if err != nil || len(rows) != 1 || rows[0].Result == nil {
+			t.Fatalf("wake before archive = %#v, %#v, %v", before, rows, err)
+		}
+		gotTree, err := db.ArchiveSessionTree(ctx, workspace, child)
+		if err != nil || gotTree.Root.ArchivedAt == nil {
+			t.Fatalf("settled archive = %#v, %v", gotTree, err)
+		}
+		after, delivered, err := db.GetWake(ctx, wake)
+		if err != nil || before.InputEntryID != after.InputEntryID || before.State != after.State ||
+			len(delivered) != 1 || delivered[0].Result == nil || *delivered[0].Result != *rows[0].Result ||
+			delivered[0].Delivery != rows[0].Delivery {
+			t.Fatalf("wake after archive = %#v, %#v, %v", after, delivered, err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, parent); err != nil || at != nil {
+			t.Fatalf("parent was archived independently: %v, %v", at, err)
+		}
+	})
+	t.Run("Should keep an independently archived child when restoring its parent", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		for _, id := range []string{"independent", "cascade"} {
+			child := id + "-child"
+			registerSubagentSession(t, db, workspace, child, parent, store.SubagentSpawnRole, now)
+			reserveSubagent(t, db.SessionRepo, workspace, parent, id, now)
+			if _, err := db.LinkChild(ctx, id, child, now); err != nil {
+				t.Fatal(err)
+			}
+			finalizeSubagent(t, db, id, now)
+		}
+		db.now = func() time.Time { return now.Add(time.Minute) }
+		independent, err := db.SetSessionArchived(ctx, workspace, "independent-child", true)
+		if err != nil || independent.ArchivedAt == nil {
+			t.Fatalf("archive child = %v, %v", independent.ArchivedAt, err)
+		}
+		db.now = func() time.Time { return now.Add(2 * time.Minute) }
+		archived, err := db.SetSessionArchived(ctx, workspace, parent, true)
+		if err != nil || archived.ArchivedAt == nil {
+			t.Fatalf("archive parent = %v, %v", archived.ArchivedAt, err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, "cascade-child"); err != nil ||
+			at == nil || !at.Equal(*archived.ArchivedAt) {
+			t.Fatalf("cascade archive timestamp = %v, %v", at, err)
+		}
+		if _, err := db.SetSessionArchived(ctx, workspace, "independent-child", false); !errors.Is(
+			err, store.ErrSubagentUnarchiveParentArchived,
+		) {
+			t.Fatalf("restore child under archived parent = %v", err)
+		}
+		if _, err := db.SetSessionArchived(ctx, workspace, parent, false); err != nil {
+			t.Fatal(err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, "independent-child"); err != nil ||
+			at == nil || !at.Equal(*independent.ArchivedAt) {
+			t.Fatalf("independent archive timestamp after parent restore = %v, %v", at, err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, "cascade-child"); err != nil || at != nil {
+			t.Fatalf("cascade child after parent restore = %v, %v", at, err)
+		}
+	})
+	t.Run("Should restore an archived child after its parent is deleted without children", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		const child, subagent = "child", "subagent"
+		registerSubagentSession(t, db, workspace, child, parent, store.SubagentSpawnRole, now)
+		reserveSubagent(t, db.SessionRepo, workspace, parent, subagent, now)
+		if _, err := db.LinkChild(ctx, subagent, child, now); err != nil {
+			t.Fatal(err)
+		}
+		finalizeSubagent(t, db, subagent, now)
+		archived, err := db.SetSessionArchived(ctx, workspace, child, true)
+		if err != nil || archived.ArchivedAt == nil {
+			t.Fatalf("archive child = %v, %v", archived.ArchivedAt, err)
+		}
+		if err := db.DeleteSession(ctx, parent); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.GetSubagentByChild(ctx, child); !errors.Is(err, store.ErrSubagentNotFound) {
+			t.Fatalf("roster after deleting the parent = %v, want no row", err)
+		}
+		if archivedAt, err := db.SessionArchivedAt(ctx, workspace, child); err != nil || archivedAt == nil {
+			t.Fatalf("child archive after deleting the parent = %v, %v", archivedAt, err)
+		}
+		restored, err := db.SetSessionArchived(ctx, workspace, child, false)
+		if err != nil || restored.ArchivedAt != nil {
+			t.Fatalf("restore orphaned child = %v, %v", restored.ArchivedAt, err)
+		}
+	})
 }
 
 func TestGlobalDBSessionTree(t *testing.T) {

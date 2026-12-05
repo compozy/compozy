@@ -11388,6 +11388,8 @@ export type SubagentListPayload = {
 };
 
 export type SubagentPayload = {
+  archived_at: string | null;
+  attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
   created_at: string;
@@ -11423,6 +11425,10 @@ export type SubagentPullRequestPayload = {
   number: number;
   state: string;
   url: string;
+};
+
+export type SubagentRenameRequest = {
+  title: string;
 };
 
 export type SubagentRuntimePayload = {
@@ -42053,7 +42059,7 @@ export type ArchiveSessionData = {
      */
     processes?: "keep" | "terminate";
     /**
-     * Stop a live session through the normal stop path before archiving it; a failed stop leaves it unarchived
+     * Stop a live session before archiving it. A subagent must settle before archive. Its child must have no turn in flight.
      */
     stop?: boolean;
     /**
@@ -46361,6 +46367,10 @@ export type ListSessionSubagentsData = {
      */
     origin?: "delegated" | "provider_native";
     /**
+     * Archive filter. Defaults to include for archived parents and exclude otherwise.
+     */
+    archived?: "exclude" | "include" | "only";
+    /**
      * Comma-separated subagent statuses
      */
     status?: string;
@@ -46805,6 +46815,10 @@ export type UnarchiveSessionErrors = {
    */
   404: ErrorPayload;
   /**
+   * A parent archive or a session lifecycle transition prevents the restore
+   */
+  409: ErrorPayload;
+  /**
    * Internal server error
    */
   500: ErrorPayload;
@@ -47181,6 +47195,14 @@ export type DeleteSubagentData = {
   };
   query?: {
     /**
+     * Keep (default) or terminate attributed session processes
+     */
+    processes?: "keep" | "terminate";
+    /**
+     * Also delete descendants of the subagent's child session
+     */
+    with_children?: boolean;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -47202,7 +47224,7 @@ export type DeleteSubagentErrors = {
    */
   404: ErrorPayload;
   /**
-   * Subagent is provider-native and follows its parent turn
+   * Subagent cannot be deleted or process termination could not be verified
    */
   409: ErrorPayload;
   /**
@@ -47276,6 +47298,127 @@ export type GetSubagentResponses = {
 
 export type GetSubagentResponse = GetSubagentResponses[keyof GetSubagentResponses];
 
+export type RenameSubagentData = {
+  /**
+   * JSON request body
+   */
+  body: SubagentRenameRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Subagent id
+     */
+    subagent_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}";
+};
+
+export type RenameSubagentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Capability denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session or subagent not found
+   */
+  404: ErrorPayload;
+  /**
+   * Subagent lifecycle conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Subagents unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RenameSubagentError = RenameSubagentErrors[keyof RenameSubagentErrors];
+
+export type RenameSubagentResponses = {
+  /**
+   * Success
+   */
+  200: SubagentPayload;
+};
+
+export type RenameSubagentResponse = RenameSubagentResponses[keyof RenameSubagentResponses];
+
+export type ArchiveSubagentData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Subagent id
+     */
+    subagent_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive";
+};
+
+export type ArchiveSubagentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Capability denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session or subagent not found
+   */
+  404: ErrorPayload;
+  /**
+   * Subagent lifecycle conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Subagents unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ArchiveSubagentError = ArchiveSubagentErrors[keyof ArchiveSubagentErrors];
+
+export type ArchiveSubagentResponses = {
+  /**
+   * Success
+   */
+  200: SubagentPayload;
+};
+
+export type ArchiveSubagentResponse = ArchiveSubagentResponses[keyof ArchiveSubagentResponses];
+
 export type CancelSubagentData = {
   /**
    * JSON request body
@@ -47337,6 +47480,66 @@ export type CancelSubagentResponses = {
 };
 
 export type CancelSubagentResponse = CancelSubagentResponses[keyof CancelSubagentResponses];
+
+export type UnarchiveSubagentData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Subagent id
+     */
+    subagent_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive";
+};
+
+export type UnarchiveSubagentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Capability denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session or subagent not found
+   */
+  404: ErrorPayload;
+  /**
+   * Subagent lifecycle conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Subagents unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type UnarchiveSubagentError = UnarchiveSubagentErrors[keyof UnarchiveSubagentErrors];
+
+export type UnarchiveSubagentResponses = {
+  /**
+   * Success
+   */
+  200: SubagentPayload;
+};
+
+export type UnarchiveSubagentResponse =
+  UnarchiveSubagentResponses[keyof UnarchiveSubagentResponses];
 
 export type ListTerminalsData = {
   body?: never;

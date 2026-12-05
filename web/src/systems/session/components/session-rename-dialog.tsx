@@ -19,17 +19,23 @@ import type { SessionPayload } from "../types";
 
 const SESSION_NAME_MAX_CHARACTERS = 64;
 
+/** What the dialog renames: a session, or a subagent (its roster title and child session name). */
+export type SessionRenameNoun = "session" | "subagent";
+
 export interface SessionRenameDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  session: SessionPayload;
+  session: Pick<SessionPayload, "id" | "name">;
+  /** Defaults to `session`; `subagent` words the title, the error, and the confirm. */
+  noun?: SessionRenameNoun;
   isRenaming: boolean;
   requestError?: string | null;
   onConfirm: (name: string) => void;
 }
 
 interface SessionRenameFormProps {
-  session: SessionPayload;
+  session: Pick<SessionPayload, "id" | "name">;
+  noun: SessionRenameNoun;
   isRenaming: boolean;
   requestError: string | null;
   onCancel: () => void;
@@ -38,6 +44,7 @@ interface SessionRenameFormProps {
 
 function SessionRenameForm({
   session,
+  noun,
   isRenaming,
   requestError,
   onCancel,
@@ -48,7 +55,7 @@ function SessionRenameForm({
   const characterCount = Array.from(normalizedName).length;
   const validationError =
     normalizedName.length === 0
-      ? "Enter a session name."
+      ? `Enter a ${noun} name.`
       : characterCount > SESSION_NAME_MAX_CHARACTERS
         ? `Use ${SESSION_NAME_MAX_CHARACTERS} characters or fewer.`
         : null;
@@ -63,7 +70,7 @@ function SessionRenameForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <DialogHeader>
-        <DialogTitle>Rename session</DialogTitle>
+        <DialogTitle>Rename {noun}</DialogTitle>
       </DialogHeader>
       <Field data-invalid={Boolean(error)}>
         <FieldLabel htmlFor="session-rename-name">Name</FieldLabel>
@@ -101,7 +108,7 @@ function SessionRenameForm({
           ) : (
             <>
               <Pencil className="size-3" />
-              Rename session
+              Rename {noun}
             </>
           )}
         </Button>
@@ -115,6 +122,7 @@ export function SessionRenameDialog({
   open,
   onOpenChange,
   session,
+  noun = "session",
   isRenaming,
   requestError = null,
   onConfirm,
@@ -135,6 +143,7 @@ export function SessionRenameDialog({
         <SessionRenameForm
           key={`${session.id}:${open ? "open" : "closed"}`}
           session={session}
+          noun={noun}
           isRenaming={isRenaming}
           requestError={requestError}
           onCancel={() => onOpenChange(false)}

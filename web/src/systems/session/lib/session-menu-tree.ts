@@ -22,7 +22,11 @@ import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 import type { SessionFolderPayload, SessionPayload } from "../types";
 import type { SessionCopyKind } from "./session-copy";
 import { getSessionDisplayTitle, type SessionAgentLabelOf } from "./session-display-title";
-import { isSubagentSession, sessionTreeParentId } from "./session-hierarchy";
+import {
+  isSettledSubagentSession,
+  isSubagentSession,
+  sessionTreeParentId,
+} from "./session-hierarchy";
 import { sessionIsInLater } from "./session-later";
 import {
   sessionBatchAction,
@@ -99,6 +103,8 @@ export interface SessionMenuInput {
   onCopy: (text: string, kind: SessionCopyKind) => void;
   /** The agent catalog's display labels, so Copy title matches the row's title. */
   agentLabelOf?: SessionAgentLabelOf;
+  /** The session's listed parent is archived: an archived subagent session waits for it. */
+  parentArchived?: boolean;
 }
 
 type ItemNode = Extract<MenuTreeNode, { kind: "item" }>;
@@ -353,14 +359,13 @@ function lifecycleNodes(input: SessionMenuInput): MenuTreeNode[] {
       nodes.push(verbNode(input, "later", () => onMoveToLater(session)));
     }
   }
-  // A subagent session archives with its parent (ADR-005): no standalone verb.
-  if (!subagent) {
-    nodes.push(
-      archived
-        ? verbNode(input, "unarchive", () => actions.onUnarchive(session))
-        : verbNode(input, "archive", () => actions.onArchive(session))
-    );
-  }
+  // A subagent session archives on its own once settled; a working one archives with its parent.
+  // Its archived parent must unarchive first, so the subagent session does not offer it.
+  if (archived) {
+    if (!subagent || !input.parentArchived)
+      nodes.push(verbNode(input, "unarchive", () => actions.onUnarchive(session)));
+  } else if (!subagent || isSettledSubagentSession(session))
+    nodes.push(verbNode(input, "archive", () => actions.onArchive(session)));
   return nodes;
 }
 
@@ -391,7 +396,10 @@ export function sessionMenuTree(input: SessionMenuInput): MenuTreeNode[] {
       })
     : null;
   return tidyMenuTree([
-    ...(user ? [verbNode(input, "rename", () => actions.onRename(session))] : []),
+    // A subagent renames too: its roster title follows the child session's name.
+    ...(user || isSubagentSession(session)
+      ? [verbNode(input, "rename", () => actions.onRename(session))]
+      : []),
     copyNode(input),
     deriveNode(input),
     ...(linked ? [linked] : []),

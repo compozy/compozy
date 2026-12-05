@@ -57,6 +57,8 @@ export interface SessionListRowProps {
   owner?: ProfileOwner;
   /** A child in its root's project repeats nothing: the project badge is omitted. */
   inheritsProject?: boolean;
+  /** The row's listed parent is archived: an archived subagent session waits for it. */
+  parentArchived?: boolean;
   current?: boolean;
   onSelect: () => void;
   sessionActions: SessionLifecycleActionHandlers;

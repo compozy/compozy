@@ -102,6 +102,7 @@ type ListSessionSubagentsParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
 	Origin      *string `url:"origin"`
+	Archived    *string `url:"archived"`
 	Status      *string `url:"status"`
 	Limit       *int    `url:"limit"`
 	Cursor      *string `url:"cursor"`
@@ -118,6 +119,9 @@ func (c *Client) ListSessionSubagents(ctx context.Context, params ListSessionSub
 	query := url.Values{}
 	if params.Origin != nil {
 		query.Set("origin", *params.Origin)
+	}
+	if params.Archived != nil {
+		query.Set("archived", *params.Archived)
 	}
 	if params.Status != nil {
 		query.Set("status", *params.Status)

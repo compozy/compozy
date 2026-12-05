@@ -51,7 +51,12 @@ authoritative. The error envelope is unchanged; messages can include a bounded, 
 | Code                                           | Meaning and next action                                                                                                                    |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `daemon_starting` with `retryable: true`       | Boot recovery is still running. Wait for daemon readiness, then retry the same message identity.                                           |
-| `subagent_archive_follows_parent`              | A child cannot be archived independently. Archive through its parent.                                                                      |
+| `subagent_archive_follows_parent`              | Legacy archive conflict code. Earlier daemons required the parent to own the archive.                                                      |
+| `subagent_archive_requires_settled`            | The delegation must settle. The child session must have no turn in flight.                                                                 |
+| `subagent_unarchive_parent_archived`           | Restore the parent session first.                                                                                                          |
+| `subagent_not_archivable`                      | The subagent has no delegated child session to archive or restore.                                                                         |
+| `subagent_not_renamable`                       | The subagent has no delegated child session to rename.                                                                                     |
+| `subagent_not_deletable`                       | The subagent is provider-native and follows its parent turn.                                                                               |
 | `session_archive_requires_stopped`             | Stop the session before archiving. A detached runtime is not a stopped session.                                                            |
 | `session_in_later`                             | The session is parked in Later. Bring it back with `compozy__session_resume_later`, or let the operator prompt it.                         |
 | `subagent_later_follows_parent`                | A subagent moves to Later with its parent. Park the parent instead.                                                                        |
@@ -421,9 +426,18 @@ that main is stopped or in Later. Canceling a monitor after it covered a result
 does not replay that result through the automatic path.
 
 Subagent tools, also in the `sessions` toolset: `compozy__subagent_capabilities`,
-`compozy__subagent_delegate`, `compozy__subagent_status`, `compozy__subagent_cancel`. A subagent is a
-delegated child session owned by the caller's current turn. Every subagent tool requires the caller to
-have an active turn and otherwise returns `parent_not_active`.
+`compozy__subagent_delegate`, `compozy__subagent_status`, `compozy__subagent_cancel`,
+`compozy__subagent_delete`, `compozy__subagent_archive`, `compozy__subagent_unarchive`, and
+`compozy__subagent_rename`.
+
+Agent calls require an active turn. A missing active turn returns `parent_not_active`.
+An agent can act on subagents from its own session. Operator calls to delete, archive, unarchive,
+and rename use the selected workspace and profile. Pass `subagent_id` to each tool.
+Pass `title` to rename. Archive requires a terminal delegation. It stops an idle child session first.
+Unarchive requires an unarchived parent. Delete permanently removes the child session and roster row.
+Pass `with_children: true` to delete descendants of the child session.
+Pass `processes: "terminate"` to terminate session-owned processes. The default is `"keep"`.
+A failed delete keeps the child link and roster row available for a retry.
 
 Use the workflow below when the operator asks to use subagents, delegate, spawn agents, or parallelize
 work. CompozyOS manages the child's runtime selection, worktree isolation, and monitor wakes. When

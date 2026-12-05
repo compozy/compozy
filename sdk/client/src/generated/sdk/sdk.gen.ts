@@ -88,6 +88,9 @@ import type {
   ArchiveStoppedSessionsData,
   ArchiveStoppedSessionsErrors,
   ArchiveStoppedSessionsResponses,
+  ArchiveSubagentData,
+  ArchiveSubagentErrors,
+  ArchiveSubagentResponses,
   ArchiveTaskData,
   ArchiveTaskErrors,
   ArchiveTaskResponses,
@@ -1508,6 +1511,9 @@ import type {
   RenameSessionFolderErrors,
   RenameSessionFolderResponses,
   RenameSessionResponses,
+  RenameSubagentData,
+  RenameSubagentErrors,
+  RenameSubagentResponses,
   RenameWorkspaceFolderData,
   RenameWorkspaceFolderErrors,
   RenameWorkspaceFolderResponses,
@@ -1742,6 +1748,9 @@ import type {
   UnarchiveSessionData,
   UnarchiveSessionErrors,
   UnarchiveSessionResponses,
+  UnarchiveSubagentData,
+  UnarchiveSubagentErrors,
+  UnarchiveSubagentResponses,
   UnarchiveWorkspaceData,
   UnarchiveWorkspaceErrors,
   UnarchiveWorkspaceResponses,
@@ -11279,6 +11288,46 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Rename a delegated subagent
+   */
+  public renameSubagent<ThrowOnError extends boolean = true>(
+    options: Options<RenameSubagentData, ThrowOnError>
+  ): RequestResult<RenameSubagentResponses, RenameSubagentErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      RenameSubagentResponses,
+      RenameSubagentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Archive a settled subagent
+   */
+  public archiveSubagent<ThrowOnError extends boolean = true>(
+    options: Options<ArchiveSubagentData, ThrowOnError>
+  ): RequestResult<ArchiveSubagentResponses, ArchiveSubagentErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ArchiveSubagentResponses,
+      ArchiveSubagentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive",
+      ...options,
+    });
+  }
+
+  /**
    * Cancel a delegated subagent
    */
   public cancelSubagent<ThrowOnError extends boolean = true>(
@@ -11297,6 +11346,24 @@ export class sessions extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Restore an archived subagent
+   */
+  public unarchiveSubagent<ThrowOnError extends boolean = true>(
+    options: Options<UnarchiveSubagentData, ThrowOnError>
+  ): RequestResult<UnarchiveSubagentResponses, UnarchiveSubagentErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      UnarchiveSubagentResponses,
+      UnarchiveSubagentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive",
+      ...options,
     });
   }
 }

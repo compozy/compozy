@@ -3654,6 +3654,21 @@
     "single_result_reason": "content"
   },
   {
+    "tool_id": "compozy__subagent_archive",
+    "native_name": "subagent_archive",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "b1ba6a606c712992a553f1d82145c8abef1731bf92751c42dda45cc3fd6e2716",
+    "output_schema_digest": "e635353637e036d6e3ec3695f961fd42d2c6c5b4c54faf3f5cc73af9360f316f",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
     "tool_id": "compozy__subagent_cancel",
     "native_name": "subagent_cancel",
     "toolsets": [
@@ -3700,6 +3715,36 @@
     "single_result_reason": "minimal"
   },
   {
+    "tool_id": "compozy__subagent_delete",
+    "native_name": "subagent_delete",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "destructive",
+    "read_only": false,
+    "destructive": true,
+    "open_world": false,
+    "input_schema_digest": "a21fb6a638e11b2c5083cabed8967424ab33dfc2e354d4e86b16b70d2d39ddb0",
+    "output_schema_digest": "e635353637e036d6e3ec3695f961fd42d2c6c5b4c54faf3f5cc73af9360f316f",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__subagent_rename",
+    "native_name": "subagent_rename",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "53c9c8127e2494b2f72525c436c1467524d8bc027c35b3bb3784749b54ae4177",
+    "output_schema_digest": "e635353637e036d6e3ec3695f961fd42d2c6c5b4c54faf3f5cc73af9360f316f",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
     "tool_id": "compozy__subagent_status",
     "native_name": "subagent_status",
     "toolsets": [
@@ -3713,6 +3758,21 @@
     "output_schema_digest": "0e01a60f2ba3ccef7f8f0a011090028ce7a5e815192477f54215f1e91acdeb33",
     "result_contract": "single",
     "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__subagent_unarchive",
+    "native_name": "subagent_unarchive",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "b1ba6a606c712992a553f1d82145c8abef1731bf92751c42dda45cc3fd6e2716",
+    "output_schema_digest": "e635353637e036d6e3ec3695f961fd42d2c6c5b4c54faf3f5cc73af9360f316f",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
   },
   {
     "tool_id": "compozy__task_block",

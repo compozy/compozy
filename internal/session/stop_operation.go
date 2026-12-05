@@ -19,7 +19,7 @@ type sessionStopRun struct {
 	err                 error
 	// guard and onCommitted belong to the claiming caller. stopCommitted records that
 	// the guard admitted the stop; joiners read it only after ready closes.
-	guard         stopGuard
+	guard         *stopGuard
 	onCommitted   func()
 	stopCommitted bool
 }
@@ -76,7 +76,7 @@ func (m *Manager) requestSessionStop(
 // requestGuardedSessionStop starts or joins a stop. A guarded stop commits only
 // if guard still holds; onCommitted then runs before termination begins.
 func (m *Manager) requestGuardedSessionStop(
-	ctx context.Context, id string, cause StopCause, detail string, guard stopGuard, onCommitted func(),
+	ctx context.Context, id string, cause StopCause, detail string, guard *stopGuard, onCommitted func(),
 ) (*sessionStopRun, error) {
 	if m == nil {
 		return nil, errors.New("session: manager is required")

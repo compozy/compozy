@@ -366,6 +366,21 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 		check func(t *testing.T, doc *openapi3.T)
 	}{
 		{
+			name: "Should publish the optional subagent delete options",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const path = "/api/workspaces/{workspace_id}/subagents/{subagent_id}"
+				operation := operationFor(t, doc, path, http.MethodDelete)
+				assertParameter(t, operation, "with_children", "query", false)
+				children := parameterSchema(t, operation, "with_children", "query")
+				if children.Type == nil || !children.Type.Is("boolean") {
+					t.Fatalf("with_children schema = %#v, want boolean", children)
+				}
+				assertParameter(t, operation, "processes", "query", false)
+				assertEnumValues(t, parameterSchema(t, operation, "processes", "query"), "keep", "terminate")
+			},
+		},
+		{
 			name: "Should keep harness controls optional with their declared scalar types",
 			check: func(t *testing.T, doc *openapi3.T) {
 				t.Helper()
@@ -628,6 +643,9 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/unarchive", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}", method: http.MethodPatch},
 					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/cancel", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}", method: http.MethodPatch},
 					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}", method: http.MethodDelete},
 				}
 				for _, endpoint := range profileMutations {
@@ -4344,6 +4362,8 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	if addSubagentUsage(baseline) == 0 {
 		t.Fatal("approved subagent usage addition: no historical subagent row schemas found")
 	}
+	addSubagentLifecycleSchemaFields(t, baseline)
+
 	// #993: optional urgency order on one parent's subagent list; the default
 	// order and existing parameters keep their meaning.
 	subagentList := paths["/api/workspaces/{workspace_id}/sessions/{session_id}/subagents"].(map[string]any)["get"].(map[string]any)
@@ -5530,6 +5550,56 @@ func addSubagentUsage(node any) int {
 		count := 0
 		for _, child := range value {
 			count += addSubagentUsage(child)
+		}
+		return count
+	default:
+		return 0
+	}
+}
+
+func addSubagentLifecycleSchemaFields(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	if addSubagentArchiveFields(baseline) == 0 {
+		t.Fatal("approved subagent lifecycle fields: no historical row schemas found")
+	}
+	paths := baseline["paths"].(map[string]any)
+	const rosterPath = "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents"
+	roster := paths[rosterPath].(map[string]any)["get"].(map[string]any)
+	parameters := roster["parameters"].([]any)
+	origin := slices.IndexFunc(parameters, func(value any) bool {
+		return value.(map[string]any)["name"] == "origin"
+	})
+	if origin < 0 {
+		t.Fatal("approved archive filter: no historical origin parameter")
+	}
+	roster["parameters"] = slices.Insert(parameters, origin+1, any(map[string]any{
+		"in": "query", "name": "archived",
+		"schema": map[string]any{"type": "string", "enum": []any{"exclude", "include", "only"}},
+	}))
+}
+
+func addSubagentArchiveFields(node any) int {
+	switch schema := node.(type) {
+	case map[string]any:
+		count := 0
+		if properties, ok := schema["properties"].(map[string]any); ok &&
+			properties["subagent_id"] != nil && properties["work_state"] != nil {
+			properties["archived_at"] = map[string]any{
+				"type": "string", "format": "date-time", "nullable": true,
+			}
+			properties["attention_dismissible"] = map[string]any{"type": "boolean"}
+			// The renderer sorts required names. Preserve the order of all existing entries.
+			schema["required"] = slices.Insert(schema["required"].([]any), 0, any("archived_at"))
+			count++
+		}
+		for _, child := range schema {
+			count += addSubagentArchiveFields(child)
+		}
+		return count
+	case []any:
+		count := 0
+		for _, child := range schema {
+			count += addSubagentArchiveFields(child)
 		}
 		return count
 	default:

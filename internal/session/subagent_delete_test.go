@@ -117,7 +117,13 @@ func TestSubagentDelete(t *testing.T) {
 					}
 					return s.OnChildSettled(ctx, id)
 				}
-				if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID); err != nil {
+				if err := s.Delete(
+					t.Context(),
+					SubagentActor{Kind: SubagentActorOperator},
+					"ws",
+					row.ID,
+					SubagentDeleteOptions{},
+				); err != nil {
 					t.Fatal(err)
 				}
 				collected := make([]SubagentUpdate, 0, 2)
@@ -179,7 +185,13 @@ func TestSubagentDelete(t *testing.T) {
 			db.rows[row.ID] = current
 			return s.OnParentTurnSettled(ctx, row.ParentSessionID, row.ParentTurnID)
 		}
-		if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID); err != nil {
+		if err := s.Delete(
+			t.Context(),
+			SubagentActor{Kind: SubagentActorOperator},
+			"ws",
+			row.ID,
+			SubagentDeleteOptions{},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if len(db.wakes) != 0 || len(runtime.queues) != 0 {
@@ -229,7 +241,13 @@ func TestSubagentDelete(t *testing.T) {
 				}
 				return nil
 			}
-			if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", first.ID); err != nil {
+			if err := s.Delete(
+				t.Context(),
+				SubagentActor{Kind: SubagentActorOperator},
+				"ws",
+				first.ID,
+				SubagentDeleteOptions{},
+			); err != nil {
 				t.Fatal(err)
 			}
 			got := db.rows[second.ID]
@@ -266,7 +284,7 @@ func TestSubagentDelete(t *testing.T) {
 			}
 			return nil
 		}
-		err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID)
+		err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID, SubagentDeleteOptions{})
 		if !errors.Is(err, failure) {
 			t.Fatalf("child deletion failure = %v, want %v", err, failure)
 		}
@@ -290,7 +308,7 @@ func TestSubagentDelete(t *testing.T) {
 		runtime.snapshots[row.ParentSessionID] = parent
 		failure := errors.New("child delete refused")
 		runtime.errorDelete = failure
-		err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID)
+		err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID, SubagentDeleteOptions{})
 		if !errors.Is(err, failure) {
 			t.Fatalf("child deletion failure = %v, want %v", err, failure)
 		}
@@ -345,7 +363,13 @@ func TestSubagentDelete(t *testing.T) {
 						db.rows[row.ID] = current
 						return nil
 					}
-					err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID)
+					err := s.Delete(
+						t.Context(),
+						SubagentActor{Kind: SubagentActorOperator},
+						"ws",
+						row.ID,
+						SubagentDeleteOptions{},
+					)
 					deadline := errors.Is(err, context.DeadlineExceeded)
 					if !errors.Is(err, failure) || (waitForDeadline && !deadline) {
 						t.Fatalf("roster deletion failure = %v, want %v with deadline=%t",
@@ -372,7 +396,13 @@ func TestSubagentDelete(t *testing.T) {
 					}
 					fault.failure = nil
 					fault.waitForDeadline = false
-					err = s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID)
+					err = s.Delete(
+						t.Context(),
+						SubagentActor{Kind: SubagentActorOperator},
+						"ws",
+						row.ID,
+						SubagentDeleteOptions{},
+					)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -403,7 +433,13 @@ func TestSubagentDelete(t *testing.T) {
 			return nil
 		}
 
-		if err := s.Delete(ctx, SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID); err != nil {
+		if err := s.Delete(
+			ctx,
+			SubagentActor{Kind: SubagentActorOperator},
+			"ws",
+			row.ID,
+			SubagentDeleteOptions{},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := db.rows[row.ID]; ok {
@@ -423,7 +459,13 @@ func TestSubagentDelete(t *testing.T) {
 			ID: "native", WorkspaceID: "ws", ParentSessionID: "parent",
 			Origin: store.SubagentOriginProviderNative, Status: store.SubagentStatusRunning,
 		}
-		err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", "native")
+		err := s.Delete(
+			t.Context(),
+			SubagentActor{Kind: SubagentActorOperator},
+			"ws",
+			"native",
+			SubagentDeleteOptions{},
+		)
 		if !errors.Is(err, ErrSubagentNotDeletable) {
 			t.Fatalf("native delete = %v", err)
 		}
@@ -438,7 +480,7 @@ func TestSubagentDelete(t *testing.T) {
 		child := *row.ChildSessionID
 		failure := errors.New("session: stop could not be verified")
 		runtime.errorDelete = failure
-		err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID)
+		err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID, SubagentDeleteOptions{})
 		if !errors.Is(err, failure) {
 			t.Fatalf("failed child delete = %v", err)
 		}
@@ -449,11 +491,43 @@ func TestSubagentDelete(t *testing.T) {
 			t.Fatal("failed child delete left settlement suppressed")
 		}
 		runtime.errorDelete = nil
-		if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID); err != nil {
+		if err := s.Delete(
+			t.Context(),
+			SubagentActor{Kind: SubagentActorOperator},
+			"ws",
+			row.ID,
+			SubagentDeleteOptions{},
+		); err != nil {
 			t.Fatalf("retry = %v", err)
 		}
 		if _, ok := db.rows[row.ID]; ok {
 			t.Fatal("retry kept the row")
+		}
+	})
+	t.Run("Should retain the child link when process cleanup fails", func(t *testing.T) {
+		t.Parallel()
+		s, db, runtime := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		actor := SubagentActor{Kind: SubagentActorOperator}
+		failure := errors.New("process termination could not be verified")
+		opts := SubagentDeleteOptions{
+			WithChildren: true,
+			BeforeDelete: func(context.Context, *Info) error { return failure },
+		}
+		if err := s.Delete(t.Context(), actor, "ws", row.ID, opts); !errors.Is(err, failure) {
+			t.Fatalf("delete error = %v, want %v", err, failure)
+		}
+		kept, err := db.GetSubagentByChild(t.Context(), *row.ChildSessionID)
+		if err != nil || kept.ID != row.ID {
+			t.Fatalf("retry lookup = %q, %v", kept.ID, err)
+		}
+		snapshot, err := runtime.Snapshot(t.Context(), *row.ChildSessionID)
+		if err != nil || snapshot.Info.State != StateStopped || snapshot.Active {
+			t.Fatalf("child after cleanup failure = %#v, %v", snapshot, err)
+		}
+		opts.BeforeDelete = func(context.Context, *Info) error { return nil }
+		if err := s.Delete(t.Context(), actor, "ws", row.ID, opts); err != nil {
+			t.Fatalf("retry = %v", err)
 		}
 	})
 	t.Run("Should reconcile a stopped child when its delete fails", func(t *testing.T) {
@@ -466,7 +540,13 @@ func TestSubagentDelete(t *testing.T) {
 		}
 		runtime.errorDelete = errors.New("catalog delete failed")
 		finalizes := db.finalizeCalls
-		if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID); err == nil {
+		if err := s.Delete(
+			t.Context(),
+			SubagentActor{Kind: SubagentActorOperator},
+			"ws",
+			row.ID,
+			SubagentDeleteOptions{},
+		); err == nil {
 			t.Fatal("expected the child delete to fail")
 		}
 		if _, ok := db.rows[row.ID]; !ok {
@@ -483,7 +563,13 @@ func TestSubagentDelete(t *testing.T) {
 			ID: "reserved", WorkspaceID: "ws", ParentSessionID: "parent",
 			Origin: store.SubagentOriginDelegated, Status: store.SubagentStatusQueued,
 		}
-		if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", "reserved"); err != nil {
+		if err := s.Delete(
+			t.Context(),
+			SubagentActor{Kind: SubagentActorOperator},
+			"ws",
+			"reserved",
+			SubagentDeleteOptions{},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := db.rows["reserved"]; ok {
@@ -501,7 +587,13 @@ func TestSubagentDelete(t *testing.T) {
 		stale := db.rows[row.ID]
 		stale.ChildSessionID = nil
 		s.store = &staleChildSubagents{memorySubagents: db, stale: stale}
-		if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID); err != nil {
+		if err := s.Delete(
+			t.Context(),
+			SubagentActor{Kind: SubagentActorOperator},
+			"ws",
+			row.ID,
+			SubagentDeleteOptions{},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := db.rows[row.ID]; ok {
@@ -529,7 +621,13 @@ func TestSubagentDelete(t *testing.T) {
 			WakeMessageID: wakeID, ParentSessionID: "parent",
 			State: store.SubagentWakeStateOpen, InputEntryID: "entry-1",
 		}
-		if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", row.ID); err != nil {
+		if err := s.Delete(
+			t.Context(),
+			SubagentActor{Kind: SubagentActorOperator},
+			"ws",
+			row.ID,
+			SubagentDeleteOptions{},
+		); err != nil {
 			t.Fatal(err)
 		}
 		text, ok := db.rewrites[wakeID]
@@ -553,7 +651,13 @@ func TestSubagentDelete(t *testing.T) {
 			t.Fatal("first completion was not queued")
 		}
 
-		if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", first.ID); err != nil {
+		if err := s.Delete(
+			t.Context(),
+			SubagentActor{Kind: SubagentActorOperator},
+			"ws",
+			first.ID,
+			SubagentDeleteOptions{},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := runtime.queues[wakeID]; ok {
@@ -584,7 +688,7 @@ func TestSubagentDelete(t *testing.T) {
 			Kind:   SubagentActorAgent,
 			Caller: &SubagentCaller{WorkspaceID: "ws", SessionID: "other"},
 		}
-		if err := s.Delete(t.Context(), foreign, "ws", row.ID); !errors.Is(
+		if err := s.Delete(t.Context(), foreign, "ws", row.ID, SubagentDeleteOptions{}); !errors.Is(
 			err,
 			ErrSubagentNotFound,
 		) {
@@ -597,7 +701,7 @@ func TestSubagentDelete(t *testing.T) {
 			Kind:   SubagentActorAgent,
 			Caller: &SubagentCaller{WorkspaceID: "ws", SessionID: "parent"},
 		}
-		if err := s.Delete(t.Context(), owner, "ws", row.ID); err != nil {
+		if err := s.Delete(t.Context(), owner, "ws", row.ID, SubagentDeleteOptions{}); err != nil {
 			t.Fatalf("owner agent delete = %v", err)
 		}
 		if _, ok := db.rows[row.ID]; ok {
@@ -608,7 +712,7 @@ func TestSubagentDelete(t *testing.T) {
 		t.Parallel()
 		s, db, _ := newSubagentTestService(t)
 		row := requireSubagent(t, s, subagentTestRequest())
-		err := s.Delete(t.Context(), SubagentActor{Kind: "stranger"}, "ws", row.ID)
+		err := s.Delete(t.Context(), SubagentActor{Kind: "stranger"}, "ws", row.ID, SubagentDeleteOptions{})
 		if !errors.Is(err, ErrSubagentNotFound) {
 			t.Fatalf("unknown actor = %v", err)
 		}
@@ -619,7 +723,13 @@ func TestSubagentDelete(t *testing.T) {
 	t.Run("Should report unknown and out-of-workspace rows as not found", func(t *testing.T) {
 		t.Parallel()
 		s, db, _ := newSubagentTestService(t)
-		if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "ws", "missing"); !errors.Is(
+		if err := s.Delete(
+			t.Context(),
+			SubagentActor{Kind: SubagentActorOperator},
+			"ws",
+			"missing",
+			SubagentDeleteOptions{},
+		); !errors.Is(
 			err,
 			ErrSubagentNotFound,
 		) {
@@ -629,7 +739,13 @@ func TestSubagentDelete(t *testing.T) {
 			ID: "scoped", WorkspaceID: "ws", ParentSessionID: "parent",
 			Origin: store.SubagentOriginDelegated, Status: store.SubagentStatusCompleted,
 		}
-		if err := s.Delete(t.Context(), SubagentActor{Kind: SubagentActorOperator}, "other", "scoped"); !errors.Is(
+		if err := s.Delete(
+			t.Context(),
+			SubagentActor{Kind: SubagentActorOperator},
+			"other",
+			"scoped",
+			SubagentDeleteOptions{},
+		); !errors.Is(
 			err,
 			ErrSubagentNotFound,
 		) {

@@ -2,7 +2,7 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useSessionBatchMenuActions } from "@/systems/session/hooks/use-session-batch-menu-actions";
 import { batchSkipNote, batchVerbPast, reportBatch } from "../lib/session-batch-feedback";
-import { batchSkipReason } from "../lib/session-batch-eligibility";
+import { splitBatchTargets } from "../lib/session-batch-eligibility";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useRef, useState } from "react";
@@ -43,7 +43,10 @@ import { useSessionLaterActions } from "./use-session-later-actions";
 import { useSessionBatchAdmission } from "./use-session-batch-admission";
 import { useMarkSessionSeenAction } from "./use-mark-session-seen";
 import { useSessionProcessChoice } from "./use-session-process-choice";
+import { useSessionDeleteSubagents } from "./use-session-delete-subagents";
+import type { SubagentSelectionEntry } from "../lib/subagent-selection";
 import type {
+  SessionBatchExtras,
   SessionLifecycleAction,
   UseSessionLifecycleActionsResult,
 } from "./session-lifecycle-types";
@@ -119,6 +122,7 @@ export function useSessionLifecycleActions(
   // The current fresh-detail read; close releases it without letting a stale finally clear a new one.
   const deleteConfirmRequest = useRef<number | null>(null);
   const deleteSession = deleteTarget?.sessions[0] ?? null;
+  const subagentDeletes = useSessionDeleteSubagents();
   const [renameTarget, setRenameTarget] = useState<SessionPayload | null>(null);
   // The answer a delete got, so a retry of its failures repeats it.
   const deletePolicy = useRef<SessionProcessPolicy | undefined>(undefined);
@@ -225,16 +229,12 @@ export function useSessionLifecycleActions(
 
   const actOnMany = (
     action: "stop" | "archive" | "unarchive",
-    sessions: readonly SessionPayload[]
+    sessions: readonly SessionPayload[],
+    { onSettled, skipped: alsoSkipped }: SessionBatchExtras = {}
   ) => {
-    const eligible: SessionPayload[] = [];
-    const skipped = new Map<string, number>();
-    for (const session of sessions) {
-      const reason = batchSkipReason(action, session);
-      if (reason === null) eligible.push(session);
-      else skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
-    }
+    const { eligible, skipped } = splitBatchTargets(action, sessions, alsoSkipped);
     if (eligible.length === 0) {
+      onSettled?.([]);
       const skipNote = batchSkipNote(skipped);
       if (skipNote) toast.info(`No sessions ${batchVerbPast(action)}`, { description: skipNote });
       return;
@@ -245,7 +245,9 @@ export function useSessionLifecycleActions(
       trees?: SessionTrees
     ) => {
       void runBatch(action, eligible, [], processes, readErrors, trees).then(results => {
-        if (results) reportBatch(action, results, eligible, skipped, computerNameOf, titleOf);
+        if (!results) return;
+        reportBatch(action, results, eligible, skipped, computerNameOf, titleOf);
+        onSettled?.(results);
       });
     };
     if (action === "unarchive") run();
@@ -273,23 +275,21 @@ export function useSessionLifecycleActions(
       failedIds.size > 0
         ? deleteTarget.sessions.filter(session => failedIds.has(sessionRowKeyFor(session)))
         : deleteTarget.sessions;
-    const results = await runBatch(
-      "delete",
-      targets,
-      batchResults,
-      deletePolicy.current,
-      readErrors,
-      trees
-    );
-    if (!results) return;
-    const failures = results.filter(result => result.status === "failed");
+    // The selection's subagents delete through their own route, each before its parent.
+    const settled = await subagentDeletes.aroundSessions(trees, deletePolicy.current, withheld => {
+      const errors = new Map([...(readErrors ?? []), ...withheld]);
+      return runBatch("delete", targets, batchResults, deletePolicy.current, errors, trees);
+    });
+    if (!settled) return;
+    const { results, subagentResults } = settled;
     const doneKeys = new Set(
       results.flatMap(result => (result.status === "done" ? [result.id] : []))
     );
+    const failures = [...results, ...subagentResults].filter(result => result.status === "failed");
     deleteTarget.onSelectionChange?.(failures.map(result => result.id));
     if (failures.length === 0) {
       setDeleteTarget(target => (target ? { ...target, open: false } : null));
-      reportDeletedSessions(results);
+      reportDeletedSessions(results, subagentResults);
     } else
       narrowDeleteTarget(
         deleteTarget.sessions.flatMap(session => {
@@ -356,10 +356,27 @@ export function useSessionLifecycleActions(
     });
   };
 
+  /** Every session went and only subagents failed: a retry deletes just those subagents. */
+  const retryOnlySubagents = (processes?: SessionProcessPolicy) => {
+    const sessionsFailed = batchResults.some(result => result.status === "failed");
+    if (!deleteTarget?.open || sessionsFailed || subagentDeletes.failed.length === 0) return false;
+    if (processes) deletePolicy.current = processes;
+    const policy = deletePolicy.current;
+    void subagentDeletes.run(policy ? { processes: policy } : {}).then(results => {
+      const failed = results.flatMap(result => (result.status === "failed" ? [result.id] : []));
+      deleteTarget.onSelectionChange?.(failed);
+      if (failed.length > 0) return;
+      setDeleteTarget(target => (target ? { ...target, open: false } : null));
+      reportDeletedSessions(batchResults, results);
+    });
+    return true;
+  };
+
   const prepareDelete = (
     sessions: readonly SessionPayload[],
     bulk: boolean,
-    onSelectionChange?: (ids: readonly string[]) => void
+    onSelectionChange?: (ids: readonly string[]) => void,
+    subagents: readonly SubagentSelectionEntry[] = []
   ) => {
     if (
       sessions.length === 0 ||
@@ -373,6 +390,7 @@ export function useSessionLifecycleActions(
     deleteConfirmRequest.current = null;
     deletePolicy.current = undefined;
     setBatchResults([]);
+    subagentDeletes.set(subagents);
     prepareDeleteTarget(sessions, bulk, onSelectionChange, () => !batchRunning.held());
   };
 
@@ -425,21 +443,24 @@ export function useSessionLifecycleActions(
         });
       },
       onDelete: session => prepareDelete([session], false),
-      onStopMany: sessions => actOnMany("stop", sessions),
-      onArchiveMany: sessions => actOnMany("archive", sessions),
-      onUnarchiveMany: sessions => actOnMany("unarchive", sessions),
+      onStopMany: (sessions, onSettled) => actOnMany("stop", sessions, { onSettled }),
+      onArchiveMany: (sessions, onSettled) => actOnMany("archive", sessions, { onSettled }),
+      onUnarchiveMany: (sessions, skipped) => actOnMany("unarchive", sessions, { skipped }),
       ...later.handlers,
       onMarkSeen: markSeen.onMarkSeen,
       ...menuBatch,
-      onDeleteMany: (sessions, onSelectionChange) =>
-        prepareDelete(sessions, true, onSelectionChange),
+      onDeleteMany: (sessions, onSelectionChange, subagents) =>
+        prepareDelete(sessions, true, onSelectionChange, subagents),
     },
     deleteDialog: {
       open: deleteTarget?.open ?? false,
       session: deleteSession,
       sessions: deleteTarget?.sessions,
       results: deleteTarget?.bulk ? batchResults : undefined,
-      isDeleting: remove.isPending || batchAction === "delete",
+      ...(subagentDeletes.entries.length > 0
+        ? { subagents: { entries: subagentDeletes.entries, results: subagentDeletes.results } }
+        : {}),
+      isDeleting: remove.isPending || batchAction === "delete" || subagentDeletes.running,
       sideChats: deleteTarget?.sideChats ?? false,
       processCount: deleteTarget?.processCount ?? 0,
       childSessions,
@@ -447,17 +468,20 @@ export function useSessionLifecycleActions(
         if (!open && deleteTarget?.open && !remove.isPending && !batchRunning.held()) {
           deleteConfirmation.current++;
           deleteConfirmRequest.current = null;
-          if (batchResults.some(result => result.status === "failed")) {
+          const settled = [...batchResults, ...subagentDeletes.results];
+          if (settled.some(result => result.status === "failed")) {
             deleteTarget?.onSelectionChange?.(
-              batchResults.flatMap(result => (result.status === "failed" ? [result.id] : []))
+              settled.flatMap(result => (result.status === "failed" ? [result.id] : []))
             );
           }
-          if (deleteTarget.bulk) reportDeletedSessions(batchResults);
+          if (deleteTarget.bulk) reportDeletedSessions(batchResults, subagentDeletes.results);
+          subagentDeletes.clear();
           closeDeleteTarget();
         }
       },
-      onConfirm: confirmDelete,
-      onRetry: () => confirmDelete(),
+      onConfirm: processes =>
+        retryOnlySubagents(processes) ? undefined : confirmDelete(processes),
+      onRetry: () => (retryOnlySubagents() ? undefined : confirmDelete()),
     },
     processDialog,
     laterDialog: later.laterDialog,

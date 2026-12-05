@@ -2167,6 +2167,72 @@ func TestSessionLifecycleProfileScope(t *testing.T) {
 	}
 }
 
+func TestSubagentChildSessionMutationAuthority(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		action, method, suffix string
+		operatorStatus         int
+	}{
+		{"archive", http.MethodPost, "/archive", http.StatusOK},
+		{"archive and stop", http.MethodPost, "/archive?stop=true", http.StatusOK},
+		{"unarchive", http.MethodPost, "/unarchive", http.StatusOK},
+		{"delete", http.MethodDelete, "", http.StatusNoContent},
+		{"stop", http.MethodPost, "/stop", http.StatusNoContent},
+	} {
+		t.Run("Should restrict "+tc.action+" to the delegator and operator", func(t *testing.T) {
+			t.Parallel()
+			child := testutil.NewSessionInfo("sess-child")
+			child.WorkspaceID = "ws-workspace"
+			child.ProfileID = store.DefaultProfileID
+			child.State = session.StateActive
+			child.Lineage = &store.SessionLineage{SpawnRole: store.SubagentSpawnRole, ParentSessionID: "sess-parent"}
+			var calls int
+			mutate := func(context.Context, string) error {
+				calls++
+				return nil
+			}
+			archive := func(_ context.Context, _, _ string) (*session.Info, error) {
+				calls++
+				stopped := *child
+				stopped.State = session.StateStopped
+				return &stopped, nil
+			}
+			manager := &testutil.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					if id == child.ID {
+						return child, nil
+					}
+					caller := *child
+					caller.ID, caller.AgentName, caller.Lineage = id, "coder", nil
+					return &caller, nil
+				},
+				ArchiveWithStopFn: archive, UnarchiveFn: archive, DeleteFn: mutate, StopFn: mutate,
+			}
+			fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			path := "/workspaces/ws-workspace/sessions/" + child.ID + tc.suffix
+			request := httptest.NewRequestWithContext(t.Context(), tc.method, path, http.NoBody)
+			request.Header.Set(agentidentity.HeaderSessionID, "sess-other-parent")
+			request.Header.Set(agentidentity.HeaderAgent, "coder")
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, request)
+			if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "not found") ||
+				calls != 0 {
+				t.Fatalf("foreign caller = %d %s, calls=%d", response.Code, response.Body, calls)
+			}
+			request.Header.Set(agentidentity.HeaderSessionID, child.Lineage.ParentSessionID)
+			response = httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, request)
+			if response.Code != tc.operatorStatus || calls != 1 {
+				t.Fatalf("delegator = %d %s, calls=%d", response.Code, response.Body, calls)
+			}
+			response = performRequest(t, fixture.Engine, tc.method, path, nil)
+			if response.Code != tc.operatorStatus || calls != 2 {
+				t.Fatalf("operator = %d %s, calls=%d", response.Code, response.Body, calls)
+			}
+		})
+	}
+}
+
 func TestRenameSessionHandler(t *testing.T) {
 	t.Parallel()
 

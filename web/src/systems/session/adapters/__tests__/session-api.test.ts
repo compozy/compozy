@@ -30,7 +30,15 @@ import {
 import { moveSessionToLater, resumeSessionFromLater } from "../session-later-api";
 import { markSessionSeen } from "../session-mark-seen-api";
 import { setSessionPinned } from "../session-pin-api";
-import { fetchSessionSubagents, cancelSubagent, deleteSubagent } from "../subagent-api";
+import {
+  archiveSubagent,
+  cancelSubagent,
+  deleteSubagent,
+  deleteSubagentOfChildSession,
+  fetchSessionSubagents,
+  renameSubagent,
+  unarchiveSubagent,
+} from "../subagent-api";
 import {
   createWorkspaceFolder,
   deleteWorkspaceFolder,
@@ -1746,6 +1754,137 @@ describe("profile-bound subagents", () => {
     const failure = await deleteSubagent(WORKSPACE_ID, "sub-2", "design").catch(error => error);
     expect(failure).toBeInstanceOf(SessionApiError);
     expect(failure).toMatchObject({ status: 409, code: "subagent_not_deletable" });
+  });
+
+  it("archives, unarchives, and renames a subagent in its owner's profile", async () => {
+    mockJsonResponse({});
+    await archiveSubagent(WORKSPACE_ID, "sub-1", "design");
+    await expectFetchRequest({
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/subagents/sub-1/archive?profile=design",
+    });
+    mockJsonResponse({});
+    await unarchiveSubagent(WORKSPACE_ID, "sub-1", "design");
+    await expectFetchRequest({
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/subagents/sub-1/unarchive?profile=design",
+      callIndex: 1,
+    });
+    mockJsonResponse({});
+    await renameSubagent(WORKSPACE_ID, "sub-1", "design", "Audit the rail");
+    await expectFetchRequest({
+      method: "PATCH",
+      path: "/api/workspaces/ws_alpha/subagents/sub-1?profile=design",
+      callIndex: 2,
+      body: { title: "Audit the rail" },
+    });
+
+    mockJsonResponse(
+      { code: "subagent_archive_requires_settled", message: "Subagent is still running" },
+      { status: 409 }
+    );
+    const failure = await archiveSubagent(WORKSPACE_ID, "sub-2", "design").catch(error => error);
+    expect(failure).toMatchObject({ status: 409, code: "subagent_archive_requires_settled" });
+  });
+
+  it("deletes a subagent session through the roster row that names it", async () => {
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            subagents: [
+              { subagent_id: "sub-1", child_session_id: "child-1" },
+              { subagent_id: "sub-2", child_session_id: "child-2" },
+            ],
+            next_cursor: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    // The confirmed tree and process answers ride the row delete: one request, one commit.
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-2", "design", undefined, {
+        withChildren: true,
+        processes: "terminate",
+      })
+    ).resolves.toBe(true);
+    await expectFetchRequest({
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/subagents?all_profiles=true&origin=delegated&archived=include&limit=200",
+    });
+    await expectFetchRequest({
+      method: "DELETE",
+      path: "/api/workspaces/ws_alpha/subagents/sub-2?profile=design&with_children=true&processes=terminate",
+      callIndex: 1,
+    });
+
+    mockJsonResponse({ subagents: [], next_cursor: null });
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-9", "design")
+    ).resolves.toBe(false);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  // Invariant: a retry after a failed row delete reuses the row it resolved, without a roster
+  // read, so the retry does not depend on the roster still naming the child.
+  it("retries a failed subagent session delete on the row it resolved", async () => {
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        json({ subagents: [{ subagent_id: "sub-7", child_session_id: "child-7" }] })
+      )
+      .mockResolvedValueOnce(
+        json({ code: "process_termination_unverified", message: "Not verified" }, 409)
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const remove = () =>
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-7", "design", undefined, {
+        processes: "terminate",
+      });
+    await expect(remove()).rejects.toMatchObject({ status: 409 });
+    await expect(remove()).resolves.toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    await expectFetchRequest({
+      method: "DELETE",
+      path: "/api/workspaces/ws_alpha/subagents/sub-7?profile=design&processes=terminate",
+      callIndex: 2,
+    });
+  });
+
+  // Invariant: a subagent child session whose parent is gone still deletes: a 404 on the parent's
+  // roster read answers `false`, so the caller falls back to the plain session delete. Other
+  // roster failures (403) and a failed row delete stay errors.
+  it("falls back to a plain session delete only when the parent is gone", async () => {
+    mockJsonResponse({ code: "session_not_found", message: "Session not found" }, { status: 404 });
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-gone", "child-1", "design")
+    ).resolves.toBe(false);
+
+    mockJsonResponse({ code: "forbidden", message: "Forbidden" }, { status: 403 });
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-1", "design")
+    ).rejects.toMatchObject({ status: 403 });
+
+    // One response per request: the roster read finds the row, the row delete answers 404.
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        json({ subagents: [{ subagent_id: "sub-1", child_session_id: "child-1" }] })
+      )
+      .mockResolvedValueOnce(
+        json({ code: "subagent_not_found", message: "Subagent not found" }, 404)
+      );
+    await expect(
+      deleteSubagentOfChildSession(WORKSPACE_ID, "sess-001", "child-1", "design")
+    ).rejects.toMatchObject({ status: 404, code: "subagent_not_found" });
   });
 });
 

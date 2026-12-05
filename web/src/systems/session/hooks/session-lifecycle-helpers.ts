@@ -12,6 +12,7 @@ import {
   SessionTreeReadError,
   type SessionTrees,
 } from "../lib/session-tree";
+import { selectionMembersLabel } from "../lib/session-selection-verbs";
 import type { SessionPayload } from "../types";
 import type { SessionLifecycleAction, SessionProcessChoice } from "./session-lifecycle-types";
 import { sessionsRunningProcesses } from "../lib/session-processes";
@@ -147,7 +148,14 @@ export function reportActionError(action: SessionLifecycleAction, error: unknown
 }
 
 /** Report all successful deletes once, when the result dialog closes. */
-export function reportDeletedSessions(results: readonly SessionBatchResult[]): void {
-  const count = results.filter(result => result.status === "done").length;
-  if (count > 0) toast.success(`${count} ${count === 1 ? "session" : "sessions"} deleted`);
+/** One receipt for a delete batch that names its members: "1 session and 3 subagents deleted". */
+export function reportDeletedSessions(
+  results: readonly SessionBatchResult[],
+  subagentResults: readonly SessionBatchResult[] = []
+): void {
+  const done = (rows: readonly SessionBatchResult[]) =>
+    rows.filter(result => result.status === "done").length;
+  const subagents = done(subagentResults);
+  const count = done(results) + subagents;
+  if (count > 0) toast.success(`${selectionMembersLabel(count, subagents)} deleted`);
 }

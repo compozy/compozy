@@ -50,6 +50,37 @@ export interface SessionSelectionVerbs {
   moveUnder?: SessionSelectionMoveUnder;
   /** Move to folder; absent while the list has no folders to move into. */
   folders?: SessionBulkFolderMenu;
+  /** The subagent members' share of each count; absent while the selection holds sessions only. */
+  subagents?: SessionSelectionSubagentCounts;
+}
+
+/** How many selected subagent rows each count includes, so labels name the right noun. */
+export interface SessionSelectionSubagentCounts {
+  count: number;
+  stoppable: number;
+  archivable: number;
+  unarchivable: number;
+  markSeenable: number;
+  branches: number;
+}
+
+const counted = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** The members a count names: "3 sessions", "2 subagents", or "1 session and 2 subagents". */
+export function selectionMembersLabel(total: number, subagents = 0): string {
+  const sessions = total - subagents;
+  if (subagents === 0) return counted(sessions, "session", "sessions");
+  if (sessions === 0) return counted(subagents, "subagent", "subagents");
+  return `${counted(sessions, "session", "sessions")} and ${counted(subagents, "subagent", "subagents")}`;
+}
+
+/** The selection's heading: its noun when it holds one kind, "{N} selected" when it mixes both. */
+export function selectionHeading(verbs: Pick<SessionSelectionVerbs, "count" | "subagents">) {
+  const subagents = verbs.subagents?.count ?? 0;
+  return subagents > 0 && subagents < verbs.count
+    ? `${verbs.count} selected`
+    : selectionMembersLabel(verbs.count, subagents);
 }
 
 export interface SessionSelectionMoveUnder {

@@ -104,6 +104,67 @@ func finalizeSubagent(t *testing.T, s store.SubagentStore, id string, now time.T
 	}
 }
 func TestGlobalDBSubagents(t *testing.T) {
+	t.Run("Should apply the archive filter before cutting the roster page", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		for i, id := range []string{"ordinary", "another", "archived"} {
+			at := now.Add(time.Duration(i) * time.Second)
+			sessionID := "child-" + id
+			registerSubagentSession(t, db, workspace, sessionID, parent, store.SubagentSpawnRole, at)
+			reserveSubagent(t, db, workspace, parent, id, at)
+			if _, err := db.LinkChild(ctx, id, sessionID, at); err != nil {
+				t.Fatal(err)
+			}
+			finalizeSubagent(t, db, id, at)
+		}
+		if _, err := db.SetSessionArchived(ctx, workspace, "child-archived", true); err != nil {
+			t.Fatal(err)
+		}
+		if summaries, err := db.VisibleSubagentSummaries(
+			ctx,
+			[]string{parent},
+		); err != nil ||
+			summaries[parent].Total != 2 {
+			t.Fatalf("active parent summary = %#v, %v", summaries, err)
+		}
+
+		for _, order := range []string{store.SubagentOrderNewest, store.SubagentOrderUrgency} {
+			q := store.SubagentListQuery{WorkspaceID: workspace, ParentSessionID: parent, Limit: 1, Order: order,
+				Archive: store.SessionArchiveExclude}
+			first, err := db.ListSubagents(ctx, q)
+			if err != nil || len(first.Items) != 1 || first.Items[0].ID != "another" ||
+				first.ChildFields["another"].ArchivedAt != nil || first.NextCursor == "" {
+				t.Fatalf("%s first page = %#v, %v", order, first, err)
+			}
+			q.Cursor = first.NextCursor
+			last, err := db.ListSubagents(ctx, q)
+			if err != nil || len(last.Items) != 1 || last.Items[0].ID != "ordinary" || last.NextCursor != "" {
+				t.Fatalf("%s last page = %#v, %v", order, last, err)
+			}
+			q.Archive = store.SessionArchiveOnly
+			if _, err := db.ListSubagents(ctx, q); !errors.Is(err, listcursor.ErrInvalid) {
+				t.Fatalf("%s reused cursor = %v", order, err)
+			}
+			q.Cursor = ""
+			only, err := db.ListSubagents(ctx, q)
+			if err != nil || len(only.Items) != 1 || only.Items[0].ID != "archived" ||
+				only.ChildFields["archived"].ArchivedAt == nil || only.NextCursor != "" {
+				t.Fatalf("%s archived page = %#v, %v", order, only, err)
+			}
+		}
+		if _, err := db.SetSessionArchived(ctx, workspace, parent, true); err != nil {
+			t.Fatal(err)
+		}
+		if summaries, err := db.VisibleSubagentSummaries(
+			ctx,
+			[]string{parent},
+		); err != nil ||
+			summaries[parent].Total != 3 {
+			t.Fatalf("archived parent summary = %#v, %v", summaries, err)
+		}
+	})
+
 	t.Run("Should release a wait once a wait-mode child returned its result", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, now := subagentFixture(t)
@@ -1067,6 +1128,38 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 		if err != nil || got.ChildSessionID == nil || *got.ChildSessionID != "child" ||
 			got.ChildActivity != store.SubagentChildActivityWorking || !got.UpdatedAt.Equal(now) {
 			t.Fatal(got, err)
+		}
+	})
+	t.Run("Should keep the linked roster row until child deletion commits", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, now := subagentFixture(t)
+		ctx := t.Context()
+		registerSubagentSession(t, db, workspace, "child", parent, store.SubagentSpawnRole, now)
+		reserveSubagent(t, db.SessionRepo, workspace, parent, "delegation", now)
+		if _, err := db.LinkChild(ctx, "delegation", "child", now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `CREATE TRIGGER prevent_linked_delete BEFORE DELETE ON sessions
+			WHEN OLD.id = 'child' BEGIN SELECT RAISE(ABORT, 'forced delete failure'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteSessionWithSubagent(ctx, "child", workspace, "delegation"); err == nil ||
+			!strings.Contains(err.Error(), "forced delete failure") {
+			t.Fatalf("delete error = %v, want forced delete failure", err)
+		}
+		got, err := db.GetSubagentByChild(ctx, "child")
+		if err != nil || got.ID != "delegation" || !cleanupSessionExists(t, db, "child") {
+			t.Fatalf("linked delete lost retry target: %q, %v", got.ID, err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `DROP TRIGGER prevent_linked_delete`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteSessionWithSubagent(ctx, "child", workspace, "delegation"); err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.GetSubagent(ctx, workspace, "delegation")
+		if !errors.Is(err, store.ErrSubagentNotFound) || cleanupSessionExists(t, db, "child") {
+			t.Fatalf("retry kept the child or roster row: %v", err)
 		}
 	})
 	t.Run("Should reconcile stale terminal activity without a child and preserve other rows", func(t *testing.T) {

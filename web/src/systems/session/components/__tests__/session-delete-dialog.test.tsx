@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { primarySessionFixture } from "../../testing";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { SessionDeleteDialog } from "../session-delete-dialog";
+import type { SubagentView } from "../subagents/types";
 
 describe("SessionDeleteDialog", () => {
   it("Should keep the dialog open while deletion is pending", () => {
@@ -226,6 +227,33 @@ describe("SessionDeleteDialog sets", () => {
     );
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  // Invariant: the progress ordinal counts session and subagent receipts together, so a running
+  // subagent after a deleted session reads as the second of two, not the first.
+  it("counts subagent receipts in the deletion progress", () => {
+    const scope = { workspaceId: "ws", sessionId: "other", profile: "default" };
+    render(
+      <SessionDeleteDialog
+        open
+        sessions={sessions.slice(0, 1)}
+        results={[{ id: "set-0", status: "done" }]}
+        subagents={{
+          entries: [
+            {
+              key: "sub-key",
+              subagent: { id: "sub-1", title: "Audit" } as SubagentView,
+              scope,
+            },
+          ],
+          results: [{ id: "sub-key", status: "running" }],
+        }}
+        isDeleting
+        onConfirm={vi.fn()}
+        onOpenChange={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("delete-dialog-confirm")).toHaveTextContent("Deleting 2 of 2");
   });
 
   it("explains partial failure with the daemon error and exposes retry", () => {

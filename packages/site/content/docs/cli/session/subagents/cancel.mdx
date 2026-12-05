@@ -1,14 +1,14 @@
 ---
 title: "compozy session subagents cancel"
-description: "Cancel a delegated subagent"
+description: "Cancel delegated subagents"
 ---
 
 ## compozy session subagents cancel
 
-Cancel a delegated subagent
+Cancel delegated subagents
 
 ```
-compozy session subagents cancel <subagent-id> [flags]
+compozy session subagents cancel <subagent-id> [<subagent-id>...] [flags]
 ```
 
 ### Options
@@ -42,5 +42,5 @@ The root `-o, --output` flag accepts these values. A renderer is supported only 
 Example:
 
 ```bash
-compozy session subagents cancel <subagent-id> -o json
+compozy session subagents cancel <subagent-id> [<subagent-id>...] -o json
 ```
