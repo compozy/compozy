@@ -284,6 +284,11 @@ func (s *subagentService) List(ctx context.Context, q store.SubagentListQuery) (
 	return page, nil
 }
 func (s *subagentService) Summaries(ctx context.Context, ids []string) (map[string]store.SubagentSummary, error) {
+	if reader, ok := s.store.(interface {
+		VisibleSubagentSummaries(context.Context, []string) (map[string]store.SubagentSummary, error)
+	}); ok {
+		return reader.VisibleSubagentSummaries(ctx, ids)
+	}
 	return s.store.Summaries(ctx, ids)
 }
 

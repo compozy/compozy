@@ -94,26 +94,25 @@ func (s *subagentService) subagentMutationResult(
 	if err != nil {
 		return Subagent{}, err
 	}
-	current.ArchivedAt = info.ArchivedAt
-	current.AttentionDismissible = AttentionDismissible(info)
+	applySubagentChildFields(&current, info)
 	return presentSubagent(current), nil
 }
 
-func (r managerSubagentRuntime) StoredStatus(ctx context.Context, id string) (*Info, error) {
-	return r.m.StoredStatus(ctx, id)
+func (r managerSubagentRuntime) subagentChildInfo(ctx context.Context, id string) (*Info, error) {
+	return r.m.sessionInfoForAttentionEvent(ctx, id)
 }
 
 func (s *subagentService) decorateSubagentChild(ctx context.Context, row *store.SessionSubagent) {
 	reader, ok := s.runtime.(interface {
-		StoredStatus(context.Context, string) (*Info, error)
+		subagentChildInfo(context.Context, string) (*Info, error)
 	})
 	if !ok || row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
 		return
 	}
-	info, err := reader.StoredStatus(ctx, *row.ChildSessionID)
+	info, err := reader.subagentChildInfo(ctx, *row.ChildSessionID)
 	if err == nil {
 		applySubagentChildFields(row, info)
-	} else if !errors.Is(err, ErrSessionNotFound) {
+	} else if !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, store.ErrSessionNotFound) {
 		s.logError(ctx, "read_child_fields", err)
 	}
 }
@@ -135,9 +134,13 @@ func (m *Manager) publishSubagentChildFields(ctx context.Context, info *Info) {
 		return
 	}
 	row, err := service.store.GetSubagentByChild(ctx, info.ID)
-	if err == nil {
+	if err == nil && row.WorkspaceID == info.WorkspaceID && row.ParentSessionID == info.Lineage.ParentSessionID {
 		service.publish(ctx, row)
-	} else if !errors.Is(err, store.ErrSubagentNotFound) {
+		m.publishSessionCatalogEvent(CatalogEvent{
+			Name: CatalogEventNameChanged, Kind: CatalogEventUpserted, SessionID: row.ParentSessionID,
+			WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID,
+		})
+	} else if err != nil && !errors.Is(err, store.ErrSubagentNotFound) {
 		m.logSubagentError(err)
 	}
 }

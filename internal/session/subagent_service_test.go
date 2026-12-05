@@ -898,6 +898,69 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 }
 func TestSubagentLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse lifecycle actions on another parent's subagent", func(t *testing.T) {
+		t.Parallel()
+		s, _, runtime := newSubagentTestService(t)
+		ctx := t.Context()
+		row := requireSubagent(t, s, subagentTestRequest())
+		other := runtime.snapshots["parent"]
+		info := *other.Info
+		info.ID = "another-parent"
+		other.Info = &info
+		runtime.snapshots[info.ID] = other
+		actor := SubagentActor{Kind: SubagentActorAgent, ID: info.ID, Caller: &SubagentCaller{
+			WorkspaceID: row.WorkspaceID, SessionID: info.ID, AgentName: info.AgentName,
+		}}
+		if _, err := s.SetArchived(ctx, actor, row.WorkspaceID, row.ID, true); !errors.Is(err, ErrSubagentNotFound) {
+			t.Fatalf("foreign archive = %v", err)
+		}
+		if _, err := s.Rename(ctx, actor, row.WorkspaceID, row.ID, "Forbidden"); !errors.Is(err, ErrSubagentNotFound) {
+			t.Fatalf("foreign rename = %v", err)
+		}
+	})
+
+	t.Run("Should persist one title through both rename surfaces", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newProfileMoveHarness(t)
+		parent := h.stoppedSource(t, "", "")
+		child := h.stoppedSource(t, "", parent.ID, store.SubagentSpawnRole)
+		svc, err := NewSubagentService(h.db, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := store.SessionSubagent{
+			ID: "sub-title", WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
+			Origin: store.SubagentOriginDelegated, IdempotencyKey: "title", RequestFingerprint: "title",
+			Title: "Original", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
+		}
+		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.db.LinkChild(ctx, row.ID, child.ID, child.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		actor := SubagentActor{Kind: SubagentActorOperator}
+		if _, err := svc.Rename(ctx, actor, h.workspaceID, row.ID, "  "); !errors.Is(err, ErrValidation) {
+			t.Fatalf("blank title = %v", err)
+		}
+		renamed, err := svc.Rename(ctx, actor, h.workspaceID, row.ID, "  Review   changes ")
+		if err != nil || renamed.Title != "Review changes" {
+			t.Fatalf("subagent rename = %#v, %v", renamed, err)
+		}
+		info, err := h.manager.Status(ctx, child.ID)
+		if err != nil || info.Name != "Review changes" {
+			t.Fatalf("child after subagent rename = %#v, %v", info, err)
+		}
+		if _, err := h.manager.Rename(ctx, h.workspaceID, child.ID, "Check tests"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := h.db.GetSubagent(ctx, h.workspaceID, row.ID)
+		if err != nil || got.Title != "Check tests" {
+			t.Fatalf("roster after session rename = %#v, %v", got, err)
+		}
+	})
+
 	t.Run("Should finalize once and retain result limit UT-020 UT-032 UT-043", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

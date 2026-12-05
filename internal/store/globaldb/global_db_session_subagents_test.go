@@ -104,6 +104,60 @@ func finalizeSubagent(t *testing.T, s store.SubagentStore, id string, now time.T
 	}
 }
 func TestGlobalDBSubagents(t *testing.T) {
+	t.Run("Should apply the archive filter before cutting the roster page", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		for i, id := range []string{"ordinary", "another", "archived"} {
+			at := now.Add(time.Duration(i) * time.Second)
+			sessionID := "child-" + id
+			registerSubagentSession(t, db, workspace, sessionID, parent, store.SubagentSpawnRole, at)
+			reserveSubagent(t, db, workspace, parent, id, at)
+			if _, err := db.LinkChild(ctx, id, sessionID, at); err != nil {
+				t.Fatal(err)
+			}
+			finalizeSubagent(t, db, id, at)
+		}
+		if _, err := db.SetSessionArchived(ctx, workspace, "child-archived", true); err != nil {
+			t.Fatal(err)
+		}
+		if summaries, err := db.VisibleSubagentSummaries(ctx, []string{parent}); err != nil || summaries[parent].Total != 2 {
+			t.Fatalf("active parent summary = %#v, %v", summaries, err)
+		}
+
+		for _, order := range []string{store.SubagentOrderNewest, store.SubagentOrderUrgency} {
+			q := store.SubagentListQuery{WorkspaceID: workspace, ParentSessionID: parent, Limit: 1, Order: order,
+				Archive: store.SessionArchiveExclude}
+			first, err := db.ListSubagents(ctx, q)
+			if err != nil || len(first.Items) != 1 || first.Items[0].ID != "another" ||
+				first.Items[0].ArchivedAt != nil || first.NextCursor == "" {
+				t.Fatalf("%s first page = %#v, %v", order, first, err)
+			}
+			q.Cursor = first.NextCursor
+			last, err := db.ListSubagents(ctx, q)
+			if err != nil || len(last.Items) != 1 || last.Items[0].ID != "ordinary" || last.NextCursor != "" {
+				t.Fatalf("%s last page = %#v, %v", order, last, err)
+			}
+			q.Archive = store.SessionArchiveOnly
+			if _, err := db.ListSubagents(ctx, q); !errors.Is(err, listcursor.ErrInvalid) {
+				t.Fatalf("%s reused cursor = %v", order, err)
+			}
+			q.Cursor = ""
+			only, err := db.ListSubagents(ctx, q)
+			if err != nil || len(only.Items) != 1 || only.Items[0].ID != "archived" ||
+				only.Items[0].ArchivedAt == nil || only.NextCursor != "" {
+				t.Fatalf("%s archived page = %#v, %v", order, only, err)
+			}
+		}
+		if _, err := db.SetSessionArchived(ctx, workspace, parent, true); err != nil {
+			t.Fatal(err)
+		}
+		if summaries, err := db.VisibleSubagentSummaries(ctx, []string{parent}); err != nil || summaries[parent].Total != 3 {
+			t.Fatalf("archived parent summary = %#v, %v", summaries, err)
+		}
+
+	})
+
 	t.Run("Should release a wait once a wait-mode child returned its result", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, now := subagentFixture(t)

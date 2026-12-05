@@ -1,18 +1,14 @@
 ---
 title: "compozy session subagents delete"
-description: "Delete a delegated subagent and its child session"
+description: "Permanently delete subagents and their child sessions"
 ---
 
 ## compozy session subagents delete
 
-Delete a delegated subagent and its child session
-
-### Synopsis
-
-Delete a delegated subagent permanently, together with its child session's transcript and history. Provider-native subagents follow the parent turn and are refused.
+Permanently delete subagents and their child sessions
 
 ```
-compozy session subagents delete <subagent-id> [flags]
+compozy session subagents delete <subagent-id> [<subagent-id>...] [flags]
 ```
 
 ### Options
@@ -45,5 +41,5 @@ The root `-o, --output` flag accepts these values. A renderer is supported only 
 Example:
 
 ```bash
-compozy session subagents delete <subagent-id> -o json
+compozy session subagents delete <subagent-id> [<subagent-id>...] -o json
 ```

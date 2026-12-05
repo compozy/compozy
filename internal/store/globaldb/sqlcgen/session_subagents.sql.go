@@ -2445,13 +2445,23 @@ func (q *Queries) StopDeletedSubagentChildActivity(ctx context.Context, arg Stop
 }
 
 const subagentSummaries = `-- name: SubagentSummaries :many
-SELECT parent_session_id, count(*) AS total,
- sum(CASE WHEN status IN ('queued','running','waiting') THEN 1 ELSE 0 END) AS live,
- sum(CASE WHEN status = 'failed' AND child_activity <> 'working' THEN 1 ELSE 0 END) AS failed,
- sum(CASE WHEN status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1 ELSE 0 END) AS resumed,
- sum(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END) AS attention
-FROM session_subagents WHERE parent_session_id IN (SELECT value FROM json_each(?1)) GROUP BY parent_session_id
+SELECT r.parent_session_id, count(*) AS total,
+ sum(CASE WHEN r.status IN ('queued','running','waiting') THEN 1 ELSE 0 END) AS live,
+ sum(CASE WHEN r.status = 'failed' AND child_activity <> 'working' THEN 1 ELSE 0 END) AS failed,
+ sum(CASE WHEN r.status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1 ELSE 0 END) AS resumed,
+ sum(CASE WHEN r.status = 'waiting' THEN 1 ELSE 0 END) AS attention
+FROM session_subagents r
+LEFT JOIN sessions parent ON parent.id = r.parent_session_id AND parent.workspace_id = r.workspace_id
+LEFT JOIN sessions child ON child.id = r.child_session_id AND child.workspace_id = r.workspace_id AND r.origin = 'delegated'
+WHERE r.parent_session_id IN (SELECT value FROM json_each(?1))
+ AND (CAST(?2 AS INTEGER) = 0 OR parent.archived_at IS NOT NULL OR child.archived_at IS NULL)
+GROUP BY r.parent_session_id
 `
+
+type SubagentSummariesParams struct {
+	ParentIds   any   `json:"parent_ids"`
+	VisibleOnly int64 `json:"visible_only"`
+}
 
 type SubagentSummariesRow struct {
 	ParentSessionID string          `json:"parent_session_id"`
@@ -2462,8 +2472,8 @@ type SubagentSummariesRow struct {
 	Attention       sql.NullFloat64 `json:"attention"`
 }
 
-func (q *Queries) SubagentSummaries(ctx context.Context, parentIds any) ([]SubagentSummariesRow, error) {
-	rows, err := q.db.QueryContext(ctx, subagentSummaries, parentIds)
+func (q *Queries) SubagentSummaries(ctx context.Context, arg SubagentSummariesParams) ([]SubagentSummariesRow, error) {
+	rows, err := q.db.QueryContext(ctx, subagentSummaries, arg.ParentIds, arg.VisibleOnly)
 	if err != nil {
 		return nil, err
 	}

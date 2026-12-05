@@ -104,12 +104,17 @@ WHERE session_subagents.workspace_id = sqlc.arg(workspace)
 ORDER BY session_subagents.created_at DESC,session_subagents.id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: SubagentSummaries :many
-SELECT parent_session_id, count(*) AS total,
- sum(CASE WHEN status IN ('queued','running','waiting') THEN 1 ELSE 0 END) AS live,
- sum(CASE WHEN status = 'failed' AND child_activity <> 'working' THEN 1 ELSE 0 END) AS failed,
- sum(CASE WHEN status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1 ELSE 0 END) AS resumed,
- sum(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END) AS attention
-FROM session_subagents WHERE parent_session_id IN (SELECT value FROM json_each(sqlc.arg(parent_ids))) GROUP BY parent_session_id;
+SELECT r.parent_session_id, count(*) AS total,
+ sum(CASE WHEN r.status IN ('queued','running','waiting') THEN 1 ELSE 0 END) AS live,
+ sum(CASE WHEN r.status = 'failed' AND child_activity <> 'working' THEN 1 ELSE 0 END) AS failed,
+ sum(CASE WHEN r.status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1 ELSE 0 END) AS resumed,
+ sum(CASE WHEN r.status = 'waiting' THEN 1 ELSE 0 END) AS attention
+FROM session_subagents r
+LEFT JOIN sessions parent ON parent.id = r.parent_session_id AND parent.workspace_id = r.workspace_id
+LEFT JOIN sessions child ON child.id = r.child_session_id AND child.workspace_id = r.workspace_id AND r.origin = 'delegated'
+WHERE r.parent_session_id IN (SELECT value FROM json_each(sqlc.arg(parent_ids)))
+ AND (CAST(sqlc.arg(visible_only) AS INTEGER) = 0 OR parent.archived_at IS NOT NULL OR child.archived_at IS NULL)
+GROUP BY r.parent_session_id;
 
 -- name: GetOpenSubagentWake :one
 SELECT * FROM session_subagent_wakes WHERE parent_session_id = ? AND state = 'open';

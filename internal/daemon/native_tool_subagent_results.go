@@ -143,7 +143,12 @@ func subagentFailure(err error, id string) (toolspkg.ToolResult, error) {
 	if detail, ok := errors.AsType[*session.SubagentError](err); ok {
 		return subagentErrorResult(detail.Code, detail.Message)
 	}
+	if code, message := subagentMutationConflict(err); code != "" {
+		return subagentErrorResult(string(code), message)
+	}
 	switch {
+	case errors.Is(err, session.ErrValidation):
+		return subagentInvalidResult(err.Error())
 	case errors.Is(err, session.ErrSubagentParentNotActive):
 		return subagentErrorResult("parent_not_active", "Subagents require an active turn in the calling session.")
 	case errors.Is(err, session.ErrSubagentNotFound), errors.Is(err, store.ErrSubagentNotFound):

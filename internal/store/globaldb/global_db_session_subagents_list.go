@@ -56,7 +56,7 @@ func (g *SessionRepo) ListSubagents(ctx context.Context, q store.SubagentListQue
 	}
 	var pos subagentPosition
 	if cursor != "" {
-		pos, err = decodeSubagentCursor(cursor, q.Order, fingerprint)
+		pos, err = subagentCursorForQuery(cursor, fingerprint, &q)
 		if err != nil {
 			return store.SubagentPage{}, err
 		}
@@ -84,6 +84,22 @@ func (g *SessionRepo) ListSubagents(ctx context.Context, q store.SubagentListQue
 	}
 	out.NextCursor, err = listcursor.Encode(subagentCursorVersion(q.Order), "subagents", fingerprint, next)
 	return out, err
+}
+
+// Older roster cursors describe the same ordering before the archive filter.
+func subagentCursorForQuery(cursor, fingerprint string, q *store.SubagentListQuery) (subagentPosition, error) {
+	pos, err := decodeSubagentCursor(cursor, q.Order, fingerprint)
+	if !errors.Is(err, listcursor.ErrInvalid) ||
+		(q.Archive != store.SessionArchiveExclude && q.Archive != store.SessionArchiveInclude) {
+		return pos, err
+	}
+	legacy := *q
+	legacy.Archive = ""
+	legacyFingerprint, err := listcursor.Fingerprint(legacy)
+	if err != nil {
+		return pos, err
+	}
+	return decodeSubagentCursor(cursor, q.Order, legacyFingerprint)
 }
 
 // subagentCursorVersion binds a cursor to its order's ranking: version 2 marks
@@ -206,6 +222,16 @@ func (g *SessionRepo) listSubagentRows(
 }
 
 func (g *SessionRepo) Summaries(ctx context.Context, parentIDs []string) (map[string]store.SubagentSummary, error) {
+	return g.subagentSummaries(ctx, parentIDs, 0)
+}
+
+func (g *SessionRepo) VisibleSubagentSummaries(ctx context.Context, parentIDs []string) (map[string]store.SubagentSummary, error) {
+	return g.subagentSummaries(ctx, parentIDs, 1)
+}
+
+func (g *SessionRepo) subagentSummaries(
+	ctx context.Context, parentIDs []string, visibleOnly int64,
+) (map[string]store.SubagentSummary, error) {
 	if err := g.checkReady(ctx, "summarize subagents"); err != nil {
 		return nil, err
 	}
@@ -213,7 +239,7 @@ func (g *SessionRepo) Summaries(ctx context.Context, parentIDs []string) (map[st
 	if err != nil {
 		return nil, err
 	}
-	rows, err := g.readQueries.SubagentSummaries(ctx, ids)
+	rows, err := g.readQueries.SubagentSummaries(ctx, sqlcgen.SubagentSummariesParams{ParentIds: ids, VisibleOnly: visibleOnly})
 	if err != nil {
 		return nil, err
 	}

@@ -14,6 +14,7 @@ compozy session subagents <session-id> [flags]
 ### Options
 
 ```
+      --archived string    Filter by archive state (exclude, include, or only)
       --cursor string      Continue from an opaque next_cursor
   -h, --help               help for subagents
       --limit int          Subagents per page (1-200) (default 50)
@@ -50,8 +51,11 @@ compozy session subagents <session-id> -o json
 
 ## Subcommands
 
-| Command                                                                | Description                                       |
-| ---------------------------------------------------------------------- | ------------------------------------------------- |
-| [compozy session subagents cancel](/docs/cli/session/subagents/cancel) | Cancel a delegated subagent                       |
-| [compozy session subagents delete](/docs/cli/session/subagents/delete) | Delete a delegated subagent and its child session |
-| [compozy session subagents show](/docs/cli/session/subagents/show)     | Show a subagent and its result                    |
+| Command                                                                      | Description                                           |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------- |
+| [compozy session subagents archive](/docs/cli/session/subagents/archive)     | Archive settled subagents                             |
+| [compozy session subagents cancel](/docs/cli/session/subagents/cancel)       | Cancel delegated subagents                            |
+| [compozy session subagents delete](/docs/cli/session/subagents/delete)       | Permanently delete subagents and their child sessions |
+| [compozy session subagents rename](/docs/cli/session/subagents/rename)       | Rename a delegated subagent                           |
+| [compozy session subagents show](/docs/cli/session/subagents/show)           | Show a subagent and its result                        |
+| [compozy session subagents unarchive](/docs/cli/session/subagents/unarchive) | Restore archived subagents                            |
