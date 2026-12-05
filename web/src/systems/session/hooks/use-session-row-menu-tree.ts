@@ -11,6 +11,7 @@ import { SessionMenuOpenContext } from "../contexts/session-menu-open-context-va
 import type { SessionMenuSourceData } from "../contexts/session-menu-source-context-value";
 import { SessionSameSetupContext } from "../contexts/session-same-setup-context-value";
 import { SessionProfileMoveContext } from "../contexts/session-profile-move-context-value";
+import { isSessionUnavailable } from "../adapters/session-api-errors";
 import { sessionDetailOptions } from "../lib/query-options";
 import { copySessionText } from "../lib/session-copy";
 import { isSubagentSession } from "../lib/session-hierarchy";
@@ -39,7 +40,8 @@ export interface SessionRowMenuOptions {
 /**
  * Whether an archived subagent session's parent is archived too, so Unarchive stays out (the
  * daemon refuses it). A host that lists the parent says so; otherwise the menu, mounted only while
- * open, reads the parent once. Until that read answers, Unarchive stays out.
+ * open, reads the parent once. Until that read shows an active or deleted parent, Unarchive
+ * stays out.
  */
 function useParentArchived(session: SessionPayload, listed: boolean | undefined): boolean {
   const workspaceId = session.workspace_id ?? "";
@@ -58,7 +60,9 @@ function useParentArchived(session: SessionPayload, listed: boolean | undefined)
   );
   if (listed !== undefined) return listed;
   if (parentId === "") return false;
-  return parent.isPending || Boolean(parent.data?.archived_at);
+  if (parent.data) return Boolean(parent.data.archived_at);
+  // A deleted parent holds nothing back. A read still pending or failed leaves the parent unknown.
+  return !isSessionUnavailable(parent.error);
 }
 
 /** The catalog row's own linked work: its summary's lead, before the full list is read. */

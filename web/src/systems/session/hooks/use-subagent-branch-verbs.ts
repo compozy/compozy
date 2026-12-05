@@ -59,29 +59,26 @@ export function useSubagentBranchVerbs(input: {
       ),
     [rows, scope]
   );
-  const rosterComplete = input.roster != null;
   useEffect(() => {
-    if (registry)
-      registry.trigger.published({ parentKey, entries: selectable, complete: rosterComplete });
-  }, [registry, parentKey, selectable, rosterComplete]);
+    if (registry) registry.trigger.published({ parentKey, entries: selectable });
+  }, [registry, parentKey, selectable]);
   useEffect(() => {
     if (!registry) return;
     return () => registry.trigger.left({ parentKey });
   }, [registry, parentKey]);
-  // A complete read is authoritative: selected rows it no longer names are gone. The key list is
-  // serialized so a new copy of the same roster does not run the effect again. Selection keys
-  // hold the U+0001 separator themselves, so only JSON keeps each key whole.
-  const rosterKeys =
-    input.roster &&
-    JSON.stringify(
-      input.roster.flatMap(subagent =>
-        isSubagentSelectable(subagent) ? [subagentSelectionKey(scope, subagent.id)] : []
-      )
-    );
+  // A complete read is authoritative: selected rows it no longer names are gone, and the rows it
+  // names take its view. The roster is serialized so a new copy of the same rows does not run the
+  // effect again; the views are plain payload data, so JSON keeps them whole.
+  const roster = input.roster && JSON.stringify(input.roster.filter(isSubagentSelectable));
   useEffect(() => {
-    if (registry && rosterKeys)
-      registry.trigger.rosterRead({ parentKey, keys: JSON.parse(rosterKeys) as string[] });
-  }, [registry, parentKey, rosterKeys]);
+    if (!registry || !roster) return;
+    const entries = (JSON.parse(roster) as SubagentView[]).map(subagent => ({
+      key: subagentSelectionKey(scope, subagent.id),
+      subagent,
+      scope,
+    }));
+    registry.trigger.rosterRead({ parentKey, entries });
+  }, [registry, parentKey, scope, roster]);
 
   const verbsOf = (subagent: SubagentView): SubagentRowVerbs | undefined =>
     actions && canOperate

@@ -21,44 +21,34 @@ function sameKeys(left: readonly string[] | undefined, right: readonly string[])
   );
 }
 
+function changedEntries(
+  context: SubagentSelectionRegistryContext,
+  entries: readonly SubagentSelectionEntry[]
+): SubagentSelectionEntry[] {
+  // Branches map their pages to new views on every render: compare what the rows say.
+  return entries.filter(entry => {
+    const previous = context.entries[entry.key];
+    return !previous || entrySignature(previous) !== entrySignature(entry);
+  });
+}
+
 /**
  * The rail's loaded subagent rows, for the bulk selection. Branches publish what they show and
  * leave when they fold; entries outlive the branch, so a selected subagent keeps its verbs while
- * its parent folds or its page scrolls away. A row an open branch stops showing is dropped.
+ * its parent folds, its page scrolls away, or the visible rows reorder. Only a complete roster
+ * read (or a delete or archive from the rail) removes a row.
  */
 export const subagentSelectionRegistryLogic = createStoreLogic({
   context: (): SubagentSelectionRegistryContext => ({ entries: {}, branches: {} }),
   on: {
     published: (
       context,
-      {
-        parentKey,
-        entries,
-        complete,
-      }: {
-        parentKey: string;
-        entries: readonly SubagentSelectionEntry[];
-        /** The branch read its whole roster; partial or failed reads can omit held rows. */
-        complete: boolean;
-      }
+      { parentKey, entries }: { parentKey: string; entries: readonly SubagentSelectionEntry[] }
     ) => {
       const keys = entries.map(entry => entry.key);
-      // Branches map their pages to new views on every render: compare what the rows say.
-      const changed = entries.filter(entry => {
-        const previous = context.entries[entry.key];
-        return !previous || entrySignature(previous) !== entrySignature(entry);
-      });
-      // With its whole roster read, a row the open branch showed and no longer shows left that
-      // roster (an archive or delete from an agent, the CLI, or another window): its entry leaves
-      // the selection with it. Partial or failed reads keep entries for a later complete read.
-      const shown = new Set(keys);
-      const gone = complete
-        ? (context.branches[parentKey] ?? []).filter(key => !shown.has(key))
-        : [];
-      if (changed.length === 0 && gone.length === 0 && sameKeys(context.branches[parentKey], keys))
-        return context;
+      const changed = changedEntries(context, entries);
+      if (changed.length === 0 && sameKeys(context.branches[parentKey], keys)) return context;
       const next = { ...context.entries };
-      for (const key of gone) delete next[key];
       for (const entry of changed) next[entry.key] = entry;
       return { entries: next, branches: { ...context.branches, [parentKey]: keys } };
     },
@@ -70,20 +60,28 @@ export const subagentSelectionRegistryLogic = createStoreLogic({
       return { ...context, branches };
     },
     /**
-     * A complete roster read of one parent: a retained row it no longer names left the roster
-     * (deleted or archived elsewhere, maybe while the branch was folded), so it leaves too.
+     * A complete roster read of one parent. A retained row it no longer names left the roster
+     * (deleted or archived elsewhere, maybe while the branch was folded), so it leaves too; a row
+     * it still names takes the roster's view, so a folded row's status stays current.
      */
-    rosterRead: (context, { parentKey, keys }: { parentKey: string; keys: readonly string[] }) => {
-      const present = new Set(keys);
-      const gone = Object.values(context.entries).flatMap(entry =>
-        subagentParentRowKey(entry.scope) === parentKey && !present.has(entry.key)
-          ? [entry.key]
-          : []
+    rosterRead: (
+      context,
+      { parentKey, entries }: { parentKey: string; entries: readonly SubagentSelectionEntry[] }
+    ) => {
+      const roster = new Map(entries.map(entry => [entry.key, entry]));
+      const held = Object.values(context.entries).filter(
+        entry => subagentParentRowKey(entry.scope) === parentKey
       );
-      if (gone.length === 0) return context;
-      const entries = { ...context.entries };
-      for (const key of gone) delete entries[key];
-      return { ...context, entries };
+      const gone = held.flatMap(entry => (roster.has(entry.key) ? [] : [entry.key]));
+      const changed = changedEntries(
+        context,
+        held.flatMap(entry => roster.get(entry.key) ?? [])
+      );
+      if (gone.length === 0 && changed.length === 0) return context;
+      const next = { ...context.entries };
+      for (const key of gone) delete next[key];
+      for (const entry of changed) next[entry.key] = entry;
+      return { ...context, entries: next };
     },
     /** A deleted or archived subagent leaves the rail; its entry goes with it. */
     removed: (context, { keys }: { keys: readonly string[] }) => {

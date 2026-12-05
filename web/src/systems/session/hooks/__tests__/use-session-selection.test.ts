@@ -202,20 +202,22 @@ describe("useSessionSelection", () => {
   });
 });
 
-// Invariant: the registry holds what the rail shows. A row an open branch stops showing left its
-// roster from outside this window, so it leaves the selection; a folded branch keeps its rows.
-// Owner: the rail's subagent selection registry, read by useSessionSelection's `keepSubagent`.
+// Invariant: the registry holds the rows the rail has shown. What a branch shows only adds and
+// orders rows; a complete roster read removes the rows its parent no longer holds and refreshes
+// the rest. Owner: the rail's subagent selection registry, read by useSessionSelection's
+// `keepSubagent`.
 describe("subagentSelectionRegistryLogic", () => {
-  const entry = (id: string): SubagentSelectionEntry => ({
+  const entry = (id: string, status = "completed"): SubagentSelectionEntry => ({
     key: `subagent\u0001local\u0001parent\u0001${id}`,
-    subagent: { id, status: "completed" } as SubagentView,
+    subagent: { id, status } as SubagentView,
     scope: { workspaceId: "ws", sessionId: "parent", profile: "default" },
   });
 
-  it("Should drop a row its open branch stops showing and keep a folded branch's rows", () => {
+  // A visible slice shrinks when rows reorder or a page is partial: that is not a removal.
+  it("Should keep a selected row its branch stops showing until a complete roster read drops it", () => {
     const registry = subagentSelectionRegistryLogic.createStore();
     const [first, second] = [entry("sub-1"), entry("sub-2")];
-    registry.trigger.published({ parentKey: "parent", entries: [first, second], complete: true });
+    registry.trigger.published({ parentKey: "parent", entries: [first, second] });
     const { result, rerender } = renderHook(() =>
       useSessionSelection(
         "workspace",
@@ -228,46 +230,33 @@ describe("subagentSelectionRegistryLogic", () => {
     act(() => result.current.toggle(first.key));
     act(() => result.current.toggle(second.key));
 
-    registry.trigger.published({ parentKey: "parent", entries: [second], complete: true });
+    registry.trigger.published({ parentKey: "parent", entries: [second] });
+    rerender();
+    expect(result.current.selectedIds).toEqual([first.key, second.key]);
+
+    registry.trigger.rosterRead({ parentKey: "parent", entries: [second] });
     rerender();
     expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([second.key]);
     expect(result.current.selectedIds).toEqual([second.key]);
-
-    // A fold withdraws the branch; a remount that shows fewer rows drops nothing.
-    registry.trigger.left({ parentKey: "parent" });
-    registry.trigger.published({ parentKey: "parent", entries: [], complete: true });
-    rerender();
-    expect(result.current.selectedIds).toEqual([second.key]);
   });
 
-  // Invariant: only a branch with its whole roster read drops a row it stops showing. Rows a
-  // partial or failed read omits stay selected until a complete roster read settles them.
-  it("Should keep rows a partial branch read omits and drop them once the read is complete", () => {
+  // A retained row, folded or past the visible slice, takes the complete roster's view, so its
+  // verbs read its current status; another parent's read changes nothing.
+  it("Should drop a retained row a complete roster read no longer names and refresh the rest", () => {
     const registry = subagentSelectionRegistryLogic.createStore();
-    const [first, second] = [entry("sub-1"), entry("sub-2")];
-    registry.trigger.published({ parentKey: "parent", entries: [first, second], complete: true });
-
-    registry.trigger.published({ parentKey: "parent", entries: [second], complete: false });
-    expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([first.key, second.key]);
-    // The complete read that follows names what the parent still holds.
-    registry.trigger.published({ parentKey: "parent", entries: [second], complete: true });
-    registry.trigger.rosterRead({ parentKey: "parent", keys: [second.key] });
-    expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([second.key]);
-  });
-
-  // Invariant: a complete roster read is authoritative. A retained row it no longer names was
-  // deleted or archived elsewhere (even while folded), so it leaves the selection; another
-  // parent's read drops nothing.
-  it("Should drop a retained row that a complete roster read no longer names", () => {
-    const registry = subagentSelectionRegistryLogic.createStore();
-    const [first, second] = [entry("sub-1"), entry("sub-2")];
-    registry.trigger.published({ parentKey: "parent", entries: [first, second], complete: true });
+    registry.trigger.published({
+      parentKey: "parent",
+      entries: [entry("sub-1", "running"), entry("sub-2")],
+    });
     registry.trigger.left({ parentKey: "parent" });
 
-    registry.trigger.rosterRead({ parentKey: "other", keys: [] });
-    expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([first.key, second.key]);
-    registry.trigger.rosterRead({ parentKey: "parent", keys: [first.key] });
-    expect(Object.keys(registry.getSnapshot().context.entries)).toEqual([first.key]);
+    registry.trigger.rosterRead({ parentKey: "other", entries: [] });
+    expect(Object.keys(registry.getSnapshot().context.entries)).toHaveLength(2);
+    registry.trigger.rosterRead({ parentKey: "parent", entries: [entry("sub-1", "completed")] });
+    const entries = registry.getSnapshot().context.entries;
+    expect(Object.values(entries).map(held => [held.subagent.id, held.subagent.status])).toEqual([
+      ["sub-1", "completed"],
+    ]);
   });
 
   // Invariant: a branch's complete roster read reaches the registry with whole selection keys. A
