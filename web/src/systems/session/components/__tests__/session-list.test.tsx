@@ -2042,26 +2042,38 @@ describe("SessionList subagents", () => {
     expect(await screen.findByTestId("session-sidebar-session-plain")).toBeVisible();
   });
 
-  it("offers no standalone archive on a subagent session row", async () => {
-    const user = userEvent.setup();
-    const parent = row("parent", { state: "stopped", badge: "stopped" });
-    const viewed = row("viewed-sub", {
-      state: "stopped",
-      badge: "stopped",
-      lineage: lineage("parent", "subagent"),
-    });
-    renderList({ sessions: [parent], revealedSession: viewed });
+  // Invariant: a settled subagent session archives on its own; a live one follows its parent and
+  // offers no Archive. Neither moves to Later. Owner: the session row menu, this suite.
+  it.each([
+    { name: "settled", patch: { state: "stopped", badge: "stopped" }, archives: true },
+    {
+      name: "live",
+      patch: {
+        state: "active",
+        badge: "running",
+        activity: { turn_id: "turn-1" } as SessionPayload["activity"],
+      },
+      archives: false,
+    },
+  ] satisfies { name: string; patch: Partial<SessionPayload>; archives: boolean }[])(
+    "Should offer Archive on a $name subagent session row only once it settles",
+    async ({ patch, archives }) => {
+      const user = userEvent.setup();
+      const parent = row("parent", { state: "stopped", badge: "stopped" });
+      const viewed = row("viewed-sub", { ...patch, lineage: lineage("parent", "subagent") });
+      renderList({ sessions: [parent], revealedSession: viewed });
 
-    await user.click(screen.getByTestId("session-row-actions-viewed-sub"));
-    expect(await screen.findByTestId("session-row-delete-viewed-sub")).toBeInTheDocument();
-    expect(screen.queryByTestId("session-row-archive-viewed-sub")).not.toBeInTheDocument();
-    // A subagent session follows its parent into and out of Later, too.
-    expect(screen.queryByTestId("session-row-later-viewed-sub")).not.toBeInTheDocument();
-    await user.keyboard("{Escape}");
-    await user.click(screen.getByTestId("session-row-actions-parent"));
-    expect(await screen.findByTestId("session-row-archive-parent")).toBeInTheDocument();
-    expect(screen.getByTestId("session-row-later-parent")).toBeInTheDocument();
-  });
+      await user.click(screen.getByTestId("session-row-actions-viewed-sub"));
+      expect(await screen.findByTestId("session-row-delete-viewed-sub")).toBeInTheDocument();
+      expect(Boolean(screen.queryByTestId("session-row-archive-viewed-sub"))).toBe(archives);
+      // A subagent session follows its parent into and out of Later, too.
+      expect(screen.queryByTestId("session-row-later-viewed-sub")).not.toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByTestId("session-row-actions-parent"));
+      expect(await screen.findByTestId("session-row-archive-parent")).toBeInTheDocument();
+      expect(screen.getByTestId("session-row-later-parent")).toBeInTheDocument();
+    }
+  );
 
   // Invariant: a subagent row is a row, not a link: right-click and Shift+F10 open its own
   // verbs, while left click still opens the child session. Owner: rail's subagent branch.
@@ -2368,7 +2380,8 @@ describe("SessionList subagents", () => {
     expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("4 selected");
 
     expect(screen.queryByRole("checkbox", { name: "Select Subagent 4" })).not.toBeInTheDocument();
-    fireEvent.click(await openSubagent(4), { metaKey: true });
+    // Without a drawer host a provider-native row is plain text: ⌘-click on it selects nothing.
+    fireEvent.click(await screen.findByText("Subagent 4"), { metaKey: true });
     expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("4 selected");
   });
 

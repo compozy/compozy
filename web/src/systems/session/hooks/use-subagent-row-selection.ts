@@ -24,14 +24,14 @@ export function useSubagentRowSelection(bulk: SubagentRowSelection | undefined) 
     selectionVerbs: multi ? selection?.verbs : undefined,
     /** Finder's retarget: a context click outside the selection selects that row alone. */
     retarget: selecting && !checked ? () => selection?.selectOnly(key) : undefined,
-    /** The row's click: a selection gesture first, else `onOpen`; absent when neither applies. */
-    activate: (onOpen?: OpenRow): OpenRow | undefined => {
+    /** The row's click: a selection gesture first, else `onOpen`. */
+    activate: (onOpen: OpenRow): OpenRow => {
       if (!selection) return onOpen;
       return event => {
         const gesture = sessionSelectionGesture(event, selection.mode);
         if (gesture === "range") selection.toggleRange(key);
         else if (gesture === "toggle") selection.toggle(key);
-        else onOpen?.(event);
+        else onOpen(event);
       };
     },
   };

@@ -68,7 +68,9 @@ export function SessionListSubagentRow({
     word: display.word,
     highlighted,
     current: current || drawerSelected,
-    onActivate: rowSelection.activate(onOpen),
+    // Only a row that opens is a button; a pending child with no drawer host selects through its
+    // checkbox and advertises no open action.
+    onActivate: onOpen && rowSelection.activate(onOpen),
     children: (
       <>
         <SubagentRowGlyph
