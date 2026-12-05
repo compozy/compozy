@@ -245,7 +245,9 @@ session list suites own them. The bulk-selection walk above stays deferred, so `
    deletes through `DELETE /subagents/:id`. Delete a mixed selection. Confirm the session dialog
    counts both and adds "(1 of them subagents)".
 7. Right-click a selected subagent row inside a multi-selection. Confirm the menu shows the
-   selection's verbs, not the row's own verbs.
+   selection's verbs, not the row's own verbs, under the heading "{N} selected". Confirm each
+   count names its members, as in "Delete 1 session and 3 subagents"; an all-subagent selection
+   says "subagents" and an all-session selection keeps "sessions".
 
 Automated owners: the `SessionList subagents` cases in `session-list.test.tsx` (mixed count,
 provider-native not selectable, subagent-only bulk delete route, archive skips live rows) and

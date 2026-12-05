@@ -108,6 +108,7 @@ export function withSubagentVerbs(
         "Titles"
       ),
     branches: verbs.branches + sub.branches,
+    subagents: { count: entries.length, ...sub },
     onCopyBranches: () =>
       void copySessionText(
         [

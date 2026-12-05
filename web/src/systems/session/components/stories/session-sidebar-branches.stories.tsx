@@ -8,6 +8,7 @@ import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 import { SessionSidebar } from "../session-sidebar";
 import {
   ACTIVE_CHILD_SESSIONS,
+  ARCHIVED_PARITY_SESSIONS,
   BRANCH_SESSIONS,
   PARITY_SESSIONS,
   SUBAGENT_BRANCH_HANDLERS,
@@ -182,9 +183,9 @@ export const SubagentRows: Story = {
   },
 };
 
-const subagentRow = async (canvasElement: HTMLElement, title: string) =>
+const subagentRow = async (canvasElement: HTMLElement, title: string, parentId = "sess-parity") =>
   within(
-    await within(canvasElement).findByTestId("session-sidebar-subagents-sess-parity")
+    await within(canvasElement).findByTestId(`session-sidebar-subagents-${parentId}`)
   ).findByRole("button", { name: new RegExp(`^Open ${title} · `) });
 
 const SELECTED_SUBAGENTS = [
@@ -220,12 +221,29 @@ export const SubagentRowMenu: Story = {
   },
 };
 
-/** An archived delegated row offers Unarchive in Archive's place. */
+/**
+ * The Archived shelf: an archived parent lists its archived subagents, and an archived row
+ * offers Unarchive in Archive's place.
+ */
 export const ArchivedSubagentMenu: Story = {
   ...SubagentRows,
   tags: ["play-fn"],
+  args: {
+    ...SubagentRows.args,
+    view: sessionListViewFixture({
+      sort: "last_activity",
+      shelf: "archive",
+      setSort: fn(),
+      setShelf: fn(),
+      ownerOf: () => ({ id: "default", name: "default", archived: false }),
+    }),
+    sessions: ARCHIVED_PARITY_SESSIONS,
+    collapsedThreadIds: ["sess-parity-archived"],
+    subagentThreadIds: ["sess-parity-archived"],
+    currentSessionId: "sess-old-notes",
+  },
   play: async ({ canvasElement }) => {
-    openRowMenu(await subagentRow(canvasElement, "Backfill audit rows"));
+    openRowMenu(await subagentRow(canvasElement, "Backfill audit rows", "sess-parity-archived"));
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByRole("menuitem", { name: "Unarchive subagent" })).toBeVisible();
   },

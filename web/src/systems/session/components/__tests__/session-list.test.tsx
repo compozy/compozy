@@ -2362,9 +2362,11 @@ describe("SessionList subagents", () => {
     screen.findByRole("button", { name: `Open Subagent ${index} · claude · Coder` });
 
   // Invariant: mixed selection counts. Delegated subagent rows join the rail's selection beside
-  // session rows under one count; a provider-native row has no checkbox and its ⌘-click never
-  // selects it. Owner: the rail's bulk selection.
+  // session rows under one count, and every count names the members it acts on; a
+  // provider-native row has no checkbox and its ⌘-click never selects it. Owner: the rail's bulk
+  // selection and its selection menu.
   it("Should count selected subagents and sessions under one selection", async () => {
+    const user = userEvent.setup();
     vi.mocked(globalThis.fetch).mockImplementation(
       rosterServer([
         wireSubagent(1, "running"),
@@ -2383,6 +2385,22 @@ describe("SessionList subagents", () => {
     // Without a drawer host a provider-native row is plain text: ⌘-click on it selects nothing.
     fireEvent.click(await screen.findByText("Subagent 4"), { metaKey: true });
     expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("4 selected");
+
+    await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    // The live parent archives after a stop; only the two settled subagents archive.
+    expect(await screen.findByTestId("session-sidebar-selection-archive")).toHaveTextContent(
+      "Stop and archive1 session and 2 subagents"
+    );
+    expect(screen.getByTestId("session-sidebar-selection-delete-item")).toHaveTextContent(
+      "Delete 1 session and 3 subagents"
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    // A mixed selection's heading names no single noun.
+    fireEvent.contextMenu(await openSubagent(2));
+    expect(await screen.findByTestId("session-sidebar-selection-menu-count")).toHaveTextContent(
+      "4 selected"
+    );
   });
 
   // Invariant: a subagent-only bulk delete confirms once for every row and deletes each through
@@ -2426,6 +2444,11 @@ describe("SessionList subagents", () => {
 
     for (const index of [1, 2, 3]) fireEvent.click(await openSubagent(index), { metaKey: true });
     await user.click(screen.getByTestId("session-sidebar-selection-more"));
+    // An all-subagent selection names subagents, never sessions.
+    expect(await screen.findByTestId("session-sidebar-selection-delete-item")).toHaveTextContent(
+      "Delete 3 subagents"
+    );
+    const success = vi.spyOn(toast, "success");
     await user.click(await screen.findByTestId("session-sidebar-selection-archive"));
 
     await waitFor(() =>
@@ -2434,6 +2457,13 @@ describe("SessionList subagents", () => {
         `POST ${subagentPath("sub-3/archive")}`,
       ])
     );
+    // The live subagent never reaches the archive route; its receipt says why.
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith("2 subagents archived", {
+        description: "1 skipped: 1 still running.",
+      })
+    );
+    success.mockRestore();
   });
 
   // Invariant: Rename on a delegated row renames the roster row and its child session together

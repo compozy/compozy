@@ -154,6 +154,29 @@ export const PARITY_SESSIONS: SessionPayload[] = [
   minutesAgo(sidebarSession("sess-triage", "Triage flaky checkout tests", "qa", "idle"), 7),
 ];
 
+/** The Archived shelf: an archived parent whose settled subagents were archived with it. */
+export const ARCHIVED_PARITY_SESSIONS: SessionPayload[] = [
+  {
+    ...minutesAgo(
+      withSubagents(
+        sidebarSession("sess-parity-archived", "Retire the legacy ledger", "claude", "stopped"),
+        0,
+        3,
+        1
+      ),
+      30
+    ),
+    archived_at: new Date(LOADED_AT - 600_000).toISOString(),
+  },
+  {
+    ...minutesAgo(
+      sidebarSession("sess-old-notes", "Draft the v0.7 notes", "writer", "stopped"),
+      90
+    ),
+    archived_at: new Date(LOADED_AT - 3_600_000).toISOString(),
+  },
+];
+
 const PARITY_WORKTREE = {
   id: "wt-5d1a7c0e",
   name: "refund-edge-cases-3f9a0c12",
@@ -210,6 +233,16 @@ export const SUBAGENT_BRANCH_HANDLERS = [
   compozyApiMock.get(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",
     ({ params, request }) => {
+      if (params.session_id === "sess-parity-archived") {
+        const archivedAt = new Date(LOADED_AT - 600_000).toISOString();
+        return HttpResponse.json({
+          subagents: [1, 2, 4].map(index => ({
+            ...paritySubagent(index),
+            parent_session_id: "sess-parity-archived",
+            archived_at: archivedAt,
+          })),
+        } as never);
+      }
       if (params.session_id === "sess-parity") {
         return HttpResponse.json({
           subagents: PARITY_ROWS.map((_, index) => paritySubagent(index)),
