@@ -9,13 +9,43 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/cmdpalette"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/windowmanager"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 const testOverlayLockHelperHomeEnv = "COMPOZY_TEST_OVERLAY_LOCK_HOME"
+
+type countingInvalidatingWorkspaceResolver struct {
+	fakeWorkspaceResolver
+	invalidations atomic.Int32
+}
+
+func (r *countingInvalidatingWorkspaceResolver) Invalidate(string) {
+	r.invalidations.Add(1)
+}
+
+type failAfterInvalidationCatalog struct {
+	*recordingCmdPaletteCatalog
+	resolver *countingInvalidatingWorkspaceResolver
+	fail     atomic.Bool
+	err      error
+}
+
+func (c *failAfterInvalidationCatalog) Catalog(
+	ctx context.Context,
+	request cmdpalette.CatalogRequest,
+) (cmdpalette.Catalog, error) {
+	if c.fail.Load() && c.resolver.invalidations.Load() > 0 {
+		return cmdpalette.Catalog{}, c.err
+	}
+	return c.recordingCmdPaletteCatalog.Catalog(ctx, request)
+}
 
 type runtimeApplierFunc func(ctx context.Context, snap *compozyconfig.Config) []ApplyFailure
 
@@ -421,7 +451,14 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 			}
 			for svcImpl.applyMu.TryLock() {
 				svcImpl.applyMu.Unlock()
-				runtime.Gosched()
+				select {
+				case earlyErr := <-applyDone:
+					t.Fatalf("ApplySection completed while child held cross-process lock: %v", earlyErr)
+				case <-ctx.Done():
+					t.Fatalf("timed out waiting for ApplySection to queue behind OS flock: %v", ctx.Err())
+				default:
+					runtime.Gosched()
+				}
 			}
 			select {
 			case earlyErr := <-applyDone:
@@ -482,4 +519,99 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 			t.Fatalf("observability.retention_days = %d, want 21", cfg.Observability.RetentionDays)
 		}
 	})
+}
+
+// Invariant: ApplySection surfaces post-write section projection errors explicitly instead of
+// returning a nil error with an empty revision or nil envelope, and invalidates workspace caches once.
+func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should fail explicitly when post-write projection fails and invalidate workspace cache once",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			homePaths := testHomePaths(t)
+			writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+			workspaceRoot := t.TempDir()
+			resolver := &countingInvalidatingWorkspaceResolver{
+				fakeWorkspaceResolver: fakeWorkspaceResolver{
+					resolved: map[string]workspacepkg.ResolvedWorkspace{
+						"ws-1": {ID: "ws-1", RootDir: workspaceRoot},
+					},
+				},
+			}
+			projectionErr := errors.New("command catalog unavailable after commit")
+			catalog := &failAfterInvalidationCatalog{
+				recordingCmdPaletteCatalog: &recordingCmdPaletteCatalog{
+					catalog: cmdpalette.Catalog{
+						Commands: []cmdpalette.ResolvedCommand{
+							{ID: "session.new", Source: cmdpalette.Source{Kind: cmdpalette.SourceKindCore}},
+						},
+					},
+				},
+				resolver: resolver,
+				err:      projectionErr,
+			}
+			catalog.fail.Store(true)
+			svc := testSectionRevisionServiceWithDeps(t, homePaths, Dependencies{
+				WorkspaceResolver: resolver,
+				CmdPalette:        catalog,
+			})
+
+			before, err := svc.GetSection(ctx, SectionRequest{
+				Section:     SectionWindowManager,
+				Scope:       ScopeWorkspace,
+				WorkspaceID: "ws-1",
+			})
+			if err != nil {
+				t.Fatalf("GetSection(before) error = %v", err)
+			}
+			shortcuts := map[string]windowmanager.ShortcutBinding{"session.new": {"alt+shift+KeyN"}}
+			failed, err := svc.ApplySection(ctx, SectionUpdateRequest{
+				Section:                SectionWindowManager,
+				Scope:                  ScopeWorkspace,
+				WorkspaceID:            "ws-1",
+				ExpectedRevision:       before.Revision,
+				WindowManagerShortcuts: &shortcuts,
+			})
+			if !errors.Is(err, projectionErr) {
+				t.Fatalf("ApplySection(projection failure) error = %v, want %v", err, projectionErr)
+			}
+			if failed.Applied || failed.Revision != "" || failed.Envelope != nil {
+				t.Fatalf("failed apply = %#v, want non-applied result without leaked revision", failed)
+			}
+			if got := resolver.invalidations.Load(); got != 1 {
+				t.Fatalf("workspace invalidations after failed projection = %d, want 1", got)
+			}
+
+			// Succeeding workspace write captures revision+envelope and invalidates cache exactly once.
+			catalog.fail.Store(false)
+			afterFirst, err := svc.GetSection(ctx, SectionRequest{
+				Section:     SectionWindowManager,
+				Scope:       ScopeWorkspace,
+				WorkspaceID: "ws-1",
+			})
+			if err != nil {
+				t.Fatalf("GetSection(afterFirst) error = %v", err)
+			}
+			nextShortcuts := map[string]windowmanager.ShortcutBinding{"session.new": {"alt+shift+KeyM"}}
+			applied, err := svc.ApplySection(ctx, SectionUpdateRequest{
+				Section:                SectionWindowManager,
+				Scope:                  ScopeWorkspace,
+				WorkspaceID:            "ws-1",
+				ExpectedRevision:       afterFirst.Revision,
+				WindowManagerShortcuts: &nextShortcuts,
+			})
+			if err != nil {
+				t.Fatalf("ApplySection(success) error = %v", err)
+			}
+			if applied.Revision == "" || applied.Envelope == nil {
+				t.Fatalf("applied = %#v, want captured revision and envelope", applied)
+			}
+			if got := resolver.invalidations.Load(); got != 2 {
+				t.Fatalf("workspace invalidations across two writes = %d, want 2 (1 per write)", got)
+			}
+		},
+	)
 }

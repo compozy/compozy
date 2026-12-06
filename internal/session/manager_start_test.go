@@ -1690,6 +1690,13 @@ func runtimeMCPTestConfig(t *testing.T) compozyconfig.Config {
 // TestAutomaticProviderAuthStatusProbeHelper runs as an auth_status subprocess to verify
 // the environment passed by automatic provider probing.
 func TestAutomaticProviderAuthStatusProbeHelper(t *testing.T) {
+	if marker := os.Getenv(autoProviderProbeMarkerEnv); marker != "" {
+		if err := os.WriteFile(marker, []byte("ran"), 0o600); err != nil {
+			t.Fatalf("write probe marker %q: %v", marker, err)
+		}
+		fmt.Println("authenticated")
+		return
+	}
 	if os.Getenv("COMPOZY_PROVIDER") != autoProviderProbeHelperProvider {
 		return
 	}
@@ -1815,4 +1822,87 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 			t.Fatalf("resolved provider = %q, want zz-operator-home", runtime.agent.Provider)
 		}
 	})
+
+	t.Run(
+		"Should skip candidates with a symlinked isolated provider directory without running auth_status",
+		func(t *testing.T) {
+			t.Setenv("CUSTOM_AUTO_HOME_KEY", "token")
+
+			h := newHarness(t)
+			homeDir := t.TempDir()
+			homePaths, err := compozyconfig.ResolveHomePathsFrom(homeDir)
+			if err != nil {
+				t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+			}
+			h.manager.homePaths = homePaths
+			providerHome := filepath.Join(homeDir, "providers", "aa-symlink-cli")
+			if err := os.MkdirAll(providerHome, 0o700); err != nil {
+				t.Fatalf("os.MkdirAll(providerHome) error = %v", err)
+			}
+			outsideTarget := filepath.Join(t.TempDir(), "outside")
+			if err := os.Mkdir(outsideTarget, 0o755); err != nil {
+				t.Fatalf("os.Mkdir(outsideTarget) error = %v", err)
+			}
+			if err := os.Symlink(outsideTarget, filepath.Join(providerHome, ".cache")); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+
+			markerPath := filepath.Join(t.TempDir(), "auth-status-ran")
+			cfg := runtimeMCPTestConfig(t)
+			cfg.Defaults.Provider = ""
+			cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+			for name := range compozyconfig.BuiltinProviders() {
+				cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+			}
+			cfg.Providers["aa-symlink-cli"] = compozyconfig.ProviderConfig{
+				Command:    shellquote.Join(os.Args[0]),
+				Harness:    compozyconfig.ProviderHarnessACP,
+				AuthMode:   compozyconfig.ProviderAuthModeNativeCLI,
+				HomePolicy: compozyconfig.ProviderHomePolicyIsolated,
+				AuthStatusCmd: shellquote.Join(
+					autoProviderProbeMarkerEnv+"="+markerPath,
+					os.Args[0],
+					"-test.run=^TestAutomaticProviderAuthStatusProbeHelper$",
+				),
+			}
+			cfg.Providers["zz-operator-home"] = compozyconfig.ProviderConfig{
+				Command:    shellquote.Join(os.Args[0]),
+				Harness:    compozyconfig.ProviderHarnessACP,
+				AuthMode:   compozyconfig.ProviderAuthModeBoundSecret,
+				HomePolicy: compozyconfig.ProviderHomePolicyOperator,
+				CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
+					Name:      "api_key",
+					TargetEnv: "CUSTOM_AUTO_HOME_KEY",
+					SecretRef: "env:CUSTOM_AUTO_HOME_KEY",
+					Required:  true,
+				}},
+			}
+
+			spec := &sessionStartSpec{
+				sessionID:   "sess-auto-symlink-home",
+				agentName:   "general",
+				sessionType: SessionTypeUser,
+				workspace: workspacepkg.ResolvedWorkspace{
+					ID:      h.workspaceID,
+					RootDir: h.workspace,
+					Config:  cfg,
+				},
+			}
+			runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+				t.Context(),
+				spec,
+				false,
+				compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+			)
+			if err != nil {
+				t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+			}
+			if runtime.agent.Provider != "zz-operator-home" {
+				t.Fatalf("resolved provider = %q, want zz-operator-home", runtime.agent.Provider)
+			}
+			if _, statErr := os.Stat(markerPath); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("symlinked candidate executed auth_status probe (stat err=%v)", statErr)
+			}
+		},
+	)
 }

@@ -199,10 +199,12 @@ standalone `antigravity-acp` routes without overriding `tools.hosted_mcp.tool_li
    active Antigravity runtime activates it dynamically via `notifications/tools/list_changed` (or
    document CLI/UDS fallback if the runtime does not consume `list_changed`).
 
-Automated coverage (2026-12-05): `TestHostedMCPBudgetedServers`
+Automated coverage (2026-12-05): `TestHostedMCPToolListProviderGate` subtest
+"Should defer non-core builtins for native and standalone Antigravity sessions without forcing threshold"
 (`internal/session/provider_lifecycle_test.go`) pins `--defer-builtins` on both native and
-standalone `agy` routes without forcing `tool_list_threshold`, and `TestHostedProxyDeferBuiltins`
-(`internal/mcp/hosted_proxy_budget_test.go`) verifies core eager exposure and dynamic activation
+standalone `agy` routes without forcing `tool_list_threshold`, and `TestHostedProxyBudgetedListDelivery`
+subtest "Should expose core builtins eagerly and activate deferred builtins on search"
+(`internal/mcp/hosted_proxy_test.go`) verifies core eager exposure and dynamic activation
 via `compozy__tool_search` against the MCP SDK client. Live account-backed walkthroughs of steps
 1–4 on real `agy` and `antigravity-acp` remain unwalked pending operator decision.
 

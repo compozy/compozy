@@ -131,10 +131,15 @@ func (s *service) updateSection(
 			}
 		}
 		if captureEnvelope {
-			if updated, revErr := s.GetSection(lockedCtx, req.SectionRequest); revErr == nil {
-				result.Revision = updated.Revision
-				result.Envelope = &updated
+			updated, revErr := s.GetSection(lockedCtx, req.SectionRequest)
+			if revErr != nil {
+				return fmt.Errorf("settings: capture committed section %q revision: %w", req.Section, revErr)
 			}
+			if updated.Revision == "" {
+				return fmt.Errorf("settings: committed section %q revision is empty", req.Section)
+			}
+			result.Revision = updated.Revision
+			result.Envelope = &updated
 		}
 		return nil
 	})
@@ -315,11 +320,6 @@ func (s *service) finalizeSectionUpdate(
 ) (MutationResult, error) {
 	if err != nil {
 		return MutationResult{}, err
-	}
-	if result.Scope == ScopeWorkspace {
-		if invalidator, ok := s.workspaceResolver.(interface{ Invalidate(string) }); ok {
-			invalidator.Invalidate(result.WorkspaceID)
-		}
 	}
 	if emitErr := s.emitSettingsChanged(ctx, result, "patch"); emitErr != nil {
 		return MutationResult{}, emitErr

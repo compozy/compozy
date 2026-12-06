@@ -2,9 +2,8 @@ package settings
 
 import (
 	"context"
-
 	"errors"
-
+	"fmt"
 	"sync"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -56,6 +55,9 @@ func (s *service) ApplySection(ctx context.Context, req SectionUpdateRequest) (A
 	}
 	if err != nil {
 		return applied, err
+	}
+	if result.Envelope == nil || result.Revision == "" {
+		return applied, fmt.Errorf("settings: committed section %q revision is missing", req.Section)
 	}
 	applied.Revision = result.Revision
 	applied.Envelope = result.Envelope
