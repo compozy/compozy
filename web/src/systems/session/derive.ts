@@ -37,6 +37,12 @@ export {
   type SessionOriginContextValue,
 } from "./contexts/session-origin-context-value";
 export { useSessionDeriveHost, type SessionDeriveHostState } from "./hooks/use-session-derive-host";
+export { SessionComposerAgentControl } from "./components/session-composer-agent-control";
+export {
+  useSessionComposerAgentSwitch,
+  type SessionComposerAgentSwitch,
+} from "./hooks/use-session-composer-agent-switch";
+export { sessionComposerAgentSwitchOffered } from "./lib/session-composer-agent-switch";
 export {
   landDerivedSession,
   type SessionDerivePlacement,

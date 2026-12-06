@@ -20,6 +20,12 @@ import {
 const mocks = vi.hoisted(() => ({
   inspectorOpen: false,
   instances: new Map<string, AgentInstancePayload[]>(),
+  instancesRead: {
+    settled: true,
+    failed: false,
+    readProfiles: ["work", "home"] as string[],
+    unreadProfiles: [] as string[],
+  },
   hasLiveGoal: undefined as boolean | undefined,
   sessionCommands: vi.fn(),
   sessionTopbar: vi.fn(),
@@ -41,6 +47,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/systems/agent", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent")>()),
   useAgentInstances: (computerId = "local") => mocks.instances.get(computerId) ?? [],
+  useAgentInstancesState: (computerId = "local") => ({
+    instances: mocks.instances.get(computerId) ?? [],
+    ...mocks.instancesRead,
+  }),
 }));
 
 vi.mock("@/hooks/routes/use-session-clear-dialog", () => ({
@@ -140,6 +150,12 @@ describe("useSessionWindowController", () => {
   beforeEach(() => {
     mocks.inspectorOpen = false;
     mocks.instances.clear();
+    mocks.instancesRead = {
+      settled: true,
+      failed: false,
+      readProfiles: ["work", "home"],
+      unreadProfiles: [],
+    };
     mocks.hasLiveGoal = undefined;
     mocks.sessionCommands.mockReset();
     mocks.sessionTopbar.mockReset();
@@ -212,6 +228,45 @@ describe("useSessionWindowController", () => {
       expect(mocks.sessionTopbar).toHaveBeenLastCalledWith(
         expect.objectContaining({ hasLiveGoal })
       );
+    }
+  );
+
+  // Invariant: an always-on main is known only from a successful instances read that asked for and
+  // reached the session's profile; any other read leaves it unknown.
+  it.each([
+    ["pending", { settled: false, failed: false, unreadProfiles: [] }, false],
+    ["failed", { settled: true, failed: true, unreadProfiles: [] }, false],
+    [
+      "partial, missing this profile",
+      { settled: true, failed: false, unreadProfiles: ["work"] },
+      false,
+    ],
+    [
+      "partial, missing another profile",
+      { settled: true, failed: false, unreadProfiles: ["home"] },
+      true,
+    ],
+    [
+      "answered, without this profile",
+      { settled: true, failed: false, readProfiles: ["home"], unreadProfiles: [] },
+      false,
+    ],
+    ["answered", { settled: true, failed: false, unreadProfiles: [] }, true],
+  ])(
+    "Should report whether the always-on classification is known after a %s instances read",
+    (_label, read, known) => {
+      mocks.instancesRead = { readProfiles: ["work", "home"], ...read };
+      const { result } = renderHook(() =>
+        useSessionWindowController({
+          windowId: "window:sess-1",
+          sessionId: "sess-1",
+          workspaceId: "ws-1",
+          session: { ...session, profile_name: "work" },
+          liveDataEnabled: true,
+        })
+      );
+      expect(result.current.alwaysOnMain).toBe(false);
+      expect(result.current.alwaysOnMainKnown).toBe(known);
     }
   );
 

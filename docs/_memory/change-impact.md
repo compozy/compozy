@@ -1,3 +1,10 @@
+## Composer agent switch — 2026-12-05
+
+- **Web:** the session window composer row starts with an agent picker over on-demand agents. Choosing another agent arms a switch; the next send calls the existing `POST …/continue` with that `agent_name` and the typed `message`, and the child replaces the source in the same window. The source is never mutated (continue/fork ADR-001). `/side` keeps first claim on the composer submit. Remote computers, always-on mains, archived and non-user sessions get no picker.
+- **Native tools / CLI / HTTP / UDS / hooks / config / extension SDKs:** no change. The feature reuses the continue route, its DTO and its idempotency receipts; `compozy__session_continue` stays the agent surface.
+- **Workspace isolation and data:** no change. The agent catalog read uses the window's workspace and profile scope; the child is created by the daemon's continue path.
+- **Docs, QA and official skill:** `sessions/index.mdx` gains "Switch agents from the composer"; `COPY.md` §Session Continue & Fork Terms names the strings; `ET-web-session-continue` step 16 covers the journey. `skills/compozy/` is unchanged: agents already continue sessions through `compozy__session_continue`.
+
 ## Deep backend & frontend performance follow-up (GH-2142)
 
 - **SQLite and storage:** per-`driver.Conn` bounded LRU prepared-statement cache for `globaldb` and `sessiondb`, tuned SQLite `cache_size`/`mmap_size`, and additive lossless migration `00236_schema.sql` adding six read indexes (`sessions`, `session_input_admission`, `tasks`). No table columns or data shapes change; rollback/upgrade remains lossless (SD-013).
