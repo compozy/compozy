@@ -8,6 +8,7 @@
         "execution-profiles",
         "review-gate",
         "notification-cursors",
-        "safe-spawn"
+        "safe-spawn",
+        "metrics"
     ]
 }

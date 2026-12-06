@@ -14239,6 +14239,13 @@ func (o *nativeObserverStub) QueryTaskInbox(
 	return observe.TaskInboxView{}, nil
 }
 
+func (o *nativeObserverStub) QueryAutonomy(
+	context.Context,
+	observe.AutonomyQuery,
+) (observe.AutonomyResult, error) {
+	return observe.AutonomyResult{}, nil
+}
+
 func (o *nativeObserverStub) QueryObserveOverview(
 	context.Context,
 	observe.OverviewQuery,

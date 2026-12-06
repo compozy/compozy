@@ -26,6 +26,7 @@ func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bo
 		return err
 	}
 	cleanup.add(databasePool.Close)
+	state.workspaceDatabases = databasePool
 	journal, err := terminaljournal.New(ctx, terminaljournal.Options{
 		Databases: databasePool, HomeDir: d.homePaths.HomeDir, Logger: state.logger, Now: d.now,
 	})

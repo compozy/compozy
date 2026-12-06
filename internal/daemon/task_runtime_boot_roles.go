@@ -295,13 +295,19 @@ func newBootLoopCoordinatorRuntime(
 		policyGate: policyGate,
 		executions: newLoopJudgeExecutionRegistry(),
 	}
-	gateEvaluator := gate.NewEvaluator(
+	gateOptions := []gate.Option{
 		gate.WithCommandRunner(loopGateCommandRunner{
 			workspaceResolver: workspaceResolver, processRegistry: state.processRegistry,
 		}),
 		gate.WithJudgeRunner(judgeRunner),
 		gate.WithToolCaller(toolRegistry),
-	)
+	}
+	if state.workspaceDatabases != nil {
+		gateOptions = append(gateOptions, gate.WithAutonomyEventRecorder(gateAutonomyRecorder{
+			workspaceAutonomyRecorder{databases: state.workspaceDatabases},
+		}))
+	}
+	gateEvaluator := gate.NewEvaluator(gateOptions...)
 	actions, err := newBootLoopActionRegistry(
 		store,
 		state,

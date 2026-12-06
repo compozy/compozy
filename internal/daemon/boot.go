@@ -42,6 +42,7 @@ import (
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/soul"
 
+	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/toolruntime"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
@@ -88,6 +89,7 @@ type bootState struct {
 	loopTargetHealth    *loopTargetHealthSlot
 	processRegistry     *toolruntime.Registry
 	terminals           *terminalpkg.Service
+	workspaceDatabases  *workspacedb.Pool
 	terminalPermissions *terminalPermissionBridge
 	workspaceResolver   *workspacepkg.Resolver
 	worktrees           *worktree.Service

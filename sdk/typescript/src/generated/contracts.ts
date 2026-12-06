@@ -37,6 +37,7 @@ export type HostAPIMethod =
   | "models/list"
   | "models/refresh"
   | "models/status"
+  | "observe/autonomy"
   | "observe/health"
   | "resources/get"
   | "resources/list"
@@ -1149,8 +1150,30 @@ export interface AutonomyObservationPatch {
   labels?: Record<string, string>;
 }
 
+export interface AutonomyQuery {
+  workspace_id: string;
+  profile_id?: string;
+  from?: ISODateTime;
+  to?: ISODateTime;
+}
+
+export interface AutonomyMetric {
+  value: number | null;
+  numerator: number;
+  denominator: number;
+  sample: number;
+  source: string;
+}
+
+export interface AutonomyResult {
+  rework_rate: AutonomyMetric;
+  blocked_rate: AutonomyMetric;
+  time_to_first_evidence_ms: AutonomyMetric;
+  computed_at: ISODateTime;
+}
+
 export interface ClarifyAnswer {
-  choice?: number;
+  choice?: number | null;
   text: string;
   fallback: boolean;
 }
@@ -3420,7 +3443,7 @@ export interface ProviderModelPayload {
   model_id: string;
   display_name?: string;
   sources: ModelCatalogSourceRefPayload[];
-  available?: boolean;
+  available?: boolean | null;
   availability_state: string;
   stale: boolean;
   refreshed_at?: string;
@@ -4012,7 +4035,7 @@ export interface SessionPromptResult {
 export interface SessionRuntimeClearParams {
   workspace_id: string;
   session_id: string;
-  expected_revision?: number;
+  expected_revision?: number | null;
 }
 
 export interface SessionRuntimeRecoveryExhaustedPayload {
@@ -4111,7 +4134,7 @@ export interface SessionRuntimeSetParams {
   workspace_id: string;
   session_id: string;
   runtime: SessionRuntimeSelectionPayload;
-  expected_revision?: number;
+  expected_revision?: number | null;
 }
 
 export interface SessionSoulRefreshParams {
@@ -4208,7 +4231,7 @@ export interface SessionStatus {
   workspace_id?: string;
   workspace?: string;
   state: State;
-  archived_at?: ISODateTime;
+  archived_at?: ISODateTime | null;
   stop_reason?: StopReason;
   stop_detail?: string;
   created_at: ISODateTime;
@@ -4353,7 +4376,7 @@ export interface SessionSummary {
   runtime: SessionRuntimePayload;
   workspace?: string;
   state: State;
-  archived_at?: ISODateTime;
+  archived_at?: ISODateTime | null;
   created_at: ISODateTime;
 }
 
@@ -4563,8 +4586,8 @@ export interface SpawnPreCreatePayload {
   soul_snapshot_id?: string;
   soul_digest?: string;
   parent_soul_digest?: string;
-  parent_permissions?: PermissionSet;
-  child_permissions?: PermissionSet;
+  parent_permissions?: PermissionSet | null;
+  child_permissions?: PermissionSet | null;
   denied?: boolean;
   deny_reason?: string;
 }
@@ -4662,7 +4685,7 @@ export interface SubagentSettledPayload {
   workspace_id: string;
   subagent_id: string;
   parent_session_id: string;
-  child_session_id?: string;
+  child_session_id?: string | null;
   origin: string;
   status: string;
   runtime: SubagentRuntimePayload;
@@ -7204,6 +7227,10 @@ export interface HostAPIMethodMap {
   "observe/health": {
     params: undefined;
     result: ObserveHealth;
+  };
+  "observe/autonomy": {
+    params: AutonomyQuery;
+    result: AutonomyResult;
   };
   "logs/list": {
     params: ListLogsParams | undefined;

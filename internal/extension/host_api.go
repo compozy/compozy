@@ -200,6 +200,7 @@ type hostAPIObserver interface {
 		query observepkg.TaskInboxQuery,
 		actor taskpkg.ActorIdentity,
 	) (observepkg.TaskInboxView, error)
+	QueryAutonomy(context.Context, observepkg.AutonomyQuery) (observepkg.AutonomyResult, error)
 }
 
 // HostAPIAutomationManager is the automation surface exposed to the extension Host API.

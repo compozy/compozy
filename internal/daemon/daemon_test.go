@@ -9526,6 +9526,13 @@ func (f *fakeObserver) QueryTaskInbox(
 	return observe.TaskInboxView{}, nil
 }
 
+func (f *fakeObserver) QueryAutonomy(
+	context.Context,
+	observe.AutonomyQuery,
+) (observe.AutonomyResult, error) {
+	return observe.AutonomyResult{}, nil
+}
+
 func (f *fakeObserver) QueryObserveOverview(
 	context.Context,
 	observe.OverviewQuery,

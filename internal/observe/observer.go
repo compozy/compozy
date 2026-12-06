@@ -125,6 +125,7 @@ type Observer struct {
 	dailyBudgetReconciledGeneration uint64
 
 	registry            Registry
+	autonomyEvents      AutonomyEventSource
 	homePaths           compozyconfig.HomePaths
 	sessionSource       SessionSource
 	resolveProviderAuth ProviderAuthModeResolver
@@ -188,6 +189,14 @@ func WithAgentResolver(resolver session.AgentResolver) Option {
 func WithWorkspaceResolver(resolver workspacepkg.RuntimeResolver) Option {
 	return func(observer *Observer) {
 		observer.workspaceResolver = resolver
+	}
+}
+
+// WithAutonomyEventSource supplies the daemon-owned autonomy event reader so
+// observe/autonomy reuses the workspace pool instead of opening its own handle.
+func WithAutonomyEventSource(source AutonomyEventSource) Option {
+	return func(observer *Observer) {
+		observer.autonomyEvents = source
 	}
 }
 

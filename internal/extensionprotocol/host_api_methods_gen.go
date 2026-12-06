@@ -21,6 +21,7 @@ const (
 	HostAPIMethodSessionsHealthGet        HostAPIMethod = "sessions/health/get"
 	HostAPIMethodSessionsStatusGet        HostAPIMethod = "sessions/status/get"
 	HostAPIMethodObserveHealth            HostAPIMethod = "observe/health"
+	HostAPIMethodObserveAutonomy          HostAPIMethod = "observe/autonomy"
 	HostAPIMethodListLogs                 HostAPIMethod = "logs/list"
 	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"
 	HostAPIMethodSkillsList               HostAPIMethod = "skills/list"
@@ -100,6 +101,7 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodSessionsHealthGet,
 	HostAPIMethodSessionsStatusGet,
 	HostAPIMethodObserveHealth,
+	HostAPIMethodObserveAutonomy,
 	HostAPIMethodListLogs,
 	HostAPIMethodLoopsUsage,
 	HostAPIMethodSkillsList,

@@ -104,6 +104,7 @@ type managerOptions struct {
 	workAdmission         admission.Checker
 	workspaceAccess       workspaceaccess.Policy
 	actionResultMaxBytes  int64
+	autonomyRecorder      AutonomyEventRecorder
 }
 
 // Service centralizes canonical task-domain creation, mutation, read, and
@@ -140,6 +141,7 @@ type Service struct {
 	workAdmission           admission.Checker
 	workspaceAccess         workspaceaccess.Policy
 	actionResultMaxBytes    int
+	autonomyRecorder        AutonomyEventRecorder
 	forceRateLimiter        *forceRunRateLimiter
 	wakeMu                  sync.Mutex
 	wakeEventIDs            map[string]struct{}
@@ -188,6 +190,11 @@ func WithEventObserver(observer EventObserver) Option {
 	return func(opts *managerOptions) {
 		opts.eventObserver = observer
 	}
+}
+
+// WithAutonomyEventRecorder injects optional best-effort autonomy history recording.
+func WithAutonomyEventRecorder(recorder AutonomyEventRecorder) Option {
+	return func(opts *managerOptions) { opts.autonomyRecorder = recorder }
 }
 
 // WithRunReviewRequestedObserver injects a best-effort observer for newly

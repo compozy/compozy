@@ -144,6 +144,47 @@ func (q *Queries) GetTerminalRecording(ctx context.Context, id string) (Terminal
 	return i, err
 }
 
+const insertAutonomyEvent = `-- name: InsertAutonomyEvent :exec
+INSERT INTO autonomy_events (
+  id, workspace_id, profile_id, task_set, task_id, kind, at, run_id, "commit", source_id, reason
+) VALUES (
+  ?1, ?2, ?3, ?4,
+  ?5, ?6, ?7, ?8, ?9,
+  ?10, ?11
+) ON CONFLICT DO NOTHING
+`
+
+type InsertAutonomyEventParams struct {
+	ID          string         `json:"id"`
+	WorkspaceID string         `json:"workspace_id"`
+	ProfileID   sql.NullString `json:"profile_id"`
+	TaskSet     sql.NullString `json:"task_set"`
+	TaskID      sql.NullString `json:"task_id"`
+	Kind        string         `json:"kind"`
+	At          int64          `json:"at"`
+	RunID       sql.NullString `json:"run_id"`
+	Commit      sql.NullString `json:"commit"`
+	SourceID    sql.NullString `json:"source_id"`
+	Reason      sql.NullString `json:"reason"`
+}
+
+func (q *Queries) InsertAutonomyEvent(ctx context.Context, arg InsertAutonomyEventParams) error {
+	_, err := q.db.ExecContext(ctx, insertAutonomyEvent,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.ProfileID,
+		arg.TaskSet,
+		arg.TaskID,
+		arg.Kind,
+		arg.At,
+		arg.RunID,
+		arg.Commit,
+		arg.SourceID,
+		arg.Reason,
+	)
+	return err
+}
+
 const insertTerminalArtifact = `-- name: InsertTerminalArtifact :exec
 INSERT INTO terminal_artifacts (
   id, terminal_id, command_id, profile_id, digest, path, bytes, expires_at
@@ -277,6 +318,63 @@ func (q *Queries) InsertTerminalRecording(ctx context.Context, arg InsertTermina
 		arg.ExpiresAt,
 	)
 	return err
+}
+
+const listAutonomyEvents = `-- name: ListAutonomyEvents :many
+SELECT id, workspace_id, profile_id, task_set, task_id, kind, at, run_id, "commit", source_id, reason
+FROM autonomy_events
+WHERE workspace_id = ?1
+  AND (?2 IS NULL OR profile_id = ?2)
+  AND (?3 IS NULL OR at >= ?3)
+  AND (?4 IS NULL OR at <= ?4)
+ORDER BY at ASC, id ASC
+`
+
+type ListAutonomyEventsParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	ProfileID   any    `json:"profile_id"`
+	FromAt      any    `json:"from_at"`
+	ToAt        any    `json:"to_at"`
+}
+
+func (q *Queries) ListAutonomyEvents(ctx context.Context, arg ListAutonomyEventsParams) ([]AutonomyEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listAutonomyEvents,
+		arg.WorkspaceID,
+		arg.ProfileID,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AutonomyEvent{}
+	for rows.Next() {
+		var i AutonomyEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ProfileID,
+			&i.TaskSet,
+			&i.TaskID,
+			&i.Kind,
+			&i.At,
+			&i.RunID,
+			&i.Commit,
+			&i.SourceID,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listExpiredTerminalArtifacts = `-- name: ListExpiredTerminalArtifacts :many
