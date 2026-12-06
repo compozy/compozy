@@ -858,8 +858,6 @@ describe("useSettingsSkillsPage", () => {
   it("Should abort workspace sources Reapply when custom_sources is edited during its refetch", async () => {
     shellMocks.activeWorkspaceId = "ws_acme";
     shellMocks.workspaces = [{ id: "ws_acme", name: "acme-api" }];
-    let resolveRefetch!: (value: SettingsSkillsSection) => void;
-    let wsCalls = 0;
     const workspaceEnvelope: SettingsSkillsSection = {
       ...skillsEnvelope,
       scope: "workspace",
@@ -867,14 +865,9 @@ describe("useSettingsSkillsPage", () => {
       revision: "sha256:ws-r1",
       inherits: { sources: false, custom_sources: true },
     };
-    vi.mocked(getSettingsSkills).mockImplementation(async filter => {
-      if (filter?.scope !== "workspace") return skillsEnvelope;
-      wsCalls += 1;
-      if (wsCalls === 1) return workspaceEnvelope;
-      return new Promise<SettingsSkillsSection>(resolve => {
-        resolveRefetch = resolve;
-      });
-    });
+    vi.mocked(getSettingsSkills).mockImplementation(async filter =>
+      filter?.scope === "workspace" ? workspaceEnvelope : skillsEnvelope
+    );
     const staleError = Object.assign(
       new Error("Settings changed since you last loaded this section."),
       {
@@ -896,6 +889,15 @@ describe("useSettingsSkillsPage", () => {
     await waitFor(() => expect(result.current.sources.isDirty).toBe(true));
     act(() => result.current.sources.save());
     await waitFor(() => expect(result.current.sources.isConflict).toBe(true));
+
+    // Hold the Reapply refetch open while custom_sources is added.
+    let resolveRefetch!: (value: SettingsSkillsSection) => void;
+    vi.mocked(getSettingsSkills).mockImplementation(async filter => {
+      if (filter?.scope !== "workspace") return skillsEnvelope;
+      return new Promise<SettingsSkillsSection>(resolve => {
+        resolveRefetch = resolve;
+      });
+    });
 
     // Start Reapply while custom_sources is still unarmed, then add a custom source before refetch settles.
     act(() => result.current.sources.reapply?.());

@@ -401,16 +401,9 @@ describe("useSettingsAutomationPage", () => {
   });
 
   it("Should not auto-save edits made while a Reapply refetch is pending", async () => {
-    let resolveRefetch!: (value: SettingsAutomationSection) => void;
-    let calls = 0;
-    vi.mocked(getSettingsAutomation).mockImplementation(() => {
-      calls += 1;
-      if (calls === 1) {
-        return Promise.resolve({ ...automationEnvelope, revision: "sha256:rev-1" });
-      }
-      return new Promise<SettingsAutomationSection>(resolve => {
-        resolveRefetch = resolve;
-      });
+    vi.mocked(getSettingsAutomation).mockResolvedValue({
+      ...automationEnvelope,
+      revision: "sha256:rev-1",
     });
 
     const staleError = Object.assign(
@@ -434,6 +427,15 @@ describe("useSettingsAutomationPage", () => {
       result.current.handleSave();
     });
     await waitFor(() => expect(result.current.isSaveConflict).toBe(true));
+
+    // Hold the Reapply refetch open while the operator edits another value.
+    let resolveRefetch!: (value: SettingsAutomationSection) => void;
+    vi.mocked(getSettingsAutomation).mockImplementationOnce(
+      () =>
+        new Promise<SettingsAutomationSection>(resolve => {
+          resolveRefetch = resolve;
+        })
+    );
 
     // Start Reapply, then edit a field before its refetch resolves.
     act(() => {

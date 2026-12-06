@@ -174,20 +174,15 @@ describe("useSettingsPersonaPage", () => {
   });
 
   it("Should drop a pending Reapply continuation after a profile scope round trip", async () => {
-    const marketingRefetches: Array<(value: SettingsPersonaSection) => void> = [];
-    let marketingCalls = 0;
-    getSettingsPersona.mockImplementation((filter: SettingsPersonaFilter) => {
-      if (filter.scope === "profile" && filter.profile === "marketing") {
-        marketingCalls += 1;
-        if (marketingCalls === 1) {
-          return Promise.resolve({ ...section(filter), revision: "sha256:mkt-r1" });
-        }
-        return new Promise<SettingsPersonaSection>(resolve => {
-          marketingRefetches.push(resolve);
-        });
-      }
-      return Promise.resolve({ ...section(filter), revision: "sha256:user-r1" });
-    });
+    getSettingsPersona.mockImplementation((filter: SettingsPersonaFilter) =>
+      Promise.resolve({
+        ...section(filter),
+        revision:
+          filter.scope === "profile" && filter.profile === "marketing"
+            ? "sha256:mkt-r1"
+            : "sha256:user-r1",
+      })
+    );
 
     const staleError = Object.assign(
       new Error("Settings changed since you last loaded this section."),
@@ -206,6 +201,17 @@ describe("useSettingsPersonaPage", () => {
     act(() => result.current.setDraft(current => ({ ...current!, provider: "claude" })));
     act(() => result.current.handleSave());
     await waitFor(() => expect(result.current.isSaveConflict).toBe(true));
+
+    // Hold the Reapply refetch open across the marketing -> default -> marketing round trip.
+    const marketingRefetches: Array<(value: SettingsPersonaSection) => void> = [];
+    getSettingsPersona.mockImplementation((filter: SettingsPersonaFilter) => {
+      if (filter.scope === "profile" && filter.profile === "marketing") {
+        return new Promise<SettingsPersonaSection>(resolve => {
+          marketingRefetches.push(resolve);
+        });
+      }
+      return Promise.resolve({ ...section(filter), revision: "sha256:user-r1" });
+    });
 
     // Start Reapply in marketing, then round-trip marketing -> default -> marketing before refetch settles.
     act(() => result.current.handleReapply());
