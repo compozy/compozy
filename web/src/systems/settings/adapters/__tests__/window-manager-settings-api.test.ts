@@ -273,4 +273,44 @@ describe("window-manager settings API adapter", () => {
       updateWindowManagerBindings({ workspaceId: null, aliases: {} })
     ).rejects.toBeInstanceOf(ZodError);
   });
+
+  it("Should parse section revision, forward expected_revision, and surface 409 settings_stale", async () => {
+    const wire = { ...sectionWire(), revision: "sha256:wm-rev-1" };
+    vi.mocked(apiClient.GET).mockResolvedValueOnce({
+      data: wire,
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const loaded = await fetchWindowManagerSettings({ workspaceId: "workspace:alpha" });
+    expect(loaded.revision).toBe("sha256:wm-rev-1");
+
+    vi.mocked(apiClient.PATCH).mockResolvedValueOnce({
+      data: undefined,
+      error: {
+        code: "settings_stale",
+        error: "Settings changed since you last loaded this section.",
+        current_revision: "sha256:wm-rev-2",
+      },
+      response: new Response(null, { status: 409 }),
+    } as never);
+
+    await expect(
+      updateWindowManagerBindings({
+        workspaceId: "workspace:alpha",
+        shortcuts: { "window.close": ["meta+KeyW"] },
+        expectedRevision: "sha256:wm-rev-1",
+      })
+    ).rejects.toMatchObject({
+      name: WindowManagerSettingsError.name,
+      status: 409,
+      code: "settings_stale",
+      currentRevision: "sha256:wm-rev-2",
+    });
+    expect(apiClient.PATCH).toHaveBeenCalledWith(
+      "/api/settings/window-manager",
+      expect.objectContaining({
+        body: expect.objectContaining({ expected_revision: "sha256:wm-rev-1" }),
+      })
+    );
+  });
 });

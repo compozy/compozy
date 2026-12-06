@@ -2139,7 +2139,10 @@ func TestUpdateSettingsGeneralIdleReleaseAfter(t *testing.T) {
 		if idleReleaseAfter != nil {
 			config["idle_release_after"] = *idleReleaseAfter
 		}
-		return mustJSON(t, map[string]any{"config": config})
+		return mustJSON(t, map[string]any{
+			"expected_revision": "sha256:test",
+			"config":            config,
+		})
 	}
 
 	t.Run("Should forward idle_release_after including the disabled value", func(t *testing.T) {
@@ -2243,7 +2246,10 @@ func TestUpdateSettingsGeneralDesktopEditorCommand(t *testing.T) {
 		if desktop != nil {
 			config["desktop"] = desktop
 		}
-		return mustJSON(t, map[string]any{"config": config})
+		return mustJSON(t, map[string]any{
+			"expected_revision": "sha256:test",
+			"config":            config,
+		})
 	}
 
 	t.Run("Should forward a valid editor command [IT-001]", func(t *testing.T) {

@@ -104,7 +104,7 @@ func (c HeartbeatConfig) Validate() error {
 	if err := c.Sources.Validate(); err != nil {
 		return err
 	}
-	if err := validateTriageModelNames(c.TriageModels); err != nil {
+	if err := validateHeartbeatTriageSettings(c.TriageProvider, c.TriageModels); err != nil {
 		return err
 	}
 	if c.MaxConcurrentTriage < 1 {
@@ -405,6 +405,13 @@ func (c ObservabilityTranscriptConfig) Validate() error {
 	}
 
 	return nil
+}
+
+func validateHeartbeatTriageSettings(provider string, models map[string]string) error {
+	if provider != "" && provider != strings.TrimSpace(provider) {
+		return fmt.Errorf("agents.heartbeat.triage_provider must not have leading or trailing whitespace")
+	}
+	return validateTriageModelNames(models)
 }
 
 func validateTriageModelNames(models map[string]string) error {

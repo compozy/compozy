@@ -25,6 +25,15 @@ export function windowManagerScopeKey(workspaceId: string | null): string {
 export const windowManagerKeys = {
   all: ["computer", LOCAL_COMPUTER_ID, "os", "window-manager"] as const,
   configs: () => ["computer", LOCAL_COMPUTER_ID, "settings", "section", "window-manager"] as const,
+  globalConfigs: () =>
+    [
+      "computer",
+      LOCAL_COMPUTER_ID,
+      "settings",
+      "section",
+      "window-manager",
+      WINDOW_MANAGER_GLOBAL_SCOPE,
+    ] as const,
   config: (workspaceId: string | null = null, clientId?: string, clientProfile?: string) =>
     [
       ...windowManagerKeys.configs(),

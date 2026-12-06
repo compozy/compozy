@@ -3555,6 +3555,9 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		}
 		// #1845 S7: the experimental dependency guard adds force, dependents and unmet_dependencies.
 		addExtensionDependencyGuardFields(t, baseline, current, newComponents)
+		// #2154 & #2135: daemon status/identity add optional os; settings endpoints and error payloads
+		// add optional revision, expected_revision, and current_revision.
+		addDaemonOSAndSettingsRevisionSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
@@ -7633,6 +7636,107 @@ func addExtensionDependencyGuardFields(t *testing.T, baseline, current, componen
 	unprocessable := responseMedia(oldPreview, "422")
 	unprocessable["schema"] = map[string]any{
 		"anyOf": []any{genericError, operationError, unprocessable["schema"]},
+	}
+}
+
+// addDaemonOSAndSettingsRevisionSchemas approves additive fields for #2154 (daemon OS
+// reporting on /api/status and /api/status/identity) and #2135 (settings optimistic
+// concurrency revision, expected_revision, and current_revision fields).
+func addDaemonOSAndSettingsRevisionSchemas(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	oldPaths := baseline["paths"].(map[string]any)
+	schemaProps := func(node map[string]any, keys ...string) map[string]any {
+		cur := node
+		for _, key := range keys {
+			cur = cur[key].(map[string]any)
+		}
+		return cur
+	}
+
+	// #2154: daemon status and identity payloads gain optional os.
+	for _, path := range []string{"/api/status", "/api/status/identity"} {
+		props := schemaProps(
+			oldPaths[path].(map[string]any),
+			"get", "responses", "200", "content", "application/json", "schema",
+			"properties", "daemon", "properties",
+		)
+		props["os"] = map[string]any{"type": "string"}
+	}
+
+	// #2135: error responses gain optional current_revision, window-manager conflict errors
+	// gain code and current_revision, and settings apply/mutation payloads gain revision.
+	targets := []struct {
+		component string
+		signature []string
+		fields    []string
+	}{
+		{
+			"ErrorPayload",
+			[]string{"code", "current_turn_id", "details", "diagnostic", "error"},
+			[]string{"current_revision"},
+		},
+		{
+			"SettingsWindowManagerMutationError",
+			[]string{"alias", "chord", "error", "message", "owner"},
+			[]string{"code", "current_revision"},
+		},
+		{
+			"SettingsApplyResponse",
+			[]string{"active_config_hash", "active_generation", "apply_record_id", "write_target"},
+			[]string{"revision"},
+		},
+	}
+	for _, target := range targets {
+		source := components[target.component].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(
+			baseline, target.signature, 0, target.fields, source, components,
+		) == 0 {
+			t.Fatalf("approved %s %v: no historical schemas found", target.component, target.fields)
+		}
+	}
+
+	sectionPaths := []string{
+		"/api/settings/attention",
+		"/api/settings/automation",
+		"/api/settings/cmd-palette",
+		"/api/settings/general",
+		"/api/settings/hooks-extensions",
+		"/api/settings/marketplace",
+		"/api/settings/observability",
+		"/api/settings/persona",
+		"/api/settings/roles",
+		"/api/settings/shell",
+		"/api/settings/skills",
+		"/api/settings/window-manager",
+	}
+	for _, path := range sectionPaths {
+		item := oldPaths[path].(map[string]any)
+		getProps := schemaProps(
+			item, "get", "responses", "200", "content", "application/json", "schema", "properties",
+		)
+		getProps["revision"] = map[string]any{"type": "string"}
+		patchReqProps := schemaProps(
+			item, "patch", "requestBody", "content", "application/json", "schema", "properties",
+		)
+		patchReqProps["expected_revision"] = map[string]any{"type": "string"}
+	}
+	for _, path := range []string{"/api/settings/cmd-palette", "/api/settings/window-manager"} {
+		item := oldPaths[path].(map[string]any)
+		patchProps := schemaProps(
+			item, "patch", "responses", "200", "content", "application/json", "schema", "properties",
+		)
+		patchProps["revision"] = map[string]any{"type": "string"}
+	}
+	cmdPalettePatchResponses := schemaProps(
+		oldPaths["/api/settings/cmd-palette"].(map[string]any), "patch", "responses",
+	)
+	cmdPalettePatchResponses["409"] = map[string]any{
+		"description": specConflictingSettingsChangeDescription,
+		"content": map[string]any{
+			"application/json": map[string]any{
+				"schema": inlineSchemaRefs(components["ErrorPayload"], components),
+			},
+		},
 	}
 }
 

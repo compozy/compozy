@@ -20,18 +20,20 @@ type hostedProxyCatalog struct {
 	mu     sync.Mutex
 
 	threshold               int
+	deferBuiltins           bool
 	discoveryRefreshTimeout time.Duration
 	pendingDiscoveryTTL     time.Duration
 
-	catalog   tools.AdvertisedCatalog
-	search    *tools.Descriptor
-	listed    map[string]string
-	listedAt  map[string]uint64
-	deferred  map[tools.ToolID]*tools.ToolView
-	directory map[string]int
-	pending   map[tools.ToolID]time.Time
-	changed   chan struct{}
-	delivery  hostedListDelivery
+	catalog          tools.AdvertisedCatalog
+	search           *tools.Descriptor
+	listed           map[string]string
+	listedAt         map[string]uint64
+	deferred         map[tools.ToolID]*tools.ToolView
+	deferredBuiltins int
+	directory        map[string]int
+	pending          map[tools.ToolID]time.Time
+	changed          chan struct{}
+	delivery         hostedListDelivery
 }
 
 func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
@@ -43,9 +45,14 @@ func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
 	}
 	return &hostedProxyCatalog{
 		threshold:               opts.ToolListThreshold,
+		deferBuiltins:           opts.DeferBuiltins,
 		discoveryRefreshTimeout: opts.DiscoveryRefreshTimeout,
 		pendingDiscoveryTTL:     opts.PendingDiscoveryTTL,
 	}
+}
+
+func (c *hostedProxyCatalog) budgeted() bool {
+	return c.threshold > 0 || c.deferBuiltins
 }
 
 func (c *hostedProxyCatalog) apply(
@@ -54,7 +61,7 @@ func (c *hostedProxyCatalog) apply(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	full := tools.NewAdvertisedCatalog(projection.Tools)
-	if c.threshold <= 0 {
+	if !c.budgeted() {
 		applyHostedTools(server, client, bindID, projection.Tools)
 	} else {
 		c.applyBudgetedListing(server, client, bindID, projection.Tools, full.Digest)
@@ -92,7 +99,7 @@ func (c *hostedProxyCatalog) listSnapshot(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	result, err := next(ctx, method, req)
-	if err == nil && c.threshold > 0 {
+	if err == nil && c.budgeted() {
 		c.delivery.record(req, result)
 	}
 	return result, c.catalog.Digest, err

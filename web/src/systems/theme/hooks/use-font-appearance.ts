@@ -31,14 +31,23 @@ export function useFontAppearance(): FontAppearanceHandle {
       // mutateAsync, not mutate callbacks: TanStack only runs per-call callbacks
       // for the latest call, so an earlier overlapping save would fail silently.
       // The optimistic choice is rolled back; say why instead of just reverting.
+      const revision = query.data?.revision?.trim();
       mutation
         .mutateAsync({
           config: {
             sessions: {},
             appearance: role === "sans" ? { ui_font: family } : { mono_font: family },
           },
+          ...(revision ? { expected_revision: revision } : {}),
         })
         .catch((error: unknown) => {
+          if (
+            error instanceof Error &&
+            Reflect.get(error, "status") === 409 &&
+            Reflect.get(error, "code") === "settings_stale"
+          ) {
+            void query.refetch();
+          }
           const subject = role === "sans" ? "Interface font" : "Code font";
           toast.error(
             error instanceof Error && error.message

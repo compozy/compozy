@@ -4,6 +4,7 @@ import { useProfileReadScope } from "@/systems/profiles";
 import { useProviderUsage } from "@/systems/provider-usage";
 import { isProviderEnabled } from "@/systems/providers";
 
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { providerLogoKey } from "../lib/provider-logo-key";
 import {
   PROVIDER_USAGE_COLLECTOR_IDS,
@@ -86,13 +87,36 @@ export function useSettingsProviderUsagePage() {
   const profile = useProfileReadScope().destination;
   const catalogNames = useUsageCatalogNames(profile);
   const page = useSettingsPage({ currentSlug: "provider-usage" });
-  const [draftOverride, setDraftOverride] = useState<ProviderUsageSettingsConfig | null>(null);
+  const [draftState, setDraftState] = useState<{
+    draft: ProviderUsageSettingsConfig;
+    baseRevision: string | undefined;
+  } | null>(null);
   const [lastAppliedLabel, setLastAppliedLabel] = useState<string | null>(null);
 
   const envelope = query.data ?? null;
-  const draft = draftOverride ?? envelope?.config ?? null;
+  const draft = draftState?.draft ?? envelope?.config ?? null;
   const isDirty =
     envelope !== null && draft !== null && !sameProviderUsageConfig(envelope.config, draft);
+
+  const submitSave = (expectedRevision: string | undefined) => {
+    if (draft === null || !isDirty) return;
+    mutation.mutate(
+      {
+        body: withExpectedRevision({ config: draft }, expectedRevision),
+        collectionProfile: profile,
+      },
+      {
+        onSuccess: result => {
+          setDraftState(null);
+          setLastAppliedLabel(
+            result.restart_required
+              ? "Saved · restart required to apply"
+              : "Saved · applied immediately"
+          );
+        },
+      }
+    );
+  };
 
   return {
     // One loading area: the section and the provider list its rows come from arrive together, so
@@ -105,31 +129,43 @@ export function useSettingsProviderUsagePage() {
     envelope,
     draft,
     providers: usageProviders(providersQuery.data?.providers ?? [], draft, catalogNames),
-    setDraft: (next: ProviderUsageSettingsConfig) => setDraftOverride(next),
+    setDraft: (next: ProviderUsageSettingsConfig) =>
+      setDraftState(current => ({
+        draft: next,
+        baseRevision: current === null ? envelope?.revision : current.baseRevision,
+      })),
     isDirty,
     isSaving: mutation.isPending,
+    isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: mutation.error instanceof Error ? mutation.error.message : null,
     warnings: mutation.data?.warnings,
     lastAppliedLabel,
     restart: page.restart,
-    handleReset: () => setDraftOverride(null),
+    handleReset: () => {
+      setDraftState(null);
+      mutation.reset();
+    },
+    handleReloadLatest: () => {
+      setDraftState(null);
+      mutation.reset();
+      void query.refetch();
+    },
+    handleReapply: () => {
+      if (draft === null || !isDirty) return;
+      const fallbackRevision = isSettingsStaleError(mutation.error)
+        ? mutation.error.currentRevision
+        : undefined;
+      void query.refetch().then(result => {
+        const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
+        setDraftState(current =>
+          current === null ? current : { ...current, baseRevision: nextRevision }
+        );
+        submitSave(nextRevision);
+      });
+    },
     handleRetry: () => void query.refetch(),
     handleRetryProviders: () => void providersQuery.refetch(),
-    handleSave: () => {
-      if (draft === null || !isDirty) return;
-      mutation.mutate(
-        { body: { config: draft }, collectionProfile: profile },
-        {
-          onSuccess: result => {
-            setDraftOverride(null);
-            setLastAppliedLabel(
-              result.restart_required
-                ? "Saved · restart required to apply"
-                : "Saved · applied immediately"
-            );
-          },
-        }
-      );
-    },
+    handleSave: () =>
+      submitSave(draftState !== null ? draftState.baseRevision : envelope?.revision),
   };
 }

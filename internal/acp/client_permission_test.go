@@ -612,6 +612,22 @@ func TestTriagePolicy(t *testing.T) {
 		if triageReadOnlyMode("codex", []string{"default", "read-only"}) != "read-only" {
 			t.Fatal("read only mode missing")
 		}
+		if triageReadOnlyMode("muse", []string{"allowAll", "promptUnmatched", "onRequest", "denyUnmatched"}) != "" {
+			t.Fatal("muse unverified denyUnmatched mode must stay fail-closed")
+		}
+		agyTriage := StartOpts{
+			PermissionPolicy: &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage},
+			ProviderName:     "agy",
+			Command:          "agy acp",
+			Permissions:      compozyconfig.PermissionModeApproveReads,
+		}
+		if err := validateNativeAgyToolPolicy(agyTriage); !errors.Is(err, ErrNativeAgyToolPolicyUnsupported) ||
+			!strings.Contains(err.Error(), "agents.heartbeat.triage_provider") {
+			t.Fatalf(
+				"native agy triage err = %v, want ErrNativeAgyToolPolicyUnsupported naming agents.heartbeat.triage_provider",
+				err,
+			)
+		}
 		if _, err := constrainTriageStart(
 			StartOpts{PermissionPolicy: &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage}},
 		); !errors.Is(

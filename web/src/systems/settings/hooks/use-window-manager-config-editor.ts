@@ -9,8 +9,13 @@ import {
   WindowManagerSettingsApplyError,
   type WindowManagerSettingsSaveResult,
 } from "../adapters/window-manager-layouts-api";
+import { isSettingsStaleError, staleErrorCurrentRevision } from "../lib/revision";
 import { WINDOW_MANAGER_RANGES } from "../lib/window-manager-config-ranges";
-import { type WindowManagerConfig, windowManagerKeys } from "@/systems/os";
+import {
+  type WindowManagerConfig,
+  type WindowManagerSettingsSection,
+  windowManagerKeys,
+} from "@/systems/os";
 
 export type WindowManagerConfigEditorPhase =
   | "baseline"
@@ -28,6 +33,9 @@ interface WindowManagerConfigEditorStoreContext {
   baseline: WindowManagerConfig;
   baselineRevision: string;
   inputRevision: string;
+  sectionRevision: string | undefined;
+  draftBaseRevision: string | undefined;
+  hasDraftBaseRevision: boolean;
   draft: WindowManagerConfig;
   draftRevision: number;
   error: Error | null;
@@ -38,6 +46,7 @@ interface WindowManagerConfigEditorStoreContext {
 
 interface WindowManagerConfigEditorStoreInput {
   baseline: WindowManagerConfig;
+  sectionRevision?: string;
   previous?: WindowManagerConfigEditorStoreContext;
 }
 
@@ -46,7 +55,11 @@ type WindowManagerConfigEditorStoreEvents = {
   resetRequested: {};
   saveFailed: { error: Error; operation: number; revision: string; draftRevision: number };
   saveRequested: {
-    execute: (draft: WindowManagerConfig) => Promise<WindowManagerSettingsSaveResult>;
+    execute: (
+      draft: WindowManagerConfig,
+      expectedRevision: string | undefined
+    ) => Promise<WindowManagerSettingsSaveResult>;
+    expectedRevisionOverride?: string;
   };
   saveSucceeded: {
     operation: number;
@@ -83,12 +96,16 @@ function isConflictError(error: Error): boolean {
 
 /** Create independent baseline and draft snapshots for a newly loaded configuration. */
 function initialConfigEditorContext(
-  baseline: WindowManagerConfig
+  baseline: WindowManagerConfig,
+  sectionRevision?: string
 ): WindowManagerConfigEditorStoreContext {
   return {
     baseline: structuredClone(baseline),
     baselineRevision: configRevision(baseline),
     inputRevision: configRevision(baseline),
+    sectionRevision,
+    draftBaseRevision: undefined,
+    hasDraftBaseRevision: false,
     draft: structuredClone(baseline),
     draftRevision: 0,
     error: null,
@@ -98,24 +115,31 @@ function initialConfigEditorContext(
   };
 }
 
-/** Adopt a new server baseline while preserving an existing behavior draft. */
+/** Adopt a new server baseline while preserving an existing behavior draft and its base revision. */
 function reconcileConfigEditorContext(
   previous: WindowManagerConfigEditorStoreContext,
-  baseline: WindowManagerConfig
+  baseline: WindowManagerConfig,
+  sectionRevision?: string
 ): WindowManagerConfigEditorStoreContext {
   const revision = configRevision(baseline);
-  if (revision === previous.inputRevision) return previous;
+  if (revision === previous.inputRevision && sectionRevision === previous.sectionRevision) {
+    return previous;
+  }
   const clean = configRevision(previous.draft) === previous.baselineRevision;
   const draft = clean ? structuredClone(baseline) : previous.draft;
+  const nextClean = configRevision(draft) === revision;
   return {
     ...previous,
     baseline: structuredClone(baseline),
     baselineRevision: revision,
     inputRevision: revision,
+    sectionRevision,
+    draftBaseRevision: nextClean ? undefined : previous.draftBaseRevision,
+    hasDraftBaseRevision: nextClean ? false : previous.hasDraftBaseRevision,
     draft,
     draftRevision: previous.draftRevision + 1,
     error: previous.error,
-    phase: configRevision(draft) === revision ? "baseline" : "dirty",
+    phase: nextClean ? "baseline" : "dirty",
   };
 }
 
@@ -127,12 +151,16 @@ export const windowManagerConfigEditorLogic = createStoreLogic<
 >({
   context: input =>
     input.previous
-      ? reconcileConfigEditorContext(input.previous, input.baseline)
-      : initialConfigEditorContext(input.baseline),
+      ? reconcileConfigEditorContext(input.previous, input.baseline, input.sectionRevision)
+      : initialConfigEditorContext(input.baseline, input.sectionRevision),
   on: {
     draftChanged: (context, event: { draft: WindowManagerConfig }) => ({
       ...context,
       draft: event.draft,
+      draftBaseRevision: context.hasDraftBaseRevision
+        ? context.draftBaseRevision
+        : context.sectionRevision,
+      hasDraftBaseRevision: true,
       draftRevision: context.draftRevision + 1,
       error: null,
       result: null,
@@ -141,6 +169,8 @@ export const windowManagerConfigEditorLogic = createStoreLogic<
     resetRequested: context => ({
       ...context,
       draft: structuredClone(context.baseline),
+      draftBaseRevision: undefined,
+      hasDraftBaseRevision: false,
       draftRevision: context.draftRevision + 1,
       error: null,
       result: null,
@@ -159,6 +189,9 @@ export const windowManagerConfigEditorLogic = createStoreLogic<
             ...context,
             baseline: structuredClone(saved.config),
             baselineRevision: configRevision(saved.config),
+            sectionRevision: saved.revision ?? context.sectionRevision,
+            draftBaseRevision: undefined,
+            hasDraftBaseRevision: false,
             result: saved,
           }
         : context;
@@ -177,9 +210,12 @@ export const windowManagerConfigEditorLogic = createStoreLogic<
       const draftRevision = context.draftRevision;
       const operation = context.operation + 1;
       const revision = context.baselineRevision;
+      const expectedRevision =
+        event.expectedRevisionOverride ??
+        (context.hasDraftBaseRevision ? context.draftBaseRevision : context.sectionRevision);
       enqueue.effect(async ({ trigger }) => {
         try {
-          const result = await event.execute(draft);
+          const result = await event.execute(draft, expectedRevision);
           trigger.saveSucceeded({ draftRevision, operation, revision, result });
         } catch (cause) {
           const error =
@@ -200,17 +236,19 @@ export const windowManagerConfigEditorLogic = createStoreLogic<
     ) => {
       if (context.operation !== event.operation || !isCurrentConfig(context, event.revision))
         return;
+      const cleanAfter = context.draftRevision === event.draftRevision;
+      const nextSectionRevision = event.result.revision ?? context.sectionRevision;
       return {
         ...context,
         baseline: structuredClone(event.result.config),
         baselineRevision: configRevision(event.result.config),
-        draft:
-          context.draftRevision === event.draftRevision
-            ? structuredClone(event.result.config)
-            : context.draft,
+        sectionRevision: nextSectionRevision,
+        draftBaseRevision: cleanAfter ? undefined : nextSectionRevision,
+        hasDraftBaseRevision: !cleanAfter,
+        draft: cleanAfter ? structuredClone(event.result.config) : context.draft,
         error: null,
         result: event.result,
-        phase: context.draftRevision === event.draftRevision ? "baseline" : "dirty",
+        phase: cleanAfter ? "baseline" : "dirty",
       };
     },
   },
@@ -240,21 +278,53 @@ function collectProblems(config: WindowManagerConfig): WindowManagerConfigProble
   return problems;
 }
 
+async function resolveGlobalWindowManagerRevision(
+  queryClient: ReturnType<typeof useQueryClient>,
+  refetchGlobalRevision: (() => Promise<string | undefined>) | undefined,
+  fallbackRevision: string | undefined,
+  sectionRevision: string | undefined
+): Promise<string | undefined> {
+  if (refetchGlobalRevision) {
+    const refreshed = (await refetchGlobalRevision())?.trim();
+    if (refreshed) return refreshed;
+  } else {
+    // Only inspect global (user-scope) window-manager config queries — workspace
+    // shortcut queries hold a different scope revision and must not be reused here.
+    await queryClient.refetchQueries({ queryKey: windowManagerKeys.globalConfigs() });
+    const queries = queryClient.getQueriesData<WindowManagerSettingsSection>({
+      queryKey: windowManagerKeys.globalConfigs(),
+    });
+    const latestRevision = queries
+      .map(([, data]) => data?.revision?.trim())
+      .find((rev): rev is string => Boolean(rev));
+    if (latestRevision) return latestRevision;
+  }
+  return fallbackRevision ?? sectionRevision;
+}
+
 /** Expose a retryable, single-flight behavior draft with canonical persistence and apply outcomes. */
-export function useWindowManagerConfigEditor(baseline: WindowManagerConfig) {
+export function useWindowManagerConfigEditor(
+  baseline: WindowManagerConfig,
+  sectionRevision?: string,
+  refetchGlobalRevision?: () => Promise<string | undefined>
+) {
   const baselineRevision = configRevision(baseline);
+  const bindingKey = `${baselineRevision}:${sectionRevision ?? ""}`;
   const { store } = useStoreBinding(
-    baselineRevision,
-    () => windowManagerConfigEditorLogic.createStore({ baseline }),
+    bindingKey,
+    () => windowManagerConfigEditorLogic.createStore({ baseline, sectionRevision }),
     previous =>
       windowManagerConfigEditorLogic.createStore({
         baseline,
+        sectionRevision,
         previous: previous.getSnapshot().context,
       }),
     current => {
       const previousContext = current.store.getSnapshot().context;
       return (
-        previousContext.phase !== "saving" && previousContext.inputRevision !== baselineRevision
+        previousContext.phase !== "saving" &&
+        (previousContext.inputRevision !== baselineRevision ||
+          previousContext.sectionRevision !== sectionRevision)
       );
     }
   );
@@ -262,8 +332,10 @@ export function useWindowManagerConfigEditor(baseline: WindowManagerConfig) {
   const queryClient = useQueryClient();
 
   const saveMutation = useMutation({
-    mutationFn: async (next: WindowManagerConfig) => {
-      return updateWindowManagerSettings(next);
+    mutationFn: async (input: { draft: WindowManagerConfig; expectedRevision?: string }) => {
+      return input.expectedRevision !== undefined
+        ? updateWindowManagerSettings(input.draft, undefined, input.expectedRevision)
+        : updateWindowManagerSettings(input.draft);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: windowManagerKeys.configs() });
@@ -277,6 +349,13 @@ export function useWindowManagerConfigEditor(baseline: WindowManagerConfig) {
     const draft = typeof next === "function" ? next(context.draft) : next;
     store.trigger.draftChanged({ draft });
   };
+  const submitSave = (expectedRevisionOverride?: string) =>
+    store.trigger.saveRequested({
+      expectedRevisionOverride,
+      execute: async (draft, expectedRevision) => {
+        return saveMutation.mutateAsync({ draft, expectedRevision });
+      },
+    });
 
   return {
     canSave:
@@ -284,16 +363,27 @@ export function useWindowManagerConfigEditor(baseline: WindowManagerConfig) {
     dirty,
     draft: context.draft,
     error: context.error,
+    isConflict: isSettingsStaleError(context.error) || context.phase === "conflict",
     result: context.result,
     phase: context.phase,
     problems,
     reset: () => store.trigger.resetRequested(),
-    save: () =>
-      store.trigger.saveRequested({
-        execute: async draft => {
-          return saveMutation.mutateAsync(draft);
-        },
-      }),
+    reloadLatest: () => {
+      store.trigger.resetRequested();
+      void queryClient.invalidateQueries({ queryKey: windowManagerKeys.configs() });
+    },
+    reapply: () => {
+      const fallbackRevision = staleErrorCurrentRevision(context.error);
+      void resolveGlobalWindowManagerRevision(
+        queryClient,
+        refetchGlobalRevision,
+        fallbackRevision,
+        sectionRevision
+      ).then(nextRevision => {
+        submitSave(nextRevision);
+      });
+    },
+    save: () => submitSave(),
     setDraft,
   };
 }

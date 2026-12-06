@@ -19,12 +19,40 @@ import (
 
 func (s *Service) resolveWorkspace(
 	ctx context.Context,
+	profileID string,
 	workspaceID string,
 	rootDir string,
 	provided *workspacepkg.ResolvedWorkspace,
 ) (*workspacepkg.ResolvedWorkspace, error) {
 	if provided != nil {
 		return new(*provided), nil
+	}
+
+	workspaceID = strings.TrimSpace(workspaceID)
+	rootDir = strings.TrimSpace(rootDir)
+	profileID = strings.TrimSpace(profileID)
+
+	// User-scoped sessions (such as global always-on instances) have no workspace ID
+	// and carry the user's home directory as rootDir. Never resolve that path as a
+	// workspace, which logs workspace.resolve.error on every scheduler tick.
+	if workspaceID == "" && profileID != "" {
+		if resolver := s.workspaceResolverValue(); resolver != nil && profileID != "" {
+			if userResolver, ok := resolver.(workspacepkg.UserRuntimeResolver); ok {
+				resolved, err := userResolver.ResolveUser(ctx, profileID)
+				if err == nil {
+					return &resolved, nil
+				}
+				if isContextError(err) {
+					return nil, err
+				}
+			}
+		}
+		if rootDir == "" {
+			return nil, nil
+		}
+		return &workspacepkg.ResolvedWorkspace{
+			RootDir: rootDir,
+		}, nil
 	}
 
 	target := firstTrimmed(workspaceID, rootDir)
@@ -38,12 +66,12 @@ func (s *Service) resolveWorkspace(
 		}
 	}
 
-	if strings.TrimSpace(workspaceID) == "" && strings.TrimSpace(rootDir) == "" {
+	if workspaceID == "" && rootDir == "" {
 		return nil, nil
 	}
 	return &workspacepkg.ResolvedWorkspace{
-		ID:      strings.TrimSpace(workspaceID),
-		RootDir: strings.TrimSpace(rootDir),
+		ID:      workspaceID,
+		RootDir: rootDir,
 	}, nil
 }
 

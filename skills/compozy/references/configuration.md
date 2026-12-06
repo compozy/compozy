@@ -843,6 +843,8 @@ collapsed whitespace when no keys remain. Body edits do not create a new identit
 only duplicates records `duplicate_suppressed` without inserting another report; mixed batches
 retain only new proposals. Deduplication and finalization commit in the same transaction.
 
+`agents.heartbeat.triage_provider` optionally overrides the provider used for hidden
+proactive checks while keeping the agent's main session provider unchanged (empty by default).
 `[agents.heartbeat.triage_models]` maps provider names to model IDs for hidden
 proactive checks. It is empty by default. Providers omitted from the map retain
 the agent's model. A more specific configuration layer replaces the map; an empty

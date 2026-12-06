@@ -177,6 +177,9 @@ func (d commandDeps) withBootstrapDefaults() commandDeps {
 			return spawnDetachedDaemonProcess(ctx, homePaths, func() (string, error) { return binaryPath, nil })
 		}
 	}
+	if d.probeBootstrapRuntimeVersion == nil {
+		d.probeBootstrapRuntimeVersion = defaultProbeBootstrapRuntimeVersion
+	}
 	return d
 }
 

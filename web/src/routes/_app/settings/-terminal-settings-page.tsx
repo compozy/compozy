@@ -28,6 +28,7 @@ export function TerminalSettingsPage() {
     isDirty: page.isDirty,
     isInvalid,
     isSaving: page.isSaving,
+    isConflict: page.isSaveConflict,
     error: page.saveError,
     warnings: page.warnings,
     lastAppliedLabel: page.lastAppliedLabel,
@@ -58,6 +59,8 @@ export function TerminalSettingsPage() {
       setValidationError={setValidationError}
       validationErrors={validationErrors}
       onReset={page.handleReset}
+      onReload={page.handleReloadLatest}
+      onReapply={page.handleReapply}
       onSave={page.handleSave}
     />
   );
@@ -72,6 +75,8 @@ function TerminalSettingsLoaded({
   setValidationError,
   validationErrors,
   onReset,
+  onReload,
+  onReapply,
   onSave,
 }: {
   draft: NonNullable<ReturnType<typeof useSettingsGeneralPage>["draft"]>;
@@ -82,6 +87,8 @@ function TerminalSettingsLoaded({
   setValidationError: (key: string) => (message: string | null) => void;
   validationErrors: Record<string, string | null>;
   onReset: () => void;
+  onReload: () => void;
+  onReapply: () => void;
   onSave: () => void;
 }) {
   const projection = readTerminalSettings(draft);
@@ -94,7 +101,14 @@ function TerminalSettingsLoaded({
       description="Changes apply to the next open or attach."
       restart={restart}
       saveBar={
-        <SettingsSaveBar slug="terminal" state={saveState} onSave={onSave} onReset={onReset} />
+        <SettingsSaveBar
+          slug="terminal"
+          state={saveState}
+          onSave={onSave}
+          onReset={onReset}
+          onReload={onReload}
+          onReapply={onReapply}
+        />
       }
       slug="terminal"
     >

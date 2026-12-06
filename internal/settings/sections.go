@@ -64,20 +64,90 @@ func (s *service) GetSection(ctx context.Context, req SectionRequest) (SectionEn
 	if err := s.populateSectionEnvelope(ctx, &envelope, &cfg, resolved); err != nil {
 		return SectionEnvelope{}, err
 	}
+	envelope.Revision = sectionRevision(envelope)
 
 	return envelope, nil
 }
 
-func (s *service) UpdateSection(ctx context.Context, req SectionUpdateRequest) (MutationResult, error) {
-	if req.Section == SectionSkills {
-		if req.Skills == nil && req.SkillSourcesOverride == nil {
-			return MutationResult{}, validationError(errors.New("settings: skills section payload is required"))
-		}
-		result, err := s.updateSkillsSection(ctx, req)
-		return s.finalizeSectionUpdate(ctx, result, err)
-	}
+type overlayWriteLockContextKey struct{}
 
-	result, err := s.updateConfigBackedSection(ctx, req)
+func withOverlayWriteLock(ctx context.Context, lock *compozyconfig.OverlayWriteLock) context.Context {
+	return context.WithValue(ctx, overlayWriteLockContextKey{}, lock)
+}
+
+func overlayWriteLockFromContext(ctx context.Context) *compozyconfig.OverlayWriteLock {
+	if ctx == nil {
+		return nil
+	}
+	lock, ok := ctx.Value(overlayWriteLockContextKey{}).(*compozyconfig.OverlayWriteLock)
+	if !ok {
+		return nil
+	}
+	return lock
+}
+
+func (s *service) editConfigOverlay(
+	ctx context.Context,
+	workspaceRoot string,
+	target compozyconfig.WriteTarget,
+	mutate func(*compozyconfig.OverlayEditor) error,
+) (compozyconfig.Config, error) {
+	if lock := overlayWriteLockFromContext(ctx); lock != nil {
+		return lock.EditConfigOverlay(workspaceRoot, target, mutate)
+	}
+	return compozyconfig.EditConfigOverlay(s.homePaths, workspaceRoot, target, mutate)
+}
+
+func (s *service) UpdateSection(ctx context.Context, req SectionUpdateRequest) (MutationResult, error) {
+	return s.updateSection(ctx, req, false)
+}
+
+func (s *service) updateSection(
+	ctx context.Context,
+	req SectionUpdateRequest,
+	captureEnvelope bool,
+) (MutationResult, error) {
+	var result MutationResult
+	err := compozyconfig.WithConfigOverlayLock(ctx, s.homePaths, func(writeLock *compozyconfig.OverlayWriteLock) error {
+		lockedCtx := withOverlayWriteLock(ctx, writeLock)
+		if verifyErr := s.verifySectionExpectedRevision(lockedCtx, req); verifyErr != nil {
+			return verifyErr
+		}
+		var updateErr error
+		if req.Section == SectionSkills {
+			if req.Skills == nil && req.SkillSourcesOverride == nil {
+				return validationError(errors.New("settings: skills section payload is required"))
+			}
+			result, updateErr = s.updateSkillsSection(lockedCtx, req)
+		} else {
+			result, updateErr = s.updateConfigBackedSection(lockedCtx, req)
+		}
+		if updateErr != nil {
+			return updateErr
+		}
+		if result.Scope == ScopeWorkspace {
+			if invalidator, ok := s.workspaceResolver.(interface{ Invalidate(string) }); ok {
+				invalidator.Invalidate(result.WorkspaceID)
+			}
+		}
+		if captureEnvelope {
+			updated, revErr := s.GetSection(lockedCtx, req.SectionRequest)
+			switch {
+			case revErr != nil:
+				result.projectionErr = fmt.Errorf(
+					"settings: capture committed section %q revision: %w",
+					req.Section,
+					revErr,
+				)
+			case updated.Revision == "":
+				result.projectionErr = fmt.Errorf("settings: committed section %q revision is empty", req.Section)
+			default:
+				result.Revision = updated.Revision
+				result.Envelope = &updated
+			}
+		}
+		return nil
+	})
 	return s.finalizeSectionUpdate(ctx, result, err)
 }
 
@@ -255,11 +325,6 @@ func (s *service) finalizeSectionUpdate(
 ) (MutationResult, error) {
 	if err != nil {
 		return MutationResult{}, err
-	}
-	if result.Scope == ScopeWorkspace {
-		if invalidator, ok := s.workspaceResolver.(interface{ Invalidate(string) }); ok {
-			invalidator.Invalidate(result.WorkspaceID)
-		}
 	}
 	if emitErr := s.emitSettingsChanged(ctx, result, "patch"); emitErr != nil {
 		return MutationResult{}, emitErr

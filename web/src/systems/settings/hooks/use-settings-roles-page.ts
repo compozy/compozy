@@ -23,6 +23,7 @@ import type { RoleName, SettingsRolesConfig, SettingsUpdateRolesRequest } from "
 import { useRolesDisclosure, type RolesDisclosure } from "./use-roles-disclosure";
 import { useRolesRuntimeOptions, type RolesRuntimeOptions } from "./use-roles-runtime-options";
 import { useSettingsPage } from "./use-settings-page";
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { settingsRolesDraftLogic, shouldAdoptRolesBaseline } from "./settings-roles-draft-logic";
 import {
   SettingsApiError,
@@ -76,19 +77,23 @@ export function useSettingsRolesPage() {
   const envelope = configQuery.data ?? null;
 
   const baseline = envelope?.config ?? null;
+  const baselineRevision = envelope?.revision;
   const { store: draftLogic } = useStoreBinding(
     "settings-roles",
     () =>
       settingsRolesDraftLogic.createStore({
         baseline,
+        baselineRevision,
         lastAppliedLabel: null,
       }),
     previous =>
       settingsRolesDraftLogic.createStore({
         baseline,
+        baselineRevision,
         lastAppliedLabel: previous.getSnapshot().context.lastAppliedLabel,
       }),
-    current => shouldAdoptRolesBaseline(current.store.getSnapshot().context, baseline)
+    current =>
+      shouldAdoptRolesBaseline(current.store.getSnapshot().context, baseline, baselineRevision)
   );
   const draftFlow = useSelector(draftLogic, snapshot => snapshot.context);
   const [numberErrors, setNumberErrors] = useState<NumberErrors>({});
@@ -161,13 +166,17 @@ export function useSettingsRolesPage() {
 
   const handleReset = () => {
     if (envelope) {
-      draftLogic.trigger.draftReset({ baseline: envelope.config });
+      draftLogic.trigger.draftReset({
+        baseline: envelope.config,
+        baselineRevision: envelope.revision,
+      });
     }
     setNumberErrors({});
     setDraftRevision(current => current + 1);
+    mutation.reset();
   };
 
-  const handleSave = () => {
+  const submitSave = (expectedRevision: string | undefined) => {
     if (!draft) {
       return;
     }
@@ -177,9 +186,41 @@ export function useSettingsRolesPage() {
       focusField(firstRoleFieldError(errors)?.id ?? Object.keys(combined)[0] ?? null);
       return;
     }
-    const body: SettingsUpdateRolesRequest = { config: draft };
+    const body: SettingsUpdateRolesRequest = withExpectedRevision(
+      { config: draft },
+      expectedRevision
+    );
     draftLogic.trigger.saveRequested({
       execute: () => mutation.mutateAsync(body),
+    });
+  };
+
+  const handleSave = () => {
+    submitSave(draftFlow.hasDraftBaseRevision ? draftFlow.draftBaseRevision : envelope?.revision);
+  };
+
+  const handleReloadLatest = () => {
+    mutation.reset();
+    setNumberErrors({});
+    void Promise.all([statusQuery.refetch(), configQuery.refetch()]).then(([, latestConfig]) => {
+      const nextBaseline = latestConfig.data?.config ?? envelope?.config;
+      if (nextBaseline) {
+        draftLogic.trigger.draftReset({
+          baseline: nextBaseline,
+          baselineRevision: latestConfig.data?.revision ?? envelope?.revision,
+        });
+      }
+      setDraftRevision(current => current + 1);
+    });
+  };
+
+  const handleReapply = () => {
+    if (!draft) return;
+    const fallbackRevision = isSettingsStaleError(mutation.error)
+      ? mutation.error.currentRevision
+      : undefined;
+    void configQuery.refetch().then(result => {
+      submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
     });
   };
 
@@ -200,6 +241,7 @@ export function useSettingsRolesPage() {
     draftRevision,
     validationErrors,
     isSaving: draftFlow.pendingSaveAttempt !== null,
+    isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: errorMessage(mutation.error),
     warnings: mutation.data?.warnings,
     lastAppliedLabel: draftFlow.lastAppliedLabel,
@@ -216,6 +258,8 @@ export function useSettingsRolesPage() {
     registerFieldRef,
     handleSave,
     handleReset,
+    handleReloadLatest,
+    handleReapply,
     handleRetry,
   };
 }

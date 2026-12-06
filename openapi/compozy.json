@@ -9474,6 +9474,9 @@
           "http_port": {
             "type": "integer"
           },
+          "os": {
+            "type": "string"
+          },
           "pid": {
             "type": "integer"
           },
@@ -9542,6 +9545,9 @@
             "type": "integer"
           },
           "min_app_version": {
+            "type": "string"
+          },
+          "os": {
             "type": "string"
           },
           "pid": {
@@ -10419,6 +10425,9 @@
             "type": "string"
           },
           "config_path": {
+            "type": "string"
+          },
+          "current_revision": {
             "type": "string"
           },
           "current_turn_id": {
@@ -30189,6 +30198,9 @@
           "config_path": {
             "type": "string"
           },
+          "current_revision": {
+            "type": "string"
+          },
           "current_turn_id": {
             "type": "string"
           },
@@ -32871,6 +32883,9 @@
           "config_path": {
             "type": "string"
           },
+          "current_revision": {
+            "type": "string"
+          },
           "current_turn_id": {
             "type": "string"
           },
@@ -34289,6 +34304,9 @@
           "restart_scope": {
             "type": "string"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user",
@@ -34405,6 +34423,9 @@
           "profile": {
             "type": "string"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user",
@@ -34488,6 +34509,9 @@
               "$ref": "#/components/schemas/SettingsOperationalLinkPayload"
             },
             "type": "array"
+          },
+          "revision": {
+            "type": "string"
           },
           "runtime": {
             "$ref": "#/components/schemas/SettingsAutomationRuntimePayload"
@@ -34615,6 +34639,9 @@
             "type": "boolean"
           },
           "profile": {
+            "type": "string"
+          },
+          "revision": {
             "type": "string"
           },
           "scope": {
@@ -35107,6 +35134,9 @@
           "config_paths": {
             "$ref": "#/components/schemas/SettingsConfigPathsPayload"
           },
+          "revision": {
+            "type": "string"
+          },
           "runtime": {
             "$ref": "#/components/schemas/SettingsDaemonRuntimePayload"
           },
@@ -35417,6 +35447,9 @@
               "$ref": "#/components/schemas/SettingsInstalledExtensionPayload"
             },
             "type": "array"
+          },
+          "revision": {
+            "type": "string"
           },
           "scope": {
             "enum": [
@@ -36393,6 +36426,9 @@
           "config": {
             "$ref": "#/components/schemas/SettingsMarketplaceCatalogPayload"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user"
@@ -36466,6 +36502,9 @@
           },
           "log_tail": {
             "$ref": "#/components/schemas/SettingsLogTailCapabilityPayload"
+          },
+          "revision": {
+            "type": "string"
           },
           "runtime": {
             "$ref": "#/components/schemas/SettingsObservabilityRuntimePayload"
@@ -36612,6 +36651,9 @@
             "$ref": "#/components/schemas/SettingsDefaultsPayload"
           },
           "profile": {
+            "type": "string"
+          },
+          "revision": {
             "type": "string"
           },
           "scope": {
@@ -37188,6 +37230,9 @@
           "keychain_supported": {
             "type": "boolean"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user"
@@ -37226,6 +37271,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsProviderUsagePayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -37492,6 +37540,9 @@
           "config": {
             "$ref": "#/components/schemas/SettingsRolesConfigPayload"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user",
@@ -37648,6 +37699,9 @@
           "restart_scope": {
             "type": "string"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user",
@@ -37761,6 +37815,9 @@
           },
           "legacy_scope": {
             "$ref": "#/components/schemas/SettingsShellLegacyScopePayload"
+          },
+          "revision": {
+            "type": "string"
           },
           "scope": {
             "enum": [
@@ -38151,6 +38208,9 @@
           "restart_scope": {
             "type": "string"
           },
+          "revision": {
+            "type": "string"
+          },
           "runtime_available": {
             "type": "boolean"
           },
@@ -38318,6 +38378,9 @@
             "type": "array"
           },
           "profile": {
+            "type": "string"
+          },
+          "revision": {
             "type": "string"
           },
           "runtime_available": {
@@ -39259,6 +39322,12 @@
           "chord": {
             "type": "string"
           },
+          "code": {
+            "type": "string"
+          },
+          "current_revision": {
+            "type": "string"
+          },
           "error": {
             "type": "string"
           },
@@ -39353,6 +39422,9 @@
               "$ref": "#/components/schemas/SettingsGlobalShortcutPayload"
             },
             "type": "array"
+          },
+          "revision": {
+            "type": "string"
           },
           "scope": {
             "enum": [
@@ -39476,6 +39548,9 @@
               "$ref": "#/components/schemas/SettingsGlobalShortcutPayload"
             },
             "type": "array"
+          },
+          "revision": {
+            "type": "string"
           },
           "scope": {
             "enum": [
@@ -43520,6 +43595,9 @@
             "type": "string"
           },
           "config_path": {
+            "type": "string"
+          },
+          "current_revision": {
             "type": "string"
           },
           "current_turn_id": {
@@ -48598,6 +48676,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/UpdateSettingsAttentionPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48609,6 +48690,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsAutomationConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48626,6 +48710,9 @@
             "nullable": true,
             "type": "object"
           },
+          "expected_revision": {
+            "type": "string"
+          },
           "fallback_agent_enabled": {
             "nullable": true,
             "type": "boolean"
@@ -48641,6 +48728,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsGeneralConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48652,6 +48742,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsExtensionsConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48663,6 +48756,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsMarketplaceCatalogPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48674,6 +48770,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsObservabilityConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48685,6 +48784,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsDefaultsPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48696,6 +48798,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsRolesConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48708,6 +48813,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsShellPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48720,6 +48828,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsSkillsConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           },
           "override": {
             "oneOf": [
@@ -48759,6 +48870,9 @@
                 "nullable": true
               }
             ]
+          },
+          "expected_revision": {
+            "type": "string"
           },
           "global_shortcuts": {
             "additionalProperties": {
@@ -85749,7 +85863,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -85870,7 +85992,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -86063,7 +86193,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -86094,6 +86232,16 @@
               }
             },
             "description": "Workspace not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflicting settings change"
           },
           "422": {
             "content": {
@@ -86184,7 +86332,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -86362,7 +86518,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -86684,7 +86848,15 @@
                 }
               }
             },
-            "description": "Applied settings"
+            "description": "Applied settings",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -88301,7 +88473,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -88530,7 +88710,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -88661,7 +88849,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -89194,7 +89390,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -89506,7 +89710,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -89727,7 +89939,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -90196,7 +90416,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {

@@ -66,6 +66,8 @@ type bootstrapEvent struct {
 	Readiness *bootstrapReadiness `json:"readiness,omitzero"`
 	// Wait is set while the bootstrap waits on another process instead of spending an attempt.
 	Wait *bootstrapWait `json:"wait,omitzero"`
+	// RuntimePath records the resolved binary path being started for boot diagnostics.
+	RuntimePath string `json:"runtime_path,omitempty"`
 }
 
 // bootstrapVersions names the runtime transition a provisioning run performs. From is set only
@@ -206,6 +208,16 @@ func (e *bootstrapExecution) resolveAndStart() error {
 		if replace {
 			resolution = bootstrapResolutionProvision
 		}
+	} else if installed && !owned {
+		if runtimePath != e.installedPath {
+			if !e.pathRuntimeAcceptable(runtimePath) {
+				resolution = bootstrapResolutionProvision
+			}
+		} else if err := e.validateUnownedInstalledRuntime(runtimePath); err != nil {
+			return writeBootstrapFailure(
+				e.cmd, bootstrapPhaseResolve, bootstrapProbeListeningUnhealthy, err,
+			)
+		}
 	}
 	if err := provisionBootstrapRuntime(e.cmd, &bootstrapProvisionRequest{
 		resolution:    resolution,
@@ -232,7 +244,7 @@ func resolveBootstrapRuntime(
 		return installedPath, compozyupdate.RuntimeOwnedByDesktopApp(homePaths, installedPath)
 	}
 	operatorPath, err := deps.lookPath(bootstrapBinaryName)
-	if err == nil && regularFileExists(operatorPath) {
+	if err == nil && regularFileExists(operatorPath) && !isBootstrapScriptShim(operatorPath) {
 		return operatorPath, false
 	}
 	return installedPath, false
@@ -259,7 +271,8 @@ func (e *bootstrapExecution) start(resolution bootstrapResolution, runtimePath s
 	for attempt := 1; attempt <= bootstrapMaximumAttempts; attempt++ {
 		if err := writeBootstrapEvent(e.cmd, bootstrapEvent{
 			Type: bootstrapEventType, Phase: bootstrapPhaseStart, Status: bootstrapStatusStarted,
-			Resolution: resolution, Attempt: attempt, Message: "Starting the CompozyOS runtime.",
+			Resolution: resolution, Attempt: attempt, RuntimePath: runtimePath,
+			Message: "Starting the CompozyOS runtime.",
 		}); err != nil {
 			return err
 		}
@@ -294,7 +307,7 @@ func (e *bootstrapExecution) start(resolution bootstrapResolution, runtimePath s
 		e.cmd,
 		bootstrapPhaseFailed,
 		bootstrapProbeListeningUnhealthy,
-		fmt.Errorf("cli: runtime did not become ready after %d attempts: %w", bootstrapMaximumAttempts, lastErr),
+		enrichBootstrapStartFailure(e.homePaths, runtimePath, bootstrapMaximumAttempts, lastErr),
 	)
 }
 

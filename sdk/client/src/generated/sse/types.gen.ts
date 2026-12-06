@@ -270,6 +270,7 @@ export type ErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;

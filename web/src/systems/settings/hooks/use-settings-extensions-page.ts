@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { useSettingsPage } from "./use-settings-page";
 
 import {
@@ -48,13 +49,42 @@ export function useSettingsExtensionsPage() {
   const mutation = useUpdateSettingsHooksExtensions();
   const page = useSettingsPage({ currentSlug: "extensions" });
   const envelope = query.data ?? null;
-  const [draftOverride, setDraftOverride] = useState<PolicyConfig | undefined>();
-  const draft = draftOverride ?? (envelope ? clonePolicy(envelope.config) : null);
+  const [draftState, setDraftState] = useState<{
+    draft: PolicyConfig;
+    baseRevision: string | undefined;
+  }>();
+  const draft = draftState?.draft ?? (envelope ? clonePolicy(envelope.config) : null);
   const isPolicyDirty = Boolean(envelope && draft && !samePolicy(envelope.config, draft));
-  const handleSavePolicy = () => {
+  const submitSavePolicy = (expectedRevision: string | undefined) => {
     if (!draft) return;
-    const body: SettingsUpdateHooksExtensionsRequest = { config: draft };
-    mutation.mutate(body);
+    const body: SettingsUpdateHooksExtensionsRequest = withExpectedRevision(
+      { config: draft },
+      expectedRevision
+    );
+    mutation.mutate(body, {
+      onSuccess: () => setDraftState(undefined),
+    });
+  };
+  const handleSavePolicy = () => {
+    submitSavePolicy(draftState !== undefined ? draftState.baseRevision : envelope?.revision);
+  };
+  const handleReloadPolicy = () => {
+    setDraftState(undefined);
+    mutation.reset();
+    void query.refetch();
+  };
+  const handleReapplyPolicy = () => {
+    if (!draft) return;
+    const fallbackRevision = isSettingsStaleError(mutation.error)
+      ? mutation.error.currentRevision
+      : undefined;
+    void query.refetch().then(result => {
+      const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
+      setDraftState(current =>
+        current === undefined ? current : { ...current, baseRevision: nextRevision }
+      );
+      submitSavePolicy(nextRevision);
+    });
   };
   return {
     canMutatePolicy: envelope?.transport_parity?.settings_http !== false,
@@ -62,19 +92,26 @@ export function useSettingsExtensionsPage() {
     envelope,
     error: query.error,
     handleResetPolicy: () => {
-      if (envelope) setDraftOverride(clonePolicy(envelope.config));
+      setDraftState(undefined);
       mutation.reset();
     },
+    handleReloadPolicy,
+    handleReapplyPolicy,
     handleRetry: () => void query.refetch(),
     handleSavePolicy,
     isLoading: query.isLoading,
     isPolicyDirty,
+    isPolicyConflict: isSettingsStaleError(mutation.error),
     isSavingPolicy: mutation.isPending,
     policyWarnings: mutation.data?.warnings,
     restart: page.restart,
     savePolicyError: errorMessage(mutation.error),
     updatePolicyDraft: (updater: (current: PolicyConfig) => PolicyConfig) => {
-      if (draft) setDraftOverride(updater(draft));
+      if (!draft) return;
+      setDraftState(current => ({
+        draft: updater(current?.draft ?? draft),
+        baseRevision: current === undefined ? envelope?.revision : current.baseRevision,
+      }));
     },
   };
 }

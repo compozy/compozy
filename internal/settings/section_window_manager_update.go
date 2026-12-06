@@ -73,6 +73,7 @@ func (s *service) updateWindowManagerSection(
 		}
 	}
 	result, err := s.updateScopedConfigSection(
+		ctx,
 		req.Section,
 		changed,
 		loaded.target,

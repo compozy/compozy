@@ -10,6 +10,7 @@ export interface ShortcutRecorderConflict {
   owner: string;
   ownerTitle: string;
   desired: WindowManagerShortcutMap;
+  expectedRevision?: string;
 }
 
 export interface ShortcutRecording {

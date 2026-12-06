@@ -20,18 +20,27 @@ const settingsConfigField = "config"
 func decodeSettingsSkillsUpdate(
 	reader io.Reader,
 	scope settingspkg.ScopeKind,
-) (*contract.SettingsSkillsConfigPayload, *settingspkg.SkillSourcesOverride, error) {
+) (*contract.SettingsSkillsConfigPayload, *settingspkg.SkillSourcesOverride, string, error) {
 	var raw map[string]json.RawMessage
 	decoder := json.NewDecoder(reader)
 	if err := decoder.Decode(&raw); err != nil {
-		return nil, nil, fmt.Errorf("decode skills settings request: %w", err)
+		return nil, nil, "", fmt.Errorf("decode skills settings request: %w", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err == nil {
-			return nil, nil, errors.New("decode skills settings request: multiple JSON values")
+			return nil, nil, "", errors.New("decode skills settings request: multiple JSON values")
 		}
-		return nil, nil, fmt.Errorf("decode skills settings request: %w", err)
+		return nil, nil, "", fmt.Errorf("decode skills settings request: %w", err)
+	}
+
+	var expectedRevision string
+	if rawRev, hasRev := raw["expected_revision"]; hasRev {
+		if err := json.Unmarshal(rawRev, &expectedRevision); err != nil {
+			return nil, nil, "", fmt.Errorf("decode skills settings request: expected_revision: %w", err)
+		}
+		expectedRevision = strings.TrimSpace(expectedRevision)
+		delete(raw, "expected_revision")
 	}
 
 	// The workspace lane is override-only; the exact-profile lane accepts either shape — a full
@@ -40,23 +49,23 @@ func decodeSettingsSkillsUpdate(
 	if _, hasOverride := raw["override"]; scope == settingspkg.ScopeWorkspace ||
 		(scope == settingspkg.ScopeProfile && hasOverride) {
 		override, err := decodeSkillSourcesOverride(raw)
-		return nil, override, err
+		return nil, override, expectedRevision, err
 	}
 
 	for key := range raw {
 		if key != settingsConfigField {
-			return nil, nil, fmt.Errorf("decode skills settings request: unknown field %q", key)
+			return nil, nil, "", fmt.Errorf("decode skills settings request: unknown field %q", key)
 		}
 	}
 	configData, ok := raw[settingsConfigField]
 	if !ok {
-		return nil, nil, errors.New("skills.config is required")
+		return nil, nil, "", errors.New("skills.config is required")
 	}
 	var payload contract.SettingsSkillsConfigPayload
 	if err := decodeStrictSettingsJSON(configData, &payload); err != nil {
-		return nil, nil, fmt.Errorf("decode skills settings request: %w", err)
+		return nil, nil, "", fmt.Errorf("decode skills settings request: %w", err)
 	}
-	return &payload, nil, nil
+	return &payload, nil, expectedRevision, nil
 }
 
 func decodeSkillSourcesOverride(raw map[string]json.RawMessage) (*settingspkg.SkillSourcesOverride, error) {

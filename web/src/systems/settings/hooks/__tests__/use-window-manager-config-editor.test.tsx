@@ -21,7 +21,10 @@ vi.mock("../../adapters/window-manager-layouts-api", async importOriginal => {
   return { ...actual, updateWindowManagerSettings };
 });
 
-import { WindowManagerSettingsApplyError } from "../../adapters/window-manager-layouts-api";
+import {
+  WindowManagerLayoutsApiError,
+  WindowManagerSettingsApplyError,
+} from "../../adapters/window-manager-layouts-api";
 import { windowManagerSettingsConfigToWire } from "../../lib/window-manager-settings-wire";
 
 import {
@@ -347,5 +350,60 @@ describe("useWindowManagerConfigEditor", () => {
       expect(queryClient.getQueryState(clientKey)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(globalKey)?.isInvalidated).toBe(true);
     });
+  });
+
+  it("Should ignore workspace shortcut cache revisions when reapplying global layout settings", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+
+    // Seed a workspace Shortcuts cache entry BEFORE the global Layouts entry.
+    queryClient.setQueryData(windowManagerKeys.config("workspace:alpha", "desktop-1"), {
+      config: CONFIG,
+      revision: "sha256:workspace-rev",
+    });
+    queryClient.setQueryData(windowManagerKeys.config(null, "desktop-1"), {
+      config: CONFIG,
+      revision: "sha256:global-rev-2",
+    });
+
+    updateWindowManagerSettings.mockRejectedValueOnce(
+      new WindowManagerLayoutsApiError(
+        "Settings changed since you last loaded this section.",
+        409,
+        "settings_stale",
+        "sha256:global-rev-2"
+      )
+    );
+
+    const { result } = renderHook(
+      () => useWindowManagerConfigEditor(CONFIG, "sha256:global-rev-1"),
+      { wrapper }
+    );
+
+    act(() => {
+      result.current.setDraft(current => ({ ...current, historyLimit: 101 }));
+    });
+    act(() => {
+      result.current.save();
+    });
+    await waitFor(() => expect(result.current.isConflict).toBe(true));
+    expect(updateWindowManagerSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ historyLimit: 101 }),
+      undefined,
+      "sha256:global-rev-1"
+    );
+
+    act(() => {
+      result.current.reapply();
+    });
+    await waitFor(() => expect(updateWindowManagerSettings).toHaveBeenCalledTimes(2));
+    expect(updateWindowManagerSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ historyLimit: 101 }),
+      undefined,
+      "sha256:global-rev-2"
+    );
   });
 });

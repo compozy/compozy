@@ -20,6 +20,7 @@ type RuntimeMCPInventory interface {
 }
 
 const (
+	runtimeMCPCopilot  = "copilot"
 	runtimeMCPQwenCode = "qwen-code"
 	runtimeMCPOff      = "off"
 )
@@ -60,7 +61,7 @@ func runtimeMCPDescriptor(agent compozyconfig.ResolvedAgent) (runtimemcp.Descrip
 
 func runtimeMCPNeedsDigest(descriptor runtimemcp.Descriptor, mode string) bool {
 	return !descriptor.NativeHotReload || mode == runtimeMCPOff &&
-		(descriptor.Runtime == "copilot" || descriptor.Runtime == runtimeMCPQwenCode)
+		(descriptor.Runtime == runtimeMCPCopilot || descriptor.Runtime == runtimeMCPQwenCode)
 }
 
 func (m *Manager) readRuntimeMCP(ctx context.Context, request runtimemcp.Request) (runtimemcp.Snapshot, error) {
