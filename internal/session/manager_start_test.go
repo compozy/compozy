@@ -2016,6 +2016,48 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 		}
 	})
 
+	t.Run("Should evaluate automatic provider readiness against an active command override", func(t *testing.T) {
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["aa-overridden-local"] = compozyconfig.ProviderConfig{
+			Command:  filepath.Join(t.TempDir(), "does-not-exist"),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeNone,
+		}
+		overrideCmd := shellquote.Join(os.Args[0])
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-command-override",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			command:     overrideCmd,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition(command override) error = %v", err)
+		}
+		if runtime.agent.Provider != "aa-overridden-local" {
+			t.Fatalf("resolved provider = %q, want aa-overridden-local", runtime.agent.Provider)
+		}
+		if runtime.agent.Command != overrideCmd {
+			t.Fatalf("resolved command = %q, want %q", runtime.agent.Command, overrideCmd)
+		}
+	})
+
 	t.Run("Should propagate caller cancellation during automatic provider resolution", func(t *testing.T) {
 		h := newHarness(t)
 		cfg := runtimeMCPTestConfig(t)

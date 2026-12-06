@@ -308,6 +308,65 @@ func TestAgyCollector(t *testing.T) {
 		requireEqual(t, 3, len(snapshot.Windows))
 	})
 
+	t.Run(
+		"Should bound optional Gemini lookup to remaining flight budget so summary still publishes",
+		func(t *testing.T) {
+			t.Parallel()
+			clock := fixtureClock(t)
+			keychain := &fakeClaudeKeychain{
+				data: agyKeychainItem(t, "fixture@example.test", clock.Now().Add(time.Hour)),
+			}
+			geminiEntered := make(chan struct{})
+			server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1internal:loadCodeAssist":
+					writeCollectorResponse(t, w, `{"paidTier":{"name":"Google AI Pro"}}`)
+				case "/v1internal:retrieveUserQuotaSummary":
+					clock.Advance(15 * time.Second)
+					writeCollectorResponse(t, w, agyQuotaFixture)
+				case "/v1internal:fetchAvailableModels":
+					close(geminiEntered)
+					<-r.Context().Done()
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			collector := NewAgyCollector(
+				[]CollectorOption{WithCollectorBaseURL(server.URL), WithCollectorClock(clock.Now)},
+				WithAgyKeychain(keychain),
+				WithAgyPlatform("darwin"),
+			)
+			target := agyTestTarget(true)
+			cred, err := collector.Identity(t.Context(), target, IntentBackground)
+			requireNoError(t, err)
+
+			flightCtx, flightCancel := context.WithCancel(t.Context())
+			defer flightCancel()
+			flightTimer := clock.AfterFunc(30*time.Second, flightCancel)
+			defer flightTimer.Stop()
+			budgetCtx := withFlightBudget(flightCtx, clock, 30*time.Second)
+
+			done := make(chan struct{})
+			defer close(done)
+			go func() {
+				select {
+				case <-geminiEntered:
+					clock.Advance(8 * time.Second)
+				case <-done:
+				}
+			}()
+
+			snapshot, err := collector.Collect(budgetCtx, target, IntentBackground, cred)
+			requireNoError(t, err)
+			if flightCtx.Err() != nil {
+				t.Fatalf("flight context canceled before summary could publish: %v", flightCtx.Err())
+			}
+			requireEqual(t, StatusOK, snapshot.Status)
+			requireEqual(t, 3, len(snapshot.Windows))
+		},
+	)
+
 	t.Run("Should keep the account when the quota summary is refused", func(t *testing.T) {
 		t.Parallel()
 		keychain := &fakeClaudeKeychain{

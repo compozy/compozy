@@ -6,12 +6,7 @@ import { useStoreBinding } from "@/hooks/use-store-binding";
 import { useSettingsPage } from "./use-settings-page";
 
 import { SettingsApiError } from "../adapters/settings-api";
-import {
-  isSettingsStaleError,
-  resolveRefetchedRevision,
-  staleErrorCurrentRevision,
-  withExpectedRevision,
-} from "../lib/revision";
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { skillsDisabledConfig, skillsPolicyConfig } from "../lib/settings-skills-save";
 import type { SettingsSkillsSection } from "../types";
 import { useSettingsSkills } from "./use-settings-sections";
@@ -124,6 +119,7 @@ export function useSettingsSkillsPage() {
 
   const handleResetDisabled = () => {
     if (!envelope || !draft || isRepositoryProfile) return;
+    draftLogicRef.current.trigger.kindTouched({ kind: "disabled" });
     setDraft(current =>
       current
         ? { ...current, disabled_skills: [...(envelope.config.disabled_skills ?? [])] }
@@ -134,6 +130,7 @@ export function useSettingsSkillsPage() {
 
   const handleResetPolicy = () => {
     if (!envelope || !draft || !isUserLayer) return;
+    draftLogicRef.current.trigger.kindTouched({ kind: "policy" });
     setDraft(current => (current ? skillsPolicyConfig(current, envelope.config) : current));
     policyMutation.reset();
   };
@@ -169,6 +166,7 @@ export function useSettingsSkillsPage() {
 
   const handleReloadDisabled = () => {
     disabledMutation.reset();
+    draftLogicRef.current.trigger.kindTouched({ kind: "disabled" });
     const originKey = envelopeKey;
     void query.refetch().then(result => {
       if (draftLogicRef.current.getSnapshot().context.key !== originKey) return;
@@ -187,12 +185,12 @@ export function useSettingsSkillsPage() {
   const handleReapplyDisabled = () => {
     if (!envelope || !draft || isRepositoryProfile) return;
     const originKey = envelopeKey;
-    const fallbackRevision = staleErrorCurrentRevision(disabledMutation.error);
+    const clickedVersion = draftLogicRef.current.getSnapshot().context.editVersions.disabled;
     void query.refetch().then(result => {
-      if (draftLogicRef.current.getSnapshot().context.key !== originKey) return;
-      const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope.revision);
-      const latestConfig = result.isError ? undefined : result.data?.config;
-      submitSaveDisabled(nextRevision, latestConfig, originKey);
+      const snapshot = draftLogicRef.current.getSnapshot().context;
+      if (snapshot.key !== originKey || snapshot.editVersions.disabled !== clickedVersion) return;
+      if (result.isError || !result.data) return;
+      submitSaveDisabled(result.data.revision?.trim() || undefined, result.data.config, originKey);
     });
   };
 
@@ -227,6 +225,7 @@ export function useSettingsSkillsPage() {
 
   const handleReloadPolicy = () => {
     policyMutation.reset();
+    draftLogicRef.current.trigger.kindTouched({ kind: "policy" });
     const originKey = envelopeKey;
     void query.refetch().then(result => {
       if (draftLogicRef.current.getSnapshot().context.key !== originKey) return;
@@ -242,12 +241,12 @@ export function useSettingsSkillsPage() {
   const handleReapplyPolicy = () => {
     if (!envelope || !draft || !isUserLayer) return;
     const originKey = envelopeKey;
-    const fallbackRevision = staleErrorCurrentRevision(policyMutation.error);
+    const clickedVersion = draftLogicRef.current.getSnapshot().context.editVersions.policy;
     void query.refetch().then(result => {
-      if (draftLogicRef.current.getSnapshot().context.key !== originKey) return;
-      const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope.revision);
-      const latestConfig = result.isError ? undefined : result.data?.config;
-      submitSavePolicy(nextRevision, latestConfig, originKey);
+      const snapshot = draftLogicRef.current.getSnapshot().context;
+      if (snapshot.key !== originKey || snapshot.editVersions.policy !== clickedVersion) return;
+      if (result.isError || !result.data) return;
+      submitSavePolicy(result.data.revision?.trim() || undefined, result.data.config, originKey);
     });
   };
 
@@ -267,6 +266,8 @@ export function useSettingsSkillsPage() {
     envelope,
     draft,
     readDraft: () => draftLogicRef.current.getSnapshot().context.draft,
+    readSourcesVersion: () => draftLogicRef.current.getSnapshot().context.editVersions.sources,
+    onSourcesTouched: () => draftLogicRef.current.trigger.kindTouched({ kind: "sources" }),
     isScopeActive: () => draftLogicRef.current.getSnapshot().context.key === envelopeKey,
     expectedRevision: baseRevisionFor("sources"),
     filter: scope.filter,

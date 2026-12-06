@@ -10,6 +10,7 @@ export interface SettingsDraftState<T> {
   baseRevision: string | undefined;
   lastAppliedLabel: string | null;
   resetRevision: number;
+  draftVersion: number;
 }
 
 function createSettingsDraftStore<T>() {
@@ -20,6 +21,7 @@ function createSettingsDraftStore<T>() {
       baseRevision: undefined,
       lastAppliedLabel: null,
       resetRevision: 0,
+      draftVersion: 0,
     } as SettingsDraftState<T>,
     on: {
       draftChanged: (
@@ -35,12 +37,14 @@ function createSettingsDraftStore<T>() {
           typeof event.update === "function"
             ? (event.update as (prev: T | null) => T | null)(currentDraft)
             : event.update;
+        const nextVersion = context.draftVersion + 1;
         if (nextDraft === null) {
           return {
             ...context,
             draft: null,
             hasDraft: false,
             baseRevision: undefined,
+            draftVersion: nextVersion,
           };
         }
         return {
@@ -48,6 +52,7 @@ function createSettingsDraftStore<T>() {
           draft: nextDraft,
           hasDraft: true,
           baseRevision: context.hasDraft ? context.baseRevision : event.sectionRevision,
+          draftVersion: nextVersion,
         };
       },
       baseRevisionPinned: (
@@ -90,6 +95,7 @@ function createSettingsDraftStore<T>() {
         hasDraft: false,
         baseRevision: undefined,
         resetRevision: context.resetRevision + 1,
+        draftVersion: context.draftVersion + 1,
       }),
     },
   });
@@ -130,6 +136,7 @@ export function useSettingsDraftStore<T>(
       const current = store.getSnapshot().context;
       return current.hasDraft ? current.draft : null;
     },
+    readDraftVersion: () => store.getSnapshot().context.draftVersion,
     readBaseRevision: () => {
       const current = store.getSnapshot().context;
       return current.hasDraft ? current.baseRevision : sectionRevision;

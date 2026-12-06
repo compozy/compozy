@@ -54,6 +54,7 @@ func (m *Manager) resolveAutomaticProvider(
 	cfg *compozyconfig.Config,
 	profileName string,
 	cwd string,
+	commandOverride string,
 ) (string, error) {
 	if cfg == nil {
 		return "", nil
@@ -74,12 +75,16 @@ func (m *Manager) resolveAutomaticProvider(
 	}
 	preStarter := providers.NewPreStarter(providers.WithAuthVerdicts(m.providerAuthVerdicts))
 	baseEnv := os.Environ()
+	trimmedOverride := strings.TrimSpace(commandOverride)
 	var unverifiedFallback string
 	for _, name := range candidates {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		switch m.automaticProviderCandidateReadiness(ctx, preStarter, cfg, name, profileName, cwd, baseEnv) {
+		readiness := m.automaticProviderCandidateReadiness(
+			ctx, preStarter, cfg, name, profileName, cwd, trimmedOverride, baseEnv,
+		)
+		switch readiness {
 		case automaticProviderVerified:
 			return name, nil
 		case automaticProviderUnverified:
@@ -101,11 +106,15 @@ func (m *Manager) automaticProviderCandidateReadiness(
 	name string,
 	profileName string,
 	cwd string,
+	commandOverride string,
 	baseEnv []string,
 ) automaticProviderReadiness {
 	provider, err := cfg.ResolveProvider(name)
 	if err != nil {
 		return automaticProviderNotReady
+	}
+	if commandOverride != "" {
+		provider.Command = commandOverride
 	}
 	vault := providerSecretMetadataResolver{resolver: m.providerSecrets}
 	slots, slotErr := providers.ProfileCredentialSlots(

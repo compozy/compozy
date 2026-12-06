@@ -525,10 +525,12 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		}
 	})
 
-	t.Run("Should keep required select choices-only when no catch-all option exists", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"Should keep required select choices-only with paired optional note when no catch-all exists",
+		func(t *testing.T) {
+			t.Parallel()
 
-		params := json.RawMessage(`{
+			params := json.RawMessage(`{
 			"sessionId":"sess-direct",
 			"mode":"form",
 			"message":"Pick target",
@@ -548,28 +550,65 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 				}
 			}}
 		}`)
-		proc := newElicitationTestProcess(t)
-		var seen []toolspkg.ClarifyQuestion
-		proc.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
-			seen = append(seen, q)
-			if len(q.Choices) > 0 {
+
+			// Choice-only submission must succeed in a single card without forcing a separate note prompt.
+			procChoiceOnly := newElicitationTestProcess(t)
+			var seen []toolspkg.ClarifyQuestion
+			procChoiceOnly.elicitationAsker = func(
+				_ context.Context,
+				q toolspkg.ClarifyQuestion,
+			) (toolspkg.ClarifyAnswer, error) {
+				seen = append(seen, q)
 				return toolspkg.ClarifyAnswer{Choice: new(0)}, nil
 			}
-			return toolspkg.ClarifyAnswer{Text: "deploy after checks"}, nil
-		}
-		result, reqErr := proc.handleCreateElicitation(t.Context(), params)
-		if reqErr != nil {
-			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
-		}
-		if len(seen) != 2 || !seen[0].ChoicesOnly || len(seen[1].Choices) != 0 {
-			t.Fatalf("questions = %+v, want choices-only select followed by separate note", seen)
-		}
-		resp := result.(acpsdk.UnstableCreateElicitationResponse)
-		if resp.Accept == nil || resp.Accept.Content["question_0"] != "prod" ||
-			resp.Accept.Content["question_0_note"] != "deploy after checks" {
-			t.Fatalf("response = %+v, want both question_0 and question_0_note", resp)
-		}
-	})
+			result, reqErr := procChoiceOnly.handleCreateElicitation(t.Context(), params)
+			if reqErr != nil {
+				t.Fatalf("handleCreateElicitation(choice-only) error = %+v", reqErr)
+			}
+			if len(seen) != 1 || !seen[0].ChoicesOnly {
+				t.Fatalf("questions = %+v, want single choices-only select card", seen)
+			}
+			resp := result.(acpsdk.UnstableCreateElicitationResponse)
+			if resp.Accept == nil || len(resp.Accept.Content) != 1 || resp.Accept.Content["question_0"] != "prod" {
+				t.Fatalf("choice-only response = %+v, want only question_0=prod", resp)
+			}
+
+			// Choice plus optional note forwards both keys in a single card.
+			procWithNote := newElicitationTestProcess(t)
+			procWithNote.elicitationAsker = func(
+				context.Context,
+				toolspkg.ClarifyQuestion,
+			) (toolspkg.ClarifyAnswer, error) {
+				return toolspkg.ClarifyAnswer{Choice: new(0), Text: "deploy after checks"}, nil
+			}
+			withNoteRes, reqErr := procWithNote.handleCreateElicitation(t.Context(), params)
+			if reqErr != nil {
+				t.Fatalf("handleCreateElicitation(choice+note) error = %+v", reqErr)
+			}
+			withNoteResp := withNoteRes.(acpsdk.UnstableCreateElicitationResponse)
+			if withNoteResp.Accept == nil || withNoteResp.Accept.Content["question_0"] != "prod" ||
+				withNoteResp.Accept.Content["question_0_note"] != "deploy after checks" {
+				t.Fatalf("choice+note response = %+v, want both question_0 and question_0_note", withNoteResp)
+			}
+
+			// Free-text-only must be declined so the required select value cannot be dropped.
+			procTextOnly, logs := newLoggedElicitationTestProcess(t)
+			procTextOnly.elicitationAsker = func(
+				context.Context,
+				toolspkg.ClarifyQuestion,
+			) (toolspkg.ClarifyAnswer, error) {
+				return toolspkg.ClarifyAnswer{Text: "custom target"}, nil
+			}
+			textRes, reqErr := procTextOnly.handleCreateElicitation(t.Context(), params)
+			if reqErr != nil {
+				t.Fatalf("handleCreateElicitation(text-only) error = %+v", reqErr)
+			}
+			if textRes.(acpsdk.UnstableCreateElicitationResponse).Decline == nil ||
+				!strings.Contains(logs.String(), "reason=invalid_answer") {
+				t.Fatalf("text-only response = %+v logs = %q, want decline invalid_answer", textRes, logs.String())
+			}
+		},
+	)
 
 	t.Run("Should map codex user_note companion for custom text and None of the above", func(t *testing.T) {
 		t.Parallel()

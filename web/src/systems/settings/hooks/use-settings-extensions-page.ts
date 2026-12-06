@@ -83,11 +83,14 @@ export function useSettingsExtensionsPage() {
     void query.refetch();
   };
   const handleReapplyPolicy = () => {
-    if (!draftStore.readDirtyDraft()) return;
+    const clickedDraft = draftStore.readDirtyDraft();
+    if (!clickedDraft) return;
+    const clickedVersion = draftStore.readDraftVersion();
     const fallbackRevision = staleErrorCurrentRevision(mutation.error);
     void query.refetch().then(result => {
+      if (!draftStore.isScopeActive()) return;
       const latestDraft = draftStore.readDirtyDraft();
-      if (!latestDraft) return;
+      if (latestDraft !== clickedDraft || draftStore.readDraftVersion() !== clickedVersion) return;
       const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope?.revision);
       draftStore.pinBaseRevision(nextRevision);
       submitSavePolicy(latestDraft, nextRevision);

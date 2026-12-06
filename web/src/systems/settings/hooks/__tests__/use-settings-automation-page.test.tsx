@@ -399,4 +399,60 @@ describe("useSettingsAutomationPage", () => {
       expected_revision: "sha256:rev-1",
     });
   });
+
+  it("Should not auto-save edits made while a Reapply refetch is pending", async () => {
+    let resolveRefetch!: (value: SettingsAutomationSection) => void;
+    let calls = 0;
+    vi.mocked(getSettingsAutomation).mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve({ ...automationEnvelope, revision: "sha256:rev-1" });
+      }
+      return new Promise<SettingsAutomationSection>(resolve => {
+        resolveRefetch = resolve;
+      });
+    });
+
+    const staleError = Object.assign(
+      new Error("Settings changed since you last loaded this section."),
+      {
+        status: 409,
+        code: "settings_stale",
+        currentRevision: "sha256:rev-2",
+      }
+    );
+    vi.mocked(updateSettingsAutomation).mockRejectedValueOnce(staleError);
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsAutomationPage(), { wrapper });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:rev-1"));
+
+    act(() => {
+      result.current.setDraft({ ...automationEnvelope.config, max_concurrent_jobs: 9 });
+    });
+    act(() => {
+      result.current.handleSave();
+    });
+    await waitFor(() => expect(result.current.isSaveConflict).toBe(true));
+
+    // Start Reapply, then edit a field before its refetch resolves.
+    act(() => {
+      result.current.handleReapply();
+    });
+    act(() => {
+      result.current.setDraft({ ...automationEnvelope.config, max_concurrent_jobs: 12 });
+    });
+
+    await act(async () => {
+      resolveRefetch({
+        ...automationEnvelope,
+        revision: "sha256:rev-2",
+        config: { ...automationEnvelope.config, timezone: "Europe/London" },
+      });
+    });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:rev-2"));
+
+    expect(updateSettingsAutomation).toHaveBeenCalledTimes(1);
+    expect(result.current.draft?.max_concurrent_jobs).toBe(12);
+  });
 });

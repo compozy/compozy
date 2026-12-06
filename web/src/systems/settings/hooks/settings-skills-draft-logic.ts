@@ -17,6 +17,7 @@ export type SkillsDraftFlow = {
   sectionRevision: string | undefined;
   baseRevisions: Record<SkillsSaveKind, string | undefined>;
   hasBaseRevision: Record<SkillsSaveKind, boolean>;
+  editVersions: Record<SkillsSaveKind, number>;
   draft: SkillsConfig | null;
   key: string;
   labels: Record<SkillsSaveKind, string | null>;
@@ -37,6 +38,10 @@ function emptyBaseRevisions(): Record<SkillsSaveKind, string | undefined> {
 
 function emptyHasBaseRevision(): Record<SkillsSaveKind, boolean> {
   return { disabled: false, policy: false, sources: false };
+}
+
+function initialEditVersions(): Record<SkillsSaveKind, number> {
+  return { disabled: 0, policy: 0, sources: 0 };
 }
 
 function sameConfig(left: SkillsConfig | null, right: SkillsConfig | null): boolean {
@@ -133,6 +138,7 @@ function createSkillsDraftFlow(input: SkillsDraftInput): SkillsDraftFlow {
       sectionRevision: input.sectionRevision,
       baseRevisions: emptyBaseRevisions(),
       hasBaseRevision: emptyHasBaseRevision(),
+      editVersions: initialEditVersions(),
       draft: input.baseline,
       key: input.key,
       labels: { disabled: null, policy: null, sources: null },
@@ -189,13 +195,27 @@ export const settingsSkillsDraftLogic = createStoreLogic({
         context.baseRevisions,
         context.hasBaseRevision
       );
+      const editVersions = { ...context.editVersions };
+      for (const kind of SAVE_KINDS) {
+        if (isKindDirty(nextDraft, context.draft, kind)) {
+          editVersions[kind] += 1;
+        }
+      }
       return {
         ...context,
         draft: nextDraft,
         baseRevisions,
         hasBaseRevision,
+        editVersions,
       };
     },
+    kindTouched: (context, event: { kind: SkillsSaveKind }) => ({
+      ...context,
+      editVersions: {
+        ...context.editVersions,
+        [event.kind]: context.editVersions[event.kind] + 1,
+      },
+    }),
     saveFailed: (context, event: { attempt: number; kind: SkillsSaveKind }) =>
       context.pending[event.kind] === event.attempt
         ? { ...context, pending: { ...context.pending, [event.kind]: null } }

@@ -230,21 +230,13 @@ func (c *AgyCollector) Collect(
 	return snapshot, nil
 }
 
-// optionalAgyLookupContext leaves headroom on the owning collection deadline when a valid
+// optionalAgyLookupContext leaves headroom on the owning collection budget when a valid
 // summary already exists, so a slow optional Gemini lookup never prevents summary publication.
 func optionalAgyLookupContext(ctx context.Context, hasSummary bool) (context.Context, context.CancelFunc) {
 	if !hasSummary {
 		return ctx, func() {}
 	}
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		return ctx, func() {}
-	}
-	remaining := time.Until(deadline)
-	if remaining <= 0 {
-		return ctx, func() {}
-	}
-	return context.WithTimeout(ctx, remaining/2)
+	return withOptionalLookupBudget(ctx)
 }
 
 // assist is display/context metadata: a failed lookup leaves plan and project empty while

@@ -71,7 +71,9 @@ func elicitationQuestions(
 		}
 		if len(labels) > 0 {
 			pairElicitationCompanion(&rendered, schema.Properties, required, noteCompanions, consumed, codexForm)
-			rendered.question.ChoicesOnly = rendered.customKey == ""
+			_, parentRequired := required[key]
+			rendered.question.ChoicesOnly = rendered.customKey == "" ||
+				(rendered.notePrompt != "" && parentRequired && rendered.noneOptionIndex < 0)
 		}
 		questions = append(questions, rendered)
 	}
@@ -136,25 +138,9 @@ func elicitationNoteCompanions(
 		if !ok || parent["oneOf"] == nil {
 			continue
 		}
-		if _, parentRequired := required[parentKey]; parentRequired && !elicitationPropertyHasCatchAll(parent) {
-			continue
-		}
 		companions[parentKey] = key
 	}
 	return companions
-}
-
-func elicitationPropertyHasCatchAll(property map[string]any) bool {
-	_, values, err := elicitationOptions(property)
-	if err != nil {
-		return false
-	}
-	for _, value := range values {
-		if strings.EqualFold(strings.TrimSpace(value), elicitationCodexNoneOption) {
-			return true
-		}
-	}
-	return false
 }
 
 func isPlainStringProperty(property map[string]any) bool {
@@ -198,11 +184,6 @@ func pairElicitationCompanion(
 			noneIndex = index
 			break
 		}
-	}
-	// A required select without a catch-all option must stay choices-only so free-text
-	// cannot drop the required select value; leave the optional note as its own field.
-	if _, parentRequired := required[rendered.key]; parentRequired && noneIndex < 0 {
-		return
 	}
 	rendered.customKey = noteKey
 	rendered.noneOptionIndex = noneIndex
@@ -301,7 +282,7 @@ func elicitationContent(
 		if text == "" {
 			return nil, fmt.Errorf("question %q has no answer", question.key)
 		}
-		if len(question.values) > 0 && question.customKey == "" {
+		if len(question.values) > 0 && (question.customKey == "" || question.question.ChoicesOnly) {
 			return nil, fmt.Errorf("question %q only accepts a listed choice", question.key)
 		}
 		key := question.key

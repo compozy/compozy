@@ -76,6 +76,8 @@ interface SettingsSkillSourcesInput {
   envelope: SettingsSkillsSection | null;
   draft: SkillsConfig | null;
   readDraft?: () => SkillsConfig | null;
+  readSourcesVersion?: () => number;
+  onSourcesTouched?: () => void;
   isScopeActive?: () => boolean;
   expectedRevision?: string;
   filter: SettingsUpdateSkillsFilter;
@@ -206,8 +208,15 @@ export function useSettingsSkillSources(
       if (posture.armed) override[posture.key] = [...activeDraft[posture.key]];
     }
     if (Object.keys(override).length === 0) return;
+    const savedBaseline: SkillsConfig = {
+      ...serverConfig,
+      sources: override.sources ? [...override.sources] : [...serverConfig.sources],
+      custom_sources: override.custom_sources
+        ? [...override.custom_sources]
+        : [...serverConfig.custom_sources],
+    };
     input.onSaveRequested({
-      baseline: skillsSourcesConfig(serverConfig, activeDraft),
+      baseline: savedBaseline,
       execute: () =>
         sourcesMutation.mutateAsync({
           body: withExpectedRevision({ override }, expectedRevision),
@@ -278,6 +287,7 @@ export function useSettingsSkillSources(
       }),
     customize: key => {
       if (envelope === null || readOnly) return;
+      input.onSourcesTouched?.();
       setArmed(key, true);
     },
     restoreInherited,
@@ -291,6 +301,7 @@ export function useSettingsSkillSources(
     },
     reset: () => {
       if (baseline === null || draft === null || readOnly) return;
+      input.onSourcesTouched?.();
       input.onDraftChange({
         ...draft,
         sources: [...baseline.sources],
@@ -301,6 +312,7 @@ export function useSettingsSkillSources(
     },
     reloadLatest: () => {
       sourcesMutation.reset();
+      input.onSourcesTouched?.();
       setArmState({ scopeKey, keys: NOTHING_ARMED });
       if (!input.onRefetch) return;
       void input.onRefetch().then(result => {
@@ -321,6 +333,9 @@ export function useSettingsSkillSources(
     },
     reapply: () => {
       if (envelope === null || draft === null || readOnly || !isDirty) return;
+      const clickedDraft = input.readDraft ? input.readDraft() : draft;
+      if (clickedDraft === null) return;
+      const clickedVersion = input.readSourcesVersion?.();
       const fallbackRevision = staleErrorCurrentRevision(sourcesMutation.error);
       if (!input.onRefetch) {
         submitSave(fallbackRevision ?? envelope.revision);
@@ -328,9 +343,20 @@ export function useSettingsSkillSources(
       }
       void input.onRefetch().then(result => {
         if (input.isScopeActive && !input.isScopeActive()) return;
+        if (input.readSourcesVersion) {
+          if (input.readSourcesVersion() !== clickedVersion) return;
+        } else {
+          const latestDraft = input.readDraft ? input.readDraft() : draft;
+          if (latestDraft !== clickedDraft) return;
+        }
+        if (!workspaceScope) {
+          if (result.isError || !result.data) return;
+          submitFullConfig(result.data.revision?.trim() || undefined, result.data.config);
+          return;
+        }
         const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope.revision);
         const latestConfig = result.isError ? undefined : result.data?.config;
-        submitSave(nextRevision, latestConfig);
+        submitWorkspaceOverride(nextRevision, latestConfig);
       });
     },
   };

@@ -381,6 +381,7 @@ export function useWindowManagerConfigEditor(
       void queryClient.invalidateQueries({ queryKey: windowManagerKeys.configs() });
     },
     reapply: () => {
+      const clickedDraft = storeRef.current.getSnapshot().context.draft;
       const fallbackRevision = staleErrorCurrentRevision(context.error);
       void resolveGlobalWindowManagerRevision(
         queryClient,
@@ -388,6 +389,7 @@ export function useWindowManagerConfigEditor(
         fallbackRevision,
         sectionRevision
       ).then(nextRevision => {
+        if (storeRef.current.getSnapshot().context.draft !== clickedDraft) return;
         submitSave(nextRevision);
       });
     },

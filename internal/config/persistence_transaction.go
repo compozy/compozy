@@ -24,23 +24,54 @@ const (
 	configOverlayLockWaitTimeout = 10 * time.Second
 )
 
+type configOverlayTxnEntry struct {
+	sem  chan struct{}
+	refs int
+}
+
 var (
-	// configOverlayTxnSem serializes multi-step overlay transactions (revision check + write)
+	// configOverlayTxnSems serializes multi-step overlay transactions per home directory
 	// in-process with context-cancellable acquisition before acquiring the cross-process file lock.
-	configOverlayTxnSem = make(chan struct{}, 1)
+	configOverlayTxnSemsMu sync.Mutex
+	configOverlayTxnSems   = map[string]*configOverlayTxnEntry{}
 	// configOverlayWriteMu guards low-level overlay publication and retirement archive swaps.
-	// Always acquire configOverlayTxnSem before configOverlayWriteMu.
+	// Always acquire the per-home transaction lock before configOverlayWriteMu.
 	configOverlayWriteMu sync.Mutex
 )
 
-func acquireConfigOverlayTxnLock(ctx context.Context) (func(), error) {
+func acquireConfigOverlayTxnLock(ctx context.Context, homePaths HomePaths) (func(), error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	key := strings.TrimSpace(homePaths.HomeDir)
+	if key != "" {
+		key = filepath.Clean(key)
+	}
+	configOverlayTxnSemsMu.Lock()
+	entry, ok := configOverlayTxnSems[key]
+	if !ok {
+		entry = &configOverlayTxnEntry{sem: make(chan struct{}, 1)}
+		configOverlayTxnSems[key] = entry
+	}
+	entry.refs++
+	configOverlayTxnSemsMu.Unlock()
+
+	releaseRef := func() {
+		configOverlayTxnSemsMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(configOverlayTxnSems, key)
+		}
+		configOverlayTxnSemsMu.Unlock()
+	}
 	select {
-	case configOverlayTxnSem <- struct{}{}:
-		return func() { <-configOverlayTxnSem }, nil
+	case entry.sem <- struct{}{}:
+		return func() {
+			<-entry.sem
+			releaseRef()
+		}, nil
 	case <-ctx.Done():
+		releaseRef()
 		return nil, fmt.Errorf("config: acquire config overlay transaction lock: %w", ctx.Err())
 	}
 }
@@ -74,7 +105,7 @@ func WithConfigOverlayLock(
 	if fn == nil {
 		return errors.New("config: overlay lock callback is required")
 	}
-	releaseTxn, err := acquireConfigOverlayTxnLock(ctx)
+	releaseTxn, err := acquireConfigOverlayTxnLock(ctx, homePaths)
 	if err != nil {
 		return err
 	}
@@ -153,7 +184,7 @@ func EditConfigOverlayAndApply(
 	if mutate == nil {
 		return Config{}, errors.New("config: config overlay mutation is required")
 	}
-	releaseTxn, txnErr := acquireConfigOverlayTxnLock(context.Background())
+	releaseTxn, txnErr := acquireConfigOverlayTxnLock(context.Background(), homePaths)
 	if txnErr != nil {
 		return Config{}, txnErr
 	}

@@ -90,12 +90,15 @@ export function useSettingsPersonaPage() {
       void query.refetch();
     },
     handleReapply: () => {
-      if (pendingHere || !draftStore.readDirtyDraft()) return;
+      const clickedDraft = draftStore.readDirtyDraft();
+      if (pendingHere || clickedDraft === null) return;
+      const clickedVersion = draftStore.readDraftVersion();
       const fallbackRevision = mutationHere ? staleErrorCurrentRevision(mutation.error) : undefined;
       void query.refetch().then(result => {
         if (!draftStore.isScopeActive()) return;
         const latestDraft = draftStore.readDirtyDraft();
-        if (latestDraft === null) return;
+        if (latestDraft !== clickedDraft || draftStore.readDraftVersion() !== clickedVersion)
+          return;
         const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope?.revision);
         draftStore.pinBaseRevision(nextRevision);
         submitSave(latestDraft, nextRevision);

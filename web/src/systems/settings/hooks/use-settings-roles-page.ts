@@ -225,9 +225,13 @@ export function useSettingsRolesPage() {
   };
 
   const handleReapply = () => {
-    if (!draft) return;
+    const clickedSnapshot = draftLogicRef.current.getSnapshot().context;
+    const clickedDraft = clickedSnapshot.draft;
+    if (!clickedDraft || !clickedSnapshot.hasDraftBaseRevision) return;
     const fallbackRevision = staleErrorCurrentRevision(mutation.error);
     void configQuery.refetch().then(result => {
+      const current = draftLogicRef.current.getSnapshot().context;
+      if (!current.hasDraftBaseRevision || current.draft !== clickedDraft) return;
       submitSave(resolveRefetchedRevision(result, fallbackRevision, envelope?.revision));
     });
   };

@@ -135,6 +135,7 @@ func (m *Manager) resolveSessionAgentForStart(
 			runtimeConfig,
 			strings.TrimSpace(spec.workspace.ProfileName),
 			strings.TrimSpace(spec.workspace.RootDir),
+			strings.TrimSpace(spec.command),
 		)
 		if autoErr != nil {
 			return compozyconfig.ResolvedAgent{}, autoErr
