@@ -112,7 +112,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		writerA := firstRead.Automation.Config
 		writerA.MaxConcurrentJobs = 7
 		applyA, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   {Section: SectionAutomation},
+			Section:          SectionAutomation,
 			ExpectedRevision: firstRead.Revision,
 			Automation:       &writerA,
 		})
@@ -131,7 +131,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		writerB := firstRead.Automation.Config
 		writerB.MaxConcurrentJobs = 2
 		_, err = svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   {Section: SectionAutomation},
+			Section:          SectionAutomation,
 			ExpectedRevision: firstRead.Revision,
 			Automation:       &writerB,
 		})
@@ -178,7 +178,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		updatedGeneral := generalBefore.General.Settings
 		updatedGeneral.Timezone = new("America/Sao_Paulo")
 		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   {Section: SectionGeneral},
+			Section:          SectionGeneral,
 			ExpectedRevision: generalBefore.Revision,
 			General:          &updatedGeneral,
 		}); err != nil {
@@ -190,7 +190,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		staleAutomation := automationBefore.Automation.Config
 		staleAutomation.MaxConcurrentJobs = 9
 		_, err = svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   {Section: SectionAutomation},
+			Section:          SectionAutomation,
 			ExpectedRevision: automationBefore.Revision,
 			Automation:       &staleAutomation,
 		})
@@ -230,7 +230,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		updatedGeneral := generalBefore.General.Settings
 		updatedGeneral.Timezone = new("America/Sao_Paulo")
 		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   {Section: SectionGeneral},
+			Section:          SectionGeneral,
 			ExpectedRevision: generalBefore.Revision,
 			General:          &updatedGeneral,
 		}); err != nil {
@@ -241,7 +241,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		updatedPersona := personaBefore.Persona.Config
 		updatedPersona.Agent = "reviewer"
 		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   {Section: SectionPersona},
+			Section:          SectionPersona,
 			ExpectedRevision: personaBefore.Revision,
 			Persona:          &updatedPersona,
 		}); err != nil {
@@ -286,7 +286,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 			writerB := before.Automation.Config
 			writerB.MaxConcurrentJobs = 7
 			applyB, err := svc.ApplySection(ctx, SectionUpdateRequest{
-				SectionRequest:   {Section: SectionAutomation},
+				Section:          SectionAutomation,
 				ExpectedRevision: before.Revision,
 				Automation:       &writerB,
 			})
@@ -320,7 +320,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 			retryB := writerB
 			retryB.MaxConcurrentJobs = 4
 			_, err = svc.ApplySection(ctx, SectionUpdateRequest{
-				SectionRequest:   {Section: SectionAutomation},
+				Section:          SectionAutomation,
 				ExpectedRevision: applyB.Revision,
 				Automation:       &retryB,
 			})
@@ -399,7 +399,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 				next := before.Automation.Config
 				next.MaxConcurrentJobs = 3
 				_, applyErr := svc.ApplySection(ctx, SectionUpdateRequest{
-					SectionRequest:   {Section: SectionAutomation},
+					Section:          SectionAutomation,
 					ExpectedRevision: before.Revision,
 					Automation:       &next,
 				})
@@ -459,8 +459,8 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		next := read.Observability.Config
 		next.RetentionDays = 21
 		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest: {Section: SectionObservability},
-			Observability:  &next,
+			Section:       SectionObservability,
+			Observability: &next,
 		}); err != nil {
 			t.Fatalf("ApplySection(without expected_revision) error = %v", err)
 		}

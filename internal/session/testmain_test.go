@@ -47,8 +47,11 @@ func runSessionTests(m *testing.M) (code int) {
 func isSessionTestHelperProcess() bool {
 	return os.Getenv("COMPOZY_TEST_SESSION_STOP_HELPER") == "1" ||
 		os.Getenv("COMPOZY_TEST_SESSION_STOP_WRAPPER") == "1" ||
-		os.Getenv(footprintReceiverEnv) == "1"
+		os.Getenv(footprintReceiverEnv) == "1" ||
+		os.Getenv("COMPOZY_PROVIDER") == autoProviderProbeHelperProvider
 }
+
+const autoProviderProbeHelperProvider = "aa-isolated-cli"
 
 const footprintReceiverEnv = "COMPOZY_TEST_SESSION_OTLP_RECEIVER"
 

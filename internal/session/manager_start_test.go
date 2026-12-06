@@ -1350,7 +1350,7 @@ func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.manager.providerSecrets = fakeProviderSecretResolver{
-			values: map[string]string{"vault:provider.custom-vault.api_key": "vault-token"},
+			values: map[string]string{"vault:providers/custom-vault/api_key": "vault-token"},
 		}
 		cfg := runtimeMCPTestConfig(t)
 		cfg.Defaults.Provider = ""
@@ -1359,13 +1359,13 @@ func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
 		}
 		cfg.Providers["custom-vault"] = compozyconfig.ProviderConfig{
-			Command:  os.Args[0],
+			Command:  shellquote.Join(os.Args[0]),
 			Harness:  compozyconfig.ProviderHarnessACP,
 			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
 			CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
 				Name:      "api_key",
 				TargetEnv: "CUSTOM_AUTO_API_KEY",
-				SecretRef: "vault:provider.custom-vault.api_key",
+				SecretRef: "vault:providers/custom-vault/api_key",
 				Required:  true,
 			}},
 		}
@@ -1690,7 +1690,7 @@ func runtimeMCPTestConfig(t *testing.T) compozyconfig.Config {
 // TestAutomaticProviderAuthStatusProbeHelper runs as an auth_status subprocess to verify
 // the environment passed by automatic provider probing.
 func TestAutomaticProviderAuthStatusProbeHelper(t *testing.T) {
-	if os.Getenv("COMPOZY_PROVIDER") != "aa-isolated-cli" {
+	if os.Getenv("COMPOZY_PROVIDER") != autoProviderProbeHelperProvider {
 		return
 	}
 	if os.Getenv("COMPOZY_PROVIDER_ENV_POLICY") != string(compozyconfig.ProviderEnvPolicyIsolated) {
@@ -1719,7 +1719,7 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 		for name := range compozyconfig.BuiltinProviders() {
 			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
 		}
-		cfg.Providers["aa-isolated-cli"] = compozyconfig.ProviderConfig{
+		cfg.Providers[autoProviderProbeHelperProvider] = compozyconfig.ProviderConfig{
 			Command:  shellquote.Join(os.Args[0]),
 			Harness:  compozyconfig.ProviderHarnessACP,
 			AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
@@ -1749,8 +1749,8 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 		if err != nil {
 			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
 		}
-		if runtime.agent.Provider != "aa-isolated-cli" {
-			t.Fatalf("resolved provider = %q, want aa-isolated-cli", runtime.agent.Provider)
+		if runtime.agent.Provider != autoProviderProbeHelperProvider {
+			t.Fatalf("resolved provider = %q, want %s", runtime.agent.Provider, autoProviderProbeHelperProvider)
 		}
 	})
 
