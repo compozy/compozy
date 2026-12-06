@@ -254,6 +254,7 @@ func statusForSessionValidationError(err error) (int, bool) {
 	case isProviderNegotiationFailure(err),
 		isProviderAuthFailure(err),
 		isReasoningEffortUnsupportedFailure(err),
+		errors.Is(err, compozyconfig.ErrAgentProviderRequired),
 		errors.Is(err, skills.ErrAgentLocalInvalid),
 		errors.Is(err, session.ErrPromptImagesUnsupported),
 		errors.Is(err, session.ErrPromptFilesUnsupported):

@@ -278,7 +278,12 @@ function openSessionCatalogStream(
     if (payload) {
       applyAgentInstanceUpdate(queryClient, payload);
       invalidateAgentInstanceReads(queryClient, payload.id);
-    } else void invalidateAgentInstances(queryClient);
+      if (payload.workspace_id) reconciler.wake(payload.workspace_id);
+      else reconciler.wake();
+    } else {
+      void invalidateAgentInstances(queryClient);
+      reconciler.wake();
+    }
   };
   const handleAttentionEdge: EventListener = event => {
     const payload = parseNamedEvent<SessionAttentionEventPayload>(event, [

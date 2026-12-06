@@ -47,6 +47,7 @@ func (s *service) updateCmdPaletteSection(
 		return MutationResult{}, err
 	}
 	result, err := s.updateScopedConfigSectionForProfile(
+		ctx,
 		req.Section,
 		changed,
 		loaded.target,

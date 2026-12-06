@@ -21,7 +21,10 @@ vi.mock("../../adapters/window-manager-layouts-api", async importOriginal => {
   return { ...actual, updateWindowManagerSettings };
 });
 
-import { WindowManagerSettingsApplyError } from "../../adapters/window-manager-layouts-api";
+import {
+  WindowManagerLayoutsApiError,
+  WindowManagerSettingsApplyError,
+} from "../../adapters/window-manager-layouts-api";
 import { windowManagerSettingsConfigToWire } from "../../lib/window-manager-settings-wire";
 
 import {
@@ -347,5 +350,104 @@ describe("useWindowManagerConfigEditor", () => {
       expect(queryClient.getQueryState(clientKey)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(globalKey)?.isInvalidated).toBe(true);
     });
+  });
+
+  it("Should ignore workspace shortcut cache revisions when reapplying global layout settings", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+
+    // Seed a workspace Shortcuts cache entry BEFORE the global Layouts entry.
+    queryClient.setQueryData(windowManagerKeys.config("workspace:alpha", "desktop-1"), {
+      config: CONFIG,
+      revision: "sha256:workspace-rev",
+    });
+    queryClient.setQueryData(windowManagerKeys.config(null, "desktop-1"), {
+      config: CONFIG,
+      revision: "sha256:global-rev-2",
+    });
+
+    updateWindowManagerSettings.mockRejectedValueOnce(
+      new WindowManagerLayoutsApiError(
+        "Settings changed since you last loaded this section.",
+        409,
+        "settings_stale",
+        "sha256:global-rev-2"
+      )
+    );
+
+    const { result } = renderHook(
+      () => useWindowManagerConfigEditor(CONFIG, "sha256:global-rev-1"),
+      { wrapper }
+    );
+
+    act(() => {
+      result.current.setDraft(current => ({ ...current, historyLimit: 101 }));
+    });
+    act(() => {
+      result.current.save();
+    });
+    await waitFor(() => expect(result.current.isConflict).toBe(true));
+    expect(updateWindowManagerSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ historyLimit: 101 }),
+      undefined,
+      "sha256:global-rev-1"
+    );
+
+    act(() => {
+      result.current.reapply();
+    });
+    await waitFor(() => expect(updateWindowManagerSettings).toHaveBeenCalledTimes(2));
+    expect(updateWindowManagerSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ historyLimit: 101 }),
+      undefined,
+      "sha256:global-rev-2"
+    );
+  });
+
+  it("Should preserve committed baseline after persistence succeeds and apply fails with unchanged query revision", async () => {
+    const persisted = { ...CONFIG, gaps: { ...CONFIG.gaps, inner: 0 } };
+    updateWindowManagerSettings.mockRejectedValueOnce(
+      new WindowManagerSettingsApplyError({
+        config: persisted,
+        revision: "sha256:global-rev-2",
+        apply: { ...APPLY, applied: false, next_action: "retry" },
+      })
+    );
+
+    const { result, rerender } = renderHook(
+      ({ baseline, revision }: { baseline: WindowManagerConfig; revision?: string }) =>
+        useWindowManagerConfigEditor(baseline, revision),
+      {
+        initialProps: { baseline: CONFIG, revision: "sha256:global-rev-1" },
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(
+            QueryClientProvider,
+            {
+              client: new QueryClient({
+                defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+              }),
+            },
+            children
+          ),
+      }
+    );
+
+    act(() => {
+      result.current.setDraft(current => ({ ...current, gaps: { ...current.gaps, inner: 0 } }));
+    });
+    act(() => {
+      result.current.save();
+    });
+
+    await waitFor(() => expect(result.current.phase).toBe("error"));
+    expect(result.current.draft.gaps.inner).toBe(0);
+
+    // Rerendering with the unchanged stale query props must not replace the committed baseline.
+    rerender({ baseline: CONFIG, revision: "sha256:global-rev-1" });
+    expect(result.current.draft.gaps.inner).toBe(0);
+    expect(result.current.phase).toBe("error");
   });
 });

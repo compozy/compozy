@@ -11,7 +11,11 @@ import type {
   SettingsRolesSection,
   SettingsUpdateRolesRequest,
 } from "../types";
-import { SettingsApiError, throwSettingsSaveTransportError } from "./settings-api-error";
+import {
+  SettingsApiError,
+  settingsApiErrorFromResponse,
+  throwSettingsSaveTransportError,
+} from "./settings-api-error";
 
 /**
  * Read-only effective role projection (`GET /api/roles`), resolved at global
@@ -53,10 +57,7 @@ export async function updateSettingsRoles(
     })
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update roles settings", response, error),
-      response.status
-    );
+    throw settingsApiErrorFromResponse("Failed to update roles settings", response, error);
   }
   return requireResponseData(data, response, "Failed to update roles settings");
 }

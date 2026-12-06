@@ -2,10 +2,23 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "encoding/json"
+
+// SettingsProviderModelsDiscoveryPayload is a daemon API value.
+type SettingsProviderModelsDiscoveryPayload struct {
+	Enabled  *bool  `json:"enabled,omitzero"`
+	Command  string `json:"command,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Timeout  string `json:"timeout,omitempty"`
+}
+
+// SettingsProviderModelsPayload is a daemon API value.
+type SettingsProviderModelsPayload struct {
+	Default   string                                  `json:"default,omitempty"`
+	Curated   []SettingsProviderModelPayload          `json:"curated,omitempty"`
+	Discovery *SettingsProviderModelsDiscoveryPayload `json:"discovery,omitzero"`
+	Reasoning *SettingsProviderReasoningPayload       `json:"reasoning,omitzero"`
+}
 
 // SettingsProviderReasoningPayload is a daemon API value.
 type SettingsProviderReasoningPayload struct {
@@ -66,13 +79,15 @@ type SettingsProviderUsageResponse struct {
 	KeychainSupported bool                         `json:"keychain_supported"`
 	Section           SettingsSectionName          `json:"section"`
 	Scope             SettingsUserScopeKind        `json:"scope"`
+	Revision          string                       `json:"revision,omitempty"`
 	AvailableScopes   []SettingsUserScopeKind      `json:"available_scopes"`
 	Config            SettingsProviderUsagePayload `json:"config"`
 }
 
 // SettingsProviderUsageUpdateRequest is a daemon API value.
 type SettingsProviderUsageUpdateRequest struct {
-	Config SettingsProviderUsagePayload `json:"config"`
+	Config           SettingsProviderUsagePayload `json:"config"`
+	ExpectedRevision string                       `json:"expected_revision,omitempty"`
 }
 
 // SettingsProviderWritePayload is a daemon API value.
@@ -143,6 +158,7 @@ type SettingsRolesConfigPayload struct {
 type SettingsRolesResponse struct {
 	Section         SettingsSectionName          `json:"section"`
 	Scope           SettingsWorkspaceScopeKind   `json:"scope"`
+	Revision        string                       `json:"revision,omitempty"`
 	WorkspaceID     string                       `json:"workspace_id,omitempty"`
 	AvailableScopes []SettingsWorkspaceScopeKind `json:"available_scopes"`
 	Config          SettingsRolesConfigPayload   `json:"config"`
@@ -176,6 +192,7 @@ type SettingsShellLetterSpacing string
 type SettingsShellMutationResponse struct {
 	Section          SettingsApplyTargetName         `json:"section,omitempty"`
 	Scope            SettingsScopeKind               `json:"scope,omitempty"`
+	Revision         string                          `json:"revision,omitempty"`
 	WriteTarget      SettingsWriteTargetKind         `json:"write_target,omitempty"`
 	WorkspaceID      string                          `json:"workspace_id,omitempty"`
 	Profile          string                          `json:"profile,omitempty"`
@@ -208,6 +225,7 @@ type SettingsShellResponse struct {
 	LegacyScope     SettingsShellLegacyScopePayload `json:"legacy_scope"`
 	Section         SettingsSectionName             `json:"section"`
 	Scope           SettingsUserScopeKind           `json:"scope"`
+	Revision        string                          `json:"revision,omitempty"`
 	AvailableScopes []SettingsUserScopeKind         `json:"available_scopes"`
 	Config          SettingsShellPayload            `json:"config"`
 }
@@ -303,6 +321,7 @@ type SettingsSkillsConfigPayload struct {
 type SettingsSkillsMutationResponse struct {
 	Section          SettingsSectionName                    `json:"section"`
 	Scope            SettingsScopeKind                      `json:"scope"`
+	Revision         string                                 `json:"revision,omitempty"`
 	WorkspaceID      string                                 `json:"workspace_id,omitempty"`
 	Profile          string                                 `json:"profile,omitempty"`
 	AgentName        string                                 `json:"agent_name,omitempty"`
@@ -338,6 +357,7 @@ type SettingsSkillsOverridePayload = json.RawMessage
 type SettingsSkillsResponse struct {
 	Section          SettingsSectionName                    `json:"section"`
 	Scope            SettingsScopeKind                      `json:"scope"`
+	Revision         string                                 `json:"revision,omitempty"`
 	WorkspaceID      string                                 `json:"workspace_id,omitempty"`
 	Profile          string                                 `json:"profile,omitempty"`
 	AgentName        string                                 `json:"agent_name,omitempty"`
@@ -425,24 +445,4 @@ type SettingsUpdateApplyResponse struct {
 	RestartOperationID string                       `json:"restart_operation_id,omitempty"`
 	Message            string                       `json:"message"`
 	Holder             *SettingsUpdateHolderPayload `json:"holder,omitzero"`
-}
-
-// SettingsUpdateApplyStatus is a daemon API value.
-type SettingsUpdateApplyStatus string
-
-// SettingsUpdateCancelResponse is a daemon API value.
-type SettingsUpdateCancelResponse struct {
-	Status      SettingsUpdateStatusKind     `json:"status"`
-	OperationID string                       `json:"operation_id,omitempty"`
-	Message     string                       `json:"message"`
-	Holder      *SettingsUpdateHolderPayload `json:"holder,omitzero"`
-}
-
-// SettingsUpdateHolderPayload is a daemon API value.
-type SettingsUpdateHolderPayload struct {
-	PID                int                 `json:"pid"`
-	PIDStartTime       time.Time           `json:"pid_start_time"`
-	Surface            SettingsUpdateActor `json:"surface"`
-	ExecutorGeneration string              `json:"executor_generation"`
-	LeaseExpiresAt     time.Time           `json:"lease_expires_at"`
 }

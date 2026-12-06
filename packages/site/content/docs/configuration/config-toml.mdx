@@ -3005,7 +3005,12 @@ Repeated proposals are suppressed for 24 hours within the same instance, includi
 already delivered. Matching uses item keys, or the normalized title when there are no keys.
 New proposals in a mixed batch are retained. A fully repeated batch produces no new report.
 
-### Triage models
+### Triage provider and models
+
+`agents.heartbeat.triage_provider` overrides the provider used for hidden proactive checks
+while keeping the agent's main session provider unchanged. Leave it empty (the default) to
+use the agent's own provider. Set it to a configured provider name (for example `"claude"`
+or `"codex"`) when the main provider cannot run the required read-only triage mode.
 
 `[agents.heartbeat.triage_models]` selects a model per provider for hidden proactive
 checks. The default empty map uses the agent's model. A provider omitted from the
@@ -3013,6 +3018,9 @@ map also uses the agent's model. A more specific layer replaces the map; an empt
 table clears the overrides. Provider names and model IDs must be nonempty and trimmed.
 
 ```toml
+[agents.heartbeat]
+triage_provider = "claude"
+
 [agents.heartbeat.triage_models]
 claude = "claude-haiku-5-5"
 ```

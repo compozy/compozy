@@ -33,7 +33,12 @@ func updateSettingsPersonaOperationSpec() OperationSpec {
 		Parameters:  settingsLayeredParameters(),
 		RequestBody: contract.UpdateSettingsPersonaRequest{},
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "OK", Body: contract.SettingsApplyResponse{}},
+			{
+				Status:      200,
+				Description: "OK",
+				Body:        contract.SettingsApplyResponse{},
+				Headers:     settingsRevisionDeprecationHeaders(),
+			},
 			{Status: 400, Description: specInvalidSettingsPayloadDescription, Body: contract.ErrorPayload{}},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specWorkspaceNotFoundDescription, Body: contract.ErrorPayload{}},

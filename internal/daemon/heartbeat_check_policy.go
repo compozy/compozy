@@ -68,7 +68,8 @@ func resolveInstanceCheckPolicy(
 		return err
 	}
 	// Runtime validation belongs to triage startup, not policy or report-action reads.
-	if runtime, runtimeErr := workspace.Config.ResolveAgent(agent); runtimeErr == nil {
+	triageProvider := compozyconfig.CanonicalProviderName(workspace.Config.Agents.Heartbeat.TriageProvider)
+	if runtime, runtimeErr := workspace.Config.ResolveSessionAgent(agent, triageProvider); runtimeErr == nil {
 		target.TriageProvider, target.TriageModel = runtime.Provider, runtime.Model
 		if model := workspace.Config.Agents.Heartbeat.TriageModels[runtime.Provider]; model != "" {
 			target.TriageModel = model

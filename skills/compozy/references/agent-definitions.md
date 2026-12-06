@@ -294,10 +294,14 @@ never rendered into a session, and CompozyOS does not rewrite the file.
 ## Hidden Triage
 
 Hidden triage requires a confirmed read-only provider mode. Claude and OpenCode
-use the verified `plan` mode; Codex advertises `read-only`. Mode choices may arrive
-through ACP `configOptions` without a legacy modes list. The daemon confirms a
-config-option selection before prompting. Other providers' `plan` modes are not
-accepted by name alone; unsupported modes fail with `triage_unsupported`.
+use the verified `plan` mode; Codex advertises `read-only`. Mode choices may
+arrive through ACP `configOptions` without a legacy modes list. The daemon
+confirms a config-option selection before prompting. Other providers' modes
+(including `agy` and `muse`) are not accepted without a verified read-only
+contract and fail closed with `triage_unsupported` or native tool-policy
+rejection. Operators can set `agents.heartbeat.triage_provider` (and optional
+`agents.heartbeat.triage_models.<provider>`) to route hidden proactive checks to
+a read-only-capable provider without changing the main session provider.
 
 ## Always-On Agent Memory
 

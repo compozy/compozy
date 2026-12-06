@@ -13,6 +13,7 @@ func settingsUserSectionMetaPayload(
 	return contract.SettingsUserSectionResponseMetaPayload{
 		Section:         contract.SettingsSectionName(envelope.Section),
 		Scope:           contract.SettingsUserScopeKind(envelope.Scope),
+		Revision:        strings.TrimSpace(envelope.Revision),
 		AvailableScopes: settingsUserScopeKindsPayload(envelope.AvailableScopes),
 	}
 }
@@ -23,6 +24,7 @@ func settingsSkillsSectionMetaPayload(
 	return contract.SettingsSkillsSectionResponseMetaPayload{
 		Section:         contract.SettingsSectionName(envelope.Section),
 		Scope:           contract.SettingsScopeKind(envelope.Scope),
+		Revision:        strings.TrimSpace(envelope.Revision),
 		WorkspaceID:     strings.TrimSpace(envelope.WorkspaceID),
 		Profile:         strings.TrimSpace(envelope.ProfileName),
 		AgentName:       strings.TrimSpace(envelope.AgentName),
@@ -36,6 +38,7 @@ func settingsLayeredSectionMetaPayload(
 	return contract.SettingsLayeredSectionResponseMetaPayload{
 		Section:         contract.SettingsSectionName(envelope.Section),
 		Scope:           contract.SettingsLayeredScopeKind(envelope.Scope),
+		Revision:        strings.TrimSpace(envelope.Revision),
 		WorkspaceID:     strings.TrimSpace(envelope.WorkspaceID),
 		Profile:         strings.TrimSpace(envelope.ProfileName),
 		AvailableScopes: settingsWorkspaceScopeKindsPayload(envelope.AvailableScopes),
@@ -48,6 +51,7 @@ func settingsUserWorkspaceSectionMetaPayload(
 	return contract.SettingsWorkspaceSectionResponseMetaPayload{
 		Section:         contract.SettingsSectionName(envelope.Section),
 		Scope:           contract.SettingsWorkspaceScopeKind(envelope.Scope),
+		Revision:        strings.TrimSpace(envelope.Revision),
 		WorkspaceID:     strings.TrimSpace(envelope.WorkspaceID),
 		AvailableScopes: settingsUserWorkspaceScopeKindsPayload(envelope.AvailableScopes),
 	}

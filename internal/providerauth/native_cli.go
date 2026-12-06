@@ -152,6 +152,9 @@ func providerCommandEnv(
 	if createProviderState {
 		env, err = providerenv.ApplyHomePolicy(homePaths, providerName, provider.EffectiveHomePolicy(), env)
 	} else {
+		if err := providerenv.ValidateHomePolicy(homePaths, providerName, provider.EffectiveHomePolicy()); err != nil {
+			return nil, err
+		}
 		env, err = providerenv.ResolveHomeEnv(homePaths, providerName, provider.EffectiveHomePolicy(), env)
 	}
 	if err != nil {
@@ -163,6 +166,13 @@ func providerCommandEnv(
 	}
 	if createProviderState {
 		return providerenv.ApplyPiAgentDirPolicy(homePaths, providerName, provider.EffectiveHomePolicy(), env)
+	}
+	if err := providerenv.ValidatePiAgentDirPolicy(
+		homePaths,
+		providerName,
+		provider.EffectiveHomePolicy(),
+	); err != nil {
+		return nil, err
 	}
 	return providerenv.ResolvePiAgentDirEnv(homePaths, providerName, provider.EffectiveHomePolicy(), env)
 }

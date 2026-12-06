@@ -193,6 +193,35 @@ Durable source receipts and `native-continuity-verdict.json` are linked from the
 This closes the targeted real-continuity leg; the separate round-2 consent addendum closes the
 authentication leg.
 
+## Hosted MCP core builtin deferral (#1969)
+
+Antigravity enforces a tight tool-definition budget across MCP `tools/list` responses and silently
+drops larger tool schemas when `compozy-hosted-tools` advertises the full 300+ native tool catalog
+(reported in #1969 on both standalone `antigravity-acp` and native `agy` 1.5.12). CompozyOS
+therefore launches the hosted MCP proxy with `--defer-builtins` for both native `agy` and
+standalone `antigravity-acp` routes without overriding `tools.hosted_mcp.tool_list_threshold`:
+
+1. Start an `agy` session (native `agy acp` or standalone `antigravity-acp`).
+2. Confirm the hosted MCP proxy receives `--defer-builtins` while leaving any operator-configured
+   `tools.hosted_mcp.tool_list_threshold` untouched.
+3. Confirm core native tools (`compozy__subagent_delegate`, `compozy__subagent_capabilities`,
+   `compozy__skill_view`, `compozy__tool_search`, `compozy__tool_info`, `compozy__session_prompt`,
+   `compozy__monitor_create`, `compozy__terminal_exec`) are advertised eagerly inside the budget
+   and remain callable without returning "tool is not enabled for server compozy-hosted-tools".
+4. Search for a deferred non-core native tool through `compozy__tool_search` and verify whether the
+   active Antigravity runtime activates it dynamically via `notifications/tools/list_changed` (or
+   document CLI/UDS fallback if the runtime does not consume `list_changed`).
+
+Automated coverage (2026-12-05): `TestHostedMCPToolListProviderGate` subtest
+"Should defer non-core builtins for native and standalone Antigravity sessions without forcing threshold"
+(`internal/session/provider_lifecycle_test.go`) pins `--defer-builtins` on both native and
+standalone `agy` routes without forcing `tool_list_threshold`, and `TestHostedProxyBudgetedListDelivery`
+subtest "Should expose core builtins eagerly and activate deferred builtins on search"
+(`internal/mcp/hosted_proxy_test.go`) verifies core eager exposure and dynamic activation
+via `compozy__tool_search` against the MCP SDK client. Operator decision (2026-12-06, `Q1 - a`):
+residual risk accepted to ship with automated coverage; live account-backed walkthroughs of steps
+1–4 on real `agy` and `antigravity-acp` remain deferred to a follow-up live verification pass.
+
 ## Browser management and selection (E2E-003, deterministic peer)
 
 2026-10-16 Task 04 browser check (no Google account; the `agy` overlay points

@@ -105,6 +105,7 @@ type UpdateSettingsWindowManagerRequest struct {
 	Aliases           *map[string]string                        `json:"aliases,omitzero"`
 	GlobalShortcuts   *map[string]string                        `json:"global_shortcuts,omitzero"`
 	Overwrite         bool                                      `json:"overwrite,omitzero"`
+	ExpectedRevision  string                                    `json:"expected_revision,omitempty"`
 }
 
 type SettingsWindowManagerResponse struct {
@@ -157,11 +158,13 @@ type SettingsWindowManagerDiagnosticPayload struct {
 }
 
 type SettingsWindowManagerMutationError struct {
-	Error   string `json:"error"`
-	Owner   string `json:"owner,omitempty"`
-	Chord   string `json:"chord,omitempty"`
-	Alias   string `json:"alias,omitempty"`
-	Message string `json:"message,omitempty"`
+	Code            string `json:"code,omitempty"`
+	Error           string `json:"error"`
+	CurrentRevision string `json:"current_revision,omitempty"`
+	Owner           string `json:"owner,omitempty"`
+	Chord           string `json:"chord,omitempty"`
+	Alias           string `json:"alias,omitempty"`
+	Message         string `json:"message,omitempty"`
 }
 
 // SettingsWindowManagerMutationResponse preserves the section echo alongside live apply truth.

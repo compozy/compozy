@@ -3,32 +3,39 @@ package contract
 import "time"
 
 type UpdateSettingsGeneralRequest struct {
-	Config SettingsGeneralConfigPayload `json:"config"`
+	Config           SettingsGeneralConfigPayload `json:"config"`
+	ExpectedRevision string                       `json:"expected_revision,omitempty"`
 }
 
 type UpdateSettingsPersonaRequest struct {
-	Config SettingsDefaultsPayload `json:"config"`
+	Config           SettingsDefaultsPayload `json:"config"`
+	ExpectedRevision string                  `json:"expected_revision,omitempty"`
 }
 
 type UpdateSettingsRolesRequest struct {
-	Config SettingsRolesConfigPayload `json:"config"`
+	Config           SettingsRolesConfigPayload `json:"config"`
+	ExpectedRevision string                     `json:"expected_revision,omitempty"`
 }
 
 type UpdateSettingsSkillsRequest struct {
-	Config   SettingsSkillsConfigPayload    `json:"config,omitzero"`
-	Override *SettingsSkillsOverridePayload `json:"override,omitzero"`
+	Config           SettingsSkillsConfigPayload    `json:"config,omitzero"`
+	Override         *SettingsSkillsOverridePayload `json:"override,omitzero"`
+	ExpectedRevision string                         `json:"expected_revision,omitempty"`
 }
 
 type UpdateSettingsAutomationRequest struct {
-	Config SettingsAutomationConfigPayload `json:"config"`
+	Config           SettingsAutomationConfigPayload `json:"config"`
+	ExpectedRevision string                          `json:"expected_revision,omitempty"`
 }
 
 type UpdateSettingsObservabilityRequest struct {
-	Config SettingsObservabilityConfigPayload `json:"config"`
+	Config           SettingsObservabilityConfigPayload `json:"config"`
+	ExpectedRevision string                             `json:"expected_revision,omitempty"`
 }
 
 type UpdateSettingsHooksExtensionsRequest struct {
-	Config SettingsExtensionsConfigPayload `json:"config"`
+	Config           SettingsExtensionsConfigPayload `json:"config"`
+	ExpectedRevision string                          `json:"expected_revision,omitempty"`
 }
 
 type PutSettingsProviderRequest struct {
@@ -225,6 +232,7 @@ type SettingsApplyFailurePayload struct {
 type SettingsApplyResponse struct {
 	Section          SettingsApplyTargetName       `json:"section,omitempty"`
 	Scope            SettingsScopeKind             `json:"scope,omitempty"`
+	Revision         string                        `json:"revision,omitempty"`
 	WriteTarget      SettingsWriteTargetKind       `json:"write_target,omitempty"`
 	WorkspaceID      string                        `json:"workspace_id,omitempty"`
 	Profile          string                        `json:"profile,omitempty"`

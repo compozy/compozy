@@ -18,7 +18,8 @@ type UpdateSettingsAttentionPayload struct {
 
 // UpdateSettingsAttentionRequest updates the attention section for the selected profile.
 type UpdateSettingsAttentionRequest struct {
-	Config UpdateSettingsAttentionPayload `json:"config"`
+	Config           UpdateSettingsAttentionPayload `json:"config"`
+	ExpectedRevision string                         `json:"expected_revision,omitempty"`
 }
 
 // SettingsAttentionResponse returns global delivery channels plus the selected profile's mutes.

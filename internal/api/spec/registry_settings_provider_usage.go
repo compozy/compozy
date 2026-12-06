@@ -36,7 +36,12 @@ func updateSettingsProviderUsageOperationSpec() OperationSpec {
 			),
 		},
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "OK", Body: contract.SettingsApplyResponse{}},
+			{
+				Status:      200,
+				Description: "OK",
+				Body:        contract.SettingsApplyResponse{},
+				Headers:     settingsRevisionDeprecationHeaders(),
+			},
 			{
 				Status:      400,
 				Description: specInvalidSettingsPayloadDescription,

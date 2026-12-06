@@ -52,6 +52,16 @@ func validateNativeAgyToolPolicy(opts StartOpts) error {
 		permissions = compozyconfig.PermissionModeApproveReads
 	}
 	if permissions != compozyconfig.PermissionModeApproveAll {
+		if opts.ExecutionPolicyValue() == ExecutionPolicyTriage {
+			return fmt.Errorf(
+				"%w: the native Antigravity CLI executes its own tools without host permission requests, "+
+					"so %q permissions cannot be enforced before a tool runs; "+
+					"configure agents.heartbeat.triage_provider with a read-only-capable provider "+
+					"or select a host-mediated Antigravity ACP command",
+				ErrNativeAgyToolPolicyUnsupported,
+				permissions,
+			)
+		}
 		return fmt.Errorf(
 			"%w: the native Antigravity CLI executes its own tools without host permission requests, "+
 				"so %q permissions cannot be enforced before a tool runs; "+

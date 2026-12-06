@@ -73,7 +73,8 @@ type SettingsShellPayload struct {
 
 // UpdateSettingsShellRequest updates supplied shell preferences and preserves omitted fields.
 type UpdateSettingsShellRequest struct {
-	Config SettingsShellPayload `json:"config"`
+	Config           SettingsShellPayload `json:"config"`
+	ExpectedRevision string               `json:"expected_revision,omitempty"`
 }
 
 // SettingsShellResponse returns the effective global shell settings.

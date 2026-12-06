@@ -4,6 +4,7 @@ import { notifyUser } from "@/lib/user-feedback";
 import { cmdPaletteKeys, resetCmdPalettePersonalization } from "@/systems/os";
 import { useActiveWorkspace } from "@/systems/workspace";
 
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { updateSettingsCmdPalette } from "../adapters/settings-sections-api";
 import { settingsKeys } from "../lib/query-keys";
 import { settingsCmdPaletteOptions } from "../lib/query-options";
@@ -149,11 +150,31 @@ export function useSettingsPalettePage(): SettingsPalettePageModel {
     scopeLabel,
     setFallbackAgentEnabled: enabled => {
       if (mutation.isPending) return;
-      mutation.mutate({ update: { fallback_agent_enabled: enabled }, filter });
+      mutation.mutate(
+        {
+          update: withExpectedRevision({ fallback_agent_enabled: enabled }, query.data?.revision),
+          filter,
+        },
+        {
+          onError: error => {
+            if (isSettingsStaleError(error)) void query.refetch();
+          },
+        }
+      );
     },
     setPersonalization: enabled => {
       if (mutation.isPending) return;
-      mutation.mutate({ update: { personalization: enabled }, filter });
+      mutation.mutate(
+        {
+          update: withExpectedRevision({ personalization: enabled }, query.data?.revision),
+          filter,
+        },
+        {
+          onError: error => {
+            if (isSettingsStaleError(error)) void query.refetch();
+          },
+        }
+      );
     },
     resetPersonalization: async () => {
       const workspaceId = workspace.runtimeWorkspaceId;

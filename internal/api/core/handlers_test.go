@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -7361,6 +7362,9 @@ func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 			if response.Code != http.StatusOK ||
 				!reflect.DeepEqual(payload.Daemon.Readiness, controller.DaemonReadiness()) {
 				t.Fatalf("identity readiness=%+v", payload.Daemon.Readiness)
+			}
+			if payload.Daemon.OS != runtime.GOOS {
+				t.Fatalf("identity daemon.os=%q, want %q", payload.Daemon.OS, runtime.GOOS)
 			}
 		}
 	})

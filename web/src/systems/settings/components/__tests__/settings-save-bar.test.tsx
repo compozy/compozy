@@ -122,4 +122,26 @@ describe("SettingsSaveBar", () => {
     expect(screen.getByTestId("settings-page-general-save")).toBeDisabled();
     expect(screen.getByTestId("settings-page-general-reset")).toBeDisabled();
   });
+
+  it("renders Reload latest and Reapply changes for stale-write conflicts", () => {
+    const onReload = vi.fn();
+    const onReapply = vi.fn();
+    renderSaveBar(
+      {
+        kind: "conflict",
+        message: "Settings changed since you last loaded this section.",
+        canReload: true,
+        canReapply: true,
+      },
+      { onReload, onReapply }
+    );
+
+    const bar = screen.getByTestId("settings-page-general-save-bar");
+    expect(bar).toHaveAttribute("data-state", "conflict");
+    expect(bar).toHaveAttribute("aria-live", "assertive");
+    fireEvent.click(screen.getByTestId("settings-page-general-reload"));
+    fireEvent.click(screen.getByTestId("settings-page-general-reapply"));
+    expect(onReload).toHaveBeenCalledOnce();
+    expect(onReapply).toHaveBeenCalledOnce();
+  });
 });
