@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -2057,6 +2058,143 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 			t.Fatalf("resolved command = %q, want %q", runtime.agent.Command, overrideCmd)
 		}
 	})
+
+	t.Run(
+		"Should probe automatic provider commands using session cwd, inline env, and session env",
+		func(t *testing.T) {
+			if goruntime.GOOS == "windows" {
+				t.Skip("shell script executable fixture is POSIX-only")
+			}
+
+			// 1. Relative command resolved from spec.cwd rather than workspace.RootDir.
+			subDir := filepath.Join(t.TempDir(), "subdir")
+			relBinDir := filepath.Join(subDir, "bin")
+			if err := os.MkdirAll(relBinDir, 0o700); err != nil {
+				t.Fatalf("MkdirAll(relBinDir) error = %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(relBinDir, "agent"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+				t.Fatalf("WriteFile(rel agent) error = %v", err)
+			}
+
+			h := newHarness(t)
+			cfg := runtimeMCPTestConfig(t)
+			cfg.Defaults.Provider = ""
+			cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+			for name := range compozyconfig.BuiltinProviders() {
+				cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+			}
+			cfg.Providers["aa-cwd-local"] = compozyconfig.ProviderConfig{
+				Command:  filepath.Join(t.TempDir(), "missing-bin"),
+				Harness:  compozyconfig.ProviderHarnessACP,
+				AuthMode: compozyconfig.ProviderAuthModeNone,
+			}
+			relSpec := &sessionStartSpec{
+				sessionID:   "sess-auto-cwd",
+				agentName:   "general",
+				sessionType: SessionTypeUser,
+				cwd:         subDir,
+				command:     "./bin/agent",
+				workspace: workspacepkg.ResolvedWorkspace{
+					ID:      h.workspaceID,
+					RootDir: h.workspace,
+					Config:  cfg,
+				},
+			}
+			relRuntime, err := h.manager.resolveSessionRuntimeWithDefinition(
+				t.Context(),
+				relSpec,
+				false,
+				compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+			)
+			if err != nil {
+				t.Fatalf("resolveSessionRuntimeWithDefinition(rel cwd) error = %v", err)
+			}
+			if relRuntime.agent.Provider != "aa-cwd-local" {
+				t.Fatalf("rel cwd provider = %q, want aa-cwd-local", relRuntime.agent.Provider)
+			}
+
+			// 2. Inline PATH assignment on spec.command resolves bare executable on native_cli.
+			inlineBinDir := t.TempDir()
+			if err := os.WriteFile(
+				filepath.Join(inlineBinDir, "custom-inline-agent"),
+				[]byte("#!/bin/sh\nexit 0\n"),
+				0o700,
+			); err != nil {
+				t.Fatalf("WriteFile(inline agent) error = %v", err)
+			}
+			cfg.Providers = map[string]compozyconfig.ProviderConfig{}
+			for name := range compozyconfig.BuiltinProviders() {
+				cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+			}
+			cfg.Providers["aa-inline-path"] = compozyconfig.ProviderConfig{
+				Command:  "does-not-exist-anywhere",
+				Harness:  compozyconfig.ProviderHarnessACP,
+				AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+			}
+			inlineSpec := &sessionStartSpec{
+				sessionID:   "sess-auto-inline-path",
+				agentName:   "general",
+				sessionType: SessionTypeUser,
+				command:     shellquote.Join("PATH="+inlineBinDir, "custom-inline-agent"),
+				workspace: workspacepkg.ResolvedWorkspace{
+					ID:      h.workspaceID,
+					RootDir: h.workspace,
+					Config:  cfg,
+				},
+			}
+			inlineRuntime, err := h.manager.resolveSessionRuntimeWithDefinition(
+				t.Context(),
+				inlineSpec,
+				false,
+				compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+			)
+			if err != nil {
+				t.Fatalf("resolveSessionRuntimeWithDefinition(inline PATH) error = %v", err)
+			}
+			if inlineRuntime.agent.Provider != "aa-inline-path" {
+				t.Fatalf("inline PATH provider = %q, want aa-inline-path", inlineRuntime.agent.Provider)
+			}
+
+			// 3. SessionEnv PATH override resolves bare executable on spec.command.
+			sessionBinDir := t.TempDir()
+			if err := os.WriteFile(
+				filepath.Join(sessionBinDir, "custom-session-agent"),
+				[]byte("#!/bin/sh\nexit 0\n"),
+				0o700,
+			); err != nil {
+				t.Fatalf("WriteFile(session agent) error = %v", err)
+			}
+			hEnv := newHarness(t, WithProviderSecretResolver(fakeProviderSecretResolver{
+				values: map[string]string{"env:CUSTOM_AGENT_BIN_DIR": sessionBinDir},
+			}))
+			envSpec := &sessionStartSpec{
+				sessionID:   "sess-auto-session-env-path",
+				agentName:   "general",
+				sessionType: SessionTypeUser,
+				command:     "custom-session-agent",
+				sessionEnv: compozyconfig.SessionEnv{
+					"PATH": {Ref: "env:CUSTOM_AGENT_BIN_DIR", Required: true},
+				},
+				workspace: workspacepkg.ResolvedWorkspace{
+					ID:      hEnv.workspaceID,
+					RootDir: hEnv.workspace,
+					Config:  cfg,
+				},
+			}
+			envRuntime, err := hEnv.manager.resolveSessionRuntimeWithDefinition(
+				t.Context(),
+				envSpec,
+				false,
+				compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+			)
+			if err != nil {
+				t.Fatalf("resolveSessionRuntimeWithDefinition(sessionEnv PATH) error = %v", err)
+			}
+			if envRuntime.agent.Provider != "aa-inline-path" {
+				t.Fatalf("sessionEnv PATH provider = %q, want aa-inline-path", envRuntime.agent.Provider)
+			}
+		},
+	)
 
 	t.Run("Should propagate caller cancellation during automatic provider resolution", func(t *testing.T) {
 		h := newHarness(t)

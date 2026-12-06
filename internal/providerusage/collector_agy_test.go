@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -325,6 +326,10 @@ func TestAgyCollector(t *testing.T) {
 					clock.Advance(15 * time.Second)
 					writeCollectorResponse(t, w, agyQuotaFixture)
 				case "/v1internal:fetchAvailableModels":
+					if _, readErr := io.Copy(io.Discard, r.Body); readErr != nil {
+						t.Errorf("read fetchAvailableModels body: %v", readErr)
+						return
+					}
 					close(geminiEntered)
 					<-r.Context().Done()
 				default:
@@ -347,23 +352,38 @@ func TestAgyCollector(t *testing.T) {
 			defer flightTimer.Stop()
 			budgetCtx := withFlightBudget(flightCtx, clock, 30*time.Second)
 
-			done := make(chan struct{})
-			defer close(done)
+			type collectResult struct {
+				snapshot Snapshot
+				err      error
+			}
+			collectDone := make(chan collectResult, 1)
 			go func() {
-				select {
-				case <-geminiEntered:
-					clock.Advance(8 * time.Second)
-				case <-done:
-				}
+				snapshot, collectErr := collector.Collect(budgetCtx, target, IntentBackground, cred)
+				collectDone <- collectResult{snapshot: snapshot, err: collectErr}
 			}()
 
-			snapshot, err := collector.Collect(budgetCtx, target, IntentBackground, cred)
-			requireNoError(t, err)
+			select {
+			case <-geminiEntered:
+				// Advance past the 7.5s optional budget (half of 15s remaining) while staying below the 30s flight budget.
+				clock.Advance(8 * time.Second)
+			case <-time.After(2 * time.Second):
+				t.Fatal("timed out waiting for optional Gemini request")
+			}
+
+			// Collection must finish promptly from the fake-clock optional cancellation,
+			// well before the 20s HTTP client timeout could provide an alternate exit.
+			var res collectResult
+			select {
+			case res = <-collectDone:
+			case <-time.After(2 * time.Second):
+				t.Fatal("Collect waited past the optional fake-clock budget")
+			}
+			requireNoError(t, res.err)
 			if flightCtx.Err() != nil {
 				t.Fatalf("flight context canceled before summary could publish: %v", flightCtx.Err())
 			}
-			requireEqual(t, StatusOK, snapshot.Status)
-			requireEqual(t, 3, len(snapshot.Windows))
+			requireEqual(t, StatusOK, res.snapshot.Status)
+			requireEqual(t, 3, len(res.snapshot.Windows))
 		},
 	)
 

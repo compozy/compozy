@@ -49,12 +49,17 @@ func (m *Manager) automaticProviderTimeout() time.Duration {
 	return defaultAutomaticProviderProbeTimeout
 }
 
+type automaticProviderStartContext struct {
+	profileName     string
+	cwd             string
+	commandOverride string
+	sessionEnv      compozyconfig.SessionEnv
+}
+
 func (m *Manager) resolveAutomaticProvider(
 	ctx context.Context,
 	cfg *compozyconfig.Config,
-	profileName string,
-	cwd string,
-	commandOverride string,
+	start automaticProviderStartContext,
 ) (string, error) {
 	if cfg == nil {
 		return "", nil
@@ -75,15 +80,13 @@ func (m *Manager) resolveAutomaticProvider(
 	}
 	preStarter := providers.NewPreStarter(providers.WithAuthVerdicts(m.providerAuthVerdicts))
 	baseEnv := os.Environ()
-	trimmedOverride := strings.TrimSpace(commandOverride)
+	start.commandOverride = strings.TrimSpace(start.commandOverride)
 	var unverifiedFallback string
 	for _, name := range candidates {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		readiness := m.automaticProviderCandidateReadiness(
-			ctx, preStarter, cfg, name, profileName, cwd, trimmedOverride, baseEnv,
-		)
+		readiness := m.automaticProviderCandidateReadiness(ctx, preStarter, cfg, name, start, baseEnv)
 		switch readiness {
 		case automaticProviderVerified:
 			return name, nil
@@ -104,21 +107,26 @@ func (m *Manager) automaticProviderCandidateReadiness(
 	preStarter *providers.PreStarter,
 	cfg *compozyconfig.Config,
 	name string,
-	profileName string,
-	cwd string,
-	commandOverride string,
+	start automaticProviderStartContext,
 	baseEnv []string,
 ) automaticProviderReadiness {
 	provider, err := cfg.ResolveProvider(name)
 	if err != nil {
 		return automaticProviderNotReady
 	}
-	if commandOverride != "" {
-		provider.Command = commandOverride
+	if start.commandOverride != "" {
+		provider.Command = start.commandOverride
+	}
+	if strings.TrimSpace(provider.Command) != "" && len(start.sessionEnv) > 0 {
+		cleanedCommand, cmdErr := sessionEnvironmentCommand(provider.Command, start.sessionEnv)
+		if cmdErr != nil {
+			return automaticProviderNotReady
+		}
+		provider.Command = cleanedCommand
 	}
 	vault := providerSecretMetadataResolver{resolver: m.providerSecrets}
 	slots, slotErr := providers.ProfileCredentialSlots(
-		ctx, name, profileName, provider.CredentialSlots, vault,
+		ctx, name, start.profileName, provider.CredentialSlots, vault,
 	)
 	if slotErr != nil {
 		return automaticProviderNotReady
@@ -131,12 +139,66 @@ func (m *Manager) automaticProviderCandidateReadiness(
 	probeCtx, cancel := context.WithTimeout(ctx, m.automaticProviderTimeout())
 	defer cancel()
 	commandEnv, cleanupSecrets, secretErr := m.prepareAutomaticProbeSecrets(
-		probeCtx, name, profileName, provider, commandEnv,
+		probeCtx, name, start.profileName, provider, commandEnv,
 	)
 	if secretErr != nil {
 		return automaticProviderNotReady
 	}
 	defer cleanupSecrets()
+
+	probeEnv, launchProbeEnv, cleanupEnv, envPrepErr := m.prepareAutomaticProbeEnvs(
+		probeCtx, name, provider, start, vault, commandEnv,
+	)
+	if envPrepErr != nil {
+		return automaticProviderNotReady
+	}
+	defer cleanupEnv()
+	return m.classifyAutomaticProviderCandidate(probeCtx, preStarter, name, provider, probeEnv, launchProbeEnv)
+}
+
+func (m *Manager) prepareAutomaticProbeEnvs(
+	ctx context.Context,
+	name string,
+	provider compozyconfig.ProviderConfig,
+	start automaticProviderStartContext,
+	vault providerSecretMetadataResolver,
+	commandEnv []string,
+) (*providers.ProbeEnv, *providers.ProbeEnv, func(), error) {
+	cleanup := func() {}
+	if len(start.sessionEnv) > 0 {
+		resolvedForEnv := compozyconfig.ResolvedAgent{
+			Provider:    name,
+			ProfileName: start.profileName,
+			SessionEnv:  start.sessionEnv,
+		}
+		sessionBindings, err := m.injectSessionEnvironment(
+			ctx,
+			resolvedForEnv,
+			providerSecretBindings{
+				env:                commandEnv,
+				injectedTargetEnvs: make(map[string]struct{}),
+			},
+		)
+		if err != nil {
+			return nil, nil, cleanup, err
+		}
+		cleanup = func() { runProviderSecretRedactions(sessionBindings.redactionCleanups) }
+		commandEnv = sessionBindings.env
+	}
+
+	launchEnv := slices.Clone(commandEnv)
+	if strings.TrimSpace(provider.Command) != "" {
+		parsed, err := compozyconfig.ParseLaunchCommand(provider.Command)
+		if err != nil {
+			cleanup()
+			return nil, nil, func() {}, err
+		}
+		for _, assignment := range parsed.Environment {
+			if envName, envVal, ok := strings.Cut(assignment, "="); ok && envName != "" {
+				launchEnv = setSessionStartEnvValue(launchEnv, envName, envVal)
+			}
+		}
+	}
 
 	probeEnv := &providers.ProbeEnv{
 		ProviderName:   name,
@@ -144,12 +206,15 @@ func (m *Manager) automaticProviderCandidateReadiness(
 		LookupEnv:      os.LookupEnv,
 		Vault:          vault,
 		CommandEnv:     commandEnv,
-		CommandDir:     cwd,
-		LookPath:       providerLookPath(commandEnv, cwd),
+		CommandDir:     start.cwd,
+		LookPath:       providerLookPath(commandEnv, start.cwd),
 		ResolveCommand: providers.DefaultProviderAuthCommandResolver,
 		RunCommand:     providers.DefaultProviderAuthCommandRunner,
 	}
-	return m.classifyAutomaticProviderCandidate(probeCtx, preStarter, name, provider, probeEnv)
+	launchProbeEnv := *probeEnv
+	launchProbeEnv.CommandEnv = launchEnv
+	launchProbeEnv.LookPath = providerLookPath(launchEnv, start.cwd)
+	return probeEnv, &launchProbeEnv, cleanup, nil
 }
 
 func (m *Manager) prepareAutomaticProbeSecrets(
@@ -186,17 +251,22 @@ func (m *Manager) classifyAutomaticProviderCandidate(
 	preStarter *providers.PreStarter,
 	name string,
 	provider compozyconfig.ProviderConfig,
-	probeEnv *providers.ProbeEnv,
+	probeEnv, launchProbeEnv *providers.ProbeEnv,
 ) automaticProviderReadiness {
 	normalized := probeEnv.Normalize()
-	launchCLI, err := providers.LaunchCommandStatus(ctx, provider, &normalized)
+	launchNormalized := launchProbeEnv.Normalize()
+	launchCLI, err := providers.LaunchCommandStatus(ctx, provider, &launchNormalized)
 	if err != nil || (launchCLI != nil && launchCLI.Command != "" && !launchCLI.Present) {
 		return automaticProviderNotReady
 	}
 	if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeNone {
 		return automaticProviderVerified
 	}
-	classification, err := providers.ClassifyDeclared(ctx, provider, &normalized)
+	classifyEnv := &normalized
+	if strings.TrimSpace(provider.AuthStatusCmd) == "" {
+		classifyEnv = &launchNormalized
+	}
+	classification, err := providers.ClassifyDeclared(ctx, provider, classifyEnv)
 	if err != nil {
 		return automaticProviderNotReady
 	}

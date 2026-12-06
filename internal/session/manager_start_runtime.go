@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -130,12 +131,20 @@ func (m *Manager) resolveSessionAgentForStart(
 	}
 	resolved, err := runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, overrides)
 	if errors.Is(err, compozyconfig.ErrAgentProviderRequired) && strings.TrimSpace(spec.provider) == "" {
+		probeCWD := cmp.Or(
+			strings.TrimSpace(spec.cwd),
+			strings.TrimSpace(spec.worktreeRoot),
+			strings.TrimSpace(spec.workspace.RootDir),
+		)
 		autoProvider, autoErr := m.resolveAutomaticProvider(
 			ctx,
 			runtimeConfig,
-			strings.TrimSpace(spec.workspace.ProfileName),
-			strings.TrimSpace(spec.workspace.RootDir),
-			strings.TrimSpace(spec.command),
+			automaticProviderStartContext{
+				profileName:     strings.TrimSpace(spec.workspace.ProfileName),
+				cwd:             probeCWD,
+				commandOverride: strings.TrimSpace(spec.command),
+				sessionEnv:      compozyconfig.MergeSessionEnv(agentDef.SessionEnv, spec.sessionEnv),
+			},
 		)
 		if autoErr != nil {
 			return compozyconfig.ResolvedAgent{}, autoErr
