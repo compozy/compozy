@@ -51,7 +51,7 @@ func (s *Service) BundleForActiveLease(
 	if !readScope.Matches(taskRecord.ProfileID) {
 		return taskpkg.ContextBundle{}, taskpkg.ErrTaskNotFound
 	}
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, "", taskRecord.ProfileID, taskRecord.WorkspaceID, "", nil)
+	workspaceSnapshot, err := s.resolveWorkspace(ctx, taskRecord.ProfileID, taskRecord.WorkspaceID, "", nil)
 	if err != nil {
 		return taskpkg.ContextBundle{}, err
 	}
@@ -83,7 +83,7 @@ func (s *Service) BundleForOperatorTask(
 	if !req.ReadScope.Matches(taskRecord.ProfileID) {
 		return taskpkg.ContextBundle{}, taskpkg.ErrTaskNotFound
 	}
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, "", taskRecord.ProfileID, taskRecord.WorkspaceID, "", nil)
+	workspaceSnapshot, err := s.resolveWorkspace(ctx, taskRecord.ProfileID, taskRecord.WorkspaceID, "", nil)
 	if err != nil {
 		return taskpkg.ContextBundle{}, err
 	}
@@ -109,7 +109,7 @@ func (s *Service) TaskRunPromptOverlay(
 	if s == nil {
 		return "", nil
 	}
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, "", taskRecord.ProfileID, taskRecord.WorkspaceID, "", nil)
+	workspaceSnapshot, err := s.resolveWorkspace(ctx, taskRecord.ProfileID, taskRecord.WorkspaceID, "", nil)
 	if err != nil {
 		return "", err
 	}

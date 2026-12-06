@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { SettingsApiError, type SettingsErrorDetail } from "../adapters/settings-api-error";
-import { withExpectedRevision } from "../lib/revision";
+import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import {
   addSkillSourceEntry,
   removeSkillSourceEntry,
@@ -49,6 +49,7 @@ export interface SettingsSkillSourcesModel {
   postures: SkillSourceKeyPosture[] | null;
   isDirty: boolean;
   isSaving: boolean;
+  isConflict?: boolean;
   saveError: string | null;
   saveErrorCode: string | null;
   lastLabel: string | null;
@@ -62,17 +63,21 @@ export interface SettingsSkillSourcesModel {
   inheritError: string | null;
   save: () => void;
   reset: () => void;
+  reloadLatest?: () => void;
+  reapply?: () => void;
 }
 
 interface SettingsSkillSourcesInput {
   envelope: SettingsSkillsSection | null;
   draft: SkillsConfig | null;
+  expectedRevision?: string;
   filter: SettingsUpdateSkillsFilter;
   /** Identity of the scope being edited; arming resets when it changes. */
   scopeKey: string;
   isSaving: boolean;
   lastLabel: string | null;
   onDraftChange: (update: SkillsDraftUpdate) => void;
+  onRefetch?: () => Promise<{ data?: SettingsSkillsSection }>;
   onSaveRequested: (input: {
     baseline: SkillsConfig;
     execute: () => Promise<unknown>;
@@ -164,21 +169,21 @@ export function useSettingsSkillSources(
     input.onDraftChange({ ...draft, [key]: next });
   };
 
-  const saveFullConfig = () => {
+  const submitFullConfig = (expectedRevision: string | undefined) => {
     if (baseline === null || draft === null) return;
     const config = skillsSourcesConfig(baseline, draft);
     input.onSaveRequested({
       baseline: config,
       execute: () =>
         sourcesMutation.mutateAsync({
-          body: withExpectedRevision({ config }, envelope?.revision),
+          body: withExpectedRevision({ config }, expectedRevision),
           filter,
         }),
       label: APPLIED_LABEL,
     });
   };
 
-  const saveWorkspaceOverride = () => {
+  const submitWorkspaceOverride = (expectedRevision: string | undefined) => {
     if (baseline === null || draft === null) return;
     const override: NonNullable<SettingsUpdateSkillsRequest["override"]> = {};
     for (const posture of postures ?? []) {
@@ -189,11 +194,16 @@ export function useSettingsSkillSources(
       baseline: skillsSourcesConfig(baseline, draft),
       execute: () =>
         sourcesMutation.mutateAsync({
-          body: withExpectedRevision({ override }, envelope?.revision),
+          body: withExpectedRevision({ override }, expectedRevision),
           filter,
         }),
       label: APPLIED_LABEL,
     });
+  };
+
+  const submitSave = (expectedRevision: string | undefined) => {
+    if (workspaceScope) submitWorkspaceOverride(expectedRevision);
+    else submitFullConfig(expectedRevision);
   };
 
   const restoreInherited = (key: SkillSourceKey) => {
@@ -233,6 +243,7 @@ export function useSettingsSkillSources(
     postures,
     isDirty,
     isSaving: input.isSaving,
+    isConflict: isSettingsStaleError(sourcesMutation.error),
     saveError: saveDetail?.message ?? errorMessage(sourcesMutation.error),
     saveErrorCode: saveDetail?.code ?? null,
     lastLabel: input.lastLabel,
@@ -259,8 +270,7 @@ export function useSettingsSkillSources(
     inheritError: errorMessage(inheritMutation.error),
     save: () => {
       if (envelope === null || draft === null || readOnly || !isDirty) return;
-      if (workspaceScope) saveWorkspaceOverride();
-      else saveFullConfig();
+      submitSave(input.expectedRevision ?? envelope.revision);
     },
     reset: () => {
       if (baseline === null || draft === null || readOnly) return;
@@ -270,6 +280,35 @@ export function useSettingsSkillSources(
         custom_sources: [...baseline.custom_sources],
       });
       setArmState({ scopeKey, keys: NOTHING_ARMED });
+      sourcesMutation.reset();
+    },
+    reloadLatest: () => {
+      sourcesMutation.reset();
+      setArmState({ scopeKey, keys: NOTHING_ARMED });
+      if (!input.onRefetch) return;
+      void input.onRefetch().then(result => {
+        const latest = result.data?.config ?? baseline;
+        if (latest !== null && draft !== null) {
+          input.onDraftChange({
+            ...draft,
+            sources: [...latest.sources],
+            custom_sources: [...latest.custom_sources],
+          });
+        }
+      });
+    },
+    reapply: () => {
+      if (envelope === null || draft === null || readOnly || !isDirty) return;
+      const fallbackRevision = isSettingsStaleError(sourcesMutation.error)
+        ? sourcesMutation.error.currentRevision
+        : undefined;
+      if (!input.onRefetch) {
+        submitSave(fallbackRevision ?? envelope.revision);
+        return;
+      }
+      void input.onRefetch().then(result => {
+        submitSave(result.data?.revision ?? fallbackRevision ?? envelope.revision);
+      });
     },
   };
 }

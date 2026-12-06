@@ -98,6 +98,26 @@ describe("Linux URI registration", () => {
       }
     }
   );
+
+  it.skipIf(process.platform === "win32")(
+    "Should still run xdg-mime default when copying the dock icon fails",
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), "compozy-icon-fail-"));
+      try {
+        const marker = join(dir, "xdg-mime-ran");
+        const xdgMime = join(dir, "xdg-mime");
+        await writeFile(xdgMime, `#!/bin/sh\necho ok > ${JSON.stringify(marker)}\nexit 0\n`);
+        await chmod(xdgMime, 0o755);
+        vi.stubEnv("PATH", dir + delimiter + (process.env.PATH ?? ""));
+        // Passing a directory as iconSourcePath makes copyFile fail while existsSync is true.
+        await registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", dir, dir);
+        expect((await readFile(marker, "utf8")).trim()).toBe("ok");
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
 });
 
 // Invariant: MIME registration terminates a stalled child and releases startup within a bounded time.

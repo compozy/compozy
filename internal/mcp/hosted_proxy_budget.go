@@ -29,7 +29,6 @@ var hostedCoreBuiltinTools = map[tools.ToolID]struct{}{
 	"compozy__tool_artifact_read":    {},
 	"compozy__subagent_capabilities": {},
 	"compozy__subagent_delegate":     {},
-	"compozy__subagent_list":         {},
 	"compozy__subagent_status":       {},
 	"compozy__subagent_cancel":       {},
 	"compozy__skill_list":            {},
@@ -155,7 +154,8 @@ func hostedDirectoryText(servers map[string]int, deferredBuiltins int) string {
 	if deferredBuiltins > 0 {
 		fmt.Fprintf(
 			&directory,
-			"\n\nCompozyOS native tools (%d deferred). Search with compozy__tool_search or inspect with compozy__tool_info to register callable matches.",
+			"\n\nCompozyOS native tools (%d deferred). Search with compozy__tool_search "+
+				"or inspect with compozy__tool_info to register callable matches.",
 			deferredBuiltins,
 		)
 	}

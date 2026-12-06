@@ -781,8 +781,16 @@ func TestManagerListPageOverlaysActiveAndBindsCursor(t *testing.T) {
 			t.Fatalf("catalog without mains = %#v, %v", page, err)
 		}
 
-		// A direct child created by an excluded always-on main session must stay visible
-		// when HideChildren is set alongside ExcludeInstanceMain (its parent is excluded).
+		// A non-main root session of the same always-on agent stays visible under
+		// HideChildren + ExcludeInstanceMain, while a depth-1 spawned worker stays hidden.
+		secondRoot := &Info{
+			ID:          "second-always-on-root",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+			AgentName:   main.AgentName,
+			Type:        SessionTypeUser,
+			State:       StateActive,
+		}
 		childOfMain := &Info{
 			ID:          "child-of-main",
 			ProfileID:   store.DefaultProfileID,
@@ -799,8 +807,11 @@ func TestManagerListPageOverlaysActiveAndBindsCursor(t *testing.T) {
 		}
 		queryWithHiddenChildren := query
 		queryWithHiddenChildren.HideChildren = true
-		if !sessionMatchesLineageFilters(childOfMain, queryWithHiddenChildren) {
-			t.Fatal("child of excluded instance main was hidden under HideChildren")
+		if !sessionMatchesLineageFilters(secondRoot, queryWithHiddenChildren) {
+			t.Fatal("non-main root session of always-on agent was hidden under HideChildren")
+		}
+		if sessionMatchesLineageFilters(childOfMain, queryWithHiddenChildren) {
+			t.Fatal("depth-1 child of instance main bypassed HideChildren")
 		}
 	})
 

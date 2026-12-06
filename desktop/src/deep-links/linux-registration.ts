@@ -29,10 +29,14 @@ export async function registerLinuxDesktop(
     mode: 0o644,
   });
   if (iconSourcePath && existsSync(iconSourcePath)) {
-    const iconTarget = linuxDesktopIconTarget(dataHome);
-    await mkdir(join(dataHome, "icons", "hicolor", "512x512", "apps"), { recursive: true });
-    await copyFile(iconSourcePath, iconTarget);
-    await chmod(iconTarget, 0o644);
+    try {
+      const iconTarget = linuxDesktopIconTarget(dataHome);
+      await mkdir(join(dataHome, "icons", "hicolor", "512x512", "apps"), { recursive: true });
+      await copyFile(iconSourcePath, iconTarget);
+      await chmod(iconTarget, 0o644);
+    } catch {
+      // Dock icon installation is best-effort and must never block URI handler registration.
+    }
   }
   await promisify(execFile)(
     "xdg-mime",

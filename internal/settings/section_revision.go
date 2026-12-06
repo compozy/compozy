@@ -37,19 +37,41 @@ func sectionRevision(envelope SectionEnvelope) string {
 }
 
 func sectionRevisionState(envelope SectionEnvelope) any {
+	if state, ok := sectionRevisionCoreState(envelope); ok {
+		return state
+	}
+	return sectionRevisionFeatureState(envelope)
+}
+
+func sectionRevisionCoreState(envelope SectionEnvelope) (any, bool) {
 	switch envelope.Section {
 	case SectionGeneral:
 		if envelope.General != nil {
-			return envelope.General.Settings
+			return envelope.General.Settings, true
 		}
+		return nil, true
 	case SectionPersona:
 		if envelope.Persona != nil {
-			return envelope.Persona.Config
+			// Persona owns agent/provider/model/reasoning_effort; defaults.timezone is
+			// owned by General and must not invalidate an open Persona editor.
+			return struct {
+				Agent           string `json:"agent"`
+				Provider        string `json:"provider"`
+				Model           string `json:"model"`
+				ReasoningEffort string `json:"reasoning_effort"`
+			}{
+				Agent:           envelope.Persona.Config.Agent,
+				Provider:        envelope.Persona.Config.Provider,
+				Model:           envelope.Persona.Config.Model,
+				ReasoningEffort: envelope.Persona.Config.ReasoningEffort,
+			}, true
 		}
+		return nil, true
 	case SectionRoles:
 		if envelope.Roles != nil {
-			return envelope.Roles.Config
+			return envelope.Roles.Config, true
 		}
+		return nil, true
 	case SectionSkills:
 		if envelope.Skills != nil {
 			return struct {
@@ -58,11 +80,12 @@ func sectionRevisionState(envelope SectionEnvelope) any {
 			}{
 				Config:   envelope.Skills.Config,
 				Inherits: envelope.Skills.Inherits,
-			}
+			}, true
 		}
+		return nil, true
 	case SectionAutomation:
 		if envelope.Automation != nil {
-			// Include defaults.timezone inheritance so changing General/Persona timezone
+			// Include defaults.timezone inheritance so changing General timezone
 			// invalidates an open Automation editor before it can write a stale override.
 			return struct {
 				Config            AutomationSettings `json:"config"`
@@ -70,8 +93,9 @@ func sectionRevisionState(envelope SectionEnvelope) any {
 			}{
 				Config:            envelope.Automation.Config,
 				InheritedTimezone: envelope.Automation.Runtime.InheritedTimezone,
-			}
+			}, true
 		}
+		return nil, true
 	case SectionWindowManager:
 		if envelope.WindowManager != nil {
 			return struct {
@@ -80,8 +104,16 @@ func sectionRevisionState(envelope SectionEnvelope) any {
 			}{
 				Config:  envelope.WindowManager.Config,
 				Aliases: envelope.WindowManager.Aliases,
-			}
+			}, true
 		}
+		return nil, true
+	default:
+		return nil, false
+	}
+}
+
+func sectionRevisionFeatureState(envelope SectionEnvelope) any {
+	switch envelope.Section {
 	case SectionCmdPalette:
 		if envelope.CmdPalette != nil {
 			return struct {

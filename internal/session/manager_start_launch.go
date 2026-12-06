@@ -167,8 +167,6 @@ func (m *Manager) prepareHostedMCPStartup(
 	return startOpts
 }
 
-const defaultAgyHostedMCPToolListThreshold = 1
-
 func (m *Manager) hostedMCPBudgetedServers(
 	harness compozyconfig.ProviderHarness, opts acp.StartOpts,
 ) []compozyconfig.MCPServer {
@@ -176,8 +174,9 @@ func (m *Manager) hostedMCPBudgetedServers(
 		return opts.MCPServers
 	}
 	isClaude := providerexec.IsClaudeAgentBridge(opts.Command)
-	isNativeAgy := compozyconfig.IsNativeAgyACPCommand(opts.Command)
-	if !isNativeAgy && (!isClaude || m.hostedMCPToolListThreshold <= 0) {
+	isAgy := compozyconfig.CanonicalProviderName(opts.ProviderName) == "agy" ||
+		compozyconfig.IsNativeAgyACPCommand(opts.Command)
+	if !isAgy && (!isClaude || m.hostedMCPToolListThreshold <= 0) {
 		return opts.MCPServers
 	}
 	index := slices.IndexFunc(opts.MCPServers, func(server compozyconfig.MCPServer) bool {
@@ -188,14 +187,10 @@ func (m *Manager) hostedMCPBudgetedServers(
 	}
 	servers := slices.Clone(opts.MCPServers)
 	args := slices.Clone(servers[index].Args)
-	threshold := m.hostedMCPToolListThreshold
-	if isNativeAgy && threshold <= 0 {
-		threshold = defaultAgyHostedMCPToolListThreshold
+	if m.hostedMCPToolListThreshold > 0 {
+		args = append(args, toolmeta.HostedToolListThresholdFlag, strconv.Itoa(m.hostedMCPToolListThreshold))
 	}
-	if threshold > 0 {
-		args = append(args, toolmeta.HostedToolListThresholdFlag, strconv.Itoa(threshold))
-	}
-	if isNativeAgy {
+	if isAgy {
 		args = append(args, toolmeta.HostedDeferBuiltinsFlag)
 	}
 	servers[index].Args = args

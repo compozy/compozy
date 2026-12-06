@@ -16,46 +16,6 @@ const providerAgy = "agy"
 // session workspace, and CompozyOS owns orchestration through its native tools.
 var agyDisabledTools = []string{"run_workflow"}
 
-// agyVerdictOnlyDisabledTools turns off every Antigravity built-in tool for zero-tool
-// verdict-only heartbeat triage (when check_in_tools is disabled and no MCP servers are
-// attached), so native agy cannot execute unmediated host tools during triage.
-var agyVerdictOnlyDisabledTools = []string{
-	"run_workflow",
-	"run_command",
-	"manage_task",
-	"write_file",
-	"edit_file",
-	"write_to_file",
-	"replace_file_content",
-	"multi_replace_file_content",
-	"read_file",
-	"view_file",
-	"list_dir",
-	"find_by_name",
-	"grep_search",
-	"send_message",
-	"schedule",
-	"invoke_subagent",
-	"define_subagent",
-	"manage_subagents",
-	"swarm",
-	"ask_question",
-	"search_web",
-	"update_steps",
-	"list_resources",
-	"read_resource",
-}
-
-// isNativeAgyVerdictOnlyTriage reports whether opts describes a zero-tool triage session
-// running on the native Antigravity CLI, where disabling every built-in tool and omitting
-// MCP servers enforces verdict-only execution without provider-side permission requests.
-func isNativeAgyVerdictOnlyTriage(opts StartOpts) bool {
-	return opts.ExecutionPolicyValue() == ExecutionPolicyTriage &&
-		!opts.CheckInTools &&
-		len(opts.MCPServers) == 0 &&
-		compozyconfig.IsNativeAgyACPCommand(startCommand(opts))
-}
-
 // ErrNativeAgyToolPolicyUnsupported identifies a host policy the native CLI cannot enforce.
 var ErrNativeAgyToolPolicyUnsupported = errors.New("acp: native Antigravity tool policy unsupported")
 
@@ -74,13 +34,9 @@ func agySessionMeta(opts StartOpts) any {
 		!compozyconfig.IsNativeAgyACPCommand(startCommand(opts)) {
 		return nil
 	}
-	disabled := agyDisabledTools
-	if isNativeAgyVerdictOnlyTriage(opts) {
-		disabled = agyVerdictOnlyDisabledTools
-	}
 	return map[string]any{
 		"antigravity": map[string]any{
-			"disabledTools": append([]string(nil), disabled...),
+			"disabledTools": append([]string(nil), agyDisabledTools...),
 		},
 	}
 }
@@ -89,12 +45,9 @@ func agySessionMeta(opts StartOpts) any {
 // enforce: it executes its own tools without host permission requests, so it can neither
 // ask for nor honor an approval or denial. Approve-all without deny rules keeps the runtime
 // usable; allow rules are accepted there because they never narrow what runs. Promptless
-// inspection, authentication, and zero-tool verdict-only triage stay allowed.
+// inspection or authentication stays allowed.
 func validateNativeAgyToolPolicy(opts StartOpts) error {
 	if opts.Inspection || !compozyconfig.IsNativeAgyACPCommand(startCommand(opts)) {
-		return nil
-	}
-	if isNativeAgyVerdictOnlyTriage(opts) {
 		return nil
 	}
 	permissions := opts.Permissions
@@ -102,6 +55,16 @@ func validateNativeAgyToolPolicy(opts StartOpts) error {
 		permissions = compozyconfig.PermissionModeApproveReads
 	}
 	if permissions != compozyconfig.PermissionModeApproveAll {
+		if opts.ExecutionPolicyValue() == ExecutionPolicyTriage {
+			return fmt.Errorf(
+				"%w: the native Antigravity CLI executes its own tools without host permission requests, "+
+					"so %q permissions cannot be enforced before a tool runs; "+
+					"configure agents.heartbeat.triage_provider with a read-only-capable provider "+
+					"or select a host-mediated Antigravity ACP command",
+				ErrNativeAgyToolPolicyUnsupported,
+				permissions,
+			)
+		}
 		return fmt.Errorf(
 			"%w: the native Antigravity CLI executes its own tools without host permission requests, "+
 				"so %q permissions cannot be enforced before a tool runs; "+

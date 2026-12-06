@@ -326,10 +326,7 @@ func sessionCatalogPageFilters(
 		where = append(where, sessionCatalogBadgeExpression+" IN ("+strings.Join(placeholders, ",")+")")
 	}
 	if query.HideChildren {
-		where, args, err = appendSessionHideChildrenFilter(where, args, query.ExcludeHierarchyParentIDs)
-		if err != nil {
-			return nil, nil, err
-		}
+		where = append(where, "NOT "+sessionCatalogHierarchyChildExpression)
 	}
 	if len(query.Columns) > 0 {
 		placeholders := make([]string, len(query.Columns))
@@ -370,46 +367,6 @@ func sessionCatalogPageFilters(
 		return nil, nil, err
 	}
 	return where, args, nil
-}
-
-func appendSessionHideChildrenFilter(
-	where []string,
-	args []any,
-	excludedParentIDs []string,
-) ([]string, []any, error) {
-	normalized := make([]string, 0, len(excludedParentIDs))
-	seen := make(map[string]struct{}, len(excludedParentIDs))
-	for _, value := range excludedParentIDs {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		normalized = append(normalized, value)
-	}
-	if len(normalized) == 0 {
-		return append(where, "NOT "+sessionCatalogHierarchyChildExpression), args, nil
-	}
-	if len(normalized) == 1 {
-		where = append(
-			where,
-			"(NOT "+sessionCatalogHierarchyChildExpression+" OR COALESCE(parent_session_id, '') = ?)",
-		)
-		return where, append(args, normalized[0]), nil
-	}
-	encoded, err := json.Marshal(normalized)
-	if err != nil {
-		return nil, nil, fmt.Errorf("store: encode excluded hierarchy parents: %w", err)
-	}
-	where = append(
-		where,
-		"(NOT "+sessionCatalogHierarchyChildExpression+
-			" OR COALESCE(parent_session_id, '') IN (SELECT CAST(value AS TEXT) FROM json_each(?)))",
-	)
-	return where, append(args, string(encoded)), nil
 }
 
 func appendSessionArchiveFilter(

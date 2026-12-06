@@ -102,6 +102,7 @@ export function useSettingsAttentionPage(): SettingsAttentionPageModel {
     }
     if (permissionRequestRef.current) return;
     permissionRequestRef.current = true;
+    const baseRevision = query.data?.revision;
     setRequestingSystemPermission(true);
     void requestSystemNotifications()
       .then(state => {
@@ -110,10 +111,7 @@ export function useSettingsAttentionPage(): SettingsAttentionPageModel {
         if (state === "granted") {
           mutation.mutate(
             {
-              body: withExpectedRevision(
-                { config: { ...channels, system: true } },
-                query.data?.revision
-              ),
+              body: withExpectedRevision({ config: { ...channels, system: true } }, baseRevision),
               filter,
             },
             {

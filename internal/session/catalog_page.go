@@ -336,13 +336,9 @@ func sessionCatalogPageQuery(
 		Limit:                     normalized.Limit + 1,
 		After:                     after,
 		ExcludeIDs:                excludedIDs,
-		ExcludeSessionTypes:       nil,
 		ExcludeSpawnRoles:         []string{SpawnRoleAutoTitle},
 		ExcludeFinishedAutomation: normalized.ExcludeFinishedAutomation,
 		ExcludeAutomation:         normalized.ExcludeAutomation,
-	}
-	if normalized.ExcludeInstanceMain && len(normalized.InstanceMainIDs) > 0 {
-		query.ExcludeHierarchyParentIDs = normalized.InstanceMainIDs
 	}
 	if normalized.SessionType == "" {
 		query.ExcludeVerdictOnly = true

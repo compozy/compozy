@@ -190,6 +190,40 @@ describe("window-manager layouts API", () => {
     await expect(updateWindowManagerSettings(config)).rejects.toThrow("Config write failed");
   });
 
+  it("Should forward expected_revision, return revision, and surface 409 settings_stale on Layouts save", async () => {
+    const config = parseSettingsWindowManagerSection(settingsWindowManagerSectionFixture).config;
+    apiMocks.fetch.mockResolvedValueOnce(
+      jsonResponse({
+        ...settingsWindowManagerSectionFixture,
+        revision: "sha256:wm-rev-2",
+        apply: receipt,
+      })
+    );
+    const saved = await updateWindowManagerSettings(config, undefined, "sha256:wm-rev-1");
+    expect(JSON.parse(apiMocks.fetch.mock.calls[0]?.[1].body)).toMatchObject({
+      expected_revision: "sha256:wm-rev-1",
+    });
+    expect(saved.revision).toBe("sha256:wm-rev-2");
+
+    apiMocks.fetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: "settings_stale",
+          error: "Settings changed since you last loaded this section.",
+          current_revision: "sha256:wm-rev-3",
+        }),
+        { status: 409, headers: { "content-type": "application/json" } }
+      )
+    );
+    await expect(
+      updateWindowManagerSettings(config, undefined, "sha256:wm-rev-1")
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "settings_stale",
+      currentRevision: "sha256:wm-rev-3",
+    });
+  });
+
   it("Should derive the exported document and revision from one snapshot response", async () => {
     apiMocks.fetch.mockResolvedValueOnce(jsonResponse(windowManagerSnapshotFixture));
 

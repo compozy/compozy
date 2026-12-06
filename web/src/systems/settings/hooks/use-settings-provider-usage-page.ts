@@ -87,11 +87,14 @@ export function useSettingsProviderUsagePage() {
   const profile = useProfileReadScope().destination;
   const catalogNames = useUsageCatalogNames(profile);
   const page = useSettingsPage({ currentSlug: "provider-usage" });
-  const [draftOverride, setDraftOverride] = useState<ProviderUsageSettingsConfig | null>(null);
+  const [draftState, setDraftState] = useState<{
+    draft: ProviderUsageSettingsConfig;
+    baseRevision: string | undefined;
+  } | null>(null);
   const [lastAppliedLabel, setLastAppliedLabel] = useState<string | null>(null);
 
   const envelope = query.data ?? null;
-  const draft = draftOverride ?? envelope?.config ?? null;
+  const draft = draftState?.draft ?? envelope?.config ?? null;
   const isDirty =
     envelope !== null && draft !== null && !sameProviderUsageConfig(envelope.config, draft);
 
@@ -104,7 +107,7 @@ export function useSettingsProviderUsagePage() {
       },
       {
         onSuccess: result => {
-          setDraftOverride(null);
+          setDraftState(null);
           setLastAppliedLabel(
             result.restart_required
               ? "Saved · restart required to apply"
@@ -126,7 +129,11 @@ export function useSettingsProviderUsagePage() {
     envelope,
     draft,
     providers: usageProviders(providersQuery.data?.providers ?? [], draft, catalogNames),
-    setDraft: (next: ProviderUsageSettingsConfig) => setDraftOverride(next),
+    setDraft: (next: ProviderUsageSettingsConfig) =>
+      setDraftState(current => ({
+        draft: next,
+        baseRevision: current === null ? envelope?.revision : current.baseRevision,
+      })),
     isDirty,
     isSaving: mutation.isPending,
     isSaveConflict: isSettingsStaleError(mutation.error),
@@ -135,11 +142,11 @@ export function useSettingsProviderUsagePage() {
     lastAppliedLabel,
     restart: page.restart,
     handleReset: () => {
-      setDraftOverride(null);
+      setDraftState(null);
       mutation.reset();
     },
     handleReloadLatest: () => {
-      setDraftOverride(null);
+      setDraftState(null);
       mutation.reset();
       void query.refetch();
     },
@@ -149,11 +156,16 @@ export function useSettingsProviderUsagePage() {
         ? mutation.error.currentRevision
         : undefined;
       void query.refetch().then(result => {
-        submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+        const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
+        setDraftState(current =>
+          current === null ? current : { ...current, baseRevision: nextRevision }
+        );
+        submitSave(nextRevision);
       });
     },
     handleRetry: () => void query.refetch(),
     handleRetryProviders: () => void providersQuery.refetch(),
-    handleSave: () => submitSave(envelope?.revision),
+    handleSave: () =>
+      submitSave(draftState !== null ? draftState.baseRevision : envelope?.revision),
   };
 }

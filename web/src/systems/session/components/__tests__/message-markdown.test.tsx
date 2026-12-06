@@ -16,6 +16,7 @@ vi.mock("@/lib/utils", () => ({
   cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
 }));
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { filesAppPlace, filesAppRequestTarget } from "@/systems/files";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import type { CompozyShellBridge, OpenInEditorResult } from "@/systems/os/lib/desktop-shell-bridge";
@@ -642,6 +643,105 @@ describe("MessageMarkdown file paths", () => {
       client
     );
     expect(screen.getByRole("button", { name: "Open notes.md in Files" })).toBeInTheDocument();
+  });
+
+  // Issue #2154 (remote peer). Invariant: path flavor follows the session's target computer, not
+  // the local controller's platform or local daemon identity.
+  it("Should resolve remote peer transcripts using the target computer OS and metadata", () => {
+    const winPeerId = "comp-win-peer";
+    stubShell("linux");
+    const linuxControllerClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    linuxControllerClient.setQueryData(statusKeys.identity(), {
+      schema_version: 1,
+      daemon: {
+        pid: 1,
+        started_at: "2026-01-01T00:00:00Z",
+        http_host: "127.0.0.1",
+        http_port: 9090,
+        user_home_dir: "/home/linux",
+        os: "linux",
+        version: "0.9.0",
+      },
+    });
+    linuxControllerClient.setQueryData(statusKeys.identity(winPeerId), {
+      schema_version: 1,
+      daemon: {
+        pid: 2,
+        started_at: "2026-01-01T00:00:00Z",
+        http_host: "127.0.0.1",
+        http_port: 9090,
+        user_home_dir: "C:\\Users\\win",
+        os: "windows",
+        version: "0.9.0",
+      },
+    });
+    linuxControllerClient.setQueryData(workspaceKeys.forComputer(winPeerId).detail(WS), {
+      workspace: { id: WS, root_dir: "C:\\Users\\win\\repo" },
+    });
+    linuxControllerClient.setQueryData(sessionKeys.forComputer(winPeerId).detail(WS, SID), {
+      id: SID,
+      workspace_id: WS,
+      working_dir: "C:\\Users\\win\\repo",
+    });
+
+    const remoteWin = renderTranscript(
+      <ComputerScopeContext value={winPeerId}>
+        <MessageMarkdown openPaths content={"Open [a.ts](C:\\Users\\win\\repo\\src\\a.ts:9)."} />
+      </ComputerScopeContext>,
+      linuxControllerClient
+    );
+    expect(
+      within(remoteWin.container).getByRole("button", { name: "Open a.ts in Files" })
+    ).toBeInTheDocument();
+    remoteWin.unmount();
+
+    const linuxPeerId = "comp-linux-peer";
+    stubShell("win32");
+    const winControllerClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    winControllerClient.setQueryData(statusKeys.identity(), {
+      schema_version: 1,
+      daemon: {
+        pid: 1,
+        started_at: "2026-01-01T00:00:00Z",
+        http_host: "127.0.0.1",
+        http_port: 9090,
+        user_home_dir: "C:\\Users\\win",
+        os: "windows",
+        version: "0.9.0",
+      },
+    });
+    winControllerClient.setQueryData(statusKeys.identity(linuxPeerId), {
+      schema_version: 1,
+      daemon: {
+        pid: 3,
+        started_at: "2026-01-01T00:00:00Z",
+        http_host: "127.0.0.1",
+        http_port: 9090,
+        user_home_dir: "/home/linux",
+        os: "linux",
+        version: "0.9.0",
+      },
+    });
+    winControllerClient.setQueryData(workspaceKeys.forComputer(linuxPeerId).detail(WS), {
+      workspace: { id: WS, root_dir: "/srv/repo" },
+    });
+    winControllerClient.setQueryData(sessionKeys.forComputer(linuxPeerId).detail(WS, SID), {
+      id: SID,
+      workspace_id: WS,
+      working_dir: "/srv/repo",
+    });
+
+    const remoteLinux = renderTranscript(
+      <ComputerScopeContext value={linuxPeerId}>
+        <MessageMarkdown openPaths content={"See `C:\\Users\\a\\b.txt` on a Linux peer."} />
+      </ComputerScopeContext>,
+      winControllerClient
+    );
+    expect(within(remoteLinux.container).queryByRole("button")).toBeNull();
   });
 
   it("Should leave non-path inline code unchanged on desktop", () => {

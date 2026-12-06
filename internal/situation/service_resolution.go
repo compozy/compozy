@@ -19,7 +19,6 @@ import (
 
 func (s *Service) resolveWorkspace(
 	ctx context.Context,
-	scope workspacepkg.ScopeKind,
 	profileID string,
 	workspaceID string,
 	rootDir string,
@@ -36,7 +35,7 @@ func (s *Service) resolveWorkspace(
 	// User-scoped sessions (such as global always-on instances) have no workspace ID
 	// and carry the user's home directory as rootDir. Never resolve that path as a
 	// workspace, which logs workspace.resolve.error on every scheduler tick.
-	if workspaceID == "" && (scope == workspacepkg.ScopeUser || (scope != workspacepkg.ScopeWorkspace && profileID != "")) {
+	if workspaceID == "" && profileID != "" {
 		if resolver := s.workspaceResolverValue(); resolver != nil && profileID != "" {
 			if userResolver, ok := resolver.(workspacepkg.UserRuntimeResolver); ok {
 				resolved, err := userResolver.ResolveUser(ctx, profileID)

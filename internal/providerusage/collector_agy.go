@@ -247,7 +247,10 @@ func (c *AgyCollector) assist(ctx context.Context, token string) (string, string
 	} else if assist.Current != nil {
 		plan = cmp.Or(assist.Current.Name, assist.Current.ID)
 	}
-	project, _ := geminiProject(assist.Project)
+	project, projectErr := geminiProject(assist.Project)
+	if projectErr != nil {
+		project = ""
+	}
 	return plan, strings.TrimSpace(project)
 }
 
@@ -268,6 +271,7 @@ type agyAvailableModelsResponse struct {
 
 func (resp agyAvailableModelsResponse) geminiWindows() ([]Window, error) {
 	windows := map[string]Window{}
+	sawMalformed := false
 	for modelID, model := range resp.Models {
 		if model.Disabled || model.IsInternal || !isAgyGeminiModel(modelID, model) {
 			continue
@@ -277,7 +281,8 @@ func (resp agyAvailableModelsResponse) geminiWindows() ([]Window, error) {
 		}
 		remaining := *model.QuotaInfo.Remaining
 		if !validCollectorPercent(remaining) || remaining > 1 {
-			return nil, NewUsageError(ErrorCodeParseError, agyLabel)
+			sawMalformed = true
+			continue
 		}
 		slug := strings.Trim(collectorModelSlug.ReplaceAllString(strings.ToLower(modelID), "-"), "-")
 		if slug == "" {
@@ -297,6 +302,9 @@ func (resp agyAvailableModelsResponse) geminiWindows() ([]Window, error) {
 		}
 	}
 	if len(windows) == 0 {
+		if sawMalformed {
+			return nil, NewUsageError(ErrorCodeParseError, agyLabel)
+		}
 		return nil, nil
 	}
 	result := make([]Window, 0, len(windows))
@@ -336,11 +344,11 @@ func (c *AgyCollector) geminiWindows(ctx context.Context, token, project string)
 	modelsErr := c.post(ctx, "/v1internal:fetchAvailableModels", token, body, &available)
 	if modelsErr == nil {
 		windows, parseErr := available.geminiWindows()
-		if parseErr != nil {
-			return nil, parseErr
-		}
 		if len(windows) > 0 {
 			return windows, nil
+		}
+		if parseErr != nil {
+			modelsErr = parseErr
 		}
 	}
 	if project == "" {

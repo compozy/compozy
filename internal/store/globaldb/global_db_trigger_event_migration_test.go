@@ -105,7 +105,7 @@ func TestGlobalDBTriggerEventHardCutMigration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("OpenSQLiteDatabase(v59 prefix) error = %v", err)
 			}
-			ctx := t.Context()
+			ctx := globalMigrationTestContext(t)
 			seedTriggerEventHardCutFixture(ctx, t, prefixDB)
 			if err := applyGlobalMigrationPrefix(
 				t,
@@ -429,7 +429,6 @@ func TestGlobalDBMemoryTriggerRetirementMigration(t *testing.T) {
 		"Should retire memory triggers and owned resources while preserving supported triggers and history",
 		func(t *testing.T) {
 			t.Parallel()
-			ctx := t.Context()
 			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 			prior, err := openGlobalMigrationPrefixDatabase(
 				t,
@@ -439,6 +438,7 @@ func TestGlobalDBMemoryTriggerRetirementMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx := globalMigrationTestContext(t)
 			for _, id := range []string{"retired-trigger", "kept-trigger"} {
 				event := "memory.consolidated"
 				if id == "kept-trigger" {

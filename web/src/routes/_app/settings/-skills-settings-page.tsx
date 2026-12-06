@@ -192,11 +192,14 @@ function SkillsDisabledPolicy({ page, envelope, draft }: LoadedSkillsProps) {
             controlTestIdPrefix="settings-page-skills-disabled"
             testId="settings-page-skills-disabled-controls"
             saveLabel="Apply now"
+            isConflict={page.isDisabledConflict}
             isDirty={page.isDisabledDirty}
             isSaving={page.isSavingDisabled}
             error={page.saveDisabledError}
             warnings={page.disabledWarnings}
             lastAppliedLabel={page.lastDisabledLabel}
+            onReapply={page.handleReapplyDisabled}
+            onReload={page.handleReloadDisabled}
             onSave={page.handleSaveDisabled}
             onReset={page.handleResetDisabled}
           />

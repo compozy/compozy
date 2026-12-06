@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -131,17 +133,21 @@ func isBootstrapScriptShim(path string) bool {
 	}
 }
 
-// pathRuntimeAcceptable checks whether an unowned PATH candidate satisfies the desktop
-// minimum runtime constraint and is not older than the bundled runtime. Any probe failure
-// or version mismatch causes desktop bootstrap to provision its bundled runtime instead.
-func (e *bootstrapExecution) pathRuntimeAcceptable(candidatePath string) bool {
+func (e *bootstrapExecution) probeRuntimeVersion(candidatePath string) (string, error) {
 	probe := e.deps.probeBootstrapRuntimeVersion
 	if probe == nil {
 		probe = defaultProbeBootstrapRuntimeVersion
 	}
 	probeCtx, cancel := context.WithTimeout(e.cmd.Context(), bootstrapVersionProbeTimeout)
 	defer cancel()
-	versionText, err := probe(probeCtx, candidatePath)
+	return probe(probeCtx, candidatePath)
+}
+
+// pathRuntimeAcceptable checks whether an unowned PATH candidate satisfies the desktop
+// minimum runtime constraint. Any probe failure or version mismatch causes desktop
+// bootstrap to provision its bundled runtime instead.
+func (e *bootstrapExecution) pathRuntimeAcceptable(candidatePath string) bool {
+	versionText, err := e.probeRuntimeVersion(candidatePath)
 	if err != nil {
 		return false
 	}
@@ -155,14 +161,26 @@ func (e *bootstrapExecution) pathRuntimeAcceptable(candidatePath string) bool {
 			return false
 		}
 	}
-	if bootstrapRuntimeIsNewer(e.runtimeVersion, candidate.Original()) {
-		return false
-	}
 	return true
 }
 
+// validateUnownedInstalledRuntime prevents launching an operator-managed binary at the
+// standard installation path when it violates --minimum-runtime, without overwriting a
+// binary the desktop app does not own.
+func (e *bootstrapExecution) validateUnownedInstalledRuntime(installedPath string) error {
+	versionText, err := e.probeRuntimeVersion(installedPath)
+	if err != nil {
+		return nil
+	}
+	return validateBootstrapCompatibility(
+		DaemonStatus{Version: versionText},
+		e.options.minimumRuntime,
+		"",
+	)
+}
+
 func defaultProbeBootstrapRuntimeVersion(ctx context.Context, binaryPath string) (string, error) {
-	for _, args := range [][]string{{"version", "--json"}, {"--version"}} {
+	for _, args := range [][]string{{versionKey, "--json"}, {"--version"}} {
 		cmd := exec.CommandContext(ctx, binaryPath, args...)
 		output, err := cmd.Output()
 		if err != nil {
@@ -223,17 +241,13 @@ func enrichBootstrapStartFailure(
 }
 
 func readBootstrapStdioTail(homePaths compozyconfig.HomePaths) string {
-	logPath := daemonStdioLogPath(homePaths)
-	data, err := os.ReadFile(logPath)
+	data, err := readFileTail(daemonStdioLogPath(homePaths), bootstrapStdioTailMaxBytes)
 	if err != nil {
 		return ""
 	}
 	trimmed := strings.TrimSpace(string(data))
 	if trimmed == "" {
 		return ""
-	}
-	if len(trimmed) > bootstrapStdioTailMaxBytes {
-		trimmed = trimmed[len(trimmed)-bootstrapStdioTailMaxBytes:]
 	}
 	lines := strings.Split(trimmed, "\n")
 	if len(lines) > 4 {
@@ -243,4 +257,24 @@ func readBootstrapStdioTail(homePaths compozyconfig.HomePaths) string {
 		lines[i] = strings.TrimSpace(lines[i])
 	}
 	return strings.TrimSpace(strings.Join(lines, " | "))
+}
+
+func readFileTail(path string, maxBytes int64) (data []byte, err error) {
+	file, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
+	info, err := file.Stat()
+	if err != nil || info.Size() == 0 {
+		return nil, err
+	}
+	if offset := info.Size() - maxBytes; offset > 0 {
+		if _, err := file.Seek(offset, io.SeekStart); err != nil {
+			return nil, err
+		}
+	}
+	return io.ReadAll(io.LimitReader(file, maxBytes))
 }

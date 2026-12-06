@@ -17,7 +17,11 @@ import {
 import { useActiveWorkspace } from "@/systems/workspace";
 
 type GeneralConfig = SettingsGeneralSection["config"];
-type GeneralDraftState = { draft: GeneralConfig | null; workspaceKey: string };
+type GeneralDraftState = {
+  draft: GeneralConfig | null;
+  baseRevision: string | undefined;
+  workspaceKey: string;
+};
 
 function releaseSavedDraft(
   current: GeneralDraftState,
@@ -26,7 +30,7 @@ function releaseSavedDraft(
 ): GeneralDraftState {
   // Newer edits and drafts from another workspace still belong to the user.
   return current.workspaceKey === workspaceKey && current.draft === submitted
-    ? { ...current, draft: null }
+    ? { ...current, draft: null, baseRevision: undefined }
     : current;
 }
 
@@ -73,20 +77,25 @@ export function useSettingsGeneralPage() {
 
   const [draftState, setDraftState] = useState<GeneralDraftState>({
     draft: null,
+    baseRevision: undefined,
     workspaceKey: workspaceContextKey,
   });
-  const draft =
-    draftState.workspaceKey === workspaceContextKey
-      ? (draftState.draft ?? envelope?.config ?? null)
-      : (envelope?.config ?? null);
+  const sameWorkspaceDraft = draftState.workspaceKey === workspaceContextKey;
+  const draft = sameWorkspaceDraft
+    ? (draftState.draft ?? envelope?.config ?? null)
+    : (envelope?.config ?? null);
+  const draftBaseRevision =
+    sameWorkspaceDraft && draftState.draft !== null ? draftState.baseRevision : envelope?.revision;
   const setDraft = (update: SetStateAction<GeneralConfig | null>) => {
     setDraftState(current => {
-      const currentDraft =
-        current.workspaceKey === workspaceContextKey
-          ? (current.draft ?? envelope?.config ?? null)
-          : (envelope?.config ?? null);
+      const sameWorkspace = current.workspaceKey === workspaceContextKey;
+      const hasDraft = sameWorkspace && current.draft !== null;
+      const currentDraft = hasDraft ? current.draft : (envelope?.config ?? null);
+      const nextDraft = typeof update === "function" ? update(currentDraft) : update;
       return {
-        draft: typeof update === "function" ? update(currentDraft) : update,
+        draft: nextDraft,
+        baseRevision:
+          nextDraft === null ? undefined : hasDraft ? current.baseRevision : envelope?.revision,
         workspaceKey: workspaceContextKey,
       };
     });
@@ -105,9 +114,7 @@ export function useSettingsGeneralPage() {
     envelope && draft ? JSON.stringify(envelope.config) !== JSON.stringify(draft) : false;
 
   const handleReset = () => {
-    if (envelope) {
-      setDraft(envelope.config);
-    }
+    setDraftState({ draft: null, baseRevision: undefined, workspaceKey: workspaceContextKey });
     mutation.reset();
   };
 
@@ -127,11 +134,11 @@ export function useSettingsGeneralPage() {
   };
 
   const handleSave = () => {
-    submitSave(envelope?.revision);
+    submitSave(draftBaseRevision);
   };
 
   const handleReloadLatest = () => {
-    setDraftState({ draft: null, workspaceKey: workspaceContextKey });
+    setDraftState({ draft: null, baseRevision: undefined, workspaceKey: workspaceContextKey });
     mutation.reset();
     void query.refetch();
   };
@@ -142,7 +149,13 @@ export function useSettingsGeneralPage() {
       ? mutation.error.currentRevision
       : undefined;
     void query.refetch().then(result => {
-      submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+      const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
+      setDraftState(current =>
+        current.workspaceKey === workspaceContextKey && current.draft !== null
+          ? { ...current, baseRevision: nextRevision }
+          : current
+      );
+      submitSave(nextRevision);
     });
   };
 

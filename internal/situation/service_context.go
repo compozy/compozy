@@ -31,7 +31,6 @@ func (s *Service) ContextForStartup(
 
 	workspaceSnapshot, err := s.resolveWorkspace(
 		ctx,
-		"",
 		startup.ProfileID,
 		startup.WorkspaceID,
 		startup.Workspace,
@@ -93,7 +92,7 @@ func (s *Service) ContextForSession(
 		return contract.AgentContextPayload{}, err
 	}
 
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, "", info.ProfileID, info.WorkspaceID, info.Workspace, nil)
+	workspaceSnapshot, err := s.resolveWorkspace(ctx, info.ProfileID, info.WorkspaceID, info.Workspace, nil)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -160,7 +159,7 @@ func (s *Service) CapabilitiesForSession(
 	if err := checkContext(ctx); err != nil {
 		return contract.AgentCapabilitySectionPayload{}, err
 	}
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, "", info.ProfileID, info.WorkspaceID, info.Workspace, nil)
+	workspaceSnapshot, err := s.resolveWorkspace(ctx, info.ProfileID, info.WorkspaceID, info.Workspace, nil)
 	if err != nil {
 		return contract.AgentCapabilitySectionPayload{}, err
 	}

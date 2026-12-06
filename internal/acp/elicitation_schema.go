@@ -13,7 +13,11 @@ import (
 // elicitationQuestions renders a provider form as operator questions. Only
 // primitive string fields are representable: a select field becomes a choice
 // question and a plain string becomes a free-text question.
-func elicitationQuestions(message string, schema acpsdk.UnstableElicitationSchema) ([]elicitationQuestion, error) {
+func elicitationQuestions(
+	message string,
+	schema acpsdk.UnstableElicitationSchema,
+	requestMeta map[string]any,
+) ([]elicitationQuestion, error) {
 	if len(schema.Properties) == 0 {
 		return nil, fmt.Errorf("%w: form has no properties", ErrElicitationUnsupported)
 	}
@@ -26,6 +30,7 @@ func elicitationQuestions(message string, schema acpsdk.UnstableElicitationSchem
 	for _, key := range schema.Required {
 		required[key] = struct{}{}
 	}
+	codexForm := elicitationIsCodexForm(requestMeta, schema.Properties)
 	// Pre-index optional Codex user_note companions keyed by their parent questionId.
 	noteCompanions := elicitationNoteCompanions(schema.Properties, required)
 	consumed := make(map[string]struct{}, len(keys))
@@ -65,7 +70,7 @@ func elicitationQuestions(message string, schema acpsdk.UnstableElicitationSchem
 			},
 		}
 		if len(labels) > 0 {
-			pairElicitationCompanion(&rendered, schema.Properties, required, noteCompanions, consumed)
+			pairElicitationCompanion(&rendered, schema.Properties, required, noteCompanions, consumed, codexForm)
 			rendered.question.ChoicesOnly = rendered.customKey == ""
 		}
 		questions = append(questions, rendered)
@@ -78,6 +83,26 @@ func elicitationQuestions(message string, schema acpsdk.UnstableElicitationSchem
 		questions[index].question.Question = elicitationQuestionText(questions[index], single)
 	}
 	return questions, nil
+}
+
+func elicitationIsCodexForm(requestMeta map[string]any, properties map[string]any) bool {
+	if _, ok := requestMeta["codex"].(map[string]any); ok {
+		return true
+	}
+	for _, raw := range properties {
+		property, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		meta, ok := property["_meta"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, ok := meta["codex"].(map[string]any); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // elicitationNoteCompanions maps a parent select property key to its optional
@@ -131,6 +156,7 @@ func pairElicitationCompanion(
 	required map[string]struct{},
 	noteCompanions map[string]string,
 	consumed map[string]struct{},
+	codexForm bool,
 ) {
 	custom := rendered.key + elicitationCustomSuffix
 	if companion, ok := properties[custom].(map[string]any); ok && isPlainStringProperty(companion) {
@@ -139,7 +165,7 @@ func pairElicitationCompanion(
 		return
 	}
 	noteKey := noteCompanions[rendered.key]
-	if noteKey == "" {
+	if noteKey == "" && codexForm {
 		candidate := rendered.key + elicitationNoteSuffix
 		if _, isRequired := required[candidate]; !isRequired {
 			if companion, ok := properties[candidate].(map[string]any); ok && isPlainStringProperty(companion) {

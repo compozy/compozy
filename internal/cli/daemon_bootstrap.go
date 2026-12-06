@@ -208,8 +208,16 @@ func (e *bootstrapExecution) resolveAndStart() error {
 		if replace {
 			resolution = bootstrapResolutionProvision
 		}
-	} else if installed && !owned && runtimePath != e.installedPath && !e.pathRuntimeAcceptable(runtimePath) {
-		resolution = bootstrapResolutionProvision
+	} else if installed && !owned {
+		if runtimePath != e.installedPath {
+			if !e.pathRuntimeAcceptable(runtimePath) {
+				resolution = bootstrapResolutionProvision
+			}
+		} else if err := e.validateUnownedInstalledRuntime(runtimePath); err != nil {
+			return writeBootstrapFailure(
+				e.cmd, bootstrapPhaseResolve, bootstrapProbeListeningUnhealthy, err,
+			)
+		}
 	}
 	if err := provisionBootstrapRuntime(e.cmd, &bootstrapProvisionRequest{
 		resolution:    resolution,

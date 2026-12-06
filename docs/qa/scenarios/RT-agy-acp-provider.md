@@ -180,6 +180,21 @@ Durable source receipts and `native-continuity-verdict.json` are linked from the
 This closes the targeted real-continuity leg; the separate round-2 consent addendum closes the
 authentication leg.
 
+## Hosted MCP core builtin deferral (#1969)
+
+Antigravity enforces a tight tool-definition budget across MCP `tools/list` responses and silently
+drops larger tool schemas when `compozy-hosted-tools` advertises the full 300+ native tool catalog.
+CompozyOS therefore launches the hosted MCP proxy with `--defer-builtins` for both native `agy` and
+standalone `antigravity-acp` routes without overriding `tools.hosted_mcp.tool_list_threshold`:
+
+1. Start an `agy` session (native `agy acp` or standalone `antigravity-acp`).
+2. Confirm the hosted MCP proxy receives `--defer-builtins` while leaving any operator-configured
+   `tools.hosted_mcp.tool_list_threshold` untouched.
+3. Confirm core native tools (`compozy__subagent_delegate`, `compozy__subagent_capabilities`,
+   `compozy__skill_view`, `compozy__tool_search`, `compozy__tool_info`, `compozy__session_prompt`,
+   `compozy__monitor_create`, `compozy__terminal_exec`) are advertised eagerly inside the budget
+   and remain callable without returning "tool is not enabled for server compozy-hosted-tools".
+
 ## Browser management and selection (E2E-003, deterministic peer)
 
 2026-10-16 Task 04 browser check (no Google account; the `agy` overlay points

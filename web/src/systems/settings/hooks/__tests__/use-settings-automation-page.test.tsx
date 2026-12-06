@@ -208,4 +208,60 @@ describe("useSettingsAutomationPage", () => {
       expected_revision: "sha256:rev-2",
     });
   });
+
+  it("Should keep the initial base revision when a background refetch updates the envelope before Save", async () => {
+    vi.mocked(getSettingsAutomation)
+      .mockResolvedValueOnce({ ...automationEnvelope, revision: "sha256:rev-1" })
+      .mockResolvedValueOnce({
+        ...automationEnvelope,
+        revision: "sha256:rev-2",
+        config: { ...automationEnvelope.config, max_concurrent_jobs: 8 },
+      });
+
+    vi.mocked(updateSettingsAutomation).mockResolvedValueOnce({
+      section: "automation",
+      scope: "user",
+      revision: "sha256:rev-3",
+      applied: true,
+      active_config_hash: "sha256:test-active",
+      active_generation: 3,
+      apply_record_id: "cfg_apply_test_3",
+      lifecycle: "live",
+      next_action: "none",
+      restart_required: false,
+      write_target: "global-config",
+    });
+
+    const { queryClient, wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsAutomationPage(), { wrapper });
+
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:rev-1"));
+
+    // First edit captures rev-1 as the draft's base revision.
+    act(() => {
+      result.current.setDraft({
+        ...automationEnvelope.config,
+        default_fire_limit: { max: 12, window: "1m" },
+      });
+    });
+
+    // Background refetch brings rev-2 into Query cache before Save.
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:rev-2"));
+
+    // Save must still submit rev-1 so the server detects the concurrent edit instead of overwriting rev-2.
+    act(() => {
+      result.current.handleSave();
+    });
+    await waitFor(() => expect(updateSettingsAutomation).toHaveBeenCalledTimes(1));
+    expect(updateSettingsAutomation).toHaveBeenCalledWith({
+      config: {
+        ...automationEnvelope.config,
+        default_fire_limit: { max: 12, window: "1m" },
+      },
+      expected_revision: "sha256:rev-1",
+    });
+  });
 });

@@ -73,19 +73,30 @@ export function useSettingsSkillsPage() {
 
   const envelopeKey = envelope ? envelopeScopeKey(envelope) : "pending";
   const baseline = envelope?.config ?? null;
+  const sectionRevision = envelope?.revision;
   const { store: draftLogic } = useStoreBinding(
     envelopeKey,
-    () => settingsSkillsDraftLogic.createStore({ baseline, key: envelopeKey }),
+    () => settingsSkillsDraftLogic.createStore({ baseline, sectionRevision, key: envelopeKey }),
     previous =>
       settingsSkillsDraftLogic.createStore({
         baseline,
+        sectionRevision,
         key: envelopeKey,
         previous: previous.getSnapshot().context,
       }),
-    current => shouldRebindSkillsDraft(current.store.getSnapshot().context, baseline, envelopeKey)
+    current =>
+      shouldRebindSkillsDraft(
+        current.store.getSnapshot().context,
+        baseline,
+        envelopeKey,
+        sectionRevision
+      )
   );
   const draftFlow = useSelector(draftLogic, snapshot => snapshot.context);
   const draft = draftFlow.draft;
+  const draftBaseRevision = draftFlow.hasDraftBaseRevision
+    ? draftFlow.draftBaseRevision
+    : envelope?.revision;
   const setDraft = (update: SkillsDraftUpdate) => {
     draftLogic.trigger.draftChanged({ update });
   };
@@ -105,6 +116,7 @@ export function useSettingsSkillsPage() {
   const handleResetDisabled = () => {
     if (!envelope || !draft || isRepositoryProfile) return;
     setDraft({ ...draft, disabled_skills: [...(envelope.config.disabled_skills ?? [])] });
+    disabledMutation.reset();
   };
 
   const handleResetPolicy = () => {
@@ -113,18 +125,42 @@ export function useSettingsSkillsPage() {
     policyMutation.reset();
   };
 
-  const handleSaveDisabled = () => {
+  const submitSaveDisabled = (expectedRevision: string | undefined) => {
     if (!envelope || !draft || isRepositoryProfile) return;
     const config = skillsDisabledConfig(envelope.config, draft);
     draftLogic.trigger.saveRequested({
       baseline: config,
       execute: () =>
         disabledMutation.mutateAsync({
-          body: withExpectedRevision({ config }, envelope.revision),
+          body: withExpectedRevision({ config }, expectedRevision),
           filter: scope.filter,
         }),
       kind: "disabled",
       label: "Saved · applied immediately",
+    });
+  };
+
+  const handleSaveDisabled = () => {
+    submitSaveDisabled(draftBaseRevision);
+  };
+
+  const handleReloadDisabled = () => {
+    disabledMutation.reset();
+    void query.refetch().then(result => {
+      const latest = result.data?.config ?? envelope?.config;
+      if (latest && draft) {
+        setDraft({ ...draft, disabled_skills: [...(latest.disabled_skills ?? [])] });
+      }
+    });
+  };
+
+  const handleReapplyDisabled = () => {
+    if (!envelope || !draft || isRepositoryProfile) return;
+    const fallbackRevision = isSettingsStaleError(disabledMutation.error)
+      ? disabledMutation.error.currentRevision
+      : undefined;
+    void query.refetch().then(result => {
+      submitSaveDisabled(result.data?.revision ?? fallbackRevision ?? envelope.revision);
     });
   };
 
@@ -144,7 +180,7 @@ export function useSettingsSkillsPage() {
   };
 
   const handleSavePolicy = () => {
-    submitSavePolicy(envelope?.revision);
+    submitSavePolicy(draftBaseRevision);
   };
 
   const handleReloadPolicy = () => {
@@ -179,11 +215,13 @@ export function useSettingsSkillsPage() {
   const sources = useSettingsSkillSources({
     envelope,
     draft,
+    expectedRevision: draftBaseRevision,
     filter: scope.filter,
     scopeKey: scope.scopeKey,
     isSaving: draftFlow.pending.sources !== null,
     lastLabel: labelFor("sources"),
     onDraftChange: setDraft,
+    onRefetch: () => query.refetch(),
     onSaveRequested: request => draftLogic.trigger.saveRequested({ ...request, kind: "sources" }),
   });
 
@@ -198,6 +236,8 @@ export function useSettingsSkillsPage() {
     isDisabledDirty,
     isPolicyDirty,
     handleResetDisabled,
+    handleReloadDisabled,
+    handleReapplyDisabled,
     handleResetPolicy,
     handleReloadPolicy,
     handleReapplyPolicy,
@@ -205,6 +245,7 @@ export function useSettingsSkillsPage() {
     handleSavePolicy,
     isSavingDisabled: draftFlow.pending.disabled !== null,
     isSavingPolicy: draftFlow.pending.policy !== null,
+    isDisabledConflict: isSettingsStaleError(disabledMutation.error),
     isPolicyConflict: isSettingsStaleError(policyMutation.error),
     saveDisabledError: errorMessage(disabledMutation.error),
     savePolicyError: errorMessage(policyMutation.error),

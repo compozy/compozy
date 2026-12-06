@@ -560,6 +560,49 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 			t.Fatalf("none-of-the-above result = %#v prompts=%#v", accept2, prompts)
 		}
 	})
+
+	t.Run("Should keep independent optional _note fields on non-Codex forms", func(t *testing.T) {
+		t.Parallel()
+
+		genericParams := json.RawMessage(`{
+			"sessionId":"sess-direct",
+			"mode":"form",
+			"message":"Decision review",
+			"requestedSchema":{"type":"object","required":["decision"],"properties":{
+				"decision":{
+					"type":"string",
+					"description":"Approve release?",
+					"oneOf":[
+						{"const":"approve","title":"Approve"},
+						{"const":"hold","title":"Hold"}
+					]
+				},
+				"decision_note":{
+					"type":"string",
+					"description":"Why did you choose this?"
+				}
+			}}
+		}`)
+		proc := newElicitationTestProcess(t)
+		var prompts []toolspkg.ClarifyQuestion
+		proc.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+			prompts = append(prompts, q)
+			if len(prompts) == 1 {
+				return toolspkg.ClarifyAnswer{Choice: new(0)}, nil
+			}
+			return toolspkg.ClarifyAnswer{Text: "All checks green"}, nil
+		}
+		res, reqErr := proc.handleCreateElicitation(t.Context(), genericParams)
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		accept := res.(acpsdk.UnstableCreateElicitationResponse).Accept
+		if accept == nil || len(prompts) != 2 || !prompts[0].ChoicesOnly ||
+			accept.Content["decision"] != "approve" ||
+			accept.Content["decision_note"] != "All checks green" {
+			t.Fatalf("generic form result = %#v prompts=%#v", accept, prompts)
+		}
+	})
 }
 
 func cancelTurnOnClarification(t *testing.T, proc *AgentProcess) {

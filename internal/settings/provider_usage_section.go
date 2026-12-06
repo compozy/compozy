@@ -26,7 +26,7 @@ func (s *service) updateProviderUsageSection(ctx context.Context, req SectionUpd
 		return MutationResult{}, validationError(err)
 	}
 	changed := diffProviderUsageSettings(cfg.ProviderUsage, desired)
-	return s.updateConfigSection(req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
+	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
 		return applyProviderUsageSettings(editor, desired)
 	})
 }

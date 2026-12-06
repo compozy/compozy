@@ -84,7 +84,7 @@ func (p *AgentProcess) handleCreateElicitation(
 	if strings.TrimSpace(request.Mode) != elicitationModeForm {
 		return p.declineElicitation(ctx, "unsupported_mode", nil), nil
 	}
-	questions, err := elicitationQuestions(request.Message, request.RequestedSchema)
+	questions, err := elicitationQuestions(request.Message, request.RequestedSchema, request.Meta)
 	if err != nil {
 		return p.declineElicitation(ctx, "unsupported_form", err), nil
 	}
@@ -120,7 +120,7 @@ func (p *AgentProcess) askElicitationQuestions(
 ) ([]toolspkg.ClarifyAnswer, string) {
 	asker := p.elicitationAsker
 	if asker == nil {
-		p.logElicitation(ctx, slog.LevelInfo, "elicitation.declined", "unavailable")
+		p.logElicitation(ctx, "elicitation.declined", "unavailable")
 		return nil, elicitationOutcomeDecline
 	}
 	askCtx, cancel := p.elicitationContext(ctx, async)
@@ -133,7 +133,7 @@ func (p *AgentProcess) askElicitationQuestions(
 		}
 		if err != nil {
 			outcome := p.elicitationErrorOutcome(ctx, askCtx, err)
-			p.logElicitation(ctx, slog.LevelInfo, "elicitation.declined", outcome, "error", err)
+			p.logElicitation(ctx, "elicitation.declined", outcome, "error", err)
 			return nil, outcome
 		}
 		// When the operator picks the catch-all option (e.g., "None of the above")
@@ -147,7 +147,7 @@ func (p *AgentProcess) askElicitationQuestions(
 			}
 			if noteErr != nil {
 				outcome := p.elicitationErrorOutcome(ctx, askCtx, noteErr)
-				p.logElicitation(ctx, slog.LevelInfo, "elicitation.declined", outcome, "error", noteErr)
+				p.logElicitation(ctx, "elicitation.declined", outcome, "error", noteErr)
 				return nil, outcome
 			}
 			answer.Text = strings.TrimSpace(noteAnswer.Text)
@@ -203,7 +203,7 @@ func (p *AgentProcess) elicitationErrorOutcome(ctx, askCtx context.Context, err 
 // declineElicitation answers decline and records why the operator never saw
 // the form or could not answer it.
 func (p *AgentProcess) declineElicitation(ctx context.Context, reason string, cause error) any {
-	p.logElicitation(ctx, slog.LevelInfo, "elicitation.declined", reason, "error", cause)
+	p.logElicitation(ctx, "elicitation.declined", reason, "error", cause)
 	return p.elicitationOutcome(ctx, elicitationOutcomeDecline)
 }
 
@@ -222,12 +222,12 @@ func (p *AgentProcess) elicitationOutcome(ctx context.Context, outcome string) a
 
 // logElicitation records one elicitation outcome with the session ids and a
 // stable reason for operators reading daemon logs.
-func (p *AgentProcess) logElicitation(ctx context.Context, level slog.Level, message, reason string, attrs ...any) {
+func (p *AgentProcess) logElicitation(ctx context.Context, message, reason string, attrs ...any) {
 	logger := p.logger
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger.Log(ctx, level, message, append([]any{
+	logger.Log(ctx, slog.LevelInfo, message, append([]any{
 		"session_id", p.compozySessionID,
 		"acp_session_id", string(p.boundSessionRoute()),
 		"reason", reason,

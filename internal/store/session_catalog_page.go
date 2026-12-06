@@ -93,21 +93,20 @@ type SessionCatalogPageQuery struct {
 	ParentSessionID string
 	RootSessionID   string
 	// ExcludeRootSessionID leaves out that session and every session rooted at it.
-	ExcludeRootSessionID      string
-	LineageKind               LineageKind
-	SearchFields              string
-	Search                    string
-	Badges                    []string
-	Archive                   SessionArchiveFilter
-	Later                     SessionLaterFilter
-	Pinned                    SessionPinnedFilter
-	Sort                      string
-	Limit                     int
-	After                     *SessionCatalogPosition
-	ExcludeIDs                []string
-	ExcludeHierarchyParentIDs []string
-	ExcludeSessionTypes       []string
-	ExcludeSpawnRoles         []string
+	ExcludeRootSessionID string
+	LineageKind          LineageKind
+	SearchFields         string
+	Search               string
+	Badges               []string
+	Archive              SessionArchiveFilter
+	Later                SessionLaterFilter
+	Pinned               SessionPinnedFilter
+	Sort                 string
+	Limit                int
+	After                *SessionCatalogPosition
+	ExcludeIDs           []string
+	ExcludeSessionTypes  []string
+	ExcludeSpawnRoles    []string
 }
 
 // Validate ensures the durable query is bounded and its anchor is usable.

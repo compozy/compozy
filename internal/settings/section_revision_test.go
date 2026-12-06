@@ -1,12 +1,30 @@
 package settings
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
+
+func testSectionRevisionService(t *testing.T, homePaths compozyconfig.HomePaths) Service {
+	t.Helper()
+	db, err := openSettingsTestGlobalDB(t.Context(), t, homePaths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := db.Close(context.Background()); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	return testService(t, homePaths, Dependencies{
+		ApplyRecords: NewConfigApplyRecordRepository(db.DB(), nil),
+	})
+}
 
 // Invariant: section revisions detect concurrent and cross-section inherited-state changes
 // before any disk write occurs, while omitting expected_revision stays accepted for compatibility.
@@ -17,7 +35,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		homePaths := testHomePaths(t)
-		svc := testService(t, homePaths, Dependencies{})
+		svc := testSectionRevisionService(t, homePaths)
 
 		firstRead, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
 		if err != nil {
@@ -46,7 +64,11 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 			t.Fatalf("ApplySection(writer A) error = %v", err)
 		}
 		if applyA.Revision == "" || applyA.Revision == firstRead.Revision {
-			t.Fatalf("writer A revision = %q, want updated revision distinct from %q", applyA.Revision, firstRead.Revision)
+			t.Fatalf(
+				"writer A revision = %q, want updated revision distinct from %q",
+				applyA.Revision,
+				firstRead.Revision,
+			)
 		}
 
 		// Writer B attempts to save with the stale revision.
@@ -57,8 +79,8 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 			ExpectedRevision: firstRead.Revision,
 			Automation:       &writerB,
 		})
-		var stale *StaleRevisionError
-		if !errors.As(err, &stale) {
+		stale, ok := errors.AsType[*StaleRevisionError](err)
+		if !ok {
 			t.Fatalf("ApplySection(writer B) error = %v, want *StaleRevisionError", err)
 		}
 		if !errors.Is(err, ErrConflict) {
@@ -83,7 +105,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		ctx := t.Context()
 		homePaths := testHomePaths(t)
 		writeFile(t, homePaths.ConfigFile, "[defaults]\ntimezone = \"UTC\"\n")
-		svc := testService(t, homePaths, Dependencies{})
+		svc := testSectionRevisionService(t, homePaths)
 
 		automationBefore, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
 		if err != nil {
@@ -116,8 +138,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 			ExpectedRevision: automationBefore.Revision,
 			Automation:       &staleAutomation,
 		})
-		var stale *StaleRevisionError
-		if !errors.As(err, &stale) {
+		if _, ok := errors.AsType[*StaleRevisionError](err); !ok {
 			t.Fatalf("ApplySection(stale automation) error = %v, want *StaleRevisionError", err)
 		}
 
@@ -127,10 +148,110 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		}
 		if !automationAfter.Automation.Config.TimezoneInherited ||
 			automationAfter.Automation.Config.Timezone != "America/Sao_Paulo" {
-			t.Fatalf("automation timezone = (%q, inherited=%v), want (America/Sao_Paulo, true)",
+			t.Fatalf(
+				"automation timezone = (%q, inherited=%v), want (America/Sao_Paulo, true)",
 				automationAfter.Automation.Config.Timezone,
 				automationAfter.Automation.Config.TimezoneInherited,
 			)
+		}
+	})
+
+	t.Run("Should keep persona revision valid when general timezone changes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, "[defaults]\ntimezone = \"UTC\"\n")
+		svc := testSectionRevisionService(t, homePaths)
+
+		personaBefore, err := svc.GetSection(ctx, SectionRequest{Section: SectionPersona})
+		if err != nil {
+			t.Fatalf("GetSection(persona before) error = %v", err)
+		}
+		generalBefore, err := svc.GetSection(ctx, SectionRequest{Section: SectionGeneral})
+		if err != nil {
+			t.Fatalf("GetSection(general before) error = %v", err)
+		}
+		updatedGeneral := generalBefore.General.Settings
+		updatedGeneral.Timezone = new("America/Sao_Paulo")
+		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest:   SectionRequest{Section: SectionGeneral},
+			ExpectedRevision: generalBefore.Revision,
+			General:          &updatedGeneral,
+		}); err != nil {
+			t.Fatalf("ApplySection(general timezone) error = %v", err)
+		}
+
+		// Saving Persona with its pre-change revision must succeed because General owns timezone.
+		updatedPersona := personaBefore.Persona.Config
+		updatedPersona.Agent = "reviewer"
+		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest:   SectionRequest{Section: SectionPersona},
+			ExpectedRevision: personaBefore.Revision,
+			Persona:          &updatedPersona,
+		}); err != nil {
+			t.Fatalf("ApplySection(persona after general timezone) error = %v", err)
+		}
+	})
+
+	t.Run("Should serialize section revision check against concurrent overlay writes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		svc := testSectionRevisionService(t, homePaths)
+
+		before, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+		if err != nil {
+			t.Fatalf("GetSection(before) error = %v", err)
+		}
+		target, err := compozyconfig.ResolveConfigWriteTarget(homePaths, "", compozyconfig.WriteScopeUser, "")
+		if err != nil {
+			t.Fatalf("ResolveConfigWriteTarget() error = %v", err)
+		}
+
+		lockHeld := make(chan struct{})
+		releaseLock := make(chan struct{})
+		cliDone := make(chan error, 1)
+		go func() {
+			cliDone <- compozyconfig.WithConfigOverlayLock(ctx, homePaths, func(lock *compozyconfig.OverlayWriteLock) error {
+				close(lockHeld)
+				<-releaseLock
+				_, writeErr := lock.EditConfigOverlay("", target, func(editor *compozyconfig.OverlayEditor) error {
+					return editor.SetValue([]string{"automation", "max_concurrent_jobs"}, int64(8))
+				})
+				return writeErr
+			})
+		}()
+
+		<-lockHeld
+		applyDone := make(chan error, 1)
+		go func() {
+			next := before.Automation.Config
+			next.MaxConcurrentJobs = 3
+			_, applyErr := svc.ApplySection(ctx, SectionUpdateRequest{
+				SectionRequest:   SectionRequest{Section: SectionAutomation},
+				ExpectedRevision: before.Revision,
+				Automation:       &next,
+			})
+			applyDone <- applyErr
+		}()
+
+		// Give ApplySection a moment to queue on the overlay lock before releasing the concurrent writer.
+		time.Sleep(30 * time.Millisecond)
+		close(releaseLock)
+
+		if cliErr := <-cliDone; cliErr != nil {
+			t.Fatalf("concurrent overlay writer error = %v", cliErr)
+		}
+		applyErr := <-applyDone
+		if _, ok := errors.AsType[*StaleRevisionError](applyErr); !ok {
+			t.Fatalf("ApplySection() after concurrent overlay write error = %v, want *StaleRevisionError", applyErr)
+		}
+		after, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+		if err != nil {
+			t.Fatalf("GetSection(after) error = %v", err)
+		}
+		if after.Automation.Config.MaxConcurrentJobs != 8 {
+			t.Fatalf("MaxConcurrentJobs = %d, want 8 (concurrent overlay write preserved)", after.Automation.Config.MaxConcurrentJobs)
 		}
 	})
 
@@ -138,7 +259,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		homePaths := testHomePaths(t)
-		svc := testService(t, homePaths, Dependencies{})
+		svc := testSectionRevisionService(t, homePaths)
 
 		read, err := svc.GetSection(ctx, SectionRequest{Section: SectionObservability})
 		if err != nil {

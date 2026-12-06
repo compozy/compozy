@@ -73,8 +73,9 @@ func (h *BaseHandlers) applySettingsSection(
 	if err != nil {
 		if stale, ok := errors.AsType[*settingspkg.StaleRevisionError](err); ok {
 			c.JSON(http.StatusConflict, contract.ErrorPayload{
-				Code:            contract.SettingsErrorCodeStale,
-				Error:           "Settings changed since you last loaded this section. Reload the latest values or reapply your changes.",
+				Code: contract.SettingsErrorCodeStale,
+				Error: "Settings changed since you last loaded this section. " +
+					"Reload the latest values or reapply your changes.",
 				CurrentRevision: stale.CurrentRevision,
 			})
 			return settingspkg.ApplyResult{}, false

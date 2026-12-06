@@ -1335,13 +1335,60 @@ func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 			t.Context(),
 			spec,
 			false,
-			compozyconfig.AgentDef{Name: "general"},
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
 		)
 		if err != nil {
 			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
 		}
 		if runtime.agent.Provider != "claude" {
 			t.Fatalf("resolved provider = %q, want claude", runtime.agent.Provider)
+		}
+	})
+
+	t.Run("Should pick a vault-backed provider through the real production probe loop", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.manager.providerSecrets = fakeProviderSecretResolver{
+			values: map[string]string{"provider.custom-vault.api_key": "vault-token"},
+		}
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["custom-vault"] = compozyconfig.ProviderConfig{
+			Command:  os.Args[0],
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+			CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
+				Name:      "api_key",
+				TargetEnv: "CUSTOM_AUTO_API_KEY",
+				SecretRef: "vault:provider.custom-vault.api_key",
+				Required:  true,
+			}},
+		}
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-vault",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition(vault automatic) error = %v", err)
+		}
+		if runtime.agent.Provider != "custom-vault" {
+			t.Fatalf("resolved provider = %q, want custom-vault", runtime.agent.Provider)
 		}
 	})
 
@@ -1367,7 +1414,7 @@ func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 			t.Context(),
 			spec,
 			false,
-			compozyconfig.AgentDef{Name: "general"},
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
 		)
 		if !errors.Is(err, compozyconfig.ErrAgentProviderRequired) {
 			t.Fatalf("error = %v, want ErrAgentProviderRequired", err)
@@ -1395,13 +1442,17 @@ func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 			t.Context(),
 			spec,
 			false,
-			compozyconfig.AgentDef{Name: "watcher", Provider: "agy"},
+			compozyconfig.AgentDef{Name: "watcher", Provider: "agy", Prompt: "test prompt"},
 		)
 		if err != nil {
 			t.Fatalf("resolveSessionRuntimeWithDefinition(triage) error = %v", err)
 		}
 		if runtime.agent.Provider != "claude" || runtime.agent.Model != "claude-haiku-4-5" {
-			t.Fatalf("resolved triage = %s/%s, want claude/claude-haiku-4-5", runtime.agent.Provider, runtime.agent.Model)
+			t.Fatalf(
+				"resolved triage = %s/%s, want claude/claude-haiku-4-5",
+				runtime.agent.Provider,
+				runtime.agent.Model,
+			)
 		}
 	})
 }

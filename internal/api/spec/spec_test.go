@@ -7727,6 +7727,17 @@ func addDaemonOSAndSettingsRevisionSchemas(t *testing.T, baseline, components ma
 		)
 		patchProps["revision"] = map[string]any{"type": "string"}
 	}
+	cmdPalettePatchResponses := schemaProps(
+		oldPaths["/api/settings/cmd-palette"].(map[string]any), "patch", "responses",
+	)
+	cmdPalettePatchResponses["409"] = map[string]any{
+		"description": specConflictingSettingsChangeDescription,
+		"content": map[string]any{
+			"application/json": map[string]any{
+				"schema": inlineSchemaRefs(components["ErrorPayload"], components),
+			},
+		},
+	}
 }
 
 func addSchemaPropertiesBySignature(

@@ -69,22 +69,54 @@ func (s *service) GetSection(ctx context.Context, req SectionRequest) (SectionEn
 	return envelope, nil
 }
 
+type overlayWriteLockContextKey struct{}
+
+func withOverlayWriteLock(ctx context.Context, lock *compozyconfig.OverlayWriteLock) context.Context {
+	return context.WithValue(ctx, overlayWriteLockContextKey{}, lock)
+}
+
+func overlayWriteLockFromContext(ctx context.Context) *compozyconfig.OverlayWriteLock {
+	if ctx == nil {
+		return nil
+	}
+	lock, ok := ctx.Value(overlayWriteLockContextKey{}).(*compozyconfig.OverlayWriteLock)
+	if !ok {
+		return nil
+	}
+	return lock
+}
+
+func (s *service) editConfigOverlay(
+	ctx context.Context,
+	workspaceRoot string,
+	target compozyconfig.WriteTarget,
+	mutate func(*compozyconfig.OverlayEditor) error,
+) (compozyconfig.Config, error) {
+	if lock := overlayWriteLockFromContext(ctx); lock != nil {
+		return lock.EditConfigOverlay(workspaceRoot, target, mutate)
+	}
+	return compozyconfig.EditConfigOverlay(s.homePaths, workspaceRoot, target, mutate)
+}
+
 func (s *service) UpdateSection(ctx context.Context, req SectionUpdateRequest) (MutationResult, error) {
-	s.sectionWriteMu.Lock()
-	defer s.sectionWriteMu.Unlock()
-
-	if err := s.verifySectionExpectedRevision(ctx, req); err != nil {
-		return MutationResult{}, err
-	}
-	if req.Section == SectionSkills {
-		if req.Skills == nil && req.SkillSourcesOverride == nil {
-			return MutationResult{}, validationError(errors.New("settings: skills section payload is required"))
+	var result MutationResult
+	err := compozyconfig.WithConfigOverlayLock(ctx, s.homePaths, func(writeLock *compozyconfig.OverlayWriteLock) error {
+		lockedCtx := withOverlayWriteLock(ctx, writeLock)
+		if verifyErr := s.verifySectionExpectedRevision(lockedCtx, req); verifyErr != nil {
+			return verifyErr
 		}
-		result, err := s.updateSkillsSection(ctx, req)
-		return s.finalizeSectionUpdate(ctx, result, err)
-	}
-
-	result, err := s.updateConfigBackedSection(ctx, req)
+		if req.Section == SectionSkills {
+			if req.Skills == nil && req.SkillSourcesOverride == nil {
+				return validationError(errors.New("settings: skills section payload is required"))
+			}
+			var updateErr error
+			result, updateErr = s.updateSkillsSection(lockedCtx, req)
+			return updateErr
+		}
+		var updateErr error
+		result, updateErr = s.updateConfigBackedSection(lockedCtx, req)
+		return updateErr
+	})
 	return s.finalizeSectionUpdate(ctx, result, err)
 }
 

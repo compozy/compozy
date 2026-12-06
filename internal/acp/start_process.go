@@ -200,7 +200,6 @@ func (d *Driver) newAgentProcess(
 		systemPromptDelivery:   normalized.SystemPromptDelivery,
 		promptCacheControl:     promptCacheControlForStartOpts(normalized),
 		executionPolicy:        normalized.ExecutionPolicyValue(),
-		triageZeroToolAgy:      isNativeAgyVerdictOnlyTriage(normalized),
 	}
 }
 

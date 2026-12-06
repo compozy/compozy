@@ -48,6 +48,7 @@ func (s *service) updateSkillsSection(
 			)
 		}
 		return s.updateScopedSkillSources(
+			ctx,
 			scope,
 			workspaceID,
 			req.ProfileName,
@@ -59,10 +60,11 @@ func (s *service) updateSkillsSection(
 	if req.Skills == nil {
 		return MutationResult{}, validationError(errors.New("settings: skills config is required"))
 	}
-	return s.updateLayeredSkillsSection(scope, req.ProfileName, cfg.Skills, *req.Skills)
+	return s.updateLayeredSkillsSection(ctx, scope, req.ProfileName, cfg.Skills, *req.Skills)
 }
 
 func (s *service) updateLayeredSkillsSection(
+	ctx context.Context,
 	scope ScopeKind,
 	requestedProfileName string,
 	current compozyconfig.SkillsConfig,
@@ -111,7 +113,7 @@ func (s *service) updateLayeredSkillsSection(
 		return MutationResult{}, errors.New("settings: skills runtime is required to apply skills.disabled_skills")
 	}
 
-	if err := s.writeSkillsConfig(target, next); err != nil {
+	if err := s.writeSkillsConfig(ctx, target, next); err != nil {
 		return MutationResult{}, fmt.Errorf("settings: write section %q: %w", SectionSkills, err)
 	}
 
@@ -137,11 +139,12 @@ func (s *service) updateLayeredSkillsSection(
 }
 
 func (s *service) writeSkillsConfig(
+	ctx context.Context,
 	target compozyconfig.WriteTarget,
 	next compozyconfig.SkillsConfig,
 ) error {
-	_, err := compozyconfig.EditConfigOverlay(
-		s.homePaths,
+	_, err := s.editConfigOverlay(
+		ctx,
 		"",
 		target,
 		func(editor *compozyconfig.OverlayEditor) error {
@@ -152,6 +155,7 @@ func (s *service) writeSkillsConfig(
 }
 
 func (s *service) updateScopedSkillSources(
+	ctx context.Context,
 	scope ScopeKind,
 	workspaceID string,
 	profileName string,
@@ -209,8 +213,8 @@ func (s *service) updateScopedSkillSources(
 	if err != nil {
 		return MutationResult{}, err
 	}
-	_, err = compozyconfig.EditConfigOverlay(
-		s.homePaths,
+	_, err = s.editConfigOverlay(
+		ctx,
 		workspaceRoot,
 		target,
 		func(editor *compozyconfig.OverlayEditor) error {

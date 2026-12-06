@@ -38,28 +38,9 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 	}
 	runtimeConfig := spec.workspace.Config
 	if spec.sessionType == SessionTypeTriage {
-		runtimeConfig.Permissions.Mode = compozyconfig.PermissionModeApproveReads
-		spec.permissions = compozyconfig.PermissionModeApproveReads
-		agentDef = compozyconfig.CloneAgentDef(agentDef)
-		agentDef.Permissions = string(compozyconfig.PermissionModeApproveReads)
-		if strings.TrimSpace(spec.provider) == "" {
-			if triageProvider := compozyconfig.CanonicalProviderName(runtimeConfig.Agents.Heartbeat.TriageProvider); triageProvider != "" {
-				spec.provider = triageProvider
-			}
-		}
+		agentDef = applyTriageSessionPolicy(&runtimeConfig, spec, agentDef)
 	}
-	resolved, err := runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, compozyconfig.RuntimeOverrides{
-		Provider: spec.provider, Model: spec.model, Reasoning: spec.reasoningEffort, Command: spec.command,
-		SessionEnv: spec.sessionEnv,
-	})
-	if errors.Is(err, compozyconfig.ErrAgentProviderRequired) && strings.TrimSpace(spec.provider) == "" {
-		if autoProvider := m.resolveAutomaticProvider(ctx, &runtimeConfig); autoProvider != "" {
-			resolved, err = runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, compozyconfig.RuntimeOverrides{
-				Provider: autoProvider, Model: spec.model, Reasoning: spec.reasoningEffort, Command: spec.command,
-				SessionEnv: spec.sessionEnv,
-			})
-		}
-	}
+	resolved, err := m.resolveSessionAgentForStart(ctx, &runtimeConfig, spec, agentDef)
 	if err != nil {
 		return sessionStartRuntime{}, fmt.Errorf("session: resolve session agent %q: %w", spec.agentName, err)
 	}
@@ -117,6 +98,50 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 		agent:                  resolved,
 		agentDef:               compozyconfig.CloneAgentDef(agentDef),
 	}, nil
+}
+
+func applyTriageSessionPolicy(
+	runtimeConfig *compozyconfig.Config,
+	spec *sessionStartSpec,
+	agentDef compozyconfig.AgentDef,
+) compozyconfig.AgentDef {
+	runtimeConfig.Permissions.Mode = compozyconfig.PermissionModeApproveReads
+	spec.permissions = compozyconfig.PermissionModeApproveReads
+	agentDef = compozyconfig.CloneAgentDef(agentDef)
+	agentDef.Permissions = string(compozyconfig.PermissionModeApproveReads)
+	if strings.TrimSpace(spec.provider) == "" {
+		triageProvider := compozyconfig.CanonicalProviderName(runtimeConfig.Agents.Heartbeat.TriageProvider)
+		if triageProvider != "" {
+			spec.provider = triageProvider
+		}
+	}
+	return agentDef
+}
+
+func (m *Manager) resolveSessionAgentForStart(
+	ctx context.Context,
+	runtimeConfig *compozyconfig.Config,
+	spec *sessionStartSpec,
+	agentDef compozyconfig.AgentDef,
+) (compozyconfig.ResolvedAgent, error) {
+	overrides := compozyconfig.RuntimeOverrides{
+		Provider: spec.provider, Model: spec.model, Reasoning: spec.reasoningEffort, Command: spec.command,
+		SessionEnv: spec.sessionEnv,
+	}
+	resolved, err := runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, overrides)
+	if errors.Is(err, compozyconfig.ErrAgentProviderRequired) && strings.TrimSpace(spec.provider) == "" {
+		autoProvider := m.resolveAutomaticProvider(
+			ctx,
+			runtimeConfig,
+			strings.TrimSpace(spec.workspace.ProfileName),
+			strings.TrimSpace(spec.workspace.RootDir),
+		)
+		if autoProvider != "" {
+			overrides.Provider = autoProvider
+			resolved, err = runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, overrides)
+		}
+	}
+	return resolved, err
 }
 
 func (m *Manager) prepareAcceptedSessionRuntime(

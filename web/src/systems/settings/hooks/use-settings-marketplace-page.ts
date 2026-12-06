@@ -17,11 +17,14 @@ export function useSettingsMarketplacePage() {
   const query = useSettingsMarketplace();
   const mutation = useUpdateSettingsMarketplace();
   const page = useSettingsPage({ currentSlug: "marketplace" });
-  const [draftOverride, setDraftOverride] = useState<SettingsMarketplaceCatalogConfig | null>(null);
+  const [draftState, setDraftState] = useState<{
+    draft: SettingsMarketplaceCatalogConfig;
+    baseRevision: string | undefined;
+  } | null>(null);
   const [lastAppliedLabel, setLastAppliedLabel] = useState<string | null>(null);
 
   const envelope = query.data ?? null;
-  const draft = draftOverride ?? envelope?.config ?? null;
+  const draft = draftState?.draft ?? envelope?.config ?? null;
   const isDirty =
     envelope !== null && draft !== null && !sameMarketplaceCatalogConfig(envelope.config, draft);
 
@@ -29,7 +32,7 @@ export function useSettingsMarketplacePage() {
     if (draft === null || !isDirty) return;
     mutation.mutate(withExpectedRevision({ config: draft }, expectedRevision), {
       onSuccess: result => {
-        setDraftOverride(null);
+        setDraftState(null);
         setLastAppliedLabel(
           result.restart_required
             ? "Saved · restart required to apply"
@@ -44,7 +47,11 @@ export function useSettingsMarketplacePage() {
     error: query.error,
     envelope,
     draft,
-    setDraft: (next: SettingsMarketplaceCatalogConfig) => setDraftOverride(next),
+    setDraft: (next: SettingsMarketplaceCatalogConfig) =>
+      setDraftState(current => ({
+        draft: next,
+        baseRevision: current === null ? envelope?.revision : current.baseRevision,
+      })),
     isDirty,
     isInvalid: draft !== null && marketplaceCatalogDraftInvalid(draft),
     isSaving: mutation.isPending,
@@ -54,11 +61,11 @@ export function useSettingsMarketplacePage() {
     lastAppliedLabel,
     restart: page.restart,
     handleReset: () => {
-      setDraftOverride(null);
+      setDraftState(null);
       mutation.reset();
     },
     handleReloadLatest: () => {
-      setDraftOverride(null);
+      setDraftState(null);
       mutation.reset();
       void query.refetch();
     },
@@ -68,10 +75,15 @@ export function useSettingsMarketplacePage() {
         ? mutation.error.currentRevision
         : undefined;
       void query.refetch().then(result => {
-        submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+        const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
+        setDraftState(current =>
+          current === null ? current : { ...current, baseRevision: nextRevision }
+        );
+        submitSave(nextRevision);
       });
     },
     handleRetry: () => void query.refetch(),
-    handleSave: () => submitSave(envelope?.revision),
+    handleSave: () =>
+      submitSave(draftState !== null ? draftState.baseRevision : envelope?.revision),
   };
 }

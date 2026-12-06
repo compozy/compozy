@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { desktopShellBridge } from "@/systems/os";
 import { runtimeIdentityOptions } from "@/systems/status";
 import { workspaceDetailOptions } from "@/systems/workspace";
@@ -52,24 +54,32 @@ function changedFileToken(path: string, windows: boolean): FilePathToken {
 export function useFilePathLinks(): FilePathLinks | null {
   const context = useSessionRuntimeRenderContext();
   const queryClient = useQueryClient();
+  const computerId = useCurrentComputerId();
+  const remote = isRemoteComputerId(computerId);
   const editor = useOpenInEditor();
-  const scope = { sessionId: context?.sessionId ?? "", workspaceId: context?.workspaceId ?? "" };
+  const scope = {
+    sessionId: context?.sessionId ?? "",
+    workspaceId: context?.workspaceId ?? "",
+    computerId,
+  };
   const openInFilesApp = useOpenInFilesApp(scope);
   const openInFiles = context && sessionHasFileRoot(context.workspaceId) ? openInFilesApp : null;
-  // Passively subscribe to cached daemon/workspace/session metadata populated by the shell and
-  // session loader so Web UI connected to a native Windows daemon recognizes Windows file paths
-  // without issuing extra network requests per rendered message.
-  const { data: runtimeIdentity } = useQuery(runtimeIdentityOptions(false));
+  // Passively subscribe to cached daemon/workspace/session metadata scoped to the session's
+  // computer so local and remote Windows daemons resolve drive paths under the session host's
+  // OS rather than the local controller's platform.
+  const { data: runtimeIdentity } = useQuery(
+    runtimeIdentityOptions(remote && Boolean(context), computerId)
+  );
   const { data: workspaceDetail } = useQuery({
-    ...workspaceDetailOptions(scope.workspaceId),
+    ...workspaceDetailOptions(scope.workspaceId, computerId),
     enabled: false,
   });
   const { data: sessionDetail } = useQuery({
-    ...sessionDetailOptions(scope.workspaceId, scope.sessionId),
+    ...sessionDetailOptions(scope.workspaceId, scope.sessionId, computerId),
     enabled: false,
   });
   const windows =
-    desktopShellBridge()?.platform === "win32" ||
+    (!remote && desktopShellBridge()?.platform === "win32") ||
     runtimeIdentity?.daemon.os === "windows" ||
     looksLikeWindowsPath(runtimeIdentity?.daemon.user_home_dir) ||
     looksLikeWindowsPath(workspaceDetail?.workspace.root_dir) ||
@@ -79,9 +89,9 @@ export function useFilePathLinks(): FilePathLinks | null {
     const { base } = await readFilePathResolutionBase(queryClient, scope);
     const root = base.worktreePath ?? base.workspaceRoot;
     if (!root) return null;
-    // Only a `~/` path needs the daemon user's home directory.
+    // Only a `~/` path needs the session host daemon user's home directory.
     const home = token.path.startsWith("~/")
-      ? await queryClient.ensureQueryData(runtimeIdentityOptions()).then(
+      ? await queryClient.ensureQueryData(runtimeIdentityOptions(true, computerId)).then(
           identity => identity.daemon.user_home_dir,
           () => undefined
         )

@@ -3,17 +3,135 @@ package config
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
+	"time"
+
+	"github.com/gofrs/flock"
 
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
-var configOverlayWriteMu sync.Mutex
+const (
+	configOverlayLockFilename    = ".config-overlay.lock"
+	configOverlayLockFileMode    = 0o600
+	configOverlayLockPollDelay   = 10 * time.Millisecond
+	configOverlayLockWaitTimeout = 10 * time.Second
+)
+
+var (
+	// configOverlayTxnMu serializes multi-step overlay transactions (revision check + write)
+	// in-process before acquiring the cross-process file lock.
+	configOverlayTxnMu sync.Mutex
+	// configOverlayWriteMu guards low-level overlay publication and retirement archive swaps.
+	// Always acquire configOverlayTxnMu before configOverlayWriteMu.
+	configOverlayWriteMu sync.Mutex
+)
+
+// OverlayWriteLock represents a held in-process and cross-process config overlay write lock.
+type OverlayWriteLock struct {
+	homePaths HomePaths
+}
+
+// EditConfigOverlay applies one validated mutation while the caller already holds the
+// overlay write lock acquired via WithConfigOverlayLock.
+func (l *OverlayWriteLock) EditConfigOverlay(
+	workspaceRoot string,
+	target WriteTarget,
+	mutate func(*OverlayEditor) error,
+) (Config, error) {
+	if l == nil {
+		return Config{}, errors.New("config: overlay write lock is required")
+	}
+	return editConfigOverlayAndApplyLocked(l.homePaths, workspaceRoot, target, mutate, nil)
+}
+
+// WithConfigOverlayLock holds both the in-process transaction lock and a cross-process file
+// lock for homePaths across fn so callers can perform an atomic compare-and-write against
+// concurrent writers (such as CLI `compozy config set` and daemon settings saves).
+func WithConfigOverlayLock(
+	ctx context.Context,
+	homePaths HomePaths,
+	fn func(*OverlayWriteLock) error,
+) (returnErr error) {
+	if fn == nil {
+		return errors.New("config: overlay lock callback is required")
+	}
+	configOverlayTxnMu.Lock()
+	defer configOverlayTxnMu.Unlock()
+	release, err := acquireConfigOverlayFileLock(ctx, homePaths)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		returnErr = errors.Join(returnErr, release())
+	}()
+	return fn(&OverlayWriteLock{homePaths: homePaths})
+}
+
+func acquireConfigOverlayFileLock(ctx context.Context, homePaths HomePaths) (func() error, error) {
+	homeDir := strings.TrimSpace(homePaths.HomeDir)
+	if homeDir == "" {
+		return func() error { return nil }, nil
+	}
+	if err := os.MkdirAll(homeDir, privateDirMode); err != nil {
+		return nil, fmt.Errorf("config: prepare config overlay lock directory: %w", err)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	lockCtx := ctx
+	var cancel context.CancelFunc
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		lockCtx, cancel = context.WithTimeout(ctx, configOverlayLockWaitTimeout)
+		defer cancel()
+	}
+	lockPath := filepath.Join(homeDir, configOverlayLockFilename)
+	fileLock := flock.New(lockPath, flock.SetPermissions(configOverlayLockFileMode))
+	locked, err := fileLock.TryLockContext(lockCtx, configOverlayLockPollDelay)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("config: acquire config overlay lock: %w", err), fileLock.Close())
+	}
+	if !locked {
+		return nil, errors.Join(errors.New("config: config overlay lock unavailable"), fileLock.Close())
+	}
+	return func() error {
+		return errors.Join(fileLock.Unlock(), fileLock.Close())
+	}, nil
+}
 
 // EditConfigOverlayAndApply restores rejected writes; apply must not re-enter overlay mutation.
 func EditConfigOverlayAndApply(
+	homePaths HomePaths,
+	workspaceRoot string,
+	target WriteTarget,
+	mutate func(*OverlayEditor) error,
+	apply func(Config) error,
+) (cfg Config, err error) {
+	if !target.isConfigTarget() {
+		return Config{}, fmt.Errorf("config: write target %q is not a config overlay", target.Kind())
+	}
+	if mutate == nil {
+		return Config{}, errors.New("config: config overlay mutation is required")
+	}
+	configOverlayTxnMu.Lock()
+	defer configOverlayTxnMu.Unlock()
+	release, lockErr := acquireConfigOverlayFileLock(context.Background(), homePaths)
+	if lockErr != nil {
+		return Config{}, lockErr
+	}
+	defer func() {
+		err = errors.Join(err, release())
+	}()
+	return editConfigOverlayAndApplyLocked(homePaths, workspaceRoot, target, mutate, apply)
+}
+
+func editConfigOverlayAndApplyLocked(
 	homePaths HomePaths,
 	workspaceRoot string,
 	target WriteTarget,

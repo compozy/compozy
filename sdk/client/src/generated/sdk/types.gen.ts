@@ -30993,6 +30993,10 @@ export type UpdateSettingsCmdPaletteErrors = {
    */
   404: ErrorPayload;
   /**
+   * Conflicting settings change
+   */
+  409: ErrorPayload;
+  /**
    * Invalid settings payload
    */
   422: ErrorPayload;

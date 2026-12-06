@@ -25,20 +25,25 @@ export function useSettingsPersonaPage() {
   const envelope = query.data ?? null;
   const [draftState, setDraftState] = useState<{
     draft: PersonaConfig | null;
+    baseRevision: string | undefined;
     filterKey: string;
-  }>({ draft: null, filterKey });
-  const draft =
-    draftState.filterKey === filterKey
-      ? (draftState.draft ?? envelope?.config ?? null)
-      : (envelope?.config ?? null);
+  }>({ draft: null, baseRevision: undefined, filterKey });
+  const sameFilterDraft = draftState.filterKey === filterKey;
+  const draft = sameFilterDraft
+    ? (draftState.draft ?? envelope?.config ?? null)
+    : (envelope?.config ?? null);
+  const draftBaseRevision =
+    sameFilterDraft && draftState.draft !== null ? draftState.baseRevision : envelope?.revision;
   const setDraft = (update: SetStateAction<PersonaConfig | null>) => {
     setDraftState(current => {
-      const currentDraft =
-        current.filterKey === filterKey
-          ? (current.draft ?? envelope?.config ?? null)
-          : (envelope?.config ?? null);
+      const sameFilter = current.filterKey === filterKey;
+      const hasDraft = sameFilter && current.draft !== null;
+      const currentDraft = hasDraft ? current.draft : (envelope?.config ?? null);
+      const nextDraft = typeof update === "function" ? update(currentDraft) : update;
       return {
-        draft: typeof update === "function" ? update(currentDraft) : update,
+        draft: nextDraft,
+        baseRevision:
+          nextDraft === null ? undefined : hasDraft ? current.baseRevision : envelope?.revision,
         filterKey,
       };
     });
@@ -54,10 +59,22 @@ export function useSettingsPersonaPage() {
 
   const submitSave = (expectedRevision: string | undefined) => {
     if (draft === null || pendingHere) return;
-    mutation.mutate({
-      body: withExpectedRevision({ config: draft }, expectedRevision),
-      filter,
-    });
+    const submitted = draft;
+    mutation.mutate(
+      {
+        body: withExpectedRevision({ config: submitted }, expectedRevision),
+        filter,
+      },
+      {
+        onSuccess: () => {
+          setDraftState(current =>
+            current.filterKey === filterKey && current.draft === submitted
+              ? { draft: null, baseRevision: undefined, filterKey }
+              : current
+          );
+        },
+      }
+    );
   };
 
   return {
@@ -79,11 +96,11 @@ export function useSettingsPersonaPage() {
     warnings: mutationHere ? mutation.data?.warnings : undefined,
     restart: page.restart,
     handleReset: () => {
-      if (envelope !== null) setDraft(envelope.config);
+      setDraftState({ draft: null, baseRevision: undefined, filterKey });
       mutation.reset();
     },
     handleReloadLatest: () => {
-      setDraftState({ draft: null, filterKey });
+      setDraftState({ draft: null, baseRevision: undefined, filterKey });
       mutation.reset();
       void query.refetch();
     },
@@ -94,10 +111,16 @@ export function useSettingsPersonaPage() {
           ? mutation.error.currentRevision
           : undefined;
       void query.refetch().then(result => {
-        submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+        const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
+        setDraftState(current =>
+          current.filterKey === filterKey && current.draft !== null
+            ? { ...current, baseRevision: nextRevision }
+            : current
+        );
+        submitSave(nextRevision);
       });
     },
-    handleSave: () => submitSave(envelope?.revision),
+    handleSave: () => submitSave(draftBaseRevision),
     handleRetry: () => {
       void query.refetch();
     },

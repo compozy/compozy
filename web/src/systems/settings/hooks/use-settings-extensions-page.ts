@@ -49,8 +49,11 @@ export function useSettingsExtensionsPage() {
   const mutation = useUpdateSettingsHooksExtensions();
   const page = useSettingsPage({ currentSlug: "extensions" });
   const envelope = query.data ?? null;
-  const [draftOverride, setDraftOverride] = useState<PolicyConfig | undefined>();
-  const draft = draftOverride ?? (envelope ? clonePolicy(envelope.config) : null);
+  const [draftState, setDraftState] = useState<{
+    draft: PolicyConfig;
+    baseRevision: string | undefined;
+  }>();
+  const draft = draftState?.draft ?? (envelope ? clonePolicy(envelope.config) : null);
   const isPolicyDirty = Boolean(envelope && draft && !samePolicy(envelope.config, draft));
   const submitSavePolicy = (expectedRevision: string | undefined) => {
     if (!draft) return;
@@ -59,14 +62,14 @@ export function useSettingsExtensionsPage() {
       expectedRevision
     );
     mutation.mutate(body, {
-      onSuccess: () => setDraftOverride(undefined),
+      onSuccess: () => setDraftState(undefined),
     });
   };
   const handleSavePolicy = () => {
-    submitSavePolicy(envelope?.revision);
+    submitSavePolicy(draftState !== undefined ? draftState.baseRevision : envelope?.revision);
   };
   const handleReloadPolicy = () => {
-    setDraftOverride(undefined);
+    setDraftState(undefined);
     mutation.reset();
     void query.refetch();
   };
@@ -76,7 +79,11 @@ export function useSettingsExtensionsPage() {
       ? mutation.error.currentRevision
       : undefined;
     void query.refetch().then(result => {
-      submitSavePolicy(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+      const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
+      setDraftState(current =>
+        current === undefined ? current : { ...current, baseRevision: nextRevision }
+      );
+      submitSavePolicy(nextRevision);
     });
   };
   return {
@@ -85,7 +92,7 @@ export function useSettingsExtensionsPage() {
     envelope,
     error: query.error,
     handleResetPolicy: () => {
-      if (envelope) setDraftOverride(clonePolicy(envelope.config));
+      setDraftState(undefined);
       mutation.reset();
     },
     handleReloadPolicy,
@@ -100,7 +107,11 @@ export function useSettingsExtensionsPage() {
     restart: page.restart,
     savePolicyError: errorMessage(mutation.error),
     updatePolicyDraft: (updater: (current: PolicyConfig) => PolicyConfig) => {
-      if (draft) setDraftOverride(updater(draft));
+      if (!draft) return;
+      setDraftState(current => ({
+        draft: updater(current?.draft ?? draft),
+        baseRevision: current === undefined ? envelope?.revision : current.baseRevision,
+      }));
     },
   };
 }
