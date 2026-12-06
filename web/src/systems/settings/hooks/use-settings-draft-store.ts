@@ -113,10 +113,10 @@ export function useSettingsDraftStore<T>(
   sectionRevision: string | undefined
 ) {
   const { store } = useStoreBinding(scopeKey, () => createSettingsDraftStore<T>());
-  const activeScopeKeyRef = useRef(scopeKey);
+  const activeScopeRef = useRef({ scopeKey, store });
   useEffect(() => {
-    activeScopeKeyRef.current = scopeKey;
-  }, [scopeKey]);
+    activeScopeRef.current = { scopeKey, store };
+  }, [scopeKey, store]);
   const state = useSelector(store, snapshot => snapshot.context);
   const draft = state.hasDraft ? state.draft : fallbackDraft;
   const baseRevision = state.hasDraft ? state.baseRevision : sectionRevision;
@@ -127,7 +127,8 @@ export function useSettingsDraftStore<T>(
     hasDraft: state.hasDraft,
     lastAppliedLabel: state.lastAppliedLabel,
     resetRevision: state.resetRevision,
-    isScopeActive: () => activeScopeKeyRef.current === scopeKey,
+    isScopeActive: () =>
+      activeScopeRef.current.scopeKey === scopeKey && activeScopeRef.current.store === store,
     readDraft: () => {
       const current = store.getSnapshot().context;
       return current.hasDraft ? current.draft : fallbackDraft;

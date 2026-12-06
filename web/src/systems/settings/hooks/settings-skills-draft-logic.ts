@@ -18,6 +18,7 @@ export type SkillsDraftFlow = {
   baseRevisions: Record<SkillsSaveKind, string | undefined>;
   hasBaseRevision: Record<SkillsSaveKind, boolean>;
   editVersions: Record<SkillsSaveKind, number>;
+  scopeGeneration: number;
   draft: SkillsConfig | null;
   key: string;
   labels: Record<SkillsSaveKind, string | null>;
@@ -139,6 +140,7 @@ function createSkillsDraftFlow(input: SkillsDraftInput): SkillsDraftFlow {
       baseRevisions: emptyBaseRevisions(),
       hasBaseRevision: emptyHasBaseRevision(),
       editVersions: initialEditVersions(),
+      scopeGeneration: (previous?.scopeGeneration ?? 0) + 1,
       draft: input.baseline,
       key: input.key,
       labels: { disabled: null, policy: null, sources: null },
