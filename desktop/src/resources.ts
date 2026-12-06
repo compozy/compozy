@@ -15,7 +15,7 @@ export function resolveDesktopResourcePaths(options: {
   isPackaged: boolean;
   resourcesPath: string;
   moduleDir: string;
-  bundleRootEnv?: string;
+  bundleRootEnv?: string | undefined;
 }): DesktopResourcePaths {
   const packagedRoot = options.resourcesPath;
   const bundleRoot = options.bundleRootEnv?.trim()

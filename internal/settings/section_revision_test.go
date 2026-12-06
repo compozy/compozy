@@ -145,7 +145,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 			t.Fatalf("GetSection(observability) error = %v", err)
 		}
 		next := read.Observability.Config
-		next.LogLevel = "debug"
+		next.RetentionDays = 21
 		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
 			SectionRequest: SectionRequest{Section: SectionObservability},
 			Observability:  &next,
@@ -153,14 +153,12 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 			t.Fatalf("ApplySection(without expected_revision) error = %v", err)
 		}
 
-		cfg, _, err := compozyconfig.LoadResolvedWithOptions(compozyconfig.LoadOptions{
-			HomePaths: homePaths,
-		})
+		cfg, err := compozyconfig.LoadForHome(homePaths)
 		if err != nil {
-			t.Fatalf("LoadResolvedWithOptions() error = %v", err)
+			t.Fatalf("LoadForHome() error = %v", err)
 		}
-		if cfg.Observability.LogLevel != "debug" {
-			t.Fatalf("observability.log_level = %q, want debug", cfg.Observability.LogLevel)
+		if cfg.Observability.RetentionDays != 21 {
+			t.Fatalf("observability.retention_days = %d, want 21", cfg.Observability.RetentionDays)
 		}
 	})
 }

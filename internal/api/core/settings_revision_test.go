@@ -68,7 +68,7 @@ func TestSettingsSectionRevisionHTTPContract(t *testing.T) {
 		}
 
 		// Stale update must return 409 with code=settings_stale and current_revision.
-		staleResp := performRequest(t, fixture.Engine, http.MethodPatch, "/api/settings/automation", map[string]any{
+		staleResp := performRequest(t, fixture.Engine, http.MethodPatch, "/api/settings/automation", mustJSON(t, map[string]any{
 			"expected_revision": "sha256:rev-stale",
 			"config": map[string]any{
 				"enabled":             true,
@@ -76,7 +76,7 @@ func TestSettingsSectionRevisionHTTPContract(t *testing.T) {
 				"timezone_inherited":  true,
 				"max_concurrent_jobs": 6,
 			},
-		})
+		}))
 		if staleResp.Code != http.StatusConflict {
 			t.Fatalf("PATCH stale status = %d, want 409; body=%s", staleResp.Code, staleResp.Body.String())
 		}
@@ -90,7 +90,7 @@ func TestSettingsSectionRevisionHTTPContract(t *testing.T) {
 		}
 
 		// Update with matching expected_revision succeeds without deprecation Warning header.
-		okResp := performRequest(t, fixture.Engine, http.MethodPatch, "/api/settings/automation", map[string]any{
+		okResp := performRequest(t, fixture.Engine, http.MethodPatch, "/api/settings/automation", mustJSON(t, map[string]any{
 			"expected_revision": "sha256:rev-current",
 			"config": map[string]any{
 				"enabled":             true,
@@ -98,7 +98,7 @@ func TestSettingsSectionRevisionHTTPContract(t *testing.T) {
 				"timezone_inherited":  true,
 				"max_concurrent_jobs": 6,
 			},
-		})
+		}))
 		if okResp.Code != http.StatusOK {
 			t.Fatalf("PATCH current status = %d, want 200; body=%s", okResp.Code, okResp.Body.String())
 		}
@@ -112,14 +112,14 @@ func TestSettingsSectionRevisionHTTPContract(t *testing.T) {
 		}
 
 		// Omitting expected_revision succeeds and emits deprecation Warning header.
-		legacyResp := performRequest(t, fixture.Engine, http.MethodPatch, "/api/settings/automation", map[string]any{
+		legacyResp := performRequest(t, fixture.Engine, http.MethodPatch, "/api/settings/automation", mustJSON(t, map[string]any{
 			"config": map[string]any{
 				"enabled":             true,
 				"timezone":            "UTC",
 				"timezone_inherited":  true,
 				"max_concurrent_jobs": 6,
 			},
-		})
+		}))
 		if legacyResp.Code != http.StatusOK {
 			t.Fatalf("PATCH legacy status = %d, want 200; body=%s", legacyResp.Code, legacyResp.Body.String())
 		}
@@ -156,12 +156,12 @@ func TestSettingsSectionRevisionHTTPContract(t *testing.T) {
 		fixture.Handlers.Settings = svc
 		fixture.Engine.PATCH("/api/settings/skills", fixture.Handlers.UpdateSettingsSkills)
 
-		resp := performRequest(t, fixture.Engine, http.MethodPatch, "/api/settings/skills?scope=workspace&workspace_id=ws-1", map[string]any{
+		resp := performRequest(t, fixture.Engine, http.MethodPatch, "/api/settings/skills?scope=workspace&workspace_id=ws-1", mustJSON(t, map[string]any{
 			"expected_revision": "sha256:skills-rev-1",
 			"override": map[string]any{
 				"sources": []string{"claude"},
 			},
-		})
+		}))
 		if resp.Code != http.StatusOK {
 			t.Fatalf("PATCH skills workspace override status = %d, want 200; body=%s", resp.Code, resp.Body.String())
 		}

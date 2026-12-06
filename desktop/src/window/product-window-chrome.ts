@@ -54,7 +54,7 @@ export function productWindowChrome(platform: NodeJS.Platform, dark: boolean): P
 /** Linux window icon (`_NET_WM_ICON` / dock icon); macOS and Windows read app/executable icons. */
 export function linuxWindowIcon(
   platform: NodeJS.Platform,
-  iconPath?: string
+  iconPath?: string | undefined
 ): Pick<BrowserWindowConstructorOptions, "icon"> {
   if (platform !== "linux" || !iconPath || !existsSync(iconPath)) return {};
   return { icon: iconPath };

@@ -8,6 +8,7 @@ import (
 	stdjson "encoding/json"
 	"encoding/json/v2"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"runtime"
@@ -282,7 +283,7 @@ func (resp agyAvailableModelsResponse) geminiWindows() ([]Window, error) {
 		if slug == "" {
 			continue
 		}
-		percent := (1 - remaining) * 100
+		percent := math.Round((1-remaining)*10000) / 100
 		id := "model:" + slug
 		label := cmp.Or(strings.TrimSpace(model.DisplayName), strings.TrimSpace(modelID))
 		if previous, exists := windows[id]; !exists || percent > *previous.UsedPercent {

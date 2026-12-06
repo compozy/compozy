@@ -792,12 +792,20 @@ func TestResolveBootstrapRuntime(t *testing.T) {
 			}}, nil
 		}
 
-		var out bytes.Buffer
-		cmd := newDaemonBootstrapCommand(deps.withDefaults())
-		cmd.SetOut(&out)
-		cmd.SetArgs([]string{"--bundle-path", bundlePath, "--minimum-runtime", ">=0.8.2"})
-		if err := cmd.ExecuteContext(t.Context()); err != nil {
-			t.Fatalf("bootstrap error = %v; out=%s", err, out.String())
+		stdout, _, err := executeRootCommand(
+			t,
+			deps,
+			"daemon",
+			"bootstrap",
+			"-o",
+			"jsonl",
+			"--bundle-path",
+			bundlePath,
+			"--minimum-runtime",
+			">=0.8.2",
+		)
+		if err != nil {
+			t.Fatalf("bootstrap error = %v; out=%s", err, stdout)
 		}
 		installedPath := bootstrapRuntimePath(homePaths)
 		if spawnedPath != installedPath {

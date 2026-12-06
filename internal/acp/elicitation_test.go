@@ -478,7 +478,7 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		}
 		go func() {
 			cancelTurn()
-			proc.finishPrompt(active)
+			proc.endPrompt(active)
 			close(turnEnded)
 		}()
 

@@ -23,10 +23,10 @@ export function staleErrorCurrentRevision(error: unknown): string | undefined {
 }
 
 /** Attaches expected_revision when the loaded section reported a revision token. */
-export function withExpectedRevision<T extends { expected_revision?: string }>(
+export function withExpectedRevision<T extends object>(
   body: T,
   revision: string | undefined
-): T {
+): T & { expected_revision?: string } {
   const trimmed = revision?.trim();
-  return trimmed ? { ...body, expected_revision: trimmed } : body;
+  return trimmed ? { ...body, expected_revision: trimmed } : { ...body };
 }

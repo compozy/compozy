@@ -37,7 +37,7 @@ export class ProductWindow {
   readonly #origin: string;
   readonly #windowStatePath: string;
   readonly #preloadPath: string;
-  readonly #iconPath?: string;
+  readonly #iconPath: string | undefined;
   readonly #presentation: WindowPresentation;
   readonly #links: DeepLinkQueue;
   readonly #theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
@@ -61,7 +61,7 @@ export class ProductWindow {
     origin: string;
     windowStatePath: string;
     preloadPath: string;
-    iconPath?: string;
+    iconPath?: string | undefined;
     presentation: WindowPresentation;
     links: DeepLinkQueue;
     theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;

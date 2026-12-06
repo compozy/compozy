@@ -279,10 +279,10 @@ function openSessionCatalogStream(
       applyAgentInstanceUpdate(queryClient, payload);
       invalidateAgentInstanceReads(queryClient, payload.id);
       if (payload.workspace_id) reconciler.wake(payload.workspace_id);
-      else reconciler.wakeAll();
+      else reconciler.wake();
     } else {
       void invalidateAgentInstances(queryClient);
-      reconciler.wakeAll();
+      reconciler.wake();
     }
   };
   const handleAttentionEdge: EventListener = event => {

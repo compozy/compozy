@@ -1316,7 +1316,7 @@ func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 			}
 			return "claude"
 		}
-		cfg := compozyconfig.Default()
+		cfg := runtimeMCPTestConfig(t)
 		cfg.Defaults.Provider = ""
 		cfg.Providers = map[string]compozyconfig.ProviderConfig{
 			"codex": {Enabled: new(false)},
@@ -1351,7 +1351,7 @@ func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 		h.manager.automaticProviderResolver = func(context.Context, *compozyconfig.Config) string {
 			return ""
 		}
-		cfg := compozyconfig.Default()
+		cfg := runtimeMCPTestConfig(t)
 		cfg.Defaults.Provider = ""
 		spec := &sessionStartSpec{
 			sessionID:   "sess-auto-none",
@@ -1377,7 +1377,7 @@ func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 	t.Run("Should route heartbeat triage to agents.heartbeat.triage_provider and its triage model", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
-		cfg := compozyconfig.Default()
+		cfg := runtimeMCPTestConfig(t)
 		cfg.Defaults.Provider = "agy"
 		cfg.Agents.Heartbeat.TriageProvider = "claude"
 		cfg.Agents.Heartbeat.TriageModels = map[string]string{"claude": "claude-haiku-4-5"}
