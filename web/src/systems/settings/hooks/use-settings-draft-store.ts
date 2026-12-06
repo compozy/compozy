@@ -1,6 +1,6 @@
 import { createStore } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
-import type { SetStateAction } from "react";
+import { useEffect, useRef, type SetStateAction } from "react";
 
 import { useStoreBinding } from "@/hooks/use-store-binding";
 
@@ -107,6 +107,10 @@ export function useSettingsDraftStore<T>(
   sectionRevision: string | undefined
 ) {
   const { store } = useStoreBinding(scopeKey, () => createSettingsDraftStore<T>());
+  const activeScopeKeyRef = useRef(scopeKey);
+  useEffect(() => {
+    activeScopeKeyRef.current = scopeKey;
+  }, [scopeKey]);
   const state = useSelector(store, snapshot => snapshot.context);
   const draft = state.hasDraft ? state.draft : fallbackDraft;
   const baseRevision = state.hasDraft ? state.baseRevision : sectionRevision;
@@ -117,6 +121,7 @@ export function useSettingsDraftStore<T>(
     hasDraft: state.hasDraft,
     lastAppliedLabel: state.lastAppliedLabel,
     resetRevision: state.resetRevision,
+    isScopeActive: () => activeScopeKeyRef.current === scopeKey,
     readDraft: () => {
       const current = store.getSnapshot().context;
       return current.hasDraft ? current.draft : fallbackDraft;

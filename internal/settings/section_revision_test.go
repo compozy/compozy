@@ -661,19 +661,23 @@ func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
 			ctx := t.Context()
 			homePaths := testHomePaths(t)
 			writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+			healthySvc := testSectionRevisionService(t, homePaths)
+			before, err := healthySvc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			if err != nil {
+				t.Fatalf("GetSection(before) error = %v", err)
+			}
+
 			runtimeErr := errors.New("automation scheduler unavailable")
 			svc := testSectionRevisionServiceWithDeps(t, homePaths, Dependencies{
 				AutomationRuntime: failingAutomationRuntimeProvider{err: runtimeErr},
 			})
 
-			desired := AutomationSettings{
-				Enabled:           true,
-				MaxConcurrentJobs: 6,
-				PollInterval:      "15s",
-			}
+			desired := before.Automation.Config
+			desired.MaxConcurrentJobs = 6
 			applied, err := svc.ApplySection(WithMutationSource(ctx, "http"), SectionUpdateRequest{
-				Section:    SectionAutomation,
-				Automation: &desired,
+				Section:          SectionAutomation,
+				ExpectedRevision: before.Revision,
+				Automation:       &desired,
 			})
 			if err != nil {
 				t.Fatalf("ApplySection(automation with failing runtime) error = %v", err)
@@ -683,7 +687,6 @@ func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
 			}
 
 			// Verify revision matches a healthy read of the same committed config.
-			healthySvc := testSectionRevisionService(t, homePaths)
 			after, err := healthySvc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
 			if err != nil {
 				t.Fatalf("GetSection(after) error = %v", err)

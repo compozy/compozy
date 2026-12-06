@@ -154,6 +154,11 @@ describe("useSettingsAutomationPage", () => {
       .mockResolvedValueOnce({ ...automationEnvelope, revision: "sha256:rev-1" })
       .mockResolvedValueOnce({
         ...automationEnvelope,
+        revision: "sha256:rev-2",
+        config: { ...automationEnvelope.config, timezone: "Europe/London" },
+      })
+      .mockResolvedValue({
+        ...automationEnvelope,
         revision: "sha256:rev-3",
         config: { ...automationEnvelope.config, timezone: "Europe/London" },
       });
@@ -285,9 +290,10 @@ describe("useSettingsAutomationPage", () => {
   });
 
   it("Should fall back to conflict currentRevision when Reapply refetch fails", async () => {
-    vi.mocked(getSettingsAutomation)
-      .mockResolvedValueOnce({ ...automationEnvelope, revision: "sha256:rev-1" })
-      .mockRejectedValueOnce(new Error("transient refetch failure"));
+    vi.mocked(getSettingsAutomation).mockResolvedValue({
+      ...automationEnvelope,
+      revision: "sha256:rev-1",
+    });
 
     const staleError = Object.assign(
       new Error("Settings changed since you last loaded this section."),
@@ -322,6 +328,11 @@ describe("useSettingsAutomationPage", () => {
       result.current.handleSave();
     });
     await waitFor(() => expect(result.current.isSaveConflict).toBe(true));
+
+    // Reject the Reapply refetch with a non-retried status so Query keeps cached rev-1 on error.
+    vi.mocked(getSettingsAutomation).mockRejectedValue(
+      Object.assign(new Error("transient refetch failure"), { status: 403 })
+    );
 
     act(() => {
       result.current.handleReapply();

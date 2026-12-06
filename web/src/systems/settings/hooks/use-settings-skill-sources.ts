@@ -76,6 +76,7 @@ interface SettingsSkillSourcesInput {
   envelope: SettingsSkillsSection | null;
   draft: SkillsConfig | null;
   readDraft?: () => SkillsConfig | null;
+  isScopeActive?: () => boolean;
   expectedRevision?: string;
   filter: SettingsUpdateSkillsFilter;
   /** Identity of the scope being edited; arming resets when it changes. */
@@ -303,6 +304,7 @@ export function useSettingsSkillSources(
       setArmState({ scopeKey, keys: NOTHING_ARMED });
       if (!input.onRefetch) return;
       void input.onRefetch().then(result => {
+        if (input.isScopeActive && !input.isScopeActive()) return;
         const latest = result.isError ? baseline : (result.data?.config ?? baseline);
         if (latest !== null) {
           input.onDraftChange(current =>
@@ -325,6 +327,7 @@ export function useSettingsSkillSources(
         return;
       }
       void input.onRefetch().then(result => {
+        if (input.isScopeActive && !input.isScopeActive()) return;
         const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope.revision);
         const latestConfig = result.isError ? undefined : result.data?.config;
         submitSave(nextRevision, latestConfig);

@@ -138,12 +138,19 @@ export function useSettingsSkillsPage() {
     policyMutation.reset();
   };
 
-  const submitSaveDisabled = (expectedRevision: string | undefined, baseConfig?: SkillsConfig) => {
-    const activeDraft = draftLogicRef.current.getSnapshot().context.draft;
+  const submitSaveDisabled = (
+    expectedRevision: string | undefined,
+    baseConfig?: SkillsConfig,
+    originKey = envelopeKey
+  ) => {
+    const currentStore = draftLogicRef.current;
+    const snapshot = currentStore.getSnapshot().context;
+    if (snapshot.key !== originKey) return;
+    const activeDraft = snapshot.draft;
     const serverConfig = baseConfig ?? envelope?.config;
     if (!serverConfig || !activeDraft || isRepositoryProfile) return;
     const config = skillsDisabledConfig(serverConfig, activeDraft);
-    draftLogicRef.current.trigger.saveRequested({
+    currentStore.trigger.saveRequested({
       baseline: config,
       execute: () =>
         disabledMutation.mutateAsync({
@@ -162,32 +169,46 @@ export function useSettingsSkillsPage() {
 
   const handleReloadDisabled = () => {
     disabledMutation.reset();
+    const originKey = envelopeKey;
     void query.refetch().then(result => {
+      if (draftLogicRef.current.getSnapshot().context.key !== originKey) return;
       const latest = result.isError ? envelope?.config : (result.data?.config ?? envelope?.config);
       if (latest) {
-        setDraft(current =>
-          current ? { ...current, disabled_skills: [...(latest.disabled_skills ?? [])] } : current
-        );
+        draftLogicRef.current.trigger.draftChanged({
+          update: current =>
+            current
+              ? { ...current, disabled_skills: [...(latest.disabled_skills ?? [])] }
+              : current,
+        });
       }
     });
   };
 
   const handleReapplyDisabled = () => {
     if (!envelope || !draft || isRepositoryProfile) return;
+    const originKey = envelopeKey;
     const fallbackRevision = staleErrorCurrentRevision(disabledMutation.error);
     void query.refetch().then(result => {
+      if (draftLogicRef.current.getSnapshot().context.key !== originKey) return;
       const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope.revision);
       const latestConfig = result.isError ? undefined : result.data?.config;
-      submitSaveDisabled(nextRevision, latestConfig);
+      submitSaveDisabled(nextRevision, latestConfig, originKey);
     });
   };
 
-  const submitSavePolicy = (expectedRevision: string | undefined, baseConfig?: SkillsConfig) => {
-    const activeDraft = draftLogicRef.current.getSnapshot().context.draft;
+  const submitSavePolicy = (
+    expectedRevision: string | undefined,
+    baseConfig?: SkillsConfig,
+    originKey = envelopeKey
+  ) => {
+    const currentStore = draftLogicRef.current;
+    const snapshot = currentStore.getSnapshot().context;
+    if (snapshot.key !== originKey) return;
+    const activeDraft = snapshot.draft;
     const serverConfig = baseConfig ?? envelope?.config;
     if (!serverConfig || !activeDraft || !isUserLayer) return;
     const config = skillsPolicyConfig(serverConfig, activeDraft);
-    draftLogicRef.current.trigger.saveRequested({
+    currentStore.trigger.saveRequested({
       baseline: config,
       execute: () =>
         policyMutation.mutateAsync({
@@ -206,21 +227,27 @@ export function useSettingsSkillsPage() {
 
   const handleReloadPolicy = () => {
     policyMutation.reset();
+    const originKey = envelopeKey;
     void query.refetch().then(result => {
+      if (draftLogicRef.current.getSnapshot().context.key !== originKey) return;
       const latest = result.isError ? envelope?.config : (result.data?.config ?? envelope?.config);
       if (latest) {
-        setDraft(current => (current ? skillsPolicyConfig(current, latest) : current));
+        draftLogicRef.current.trigger.draftChanged({
+          update: current => (current ? skillsPolicyConfig(current, latest) : current),
+        });
       }
     });
   };
 
   const handleReapplyPolicy = () => {
     if (!envelope || !draft || !isUserLayer) return;
+    const originKey = envelopeKey;
     const fallbackRevision = staleErrorCurrentRevision(policyMutation.error);
     void query.refetch().then(result => {
+      if (draftLogicRef.current.getSnapshot().context.key !== originKey) return;
       const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope.revision);
       const latestConfig = result.isError ? undefined : result.data?.config;
-      submitSavePolicy(nextRevision, latestConfig);
+      submitSavePolicy(nextRevision, latestConfig, originKey);
     });
   };
 
@@ -240,6 +267,7 @@ export function useSettingsSkillsPage() {
     envelope,
     draft,
     readDraft: () => draftLogicRef.current.getSnapshot().context.draft,
+    isScopeActive: () => draftLogicRef.current.getSnapshot().context.key === envelopeKey,
     expectedRevision: baseRevisionFor("sources"),
     filter: scope.filter,
     scopeKey: scope.scopeKey,
@@ -247,8 +275,10 @@ export function useSettingsSkillsPage() {
     lastLabel: labelFor("sources"),
     onDraftChange: setDraft,
     onRefetch: () => query.refetch(),
-    onSaveRequested: request =>
-      draftLogicRef.current.trigger.saveRequested({ ...request, kind: "sources" }),
+    onSaveRequested: request => {
+      if (draftLogicRef.current.getSnapshot().context.key !== envelopeKey) return;
+      draftLogicRef.current.trigger.saveRequested({ ...request, kind: "sources" });
+    },
   });
 
   return {

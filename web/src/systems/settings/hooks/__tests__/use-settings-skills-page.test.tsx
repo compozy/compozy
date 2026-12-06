@@ -749,4 +749,61 @@ describe("useSettingsSkillsPage", () => {
       { scope: "user" }
     );
   });
+
+  it("Should ignore a stale Reload latest callback after switching skills scope", async () => {
+    vi.mocked(fetchAgents).mockResolvedValue([{ ...primaryAgentFixture, name: "general" }]);
+    let resolveUserRefetch!: (value: SettingsSkillsSection) => void;
+    let userCalls = 0;
+    vi.mocked(getSettingsSkills).mockImplementation(async filter => {
+      if (filter?.scope === "agent") {
+        return {
+          ...skillsEnvelope,
+          scope: "agent",
+          available_scopes: ["user", "agent"],
+          agent_name: filter.agent_name,
+          revision: "sha256:agent-r1",
+          config: { ...skillsEnvelope.config, disabled_skills: ["agent-only"] },
+        };
+      }
+      userCalls++;
+      if (userCalls === 1) {
+        return {
+          ...skillsEnvelope,
+          scope: "user",
+          available_scopes: ["user", "agent"],
+          revision: "sha256:user-r1",
+          config: { ...skillsEnvelope.config, disabled_skills: ["alpha"] },
+        };
+      }
+      return new Promise<SettingsSkillsSection>(resolve => {
+        resolveUserRefetch = resolve;
+      });
+    });
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsSkillsPage(), { wrapper });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:user-r1"));
+
+    // Start Reload latest in user scope, then switch to agent scope before it resolves.
+    act(() => {
+      result.current.handleReloadDisabled();
+    });
+    act(() => {
+      result.current.selectAgentScope();
+    });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:agent-r1"));
+    expect(result.current.draft?.disabled_skills).toEqual(["agent-only"]);
+
+    // Resolve the stale user-scope refetch: it must NOT overwrite agent-scope draft values.
+    await act(async () => {
+      resolveUserRefetch({
+        ...skillsEnvelope,
+        scope: "user",
+        available_scopes: ["user", "agent"],
+        revision: "sha256:user-r2",
+        config: { ...skillsEnvelope.config, disabled_skills: ["stale-user-skill"] },
+      });
+    });
+    expect(result.current.draft?.disabled_skills).toEqual(["agent-only"]);
+  });
 });
