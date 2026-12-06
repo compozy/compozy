@@ -1708,51 +1708,53 @@ func TestAutomaticProviderAuthStatusProbeHelper(t *testing.T) {
 // Invariant: automatic provider probing respects provider env_policy and skips candidates whose
 // isolated home environment preparation fails instead of leaking unfiltered daemon env.
 func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
-	t.Run("Should enforce isolated env_policy on auth_status subprocesses during automatic probing", func(t *testing.T) {
-		t.Setenv("CUSTOM_AUTO_DAEMON_SECRET", "daemon-secret-value")
-		t.Setenv("CUSTOM_AUTO_DAEMON_EXTRA", "daemon-extra-value")
+	t.Run(
+		"Should enforce isolated env_policy on auth_status subprocesses during automatic probing",
+		func(t *testing.T) {
+			t.Setenv("CUSTOM_AUTO_DAEMON_SECRET", "daemon-secret-value")
+			t.Setenv("CUSTOM_AUTO_DAEMON_EXTRA", "daemon-extra-value")
 
-		h := newHarness(t)
-		cfg := runtimeMCPTestConfig(t)
-		cfg.Defaults.Provider = ""
-		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
-		for name := range compozyconfig.BuiltinProviders() {
-			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
-		}
-		cfg.Providers[autoProviderProbeHelperProvider] = compozyconfig.ProviderConfig{
-			Command:  shellquote.Join(os.Args[0]),
-			Harness:  compozyconfig.ProviderHarnessACP,
-			AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
-			AuthStatusCmd: shellquote.Join(
-				os.Args[0],
-				"-test.run=^TestAutomaticProviderAuthStatusProbeHelper$",
-			),
-			EnvPolicy: compozyconfig.ProviderEnvPolicyIsolated,
-		}
+			h := newHarness(t)
+			cfg := runtimeMCPTestConfig(t)
+			cfg.Defaults.Provider = ""
+			cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+			for name := range compozyconfig.BuiltinProviders() {
+				cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+			}
+			cfg.Providers[autoProviderProbeHelperProvider] = compozyconfig.ProviderConfig{
+				Command:  shellquote.Join(os.Args[0]),
+				Harness:  compozyconfig.ProviderHarnessACP,
+				AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+				AuthStatusCmd: shellquote.Join(
+					os.Args[0],
+					"-test.run=^TestAutomaticProviderAuthStatusProbeHelper$",
+				),
+				EnvPolicy: compozyconfig.ProviderEnvPolicyIsolated,
+			}
 
-		spec := &sessionStartSpec{
-			sessionID:   "sess-auto-env-policy",
-			agentName:   "general",
-			sessionType: SessionTypeUser,
-			workspace: workspacepkg.ResolvedWorkspace{
-				ID:      h.workspaceID,
-				RootDir: h.workspace,
-				Config:  cfg,
-			},
-		}
-		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
-			t.Context(),
-			spec,
-			false,
-			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
-		)
-		if err != nil {
-			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
-		}
-		if runtime.agent.Provider != autoProviderProbeHelperProvider {
-			t.Fatalf("resolved provider = %q, want %s", runtime.agent.Provider, autoProviderProbeHelperProvider)
-		}
-	})
+			spec := &sessionStartSpec{
+				sessionID:   "sess-auto-env-policy",
+				agentName:   "general",
+				sessionType: SessionTypeUser,
+				workspace: workspacepkg.ResolvedWorkspace{
+					ID:      h.workspaceID,
+					RootDir: h.workspace,
+					Config:  cfg,
+				},
+			}
+			runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+				t.Context(),
+				spec,
+				false,
+				compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+			)
+			if err != nil {
+				t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+			}
+			if runtime.agent.Provider != autoProviderProbeHelperProvider {
+				t.Fatalf("resolved provider = %q, want %s", runtime.agent.Provider, autoProviderProbeHelperProvider)
+			}
+		})
 
 	t.Run("Should skip candidates when isolated home environment preparation fails", func(t *testing.T) {
 		t.Setenv("CUSTOM_AUTO_HOME_KEY", "token")

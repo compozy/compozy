@@ -99,6 +99,14 @@ func (s *service) editConfigOverlay(
 }
 
 func (s *service) UpdateSection(ctx context.Context, req SectionUpdateRequest) (MutationResult, error) {
+	return s.updateSection(ctx, req, false)
+}
+
+func (s *service) updateSection(
+	ctx context.Context,
+	req SectionUpdateRequest,
+	captureEnvelope bool,
+) (MutationResult, error) {
 	var result MutationResult
 	err := compozyconfig.WithConfigOverlayLock(ctx, s.homePaths, func(writeLock *compozyconfig.OverlayWriteLock) error {
 		lockedCtx := withOverlayWriteLock(ctx, writeLock)
@@ -122,9 +130,11 @@ func (s *service) UpdateSection(ctx context.Context, req SectionUpdateRequest) (
 				invalidator.Invalidate(result.WorkspaceID)
 			}
 		}
-		if updated, revErr := s.GetSection(lockedCtx, req.SectionRequest); revErr == nil {
-			result.Revision = updated.Revision
-			result.Envelope = &updated
+		if captureEnvelope {
+			if updated, revErr := s.GetSection(lockedCtx, req.SectionRequest); revErr == nil {
+				result.Revision = updated.Revision
+				result.Envelope = &updated
+			}
 		}
 		return nil
 	})

@@ -34,7 +34,7 @@ func (s *service) ApplySection(ctx context.Context, req SectionUpdateRequest) (A
 		return ApplyResult{}, err
 	}
 	configLifecycle := s.classifySectionApplyRequest(ctx, req)
-	result, err := s.UpdateSection(ctx, req)
+	result, err := s.updateSection(ctx, req, true)
 	if err != nil {
 		if _, ok := errors.AsType[*StaleRevisionError](err); ok {
 			return ApplyResult{}, err

@@ -272,23 +272,23 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 						"",
 						target,
 						func(editor *compozyconfig.OverlayEditor) error {
-							return editor.SetValue([]string{"automation", "max_concurrent_jobs"}, int64(11))
+							return editor.SetValue([]string{"provider_usage", "refresh_interval"}, "15m")
 						},
 					)
 					return nil
 				}),
 			})
 
-			before, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			before, err := svc.GetSection(ctx, SectionRequest{Section: SectionProviderUsage})
 			if err != nil {
 				t.Fatalf("GetSection(before) error = %v", err)
 			}
-			writerB := before.Automation.Config
-			writerB.MaxConcurrentJobs = 7
+			writerB := before.ProviderUsage.Config.Clone()
+			writerB.RefreshInterval = 10 * time.Minute
 			applyB, err := svc.ApplySection(ctx, SectionUpdateRequest{
-				Section:          SectionAutomation,
+				Section:          SectionProviderUsage,
 				ExpectedRevision: before.Revision,
-				Automation:       &writerB,
+				ProviderUsage:    &writerB,
 			})
 			if err != nil {
 				t.Fatalf("ApplySection(writer B) error = %v", err)
@@ -297,12 +297,15 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 				t.Fatalf("post-unlock interleave = (%t, %v), want (true, nil)", interleaved, interleaveErr)
 			}
 
-			afterC, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			afterC, err := svc.GetSection(ctx, SectionRequest{Section: SectionProviderUsage})
 			if err != nil {
 				t.Fatalf("GetSection(after C) error = %v", err)
 			}
-			if afterC.Automation.Config.MaxConcurrentJobs != 11 {
-				t.Fatalf("MaxConcurrentJobs after C = %d, want 11", afterC.Automation.Config.MaxConcurrentJobs)
+			if afterC.ProviderUsage.Config.RefreshInterval != 15*time.Minute {
+				t.Fatalf(
+					"RefreshInterval after C = %s, want 15m",
+					afterC.ProviderUsage.Config.RefreshInterval,
+				)
 			}
 			if applyB.Revision == "" || applyB.Revision == afterC.Revision {
 				t.Fatalf(
@@ -311,18 +314,21 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 					afterC.Revision,
 				)
 			}
-			if applyB.Envelope == nil || applyB.Envelope.Automation == nil ||
-				applyB.Envelope.Automation.Config.MaxConcurrentJobs != 7 {
-				t.Fatalf("applyB.Envelope = %#v, want writer B state (MaxConcurrentJobs=7)", applyB.Envelope)
+			if applyB.Envelope == nil || applyB.Envelope.ProviderUsage == nil ||
+				applyB.Envelope.ProviderUsage.Config.RefreshInterval != 10*time.Minute {
+				t.Fatalf(
+					"applyB.Envelope = %#v, want writer B state (RefreshInterval=10m)",
+					applyB.Envelope,
+				)
 			}
 
 			// Re-submitting with writer B's revision must conflict against writer C instead of clobbering C.
-			retryB := writerB
-			retryB.MaxConcurrentJobs = 4
+			retryB := writerB.Clone()
+			retryB.RefreshInterval = 20 * time.Minute
 			_, err = svc.ApplySection(ctx, SectionUpdateRequest{
-				Section:          SectionAutomation,
+				Section:          SectionProviderUsage,
 				ExpectedRevision: applyB.Revision,
-				Automation:       &retryB,
+				ProviderUsage:    &retryB,
 			})
 			stale, ok := errors.AsType[*StaleRevisionError](err)
 			if !ok || stale.CurrentRevision != afterC.Revision {
@@ -390,7 +396,10 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 			timeoutCancel()
 			if !errors.Is(timeoutErr, context.DeadlineExceeded) ||
 				!strings.Contains(timeoutErr.Error(), "another Compozy process is updating config") {
-				t.Fatalf("cross-process lock timeout err = %v, want DeadlineExceeded with operator guidance", timeoutErr)
+				t.Fatalf(
+					"cross-process lock timeout err = %v, want DeadlineExceeded with operator guidance",
+					timeoutErr,
+				)
 			}
 
 			// Queue ApplySection behind the child process's held OS file lock.
