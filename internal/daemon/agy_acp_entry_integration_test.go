@@ -183,6 +183,41 @@ func TestAgyACPBuiltInEntry(t *testing.T) {
 		}
 	})
 
+	// Invariant: native Antigravity can read and edit a file outside the session cwd under approve-all.
+	// Owner: daemon-to-provider ACP integration. Canonical suite: TestAgyACPBuiltInEntry.
+	t.Run("Should allow native Antigravity file approvals outside the session cwd", func(t *testing.T) {
+		isolated := setupAgyEntryFixture(t)
+		t.Setenv(agyEntryPhaseKey, agyEntryPhaseFilePermission)
+		setAgyEntryAuthed(t, isolated.stateDir, true)
+		path := filepath.Join(isolated.stateDir, agyEntryPermissionFile)
+		if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		manager, workspace := newAgyEntryManager(t, isolated)
+		created, err := manager.Create(testutil.Context(t), new(session.CreateOpts{
+			AgentName: "coder", Workspace: workspace.ID, Provider: "agy",
+			Permissions: compozyconfig.PermissionModeApproveAll,
+		}))
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Stop(testutil.Context(t), created.ID); err != nil {
+				t.Errorf("Stop() error = %v", err)
+			}
+		})
+		events, err := manager.Prompt(testutil.Context(t), created.ID, "edit the external file")
+		if err != nil {
+			t.Fatalf("Prompt() error = %v", err)
+		}
+		reply := collectAgyEntryPromptText(t, events)
+		content, err := os.ReadFile(path)
+		if err != nil || string(content) != agyEntryFileEdit || !strings.Contains(reply, agyEntryPeerReply) {
+			t.Fatalf("file content = %q, read error = %v, prompt reply = %q", content, err, reply)
+		}
+	})
+
 	t.Run("Should retain a legacy session when its native replacement cannot enforce the policy", func(t *testing.T) {
 		isolated := setupAgyEntryFixture(t)
 		t.Setenv(agyEntryPhaseKey, agyEntryPhaseSession)

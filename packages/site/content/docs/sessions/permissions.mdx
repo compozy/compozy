@@ -8,7 +8,9 @@ CompozyOS applies permissions in two layers:
 1. a daemon-side static policy for built-in ACP tool surfaces
 2. an interactive approval flow for ACP `session/request_permission`
 
-Both layers are scoped to the session workspace. The ACP provider also chooses an operating mode,
+Both layers use the session workspace and its registered additional directories by default.
+Native Antigravity file approvals have an exception under Full access.
+The ACP provider also chooses an operating mode,
 and `approve-all` (**Full access**) selects the provider's unrestricted mode for new sessions,
 including Loop roles: `agent-full-access` for Codex, `bypassPermissions` for Claude Code, the
 advertised `auto` mode for Google Antigravity, and the `allow_all = on` option for GitHub Copilot CLI. Copilot's Autopilot mode
@@ -21,7 +23,7 @@ advertised option still requires a supported value and provider confirmation. `a
 selects the provider's reviewer mode instead.
 An agent can explicitly choose a narrower ACP mode, and stricter effective CompozyOS permissions
 never permit an unrestricted mode. Unrestricted provider commands run with the daemon user's
-access inside the CompozyOS workspace and operating-system boundaries.
+operating-system permissions.
 
 `permissions.provider_full_access` is retired and has no effect; `permissions.mode` selects the
 provider mode. CompozyOS ignores the key and removes it from `config.toml` on load, keeping the
@@ -105,11 +107,11 @@ definition and global default. A `permission_mode` request can narrow that level
 An operator-authored definition may add up to 64 `permission_rules`. Each rule has `kind`, `path`,
 or both, and `decision: allow` or `deny`. Paths are workspace-relative glob patterns checked after
 canonical path resolution. Deny matches win; an allow approves this request once. Unmatched requests
-use the selected level. A path rule never matches a request without paths, and no rule permits a path
-outside the workspace or overrides `deny-all`. Deny path patterns match regardless of letter case;
-allow patterns match exactly. Rules cover only requests a provider asks: approvals for CompozyOS's
-own tools follow the level alone. Rules are fixed when the session starts and are not inherited from
-a parent. Extension-authored rules are ignored.
+use the selected level. A path rule requires at least one location within the session's file scope,
+and `deny-all` takes precedence. Deny path patterns match regardless of letter case.
+Allow patterns match exactly. Rules apply to provider requests. CompozyOS tool approvals follow the
+level. CompozyOS sets rules when the session starts. A session gets its rules from its own definition.
+Extension-authored rules are ignored.
 
 ## Approving another session
 
@@ -152,20 +154,25 @@ CompozyOS tool does not prompt a second time: the daemon recognizes its hosted t
 provider's server identity, not from the tool title, and an approval at one step covers the same call
 at the other.
 
-Workspace and tool restrictions remain in force after a level or rule permits a request.
+Each tool applies its own access policy after a level or rule permits a request.
 
 ## Workspace boundaries
 
-Every permission decision is evaluated relative to the session workspace root.
+CompozyOS uses the session working directory as the base for relative paths.
 
 CompozyOS resolves paths carefully:
 
 - absolute paths are checked directly
-- relative paths are resolved under the workspace root
+- relative paths resolve from the session working directory
 - existing paths are resolved through symlinks
 - missing paths are resolved through the first existing ancestor
 
-If the final path escapes the workspace root, CompozyOS rejects it with a path-outside-workspace error.
+ACP client file operations and terminal working directories require a path within the session
+working directory or a registered additional directory.
+
+Under `approve-all`, CompozyOS also approves native `agy acp` and `antigravity acp` read and edit
+requests for files outside these directories. Antigravity performs those operations with its own
+operating-system permissions.
 
 ## Cross-workspace access
 
@@ -310,7 +317,7 @@ Agents can also ask for permission explicitly with ACP `session/request_permissi
 That flow behaves like this:
 
 1. the agent sends a permission request with one or more offered outcomes
-2. CompozyOS checks the workspace boundary first
+2. CompozyOS checks the paths against the session's file scope
 3. CompozyOS either auto-selects an outcome or records a pending permission event
 4. a client approves or rejects it
 5. CompozyOS returns the selected ACP outcome to the agent
@@ -324,7 +331,8 @@ That flow behaves like this:
 | `approve-reads` | non-read ACP request           | pending approval |
 | `deny-all`      | any ACP request                | `reject-once`    |
 
-Outside-workspace requests are rejected immediately instead of becoming pending.
+CompozyOS immediately rejects paths outside the session's file scope.
+The native Antigravity read and edit exception applies under `approve-all`.
 
 ### Decisions clients can send
 

@@ -36,6 +36,19 @@ story: As an operator with a Google Antigravity account I sign in once explicitl
 2. Capture `compozy session prompt <id> <message> -o jsonl` and read back `compozy session events <id> -o json`. Match each provider-native file `tool_call` to its own successful `tool_result` by tool call ID. Results should arrive during the turn, before subsequent tool activity or the final reply, without a turn-end batch or `client_*` file calls. Confirm the edits and creation on disk. Verify the terminal call returns `QA_TERMINAL` with its own result.
 3. Note on Ask before changes (`approve-reads`): built-in native `agy acp` rejects `approve-reads` pre-launch (`native_tool_policy_unsupported`); an explicitly gateway-routed agent with ACP client FS enabled preserves pending edit approval (`compozy session approve <id> --request-id <request-id> --decision allow-once`).
 
+## Full access file approvals outside the session directory
+
+1. Create a disposable text file in a sibling directory. Leave that directory unregistered.
+2. Start a native `agy acp` session with Full access (`approve-all`).
+3. Ask Antigravity to read the sibling file with its native read tool.
+4. Ask Antigravity to edit the same file with its native edit tool.
+5. Confirm the reported original contents and the new contents on disk.
+6. Check the session events for a policy decision of `allow-once` if Antigravity requests approval.
+
+The outside-directory regression in `TestAgyACPBuiltInEntry` uses the real daemon session and
+ACP transport with a deterministic Antigravity peer. The peer requests read and edit approval
+before it writes to the sibling file.
+
 ## Repair without restart
 
 1. With the provider logged out, attempt session creation and observe the authentication-required diagnostic.
