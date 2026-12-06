@@ -535,10 +535,8 @@ func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
 			writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
 			workspaceRoot := t.TempDir()
 			resolver := &countingInvalidatingWorkspaceResolver{
-				fakeWorkspaceResolver: fakeWorkspaceResolver{
-					resolved: map[string]workspacepkg.ResolvedWorkspace{
-						"ws-1": {ID: "ws-1", RootDir: workspaceRoot},
-					},
+				resolved: map[string]workspacepkg.ResolvedWorkspace{
+					"ws-1": {ID: "ws-1", RootDir: workspaceRoot},
 				},
 			}
 			projectionErr := errors.New("command catalog unavailable after commit")

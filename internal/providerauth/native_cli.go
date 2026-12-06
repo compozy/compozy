@@ -152,7 +152,7 @@ func providerCommandEnv(
 	if createProviderState {
 		env, err = providerenv.ApplyHomePolicy(homePaths, providerName, provider.EffectiveHomePolicy(), env)
 	} else {
-		if err = providerenv.ValidateHomePolicy(homePaths, providerName, provider.EffectiveHomePolicy()); err != nil {
+		if err := providerenv.ValidateHomePolicy(homePaths, providerName, provider.EffectiveHomePolicy()); err != nil {
 			return nil, err
 		}
 		env, err = providerenv.ResolveHomeEnv(homePaths, providerName, provider.EffectiveHomePolicy(), env)
