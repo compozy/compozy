@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSelector } from "@xstate/store-react";
 
 import { useStoreBinding } from "@/hooks/use-store-binding";
@@ -23,7 +23,12 @@ import type { RoleName, SettingsRolesConfig, SettingsUpdateRolesRequest } from "
 import { useRolesDisclosure, type RolesDisclosure } from "./use-roles-disclosure";
 import { useRolesRuntimeOptions, type RolesRuntimeOptions } from "./use-roles-runtime-options";
 import { useSettingsPage } from "./use-settings-page";
-import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
+import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
 import { settingsRolesDraftLogic, shouldAdoptRolesBaseline } from "./settings-roles-draft-logic";
 import {
   SettingsApiError,
@@ -95,6 +100,10 @@ export function useSettingsRolesPage() {
     current =>
       shouldAdoptRolesBaseline(current.store.getSnapshot().context, baseline, baselineRevision)
   );
+  const draftLogicRef = useRef(draftLogic);
+  useEffect(() => {
+    draftLogicRef.current = draftLogic;
+  }, [draftLogic]);
   const draftFlow = useSelector(draftLogic, snapshot => snapshot.context);
   const [numberErrors, setNumberErrors] = useState<NumberErrors>({});
   const [draftRevision, setDraftRevision] = useState(0);
@@ -177,20 +186,21 @@ export function useSettingsRolesPage() {
   };
 
   const submitSave = (expectedRevision: string | undefined) => {
-    if (!draft) {
+    const activeDraft = draftLogicRef.current.getSnapshot().context.draft;
+    if (!activeDraft) {
       return;
     }
-    const errors = collectRoleValidationErrors(draft);
+    const errors = collectRoleValidationErrors(activeDraft);
     const combined = { ...toRoleErrorMap(errors), ...filterActiveErrors(numberErrors) };
     if (Object.keys(combined).length > 0) {
       focusField(firstRoleFieldError(errors)?.id ?? Object.keys(combined)[0] ?? null);
       return;
     }
     const body: SettingsUpdateRolesRequest = withExpectedRevision(
-      { config: draft },
+      { config: activeDraft },
       expectedRevision
     );
-    draftLogic.trigger.saveRequested({
+    draftLogicRef.current.trigger.saveRequested({
       execute: () => mutation.mutateAsync(body),
     });
   };
@@ -205,9 +215,9 @@ export function useSettingsRolesPage() {
     void Promise.all([statusQuery.refetch(), configQuery.refetch()]).then(([, latestConfig]) => {
       const nextBaseline = latestConfig.data?.config ?? envelope?.config;
       if (nextBaseline) {
-        draftLogic.trigger.draftReset({
+        draftLogicRef.current.trigger.draftReset({
           baseline: nextBaseline,
-          baselineRevision: latestConfig.data?.revision ?? envelope?.revision,
+          baselineRevision: resolveRefetchedRevision(latestConfig, undefined, envelope?.revision),
         });
       }
       setDraftRevision(current => current + 1);
@@ -216,11 +226,9 @@ export function useSettingsRolesPage() {
 
   const handleReapply = () => {
     if (!draft) return;
-    const fallbackRevision = isSettingsStaleError(mutation.error)
-      ? mutation.error.currentRevision
-      : undefined;
+    const fallbackRevision = staleErrorCurrentRevision(mutation.error);
     void configQuery.refetch().then(result => {
-      submitSave(result.data?.revision ?? fallbackRevision ?? envelope?.revision);
+      submitSave(resolveRefetchedRevision(result, fallbackRevision, envelope?.revision));
     });
   };
 

@@ -2798,8 +2798,6 @@ func TestHostedProxyBudgetedListDelivery(t *testing.T) {
 
 	t.Run("Should expose core builtins eagerly and activate deferred builtins on search", func(t *testing.T) {
 		t.Parallel()
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
 		delegateID := tools.ToolID("compozy__subagent_delegate")
 		vaultID := tools.ToolID("compozy__vault_list")
 		searchView := hostedBuiltinTestView(tools.ToolIDToolSearch)
@@ -2807,54 +2805,68 @@ func TestHostedProxyBudgetedListDelivery(t *testing.T) {
 		delegateView := hostedBuiltinTestView(delegateID)
 		vaultView := hostedBuiltinTestView(vaultID)
 		full := []tools.ToolView{searchView, infoView, delegateView, vaultView}
-		proxy := newHostedProxyClientStub(HostedBindResponse{BindID: "bind-agy", Tools: full, Digest: "initial"})
-		proxy.block = func(req HostedCallRequest) (HostedCallResponse, error) {
-			if req.ToolName == tools.ToolIDToolSearch.String() {
-				return HostedCallResponse{DiscoveredToolIDs: []tools.ToolID{vaultID}}, nil
-			}
-			return HostedCallResponse{Result: tools.ToolResult{Content: []tools.ToolContent{
-				{Type: "text", Text: req.ToolName},
-			}}}, nil
-		}
-		updates, options := hostedListUpdates()
-		session := startHostedBudgetProxy(
-			t,
-			proxy,
-			HostedProxyOptions{ToolListThreshold: 1, DeferBuiltins: true},
-			options,
-		)
-		list, err := session.ListTools(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := sdkToolNames(list.Tools)
-		wantInitial := []string{
-			delegateID.String(),
-			tools.ToolIDToolInfo.String(),
-			tools.ToolIDToolSearch.String(),
-		}
-		if !slices.Equal(got, wantInitial) {
-			t.Fatalf("initial DeferBuiltins list = %v, want %v", got, wantInitial)
-		}
-		if _, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: tools.ToolIDToolSearch.String()}); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case update := <-updates:
-			if update.err != nil {
-				t.Fatal(update.err)
-			}
-			wantAfter := append(slices.Clone(wantInitial), vaultID.String())
-			slices.Sort(wantAfter)
-			if gotAfter := sdkToolNames(update.result.Tools); !slices.Equal(gotAfter, wantAfter) {
-				t.Fatalf("activated DeferBuiltins list = %v, want %v", gotAfter, wantAfter)
-			}
-		case <-ctx.Done():
-			t.Fatal("timed out waiting for deferred builtin list_changed notification")
-		}
-		res, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: vaultID.String()})
-		if err != nil || res.IsError || proxy.lastCall(t).ToolName != vaultID.String() {
-			t.Fatalf("deferred builtin call = %#v, %v", res, err)
+		for _, threshold := range []int{0, 1} {
+			t.Run(fmt.Sprintf("threshold=%d", threshold), func(t *testing.T) {
+				t.Parallel()
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				proxy := newHostedProxyClientStub(HostedBindResponse{
+					BindID: "bind-agy",
+					Tools:  full,
+					Digest: "initial",
+				})
+				proxy.block = func(req HostedCallRequest) (HostedCallResponse, error) {
+					if req.ToolName == tools.ToolIDToolSearch.String() {
+						return HostedCallResponse{DiscoveredToolIDs: []tools.ToolID{vaultID}}, nil
+					}
+					return HostedCallResponse{Result: tools.ToolResult{Content: []tools.ToolContent{
+						{Type: "text", Text: req.ToolName},
+					}}}, nil
+				}
+				updates, options := hostedListUpdates()
+				session := startHostedBudgetProxy(
+					t,
+					proxy,
+					HostedProxyOptions{ToolListThreshold: threshold, DeferBuiltins: true},
+					options,
+				)
+				list, err := session.ListTools(ctx, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := sdkToolNames(list.Tools)
+				wantInitial := []string{
+					delegateID.String(),
+					tools.ToolIDToolInfo.String(),
+					tools.ToolIDToolSearch.String(),
+				}
+				if !slices.Equal(got, wantInitial) {
+					t.Fatalf("initial DeferBuiltins list = %v, want %v", got, wantInitial)
+				}
+				if _, err := session.CallTool(
+					ctx,
+					&sdkmcp.CallToolParams{Name: tools.ToolIDToolSearch.String()},
+				); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case update := <-updates:
+					if update.err != nil {
+						t.Fatal(update.err)
+					}
+					wantAfter := append(slices.Clone(wantInitial), vaultID.String())
+					slices.Sort(wantAfter)
+					if gotAfter := sdkToolNames(update.result.Tools); !slices.Equal(gotAfter, wantAfter) {
+						t.Fatalf("activated DeferBuiltins list = %v, want %v", gotAfter, wantAfter)
+					}
+				case <-ctx.Done():
+					t.Fatal("timed out waiting for deferred builtin list_changed notification")
+				}
+				res, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: vaultID.String()})
+				if err != nil || res.IsError || proxy.lastCall(t).ToolName != vaultID.String() {
+					t.Fatalf("deferred builtin call = %#v, %v", res, err)
+				}
+			})
 		}
 	})
 }

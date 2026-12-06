@@ -206,8 +206,14 @@ func (c *AgyCollector) Collect(
 	var summaryWindows []Window
 	if summaryErr == nil {
 		summaryWindows, summaryErr = summary.windows()
+	} else if usageErr, ok := errors.AsType[*UsageError](summaryErr); ok &&
+		usageErr.Code == ErrorCodeProviderRateLimited {
+		snapshot.Status, snapshot.Error, snapshot.MeasuredAt = usageErr.Status(), usageErr, nil
+		return snapshot, usageErr
 	}
-	geminiWindows, geminiErr := c.geminiWindows(ctx, value.token, project)
+	geminiCtx, cancelGemini := optionalAgyLookupContext(ctx, len(summaryWindows) > 0)
+	defer cancelGemini()
+	geminiWindows, geminiErr := c.geminiWindows(geminiCtx, value.token, project)
 	windows := mergeAgyWindows(summaryWindows, geminiWindows)
 	if len(windows) == 0 {
 		// The account and plan stay as fenced partial data; no quota was measured.
@@ -222,6 +228,23 @@ func (c *AgyCollector) Collect(
 	snapshot.Windows = windows
 	snapshot.Confidence = ConfidencePercentOnly
 	return snapshot, nil
+}
+
+// optionalAgyLookupContext leaves headroom on the owning collection deadline when a valid
+// summary already exists, so a slow optional Gemini lookup never prevents summary publication.
+func optionalAgyLookupContext(ctx context.Context, hasSummary bool) (context.Context, context.CancelFunc) {
+	if !hasSummary {
+		return ctx, func() {}
+	}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return ctx, func() {}
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, remaining/2)
 }
 
 // assist is display/context metadata: a failed lookup leaves plan and project empty while

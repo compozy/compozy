@@ -118,8 +118,9 @@ func normalizedBootstrapVersion(value string) string {
 }
 
 const (
-	bootstrapVersionProbeTimeout = 3 * time.Second
-	bootstrapStdioTailMaxBytes   = 512
+	defaultBootstrapVersionProbeTimeout   = 3 * time.Second
+	defaultBootstrapVersionProbeWaitDelay = time.Second
+	bootstrapStdioTailMaxBytes            = 512
 )
 
 // isBootstrapScriptShim reports whether a PATH candidate is a wrapper script (such as a
@@ -136,9 +137,16 @@ func isBootstrapScriptShim(path string) bool {
 func (e *bootstrapExecution) probeRuntimeVersion(candidatePath string) (string, error) {
 	probe := e.deps.probeBootstrapRuntimeVersion
 	if probe == nil {
-		probe = defaultProbeBootstrapRuntimeVersion
+		waitDelay := e.deps.bootstrapVersionProbeWaitDelay
+		probe = func(ctx context.Context, binaryPath string) (string, error) {
+			return probeBootstrapRuntimeVersionWithWaitDelay(ctx, binaryPath, waitDelay)
+		}
 	}
-	probeCtx, cancel := context.WithTimeout(e.cmd.Context(), bootstrapVersionProbeTimeout)
+	timeout := e.deps.bootstrapVersionProbeTimeout
+	if timeout <= 0 {
+		timeout = defaultBootstrapVersionProbeTimeout
+	}
+	probeCtx, cancel := context.WithTimeout(e.cmd.Context(), timeout)
 	defer cancel()
 	return probe(probeCtx, candidatePath)
 }
@@ -183,18 +191,37 @@ func (e *bootstrapExecution) validateUnownedInstalledRuntime(installedPath strin
 	)
 }
 
-func defaultProbeBootstrapRuntimeVersion(ctx context.Context, binaryPath string) (string, error) {
+func probeBootstrapRuntimeVersionWithWaitDelay(
+	ctx context.Context,
+	binaryPath string,
+	waitDelay time.Duration,
+) (string, error) {
+	if waitDelay <= 0 {
+		waitDelay = defaultBootstrapVersionProbeWaitDelay
+	}
+	var probeErrs []error
 	for _, args := range [][]string{{versionKey, "--json"}, {"--version"}} {
+		if err := ctx.Err(); err != nil {
+			probeErrs = append(probeErrs, err)
+			break
+		}
 		cmd := exec.CommandContext(ctx, binaryPath, args...)
+		// Close inherited stdio pipes promptly after cancellation so a lingering grandchild cannot stall bootstrap.
+		cmd.WaitDelay = waitDelay
 		output, err := cmd.Output()
 		if err != nil {
+			probeErrs = append(probeErrs, fmt.Errorf("%s: %w", strings.Join(args, " "), err))
 			continue
 		}
 		if version := parseBootstrapProbedVersion(output); version != "" {
 			return version, nil
 		}
+		probeErrs = append(
+			probeErrs,
+			fmt.Errorf("%s: output did not contain a valid semantic version", strings.Join(args, " ")),
+		)
 	}
-	return "", fmt.Errorf("cli: probe runtime version for %q failed", binaryPath)
+	return "", fmt.Errorf("cli: probe runtime version for %q failed: %w", binaryPath, errors.Join(probeErrs...))
 }
 
 func parseBootstrapProbedVersion(output []byte) string {

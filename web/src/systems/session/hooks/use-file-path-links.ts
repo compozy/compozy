@@ -159,7 +159,8 @@ export function useFilePathLinks(): FilePathLinks | null {
     ...sessionDetailOptions(scope.workspaceId, scope.sessionId, computerId),
     enabled: false,
   });
-  if (!context || (!openInFiles && !editor)) return null;
+  const localEditor = remote ? null : editor;
+  if (!context || (!openInFiles && !localEditor)) return null;
   const windows = isWindowsSessionHost({
     remote,
     daemonOs: runtimeIdentity?.daemon.os,
@@ -167,5 +168,5 @@ export function useFilePathLinks(): FilePathLinks | null {
     workspaceRoot: workspaceDetail?.workspace.root_dir,
     workingDir: sessionDetail?.working_dir,
   });
-  return buildFilePathLinks({ queryClient, scope, windows, editor, openInFiles });
+  return buildFilePathLinks({ queryClient, scope, windows, editor: localEditor, openInFiles });
 }

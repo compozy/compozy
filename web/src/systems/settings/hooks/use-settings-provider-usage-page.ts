@@ -1,10 +1,13 @@
-import { useState } from "react";
-
 import { useProfileReadScope } from "@/systems/profiles";
 import { useProviderUsage } from "@/systems/provider-usage";
 import { isProviderEnabled } from "@/systems/providers";
 
-import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
+import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
 import { providerLogoKey } from "../lib/provider-logo-key";
 import {
   PROVIDER_USAGE_COLLECTOR_IDS,
@@ -14,6 +17,7 @@ import {
   type ProviderUsageSettingsConfig,
 } from "../lib/provider-usage-settings";
 import { useSettingsProviders } from "./use-settings-collections";
+import { useSettingsDraftStore } from "./use-settings-draft-store";
 import { useSettingsPage } from "./use-settings-page";
 import {
   useSettingsProviderUsage,
@@ -87,28 +91,30 @@ export function useSettingsProviderUsagePage() {
   const profile = useProfileReadScope().destination;
   const catalogNames = useUsageCatalogNames(profile);
   const page = useSettingsPage({ currentSlug: "provider-usage" });
-  const [draftState, setDraftState] = useState<{
-    draft: ProviderUsageSettingsConfig;
-    baseRevision: string | undefined;
-  } | null>(null);
-  const [lastAppliedLabel, setLastAppliedLabel] = useState<string | null>(null);
-
   const envelope = query.data ?? null;
-  const draft = draftState?.draft ?? envelope?.config ?? null;
+  const draftStore = useSettingsDraftStore<ProviderUsageSettingsConfig>(
+    "settings-provider-usage",
+    envelope?.config ?? null,
+    envelope?.revision
+  );
+  const draft = draftStore.draft;
   const isDirty =
     envelope !== null && draft !== null && !sameProviderUsageConfig(envelope.config, draft);
 
-  const submitSave = (expectedRevision: string | undefined) => {
-    if (draft === null || !isDirty) return;
+  const submitSave = (
+    submittedDraft: ProviderUsageSettingsConfig,
+    expectedRevision: string | undefined
+  ) => {
     mutation.mutate(
       {
-        body: withExpectedRevision({ config: draft }, expectedRevision),
+        body: withExpectedRevision({ config: submittedDraft }, expectedRevision),
         collectionProfile: profile,
       },
       {
         onSuccess: result => {
-          setDraftState(null);
-          setLastAppliedLabel(
+          draftStore.markSaved(
+            submittedDraft,
+            result.revision,
             result.restart_required
               ? "Saved · restart required to apply"
               : "Saved · applied immediately"
@@ -129,43 +135,40 @@ export function useSettingsProviderUsagePage() {
     envelope,
     draft,
     providers: usageProviders(providersQuery.data?.providers ?? [], draft, catalogNames),
-    setDraft: (next: ProviderUsageSettingsConfig) =>
-      setDraftState(current => ({
-        draft: next,
-        baseRevision: current === null ? envelope?.revision : current.baseRevision,
-      })),
+    setDraft: (next: ProviderUsageSettingsConfig) => draftStore.setDraft(next),
     isDirty,
     isSaving: mutation.isPending,
     isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: mutation.error instanceof Error ? mutation.error.message : null,
     warnings: mutation.data?.warnings,
-    lastAppliedLabel,
+    lastAppliedLabel: draftStore.lastAppliedLabel,
     restart: page.restart,
     handleReset: () => {
-      setDraftState(null);
+      draftStore.resetDraft();
       mutation.reset();
     },
     handleReloadLatest: () => {
-      setDraftState(null);
+      draftStore.resetDraft();
       mutation.reset();
       void query.refetch();
     },
     handleReapply: () => {
-      if (draft === null || !isDirty) return;
-      const fallbackRevision = isSettingsStaleError(mutation.error)
-        ? mutation.error.currentRevision
-        : undefined;
+      if (draft === null || !isDirty || !draftStore.readDirtyDraft()) return;
+      const fallbackRevision = staleErrorCurrentRevision(mutation.error);
       void query.refetch().then(result => {
-        const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
-        setDraftState(current =>
-          current === null ? current : { ...current, baseRevision: nextRevision }
-        );
-        submitSave(nextRevision);
+        const latestDraft = draftStore.readDirtyDraft();
+        if (latestDraft === null) return;
+        const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope?.revision);
+        draftStore.pinBaseRevision(nextRevision);
+        submitSave(latestDraft, nextRevision);
       });
     },
     handleRetry: () => void query.refetch(),
     handleRetryProviders: () => void providersQuery.refetch(),
-    handleSave: () =>
-      submitSave(draftState !== null ? draftState.baseRevision : envelope?.revision),
+    handleSave: () => {
+      const currentDraft = draftStore.readDraft();
+      if (currentDraft === null || !isDirty) return;
+      submitSave(currentDraft, draftStore.readBaseRevision());
+    },
   };
 }

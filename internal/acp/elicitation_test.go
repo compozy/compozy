@@ -463,6 +463,7 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("beginPromptState() error = %v", err)
 		}
+		questionEntered := make(chan struct{})
 		turnEnded := make(chan struct{})
 		asked := 0
 		proc.elicitationAsker = func(ctx context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
@@ -470,6 +471,7 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 			if q.ChoicesOnly {
 				t.Fatal("select paired with user_note should allow inline custom text")
 			}
+			close(questionEntered)
 			<-turnEnded
 			if err := ctx.Err(); err != nil {
 				return toolspkg.ClarifyAnswer{}, err
@@ -477,6 +479,7 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 			return toolspkg.ClarifyAnswer{Choice: new(0)}, nil
 		}
 		go func() {
+			<-questionEntered
 			cancelTurn()
 			proc.endPrompt(active)
 			close(turnEnded)
@@ -495,6 +498,76 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		}
 		if len(response.Accept.Content) != 1 || response.Accept.Content["question_0"] != "Sync now" {
 			t.Fatalf("content = %#v, want only question_0", response.Accept.Content)
+		}
+
+		// Also verify an already-canceled active prompt stays alive for async Codex delivery.
+		canceledTurnCtx, cancelAlready := context.WithCancel(t.Context())
+		cancelAlready()
+		canceledActive, err := proc.beginPromptState(
+			canceledTurnCtx, "async-turn-canceled", "", 0, trace.SpanContext{}, 2, cancelAlready,
+		)
+		if err != nil {
+			t.Fatalf("beginPromptState(canceled) error = %v", err)
+		}
+		defer proc.endPrompt(canceledActive)
+		proc.elicitationAsker = func(ctx context.Context, _ toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+			if err := ctx.Err(); err != nil {
+				return toolspkg.ClarifyAnswer{}, err
+			}
+			return toolspkg.ClarifyAnswer{Choice: new(0)}, nil
+		}
+		second, secondErr := proc.handleCreateElicitation(t.Context(), params)
+		if secondErr != nil {
+			t.Fatalf("handleCreateElicitation(already-canceled prompt) error = %+v", secondErr)
+		}
+		if resp := second.(acpsdk.UnstableCreateElicitationResponse); resp.Accept == nil {
+			t.Fatalf("already-canceled async response = %+v, want accept", resp)
+		}
+	})
+
+	t.Run("Should keep required select choices-only when no catch-all option exists", func(t *testing.T) {
+		t.Parallel()
+
+		params := json.RawMessage(`{
+			"sessionId":"sess-direct",
+			"mode":"form",
+			"message":"Pick target",
+			"requestedSchema":{"type":"object","required":["question_0"],"properties":{
+				"question_0":{
+					"type":"string",
+					"description":"Pick target",
+					"oneOf":[
+						{"const":"prod","title":"Production"},
+						{"const":"staging","title":"Staging"}
+					]
+				},
+				"question_0_note":{
+					"type":"string",
+					"title":"Optional note",
+					"_meta":{"codex":{"questionId":"question_0","role":"user_note"}}
+				}
+			}}
+		}`)
+		proc := newElicitationTestProcess(t)
+		var seen []toolspkg.ClarifyQuestion
+		proc.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+			seen = append(seen, q)
+			if len(q.Choices) > 0 {
+				return toolspkg.ClarifyAnswer{Choice: new(0)}, nil
+			}
+			return toolspkg.ClarifyAnswer{Text: "deploy after checks"}, nil
+		}
+		result, reqErr := proc.handleCreateElicitation(t.Context(), params)
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		if len(seen) != 2 || !seen[0].ChoicesOnly || len(seen[1].Choices) != 0 {
+			t.Fatalf("questions = %+v, want choices-only select followed by separate note", seen)
+		}
+		resp := result.(acpsdk.UnstableCreateElicitationResponse)
+		if resp.Accept == nil || resp.Accept.Content["question_0"] != "prod" ||
+			resp.Accept.Content["question_0_note"] != "deploy after checks" {
+			t.Fatalf("response = %+v, want both question_0 and question_0_note", resp)
 		}
 	})
 

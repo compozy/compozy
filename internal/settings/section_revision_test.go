@@ -340,18 +340,23 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 					afterC.ProviderUsage.Config.RefreshInterval,
 				)
 			}
-			if applyB.Revision == "" || applyB.Revision == afterC.Revision {
-				t.Fatalf(
-					"applyB.Revision = %q leaked concurrent writer C revision %q",
-					applyB.Revision,
-					afterC.Revision,
-				)
-			}
 			if applyB.Envelope == nil || applyB.Envelope.ProviderUsage == nil ||
 				applyB.Envelope.ProviderUsage.Config.RefreshInterval != 10*time.Minute {
 				t.Fatalf(
 					"applyB.Envelope = %#v, want writer B state (RefreshInterval=10m)",
 					applyB.Envelope,
+				)
+			}
+			if applyB.Revision == "" ||
+				applyB.Revision == before.Revision ||
+				applyB.Revision == afterC.Revision ||
+				applyB.Revision != applyB.Envelope.Revision {
+				t.Fatalf(
+					"applyB.Revision = %q, want writer B revision %q (distinct from before %q and writer C %q)",
+					applyB.Revision,
+					applyB.Envelope.Revision,
+					before.Revision,
+					afterC.Revision,
 				)
 			}
 
@@ -601,8 +606,14 @@ func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
 			if err := json.Unmarshal(summaries[0].ContentValue(), &content); err != nil {
 				t.Fatalf("Unmarshal(summary content) error = %v", err)
 			}
-			if content["section"] != string(SectionWindowManager) || content["operation"] != "patch" {
-				t.Fatalf("summary content = %#v, want window-manager patch", content)
+			if content["section"] != string(SectionWindowManager) ||
+				content["operation"] != "patch" ||
+				content["source"] != "http" ||
+				content["workspace_id"] != "ws-1" {
+				t.Fatalf(
+					"summary content = %#v, want window-manager patch from http for ws-1",
+					content,
+				)
 			}
 			records, err := svc.ListApplyRecords(ctx, ApplyRecordFilter{})
 			if err != nil {
@@ -642,4 +653,54 @@ func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run(
+		"Should succeed for apply-only Automation updates when runtime status is unavailable",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			homePaths := testHomePaths(t)
+			writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+			runtimeErr := errors.New("automation scheduler unavailable")
+			svc := testSectionRevisionServiceWithDeps(t, homePaths, Dependencies{
+				AutomationRuntime: failingAutomationRuntimeProvider{err: runtimeErr},
+			})
+
+			desired := AutomationSettings{
+				Enabled:           true,
+				MaxConcurrentJobs: 6,
+				PollInterval:      "15s",
+			}
+			applied, err := svc.ApplySection(WithMutationSource(ctx, "http"), SectionUpdateRequest{
+				Section:    SectionAutomation,
+				Automation: &desired,
+			})
+			if err != nil {
+				t.Fatalf("ApplySection(automation with failing runtime) error = %v", err)
+			}
+			if applied.Revision == "" {
+				t.Fatalf("applied = %#v, want non-empty committed revision", applied)
+			}
+
+			// Verify revision matches a healthy read of the same committed config.
+			healthySvc := testSectionRevisionService(t, homePaths)
+			after, err := healthySvc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			if err != nil {
+				t.Fatalf("GetSection(after) error = %v", err)
+			}
+			if applied.Revision != after.Revision {
+				t.Fatalf("applied.Revision = %q, want %q", applied.Revision, after.Revision)
+			}
+		},
+	)
+}
+
+type failingAutomationRuntimeProvider struct {
+	err error
+}
+
+func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
+	context.Context,
+) (AutomationRuntimeStatus, error) {
+	return AutomationRuntimeStatus{}, f.err
 }

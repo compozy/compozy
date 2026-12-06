@@ -99,7 +99,7 @@ function InlineSaveActions({
         </Button>
         <Button
           data-testid={`${testIdPrefix}-reapply`}
-          disabled={isSaving || !canSave}
+          disabled={isSaving || !isDirty || !canSave}
           onClick={onReapply}
           size="sm"
           type="button"

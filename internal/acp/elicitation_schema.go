@@ -136,9 +136,25 @@ func elicitationNoteCompanions(
 		if !ok || parent["oneOf"] == nil {
 			continue
 		}
+		if _, parentRequired := required[parentKey]; parentRequired && !elicitationPropertyHasCatchAll(parent) {
+			continue
+		}
 		companions[parentKey] = key
 	}
 	return companions
+}
+
+func elicitationPropertyHasCatchAll(property map[string]any) bool {
+	_, values, err := elicitationOptions(property)
+	if err != nil {
+		return false
+	}
+	for _, value := range values {
+		if strings.EqualFold(strings.TrimSpace(value), elicitationCodexNoneOption) {
+			return true
+		}
+	}
+	return false
 }
 
 func isPlainStringProperty(property map[string]any) bool {
@@ -176,7 +192,20 @@ func pairElicitationCompanion(
 	if noteKey == "" {
 		return
 	}
+	noneIndex := -1
+	for index, value := range rendered.values {
+		if strings.EqualFold(strings.TrimSpace(value), elicitationCodexNoneOption) {
+			noneIndex = index
+			break
+		}
+	}
+	// A required select without a catch-all option must stay choices-only so free-text
+	// cannot drop the required select value; leave the optional note as its own field.
+	if _, parentRequired := required[rendered.key]; parentRequired && noneIndex < 0 {
+		return
+	}
 	rendered.customKey = noteKey
+	rendered.noneOptionIndex = noneIndex
 	consumed[noteKey] = struct{}{}
 	if companion, ok := properties[noteKey].(map[string]any); ok {
 		rendered.notePrompt = firstNonEmpty(
@@ -184,12 +213,6 @@ func pairElicitationCompanion(
 			elicitationStringField(companion, "title"),
 			"Additional answer or note",
 		)
-	}
-	for index, value := range rendered.values {
-		if strings.EqualFold(strings.TrimSpace(value), elicitationCodexNoneOption) {
-			rendered.noneOptionIndex = index
-			break
-		}
 	}
 }
 

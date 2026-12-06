@@ -130,12 +130,15 @@ func (m *Manager) resolveSessionAgentForStart(
 	}
 	resolved, err := runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, overrides)
 	if errors.Is(err, compozyconfig.ErrAgentProviderRequired) && strings.TrimSpace(spec.provider) == "" {
-		autoProvider := m.resolveAutomaticProvider(
+		autoProvider, autoErr := m.resolveAutomaticProvider(
 			ctx,
 			runtimeConfig,
 			strings.TrimSpace(spec.workspace.ProfileName),
 			strings.TrimSpace(spec.workspace.RootDir),
 		)
+		if autoErr != nil {
+			return compozyconfig.ResolvedAgent{}, autoErr
+		}
 		if autoProvider != "" {
 			overrides.Provider = autoProvider
 			resolved, err = runtimeConfig.ResolveSessionAgentWithRuntime(agentDef, overrides)

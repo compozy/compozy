@@ -25,13 +25,25 @@ const (
 )
 
 var (
-	// configOverlayTxnMu serializes multi-step overlay transactions (revision check + write)
-	// in-process before acquiring the cross-process file lock.
-	configOverlayTxnMu sync.Mutex
+	// configOverlayTxnSem serializes multi-step overlay transactions (revision check + write)
+	// in-process with context-cancellable acquisition before acquiring the cross-process file lock.
+	configOverlayTxnSem = make(chan struct{}, 1)
 	// configOverlayWriteMu guards low-level overlay publication and retirement archive swaps.
-	// Always acquire configOverlayTxnMu before configOverlayWriteMu.
+	// Always acquire configOverlayTxnSem before configOverlayWriteMu.
 	configOverlayWriteMu sync.Mutex
 )
+
+func acquireConfigOverlayTxnLock(ctx context.Context) (func(), error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case configOverlayTxnSem <- struct{}{}:
+		return func() { <-configOverlayTxnSem }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("config: acquire config overlay transaction lock: %w", ctx.Err())
+	}
+}
 
 // OverlayWriteLock represents a held in-process and cross-process config overlay write lock.
 type OverlayWriteLock struct {
@@ -62,8 +74,11 @@ func WithConfigOverlayLock(
 	if fn == nil {
 		return errors.New("config: overlay lock callback is required")
 	}
-	configOverlayTxnMu.Lock()
-	defer configOverlayTxnMu.Unlock()
+	releaseTxn, err := acquireConfigOverlayTxnLock(ctx)
+	if err != nil {
+		return err
+	}
+	defer releaseTxn()
 	release, err := acquireConfigOverlayFileLock(ctx, homePaths)
 	if err != nil {
 		return err
@@ -138,8 +153,11 @@ func EditConfigOverlayAndApply(
 	if mutate == nil {
 		return Config{}, errors.New("config: config overlay mutation is required")
 	}
-	configOverlayTxnMu.Lock()
-	defer configOverlayTxnMu.Unlock()
+	releaseTxn, txnErr := acquireConfigOverlayTxnLock(context.Background())
+	if txnErr != nil {
+		return Config{}, txnErr
+	}
+	defer releaseTxn()
 	release, lockErr := acquireConfigOverlayFileLock(context.Background(), homePaths)
 	if lockErr != nil {
 		return Config{}, lockErr

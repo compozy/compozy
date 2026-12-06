@@ -1,6 +1,12 @@
-import { useState, type SetStateAction } from "react";
+import type { SetStateAction } from "react";
 
-import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
+import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
+import { useSettingsDraftStore } from "./use-settings-draft-store";
 import { useSettingsPage } from "./use-settings-page";
 
 import {
@@ -19,40 +25,33 @@ export function useSettingsAutomationPage() {
   const page = useSettingsPage({ currentSlug: "automation" });
 
   const envelope = query.data ?? null;
-
-  const [draftState, setDraftState] = useState<{
-    draft: AutomationConfig | null;
-    baseRevision: string | undefined;
-  }>();
-  const [lastAppliedLabel, setLastAppliedLabel] = useState<string | null>(null);
-  const draft = draftState === undefined ? (envelope?.config ?? null) : draftState.draft;
+  const draftStore = useSettingsDraftStore<AutomationConfig>(
+    "settings-automation",
+    envelope?.config ?? null,
+    envelope?.revision
+  );
+  const draft = draftStore.draft;
   const setDraft = (update: SetStateAction<AutomationConfig | null>) => {
-    setDraftState(current => {
-      const resolved = current === undefined ? (envelope?.config ?? null) : current.draft;
-      return {
-        draft: typeof update === "function" ? update(resolved) : update,
-        baseRevision: current === undefined ? envelope?.revision : current.baseRevision,
-      };
-    });
+    draftStore.setDraft(update);
   };
 
   const isDirty = envelope && draft ? !sameAutomationConfig(envelope.config, draft) : false;
 
   const handleReset = () => {
-    setDraftState(undefined);
+    draftStore.resetDraft();
     mutation.reset();
   };
 
-  const submitSave = (expectedRevision: string | undefined) => {
-    if (!draft) return;
+  const submitSave = (submittedDraft: AutomationConfig, expectedRevision: string | undefined) => {
     const body: SettingsUpdateAutomationRequest = withExpectedRevision(
-      { config: draft },
+      { config: submittedDraft },
       expectedRevision
     );
     mutation.mutate(body, {
       onSuccess: result => {
-        setDraftState(undefined);
-        setLastAppliedLabel(
+        draftStore.markSaved(
+          submittedDraft,
+          result.revision,
           result.restart_required
             ? "Saved · restart required to apply"
             : "Saved · applied immediately"
@@ -62,26 +61,26 @@ export function useSettingsAutomationPage() {
   };
 
   const handleSave = () => {
-    submitSave(draftState !== undefined ? draftState.baseRevision : envelope?.revision);
+    const currentDraft = draftStore.readDraft();
+    if (!currentDraft) return;
+    submitSave(currentDraft, draftStore.readBaseRevision());
   };
 
   const handleReloadLatest = () => {
-    setDraftState(undefined);
+    draftStore.resetDraft();
     mutation.reset();
     void query.refetch();
   };
 
   const handleReapply = () => {
-    if (!draft) return;
-    const fallbackRevision = isSettingsStaleError(mutation.error)
-      ? mutation.error.currentRevision
-      : undefined;
+    if (!draftStore.readDirtyDraft()) return;
+    const fallbackRevision = staleErrorCurrentRevision(mutation.error);
     void query.refetch().then(result => {
-      const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
-      setDraftState(current =>
-        current === undefined ? current : { ...current, baseRevision: nextRevision }
-      );
-      submitSave(nextRevision);
+      const latestDraft = draftStore.readDirtyDraft();
+      if (!latestDraft) return;
+      const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope?.revision);
+      draftStore.pinBaseRevision(nextRevision);
+      submitSave(latestDraft, nextRevision);
     });
   };
 
@@ -104,6 +103,7 @@ export function useSettingsAutomationPage() {
     draft,
     setDraft,
     isDirty,
+    resetRevision: draftStore.resetRevision,
     handleReset,
     handleSave,
     handleReloadLatest,
@@ -112,7 +112,7 @@ export function useSettingsAutomationPage() {
     isSaveConflict,
     saveError,
     warnings: mutation.data?.warnings,
-    lastAppliedLabel,
+    lastAppliedLabel: draftStore.lastAppliedLabel,
     handleRetry,
     restart: page.restart,
   };

@@ -178,7 +178,10 @@ func (d commandDeps) withBootstrapDefaults() commandDeps {
 		}
 	}
 	if d.probeBootstrapRuntimeVersion == nil {
-		d.probeBootstrapRuntimeVersion = defaultProbeBootstrapRuntimeVersion
+		waitDelay := d.bootstrapVersionProbeWaitDelay
+		d.probeBootstrapRuntimeVersion = func(ctx context.Context, binaryPath string) (string, error) {
+			return probeBootstrapRuntimeVersionWithWaitDelay(ctx, binaryPath, waitDelay)
+		}
 	}
 	return d
 }
@@ -200,6 +203,12 @@ func (d commandDeps) withTimingDefaults() commandDeps {
 	}
 	if d.bootstrapAttachTimeout <= 0 {
 		d.bootstrapAttachTimeout = bootstrapAttachReadyTimeout
+	}
+	if d.bootstrapVersionProbeTimeout <= 0 {
+		d.bootstrapVersionProbeTimeout = defaultBootstrapVersionProbeTimeout
+	}
+	if d.bootstrapVersionProbeWaitDelay <= 0 {
+		d.bootstrapVersionProbeWaitDelay = defaultBootstrapVersionProbeWaitDelay
 	}
 	return d
 }

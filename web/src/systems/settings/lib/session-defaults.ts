@@ -53,12 +53,13 @@ export interface SettingsSaveSource {
  */
 export function combineSettingsSaveSources(sources: readonly SettingsSaveSource[]) {
   const warnings = sources.flatMap(source => source.warnings ?? []);
-  const conflicted = sources.some(source => source.isSaveConflict === true);
+  const conflictedSource = sources.find(source => source.isSaveConflict === true);
+  const errorSource = conflictedSource ?? sources.find(source => source.saveError !== null);
   return {
     isDirty: sources.some(source => source.isDirty),
     isSaving: sources.some(source => source.isSaving),
-    isConflict: conflicted,
-    error: sources.find(source => source.saveError !== null)?.saveError ?? null,
+    isConflict: conflictedSource !== undefined,
+    error: errorSource?.saveError ?? null,
     warnings: warnings.length > 0 ? warnings : undefined,
     onSave: () => {
       for (const source of sources) if (source.isDirty) source.handleSave();

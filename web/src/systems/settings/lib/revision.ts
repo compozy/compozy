@@ -39,3 +39,17 @@ export function withExpectedRevisionOption<T extends object>(
   const trimmed = revision?.trim();
   return trimmed ? { ...body, expectedRevision: trimmed } : { ...body };
 }
+
+/**
+ * Picks the freshest revision after a conflict-recovery refetch.
+ * When the refetch fails, Query still exposes the stale cached `data`, so
+ * fall back to the 409 conflict's reported `currentRevision` first.
+ */
+export function resolveRefetchedRevision(
+  result: { data?: { revision?: string }; isError?: boolean },
+  fallbackRevision: string | undefined,
+  envelopeRevision: string | undefined
+): string | undefined {
+  const freshRevision = result.isError ? undefined : result.data?.revision?.trim();
+  return freshRevision || fallbackRevision?.trim() || envelopeRevision?.trim() || undefined;
+}

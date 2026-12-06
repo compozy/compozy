@@ -51,11 +51,11 @@ export function useTypeAppearance(): TypeAppearanceHandle {
       };
       // mutateAsync, not mutate callbacks: TanStack only runs per-call callbacks
       // for the latest call, so an earlier overlapping save would fail silently.
-      const revision = query.data?.revision?.trim();
+      // The serialized `settings-shell` mutation queue attaches and advances
+      // `expected_revision` per write so rapid changes do not conflict with each other.
       mutation
         .mutateAsync({
           config: { sessions: {}, appearance },
-          ...(revision ? { expected_revision: revision } : {}),
         })
         .catch((error: unknown) => {
           if (

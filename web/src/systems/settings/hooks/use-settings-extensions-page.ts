@@ -1,6 +1,10 @@
-import { useState } from "react";
-
-import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
+import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
+import { useSettingsDraftStore } from "./use-settings-draft-store";
 import { useSettingsPage } from "./use-settings-page";
 
 import {
@@ -49,41 +53,44 @@ export function useSettingsExtensionsPage() {
   const mutation = useUpdateSettingsHooksExtensions();
   const page = useSettingsPage({ currentSlug: "extensions" });
   const envelope = query.data ?? null;
-  const [draftState, setDraftState] = useState<{
-    draft: PolicyConfig;
-    baseRevision: string | undefined;
-  }>();
-  const draft = draftState?.draft ?? (envelope ? clonePolicy(envelope.config) : null);
+  const fallbackDraft = envelope ? clonePolicy(envelope.config) : null;
+  const draftStore = useSettingsDraftStore<PolicyConfig>(
+    "settings-extensions",
+    fallbackDraft,
+    envelope?.revision
+  );
+  const draft = draftStore.draft;
   const isPolicyDirty = Boolean(envelope && draft && !samePolicy(envelope.config, draft));
-  const submitSavePolicy = (expectedRevision: string | undefined) => {
-    if (!draft) return;
+  const submitSavePolicy = (submittedDraft: PolicyConfig, expectedRevision: string | undefined) => {
     const body: SettingsUpdateHooksExtensionsRequest = withExpectedRevision(
-      { config: draft },
+      { config: submittedDraft },
       expectedRevision
     );
     mutation.mutate(body, {
-      onSuccess: () => setDraftState(undefined),
+      onSuccess: result => {
+        draftStore.markSaved(submittedDraft, result.revision);
+      },
     });
   };
   const handleSavePolicy = () => {
-    submitSavePolicy(draftState !== undefined ? draftState.baseRevision : envelope?.revision);
+    const currentDraft = draftStore.readDraft();
+    if (!currentDraft) return;
+    submitSavePolicy(currentDraft, draftStore.readBaseRevision());
   };
   const handleReloadPolicy = () => {
-    setDraftState(undefined);
+    draftStore.resetDraft();
     mutation.reset();
     void query.refetch();
   };
   const handleReapplyPolicy = () => {
-    if (!draft) return;
-    const fallbackRevision = isSettingsStaleError(mutation.error)
-      ? mutation.error.currentRevision
-      : undefined;
+    if (!draftStore.readDirtyDraft()) return;
+    const fallbackRevision = staleErrorCurrentRevision(mutation.error);
     void query.refetch().then(result => {
-      const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
-      setDraftState(current =>
-        current === undefined ? current : { ...current, baseRevision: nextRevision }
-      );
-      submitSavePolicy(nextRevision);
+      const latestDraft = draftStore.readDirtyDraft();
+      if (!latestDraft) return;
+      const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope?.revision);
+      draftStore.pinBaseRevision(nextRevision);
+      submitSavePolicy(latestDraft, nextRevision);
     });
   };
   return {
@@ -92,7 +99,7 @@ export function useSettingsExtensionsPage() {
     envelope,
     error: query.error,
     handleResetPolicy: () => {
-      setDraftState(undefined);
+      draftStore.resetDraft();
       mutation.reset();
     },
     handleReloadPolicy,
@@ -108,10 +115,7 @@ export function useSettingsExtensionsPage() {
     savePolicyError: errorMessage(mutation.error),
     updatePolicyDraft: (updater: (current: PolicyConfig) => PolicyConfig) => {
       if (!draft) return;
-      setDraftState(current => ({
-        draft: updater(current?.draft ?? draft),
-        baseRevision: current === undefined ? envelope?.revision : current.baseRevision,
-      }));
+      draftStore.setDraft(current => updater(current ?? draft));
     },
   };
 }

@@ -225,7 +225,12 @@ func (c *hostedProxyCatalog) activate(
 				continue
 			}
 			tool := hostedMCPTool(view.Descriptor)
-			c.listed[tool.Name] = registerHostedTool(server, client, bindID, view.Descriptor, &tool, "", nil)
+			discover := func(ctx context.Context, ids []tools.ToolID) int {
+				return c.discover(ctx, server, client, bindID, ids)
+			}
+			c.listed[tool.Name] = registerHostedTool(
+				server, client, bindID, view.Descriptor, &tool, "", discover,
+			)
 			c.listedAt[tool.Name] = c.delivery.revision + 1
 			delete(c.deferred, id)
 			added = true

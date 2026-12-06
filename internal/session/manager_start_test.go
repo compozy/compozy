@@ -1775,7 +1775,7 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
 		}
 		cfg.Providers["aa-broken-home"] = compozyconfig.ProviderConfig{
-			Command:    os.Args[0],
+			Command:    shellquote.Join(os.Args[0]),
 			Harness:    compozyconfig.ProviderHarnessACP,
 			AuthMode:   compozyconfig.ProviderAuthModeBoundSecret,
 			HomePolicy: compozyconfig.ProviderHomePolicyIsolated,
@@ -1787,7 +1787,7 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 			}},
 		}
 		cfg.Providers["zz-operator-home"] = compozyconfig.ProviderConfig{
-			Command:    os.Args[0],
+			Command:    shellquote.Join(os.Args[0]),
 			Harness:    compozyconfig.ProviderHarnessACP,
 			AuthMode:   compozyconfig.ProviderAuthModeBoundSecret,
 			HomePolicy: compozyconfig.ProviderHomePolicyOperator,
@@ -1905,4 +1905,142 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should prefer verified providers ahead of unverified native-CLI fallbacks", func(t *testing.T) {
+		t.Setenv("CUSTOM_AUTO_RANK_KEY", "token")
+
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["aa-unverified-cli"] = compozyconfig.ProviderConfig{
+			Command:  shellquote.Join(os.Args[0]),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+		}
+		cfg.Providers["zz-verified-vault"] = compozyconfig.ProviderConfig{
+			Command:  shellquote.Join(os.Args[0]),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+			CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
+				Name:      "api_key",
+				TargetEnv: "CUSTOM_AUTO_RANK_KEY",
+				SecretRef: "env:CUSTOM_AUTO_RANK_KEY",
+				Required:  true,
+			}},
+		}
+
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-verified-over-unverified",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+		}
+		if runtime.agent.Provider != "zz-verified-vault" {
+			t.Fatalf("resolved provider = %q, want zz-verified-vault", runtime.agent.Provider)
+		}
+
+		// When no verified provider is available, the unverified native-CLI remains eligible.
+		delete(cfg.Providers, "zz-verified-vault")
+		spec.workspace.Config = cfg
+		fallback, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition(fallback) error = %v", err)
+		}
+		if fallback.agent.Provider != "aa-unverified-cli" {
+			t.Fatalf("fallback provider = %q, want aa-unverified-cli", fallback.agent.Provider)
+		}
+	})
+
+	t.Run("Should skip no-auth providers whose launch executable is missing", func(t *testing.T) {
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["aa-missing-local"] = compozyconfig.ProviderConfig{
+			Command:  filepath.Join(t.TempDir(), "does-not-exist"),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeNone,
+		}
+		cfg.Providers["zz-installed-local"] = compozyconfig.ProviderConfig{
+			Command:  shellquote.Join(os.Args[0]),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeNone,
+		}
+
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-no-auth-missing-cli",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+		}
+		if runtime.agent.Provider != "zz-installed-local" {
+			t.Fatalf("resolved provider = %q, want zz-installed-local", runtime.agent.Provider)
+		}
+	})
+
+	t.Run("Should propagate caller cancellation during automatic provider resolution", func(t *testing.T) {
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		canceledCtx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-canceled",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		_, err := h.manager.resolveSessionRuntimeWithDefinition(
+			canceledCtx,
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("resolveSessionRuntimeWithDefinition(canceled) error = %v, want context.Canceled", err)
+		}
+	})
 }

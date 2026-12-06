@@ -59,7 +59,7 @@ func (s *service) ApplySection(ctx context.Context, req SectionUpdateRequest) (A
 	if result.projectionErr != nil {
 		return ApplyResult{}, result.projectionErr
 	}
-	if result.Envelope == nil || result.Revision == "" {
+	if result.Revision == "" || (!sectionRevisionWithoutRuntimeStatus(req.Section) && result.Envelope == nil) {
 		return ApplyResult{}, fmt.Errorf("settings: committed section %q revision is missing", req.Section)
 	}
 	applied.Revision = result.Revision

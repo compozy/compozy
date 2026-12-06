@@ -1,6 +1,7 @@
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import { useStoreBinding } from "@/hooks/use-store-binding";
 
@@ -33,6 +34,7 @@ interface WindowManagerConfigEditorStoreContext {
   baseline: WindowManagerConfig;
   baselineRevision: string;
   inputRevision: string;
+  inputSectionRevision: string | undefined;
   sectionRevision: string | undefined;
   draftBaseRevision: string | undefined;
   hasDraftBaseRevision: boolean;
@@ -103,6 +105,7 @@ function initialConfigEditorContext(
     baseline: structuredClone(baseline),
     baselineRevision: configRevision(baseline),
     inputRevision: configRevision(baseline),
+    inputSectionRevision: sectionRevision,
     sectionRevision,
     draftBaseRevision: undefined,
     hasDraftBaseRevision: false,
@@ -122,7 +125,7 @@ function reconcileConfigEditorContext(
   sectionRevision?: string
 ): WindowManagerConfigEditorStoreContext {
   const revision = configRevision(baseline);
-  if (revision === previous.inputRevision && sectionRevision === previous.sectionRevision) {
+  if (revision === previous.inputRevision && sectionRevision === previous.inputSectionRevision) {
     return previous;
   }
   const clean = configRevision(previous.draft) === previous.baselineRevision;
@@ -133,6 +136,7 @@ function reconcileConfigEditorContext(
     baseline: structuredClone(baseline),
     baselineRevision: revision,
     inputRevision: revision,
+    inputSectionRevision: sectionRevision,
     sectionRevision,
     draftBaseRevision: nextClean ? undefined : previous.draftBaseRevision,
     hasDraftBaseRevision: nextClean ? false : previous.hasDraftBaseRevision,
@@ -324,10 +328,14 @@ export function useWindowManagerConfigEditor(
       return (
         previousContext.phase !== "saving" &&
         (previousContext.inputRevision !== baselineRevision ||
-          previousContext.sectionRevision !== sectionRevision)
+          previousContext.inputSectionRevision !== sectionRevision)
       );
     }
   );
+  const storeRef = useRef(store);
+  useEffect(() => {
+    storeRef.current = store;
+  }, [store]);
   const context = useSelector(store, snapshot => snapshot.context);
   const queryClient = useQueryClient();
 
@@ -347,10 +355,10 @@ export function useWindowManagerConfigEditor(
     next: WindowManagerConfig | ((current: WindowManagerConfig) => WindowManagerConfig)
   ) => {
     const draft = typeof next === "function" ? next(context.draft) : next;
-    store.trigger.draftChanged({ draft });
+    storeRef.current.trigger.draftChanged({ draft });
   };
   const submitSave = (expectedRevisionOverride?: string) =>
-    store.trigger.saveRequested({
+    storeRef.current.trigger.saveRequested({
       expectedRevisionOverride,
       execute: async (draft, expectedRevision) => {
         return saveMutation.mutateAsync({ draft, expectedRevision });

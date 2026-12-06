@@ -154,7 +154,7 @@ describe("useSettingsAutomationPage", () => {
       .mockResolvedValueOnce({ ...automationEnvelope, revision: "sha256:rev-1" })
       .mockResolvedValueOnce({
         ...automationEnvelope,
-        revision: "sha256:rev-2",
+        revision: "sha256:rev-3",
         config: { ...automationEnvelope.config, timezone: "Europe/London" },
       });
 
@@ -169,7 +169,7 @@ describe("useSettingsAutomationPage", () => {
     vi.mocked(updateSettingsAutomation).mockRejectedValueOnce(staleError).mockResolvedValueOnce({
       section: "automation",
       scope: "user",
-      revision: "sha256:rev-3",
+      revision: "sha256:rev-4",
       applied: true,
       active_config_hash: "sha256:test-active",
       active_generation: 2,
@@ -205,6 +205,130 @@ describe("useSettingsAutomationPage", () => {
     await waitFor(() => expect(result.current.isSaveConflict).toBe(false));
     expect(updateSettingsAutomation).toHaveBeenNthCalledWith(2, {
       config: { ...automationEnvelope.config, max_concurrent_jobs: 9 },
+      expected_revision: "sha256:rev-3",
+    });
+  });
+
+  it("Should preserve newer edits made while a save is pending and advance their base revision", async () => {
+    vi.mocked(getSettingsAutomation).mockResolvedValue({
+      ...automationEnvelope,
+      revision: "sha256:rev-1",
+    });
+    let resolveFirstSave!: (value: Awaited<ReturnType<typeof updateSettingsAutomation>>) => void;
+    vi.mocked(updateSettingsAutomation)
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            resolveFirstSave = resolve;
+          })
+      )
+      .mockResolvedValueOnce({
+        section: "automation",
+        scope: "user",
+        revision: "sha256:rev-3",
+        applied: true,
+        active_config_hash: "sha256:test-active",
+        active_generation: 2,
+        apply_record_id: "cfg_apply_test_2",
+        lifecycle: "live",
+        next_action: "none",
+        restart_required: false,
+        write_target: "global-config",
+      });
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsAutomationPage(), { wrapper });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:rev-1"));
+
+    act(() => {
+      result.current.setDraft({ ...automationEnvelope.config, max_concurrent_jobs: 9 });
+    });
+    act(() => {
+      result.current.handleSave();
+    });
+    await waitFor(() => expect(result.current.isSaving).toBe(true));
+
+    // Edit another control while the first save is still in flight.
+    act(() => {
+      result.current.setDraft(current => (current ? { ...current, enabled: false } : current));
+    });
+
+    await act(async () => {
+      resolveFirstSave({
+        section: "automation",
+        scope: "user",
+        revision: "sha256:rev-2",
+        applied: true,
+        active_config_hash: "sha256:test-active",
+        active_generation: 1,
+        apply_record_id: "cfg_apply_test_1",
+        lifecycle: "live",
+        next_action: "none",
+        restart_required: false,
+        write_target: "global-config",
+      });
+    });
+
+    await waitFor(() => expect(result.current.isSaving).toBe(false));
+    expect(result.current.draft?.enabled).toBe(false);
+    expect(result.current.draft?.max_concurrent_jobs).toBe(9);
+
+    // Subsequent save must submit the newer draft with the returned rev-2 revision.
+    act(() => {
+      result.current.handleSave();
+    });
+    await waitFor(() => expect(updateSettingsAutomation).toHaveBeenCalledTimes(2));
+    expect(updateSettingsAutomation).toHaveBeenNthCalledWith(2, {
+      config: { ...automationEnvelope.config, max_concurrent_jobs: 9, enabled: false },
+      expected_revision: "sha256:rev-2",
+    });
+  });
+
+  it("Should fall back to conflict currentRevision when Reapply refetch fails", async () => {
+    vi.mocked(getSettingsAutomation)
+      .mockResolvedValueOnce({ ...automationEnvelope, revision: "sha256:rev-1" })
+      .mockRejectedValueOnce(new Error("transient refetch failure"));
+
+    const staleError = Object.assign(
+      new Error("Settings changed since you last loaded this section."),
+      {
+        status: 409,
+        code: "settings_stale",
+        currentRevision: "sha256:rev-2",
+      }
+    );
+    vi.mocked(updateSettingsAutomation).mockRejectedValueOnce(staleError).mockResolvedValueOnce({
+      section: "automation",
+      scope: "user",
+      revision: "sha256:rev-3",
+      applied: true,
+      active_config_hash: "sha256:test-active",
+      active_generation: 2,
+      apply_record_id: "cfg_apply_test_2",
+      lifecycle: "live",
+      next_action: "none",
+      restart_required: false,
+      write_target: "global-config",
+    });
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsAutomationPage(), { wrapper });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:rev-1"));
+
+    act(() => {
+      result.current.setDraft({ ...automationEnvelope.config, max_concurrent_jobs: 7 });
+    });
+    act(() => {
+      result.current.handleSave();
+    });
+    await waitFor(() => expect(result.current.isSaveConflict).toBe(true));
+
+    act(() => {
+      result.current.handleReapply();
+    });
+    await waitFor(() => expect(updateSettingsAutomation).toHaveBeenCalledTimes(2));
+    expect(updateSettingsAutomation).toHaveBeenNthCalledWith(2, {
+      config: { ...automationEnvelope.config, max_concurrent_jobs: 7 },
       expected_revision: "sha256:rev-2",
     });
   });

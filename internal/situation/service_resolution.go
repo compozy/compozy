@@ -40,6 +40,9 @@ func (s *Service) resolveWorkspace(
 			if userResolver, ok := resolver.(workspacepkg.UserRuntimeResolver); ok {
 				resolved, err := userResolver.ResolveUser(ctx, profileID)
 				if err == nil {
+					if rootDir != "" {
+						resolved.RootDir = rootDir
+					}
 					return &resolved, nil
 				}
 				if isContextError(err) {

@@ -23,10 +23,13 @@ export function TerminalSettingsPage() {
       current[key] === message ? current : { ...current, [key]: message }
     );
   };
-  const isInvalid = Object.values(validationErrors).some(message => message !== null);
+  const projection = page.draft ? readTerminalSettings(page.draft) : null;
+  const formInvalid =
+    Object.values(validationErrors).some(message => message !== null) ||
+    (projection !== null && projection.invalidKeys.length > 0);
   const saveBarState = useSettingsSaveBarState({
     isDirty: page.isDirty,
-    isInvalid,
+    isInvalid: formInvalid,
     isSaving: page.isSaving,
     isConflict: page.isSaveConflict,
     error: page.saveError,
@@ -38,7 +41,7 @@ export function TerminalSettingsPage() {
     return <SettingsPageState slug="terminal" state="loading" />;
   }
 
-  if (page.error || !page.envelope || !page.draft) {
+  if (page.error || !page.envelope || !page.draft || !projection) {
     return (
       <SettingsPageState
         error={page.error}
@@ -52,7 +55,7 @@ export function TerminalSettingsPage() {
   return (
     <TerminalSettingsLoaded
       draft={page.draft}
-      isInvalid={isInvalid}
+      projection={projection}
       restart={page.restart}
       saveBarState={saveBarState}
       setDraft={page.setDraft}
@@ -68,7 +71,7 @@ export function TerminalSettingsPage() {
 
 function TerminalSettingsLoaded({
   draft,
-  isInvalid,
+  projection,
   restart,
   saveBarState,
   setDraft,
@@ -80,7 +83,7 @@ function TerminalSettingsLoaded({
   onSave,
 }: {
   draft: NonNullable<ReturnType<typeof useSettingsGeneralPage>["draft"]>;
-  isInvalid: boolean;
+  projection: ReturnType<typeof readTerminalSettings>;
   restart: ReturnType<typeof useSettingsGeneralPage>["restart"];
   saveBarState: ReturnType<typeof useSettingsSaveBarState>;
   setDraft: ReturnType<typeof useSettingsGeneralPage>["setDraft"];
@@ -91,10 +94,7 @@ function TerminalSettingsLoaded({
   onReapply: () => void;
   onSave: () => void;
 }) {
-  const projection = readTerminalSettings(draft);
   const mergedErrors = mergeTerminalSettingsErrors(validationErrors, projection.invalidKeys);
-  const formInvalid = isInvalid || projection.invalidKeys.length > 0;
-  const saveState = formInvalid ? { ...saveBarState, isInvalid: true } : saveBarState;
 
   return (
     <SettingsPageFrame
@@ -103,7 +103,7 @@ function TerminalSettingsLoaded({
       saveBar={
         <SettingsSaveBar
           slug="terminal"
-          state={saveState}
+          state={saveBarState}
           onSave={onSave}
           onReset={onReset}
           onReload={onReload}

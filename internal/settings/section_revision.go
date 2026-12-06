@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -158,12 +159,64 @@ func sectionRevisionFeatureState(envelope SectionEnvelope) any {
 	return nil
 }
 
+// sectionRevisionWithoutRuntimeStatus reports sections whose revision depends purely on
+// persisted config and whose HTTP PATCH endpoints return ApplyResult without echoing the
+// runtime-augmented section body. Computing their revision directly avoids failing saves
+// when an unrelated runtime status provider is temporarily unavailable.
+func sectionRevisionWithoutRuntimeStatus(section SectionName) bool {
+	switch section {
+	case SectionGeneral, SectionAutomation, SectionObservability, SectionHooksExtensions:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *service) captureSectionRevisionEnvelope(
+	ctx context.Context,
+	req SectionRequest,
+) (SectionEnvelope, error) {
+	if !sectionRevisionWithoutRuntimeStatus(req.Section) {
+		return s.GetSection(ctx, req)
+	}
+	scope, workspaceID, agentName, err := s.resolveSectionScope(req.Section, req.Scope, req.WorkspaceID, req.AgentName)
+	if err != nil {
+		return SectionEnvelope{}, fmt.Errorf("settings: get section %q: %w", req.Section, err)
+	}
+	cfg, _, err := s.loadConfig(ctx, scope, workspaceID, req.ProfileName)
+	if err != nil {
+		return SectionEnvelope{}, fmt.Errorf("settings: load section %q config: %w", req.Section, err)
+	}
+	envelope := newSectionEnvelope(req.Section, scope, workspaceID, agentName)
+	envelope.ProfileName = req.ProfileName
+	envelope.ClientID = req.ClientID
+	envelope.ClientProfile = req.ClientProfile
+	envelope.Scope = ScopeUser
+	switch req.Section {
+	case SectionGeneral:
+		envelope.General = &GeneralSection{Settings: generalSettingsFromConfig(&cfg)}
+	case SectionAutomation:
+		envelope.Automation = &AutomationSection{
+			Config: automationSettingsFromConfig(&cfg),
+			Runtime: AutomationRuntimeStatus{
+				InheritedTimezone: (&compozyconfig.Config{Defaults: cfg.Defaults}).AutomationTimezone(),
+			},
+		}
+	case SectionObservability:
+		envelope.Observability = &ObservabilitySection{Config: cfg.Observability}
+	case SectionHooksExtensions:
+		envelope.HooksExtensions = &HooksExtensionsSection{Extensions: cfg.Extensions}
+	}
+	envelope.Revision = sectionRevision(envelope)
+	return envelope, nil
+}
+
 func (s *service) verifySectionExpectedRevision(ctx context.Context, req SectionUpdateRequest) error {
 	expected := strings.TrimSpace(req.ExpectedRevision)
 	if expected == "" {
 		return nil
 	}
-	current, err := s.GetSection(ctx, req.SectionRequest)
+	current, err := s.captureSectionRevisionEnvelope(ctx, req.SectionRequest)
 	if err != nil {
 		return err
 	}

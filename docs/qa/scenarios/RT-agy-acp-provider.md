@@ -205,8 +205,9 @@ Automated coverage (2026-12-05): `TestHostedMCPToolListProviderGate` subtest
 standalone `agy` routes without forcing `tool_list_threshold`, and `TestHostedProxyBudgetedListDelivery`
 subtest "Should expose core builtins eagerly and activate deferred builtins on search"
 (`internal/mcp/hosted_proxy_test.go`) verifies core eager exposure and dynamic activation
-via `compozy__tool_search` against the MCP SDK client. Live account-backed walkthroughs of steps
-1–4 on real `agy` and `antigravity-acp` remain unwalked pending operator decision.
+via `compozy__tool_search` against the MCP SDK client. Operator decision (2026-12-06, `Q1 - a`):
+residual risk accepted to ship with automated coverage; live account-backed walkthroughs of steps
+1–4 on real `agy` and `antigravity-acp` remain deferred to a follow-up live verification pass.
 
 ## Browser management and selection (E2E-003, deterministic peer)
 

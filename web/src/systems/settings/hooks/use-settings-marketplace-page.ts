@@ -1,11 +1,15 @@
-import { useState } from "react";
-
-import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
+import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
 import {
   marketplaceCatalogDraftInvalid,
   sameMarketplaceCatalogConfig,
   type SettingsMarketplaceCatalogConfig,
 } from "../components/marketplace-catalog-draft";
+import { useSettingsDraftStore } from "./use-settings-draft-store";
 import { useSettingsMarketplace, useUpdateSettingsMarketplace } from "./use-settings-marketplace";
 import { useSettingsPage } from "./use-settings-page";
 
@@ -17,23 +21,26 @@ export function useSettingsMarketplacePage() {
   const query = useSettingsMarketplace();
   const mutation = useUpdateSettingsMarketplace();
   const page = useSettingsPage({ currentSlug: "marketplace" });
-  const [draftState, setDraftState] = useState<{
-    draft: SettingsMarketplaceCatalogConfig;
-    baseRevision: string | undefined;
-  } | null>(null);
-  const [lastAppliedLabel, setLastAppliedLabel] = useState<string | null>(null);
 
   const envelope = query.data ?? null;
-  const draft = draftState?.draft ?? envelope?.config ?? null;
+  const draftStore = useSettingsDraftStore<SettingsMarketplaceCatalogConfig>(
+    "settings-marketplace",
+    envelope?.config ?? null,
+    envelope?.revision
+  );
+  const draft = draftStore.draft;
   const isDirty =
     envelope !== null && draft !== null && !sameMarketplaceCatalogConfig(envelope.config, draft);
 
-  const submitSave = (expectedRevision: string | undefined) => {
-    if (draft === null || !isDirty) return;
-    mutation.mutate(withExpectedRevision({ config: draft }, expectedRevision), {
+  const submitSave = (
+    submittedDraft: SettingsMarketplaceCatalogConfig,
+    expectedRevision: string | undefined
+  ) => {
+    mutation.mutate(withExpectedRevision({ config: submittedDraft }, expectedRevision), {
       onSuccess: result => {
-        setDraftState(null);
-        setLastAppliedLabel(
+        draftStore.markSaved(
+          submittedDraft,
+          result.revision,
           result.restart_required
             ? "Saved · restart required to apply"
             : "Saved · applied immediately"
@@ -47,43 +54,40 @@ export function useSettingsMarketplacePage() {
     error: query.error,
     envelope,
     draft,
-    setDraft: (next: SettingsMarketplaceCatalogConfig) =>
-      setDraftState(current => ({
-        draft: next,
-        baseRevision: current === null ? envelope?.revision : current.baseRevision,
-      })),
+    setDraft: (next: SettingsMarketplaceCatalogConfig) => draftStore.setDraft(next),
     isDirty,
     isInvalid: draft !== null && marketplaceCatalogDraftInvalid(draft),
     isSaving: mutation.isPending,
     isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: mutation.error instanceof Error ? mutation.error.message : null,
     warnings: mutation.data?.warnings,
-    lastAppliedLabel,
+    lastAppliedLabel: draftStore.lastAppliedLabel,
     restart: page.restart,
     handleReset: () => {
-      setDraftState(null);
+      draftStore.resetDraft();
       mutation.reset();
     },
     handleReloadLatest: () => {
-      setDraftState(null);
+      draftStore.resetDraft();
       mutation.reset();
       void query.refetch();
     },
     handleReapply: () => {
-      if (draft === null || !isDirty) return;
-      const fallbackRevision = isSettingsStaleError(mutation.error)
-        ? mutation.error.currentRevision
-        : undefined;
+      if (draft === null || !isDirty || !draftStore.readDirtyDraft()) return;
+      const fallbackRevision = staleErrorCurrentRevision(mutation.error);
       void query.refetch().then(result => {
-        const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
-        setDraftState(current =>
-          current === null ? current : { ...current, baseRevision: nextRevision }
-        );
-        submitSave(nextRevision);
+        const latestDraft = draftStore.readDirtyDraft();
+        if (latestDraft === null) return;
+        const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope?.revision);
+        draftStore.pinBaseRevision(nextRevision);
+        submitSave(latestDraft, nextRevision);
       });
     },
     handleRetry: () => void query.refetch(),
-    handleSave: () =>
-      submitSave(draftState !== null ? draftState.baseRevision : envelope?.revision),
+    handleSave: () => {
+      const currentDraft = draftStore.readDraft();
+      if (currentDraft === null || !isDirty) return;
+      submitSave(currentDraft, draftStore.readBaseRevision());
+    },
   };
 }

@@ -632,8 +632,12 @@ func TestHeartbeatConfigDefaultsAndValidation(t *testing.T) {
 			t.Fatalf("valid TriageProvider rejected: %v", err)
 		}
 		cfg.TriageProvider = " claude "
-		if cfg.Validate() == nil {
-			t.Fatal("untrimmed TriageProvider accepted")
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(
+			err.Error(),
+			"agents.heartbeat.triage_provider must not have leading or trailing whitespace",
+		) {
+			t.Fatalf("untrimmed TriageProvider err = %v, want whitespace validation error", err)
 		}
 	})
 	t.Run("Should apply proactive interval and concurrency bounds under heartbeat", func(t *testing.T) {

@@ -64,53 +64,55 @@ type installWizardRunner func(context.Context, installWizardInput) (installWizar
 type mcpServeRunner func(context.Context, mcpServeOptions) error
 
 type commandDeps struct {
-	restartMigrationIdleTimeout  time.Duration
-	vaultKeyring                 vault.Keyring
-	commandContext               func() context.Context
-	computerTarget               func() (string, bool)
-	loadConfig                   func() (compozyconfig.Config, error)
-	windowManagerWarning         compozyconfig.LoadOption
-	resolveHome                  func() (compozyconfig.HomePaths, error)
-	resolveHomeForWorkspace      func(workspaceRoot string) (compozyconfig.HomePaths, error)
-	ensureHome                   func(compozyconfig.HomePaths) error
-	runInstallWizard             installWizardRunner
-	newClient                    func(target ClientTarget) (DaemonClient, error)
-	newDaemon                    func() (daemonRunner, error)
-	newUserService               func(compozyconfig.HomePaths, string) (userService, error)
-	runRelaunchHelper            func(context.Context, *compozydaemon.RelaunchHelperConfig) error
-	readDaemonInfo               func(path string) (compozydaemon.Info, error)
-	signalProcess                func(pid int, sig syscall.Signal) error
-	processAlive                 func(pid int) bool
-	inspectProcess               func(pid int) (procutil.ScannedProcess, error)
-	processMatchesStartTime      func(pid int, startedAt time.Time) bool
-	processOwnsFileLock          func(pid int, path string) (bool, error)
-	inspectDaemonLock            func(path string) (compozydaemon.LockOwner, error)
-	executable                   func() (string, error)
-	getwd                        func() (string, error)
-	getenv                       func(string) string
-	lookPath                     func(string) (string, error)
-	removeFile                   func(string) error
-	openBrowser                  func(context.Context, string) error
-	resolveAppInstallation       func(context.Context, compozyconfig.HomePaths) (appInstallation, error)
-	callAppControl               appControlCaller
-	now                          func() time.Time
-	pollInterval                 time.Duration
-	startTimeout                 time.Duration
-	stopTimeout                  time.Duration
-	spawnDetached                func(context.Context, compozyconfig.HomePaths) (daemonProcess, error)
-	spawnBootstrapRuntime        func(context.Context, compozyconfig.HomePaths, string) (daemonProcess, error)
-	probeBootstrapRuntimeVersion func(context.Context, string) (string, error)
-	bootstrapAttachTimeout       time.Duration
-	newUpdateManager             func(compozyconfig.HomePaths) (updateManager, error)
-	runProviderAuthCommand       providerAuthCommandRunner
-	runProviderAuthLoginCommand  providerAuthCommandRunner
-	resolveProviderAuthCommand   authproviders.ProviderAuthCommandResolver
-	runACPProbe                  func(context.Context, acp.SessionInspectionRequest) error
-	runACPLogin                  func(context.Context, acp.AuthenticationRequest) error
-	acpLoginStderr               io.Writer
-	inputIsTerminal              func(io.Reader) bool
-	outputIsTerminal             func(io.Writer) bool
-	runMCPServe                  mcpServeRunner
+	restartMigrationIdleTimeout    time.Duration
+	vaultKeyring                   vault.Keyring
+	commandContext                 func() context.Context
+	computerTarget                 func() (string, bool)
+	loadConfig                     func() (compozyconfig.Config, error)
+	windowManagerWarning           compozyconfig.LoadOption
+	resolveHome                    func() (compozyconfig.HomePaths, error)
+	resolveHomeForWorkspace        func(workspaceRoot string) (compozyconfig.HomePaths, error)
+	ensureHome                     func(compozyconfig.HomePaths) error
+	runInstallWizard               installWizardRunner
+	newClient                      func(target ClientTarget) (DaemonClient, error)
+	newDaemon                      func() (daemonRunner, error)
+	newUserService                 func(compozyconfig.HomePaths, string) (userService, error)
+	runRelaunchHelper              func(context.Context, *compozydaemon.RelaunchHelperConfig) error
+	readDaemonInfo                 func(path string) (compozydaemon.Info, error)
+	signalProcess                  func(pid int, sig syscall.Signal) error
+	processAlive                   func(pid int) bool
+	inspectProcess                 func(pid int) (procutil.ScannedProcess, error)
+	processMatchesStartTime        func(pid int, startedAt time.Time) bool
+	processOwnsFileLock            func(pid int, path string) (bool, error)
+	inspectDaemonLock              func(path string) (compozydaemon.LockOwner, error)
+	executable                     func() (string, error)
+	getwd                          func() (string, error)
+	getenv                         func(string) string
+	lookPath                       func(string) (string, error)
+	removeFile                     func(string) error
+	openBrowser                    func(context.Context, string) error
+	resolveAppInstallation         func(context.Context, compozyconfig.HomePaths) (appInstallation, error)
+	callAppControl                 appControlCaller
+	now                            func() time.Time
+	pollInterval                   time.Duration
+	startTimeout                   time.Duration
+	stopTimeout                    time.Duration
+	spawnDetached                  func(context.Context, compozyconfig.HomePaths) (daemonProcess, error)
+	spawnBootstrapRuntime          func(context.Context, compozyconfig.HomePaths, string) (daemonProcess, error)
+	probeBootstrapRuntimeVersion   func(context.Context, string) (string, error)
+	bootstrapVersionProbeTimeout   time.Duration
+	bootstrapVersionProbeWaitDelay time.Duration
+	bootstrapAttachTimeout         time.Duration
+	newUpdateManager               func(compozyconfig.HomePaths) (updateManager, error)
+	runProviderAuthCommand         providerAuthCommandRunner
+	runProviderAuthLoginCommand    providerAuthCommandRunner
+	resolveProviderAuthCommand     authproviders.ProviderAuthCommandResolver
+	runACPProbe                    func(context.Context, acp.SessionInspectionRequest) error
+	runACPLogin                    func(context.Context, acp.AuthenticationRequest) error
+	acpLoginStderr                 io.Writer
+	inputIsTerminal                func(io.Reader) bool
+	outputIsTerminal               func(io.Writer) bool
+	runMCPServe                    mcpServeRunner
 	// defaultLoadConfig and defaultNewClient record that withDefaults supplied these
 	// closures, so shell completion can rebuild them with warning output suppressed.
 	defaultLoadConfig bool

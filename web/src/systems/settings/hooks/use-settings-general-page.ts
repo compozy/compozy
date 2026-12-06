@@ -1,6 +1,12 @@
-import { useState, type SetStateAction } from "react";
+import type { SetStateAction } from "react";
 
-import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
+import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
+import { useSettingsDraftStore } from "./use-settings-draft-store";
 import { useSettingsPage } from "./use-settings-page";
 import { useCheckSettingsUpdate } from "./use-settings-update-mutations";
 
@@ -17,63 +23,6 @@ import {
 import { useActiveWorkspace } from "@/systems/workspace";
 
 type GeneralConfig = SettingsGeneralSection["config"];
-type GeneralDraftState = {
-  draft: GeneralConfig | null;
-  baseRevision: string | undefined;
-  workspaceKey: string;
-};
-
-function releaseSavedDraft(
-  current: GeneralDraftState,
-  submitted: GeneralConfig,
-  workspaceKey: string
-): GeneralDraftState {
-  // Newer edits and drafts from another workspace still belong to the user.
-  return current.workspaceKey === workspaceKey && current.draft === submitted
-    ? { ...current, draft: null, baseRevision: undefined }
-    : current;
-}
-
-function resolveGeneralDraftView(
-  draftState: GeneralDraftState,
-  envelope: SettingsGeneralSection | null,
-  workspaceKey: string
-) {
-  const sameWorkspace = draftState.workspaceKey === workspaceKey;
-  const activeDraft = sameWorkspace ? draftState.draft : null;
-  const draft = activeDraft ?? envelope?.config ?? null;
-  const baseRevision = activeDraft !== null ? draftState.baseRevision : envelope?.revision;
-  const isDirty =
-    envelope && draft ? JSON.stringify(envelope.config) !== JSON.stringify(draft) : false;
-  return { draft, baseRevision, isDirty };
-}
-
-function applyGeneralDraftUpdate(
-  current: GeneralDraftState,
-  update: SetStateAction<GeneralConfig | null>,
-  envelope: SettingsGeneralSection | null,
-  workspaceKey: string
-): GeneralDraftState {
-  const hasDraft = current.workspaceKey === workspaceKey && current.draft !== null;
-  const currentDraft = hasDraft ? current.draft : (envelope?.config ?? null);
-  const nextDraft = typeof update === "function" ? update(currentDraft) : update;
-  return {
-    draft: nextDraft,
-    baseRevision:
-      nextDraft === null ? undefined : hasDraft ? current.baseRevision : envelope?.revision,
-    workspaceKey,
-  };
-}
-
-function pinGeneralDraftRevision(
-  current: GeneralDraftState,
-  nextRevision: string | undefined,
-  workspaceKey: string
-): GeneralDraftState {
-  return current.workspaceKey === workspaceKey && current.draft !== null
-    ? { ...current, baseRevision: nextRevision }
-    : current;
-}
 
 function applyResultLabel(result: {
   active_generation: number;
@@ -137,50 +86,33 @@ export function useSettingsGeneralPage() {
 
   const envelope = query.data ?? null;
   const workspaceContextKey = activeWorkspaceId ?? "__none__";
-
-  const [draftState, setDraftState] = useState<GeneralDraftState>({
-    draft: null,
-    baseRevision: undefined,
-    workspaceKey: workspaceContextKey,
-  });
-  const [lastAppliedState, setLastAppliedState] = useState<{
-    label: string | null;
-    workspaceKey: string;
-  }>({ label: null, workspaceKey: workspaceContextKey });
-
-  const {
-    draft,
-    baseRevision: draftBaseRevision,
-    isDirty,
-  } = resolveGeneralDraftView(draftState, envelope, workspaceContextKey);
-  const lastAppliedLabel =
-    lastAppliedState.workspaceKey === workspaceContextKey ? lastAppliedState.label : null;
+  const draftStore = useSettingsDraftStore<GeneralConfig>(
+    workspaceContextKey,
+    envelope?.config ?? null,
+    envelope?.revision
+  );
+  const draft = draftStore.draft;
+  const isDirty =
+    envelope && draft ? JSON.stringify(envelope.config) !== JSON.stringify(draft) : false;
 
   const setDraft = (update: SetStateAction<GeneralConfig | null>) => {
-    setDraftState(current =>
-      applyGeneralDraftUpdate(current, update, envelope, workspaceContextKey)
-    );
-  };
-  const setLastAppliedLabel = (label: string | null) => {
-    setLastAppliedState({ label, workspaceKey: workspaceContextKey });
+    draftStore.setDraft(update);
   };
 
   const handleReset = () => {
-    setDraftState({ draft: null, baseRevision: undefined, workspaceKey: workspaceContextKey });
+    draftStore.resetDraft();
     mutation.reset();
   };
 
-  const submitSave = (expectedRevision: string | undefined) => {
-    if (!draft) return;
+  const submitSave = (submittedDraft: GeneralConfig, expectedRevision: string | undefined) => {
     const body: SettingsUpdateGeneralRequest = withExpectedRevision(
-      { config: draft },
+      { config: submittedDraft },
       expectedRevision
     );
     mutation.mutate(body, {
       onSuccess: result => {
         // The mutation awaits the canonical refetch before releasing its submitted draft.
-        setDraftState(current => releaseSavedDraft(current, draft, workspaceContextKey));
-        setLastAppliedLabel(applyResultLabel(result));
+        draftStore.markSaved(submittedDraft, result.revision, applyResultLabel(result));
       },
     });
   };
@@ -191,21 +123,21 @@ export function useSettingsGeneralPage() {
   };
 
   const handleReapply = () => {
-    if (!draft) return;
-    const fallbackRevision = isSettingsStaleError(mutation.error)
-      ? mutation.error.currentRevision
-      : undefined;
+    if (!draftStore.readDirtyDraft()) return;
+    const fallbackRevision = staleErrorCurrentRevision(mutation.error);
     void query.refetch().then(result => {
-      const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
-      setDraftState(current => pinGeneralDraftRevision(current, nextRevision, workspaceContextKey));
-      submitSave(nextRevision);
+      const latestDraft = draftStore.readDirtyDraft();
+      if (!latestDraft) return;
+      const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope?.revision);
+      draftStore.pinBaseRevision(nextRevision);
+      submitSave(latestDraft, nextRevision);
     });
   };
 
   const handleReload = () => {
     reload.mutate(undefined, {
       onSuccess: result => {
-        setLastAppliedLabel(applyResultLabel(result));
+        draftStore.setLastAppliedLabel(applyResultLabel(result));
       },
     });
   };
@@ -218,14 +150,18 @@ export function useSettingsGeneralPage() {
     setDraft,
     isDirty,
     handleReset,
-    handleSave: () => submitSave(draftBaseRevision),
+    handleSave: () => {
+      const currentDraft = draftStore.readDraft();
+      if (!currentDraft) return;
+      submitSave(currentDraft, draftStore.readBaseRevision());
+    },
     handleReloadLatest,
     handleReapply,
     isSaving: mutation.isPending,
     isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: updateActionError(mutation.error),
     warnings: mutation.data?.warnings,
-    lastAppliedLabel,
+    lastAppliedLabel: draftStore.lastAppliedLabel,
     handleRetry: () => {
       void query.refetch();
     },

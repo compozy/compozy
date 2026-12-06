@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 
 import { SettingsApiError, type SettingsErrorDetail } from "../adapters/settings-api-error";
-import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
+import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
 import {
   addSkillSourceEntry,
   removeSkillSourceEntry,
@@ -70,6 +75,7 @@ export interface SettingsSkillSourcesModel {
 interface SettingsSkillSourcesInput {
   envelope: SettingsSkillsSection | null;
   draft: SkillsConfig | null;
+  readDraft?: () => SkillsConfig | null;
   expectedRevision?: string;
   filter: SettingsUpdateSkillsFilter;
   /** Identity of the scope being edited; arming resets when it changes. */
@@ -77,11 +83,12 @@ interface SettingsSkillSourcesInput {
   isSaving: boolean;
   lastLabel: string | null;
   onDraftChange: (update: SkillsDraftUpdate) => void;
-  onRefetch?: () => Promise<{ data?: SettingsSkillsSection }>;
+  onRefetch?: () => Promise<{ data?: SettingsSkillsSection; isError?: boolean }>;
   onSaveRequested: (input: {
     baseline: SkillsConfig;
     execute: () => Promise<unknown>;
     label: string;
+    submittedRevision?: string;
   }) => void;
 }
 
@@ -169,9 +176,11 @@ export function useSettingsSkillSources(
     input.onDraftChange({ ...draft, [key]: next });
   };
 
-  const submitFullConfig = (expectedRevision: string | undefined) => {
-    if (baseline === null || draft === null) return;
-    const config = skillsSourcesConfig(baseline, draft);
+  const submitFullConfig = (expectedRevision: string | undefined, latestConfig?: SkillsConfig) => {
+    const activeDraft = input.readDraft ? input.readDraft() : draft;
+    const serverConfig = latestConfig ?? baseline;
+    if (serverConfig === null || activeDraft === null) return;
+    const config = skillsSourcesConfig(serverConfig, activeDraft);
     input.onSaveRequested({
       baseline: config,
       execute: () =>
@@ -180,30 +189,37 @@ export function useSettingsSkillSources(
           filter,
         }),
       label: APPLIED_LABEL,
+      submittedRevision: expectedRevision,
     });
   };
 
-  const submitWorkspaceOverride = (expectedRevision: string | undefined) => {
-    if (baseline === null || draft === null) return;
+  const submitWorkspaceOverride = (
+    expectedRevision: string | undefined,
+    latestConfig?: SkillsConfig
+  ) => {
+    const activeDraft = input.readDraft ? input.readDraft() : draft;
+    const serverConfig = latestConfig ?? baseline;
+    if (serverConfig === null || activeDraft === null) return;
     const override: NonNullable<SettingsUpdateSkillsRequest["override"]> = {};
     for (const posture of postures ?? []) {
-      if (posture.armed) override[posture.key] = [...draft[posture.key]];
+      if (posture.armed) override[posture.key] = [...activeDraft[posture.key]];
     }
     if (Object.keys(override).length === 0) return;
     input.onSaveRequested({
-      baseline: skillsSourcesConfig(baseline, draft),
+      baseline: skillsSourcesConfig(serverConfig, activeDraft),
       execute: () =>
         sourcesMutation.mutateAsync({
           body: withExpectedRevision({ override }, expectedRevision),
           filter,
         }),
       label: APPLIED_LABEL,
+      submittedRevision: expectedRevision,
     });
   };
 
-  const submitSave = (expectedRevision: string | undefined) => {
-    if (workspaceScope) submitWorkspaceOverride(expectedRevision);
-    else submitFullConfig(expectedRevision);
+  const submitSave = (expectedRevision: string | undefined, latestConfig?: SkillsConfig) => {
+    if (workspaceScope) submitWorkspaceOverride(expectedRevision, latestConfig);
+    else submitFullConfig(expectedRevision, latestConfig);
   };
 
   const restoreInherited = (key: SkillSourceKey) => {
@@ -287,27 +303,31 @@ export function useSettingsSkillSources(
       setArmState({ scopeKey, keys: NOTHING_ARMED });
       if (!input.onRefetch) return;
       void input.onRefetch().then(result => {
-        const latest = result.data?.config ?? baseline;
-        if (latest !== null && draft !== null) {
-          input.onDraftChange({
-            ...draft,
-            sources: [...latest.sources],
-            custom_sources: [...latest.custom_sources],
-          });
+        const latest = result.isError ? baseline : (result.data?.config ?? baseline);
+        if (latest !== null) {
+          input.onDraftChange(current =>
+            current
+              ? {
+                  ...current,
+                  sources: [...latest.sources],
+                  custom_sources: [...latest.custom_sources],
+                }
+              : current
+          );
         }
       });
     },
     reapply: () => {
       if (envelope === null || draft === null || readOnly || !isDirty) return;
-      const fallbackRevision = isSettingsStaleError(sourcesMutation.error)
-        ? sourcesMutation.error.currentRevision
-        : undefined;
+      const fallbackRevision = staleErrorCurrentRevision(sourcesMutation.error);
       if (!input.onRefetch) {
         submitSave(fallbackRevision ?? envelope.revision);
         return;
       }
       void input.onRefetch().then(result => {
-        submitSave(result.data?.revision ?? fallbackRevision ?? envelope.revision);
+        const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope.revision);
+        const latestConfig = result.isError ? undefined : result.data?.config;
+        submitSave(nextRevision, latestConfig);
       });
     },
   };

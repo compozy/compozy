@@ -646,4 +646,107 @@ describe("useSettingsSkillsPage", () => {
     expect(result.current.sources.enabledPresets).toContain("cluade");
     expect(result.current.sources.isDirty).toBe(true);
   });
+
+  it("Should reapply disabled changes onto refetched config and keep older base revision for unsaved policy edits", async () => {
+    const rev1Envelope: SettingsSkillsSection = {
+      ...skillsEnvelope,
+      revision: "sha256:skills-r1",
+      config: {
+        ...skillsEnvelope.config,
+        enabled: true,
+        poll_interval: "5m",
+        disabled_skills: ["alpha"],
+        sources: ["agents"],
+      },
+    };
+    const rev2Envelope: SettingsSkillsSection = {
+      ...skillsEnvelope,
+      revision: "sha256:skills-r2",
+      config: {
+        ...skillsEnvelope.config,
+        enabled: false,
+        poll_interval: "5m",
+        disabled_skills: ["alpha"],
+        sources: ["agents", "claude"],
+      },
+    };
+    vi.mocked(getSettingsSkills)
+      .mockResolvedValueOnce(rev1Envelope)
+      .mockResolvedValueOnce(rev2Envelope)
+      .mockResolvedValue(rev2Envelope);
+
+    const staleError = Object.assign(
+      new Error("Settings changed since you last loaded this section."),
+      {
+        status: 409,
+        code: "settings_stale",
+        currentRevision: "sha256:skills-r2",
+      }
+    );
+    vi.mocked(updateSettingsSkills)
+      .mockRejectedValueOnce(staleError)
+      .mockResolvedValueOnce({
+        section: "skills",
+        scope: "user",
+        revision: "sha256:skills-r3",
+        applied: true,
+        active_config_hash: "sha256:test-active",
+        active_generation: 2,
+        apply_record_id: "cfg_apply_skills_reapply",
+        lifecycle: "live",
+        next_action: "none",
+        restart_required: false,
+        write_target: "global-config",
+      })
+      .mockRejectedValueOnce(staleError);
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsSkillsPage(), { wrapper });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:skills-r1"));
+
+    // Edit both disabled skills and policy while on r1.
+    act(() => {
+      result.current.toggleDisabled("beta");
+      result.current.setDraft(current =>
+        current ? { ...current, poll_interval: "15m" } : current
+      );
+    });
+
+    // Disabled save hits 409 against competing writer's r2 (which changed enabled=false & sources).
+    act(() => {
+      result.current.handleSaveDisabled();
+    });
+    await waitFor(() => expect(result.current.isDisabledConflict).toBe(true));
+
+    // Reapply disabled: must merge ONLY disabled_skills onto refetched r2 config, preserving enabled=false and sources!
+    act(() => {
+      result.current.handleReapplyDisabled();
+    });
+    await waitFor(() => expect(updateSettingsSkills).toHaveBeenCalledTimes(2));
+    expect(updateSettingsSkills).toHaveBeenNthCalledWith(
+      2,
+      {
+        config: expect.objectContaining({
+          enabled: false,
+          sources: ["agents", "claude"],
+          disabled_skills: ["alpha", "beta"],
+        }),
+        expected_revision: "sha256:skills-r2",
+      },
+      { scope: "user" }
+    );
+
+    // Unsaved policy draft must STILL carry r1 (NOT r3) so saving policy conflicts instead of clobbering enabled=false!
+    act(() => {
+      result.current.handleSavePolicy();
+    });
+    await waitFor(() => expect(updateSettingsSkills).toHaveBeenCalledTimes(3));
+    expect(updateSettingsSkills).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        expected_revision: "sha256:skills-r1",
+      }),
+      { scope: "user" }
+    );
+  });
 });

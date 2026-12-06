@@ -406,4 +406,48 @@ describe("useWindowManagerConfigEditor", () => {
       "sha256:global-rev-2"
     );
   });
+
+  it("Should preserve committed baseline after persistence succeeds and apply fails with unchanged query revision", async () => {
+    const persisted = { ...CONFIG, gaps: { ...CONFIG.gaps, inner: 0 } };
+    updateWindowManagerSettings.mockRejectedValueOnce(
+      new WindowManagerSettingsApplyError({
+        config: persisted,
+        revision: "sha256:global-rev-2",
+        apply: { ...APPLY, applied: false, next_action: "retry" },
+      })
+    );
+
+    const { result, rerender } = renderHook(
+      ({ baseline, revision }: { baseline: WindowManagerConfig; revision?: string }) =>
+        useWindowManagerConfigEditor(baseline, revision),
+      {
+        initialProps: { baseline: CONFIG, revision: "sha256:global-rev-1" },
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(
+            QueryClientProvider,
+            {
+              client: new QueryClient({
+                defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+              }),
+            },
+            children
+          ),
+      }
+    );
+
+    act(() => {
+      result.current.setDraft(current => ({ ...current, gaps: { ...current.gaps, inner: 0 } }));
+    });
+    act(() => {
+      result.current.save();
+    });
+
+    await waitFor(() => expect(result.current.phase).toBe("error"));
+    expect(result.current.draft.gaps.inner).toBe(0);
+
+    // Rerendering with the unchanged stale query props must not replace the committed baseline.
+    rerender({ baseline: CONFIG, revision: "sha256:global-rev-1" });
+    expect(result.current.draft.gaps.inner).toBe(0);
+    expect(result.current.phase).toBe("error");
+  });
 });

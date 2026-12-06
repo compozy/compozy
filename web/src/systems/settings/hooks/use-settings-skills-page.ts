@@ -1,12 +1,17 @@
 import { useSelector } from "@xstate/store-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { useStoreBinding } from "@/hooks/use-store-binding";
 
 import { useSettingsPage } from "./use-settings-page";
 
 import { SettingsApiError } from "../adapters/settings-api";
-import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
+import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
 import { skillsDisabledConfig, skillsPolicyConfig } from "../lib/settings-skills-save";
 import type { SettingsSkillsSection } from "../types";
 import { useSettingsSkills } from "./use-settings-sections";
@@ -16,6 +21,7 @@ import {
   settingsSkillsDraftLogic,
   shouldRebindSkillsDraft,
   type SkillsDraftUpdate,
+  type SkillsSaveKind,
 } from "./settings-skills-draft-logic";
 import { useSettingsSkillSources } from "./use-settings-skill-sources";
 import { useSettingsSkillsScope } from "./use-settings-skills-scope";
@@ -92,15 +98,18 @@ export function useSettingsSkillsPage() {
         sectionRevision
       )
   );
+  const draftLogicRef = useRef(draftLogic);
+  useEffect(() => {
+    draftLogicRef.current = draftLogic;
+  }, [draftLogic]);
   const draftFlow = useSelector(draftLogic, snapshot => snapshot.context);
   const draft = draftFlow.draft;
-  const draftBaseRevision = draftFlow.hasDraftBaseRevision
-    ? draftFlow.draftBaseRevision
-    : envelope?.revision;
+  const baseRevisionFor = (kind: SkillsSaveKind) =>
+    draftFlow.hasBaseRevision[kind] ? draftFlow.baseRevisions[kind] : envelope?.revision;
   const setDraft = (update: SkillsDraftUpdate) => {
-    draftLogic.trigger.draftChanged({ update });
+    draftLogicRef.current.trigger.draftChanged({ update });
   };
-  const labelFor = (kind: "disabled" | "policy" | "sources") =>
+  const labelFor = (kind: SkillsSaveKind) =>
     draftFlow.key === envelopeKey ? draftFlow.labels[kind] : null;
 
   const isUserLayer = scope.selection.scope === "user";
@@ -115,20 +124,26 @@ export function useSettingsSkillsPage() {
 
   const handleResetDisabled = () => {
     if (!envelope || !draft || isRepositoryProfile) return;
-    setDraft({ ...draft, disabled_skills: [...(envelope.config.disabled_skills ?? [])] });
+    setDraft(current =>
+      current
+        ? { ...current, disabled_skills: [...(envelope.config.disabled_skills ?? [])] }
+        : current
+    );
     disabledMutation.reset();
   };
 
   const handleResetPolicy = () => {
     if (!envelope || !draft || !isUserLayer) return;
-    setDraft(skillsPolicyConfig(draft, envelope.config));
+    setDraft(current => (current ? skillsPolicyConfig(current, envelope.config) : current));
     policyMutation.reset();
   };
 
-  const submitSaveDisabled = (expectedRevision: string | undefined) => {
-    if (!envelope || !draft || isRepositoryProfile) return;
-    const config = skillsDisabledConfig(envelope.config, draft);
-    draftLogic.trigger.saveRequested({
+  const submitSaveDisabled = (expectedRevision: string | undefined, baseConfig?: SkillsConfig) => {
+    const activeDraft = draftLogicRef.current.getSnapshot().context.draft;
+    const serverConfig = baseConfig ?? envelope?.config;
+    if (!serverConfig || !activeDraft || isRepositoryProfile) return;
+    const config = skillsDisabledConfig(serverConfig, activeDraft);
+    draftLogicRef.current.trigger.saveRequested({
       baseline: config,
       execute: () =>
         disabledMutation.mutateAsync({
@@ -137,37 +152,42 @@ export function useSettingsSkillsPage() {
         }),
       kind: "disabled",
       label: "Saved · applied immediately",
+      submittedRevision: expectedRevision,
     });
   };
 
   const handleSaveDisabled = () => {
-    submitSaveDisabled(draftBaseRevision);
+    submitSaveDisabled(baseRevisionFor("disabled"));
   };
 
   const handleReloadDisabled = () => {
     disabledMutation.reset();
     void query.refetch().then(result => {
-      const latest = result.data?.config ?? envelope?.config;
-      if (latest && draft) {
-        setDraft({ ...draft, disabled_skills: [...(latest.disabled_skills ?? [])] });
+      const latest = result.isError ? envelope?.config : (result.data?.config ?? envelope?.config);
+      if (latest) {
+        setDraft(current =>
+          current ? { ...current, disabled_skills: [...(latest.disabled_skills ?? [])] } : current
+        );
       }
     });
   };
 
   const handleReapplyDisabled = () => {
     if (!envelope || !draft || isRepositoryProfile) return;
-    const fallbackRevision = isSettingsStaleError(disabledMutation.error)
-      ? disabledMutation.error.currentRevision
-      : undefined;
+    const fallbackRevision = staleErrorCurrentRevision(disabledMutation.error);
     void query.refetch().then(result => {
-      submitSaveDisabled(result.data?.revision ?? fallbackRevision ?? envelope.revision);
+      const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope.revision);
+      const latestConfig = result.isError ? undefined : result.data?.config;
+      submitSaveDisabled(nextRevision, latestConfig);
     });
   };
 
-  const submitSavePolicy = (expectedRevision: string | undefined) => {
-    if (!envelope || !draft || !isUserLayer) return;
-    const config = skillsPolicyConfig(envelope.config, draft);
-    draftLogic.trigger.saveRequested({
+  const submitSavePolicy = (expectedRevision: string | undefined, baseConfig?: SkillsConfig) => {
+    const activeDraft = draftLogicRef.current.getSnapshot().context.draft;
+    const serverConfig = baseConfig ?? envelope?.config;
+    if (!serverConfig || !activeDraft || !isUserLayer) return;
+    const config = skillsPolicyConfig(serverConfig, activeDraft);
+    draftLogicRef.current.trigger.saveRequested({
       baseline: config,
       execute: () =>
         policyMutation.mutateAsync({
@@ -176,53 +196,59 @@ export function useSettingsSkillsPage() {
         }),
       kind: "policy",
       label: "Saved · restart required to apply",
+      submittedRevision: expectedRevision,
     });
   };
 
   const handleSavePolicy = () => {
-    submitSavePolicy(draftBaseRevision);
+    submitSavePolicy(baseRevisionFor("policy"));
   };
 
   const handleReloadPolicy = () => {
     policyMutation.reset();
     void query.refetch().then(result => {
-      const latest = result.data?.config ?? envelope?.config;
-      if (latest && draft) {
-        setDraft(skillsPolicyConfig(draft, latest));
+      const latest = result.isError ? envelope?.config : (result.data?.config ?? envelope?.config);
+      if (latest) {
+        setDraft(current => (current ? skillsPolicyConfig(current, latest) : current));
       }
     });
   };
 
   const handleReapplyPolicy = () => {
     if (!envelope || !draft || !isUserLayer) return;
-    const fallbackRevision = isSettingsStaleError(policyMutation.error)
-      ? policyMutation.error.currentRevision
-      : undefined;
+    const fallbackRevision = staleErrorCurrentRevision(policyMutation.error);
     void query.refetch().then(result => {
-      submitSavePolicy(result.data?.revision ?? fallbackRevision ?? envelope.revision);
+      const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope.revision);
+      const latestConfig = result.isError ? undefined : result.data?.config;
+      submitSavePolicy(nextRevision, latestConfig);
     });
   };
 
   const toggleDisabled = (name: string) => {
     if (!draft || isRepositoryProfile) return;
-    const current = draft.disabled_skills ?? [];
-    const next = current.includes(name)
-      ? current.filter(entry => entry !== name)
-      : [...current, name].sort();
-    setDraft({ ...draft, disabled_skills: next });
+    setDraft(current => {
+      if (!current) return current;
+      const list = current.disabled_skills ?? [];
+      const next = list.includes(name)
+        ? list.filter(entry => entry !== name)
+        : [...list, name].sort();
+      return { ...current, disabled_skills: next };
+    });
   };
 
   const sources = useSettingsSkillSources({
     envelope,
     draft,
-    expectedRevision: draftBaseRevision,
+    readDraft: () => draftLogicRef.current.getSnapshot().context.draft,
+    expectedRevision: baseRevisionFor("sources"),
     filter: scope.filter,
     scopeKey: scope.scopeKey,
     isSaving: draftFlow.pending.sources !== null,
     lastLabel: labelFor("sources"),
     onDraftChange: setDraft,
     onRefetch: () => query.refetch(),
-    onSaveRequested: request => draftLogic.trigger.saveRequested({ ...request, kind: "sources" }),
+    onSaveRequested: request =>
+      draftLogicRef.current.trigger.saveRequested({ ...request, kind: "sources" }),
   });
 
   return {

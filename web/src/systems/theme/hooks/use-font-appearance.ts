@@ -30,15 +30,14 @@ export function useFontAppearance(): FontAppearanceHandle {
     setFont: (role, family) => {
       // mutateAsync, not mutate callbacks: TanStack only runs per-call callbacks
       // for the latest call, so an earlier overlapping save would fail silently.
-      // The optimistic choice is rolled back; say why instead of just reverting.
-      const revision = query.data?.revision?.trim();
+      // The serialized `settings-shell` mutation queue attaches and advances
+      // `expected_revision` per write so rapid changes do not conflict with each other.
       mutation
         .mutateAsync({
           config: {
             sessions: {},
             appearance: role === "sans" ? { ui_font: family } : { mono_font: family },
           },
-          ...(revision ? { expected_revision: revision } : {}),
         })
         .catch((error: unknown) => {
           if (

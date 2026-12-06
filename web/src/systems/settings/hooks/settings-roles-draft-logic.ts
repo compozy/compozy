@@ -19,6 +19,12 @@ interface RolesDraftInput {
   lastAppliedLabel: string | null;
 }
 
+function readResultRevision(result: unknown): string | undefined {
+  if (result == null || typeof result !== "object") return undefined;
+  const rev = Reflect.get(result, "revision");
+  return typeof rev === "string" && rev.trim() !== "" ? rev.trim() : undefined;
+}
+
 /** Per-settings-page draft workflow seeded from the current Query baseline. */
 export const settingsRolesDraftLogic = createStoreLogic<
   RolesDraftFlow,
@@ -27,7 +33,7 @@ export const settingsRolesDraftLogic = createStoreLogic<
     draftReset: { baseline: SettingsRolesConfig | null; baselineRevision?: string };
     saveFailed: { attempt: number };
     saveRequested: { execute: () => Promise<unknown> };
-    saveSucceeded: { attempt: number };
+    saveSucceeded: { attempt: number; nextRevision?: string };
   },
   never,
   RolesDraftInput
@@ -69,19 +75,20 @@ export const settingsRolesDraftLogic = createStoreLogic<
       const attempt = context.nextAttempt + 1;
       enqueue.effect(async ({ trigger }) => {
         try {
-          await event.execute();
-          trigger.saveSucceeded({ attempt });
+          const result = await event.execute();
+          trigger.saveSucceeded({ attempt, nextRevision: readResultRevision(result) });
         } catch {
           trigger.saveFailed({ attempt });
         }
       });
       return { ...context, nextAttempt: attempt, pendingSaveAttempt: attempt };
     },
-    saveSucceeded: (context, event: { attempt: number }) =>
+    saveSucceeded: (context, event: { attempt: number; nextRevision?: string }) =>
       context.pendingSaveAttempt === event.attempt
         ? {
             ...context,
             baseline: context.draft,
+            baselineRevision: event.nextRevision ?? context.baselineRevision,
             draftBaseRevision: undefined,
             hasDraftBaseRevision: false,
             lastAppliedLabel: "Saved · applied immediately",
