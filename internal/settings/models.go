@@ -330,6 +330,7 @@ type MutationResult struct {
 	Revision        string           `json:"revision,omitempty"`
 	Envelope        *SectionEnvelope `json:"-"`
 	writePath       string
+	projectionErr   error
 }
 
 // MutationDescriptor identifies the changed fields or action behind one mutation.

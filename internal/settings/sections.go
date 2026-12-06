@@ -132,14 +132,19 @@ func (s *service) updateSection(
 		}
 		if captureEnvelope {
 			updated, revErr := s.GetSection(lockedCtx, req.SectionRequest)
-			if revErr != nil {
-				return fmt.Errorf("settings: capture committed section %q revision: %w", req.Section, revErr)
+			switch {
+			case revErr != nil:
+				result.projectionErr = fmt.Errorf(
+					"settings: capture committed section %q revision: %w",
+					req.Section,
+					revErr,
+				)
+			case updated.Revision == "":
+				result.projectionErr = fmt.Errorf("settings: committed section %q revision is empty", req.Section)
+			default:
+				result.Revision = updated.Revision
+				result.Envelope = &updated
 			}
-			if updated.Revision == "" {
-				return fmt.Errorf("settings: committed section %q revision is empty", req.Section)
-			}
-			result.Revision = updated.Revision
-			result.Envelope = &updated
 		}
 		return nil
 	})

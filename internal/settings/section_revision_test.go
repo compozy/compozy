@@ -3,6 +3,7 @@ package settings
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/compozy/compozy/internal/cmdpalette"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/config/lifecycle"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -552,9 +555,11 @@ func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
 				err:      projectionErr,
 			}
 			catalog.fail.Store(true)
+			eventStore := &recordingEventSummaryStore{}
 			svc := testSectionRevisionServiceWithDeps(t, homePaths, Dependencies{
 				WorkspaceResolver: resolver,
 				CmdPalette:        catalog,
+				EventSummaries:    eventStore,
 			})
 
 			before, err := svc.GetSection(ctx, SectionRequest{
@@ -566,7 +571,7 @@ func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
 				t.Fatalf("GetSection(before) error = %v", err)
 			}
 			shortcuts := map[string]windowmanager.ShortcutBinding{"session.new": {"alt+shift+KeyN"}}
-			failed, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			failed, err := svc.ApplySection(WithMutationSource(ctx, "http"), SectionUpdateRequest{
 				Section:                SectionWindowManager,
 				Scope:                  ScopeWorkspace,
 				WorkspaceID:            "ws-1",
@@ -582,6 +587,31 @@ func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
 			if got := resolver.invalidations.Load(); got != 1 {
 				t.Fatalf("workspace invalidations after failed projection = %d, want 1", got)
 			}
+			summaries, err := eventStore.ListEventSummaries(
+				ctx,
+				store.EventSummaryQuery{ReadScope: store.ReadScope{AllProfiles: true}},
+			)
+			if err != nil {
+				t.Fatalf("ListEventSummaries() error = %v", err)
+			}
+			if len(summaries) != 1 || summaries[0].Type != "settings.changed" {
+				t.Fatalf("event summaries after committed projection error = %#v, want 1 settings.changed", summaries)
+			}
+			var content map[string]string
+			if err := json.Unmarshal(summaries[0].ContentValue(), &content); err != nil {
+				t.Fatalf("Unmarshal(summary content) error = %v", err)
+			}
+			if content["section"] != string(SectionWindowManager) || content["operation"] != "patch" {
+				t.Fatalf("summary content = %#v, want window-manager patch", content)
+			}
+			records, err := svc.ListApplyRecords(ctx, ApplyRecordFilter{})
+			if err != nil {
+				t.Fatalf("ListApplyRecords() error = %v", err)
+			}
+			if len(records) == 0 || records[0].WriteTarget != WriteTargetWorkspaceConfig ||
+				records[0].Status == lifecycle.StatusFailed {
+				t.Fatalf("apply records after committed write = %#v, want committed workspace target", records)
+			}
 
 			// Succeeding workspace write captures revision+envelope and invalidates cache exactly once.
 			catalog.fail.Store(false)
@@ -594,7 +624,7 @@ func TestSectionRevisionProjectionFailureAndInvalidation(t *testing.T) {
 				t.Fatalf("GetSection(afterFirst) error = %v", err)
 			}
 			nextShortcuts := map[string]windowmanager.ShortcutBinding{"session.new": {"alt+shift+KeyM"}}
-			applied, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			applied, err := svc.ApplySection(WithMutationSource(ctx, "http"), SectionUpdateRequest{
 				Section:                SectionWindowManager,
 				Scope:                  ScopeWorkspace,
 				WorkspaceID:            "ws-1",
