@@ -165,12 +165,16 @@ func (e *bootstrapExecution) pathRuntimeAcceptable(candidatePath string) bool {
 }
 
 // validateUnownedInstalledRuntime prevents launching an operator-managed binary at the
-// standard installation path when it violates --minimum-runtime, without overwriting a
-// binary the desktop app does not own.
+// standard installation path when its version cannot be verified or violates --minimum-runtime,
+// without overwriting a binary the desktop app does not own.
 func (e *bootstrapExecution) validateUnownedInstalledRuntime(installedPath string) error {
 	versionText, err := e.probeRuntimeVersion(installedPath)
 	if err != nil {
-		return nil
+		return fmt.Errorf(
+			"cli: inspect unowned runtime at %q before launch (existing binary preserved): %w",
+			installedPath,
+			err,
+		)
 	}
 	return validateBootstrapCompatibility(
 		DaemonStatus{Version: versionText},

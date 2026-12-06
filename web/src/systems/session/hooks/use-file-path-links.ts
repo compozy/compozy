@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -18,8 +18,32 @@ import { useSessionRuntimeRenderContext } from "./use-session-runtime-render-con
 
 const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/;
 
+type FilePathScope = {
+  sessionId: string;
+  workspaceId: string;
+  computerId: string;
+};
+
+type OpenInFilesTarget = ReturnType<typeof useOpenInFilesApp>;
+
 function looksLikeWindowsPath(path: string | undefined): boolean {
   return path !== undefined && WINDOWS_DRIVE.test(path.trim());
+}
+
+function isWindowsSessionHost(params: {
+  remote: boolean;
+  daemonOs?: string;
+  userHomeDir?: string;
+  workspaceRoot?: string;
+  workingDir?: string;
+}): boolean {
+  if (!params.remote && desktopShellBridge()?.platform === "win32") return true;
+  if (params.daemonOs === "windows") return true;
+  return (
+    looksLikeWindowsPath(params.userHomeDir) ||
+    looksLikeWindowsPath(params.workspaceRoot) ||
+    looksLikeWindowsPath(params.workingDir)
+  );
 }
 
 export interface FilePathLinks {
@@ -46,6 +70,63 @@ function changedFileToken(path: string, windows: boolean): FilePathToken {
   return { raw: path, path, relative: !isAbsolute };
 }
 
+function resolveFilePathRoot(queryClient: QueryClient, scope: FilePathScope, token: FilePathToken) {
+  return readFilePathResolutionBase(queryClient, scope).then(async ({ base }) => {
+    const root = base.worktreePath ?? base.workspaceRoot;
+    if (!root) return null;
+    // Only a `~/` path needs the session host daemon user's home directory.
+    const home = token.path.startsWith("~/")
+      ? await queryClient.ensureQueryData(runtimeIdentityOptions(true, scope.computerId)).then(
+          identity => identity.daemon.user_home_dir,
+          () => undefined
+        )
+      : undefined;
+    return { root, workingDir: base.workingDir, home };
+  });
+}
+
+function buildFilePathLinks(params: {
+  queryClient: QueryClient;
+  scope: FilePathScope;
+  windows: boolean;
+  editor: OpenInEditor | null;
+  openInFiles: OpenInFilesTarget | null;
+}): FilePathLinks {
+  const { queryClient, scope, windows, editor, openInFiles } = params;
+  if (!openInFiles) {
+    return { windows, editor, openInViewer: null, openChange: null };
+  }
+  return {
+    windows,
+    editor,
+    openInViewer: token =>
+      void openFilePathInViewer(
+        token,
+        {
+          sessionId: scope.sessionId,
+          resolveRoot: () => resolveFilePathRoot(queryClient, scope, token),
+          open: openInFiles,
+        },
+        { windows }
+      ),
+    openChange: path => {
+      const token = changedFileToken(path, windows);
+      void openFilePathInViewer(
+        token,
+        {
+          sessionId: scope.sessionId,
+          resolveRoot: () => resolveFilePathRoot(queryClient, scope, token),
+          open: target =>
+            target.kind === "file"
+              ? requestSessionReviewChanges(scope.sessionId, { path: target.path })
+              : openInFiles(target),
+        },
+        { windows }
+      );
+    },
+  };
+}
+
 /**
  * The transcript's path affordances for this session (US-005): the Files window on every client
  * with a session root, plus Cmd/Ctrl-click to the editor in the desktop app. `null` when
@@ -57,7 +138,7 @@ export function useFilePathLinks(): FilePathLinks | null {
   const computerId = useCurrentComputerId();
   const remote = isRemoteComputerId(computerId);
   const editor = useOpenInEditor();
-  const scope = {
+  const scope: FilePathScope = {
     sessionId: context?.sessionId ?? "",
     workspaceId: context?.workspaceId ?? "",
     computerId,
@@ -78,57 +159,13 @@ export function useFilePathLinks(): FilePathLinks | null {
     ...sessionDetailOptions(scope.workspaceId, scope.sessionId, computerId),
     enabled: false,
   });
-  const windows =
-    (!remote && desktopShellBridge()?.platform === "win32") ||
-    runtimeIdentity?.daemon.os === "windows" ||
-    looksLikeWindowsPath(runtimeIdentity?.daemon.user_home_dir) ||
-    looksLikeWindowsPath(workspaceDetail?.workspace.root_dir) ||
-    looksLikeWindowsPath(sessionDetail?.working_dir);
   if (!context || (!openInFiles && !editor)) return null;
-  const resolveRoot = async (token: FilePathToken) => {
-    const { base } = await readFilePathResolutionBase(queryClient, scope);
-    const root = base.worktreePath ?? base.workspaceRoot;
-    if (!root) return null;
-    // Only a `~/` path needs the session host daemon user's home directory.
-    const home = token.path.startsWith("~/")
-      ? await queryClient.ensureQueryData(runtimeIdentityOptions(true, computerId)).then(
-          identity => identity.daemon.user_home_dir,
-          () => undefined
-        )
-      : undefined;
-    return { root, workingDir: base.workingDir, home };
-  };
-  return {
-    windows,
-    editor,
-    openInViewer: openInFiles
-      ? token =>
-          void openFilePathInViewer(
-            token,
-            {
-              sessionId: scope.sessionId,
-              resolveRoot: () => resolveRoot(token),
-              open: openInFiles,
-            },
-            { windows }
-          )
-      : null,
-    openChange: openInFiles
-      ? path => {
-          const token = changedFileToken(path, windows);
-          void openFilePathInViewer(
-            token,
-            {
-              sessionId: scope.sessionId,
-              resolveRoot: () => resolveRoot(token),
-              open: target =>
-                target.kind === "file"
-                  ? requestSessionReviewChanges(scope.sessionId, { path: target.path })
-                  : openInFiles(target),
-            },
-            { windows }
-          );
-        }
-      : null,
-  };
+  const windows = isWindowsSessionHost({
+    remote,
+    daemonOs: runtimeIdentity?.daemon.os,
+    userHomeDir: runtimeIdentity?.daemon.user_home_dir,
+    workspaceRoot: workspaceDetail?.workspace.root_dir,
+    workingDir: sessionDetail?.working_dir,
+  });
+  return buildFilePathLinks({ queryClient, scope, windows, editor, openInFiles });
 }

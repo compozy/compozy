@@ -57,9 +57,8 @@ func (s *service) ApplySection(ctx context.Context, req SectionUpdateRequest) (A
 	if err != nil {
 		return applied, err
 	}
-	if updated, revErr := s.GetSection(ctx, req.SectionRequest); revErr == nil {
-		applied.Revision = updated.Revision
-	}
+	applied.Revision = result.Revision
+	applied.Envelope = result.Envelope
 	return applied, nil
 }
 

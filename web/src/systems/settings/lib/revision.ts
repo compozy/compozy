@@ -30,3 +30,12 @@ export function withExpectedRevision<T extends object>(
   const trimmed = revision?.trim();
   return trimmed ? { ...body, expected_revision: trimmed } : { ...body };
 }
+
+/** Attaches camelCase expectedRevision when a revision token is present. */
+export function withExpectedRevisionOption<T extends object>(
+  body: T,
+  revision: string | undefined
+): T & { expectedRevision?: string } {
+  const trimmed = revision?.trim();
+  return trimmed ? { ...body, expectedRevision: trimmed } : { ...body };
+}

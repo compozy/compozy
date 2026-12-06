@@ -21,7 +21,8 @@ export async function registerLinuxDesktop(
   executable: string,
   version: string,
   dataHome: string,
-  iconSourcePath?: string
+  iconSourcePath?: string,
+  onIconError?: (error: unknown) => void
 ): Promise<void> {
   const applications = join(dataHome, "applications");
   await mkdir(applications, { recursive: true });
@@ -34,8 +35,9 @@ export async function registerLinuxDesktop(
       await mkdir(join(dataHome, "icons", "hicolor", "512x512", "apps"), { recursive: true });
       await copyFile(iconSourcePath, iconTarget);
       await chmod(iconTarget, 0o644);
-    } catch {
+    } catch (error) {
       // Dock icon installation is best-effort and must never block URI handler registration.
+      onIconError?.(error);
     }
   }
   await promisify(execFile)(

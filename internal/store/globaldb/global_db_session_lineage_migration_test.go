@@ -38,7 +38,7 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open prefix before 00122 error = %v", err)
 		}
-		ctx := t.Context()
+		ctx := globalMigrationTestContext(t)
 		now := store.FormatTimestamp(time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC))
 		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO workspaces (
 			id, root_dir, add_dirs, name, created_at, updated_at
@@ -107,7 +107,7 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 			"sess-spawned":     store.LineageKindSpawn,
 			"sess-coordinator": store.LineageKindSpawn,
 		}
-		assertMigratedLineageKinds(t, upgraded, want)
+		assertMigratedLineageKinds(ctx, t, upgraded, want)
 		status, err := store.Status(ctx, upgraded.db, MigrationStream())
 		if err != nil {
 			t.Fatalf("Status(after migration) error = %v", err)
@@ -127,7 +127,7 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 				t.Errorf("close reopened database error = %v", closeErr)
 			}
 		})
-		assertMigratedLineageKinds(t, reopened, want)
+		assertMigratedLineageKinds(ctx, t, reopened, want)
 		provenance, err := reopened.ListSessions(ctx, SessionListQuery{
 			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
 			WorkspaceID: "ws-lineage-migration",
@@ -142,10 +142,12 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 	})
 }
 
-func assertMigratedLineageKinds(t *testing.T, db *GlobalDB, want map[string]store.LineageKind) {
+func assertMigratedLineageKinds(
+	ctx context.Context, t *testing.T, db *GlobalDB, want map[string]store.LineageKind,
+) {
 	t.Helper()
 
-	sessions, err := db.ListSessions(t.Context(), SessionListQuery{
+	sessions, err := db.ListSessions(ctx, SessionListQuery{
 		ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
 		WorkspaceID: "ws-lineage-migration",
 	})
@@ -175,13 +177,13 @@ func TestSideLineageMigration(t *testing.T) {
 	t.Run("Should preserve sessions and receipts across a crash and admit only the new side kind", func(t *testing.T) {
 		t.Parallel()
 		// IT-005
-		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prefix := globalMigrationPrefixBefore(t, "00210_schema.sql")
 		db, err := openGlobalMigrationPrefixDatabase(t, path, prefix)
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx := globalMigrationTestContext(t)
 		at := store.FormatTimestamp(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
 		if _, err := db.ExecContext(
 			ctx,

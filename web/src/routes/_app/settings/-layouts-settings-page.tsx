@@ -129,6 +129,7 @@ function LayoutSections({
 function LayoutsSettingsView({
   config,
   revision,
+  refetchConfigRevision,
   layout,
   meta,
   profileName,
@@ -137,13 +138,14 @@ function LayoutsSettingsView({
 }: {
   config: WindowManagerConfig;
   revision?: string;
+  refetchConfigRevision?: () => Promise<string | undefined>;
   layout: WindowManagerLayoutState | null;
   meta: ReadonlyArray<{ key: string; content: ReactNode }>;
   profileName: string;
   profiles: readonly WindowManagerLayoutResourceRecord[];
   workspaceId: string;
 }) {
-  const configEditor = useWindowManagerConfigEditor(config, revision);
+  const configEditor = useWindowManagerConfigEditor(config, revision, refetchConfigRevision);
   const saveBarState = useSettingsSaveBarState({
     isDirty: configEditor.dirty || configEditor.error !== null,
     isInvalid: configEditor.problems.length > 0,
@@ -230,6 +232,7 @@ export function LayoutsSettingsPage() {
     <LayoutsSettingsView
       config={data.config}
       revision={data.revision}
+      refetchConfigRevision={data.refetchConfigRevision}
       layout={data.layout}
       meta={meta}
       profileName={data.profileName}

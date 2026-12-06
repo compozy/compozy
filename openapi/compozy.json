@@ -85863,7 +85863,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -85984,7 +85992,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -86177,7 +86193,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -86308,7 +86332,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -86486,7 +86518,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -86808,7 +86848,15 @@
                 }
               }
             },
-            "description": "Applied settings"
+            "description": "Applied settings",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -88425,7 +88473,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -88654,7 +88710,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -88785,7 +88849,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -89318,7 +89390,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -89630,7 +89710,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -89851,7 +89939,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -90320,7 +90416,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {

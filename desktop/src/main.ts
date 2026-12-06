@@ -470,7 +470,8 @@ if (!app.requestSingleInstanceLock()) {
             process.env.APPIMAGE || process.execPath,
             app.getVersion(),
             process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
-            resourcePaths().icon
+            resourcePaths().icon,
+            error => logger.error("install Linux desktop icon", error)
           );
         } catch (error) {
           logger.error("register Linux desktop URI handler", error);

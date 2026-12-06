@@ -183,8 +183,9 @@ authentication leg.
 ## Hosted MCP core builtin deferral (#1969)
 
 Antigravity enforces a tight tool-definition budget across MCP `tools/list` responses and silently
-drops larger tool schemas when `compozy-hosted-tools` advertises the full 300+ native tool catalog.
-CompozyOS therefore launches the hosted MCP proxy with `--defer-builtins` for both native `agy` and
+drops larger tool schemas when `compozy-hosted-tools` advertises the full 300+ native tool catalog
+(reported in #1969 on both standalone `antigravity-acp` and native `agy` 1.5.12). CompozyOS
+therefore launches the hosted MCP proxy with `--defer-builtins` for both native `agy` and
 standalone `antigravity-acp` routes without overriding `tools.hosted_mcp.tool_list_threshold`:
 
 1. Start an `agy` session (native `agy acp` or standalone `antigravity-acp`).
@@ -194,6 +195,16 @@ standalone `antigravity-acp` routes without overriding `tools.hosted_mcp.tool_li
    `compozy__skill_view`, `compozy__tool_search`, `compozy__tool_info`, `compozy__session_prompt`,
    `compozy__monitor_create`, `compozy__terminal_exec`) are advertised eagerly inside the budget
    and remain callable without returning "tool is not enabled for server compozy-hosted-tools".
+4. Search for a deferred non-core native tool through `compozy__tool_search` and verify whether the
+   active Antigravity runtime activates it dynamically via `notifications/tools/list_changed` (or
+   document CLI/UDS fallback if the runtime does not consume `list_changed`).
+
+Automated coverage (2026-12-05): `TestHostedMCPBudgetedServers`
+(`internal/session/provider_lifecycle_test.go`) pins `--defer-builtins` on both native and
+standalone `agy` routes without forcing `tool_list_threshold`, and `TestHostedProxyDeferBuiltins`
+(`internal/mcp/hosted_proxy_budget_test.go`) verifies core eager exposure and dynamic activation
+via `compozy__tool_search` against the MCP SDK client. Live account-backed walkthroughs of steps
+1–4 on real `agy` and `antigravity-acp` remain unwalked pending operator decision.
 
 ## Browser management and selection (E2E-003, deterministic peer)
 

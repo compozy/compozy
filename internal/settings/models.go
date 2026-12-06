@@ -326,7 +326,9 @@ type MutationResult struct {
 	Warnings        []string         `json:"warnings,omitempty"`
 	Lifecycle       lifecycle.Lifecycle
 	DiffClass       lifecycle.DiffClass
-	MCPServer       *MCPServerItem `json:"-"`
+	MCPServer       *MCPServerItem   `json:"-"`
+	Revision        string           `json:"revision,omitempty"`
+	Envelope        *SectionEnvelope `json:"-"`
 	writePath       string
 }
 
@@ -359,6 +361,7 @@ type ApplyResult struct {
 	Section         SectionName
 	Scope           ScopeKind
 	Revision        string
+	Envelope        *SectionEnvelope
 	WriteTarget     WriteTargetKind
 	WorkspaceID     string
 	ProfileName     string

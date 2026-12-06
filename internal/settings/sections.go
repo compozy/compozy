@@ -105,17 +105,28 @@ func (s *service) UpdateSection(ctx context.Context, req SectionUpdateRequest) (
 		if verifyErr := s.verifySectionExpectedRevision(lockedCtx, req); verifyErr != nil {
 			return verifyErr
 		}
+		var updateErr error
 		if req.Section == SectionSkills {
 			if req.Skills == nil && req.SkillSourcesOverride == nil {
 				return validationError(errors.New("settings: skills section payload is required"))
 			}
-			var updateErr error
 			result, updateErr = s.updateSkillsSection(lockedCtx, req)
+		} else {
+			result, updateErr = s.updateConfigBackedSection(lockedCtx, req)
+		}
+		if updateErr != nil {
 			return updateErr
 		}
-		var updateErr error
-		result, updateErr = s.updateConfigBackedSection(lockedCtx, req)
-		return updateErr
+		if result.Scope == ScopeWorkspace {
+			if invalidator, ok := s.workspaceResolver.(interface{ Invalidate(string) }); ok {
+				invalidator.Invalidate(result.WorkspaceID)
+			}
+		}
+		if updated, revErr := s.GetSection(lockedCtx, req.SectionRequest); revErr == nil {
+			result.Revision = updated.Revision
+			result.Envelope = &updated
+		}
+		return nil
 	})
 	return s.finalizeSectionUpdate(ctx, result, err)
 }

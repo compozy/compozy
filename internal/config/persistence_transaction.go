@@ -95,10 +95,29 @@ func acquireConfigOverlayFileLock(ctx context.Context, homePaths HomePaths) (fun
 	fileLock := flock.New(lockPath, flock.SetPermissions(configOverlayLockFileMode))
 	locked, err := fileLock.TryLockContext(lockCtx, configOverlayLockPollDelay)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("config: acquire config overlay lock: %w", err), fileLock.Close())
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, errors.Join(
+				fmt.Errorf(
+					"config: timed out waiting for config overlay lock "+
+						"(another Compozy process is updating config; retry shortly): %w",
+					err,
+				),
+				fileLock.Close(),
+			)
+		}
+		return nil, errors.Join(
+			fmt.Errorf("config: acquire config overlay lock: %w", err),
+			fileLock.Close(),
+		)
 	}
 	if !locked {
-		return nil, errors.Join(errors.New("config: config overlay lock unavailable"), fileLock.Close())
+		return nil, errors.Join(
+			errors.New(
+				"config: config overlay lock unavailable "+
+					"(another Compozy process is updating config; retry shortly)",
+			),
+			fileLock.Close(),
+		)
 	}
 	return func() error {
 		return errors.Join(fileLock.Unlock(), fileLock.Close())

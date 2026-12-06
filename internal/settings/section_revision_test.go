@@ -1,8 +1,13 @@
 package settings
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +15,19 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
-func testSectionRevisionService(t *testing.T, homePaths compozyconfig.HomePaths) Service {
+const testOverlayLockHelperHomeEnv = "COMPOZY_TEST_OVERLAY_LOCK_HOME"
+
+type runtimeApplierFunc func(ctx context.Context, snap *compozyconfig.Config) []ApplyFailure
+
+func (fn runtimeApplierFunc) ApplyActiveConfig(
+	ctx context.Context, snap *compozyconfig.Config,
+) []ApplyFailure {
+	return fn(ctx, snap)
+}
+
+func testSectionRevisionServiceWithDeps(
+	t *testing.T, homePaths compozyconfig.HomePaths, deps Dependencies,
+) Service {
 	t.Helper()
 	db, err := openSettingsTestGlobalDB(t.Context(), t, homePaths.DatabaseFile)
 	if err != nil {
@@ -21,9 +38,48 @@ func testSectionRevisionService(t *testing.T, homePaths compozyconfig.HomePaths)
 			t.Error(closeErr)
 		}
 	})
-	return testService(t, homePaths, Dependencies{
-		ApplyRecords: NewConfigApplyRecordRepository(db.DB(), nil),
-	})
+	deps.ApplyRecords = NewConfigApplyRecordRepository(db.DB(), nil)
+	return testService(t, homePaths, deps)
+}
+
+func testSectionRevisionService(t *testing.T, homePaths compozyconfig.HomePaths) Service {
+	t.Helper()
+	return testSectionRevisionServiceWithDeps(t, homePaths, Dependencies{})
+}
+
+// TestConfigOverlayLockHelperProcess acts as a second OS process holding the config
+// overlay file lock until its parent closes stdin, then commits an overlay edit.
+func TestConfigOverlayLockHelperProcess(t *testing.T) {
+	homeDir := strings.TrimSpace(os.Getenv(testOverlayLockHelperHomeEnv))
+	if homeDir == "" {
+		return
+	}
+	homePaths, err := compozyconfig.ResolveHomePathsFrom(homeDir)
+	if err != nil {
+		t.Fatalf("ResolveHomePathsFrom(%q) error = %v", homeDir, err)
+	}
+	target, err := compozyconfig.ResolveConfigWriteTarget(homePaths, "", compozyconfig.WriteScopeUser, "")
+	if err != nil {
+		t.Fatalf("ResolveConfigWriteTarget() error = %v", err)
+	}
+	err = compozyconfig.WithConfigOverlayLock(
+		t.Context(),
+		homePaths,
+		func(lock *compozyconfig.OverlayWriteLock) error {
+			if _, writeErr := fmt.Fprintln(os.Stdout, "OVERLAY_LOCKED"); writeErr != nil {
+				return writeErr
+			}
+			scanner := bufio.NewScanner(os.Stdin)
+			scanner.Scan()
+			_, editErr := lock.EditConfigOverlay("", target, func(editor *compozyconfig.OverlayEditor) error {
+				return editor.SetValue([]string{"automation", "max_concurrent_jobs"}, int64(8))
+			})
+			return editErr
+		},
+	)
+	if err != nil {
+		t.Fatalf("helper WithConfigOverlayLock() error = %v", err)
+	}
 }
 
 // Invariant: section revisions detect concurrent and cross-section inherited-state changes
@@ -56,7 +112,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		writerA := firstRead.Automation.Config
 		writerA.MaxConcurrentJobs = 7
 		applyA, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   SectionRequest{Section: SectionAutomation},
+			SectionRequest:   {Section: SectionAutomation},
 			ExpectedRevision: firstRead.Revision,
 			Automation:       &writerA,
 		})
@@ -75,7 +131,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		writerB := firstRead.Automation.Config
 		writerB.MaxConcurrentJobs = 2
 		_, err = svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   SectionRequest{Section: SectionAutomation},
+			SectionRequest:   {Section: SectionAutomation},
 			ExpectedRevision: firstRead.Revision,
 			Automation:       &writerB,
 		})
@@ -122,7 +178,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		updatedGeneral := generalBefore.General.Settings
 		updatedGeneral.Timezone = new("America/Sao_Paulo")
 		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   SectionRequest{Section: SectionGeneral},
+			SectionRequest:   {Section: SectionGeneral},
 			ExpectedRevision: generalBefore.Revision,
 			General:          &updatedGeneral,
 		}); err != nil {
@@ -134,7 +190,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		staleAutomation := automationBefore.Automation.Config
 		staleAutomation.MaxConcurrentJobs = 9
 		_, err = svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   SectionRequest{Section: SectionAutomation},
+			SectionRequest:   {Section: SectionAutomation},
 			ExpectedRevision: automationBefore.Revision,
 			Automation:       &staleAutomation,
 		})
@@ -174,7 +230,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		updatedGeneral := generalBefore.General.Settings
 		updatedGeneral.Timezone = new("America/Sao_Paulo")
 		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   SectionRequest{Section: SectionGeneral},
+			SectionRequest:   {Section: SectionGeneral},
 			ExpectedRevision: generalBefore.Revision,
 			General:          &updatedGeneral,
 		}); err != nil {
@@ -185,7 +241,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		updatedPersona := personaBefore.Persona.Config
 		updatedPersona.Agent = "reviewer"
 		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest:   SectionRequest{Section: SectionPersona},
+			SectionRequest:   {Section: SectionPersona},
 			ExpectedRevision: personaBefore.Revision,
 			Persona:          &updatedPersona,
 		}); err != nil {
@@ -193,67 +249,202 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		}
 	})
 
-	t.Run("Should serialize section revision check against concurrent overlay writes", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		homePaths := testHomePaths(t)
-		svc := testSectionRevisionService(t, homePaths)
-
-		before, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
-		if err != nil {
-			t.Fatalf("GetSection(before) error = %v", err)
-		}
-		target, err := compozyconfig.ResolveConfigWriteTarget(homePaths, "", compozyconfig.WriteScopeUser, "")
-		if err != nil {
-			t.Fatalf("ResolveConfigWriteTarget() error = %v", err)
-		}
-
-		lockHeld := make(chan struct{})
-		releaseLock := make(chan struct{})
-		cliDone := make(chan error, 1)
-		go func() {
-			cliDone <- compozyconfig.WithConfigOverlayLock(ctx, homePaths, func(lock *compozyconfig.OverlayWriteLock) error {
-				close(lockHeld)
-				<-releaseLock
-				_, writeErr := lock.EditConfigOverlay("", target, func(editor *compozyconfig.OverlayEditor) error {
-					return editor.SetValue([]string{"automation", "max_concurrent_jobs"}, int64(8))
-				})
-				return writeErr
+	t.Run(
+		"Should capture the written revision inside the overlay lock before concurrent post-unlock edits",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			homePaths := testHomePaths(t)
+			target, err := compozyconfig.ResolveConfigWriteTarget(homePaths, "", compozyconfig.WriteScopeUser, "")
+			if err != nil {
+				t.Fatalf("ResolveConfigWriteTarget() error = %v", err)
+			}
+			interleaved := false
+			var interleaveErr error
+			svc := testSectionRevisionServiceWithDeps(t, homePaths, Dependencies{
+				RuntimeApplier: runtimeApplierFunc(func(context.Context, *compozyconfig.Config) []ApplyFailure {
+					if interleaved {
+						return nil
+					}
+					interleaved = true
+					_, interleaveErr = compozyconfig.EditConfigOverlay(
+						homePaths,
+						"",
+						target,
+						func(editor *compozyconfig.OverlayEditor) error {
+							return editor.SetValue([]string{"automation", "max_concurrent_jobs"}, int64(11))
+						},
+					)
+					return nil
+				}),
 			})
-		}()
 
-		<-lockHeld
-		applyDone := make(chan error, 1)
-		go func() {
-			next := before.Automation.Config
-			next.MaxConcurrentJobs = 3
-			_, applyErr := svc.ApplySection(ctx, SectionUpdateRequest{
-				SectionRequest:   SectionRequest{Section: SectionAutomation},
+			before, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			if err != nil {
+				t.Fatalf("GetSection(before) error = %v", err)
+			}
+			writerB := before.Automation.Config
+			writerB.MaxConcurrentJobs = 7
+			applyB, err := svc.ApplySection(ctx, SectionUpdateRequest{
+				SectionRequest:   {Section: SectionAutomation},
 				ExpectedRevision: before.Revision,
-				Automation:       &next,
+				Automation:       &writerB,
 			})
-			applyDone <- applyErr
-		}()
+			if err != nil {
+				t.Fatalf("ApplySection(writer B) error = %v", err)
+			}
+			if !interleaved || interleaveErr != nil {
+				t.Fatalf("post-unlock interleave = (%t, %v), want (true, nil)", interleaved, interleaveErr)
+			}
 
-		// Give ApplySection a moment to queue on the overlay lock before releasing the concurrent writer.
-		time.Sleep(30 * time.Millisecond)
-		close(releaseLock)
+			afterC, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			if err != nil {
+				t.Fatalf("GetSection(after C) error = %v", err)
+			}
+			if afterC.Automation.Config.MaxConcurrentJobs != 11 {
+				t.Fatalf("MaxConcurrentJobs after C = %d, want 11", afterC.Automation.Config.MaxConcurrentJobs)
+			}
+			if applyB.Revision == "" || applyB.Revision == afterC.Revision {
+				t.Fatalf(
+					"applyB.Revision = %q leaked concurrent writer C revision %q",
+					applyB.Revision,
+					afterC.Revision,
+				)
+			}
+			if applyB.Envelope == nil || applyB.Envelope.Automation == nil ||
+				applyB.Envelope.Automation.Config.MaxConcurrentJobs != 7 {
+				t.Fatalf("applyB.Envelope = %#v, want writer B state (MaxConcurrentJobs=7)", applyB.Envelope)
+			}
 
-		if cliErr := <-cliDone; cliErr != nil {
-			t.Fatalf("concurrent overlay writer error = %v", cliErr)
-		}
-		applyErr := <-applyDone
-		if _, ok := errors.AsType[*StaleRevisionError](applyErr); !ok {
-			t.Fatalf("ApplySection() after concurrent overlay write error = %v, want *StaleRevisionError", applyErr)
-		}
-		after, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
-		if err != nil {
-			t.Fatalf("GetSection(after) error = %v", err)
-		}
-		if after.Automation.Config.MaxConcurrentJobs != 8 {
-			t.Fatalf("MaxConcurrentJobs = %d, want 8 (concurrent overlay write preserved)", after.Automation.Config.MaxConcurrentJobs)
-		}
-	})
+			// Re-submitting with writer B's revision must conflict against writer C instead of clobbering C.
+			retryB := writerB
+			retryB.MaxConcurrentJobs = 4
+			_, err = svc.ApplySection(ctx, SectionUpdateRequest{
+				SectionRequest:   {Section: SectionAutomation},
+				ExpectedRevision: applyB.Revision,
+				Automation:       &retryB,
+			})
+			stale, ok := errors.AsType[*StaleRevisionError](err)
+			if !ok || stale.CurrentRevision != afterC.Revision {
+				t.Fatalf("retry with B revision = %v, want *StaleRevisionError(%q)", err, afterC.Revision)
+			}
+		})
+
+	t.Run(
+		"Should serialize section revision check against concurrent overlay writes across processes",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			homePaths := testHomePaths(t)
+			svc := testSectionRevisionService(t, homePaths)
+			if _, err := svc.ActiveConfig(ctx); err != nil {
+				t.Fatalf("ActiveConfig() error = %v", err)
+			}
+
+			before, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			if err != nil {
+				t.Fatalf("GetSection(before) error = %v", err)
+			}
+
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestConfigOverlayLockHelperProcess$")
+			cmd.Env = append(os.Environ(), testOverlayLockHelperHomeEnv+"="+homePaths.HomeDir)
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatalf("StdinPipe() error = %v", err)
+			}
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatalf("StdoutPipe() error = %v", err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("Start(helper) error = %v", err)
+			}
+			t.Cleanup(func() {
+				_ = stdin.Close()
+				if cmd.ProcessState == nil && cmd.Process != nil {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+				}
+			})
+
+			reader := bufio.NewScanner(stdout)
+			locked := false
+			for reader.Scan() {
+				if strings.TrimSpace(reader.Text()) == "OVERLAY_LOCKED" {
+					locked = true
+					break
+				}
+			}
+			if !locked {
+				t.Fatalf("helper exited before signaling OVERLAY_LOCKED (scan err=%v)", reader.Err())
+			}
+
+			// Proves cross-process OS flock blocks another process and reports actionable timeout guidance.
+			timeoutCtx, timeoutCancel := context.WithTimeout(ctx, 40*time.Millisecond)
+			timeoutErr := compozyconfig.WithConfigOverlayLock(
+				timeoutCtx,
+				homePaths,
+				func(*compozyconfig.OverlayWriteLock) error { return nil },
+			)
+			timeoutCancel()
+			if !errors.Is(timeoutErr, context.DeadlineExceeded) ||
+				!strings.Contains(timeoutErr.Error(), "another Compozy process is updating config") {
+				t.Fatalf("cross-process lock timeout err = %v, want DeadlineExceeded with operator guidance", timeoutErr)
+			}
+
+			// Queue ApplySection behind the child process's held OS file lock.
+			applyDone := make(chan error, 1)
+			go func() {
+				next := before.Automation.Config
+				next.MaxConcurrentJobs = 3
+				_, applyErr := svc.ApplySection(ctx, SectionUpdateRequest{
+					SectionRequest:   {Section: SectionAutomation},
+					ExpectedRevision: before.Revision,
+					Automation:       &next,
+				})
+				applyDone <- applyErr
+			}()
+
+			svcImpl, ok := svc.(*service)
+			if !ok {
+				t.Fatalf("svc type = %T, want *service", svc)
+			}
+			for svcImpl.applyMu.TryLock() {
+				svcImpl.applyMu.Unlock()
+				runtime.Gosched()
+			}
+			select {
+			case earlyErr := <-applyDone:
+				t.Fatalf("ApplySection completed while child held cross-process lock: %v", earlyErr)
+			default:
+			}
+
+			if err := stdin.Close(); err != nil {
+				t.Fatalf("close helper stdin error = %v", err)
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Fatalf("helper process error = %v", err)
+			}
+
+			applyErr := <-applyDone
+			if _, ok := errors.AsType[*StaleRevisionError](applyErr); !ok {
+				t.Fatalf(
+					"ApplySection() after concurrent process write error = %v, want *StaleRevisionError",
+					applyErr,
+				)
+			}
+			after, err := svc.GetSection(ctx, SectionRequest{Section: SectionAutomation})
+			if err != nil {
+				t.Fatalf("GetSection(after) error = %v", err)
+			}
+			if after.Automation.Config.MaxConcurrentJobs != 8 {
+				t.Fatalf(
+					"MaxConcurrentJobs = %d, want 8 (concurrent process write preserved)",
+					after.Automation.Config.MaxConcurrentJobs,
+				)
+			}
+		})
 
 	t.Run("Should allow writes without expected_revision during compatibility window", func(t *testing.T) {
 		t.Parallel()
@@ -268,7 +459,7 @@ func TestSectionRevisionStaleWriteProtection(t *testing.T) {
 		next := read.Observability.Config
 		next.RetentionDays = 21
 		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest: SectionRequest{Section: SectionObservability},
+			SectionRequest: {Section: SectionObservability},
 			Observability:  &next,
 		}); err != nil {
 			t.Fatalf("ApplySection(without expected_revision) error = %v", err)

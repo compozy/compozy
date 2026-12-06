@@ -29,6 +29,7 @@ export interface LayoutsSettingsData {
   config: WindowManagerConfig | null;
   /** Optimistic concurrency revision token for the loaded window-manager section. */
   revision?: string;
+  refetchConfigRevision?: () => Promise<string | undefined>;
   layout: WindowManagerLayoutState | null;
   profiles: readonly WindowManagerLayoutResourceRecord[];
   retry: () => void;
@@ -66,6 +67,7 @@ export function useLayoutsSettingsData(): LayoutsSettingsData {
     workspaceName: workspace.activeWorkspace?.name ?? null,
     config: settings.data?.config ?? null,
     ...(settings.data?.revision !== undefined ? { revision: settings.data.revision } : {}),
+    refetchConfigRevision: async () => (await settings.refetch()).data?.revision,
     layout: layout.data ?? null,
     profiles: profiles.data ?? [],
     retry: () => {

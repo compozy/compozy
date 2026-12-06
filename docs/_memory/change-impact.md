@@ -2,7 +2,7 @@
 
 - **HTTP / UDS & OpenAPI contracts (additive only):**
   - `GET /api/status/identity` (`daemon.os`) and `GET /api/status` (`daemon.os`) expose the daemon OS (`runtime.GOOS`) so native Windows browser and desktop clients resolve `C:\...` transcript file links instead of rendering `[blocked]` (#2154).
-  - Settings section `GET` responses (`revision`) and apply responses (`revision`) expose deterministic `sha256:...` revisions; all section update bodies (`PATCH`/`PUT`) accept optional `expected_revision` and return `409 Conflict` (`code: "settings_stale"`, `current_revision`) on concurrent-write mismatch (#2135). Omitting `expected_revision` remains accepted for one release with an HTTP `Warning` deprecation header (SD-013; scheduled for removal after the replacement release window).
+  - Settings section `GET` responses (`revision`) and apply responses (`revision`) expose deterministic `sha256:...` revisions; all section update bodies (`PATCH`/`PUT`) accept optional `expected_revision` and return `409 Conflict` (`code: "settings_stale"`, `current_revision`) on concurrent-write mismatch (#2135). Omitting `expected_revision` remains accepted for one release with an HTTP `Warning` deprecation header (SD-013; scheduled for removal in `v0.10.0`).
   - OpenAPI and generated Go/TypeScript SDKs co-ship via `make codegen`.
 - **Configuration, CLI, and native tools:**
   - `[agents.heartbeat].triage_provider` (additive, empty by default) lets operators route read-only proactive checks to a supported provider without changing the main session provider, while keeping `agy` and `muse` fail-closed for native read-only triage (#2086).

@@ -13,7 +13,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const settingsExpectedRevisionDeprecationWarning = `299 compozy "omitting expected_revision on settings updates is deprecated; pass revision from GET as expected_revision"`
+const settingsExpectedRevisionDeprecationWarning = `299 compozy ` +
+	`"omitting expected_revision on settings updates is deprecated and will be removed in v0.10.0; ` +
+	`pass revision from GET as expected_revision"`
 
 func (h *BaseHandlers) getSettingsSection(c *gin.Context, section settingspkg.SectionName) {
 	if h.Settings == nil {
@@ -97,10 +99,11 @@ func (h *BaseHandlers) updateSettingsSectionEcho(
 	req settingspkg.SectionUpdateRequest,
 	respondTypedError func(*gin.Context, error) bool,
 ) {
-	if _, ok := h.applySettingsSection(c, req, respondTypedError); !ok {
+	result, ok := h.applySettingsSection(c, req, respondTypedError)
+	if !ok {
 		return
 	}
-	envelope, err := h.Settings.GetSection(c.Request.Context(), req.SectionRequest)
+	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, result)
 	if err != nil {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return
@@ -111,6 +114,17 @@ func (h *BaseHandlers) updateSettingsSectionEcho(
 		return
 	}
 	c.JSON(http.StatusOK, payload)
+}
+
+func (h *BaseHandlers) settingsResultEnvelope(
+	c *gin.Context,
+	req settingspkg.SectionRequest,
+	result settingspkg.ApplyResult,
+) (settingspkg.SectionEnvelope, error) {
+	if result.Envelope != nil {
+		return *result.Envelope, nil
+	}
+	return h.Settings.GetSection(c.Request.Context(), req)
 }
 
 func (h *BaseHandlers) listSettingsCollection(c *gin.Context, collection settingspkg.CollectionName) {

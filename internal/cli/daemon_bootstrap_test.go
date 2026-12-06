@@ -889,6 +889,66 @@ func TestResolveBootstrapRuntime(t *testing.T) {
 		}
 	})
 
+	t.Run("Should reject an unowned runtime at the installed path when version probing fails", func(t *testing.T) {
+		homePaths := mustTestHomePaths(t)
+		installedPath := bootstrapRuntimePath(homePaths)
+		writeFile(t, installedPath, "operator-unprobeable")
+		bundlePath := filepath.Join(t.TempDir(), "bundled-compozy")
+		writeFile(t, bundlePath, "bundled-0.8.2")
+
+		spawned := false
+		deps := newTestDeps(t, &stubClient{})
+		deps.resolveHome = func() (compozyconfig.HomePaths, error) { return homePaths, nil }
+		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+			return compozydaemon.Info{}, os.ErrNotExist
+		}
+		deps.probeBootstrapRuntimeVersion = func(_ context.Context, path string) (string, error) {
+			if path != installedPath {
+				t.Fatalf("probed unexpected path %q", path)
+			}
+			return "", errors.New("probe exited with status 1")
+		}
+		deps.spawnBootstrapRuntime = func(
+			context.Context, compozyconfig.HomePaths, string,
+		) (daemonProcess, error) {
+			spawned = true
+			return nil, errors.New("should not spawn unverified unowned runtime")
+		}
+
+		stdout, _, err := executeRootCommand(
+			t,
+			deps,
+			"daemon",
+			"bootstrap",
+			"-o",
+			"jsonl",
+			"--bundle-path",
+			bundlePath,
+			"--minimum-runtime",
+			">=0.8.2",
+			"--app-version",
+			"0.8.2",
+			"--channel",
+			"stable",
+		)
+		if err == nil {
+			t.Fatalf("expected version probe failure, got nil; out=%s", stdout)
+		}
+		if spawned {
+			t.Fatal("unverified unowned runtime was spawned")
+		}
+		events := decodeBootstrapEvents(t, stdout)
+		last := events[len(events)-1]
+		if last.Phase != bootstrapPhaseResolve || last.Status != bootstrapStatusFailed ||
+			!strings.Contains(last.Message, "probe exited with status 1") {
+			t.Fatalf("final event = %#v, want resolve probe failure", last)
+		}
+		contents, readErr := os.ReadFile(installedPath)
+		if readErr != nil || string(contents) != "operator-unprobeable" {
+			t.Fatalf("unowned runtime overwritten: %q, %v", contents, readErr)
+		}
+	})
+
 	t.Run("Should parse probed versions from JSON and legacy CLI output", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
@@ -1383,6 +1443,9 @@ func newBootstrapLockOwnerFixture(t *testing.T) *bootstrapLockOwnerFixture {
 	}
 	socketPath = homePaths.DaemonSocket
 	writeFile(t, bootstrapRuntimePath(homePaths), "operator runtime")
+	deps.probeBootstrapRuntimeVersion = func(context.Context, string) (string, error) {
+		return "1.2.0", nil
+	}
 	deps.executable = os.Executable
 	deps.pollInterval = time.Millisecond
 	deps.startTimeout = time.Second

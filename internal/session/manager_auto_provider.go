@@ -8,7 +8,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
-	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/providerauth"
 	"github.com/compozy/compozy/internal/providers"
 )
 
@@ -82,32 +82,20 @@ func (m *Manager) automaticProviderCandidateReady(
 	); slotErr == nil {
 		provider.CredentialSlots = slots
 	}
-	env := slices.Clone(baseEnv)
-	if provider.HomePolicy == compozyconfig.ProviderHomePolicyIsolated {
-		if isolated, homeErr := providerenv.ApplyHomePolicy(
-			m.homePaths, name, provider.HomePolicy, env,
-		); homeErr == nil {
-			env = isolated
-		}
-	}
-	if provider.Harness == compozyconfig.ProviderHarnessPiACP &&
-		provider.AuthMode == compozyconfig.ProviderAuthModeNativeCLI {
-		if piEnv, piErr := providerenv.ApplyPiAgentDirPolicy(
-			m.homePaths, name, provider.HomePolicy, env,
-		); piErr == nil {
-			env = piEnv
-		}
+	commandEnv, envErr := providerauth.DiagnosticCommandEnv(m.homePaths, name, provider, baseEnv)
+	if envErr != nil {
+		return false
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, automaticProviderProbeTimeout)
 	defer cancel()
 	probe := preStarter.PreStart(probeCtx, provider, &providers.ProbeEnv{
 		ProviderName:   name,
 		HomePaths:      m.homePaths,
-		LookupEnv:      providerLookupEnv(env),
+		LookupEnv:      os.LookupEnv,
 		Vault:          vault,
-		CommandEnv:     env,
+		CommandEnv:     commandEnv,
 		CommandDir:     cwd,
-		LookPath:       providerLookPath(env, cwd),
+		LookPath:       providerLookPath(commandEnv, cwd),
 		ResolveCommand: providers.DefaultProviderAuthCommandResolver,
 		RunCommand:     providers.DefaultProviderAuthCommandRunner,
 	})

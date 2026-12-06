@@ -34,6 +34,47 @@ function releaseSavedDraft(
     : current;
 }
 
+function resolveGeneralDraftView(
+  draftState: GeneralDraftState,
+  envelope: SettingsGeneralSection | null,
+  workspaceKey: string
+) {
+  const sameWorkspace = draftState.workspaceKey === workspaceKey;
+  const activeDraft = sameWorkspace ? draftState.draft : null;
+  const draft = activeDraft ?? envelope?.config ?? null;
+  const baseRevision = activeDraft !== null ? draftState.baseRevision : envelope?.revision;
+  const isDirty =
+    envelope && draft ? JSON.stringify(envelope.config) !== JSON.stringify(draft) : false;
+  return { draft, baseRevision, isDirty };
+}
+
+function applyGeneralDraftUpdate(
+  current: GeneralDraftState,
+  update: SetStateAction<GeneralConfig | null>,
+  envelope: SettingsGeneralSection | null,
+  workspaceKey: string
+): GeneralDraftState {
+  const hasDraft = current.workspaceKey === workspaceKey && current.draft !== null;
+  const currentDraft = hasDraft ? current.draft : (envelope?.config ?? null);
+  const nextDraft = typeof update === "function" ? update(currentDraft) : update;
+  return {
+    draft: nextDraft,
+    baseRevision:
+      nextDraft === null ? undefined : hasDraft ? current.baseRevision : envelope?.revision,
+    workspaceKey,
+  };
+}
+
+function pinGeneralDraftRevision(
+  current: GeneralDraftState,
+  nextRevision: string | undefined,
+  workspaceKey: string
+): GeneralDraftState {
+  return current.workspaceKey === workspaceKey && current.draft !== null
+    ? { ...current, baseRevision: nextRevision }
+    : current;
+}
+
 function applyResultLabel(result: {
   active_generation: number;
   next_action: string;
@@ -60,10 +101,32 @@ function updateActionError(error: unknown): string | null {
   return error instanceof Error ? error.message : null;
 }
 
+function buildUpdateActions(
+  productUpdate: ReturnType<typeof useProductUpdate>,
+  updateCheck: ReturnType<typeof useCheckSettingsUpdate>,
+  updateCancel: ReturnType<typeof useCancelSettingsUpdate>
+) {
+  const update = productUpdate.query;
+  return {
+    check: () => updateCheck.mutate(),
+    isChecking: updateCheck.isPending,
+    checkError:
+      updateCheck.context?.checkedAt === update.data?.runtime.checked_at
+        ? updateActionError(updateCheck.error)
+        : null,
+    apply: productUpdate.apply,
+    cancel: () => updateCancel.mutate(),
+    isApplying: productUpdate.applying,
+    isCanceling: updateCancel.isPending,
+    result: productUpdate.applyResult,
+    cancelResult: updateCancel.data ?? null,
+    error: productUpdate.applyError ?? updateActionError(updateCancel.error),
+  };
+}
+
 export function useSettingsGeneralPage() {
   const query = useSettingsGeneral();
   const productUpdate = useProductUpdate();
-  const update = productUpdate.query;
   const updateCancel = useCancelSettingsUpdate();
   const updateCheck = useCheckSettingsUpdate();
   const applyRecords = useSettingsApplyRecords({ limit: 8 });
@@ -80,38 +143,27 @@ export function useSettingsGeneralPage() {
     baseRevision: undefined,
     workspaceKey: workspaceContextKey,
   });
-  const sameWorkspaceDraft = draftState.workspaceKey === workspaceContextKey;
-  const draft = sameWorkspaceDraft
-    ? (draftState.draft ?? envelope?.config ?? null)
-    : (envelope?.config ?? null);
-  const draftBaseRevision =
-    sameWorkspaceDraft && draftState.draft !== null ? draftState.baseRevision : envelope?.revision;
-  const setDraft = (update: SetStateAction<GeneralConfig | null>) => {
-    setDraftState(current => {
-      const sameWorkspace = current.workspaceKey === workspaceContextKey;
-      const hasDraft = sameWorkspace && current.draft !== null;
-      const currentDraft = hasDraft ? current.draft : (envelope?.config ?? null);
-      const nextDraft = typeof update === "function" ? update(currentDraft) : update;
-      return {
-        draft: nextDraft,
-        baseRevision:
-          nextDraft === null ? undefined : hasDraft ? current.baseRevision : envelope?.revision,
-        workspaceKey: workspaceContextKey,
-      };
-    });
-  };
   const [lastAppliedState, setLastAppliedState] = useState<{
     label: string | null;
     workspaceKey: string;
   }>({ label: null, workspaceKey: workspaceContextKey });
+
+  const {
+    draft,
+    baseRevision: draftBaseRevision,
+    isDirty,
+  } = resolveGeneralDraftView(draftState, envelope, workspaceContextKey);
   const lastAppliedLabel =
     lastAppliedState.workspaceKey === workspaceContextKey ? lastAppliedState.label : null;
+
+  const setDraft = (update: SetStateAction<GeneralConfig | null>) => {
+    setDraftState(current =>
+      applyGeneralDraftUpdate(current, update, envelope, workspaceContextKey)
+    );
+  };
   const setLastAppliedLabel = (label: string | null) => {
     setLastAppliedState({ label, workspaceKey: workspaceContextKey });
   };
-
-  const isDirty =
-    envelope && draft ? JSON.stringify(envelope.config) !== JSON.stringify(draft) : false;
 
   const handleReset = () => {
     setDraftState({ draft: null, baseRevision: undefined, workspaceKey: workspaceContextKey });
@@ -133,13 +185,8 @@ export function useSettingsGeneralPage() {
     });
   };
 
-  const handleSave = () => {
-    submitSave(draftBaseRevision);
-  };
-
   const handleReloadLatest = () => {
-    setDraftState({ draft: null, baseRevision: undefined, workspaceKey: workspaceContextKey });
-    mutation.reset();
+    handleReset();
     void query.refetch();
   };
 
@@ -150,11 +197,7 @@ export function useSettingsGeneralPage() {
       : undefined;
     void query.refetch().then(result => {
       const nextRevision = result.data?.revision ?? fallbackRevision ?? envelope?.revision;
-      setDraftState(current =>
-        current.workspaceKey === workspaceContextKey && current.draft !== null
-          ? { ...current, baseRevision: nextRevision }
-          : current
-      );
+      setDraftState(current => pinGeneralDraftRevision(current, nextRevision, workspaceContextKey));
       submitSave(nextRevision);
     });
   };
@@ -167,13 +210,6 @@ export function useSettingsGeneralPage() {
     });
   };
 
-  const isSaveConflict = isSettingsStaleError(mutation.error);
-  const saveError = updateActionError(mutation.error);
-
-  const handleRetry = () => {
-    void query.refetch();
-  };
-
   return {
     isLoading: query.isLoading,
     error: query.error,
@@ -182,35 +218,23 @@ export function useSettingsGeneralPage() {
     setDraft,
     isDirty,
     handleReset,
-    handleSave,
+    handleSave: () => submitSave(draftBaseRevision),
     handleReloadLatest,
     handleReapply,
     isSaving: mutation.isPending,
-    isSaveConflict,
-    saveError,
+    isSaveConflict: isSettingsStaleError(mutation.error),
+    saveError: updateActionError(mutation.error),
     warnings: mutation.data?.warnings,
     lastAppliedLabel,
-    handleRetry,
+    handleRetry: () => {
+      void query.refetch();
+    },
     restart: page.restart,
-    update,
+    update: productUpdate.query,
     // Apply/cancel only acknowledge acquisition. `result` carries the daemon's
     // own answer (`accepted` or `blocked` with its holder) so the surface can
     // report it verbatim; terminal truth still comes from the `update` read.
-    updateActions: {
-      check: () => updateCheck.mutate(),
-      isChecking: updateCheck.isPending,
-      checkError:
-        updateCheck.context?.checkedAt === update.data?.runtime.checked_at
-          ? updateActionError(updateCheck.error)
-          : null,
-      apply: productUpdate.apply,
-      cancel: () => updateCancel.mutate(),
-      isApplying: productUpdate.applying,
-      isCanceling: updateCancel.isPending,
-      result: productUpdate.applyResult,
-      cancelResult: updateCancel.data ?? null,
-      error: productUpdate.applyError ?? updateActionError(updateCancel.error),
-    },
+    updateActions: buildUpdateActions(productUpdate, updateCheck, updateCancel),
     applyRecords,
     handleReload,
     isReloading: reload.isPending,

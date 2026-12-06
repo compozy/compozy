@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
+	shellquote "github.com/kballard/go-shellquote"
 )
 
 func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *testing.T) {
@@ -1349,7 +1350,7 @@ func TestAutomaticSessionProviderAndTriageProviderResolution(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.manager.providerSecrets = fakeProviderSecretResolver{
-			values: map[string]string{"provider.custom-vault.api_key": "vault-token"},
+			values: map[string]string{"vault:provider.custom-vault.api_key": "vault-token"},
 		}
 		cfg := runtimeMCPTestConfig(t)
 		cfg.Defaults.Provider = ""
@@ -1684,4 +1685,132 @@ func runtimeMCPTestConfig(t *testing.T) compozyconfig.Config {
 		t.Fatal(err)
 	}
 	return compozyconfig.DefaultWithHome(home)
+}
+
+// TestAutomaticProviderAuthStatusProbeHelper runs as an auth_status subprocess to verify
+// the environment passed by automatic provider probing.
+func TestAutomaticProviderAuthStatusProbeHelper(t *testing.T) {
+	if os.Getenv("COMPOZY_PROVIDER") != "aa-isolated-cli" {
+		return
+	}
+	if os.Getenv("COMPOZY_PROVIDER_ENV_POLICY") != string(compozyconfig.ProviderEnvPolicyIsolated) {
+		t.Fatalf("COMPOZY_PROVIDER_ENV_POLICY = %q, want isolated", os.Getenv("COMPOZY_PROVIDER_ENV_POLICY"))
+	}
+	if got := os.Getenv("CUSTOM_AUTO_DAEMON_SECRET"); got != "" {
+		t.Fatalf("leaked sensitive daemon env CUSTOM_AUTO_DAEMON_SECRET = %q", got)
+	}
+	if got := os.Getenv("CUSTOM_AUTO_DAEMON_EXTRA"); got != "" {
+		t.Fatalf("leaked non-allowlisted daemon env CUSTOM_AUTO_DAEMON_EXTRA = %q", got)
+	}
+	fmt.Println("authenticated")
+}
+
+// Invariant: automatic provider probing respects provider env_policy and skips candidates whose
+// isolated home environment preparation fails instead of leaking unfiltered daemon env.
+func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
+	t.Run("Should enforce isolated env_policy on auth_status subprocesses during automatic probing", func(t *testing.T) {
+		t.Setenv("CUSTOM_AUTO_DAEMON_SECRET", "daemon-secret-value")
+		t.Setenv("CUSTOM_AUTO_DAEMON_EXTRA", "daemon-extra-value")
+
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["aa-isolated-cli"] = compozyconfig.ProviderConfig{
+			Command:  shellquote.Join(os.Args[0]),
+			Harness:  compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+			AuthStatusCmd: shellquote.Join(
+				os.Args[0],
+				"-test.run=^TestAutomaticProviderAuthStatusProbeHelper$",
+			),
+			EnvPolicy: compozyconfig.ProviderEnvPolicyIsolated,
+		}
+
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-env-policy",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+		}
+		if runtime.agent.Provider != "aa-isolated-cli" {
+			t.Fatalf("resolved provider = %q, want aa-isolated-cli", runtime.agent.Provider)
+		}
+	})
+
+	t.Run("Should skip candidates when isolated home environment preparation fails", func(t *testing.T) {
+		t.Setenv("CUSTOM_AUTO_HOME_KEY", "token")
+
+		h := newHarness(t)
+		h.manager.homePaths = compozyconfig.HomePaths{}
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Defaults.Provider = ""
+		cfg.Providers = make(map[string]compozyconfig.ProviderConfig)
+		for name := range compozyconfig.BuiltinProviders() {
+			cfg.Providers[name] = compozyconfig.ProviderConfig{Enabled: new(false)}
+		}
+		cfg.Providers["aa-broken-home"] = compozyconfig.ProviderConfig{
+			Command:    os.Args[0],
+			Harness:    compozyconfig.ProviderHarnessACP,
+			AuthMode:   compozyconfig.ProviderAuthModeBoundSecret,
+			HomePolicy: compozyconfig.ProviderHomePolicyIsolated,
+			CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
+				Name:      "api_key",
+				TargetEnv: "CUSTOM_AUTO_HOME_KEY",
+				SecretRef: "env:CUSTOM_AUTO_HOME_KEY",
+				Required:  true,
+			}},
+		}
+		cfg.Providers["zz-operator-home"] = compozyconfig.ProviderConfig{
+			Command:    os.Args[0],
+			Harness:    compozyconfig.ProviderHarnessACP,
+			AuthMode:   compozyconfig.ProviderAuthModeBoundSecret,
+			HomePolicy: compozyconfig.ProviderHomePolicyOperator,
+			CredentialSlots: []compozyconfig.ProviderCredentialSlot{{
+				Name:      "api_key",
+				TargetEnv: "CUSTOM_AUTO_HOME_KEY",
+				SecretRef: "env:CUSTOM_AUTO_HOME_KEY",
+				Required:  true,
+			}},
+		}
+
+		spec := &sessionStartSpec{
+			sessionID:   "sess-auto-home-error",
+			agentName:   "general",
+			sessionType: SessionTypeUser,
+			workspace: workspacepkg.ResolvedWorkspace{
+				ID:      h.workspaceID,
+				RootDir: h.workspace,
+				Config:  cfg,
+			},
+		}
+		runtime, err := h.manager.resolveSessionRuntimeWithDefinition(
+			t.Context(),
+			spec,
+			false,
+			compozyconfig.AgentDef{Name: "general", Prompt: "test prompt"},
+		)
+		if err != nil {
+			t.Fatalf("resolveSessionRuntimeWithDefinition() error = %v", err)
+		}
+		if runtime.agent.Provider != "zz-operator-home" {
+			t.Fatalf("resolved provider = %q, want zz-operator-home", runtime.agent.Provider)
+		}
+	})
 }

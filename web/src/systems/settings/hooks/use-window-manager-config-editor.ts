@@ -278,10 +278,35 @@ function collectProblems(config: WindowManagerConfig): WindowManagerConfigProble
   return problems;
 }
 
+async function resolveGlobalWindowManagerRevision(
+  queryClient: ReturnType<typeof useQueryClient>,
+  refetchGlobalRevision: (() => Promise<string | undefined>) | undefined,
+  fallbackRevision: string | undefined,
+  sectionRevision: string | undefined
+): Promise<string | undefined> {
+  if (refetchGlobalRevision) {
+    const refreshed = (await refetchGlobalRevision())?.trim();
+    if (refreshed) return refreshed;
+  } else {
+    // Only inspect global (user-scope) window-manager config queries — workspace
+    // shortcut queries hold a different scope revision and must not be reused here.
+    await queryClient.refetchQueries({ queryKey: windowManagerKeys.globalConfigs() });
+    const queries = queryClient.getQueriesData<WindowManagerSettingsSection>({
+      queryKey: windowManagerKeys.globalConfigs(),
+    });
+    const latestRevision = queries
+      .map(([, data]) => data?.revision?.trim())
+      .find((rev): rev is string => Boolean(rev));
+    if (latestRevision) return latestRevision;
+  }
+  return fallbackRevision ?? sectionRevision;
+}
+
 /** Expose a retryable, single-flight behavior draft with canonical persistence and apply outcomes. */
 export function useWindowManagerConfigEditor(
   baseline: WindowManagerConfig,
-  sectionRevision?: string
+  sectionRevision?: string,
+  refetchGlobalRevision?: () => Promise<string | undefined>
 ) {
   const baselineRevision = configRevision(baseline);
   const bindingKey = `${baselineRevision}:${sectionRevision ?? ""}`;
@@ -349,14 +374,13 @@ export function useWindowManagerConfigEditor(
     },
     reapply: () => {
       const fallbackRevision = staleErrorCurrentRevision(context.error);
-      void queryClient.refetchQueries({ queryKey: windowManagerKeys.configs() }).then(() => {
-        const queries = queryClient.getQueriesData<WindowManagerSettingsSection>({
-          queryKey: windowManagerKeys.configs(),
-        });
-        const latestRevision = queries
-          .map(([, data]) => data?.revision)
-          .find((rev): rev is string => typeof rev === "string" && rev.trim() !== "");
-        submitSave(latestRevision ?? fallbackRevision ?? sectionRevision);
+      void resolveGlobalWindowManagerRevision(
+        queryClient,
+        refetchGlobalRevision,
+        fallbackRevision,
+        sectionRevision
+      ).then(nextRevision => {
+        submitSave(nextRevision);
       });
     },
     save: () => submitSave(),

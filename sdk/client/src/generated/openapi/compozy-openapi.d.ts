@@ -46684,6 +46684,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -46783,6 +46785,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -46905,6 +46909,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -47013,6 +47019,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -47139,6 +47147,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -47357,6 +47367,8 @@ export interface operations {
       /** @description Applied settings */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -48391,6 +48403,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -48542,6 +48556,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -48644,6 +48660,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -49051,6 +49069,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -49271,6 +49291,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -49406,6 +49428,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -49745,6 +49769,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {

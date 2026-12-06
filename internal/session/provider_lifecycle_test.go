@@ -1030,29 +1030,31 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should defer non-core builtins for native and standalone Antigravity sessions without forcing threshold", func(t *testing.T) {
-		t.Parallel()
-		hostedArgs := []string{"tool", "mcp", "--session", "sess-agy", toolmeta.HostedBindNonceFlag, "nonce"}
-		for _, tc := range []struct {
-			name string
-			opts acp.StartOpts
-		}{
-			{name: "native", opts: acp.StartOpts{ProviderName: "agy", Command: "agy acp"}},
-			{name: "standalone", opts: acp.StartOpts{ProviderName: "agy", Command: "antigravity-acp"}},
-		} {
-			servers := []compozyconfig.MCPServer{
-				{Name: toolmeta.HostedServerName, Args: slices.Clone(hostedArgs)},
+	t.Run(
+		"Should defer non-core builtins for native and standalone Antigravity sessions without forcing threshold",
+		func(t *testing.T) {
+			t.Parallel()
+			hostedArgs := []string{"tool", "mcp", "--session", "sess-agy", toolmeta.HostedBindNonceFlag, "nonce"}
+			for _, tc := range []struct {
+				name string
+				opts acp.StartOpts
+			}{
+				{name: "native", opts: acp.StartOpts{ProviderName: "agy", Command: "agy acp"}},
+				{name: "standalone", opts: acp.StartOpts{ProviderName: "agy", Command: "antigravity-acp"}},
+			} {
+				servers := []compozyconfig.MCPServer{
+					{Name: toolmeta.HostedServerName, Args: slices.Clone(hostedArgs)},
+				}
+				opts := tc.opts
+				opts.MCPServers = servers
+				manager := Manager{hostedMCP: &activationHostedLauncher{}}
+				got := manager.hostedMCPBudgetedServers(compozyconfig.ProviderHarnessACP, opts)
+				want := append(slices.Clone(hostedArgs), toolmeta.HostedDeferBuiltinsFlag)
+				if !slices.Equal(got[0].Args, want) {
+					t.Fatalf("%s agy launch args = %v, want %v", tc.name, got[0].Args, want)
+				}
 			}
-			opts := tc.opts
-			opts.MCPServers = servers
-			manager := Manager{hostedMCP: &activationHostedLauncher{}}
-			got := manager.hostedMCPBudgetedServers(compozyconfig.ProviderHarnessACP, opts)
-			want := append(slices.Clone(hostedArgs), toolmeta.HostedDeferBuiltinsFlag)
-			if !slices.Equal(got[0].Args, want) {
-				t.Fatalf("%s agy launch args = %v, want %v", tc.name, got[0].Args, want)
-			}
-		}
-	})
+		})
 }
 
 // Invariant: one admission compares the advertised catalog using its host's refresh capability.

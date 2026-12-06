@@ -110,8 +110,12 @@ describe("Linux URI registration", () => {
         await chmod(xdgMime, 0o755);
         vi.stubEnv("PATH", dir + delimiter + (process.env.PATH ?? ""));
         // Passing a directory as iconSourcePath makes copyFile fail while existsSync is true.
-        await registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", dir, dir);
+        const iconErrors: unknown[] = [];
+        await registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", dir, dir, error => {
+          iconErrors.push(error);
+        });
         expect((await readFile(marker, "utf8")).trim()).toBe("ok");
+        expect(iconErrors).toHaveLength(1);
       } finally {
         vi.unstubAllEnvs();
         await rm(dir, { recursive: true, force: true });
