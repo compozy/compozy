@@ -1,24 +1,14 @@
-## 0.8.3 - 2026-12-04
+## 0.8.4 - 2026-12-06
 
 ### Bug Fixes
 
-- Stop retrying ended MCP OAuth grants and show why sign-in ended
+- Keep session workers nested after unpin (#2160)
+- Clarify the heartbeat triage action field (#2155)
+- Repair main CI after the compozy-upgrader catalog entry (#2163)
+- Honor full access for native Antigravity files (#2166)
 
 ### Features
 
-- Offer a free-text answer on clarification choices
-- Add aggregated loop run usage to the host API
-- Pin subagent runtime selection with an explicit policy
-- Admit native clients to the terminal stream
-- Await host-mediated subagents in run-agent nodes
-- Show where pinned sessions live and add a Pinned shelf
-- Add a CompozyOS time zone setting and give agents a local clock
-
-### Performance Improvements
-
-- Reduce workspace, MCP, and Sessions board overhead (#2143)
-- Accelerate sqlite, mcp dispatch, transcript redaction, and sessions board (#2149)
-
-### Testing
-
-- Align the workspace stub and worktree E2E with #2143 and #2149 (#2152)
+- Add compozy-upgrader extension to community catalog (#2156)
+- Give subagents the same lifecycle and bulk actions as child sessions (#2161)
+- Switch agents from the session composer (#2164)
