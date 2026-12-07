@@ -1158,10 +1158,42 @@
         ],
         "type": "object"
       },
+      "AgentClockPayload": {
+        "properties": {
+          "now": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "utc_offset": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "now",
+          "timezone",
+          "utc_offset"
+        ],
+        "type": "object"
+      },
       "AgentContextPayload": {
         "properties": {
           "capabilities": {
             "$ref": "#/components/schemas/AgentCapabilitySectionPayload"
+          },
+          "clock": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentClockPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "limits": {
             "$ref": "#/components/schemas/AgentLimitsPayload"
@@ -6090,6 +6122,9 @@
             },
             "type": "array"
           },
+          "choices_only": {
+            "type": "boolean"
+          },
           "deadline": {
             "format": "date-time",
             "nullable": true,
@@ -6108,6 +6143,7 @@
         "required": [
           "agent_name",
           "asked_at",
+          "choices_only",
           "deadline",
           "question",
           "request_id",
@@ -9438,6 +9474,9 @@
           "http_port": {
             "type": "integer"
           },
+          "os": {
+            "type": "string"
+          },
           "pid": {
             "type": "integer"
           },
@@ -9506,6 +9545,9 @@
             "type": "integer"
           },
           "min_app_version": {
+            "type": "string"
+          },
+          "os": {
             "type": "string"
           },
           "pid": {
@@ -10383,6 +10425,9 @@
             "type": "string"
           },
           "config_path": {
+            "type": "string"
+          },
+          "current_revision": {
             "type": "string"
           },
           "current_turn_id": {
@@ -29105,6 +29150,9 @@
           "name": {
             "type": "string"
           },
+          "name_changed": {
+            "type": "boolean"
+          },
           "profile_id": {
             "type": "string"
           },
@@ -29229,6 +29277,12 @@
       },
       "SessionCatalogResponse": {
         "properties": {
+          "ancestors": {
+            "items": {
+              "$ref": "#/components/schemas/SessionPayload"
+            },
+            "type": "array"
+          },
           "page": {
             "$ref": "#/components/schemas/SessionCatalogPagePayload"
           },
@@ -30142,6 +30196,9 @@
             "type": "string"
           },
           "config_path": {
+            "type": "string"
+          },
+          "current_revision": {
             "type": "string"
           },
           "current_turn_id": {
@@ -32826,6 +32883,9 @@
           "config_path": {
             "type": "string"
           },
+          "current_revision": {
+            "type": "string"
+          },
           "current_turn_id": {
             "type": "string"
           },
@@ -34244,6 +34304,9 @@
           "restart_scope": {
             "type": "string"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user",
@@ -34360,6 +34423,9 @@
           "profile": {
             "type": "string"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user",
@@ -34411,6 +34477,9 @@
           },
           "timezone": {
             "type": "string"
+          },
+          "timezone_inherited": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -34440,6 +34509,9 @@
               "$ref": "#/components/schemas/SettingsOperationalLinkPayload"
             },
             "type": "array"
+          },
+          "revision": {
+            "type": "string"
           },
           "runtime": {
             "$ref": "#/components/schemas/SettingsAutomationRuntimePayload"
@@ -34484,6 +34556,9 @@
             "type": "boolean"
           },
           "host_timezone": {
+            "type": "string"
+          },
+          "inherited_timezone": {
             "type": "string"
           },
           "job_enabled": {
@@ -34564,6 +34639,9 @@
             "type": "boolean"
           },
           "profile": {
+            "type": "string"
+          },
+          "revision": {
             "type": "string"
           },
           "scope": {
@@ -34738,6 +34816,15 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "fallback_timezone": {
+            "type": "string"
+          },
+          "fallback_timezone_source": {
+            "type": "string"
+          },
+          "host_timezone": {
+            "type": "string"
           },
           "http_host": {
             "type": "string"
@@ -35010,6 +35097,10 @@
           },
           "terminal": {
             "$ref": "#/components/schemas/SettingsTerminalPayload"
+          },
+          "timezone": {
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -35042,6 +35133,9 @@
           },
           "config_paths": {
             "$ref": "#/components/schemas/SettingsConfigPathsPayload"
+          },
+          "revision": {
+            "type": "string"
           },
           "runtime": {
             "$ref": "#/components/schemas/SettingsDaemonRuntimePayload"
@@ -35353,6 +35447,9 @@
               "$ref": "#/components/schemas/SettingsInstalledExtensionPayload"
             },
             "type": "array"
+          },
+          "revision": {
+            "type": "string"
           },
           "scope": {
             "enum": [
@@ -35816,6 +35913,36 @@
         ],
         "type": "object"
       },
+      "SettingsMCPAuthRefreshFailurePayload": {
+        "properties": {
+          "attempts": {
+            "type": "integer"
+          },
+          "class": {
+            "type": "string"
+          },
+          "grant_rejected": {
+            "type": "boolean"
+          },
+          "http_status": {
+            "type": "integer"
+          },
+          "oauth_error": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempts",
+          "class",
+          "grant_rejected",
+          "occurred_at"
+        ],
+        "type": "object"
+      },
       "SettingsMCPAuthStatusPayload": {
         "properties": {
           "auth_type": {
@@ -35837,6 +35964,19 @@
           },
           "issuer": {
             "type": "string"
+          },
+          "last_refresh_failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsMCPAuthRefreshFailurePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "owner": {
             "type": "string"
@@ -36286,6 +36426,9 @@
           "config": {
             "$ref": "#/components/schemas/SettingsMarketplaceCatalogPayload"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user"
@@ -36359,6 +36502,9 @@
           },
           "log_tail": {
             "$ref": "#/components/schemas/SettingsLogTailCapabilityPayload"
+          },
+          "revision": {
+            "type": "string"
           },
           "runtime": {
             "$ref": "#/components/schemas/SettingsObservabilityRuntimePayload"
@@ -36505,6 +36651,9 @@
             "$ref": "#/components/schemas/SettingsDefaultsPayload"
           },
           "profile": {
+            "type": "string"
+          },
+          "revision": {
             "type": "string"
           },
           "scope": {
@@ -37081,6 +37230,9 @@
           "keychain_supported": {
             "type": "boolean"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user"
@@ -37119,6 +37271,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsProviderUsagePayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -37385,6 +37540,9 @@
           "config": {
             "$ref": "#/components/schemas/SettingsRolesConfigPayload"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user",
@@ -37541,6 +37699,9 @@
           "restart_scope": {
             "type": "string"
           },
+          "revision": {
+            "type": "string"
+          },
           "scope": {
             "enum": [
               "user",
@@ -37654,6 +37815,9 @@
           },
           "legacy_scope": {
             "$ref": "#/components/schemas/SettingsShellLegacyScopePayload"
+          },
+          "revision": {
+            "type": "string"
           },
           "scope": {
             "enum": [
@@ -38044,6 +38208,9 @@
           "restart_scope": {
             "type": "string"
           },
+          "revision": {
+            "type": "string"
+          },
           "runtime_available": {
             "type": "boolean"
           },
@@ -38211,6 +38378,9 @@
             "type": "array"
           },
           "profile": {
+            "type": "string"
+          },
+          "revision": {
             "type": "string"
           },
           "runtime_available": {
@@ -39152,6 +39322,12 @@
           "chord": {
             "type": "string"
           },
+          "code": {
+            "type": "string"
+          },
+          "current_revision": {
+            "type": "string"
+          },
           "error": {
             "type": "string"
           },
@@ -39246,6 +39422,9 @@
               "$ref": "#/components/schemas/SettingsGlobalShortcutPayload"
             },
             "type": "array"
+          },
+          "revision": {
+            "type": "string"
           },
           "scope": {
             "enum": [
@@ -39369,6 +39548,9 @@
               "$ref": "#/components/schemas/SettingsGlobalShortcutPayload"
             },
             "type": "array"
+          },
+          "revision": {
+            "type": "string"
           },
           "scope": {
             "enum": [
@@ -40648,6 +40830,14 @@
       },
       "SubagentPayload": {
         "properties": {
+          "archived_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "attention_dismissible": {
+            "type": "boolean"
+          },
           "child_activity": {
             "enum": [
               "working",
@@ -40772,6 +40962,7 @@
           }
         },
         "required": [
+          "archived_at",
           "child_session_id",
           "created_at",
           "delivery",
@@ -40831,6 +41022,17 @@
         "required": [
           "session_id",
           "subagent_id"
+        ],
+        "type": "object"
+      },
+      "SubagentRenameRequest": {
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
         ],
         "type": "object"
       },
@@ -43393,6 +43595,9 @@
             "type": "string"
           },
           "config_path": {
+            "type": "string"
+          },
+          "current_revision": {
             "type": "string"
           },
           "current_turn_id": {
@@ -48471,6 +48676,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/UpdateSettingsAttentionPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48482,6 +48690,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsAutomationConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48499,6 +48710,9 @@
             "nullable": true,
             "type": "object"
           },
+          "expected_revision": {
+            "type": "string"
+          },
           "fallback_agent_enabled": {
             "nullable": true,
             "type": "boolean"
@@ -48514,6 +48728,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsGeneralConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48525,6 +48742,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsExtensionsConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48536,6 +48756,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsMarketplaceCatalogPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48547,6 +48770,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsObservabilityConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48558,6 +48784,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsDefaultsPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48569,6 +48798,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsRolesConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48581,6 +48813,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsShellPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           }
         },
         "required": [
@@ -48593,6 +48828,9 @@
         "properties": {
           "config": {
             "$ref": "#/components/schemas/SettingsSkillsConfigPayload"
+          },
+          "expected_revision": {
+            "type": "string"
           },
           "override": {
             "oneOf": [
@@ -48632,6 +48870,9 @@
                 "nullable": true
               }
             ]
+          },
+          "expected_revision": {
+            "type": "string"
           },
           "global_shortcuts": {
             "additionalProperties": {
@@ -82822,6 +83063,14 @@
             }
           },
           {
+            "description": "Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.",
+            "in": "query",
+            "name": "include_ancestors",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Omit the exact catalog count for a bounded cursor read",
             "in": "query",
             "name": "skip_total",
@@ -84085,6 +84334,14 @@
             "description": "Include metadata-only session health when available",
             "in": "query",
             "name": "include_health",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Omit the MCP summary when the caller only needs session metadata",
+            "in": "query",
+            "name": "skip_mcp_summary",
             "schema": {
               "type": "boolean"
             }
@@ -85606,7 +85863,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -85727,7 +85992,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -85920,7 +86193,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -85951,6 +86232,16 @@
               }
             },
             "description": "Workspace not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflicting settings change"
           },
           "422": {
             "content": {
@@ -86041,7 +86332,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -86219,7 +86518,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -86541,7 +86848,15 @@
                 }
               }
             },
-            "description": "Applied settings"
+            "description": "Applied settings",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -88158,7 +88473,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -88387,7 +88710,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -88518,7 +88849,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -89051,7 +89390,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -89363,7 +89710,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -89584,7 +89939,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -90053,7 +90416,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Warning": {
+                "description": "Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -99500,6 +99871,14 @@
             }
           },
           {
+            "description": "Return the workspace registration without related collections",
+            "in": "query",
+            "name": "registration_only",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -106567,6 +106946,14 @@
             }
           },
           {
+            "description": "Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.",
+            "in": "query",
+            "name": "include_ancestors",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Omit the exact catalog count for a bounded cursor read",
             "in": "query",
             "name": "skip_total",
@@ -107357,7 +107744,7 @@
             }
           },
           {
-            "description": "Stop a live session through the normal stop path before archiving it; a failed stop leaves it unarchived",
+            "description": "Stop a live session before archiving it. A subagent must settle before archive. Its child must have no turn in flight.",
             "in": "query",
             "name": "stop",
             "schema": {
@@ -115926,6 +116313,19 @@
             }
           },
           {
+            "description": "Archive filter. Defaults to include for archived parents and exclude otherwise.",
+            "in": "query",
+            "name": "archived",
+            "schema": {
+              "enum": [
+                "exclude",
+                "include",
+                "only"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Comma-separated subagent statuses",
             "in": "query",
             "name": "status",
@@ -116753,6 +117153,16 @@
             },
             "description": "Session not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "A parent archive or a session lifecycle transition prevents the restore"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -117447,6 +117857,26 @@
             }
           },
           {
+            "description": "Keep (default) or terminate attributed session processes",
+            "in": "query",
+            "name": "processes",
+            "schema": {
+              "enum": [
+                "keep",
+                "terminate"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also delete descendants of the subagent's child session",
+            "in": "query",
+            "name": "with_children",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -117497,7 +117927,7 @@
                 }
               }
             },
-            "description": "Subagent is provider-native and follows its parent turn"
+            "description": "Subagent cannot be deleted or process termination could not be verified"
           },
           "500": {
             "content": {
@@ -117623,6 +118053,243 @@
           "http",
           "uds"
         ]
+      },
+      "patch": {
+        "operationId": "renameSubagent",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Subagent id",
+            "in": "path",
+            "name": "subagent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubagentRenameRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentPayload"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Capability denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or subagent not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Subagent lifecycle conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Subagents unavailable"
+          }
+        },
+        "summary": "Rename a delegated subagent",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive": {
+      "post": {
+        "operationId": "archiveSubagent",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Subagent id",
+            "in": "path",
+            "name": "subagent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentPayload"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Capability denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or subagent not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Subagent lifecycle conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Subagents unavailable"
+          }
+        },
+        "summary": "Archive a settled subagent",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
       }
     },
     "/api/workspaces/{workspace_id}/subagents/{subagent_id}/cancel": {
@@ -117740,6 +118407,120 @@
           }
         },
         "summary": "Cancel a delegated subagent",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive": {
+      "post": {
+        "operationId": "unarchiveSubagent",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Subagent id",
+            "in": "path",
+            "name": "subagent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentPayload"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Capability denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or subagent not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Subagent lifecycle conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Subagents unavailable"
+          }
+        },
+        "summary": "Restore an archived subagent",
         "tags": [
           "sessions"
         ],

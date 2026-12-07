@@ -34,6 +34,10 @@ func (g *TaskRepo) ListTaskInbox(
 		return taskpkg.InboxPage{}, err
 	}
 
+	if normalized.SkipFacets {
+		return listTaskInboxWithExecutor(ctx, g.readDB, normalized, normalizedActor)
+	}
+
 	tx, err := g.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return taskpkg.InboxPage{}, fmt.Errorf("store: begin task inbox read: %w", err)
@@ -80,11 +84,6 @@ func listTaskInboxWithExecutor(
 	if err != nil {
 		return taskpkg.InboxPage{}, err
 	}
-	items, err := queryTaskInboxPage(ctx, exec, query, actor, baseWhere, where, baseArgs, filterArgs)
-	if err != nil {
-		return taskpkg.InboxPage{}, err
-	}
-
 	page := taskpkg.InboxPage{
 		Groups:         groups,
 		StatusFacets:   statusFacets,
@@ -93,6 +92,13 @@ func listTaskInboxWithExecutor(
 		UnreadTotal:    unreadTotal,
 		ArchivedTotal:  archivedTotal,
 		Limit:          query.Limit,
+	}
+	if !query.SkipFacets && total == 0 {
+		return page, nil
+	}
+	items, err := queryTaskInboxPage(ctx, exec, query, actor, baseWhere, where, baseArgs, filterArgs)
+	if err != nil {
+		return taskpkg.InboxPage{}, err
 	}
 	if len(items) > query.Limit {
 		page.HasMore = true
@@ -242,9 +248,9 @@ func queryTaskInboxPage(
 		return nil, err
 	}
 	statement := taskInboxStatement("SELECT "+taskInboxSelectColumns+" FROM inbox", baseWhere, pageWhere) +
-		" ORDER BY is_unread DESC, last_activity_at DESC, priority_rank DESC, id ASC" +
-		taskCatalogLimitClause(query.Limit+1)
+		" ORDER BY is_unread DESC, last_activity_at DESC, priority_rank DESC, id ASC LIMIT ?"
 	args := append(append([]any(nil), baseArgs...), pageFilterArgs...)
+	args = append(args, query.Limit+1)
 	// dynamic-sql: inbox aggregate filters share the structurally composed predicate set.
 	rows, err := exec.QueryContext(ctx, statement, args...)
 	if err != nil {

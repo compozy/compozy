@@ -39,6 +39,12 @@ func settingsMCPAuthStatusPayload(value *settingspkg.MCPAuthStatus) *contract.Se
 		Diagnostic:   strings.TrimSpace(value.Diagnostic),
 		Inherited:    value.Inherited,
 	}
+	if failure := value.LastRefreshFailure; failure != nil {
+		payload.LastRefreshFailure = &contract.SettingsMCPAuthRefreshFailurePayload{
+			Class: failure.Class, HTTPStatus: failure.HTTPStatus, OAuthError: failure.OAuthError,
+			GrantRejected: failure.GrantRejected, Attempts: failure.Attempts, OccurredAt: failure.OccurredAt.UTC(),
+		}
+	}
 	if value.Scope == mcpauth.ScopeProfile {
 		payload.Profile = payload.WorkspaceID
 		payload.WorkspaceID = ""

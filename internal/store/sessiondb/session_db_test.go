@@ -3735,6 +3735,76 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			t.Fatalf("ConversationRewindTarget(compacted prefix) error = %v, want target invalid", err)
 		}
 	})
+
+	t.Run("Should reload cached assistant folds after interleaved writes from another handle", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		const sessionID = "sess-transcript-fold-interleaved-handles"
+		handleA := openTestSessionDB(t, sessionID)
+		handleB, err := OpenSessionDB(ctx, handleA.owner, handleA.path)
+		if err != nil {
+			t.Fatalf("OpenSessionDB(handleB) error = %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := handleB.Close(testutil.Context(t)); closeErr != nil {
+				t.Errorf("Close(handleB) error = %v", closeErr)
+			}
+		})
+
+		at := time.Date(2026, 12, 3, 18, 0, 0, 0, time.UTC)
+		appendOne := func(db *SessionDB, event SessionEvent) SessionEvent {
+			t.Helper()
+			persisted, recErr := db.RecordPersistedBatch(ctx, []SessionEvent{event})
+			if recErr != nil || len(persisted) != 1 {
+				t.Fatalf("RecordPersistedBatch(%s) = (%d, %v)", event.Type, len(persisted), recErr)
+			}
+			return persisted[0]
+		}
+
+		// Handle B appends a tool call to the same assistant entry while handle A retains its fold,
+		// handle A writes an unrelated session.report leaving the fold untouched, and handle A then
+		// extends the assistant entry and must reload handle B's tool part instead of overwriting it.
+		all := []store.SessionEvent{
+			appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeUserMessage, SessionID: sessionID, TurnID: "turn-1", Text: "run tool", Timestamp: at,
+			}, "coder")),
+			appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: "turn-1",
+				Text: "step 1", Timestamp: at.Add(time.Second),
+			}, "coder")),
+			appendOne(handleB, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeToolCall, SessionID: sessionID, TurnID: "turn-1",
+				ToolCallID: "call-handle-b", Title: "Bash",
+				Raw: json.RawMessage(`{"rawInput":{"command":"echo from-b"}}`), Timestamp: at.Add(2 * time.Second),
+			}, "coder")),
+			appendOne(handleA, SessionEvent{
+				ID: "evt-report-a", SessionID: sessionID, TurnID: "report-turn-1",
+				Type: transcript.ReportEventType, AgentName: "coder",
+				Content: `{"report_id":"rep-1","summary":"ok"}`, Timestamp: at.Add(3 * time.Second),
+			}),
+			appendOne(handleA, canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: "turn-1",
+				Text: "step 2", Timestamp: at.Add(4 * time.Second),
+			}, "coder")),
+		}
+
+		page, err := handleA.TranscriptPage(ctx, transcript.PageQuery{Limit: 20})
+		if err != nil {
+			t.Fatalf("TranscriptPage() error = %v", err)
+		}
+		replay, err := transcript.BuildProjection(all, page.Generation)
+		if err != nil {
+			t.Fatalf("BuildProjection() error = %v", err)
+		}
+		var want []transcript.Entry
+		for _, segment := range replay.Segments {
+			if segment.Entry != nil {
+				want = append(want, *segment.Entry)
+			}
+		}
+		assertTranscriptEntriesEqual(t, page.Entries, want)
+	})
 }
 
 func TestOpenSessionDBReadOnly(t *testing.T) {

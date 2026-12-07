@@ -20,9 +20,9 @@ import { SessionPullRequestExitSurface } from "./session-pull-request-exit-surfa
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { SessionWindowRailLayout, SessionWindowSidebarRail } from "./session-window-rail";
 import { SessionWindowClearDialog, SessionWindowRowDialogs } from "./session-window-row-dialogs";
-import { useForkDeadSession } from "./use-fork-dead-session";
 import { useSessionWindowController } from "./use-session-window-controller";
 import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
+import { useSessionWindowReplacements } from "./hooks/use-session-window-replacements";
 import { useSessionWindowWorktreeDialogs } from "./hooks/use-session-window-worktree-dialogs";
 import type { useSessionWindowDerive } from "./use-session-window-derive";
 import { useQueryClient } from "@tanstack/react-query";
@@ -36,7 +36,7 @@ import {
   type SessionPayload,
   SessionEnvironmentControl,
   type SessionEnvironmentControlHandle,
-  SessionPromptRuntimeSelector,
+  SessionComposerAgentControl,
   SessionClearContext,
   SessionDeriveHost,
   SessionLinkDialogHost,
@@ -251,13 +251,13 @@ export function SessionWindowContent({
     onSendPrompt,
     successorId,
     alwaysOnMain,
+    alwaysOnMainKnown,
     remoteOfflineComputerName,
     remoteEntitlementPausedComputerName,
   } = page;
   const remoteComposerBlocked =
     remoteOfflineComputerName !== null || remoteEntitlementPausedComputerName !== null;
   const environmentControl = useRef<SessionEnvironmentControlHandle>(null);
-  const deadSession = useForkDeadSession(session, sessionId, workspaceId, sidebar.onSelectSession);
   const promptImageCapability = sessionPromptCapability(
     session,
     "prompt_image",
@@ -269,6 +269,15 @@ export function SessionWindowContent({
     promptRuntimeSnapshot
   );
   const openSubagent = subagentOpener(sidebar.openSession, workspaceId, computerId);
+  const { deadSession, agentSwitch, submitInterceptor } = useSessionWindowReplacements({
+    session,
+    sessionId,
+    workspaceId,
+    computerId,
+    alwaysOnMain: alwaysOnMainKnown ? alwaysOnMain : null,
+    sideChatInterceptor: sideChat.submitInterceptor,
+    openInThisWindow: sidebar.onSelectSession,
+  });
   const sessionTitle = session.name ?? sessionId;
   const workspaceName = session.workspace_path ?? workspaceId;
 
@@ -376,7 +385,10 @@ export function SessionWindowContent({
                           monitorControl={<SessionComposerMonitors session={session} />}
                           processControl={<SessionComposerProcesses session={session} />}
                           runtimeControl={
-                            <SessionPromptRuntimeSelector canPrompt={controls.canPrompt} />
+                            <SessionComposerAgentControl
+                              agentSwitch={agentSwitch}
+                              canPrompt={controls.canPrompt}
+                            />
                           }
                           environmentControl={
                             <SessionEnvironmentControl
@@ -397,7 +409,7 @@ export function SessionWindowContent({
                             environmentControl.current?.openFork();
                             return true;
                           }}
-                          submitInterceptor={sideChat.submitInterceptor}
+                          submitInterceptor={submitInterceptor}
                           promptImageCapability={promptImageCapability}
                           promptEmbeddedContextCapability={promptEmbeddedContextCapability}
                           subagentNavigation={{

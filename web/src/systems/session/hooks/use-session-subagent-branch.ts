@@ -27,6 +27,8 @@ export interface SessionSubagentBranchModel {
   loadingMore: boolean;
   /** The list read failed and no stream roster stands in. */
   failed: boolean;
+  /** Every row of the parent's roster once the read is complete; null while pages remain. */
+  roster: readonly SubagentView[] | null;
   showMore: () => void;
   retry: () => void;
 }
@@ -40,6 +42,24 @@ function pagedSubagentRows(pages: readonly SubagentListResponse[] | undefined): 
     }
   }
   return [...rows.values()];
+}
+
+interface BranchPageRead {
+  isSuccess: boolean;
+  hasNextPage: boolean;
+  isFetchedAfterMount: boolean;
+  isFetching: boolean;
+}
+
+/**
+ * Whether the branch holds the parent's whole roster, and whether that roster may reconcile the
+ * selection. Only a roster this branch read is current: cached pages, and a refetch still in
+ * flight, can predate rows the selection already holds.
+ */
+function branchRosterRead(usesLiveRoster: boolean, read: BranchPageRead) {
+  if (usesLiveRoster) return { complete: true, current: true };
+  const complete = read.isSuccess && !read.hasNextPage;
+  return { complete, current: complete && read.isFetchedAfterMount && !read.isFetching };
 }
 
 function visibleSubagentRows(
@@ -76,7 +96,12 @@ export function useSessionSubagentBranch(
   /** The row's `subagent_summary.total`, the count before any page loads. */
   total: number,
   computerId?: ComputerId,
-  enabled = true
+  enabled = true,
+  /**
+   * The parent is archived. The stream's roster holds archived rows too, so the branch shows
+   * them the way the list route does: only under an archived parent.
+   */
+  parentArchived = false
 ): SessionSubagentBranchModel {
   const [limit, setLimit] = useState(SUBAGENT_BRANCH_PAGE_SIZE);
   const scoped = enabled && workspaceId !== "" && sessionId !== "";
@@ -88,10 +113,11 @@ export function useSessionSubagentBranch(
     enabled: readPages,
   });
   const { hasNextPage, isFetching, isFetchingNextPage, fetchNextPage, isError } = query;
+  const liveRows = live?.rows.filter(row => parentArchived || !row.archived_at);
   const loaded = sortSubagentsByUrgency(
-    live?.rows ?? pagedSubagentRows(scoped ? query.data?.pages : undefined)
+    liveRows ?? pagedSubagentRows(scoped ? query.data?.pages : undefined)
   );
-  const complete = usesLiveRoster || (query.isSuccess && !hasNextPage);
+  const { complete, current } = branchRosterRead(usesLiveRoster, query);
   const { rows, shown, remaining, allLoadedActive } = visibleSubagentRows(
     loaded,
     limit,
@@ -113,6 +139,7 @@ export function useSessionSubagentBranch(
     loading: !usesLiveRoster && query.isLoading && !failed,
     loadingMore: isFetchingNextPage,
     failed,
+    roster: scoped && current ? loaded : null,
     showMore: () => {
       const next = shown + SUBAGENT_BRANCH_PAGE_SIZE;
       setLimit(next);

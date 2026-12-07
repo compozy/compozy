@@ -111,6 +111,16 @@ RETURNING unattended_turns;
 UPDATE agent_instance_wake_state SET unattended_turns=0, engaged_at=sqlc.arg(now)
 WHERE instance_id=sqlc.arg(instance_id);
 
+-- name: ListConfigRejectedWakeIDs :many
+SELECT w.instance_id FROM agent_instance_wake_state w
+JOIN agent_instances i ON i.id=w.instance_id
+WHERE w.instance_id>sqlc.arg(after_id) AND w.occurrence_id=''
+AND i.state='active' AND i.archived_at IS NULL AND i.checks_enabled=1
+AND (SELECT e.reason FROM agent_heartbeat_wake_events e WHERE e.instance_id=w.instance_id
+AND NOT (e.source='instance_check' AND e.result IN ('skipped','cancelled'))
+ORDER BY e.created_at DESC,e.id DESC LIMIT 1)='triage_config_unavailable'
+ORDER BY w.instance_id LIMIT sqlc.arg(page_limit);
+
 -- name: RecoverConfigRejectedInstanceWake :execrows
 UPDATE agent_instance_wake_state SET quiet_streak=0, failure_streak=0,
 next_wake_at=CASE WHEN next_wake_at>sqlc.arg(next_wake_at) THEN sqlc.arg(next_wake_at) ELSE next_wake_at END

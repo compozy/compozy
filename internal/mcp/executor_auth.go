@@ -51,6 +51,9 @@ func (e *CallExecutor) ensureAuthorized(ctx context.Context, resolved *ResolvedS
 		}
 		return e.ensureRenewedAuthorization(ctx, resolved)
 	default:
+		if failure := status.LastRefreshFailure; failure != nil && failure.GrantRejected {
+			return toolspkg.MCPAuthSignInEndedError("", server.Name, failure.Reason())
+		}
 		reason, ok := toolspkg.MCPAuthStatusReason(redactedAuthStatus(status))
 		if !ok || reason == toolspkg.ReasonMCPAuthRequired || reason == toolspkg.ReasonMCPAuthUnconfigured {
 			return e.authorizationRequired(ctx, resolved)
@@ -68,10 +71,14 @@ func (e *CallExecutor) ensureRenewedAuthorization(ctx context.Context, resolved 
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeUnavailable,
 			"",
-			"mcp auth refresh failed",
+			"mcp auth refresh failed ("+e.refreshFailureReason(ctx, resolved, err)+")",
 			toolspkg.ErrToolUnavailable,
 			toolspkg.ReasonMCPAuthRefreshFailed,
 		)
+	}
+	if failure := refreshed.LastRefreshFailure; refreshed.Status == mcpauth.StatusNeedsLogin &&
+		failure != nil && failure.GrantRejected {
+		return toolspkg.MCPAuthSignInEndedError("", resolved.Server.Name, failure.Reason())
 	}
 	if refreshed.Status == mcpauth.StatusAuthenticated {
 		if e.authRecovery != nil && !refreshed.RenewalDue() && refreshed.Diagnostic == "" {
@@ -86,6 +93,18 @@ func (e *CallExecutor) ensureRenewedAuthorization(ctx context.Context, resolved 
 		reason = toolspkg.ReasonMCPAuthRefreshFailed
 	}
 	return unavailableAuthError(reason)
+}
+
+// refreshFailureReason names the last endpoint answer, including while a retry is backed off.
+func (e *CallExecutor) refreshFailureReason(ctx context.Context, resolved *ResolvedServer, err error) string {
+	if errors.Is(err, mcpauth.ErrRefreshBackoff) {
+		if status, statusErr := e.readAuthStatus(ctx, resolved, nil); statusErr == nil &&
+			status.LastRefreshFailure != nil {
+			return status.LastRefreshFailure.Reason() + ", retry backed off"
+		}
+		return "retry backed off"
+	}
+	return mcpauth.RefreshFailureReason(err)
 }
 
 func (e *CallExecutor) authorizationRequired(ctx context.Context, resolved *ResolvedServer) error {
@@ -279,15 +298,26 @@ func redactedAuthStatus(status mcpauth.Status) toolspkg.MCPAuthStatus {
 	}
 	return toolspkg.MCPAuthStatus{
 		Owner: status.Owner, Scope: string(status.Scope), WorkspaceID: status.WorkspaceID,
-		ServerName:   strings.TrimSpace(status.ServerName),
-		Status:       strings.TrimSpace(string(status.Status)),
-		AuthType:     strings.TrimSpace(status.AuthType),
-		ClientID:     strings.TrimSpace(status.ClientID),
-		Scopes:       trimStrings(status.Scopes),
-		ExpiresAt:    expiresAt,
-		Refreshable:  status.Refreshable,
-		TokenPresent: status.TokenPresent,
-		Diagnostic:   strings.TrimSpace(status.Diagnostic),
+		ServerName:         strings.TrimSpace(status.ServerName),
+		Status:             strings.TrimSpace(string(status.Status)),
+		AuthType:           strings.TrimSpace(status.AuthType),
+		ClientID:           strings.TrimSpace(status.ClientID),
+		Scopes:             trimStrings(status.Scopes),
+		ExpiresAt:          expiresAt,
+		Refreshable:        status.Refreshable,
+		TokenPresent:       status.TokenPresent,
+		Diagnostic:         strings.TrimSpace(status.Diagnostic),
+		LastRefreshFailure: redactedRefreshFailure(status.LastRefreshFailure),
+	}
+}
+
+func redactedRefreshFailure(failure *mcpauth.RefreshFailure) *toolspkg.MCPAuthRefreshFailure {
+	if failure == nil {
+		return nil
+	}
+	return &toolspkg.MCPAuthRefreshFailure{
+		Class: failure.Class, HTTPStatus: failure.HTTPStatus, OAuthError: failure.OAuthError,
+		GrantRejected: failure.GrantRejected, Attempts: failure.Attempts, OccurredAt: failure.OccurredAt.UTC(),
 	}
 }
 

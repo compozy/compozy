@@ -257,6 +257,31 @@ func (q *Queries) MarkSessionOrphaned(ctx context.Context, arg MarkSessionOrphan
 	return err
 }
 
+const setSubagentSessionName = `-- name: SetSubagentSessionName :execrows
+UPDATE sessions SET name = ?1, updated_at = MAX(updated_at, ?2)
+WHERE workspace_id = ?3 AND id = ?4 AND spawn_role = 'subagent'
+`
+
+type SetSubagentSessionNameParams struct {
+	Name        sql.NullString `json:"name"`
+	Now         any            `json:"now"`
+	WorkspaceID string         `json:"workspace_id"`
+	ID          string         `json:"id"`
+}
+
+func (q *Queries) SetSubagentSessionName(ctx context.Context, arg SetSubagentSessionNameParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSubagentSessionName,
+		arg.Name,
+		arg.Now,
+		arg.WorkspaceID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const sweepExpiredSessionAttachLocks = `-- name: SweepExpiredSessionAttachLocks :execrows
 UPDATE sessions
 SET attached_to = '', attach_expires_at = NULL, updated_at = ?1

@@ -1,5 +1,14 @@
 package daemon
 
+func (s *bootState) signalMCPCatalogRefresh() {
+	if s == nil {
+		return
+	}
+	if provider, ok := s.mcpToolProvider.(interface{ SignalCatalogRefresh() }); ok {
+		provider.SignalCatalogRefresh()
+	}
+}
+
 func bindToolProjectionCatalogInvalidation(state *bootState) {
 	if state == nil || state.toolProjectionEpoch == nil {
 		return
@@ -12,6 +21,9 @@ func bindToolProjectionCatalogInvalidation(state *bootState) {
 		state.toolCatalog.setOnChange(invalidate)
 	}
 	if state.mcpServerCatalog != nil {
-		state.mcpServerCatalog.setOnChange(invalidate)
+		state.mcpServerCatalog.setOnChange(func() {
+			state.toolProjectionEpoch.Advance()
+			state.signalMCPCatalogRefresh()
+		})
 	}
 }

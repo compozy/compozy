@@ -13,15 +13,13 @@ import (
 // session deletion. Provider-native rows describe a tool call inside the
 // parent's turn: they follow that turn and cannot be removed here.
 //
-// Ordering: the child session is deleted first and the roster row second, so a
-// failed session deletion leaves the subagent visible and retryable instead of
-// stranding an unreachable child. The child's delete settles it through the
-// manager, which calls back into OnChildSettled; that callback is suppressed
-// for this deletion so the row is not finalized or hooked on its way out.
+// The child and its roster row share the catalog transaction. Suppress child
+// settlement during deletion so the parent does not receive an obsolete result.
 func (s *subagentService) Delete(
 	ctx context.Context,
 	actor SubagentActor,
 	workspaceID, id string,
+	opts SubagentDeleteOptions,
 ) (err error) {
 	workspace, callerSession, err := s.deleteActorScope(ctx, actor, workspaceID)
 	if err != nil {
@@ -42,54 +40,12 @@ func (s *subagentService) Delete(
 	}
 	finishDelivery := s.prepareDeletingDelivery(ctx, row)
 	defer func() { finishDelivery(err != nil) }()
-	deletedChild := ""
-	if row.ChildSessionID != nil {
-		deletedChild = *row.ChildSessionID
-		if err := s.deleteChildSession(ctx, deletedChild); err != nil {
-			return fmt.Errorf("subagent delete: remove child session %q: %w", deletedChild, err)
-		}
-	}
-	// The parent lock serializes the removal with delegation links and settlement.
-	// The pre-lock read can be stale, so the current row decides: a delegation that
-	// linked its child meanwhile must lose that session too, never outlive its row.
-	// Child removal is irreversible, so roster cleanup must survive a disconnected caller.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.stopBudget()+defaultLifecycleTimeout)
-	defer cancel()
-	var wakeErr, settleErr error
-	for {
-		unlock := s.lock(row.ParentSessionID)
-		current, readErr := s.store.GetSubagent(ctx, workspace, id)
-		if readErr != nil {
-			unlock()
-			if errors.Is(readErr, store.ErrSubagentNotFound) {
-				return ErrSubagentNotFound
-			}
-			return fmt.Errorf("subagent delete: reread %q: %w", id, readErr)
-		}
-		child := ""
-		if current.ChildSessionID != nil {
-			child = *current.ChildSessionID
-		}
-		if child == "" || child == deletedChild {
-			err = s.store.DeleteSubagent(ctx, workspace, id)
-			if err == nil {
-				// Other completion writers claim and rewrite wakes and settle the parent under
-				// this same lock; both decisions must see the row already removed.
-				wakeErr = s.rewriteDeletedWake(ctx, row.ParentSessionID)
-				settleErr = s.settleParent(ctx, row.ParentSessionID)
-			}
-			unlock()
-			break
-		}
-		unlock()
-		if err := s.deleteChildSession(ctx, child); err != nil {
-			return fmt.Errorf("subagent delete: remove child session %q: %w", child, err)
-		}
-		deletedChild = child
-	}
+	wakeErr, settleErr, err := s.removeSubagent(ctx, &row, opts)
 	if err != nil {
-		return fmt.Errorf("subagent delete: remove row %q: %w", id, err)
+		return err
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+	defer cancel()
 	s.publishRemoved(row.ParentSessionID, id)
 	s.runtime.PublishParent(ctx, row.ParentSessionID)
 	// A completion message already composed for this row must not announce a result
@@ -98,6 +54,114 @@ func (s *subagentService) Delete(
 	s.logError(ctx, "delete_parent_settle", settleErr)
 	s.logError(ctx, "delete_parent_propagate", s.OnChildSettled(ctx, row.ParentSessionID))
 	return nil
+}
+
+type subagentChildDelete struct {
+	SubagentDeleteOptions
+	workspace string
+	id        string
+	child     string
+}
+
+func (r managerSubagentRuntime) DeleteLinkedChild(ctx context.Context, target subagentChildDelete) (bool, error) {
+	linkedStore, ok := r.m.sessionCatalog.(interface {
+		DeleteSessionWithSubagent(context.Context, string, string, string) error
+	})
+	if !ok {
+		return false, ErrSessionArchiveUnavailable
+	}
+	deleteOne := func(ctx context.Context, id string) error {
+		opts := sessionDeleteOptions{beforeDelete: target.BeforeDelete}
+		if id == target.child {
+			opts.deleteCatalog = func(ctx context.Context, child string) error {
+				return linkedStore.DeleteSessionWithSubagent(ctx, child, target.workspace, target.id)
+			}
+		}
+		return r.m.deleteSession(ctx, id, opts)
+	}
+	var err error
+	if target.WithChildren {
+		_, err = r.m.deleteWithChildren(ctx, target.workspace, target.child, deleteOne)
+	} else {
+		err = deleteOne(ctx, target.child)
+	}
+	if errors.Is(err, ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
+		// A tree member or a cleanup callback can report a missing session too.
+		_, rootErr := r.m.durableSessionInfoForLifecycleTransition(ctx, target.child)
+		if errors.Is(rootErr, ErrSessionNotFound) {
+			return false, nil
+		}
+	}
+	if target.ContinueCleanup != nil && errors.Is(err, ErrDeleteStopAccepted) {
+		r.continueChildDeleteCleanup(ctx, target, err)
+	}
+	return err == nil, err
+}
+
+func (r managerSubagentRuntime) continueChildDeleteCleanup(ctx context.Context, target subagentChildDelete, err error) {
+	target.ContinueCleanup(target.child, err)
+	if !target.WithChildren {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+	defer cancel()
+	descendants, readErr := r.m.Descendants(ctx, target.workspace, target.child)
+	if readErr != nil {
+		r.m.logSubagentError(readErr)
+	}
+	for _, member := range descendants {
+		target.ContinueCleanup(member.ID, err)
+	}
+}
+
+func (s *subagentService) removeSubagent(
+	ctx context.Context, row *store.SessionSubagent, opts SubagentDeleteOptions,
+) (error, error, error) {
+	target := subagentChildDelete{SubagentDeleteOptions: opts, workspace: row.WorkspaceID, id: row.ID}
+	var removed bool
+	var err error
+	if row.ChildSessionID != nil {
+		target.child = *row.ChildSessionID
+		removed, err = s.deleteChildSession(ctx, target)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	// A caller disconnect cannot interrupt completion after child history goes away.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.stopBudget()+defaultLifecycleTimeout)
+	defer cancel()
+	for {
+		unlock := s.lock(row.ParentSessionID)
+		if !removed {
+			current, err := s.store.GetSubagent(ctx, target.workspace, target.id)
+			if err != nil {
+				unlock()
+				if errors.Is(err, store.ErrSubagentNotFound) {
+					return nil, nil, ErrSubagentNotFound
+				}
+				return nil, nil, fmt.Errorf("subagent delete: reread %q: %w", target.id, err)
+			}
+			// A delegation can link its child between the first read and this lock.
+			if current.ChildSessionID != nil && *current.ChildSessionID != target.child {
+				target.child = *current.ChildSessionID
+				unlock()
+				removed, err = s.deleteChildSession(ctx, target)
+				if err != nil {
+					return nil, nil, err
+				}
+				continue
+			}
+			err = s.store.DeleteSubagent(ctx, target.workspace, target.id)
+			if err != nil {
+				unlock()
+				return nil, nil, fmt.Errorf("subagent delete: remove row %q: %w", target.id, err)
+			}
+		}
+		wakeErr := s.rewriteDeletedWake(ctx, row.ParentSessionID)
+		settleErr := s.settleParent(ctx, row.ParentSessionID)
+		unlock()
+		return wakeErr, settleErr, nil
+	}
 }
 
 // deleteActorScope resolves who owns the deletion: an operator acts on the
@@ -154,9 +218,9 @@ func (s *subagentService) rewriteDeletedWake(ctx context.Context, parent string)
 // callback its deletion triggers. The parent lock is deliberately not held here:
 // OnChildSettled acquires it, so holding it across the session delete would
 // deadlock. A session that is already gone counts as deleted.
-func (s *subagentService) deleteChildSession(ctx context.Context, child string) error {
-	release := s.suppressChildSettlement(child)
-	err := s.runtime.DeleteSession(ctx, child)
+func (s *subagentService) deleteChildSession(ctx context.Context, target subagentChildDelete) (bool, error) {
+	release := s.suppressChildSettlement(target.child)
+	removed, err := s.runtime.DeleteLinkedChild(ctx, target)
 	release()
 	if err != nil {
 		// The manager may have stopped the child before failing to stage or commit its
@@ -164,9 +228,10 @@ func (s *subagentService) deleteChildSession(ctx context.Context, child string) 
 		// does not keep its parent waiting for a stopped child.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer cancel()
-		s.logError(ctx, "delete_child_reconcile", s.OnChildSettled(cleanup, child))
+		s.logError(ctx, "delete_child_reconcile", s.OnChildSettled(cleanup, target.child))
+		return false, fmt.Errorf("subagent delete: remove child session %q: %w", target.child, err)
 	}
-	return err
+	return removed, nil
 }
 
 // suppressChildSettlement keeps settlement suppressed until every overlapping

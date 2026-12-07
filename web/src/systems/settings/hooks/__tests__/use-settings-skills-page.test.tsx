@@ -646,4 +646,273 @@ describe("useSettingsSkillsPage", () => {
     expect(result.current.sources.enabledPresets).toContain("cluade");
     expect(result.current.sources.isDirty).toBe(true);
   });
+
+  it("Should reapply disabled changes onto refetched config and keep older base revision for unsaved policy edits", async () => {
+    const rev1Envelope: SettingsSkillsSection = {
+      ...skillsEnvelope,
+      revision: "sha256:skills-r1",
+      config: {
+        ...skillsEnvelope.config,
+        enabled: true,
+        poll_interval: "5m",
+        disabled_skills: ["alpha"],
+        sources: ["agents"],
+      },
+    };
+    const rev2Envelope: SettingsSkillsSection = {
+      ...skillsEnvelope,
+      revision: "sha256:skills-r2",
+      config: {
+        ...skillsEnvelope.config,
+        enabled: false,
+        poll_interval: "5m",
+        disabled_skills: ["alpha"],
+        sources: ["agents", "claude"],
+      },
+    };
+    vi.mocked(getSettingsSkills)
+      .mockResolvedValueOnce(rev1Envelope)
+      .mockResolvedValueOnce(rev2Envelope)
+      .mockResolvedValue(rev2Envelope);
+
+    const staleError = Object.assign(
+      new Error("Settings changed since you last loaded this section."),
+      {
+        status: 409,
+        code: "settings_stale",
+        currentRevision: "sha256:skills-r2",
+      }
+    );
+    vi.mocked(updateSettingsSkills)
+      .mockRejectedValueOnce(staleError)
+      .mockResolvedValueOnce({
+        section: "skills",
+        scope: "user",
+        revision: "sha256:skills-r3",
+        applied: true,
+        active_config_hash: "sha256:test-active",
+        active_generation: 2,
+        apply_record_id: "cfg_apply_skills_reapply",
+        lifecycle: "live",
+        next_action: "none",
+        restart_required: false,
+        write_target: "global-config",
+      })
+      .mockRejectedValueOnce(staleError);
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsSkillsPage(), { wrapper });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:skills-r1"));
+
+    // Edit both disabled skills and policy while on r1.
+    act(() => {
+      result.current.toggleDisabled("beta");
+      result.current.setDraft(current =>
+        current ? { ...current, poll_interval: "15m" } : current
+      );
+    });
+
+    // Disabled save hits 409 against competing writer's r2 (which changed enabled=false & sources).
+    act(() => {
+      result.current.handleSaveDisabled();
+    });
+    await waitFor(() => expect(result.current.isDisabledConflict).toBe(true));
+
+    // Reapply disabled: must merge ONLY disabled_skills onto refetched r2 config, preserving enabled=false and sources!
+    act(() => {
+      result.current.handleReapplyDisabled();
+    });
+    await waitFor(() => expect(updateSettingsSkills).toHaveBeenCalledTimes(2));
+    expect(updateSettingsSkills).toHaveBeenNthCalledWith(
+      2,
+      {
+        config: expect.objectContaining({
+          enabled: false,
+          sources: ["agents", "claude"],
+          disabled_skills: ["alpha", "beta"],
+        }),
+        expected_revision: "sha256:skills-r2",
+      },
+      { scope: "user" }
+    );
+
+    // Unsaved policy draft must STILL carry r1 (NOT r3) so saving policy conflicts instead of clobbering enabled=false!
+    act(() => {
+      result.current.handleSavePolicy();
+    });
+    await waitFor(() => expect(updateSettingsSkills).toHaveBeenCalledTimes(3));
+    expect(updateSettingsSkills).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        expected_revision: "sha256:skills-r1",
+      }),
+      { scope: "user" }
+    );
+  });
+
+  it("Should ignore a stale Reload latest callback after switching skills scope", async () => {
+    vi.mocked(fetchAgents).mockResolvedValue([{ ...primaryAgentFixture, name: "general" }]);
+    let resolveUserRefetch!: (value: SettingsSkillsSection) => void;
+    let userCalls = 0;
+    vi.mocked(getSettingsSkills).mockImplementation(async filter => {
+      if (filter?.scope === "agent") {
+        return {
+          ...skillsEnvelope,
+          scope: "agent",
+          available_scopes: ["user", "agent"],
+          agent_name: filter.agent_name,
+          revision: "sha256:agent-r1",
+          config: { ...skillsEnvelope.config, disabled_skills: ["agent-only"] },
+        };
+      }
+      userCalls++;
+      if (userCalls === 1) {
+        return {
+          ...skillsEnvelope,
+          scope: "user",
+          available_scopes: ["user", "agent"],
+          revision: "sha256:user-r1",
+          config: { ...skillsEnvelope.config, disabled_skills: ["alpha"] },
+        };
+      }
+      return new Promise<SettingsSkillsSection>(resolve => {
+        resolveUserRefetch = resolve;
+      });
+    });
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsSkillsPage(), { wrapper });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:user-r1"));
+
+    // Start Reload latest in user scope, then switch to agent scope before it resolves.
+    act(() => {
+      result.current.handleReloadDisabled();
+    });
+    act(() => {
+      result.current.selectAgentScope();
+    });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:agent-r1"));
+    expect(result.current.draft?.disabled_skills).toEqual(["agent-only"]);
+
+    // Resolve the stale user-scope refetch: it must NOT overwrite agent-scope draft values.
+    await act(async () => {
+      resolveUserRefetch({
+        ...skillsEnvelope,
+        scope: "user",
+        available_scopes: ["user", "agent"],
+        revision: "sha256:user-r2",
+        config: { ...skillsEnvelope.config, disabled_skills: ["stale-user-skill"] },
+      });
+    });
+    expect(result.current.draft?.disabled_skills).toEqual(["agent-only"]);
+  });
+
+  it("Should keep disabled draft and conflict without submitting when Reapply refetch fails", async () => {
+    vi.mocked(getSettingsSkills).mockResolvedValue({
+      ...skillsEnvelope,
+      revision: "sha256:skills-r1",
+    });
+    const staleError = Object.assign(
+      new Error("Settings changed since you last loaded this section."),
+      {
+        status: 409,
+        code: "settings_stale",
+        currentRevision: "sha256:skills-r2",
+      }
+    );
+    vi.mocked(updateSettingsSkills).mockRejectedValueOnce(staleError);
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsSkillsPage(), { wrapper });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:skills-r1"));
+
+    act(() => {
+      result.current.toggleDisabled("beta");
+    });
+    act(() => {
+      result.current.handleSaveDisabled();
+    });
+    await waitFor(() => expect(result.current.isDisabledConflict).toBe(true));
+
+    const callsBefore = vi.mocked(getSettingsSkills).mock.calls.length;
+    vi.mocked(getSettingsSkills).mockRejectedValue(
+      Object.assign(new Error("transient refetch failure"), { status: 403 })
+    );
+
+    act(() => {
+      result.current.handleReapplyDisabled();
+    });
+    await waitFor(() =>
+      expect(vi.mocked(getSettingsSkills).mock.calls.length).toBeGreaterThan(callsBefore)
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Merge-based Reapply must not submit cached r1 config with 409's r2 revision.
+    expect(updateSettingsSkills).toHaveBeenCalledTimes(1);
+    expect(result.current.isDisabledConflict).toBe(true);
+    expect(result.current.draft?.disabled_skills).toEqual(["alpha", "beta"]);
+  });
+
+  it("Should abort workspace sources Reapply when custom_sources is edited during its refetch", async () => {
+    shellMocks.activeWorkspaceId = "ws_acme";
+    shellMocks.workspaces = [{ id: "ws_acme", name: "acme-api" }];
+    const workspaceEnvelope: SettingsSkillsSection = {
+      ...skillsEnvelope,
+      scope: "workspace",
+      workspace_id: "ws_acme",
+      revision: "sha256:ws-r1",
+      inherits: { sources: false, custom_sources: true },
+    };
+    vi.mocked(getSettingsSkills).mockImplementation(async filter =>
+      filter?.scope === "workspace" ? workspaceEnvelope : skillsEnvelope
+    );
+    const staleError = Object.assign(
+      new Error("Settings changed since you last loaded this section."),
+      {
+        status: 409,
+        code: "settings_stale",
+        currentRevision: "sha256:ws-r2",
+      }
+    );
+    vi.mocked(updateSettingsSkills).mockRejectedValueOnce(staleError);
+
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsSkillsPage(), { wrapper });
+    await waitFor(() => expect(result.current.envelope).toBeTruthy());
+
+    act(() => result.current.selectWorkspaceScope());
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:ws-r1"));
+
+    act(() => result.current.sources.togglePreset("claude", true));
+    await waitFor(() => expect(result.current.sources.isDirty).toBe(true));
+    act(() => result.current.sources.save());
+    await waitFor(() => expect(result.current.sources.isConflict).toBe(true));
+
+    // Hold the Reapply refetch open while custom_sources is added.
+    let resolveRefetch!: (value: SettingsSkillsSection) => void;
+    vi.mocked(getSettingsSkills).mockImplementation(async filter => {
+      if (filter?.scope !== "workspace") return skillsEnvelope;
+      return new Promise<SettingsSkillsSection>(resolve => {
+        resolveRefetch = resolve;
+      });
+    });
+
+    // Start Reapply while custom_sources is still unarmed, then add a custom source before refetch settles.
+    act(() => result.current.sources.reapply?.());
+    act(() => result.current.sources.addCustom("/tmp/extra-skills"));
+
+    await act(async () => {
+      resolveRefetch({
+        ...workspaceEnvelope,
+        revision: "sha256:ws-r2",
+      });
+    });
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:ws-r2"));
+
+    expect(updateSettingsSkills).toHaveBeenCalledTimes(1);
+    expect(result.current.sources.customEntries).toContain("/tmp/extra-skills");
+    expect(result.current.sources.isDirty).toBe(true);
+  });
 });

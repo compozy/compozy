@@ -26,7 +26,7 @@ func writeAggregateReadResolutionFrame(cmd *cobra.Command) error {
 		return nil
 	}
 	if workspace, found := commandWorkspaceResolution(cmd); found {
-		name := cmp.Or(workspace.Detail.Workspace.Name, workspace.ID)
+		name := cmp.Or(workspace.Name, workspace.ID)
 		return writeJSONLineWithoutWorkspaceResolution(cmd, aggregateWorkspaceResolutionFrame{
 			Kind: "workspace_resolution", Workspace: name, Source: workspace.Source,
 		})

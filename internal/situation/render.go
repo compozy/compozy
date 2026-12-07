@@ -157,6 +157,13 @@ func appendSupportSections(
 			return nil, err
 		}
 	}
+	// Last, so the stable sections before it keep their compaction markers; `now` changes every turn.
+	if payload.Clock != nil {
+		sections, err = appendRenderedSection(sections, "clock", payload.Clock)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	return sections, nil
 }

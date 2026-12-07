@@ -37,8 +37,9 @@ export class WindowManagerLayoutsApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
-    /** The daemon's error code (`window_manager_revision_conflict`, `profile_not_found`), when it sent one. */
-    public readonly code: string | null = null
+    /** The daemon's error code (`window_manager_revision_conflict`, `profile_not_found`, `settings_stale`), when it sent one. */
+    public readonly code: string | null = null,
+    public readonly currentRevision?: string
   ) {
     super(message);
     this.name = "WindowManagerLayoutsApiError";
@@ -112,8 +113,15 @@ function jsonRequest(body: unknown, signal?: AbortSignal): RequestInit {
   };
 }
 
+function errorCurrentRevision(value: unknown): string | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  const revision = Reflect.get(value, "current_revision");
+  return typeof revision === "string" && revision.trim() !== "" ? revision.trim() : undefined;
+}
+
 export interface WindowManagerSettingsSaveResult {
   config: WindowManagerConfig;
+  revision?: string;
   apply: WindowManagerSettingsApply;
 }
 
@@ -128,13 +136,19 @@ export class WindowManagerSettingsApplyError extends Error {
 /** Persist behavior without replacing live-edited shortcuts and preserve the daemon apply receipt. */
 export async function updateWindowManagerSettings(
   config: WindowManagerConfig,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  expectedRevision?: string
 ): Promise<WindowManagerSettingsSaveResult> {
   let response: Response;
+  const trimmedRevision = expectedRevision?.trim();
   try {
     response = await daemonFetch(`${apiBaseUrl}/api/settings/window-manager`, {
       ...jsonRequest(
-        { config: windowManagerSettingsConfigToWire(config), preserve_shortcuts: true },
+        {
+          config: windowManagerSettingsConfigToWire(config),
+          preserve_shortcuts: true,
+          ...(trimmedRevision ? { expected_revision: trimmedRevision } : {}),
+        },
         signal
       ),
       method: "PATCH",
@@ -148,10 +162,14 @@ export async function updateWindowManagerSettings(
   }
   const body = await responseJson(response);
   if (!response.ok) {
-    throw new WindowManagerLayoutsApiError(
-      `${errorMessage(body, `Unable to save settings (${response.status})`)}. Your changes are kept. Retry when the problem is resolved, or discard your changes.`,
-      response.status
-    );
+    const code = errorCode(body);
+    const currentRevision = errorCurrentRevision(body);
+    const detail = errorMessage(body, `Unable to save settings (${response.status})`);
+    const message =
+      code === "settings_stale"
+        ? detail
+        : `${detail}. Your changes are kept. Retry when the problem is resolved, or discard your changes.`;
+    throw new WindowManagerLayoutsApiError(message, response.status, code, currentRevision);
   }
   if (body === null || typeof body !== "object") {
     throw new WindowManagerLayoutsApiError(
@@ -162,8 +180,10 @@ export async function updateWindowManagerSettings(
   const { apply, ...section } = body as Record<string, unknown>;
   let result: WindowManagerSettingsSaveResult;
   try {
+    const parsed = parseSettingsWindowManagerSection(section);
     result = {
-      config: parseSettingsWindowManagerSection(section).config,
+      config: parsed.config,
+      ...(parsed.revision !== undefined ? { revision: parsed.revision } : {}),
       apply: parseWindowManagerSettingsApply(apply),
     };
   } catch {

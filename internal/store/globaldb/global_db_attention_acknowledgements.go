@@ -75,33 +75,47 @@ func (r *NotificationRepo) CaptureAttentionSnapshot(
 		return "", nil, err
 	}
 	_, ids := attention.SnapshotIdentity(scope, occurrences)
-	raw, err := json.Marshal(ids)
-	if err != nil {
-		return "", nil, fmt.Errorf("store: encode attention occurrences: %w", err)
+	if len(ids) > 0 {
+		raw, err := json.Marshal(ids)
+		if err != nil {
+			return "", nil, fmt.Errorf("store: encode attention occurrences: %w", err)
+		}
+		acknowledged, err := r.readQueries.ListAcknowledgedAttention(ctx, sqlcgen.ListAcknowledgedAttentionParams{
+			ProfileID: scope.ProfileID, ActorKind: scope.ActorKind, ActorID: scope.ActorID, OccurrenceIds: string(raw),
+		})
+		if err != nil {
+			return "", nil, fmt.Errorf("store: read attention receipts: %w", err)
+		}
+		if len(acknowledged) > 0 {
+			seen := make(map[string]struct{}, len(acknowledged))
+			for _, id := range acknowledged {
+				seen[id] = struct{}{}
+			}
+			unread = slices.DeleteFunc(ids, func(id string) bool { _, ok := seen[id]; return ok })
+		} else {
+			unread = ids
+		}
 	}
-	acknowledged, err := r.readQueries.ListAcknowledgedAttention(ctx, sqlcgen.ListAcknowledgedAttentionParams{
-		ProfileID: scope.ProfileID, ActorKind: scope.ActorKind, ActorID: scope.ActorID, OccurrenceIds: string(raw),
-	})
-	if err != nil {
-		return "", nil, fmt.Errorf("store: read attention receipts: %w", err)
-	}
-	seen := make(map[string]struct{}, len(acknowledged))
-	for _, id := range acknowledged {
-		seen[id] = struct{}{}
-	}
-	unread = slices.DeleteFunc(ids, func(id string) bool { _, ok := seen[id]; return ok })
 	snapshot, unread = attention.SnapshotIdentity(scope, unread)
 	if unread == nil {
 		unread = []string{}
 	}
-	raw, err = json.Marshal(unread)
+	now := r.now().UTC()
+	// Skip acquiring the single SQLite writer when this deterministic snapshot is
+	// already stored with at least half of its lifetime remaining.
+	if _, getErr := r.readQueries.GetAttentionSnapshot(ctx, sqlcgen.GetAttentionSnapshotParams{
+		ID: snapshot, ProfileID: scope.ProfileID, ActorKind: scope.ActorKind, ActorID: scope.ActorID,
+		Population: scope.Population, Now: store.FormatTimestamp(now.Add(attentionSnapshotLifetime / 2)),
+	}); getErr == nil {
+		return snapshot, unread, nil
+	}
+	raw, err := json.Marshal(unread)
 	if err != nil {
 		return "", nil, fmt.Errorf("store: encode attention snapshot: %w", err)
 	}
 	// The receipt read is the snapshot's observation point. A receipt committed
 	// afterwards may also acknowledge this population, just as it can after save.
 	// Hashing and JSON encoding never reserve the writer.
-	now := r.now().UTC()
 	err = r.executeWriteQuery(
 		ctx,
 		"capture attention snapshot",

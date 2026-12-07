@@ -198,6 +198,12 @@ const (
 	LoopProvenanceRoleCell        LoopProvenanceRole = "cell"
 )
 
+type LoopRunUsage struct {
+	RunID      string `json:"run_id"`
+	LoopName   string `json:"loop_name,omitempty"`
+	TokensUsed int64  `json:"tokens_used"`
+}
+
 type LoopStartedPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -256,6 +262,23 @@ type LoopTerminalPayload struct {
 	Cause           string          `json:"cause,omitempty"`
 	ReasonCode      string          `json:"reason_code,omitempty"`
 	Details         json.RawMessage `json:"details,omitempty"`
+}
+
+type LoopsUsageParams struct {
+	WorkspaceID     string `json:"workspace_id"`
+	RunID           string `json:"run_id"`
+	IncludeChildren bool   `json:"include_children"`
+}
+
+type LoopsUsageResult struct {
+	RunID       string         `json:"run_id"`
+	LoopName    string         `json:"loop_name,omitempty"`
+	TokensUsed  int64          `json:"tokens_used"`
+	Children    []LoopRunUsage `json:"children"`
+	TotalTokens int64          `json:"total_tokens"`
+	Scope       string         `json:"scope"`
+	Complete    bool           `json:"complete"`
+	Missing     []string       `json:"missing"`
 }
 
 type MarketplaceInputBindingPayload struct {

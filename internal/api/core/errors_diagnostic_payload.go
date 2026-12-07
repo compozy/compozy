@@ -178,6 +178,8 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 	case errors.Is(err, session.ErrPromptNotInProgress), errors.Is(err, session.ErrSessionNotActive),
 		errors.Is(err, session.ErrSessionArchived), errors.Is(err, store.ErrSessionArchived):
 		payload.Code = "session_not_promptable"
+	default:
+		payload.Code = cmp.Or(subagentActionErrorCode(err), payload.Code)
 	}
 }
 

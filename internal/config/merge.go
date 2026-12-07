@@ -39,6 +39,7 @@ type defaultsOverlay struct {
 	Provider        *string `toml:"provider"`
 	Model           *string `toml:"model"`
 	ReasoningEffort *string `toml:"reasoning_effort"`
+	Timezone        *string `toml:"timezone"`
 }
 
 type agentsOverlay struct {
@@ -56,6 +57,7 @@ type soulOverlay struct {
 
 type heartbeatOverlay struct {
 	Sources                      heartbeatSourcesOverlay `toml:"sources"`
+	TriageProvider               *string                 `toml:"triage_provider"`
 	TriageModels                 map[string]string       `toml:"triage_models"`
 	MaxInterval                  *time.Duration          `toml:"max_interval"`
 	MaxConcurrentTriage          *int                    `toml:"max_concurrent_triage"`

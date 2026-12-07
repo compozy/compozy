@@ -1,15 +1,14 @@
 import { Pin } from "@compozy/ui/icons";
 import { useId } from "react";
 
-import { Icon } from "@compozy/ui";
+import { Empty, Icon } from "@compozy/ui";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
+import { emptyForScope } from "@/systems/profiles";
 
 import type { MultiComputerPinnedRead } from "../../hooks/use-multi-computer-pinned";
-import type {
-  SessionListPinnedRead,
-  SessionListViewModel,
-} from "../../hooks/use-session-list-view";
+import { usePinnedSessionLocations } from "../../hooks/use-pinned-session-locations";
+import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import {
   rowDragged,
   rowDropEdge,
@@ -17,14 +16,18 @@ import {
   type SessionDropLayout,
 } from "../../hooks/use-session-list-dnd";
 import { shiftId } from "../../lib/session-folders";
-import { SessionListComputerContext } from "../../lib/session-list-computer";
+import {
+  SessionListComputerContext,
+  sessionComputerReadable,
+} from "../../lib/session-list-computer";
 import { buildSessionListThreads, type SessionThreadModel } from "../../lib/session-list-threads";
 import {
   SESSION_LIST_PINNED_FOLD_KEY,
-  SESSION_LIST_PINNED_LIMIT,
   SessionListPinnedSectionContext,
+  sessionListPinnedCount,
 } from "../../lib/session-list-pinned";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
+import { SessionListLocationContext } from "../../lib/session-row-location";
 import { sessionComputerOf, sessionRowKey } from "../../lib/session-row-ref";
 import type { SessionFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
@@ -47,6 +50,11 @@ export interface SessionListPinnedProps {
   onSelectSession: (session: SessionListTarget) => void;
   sessionActions: SessionLifecycleActionHandlers;
   testIdPrefix: string;
+  /**
+   * The Pinned shelf (#2136): the pins alone, without the section's fold header, and an empty
+   * state that says how to pin when there is none.
+   */
+  shelf?: boolean;
 }
 
 /**
@@ -57,11 +65,12 @@ export interface SessionListPinnedProps {
  * folder verbs. No pins, or a search that matches none, shows no section.
  */
 export function SessionListPinned(props: SessionListPinnedProps) {
-  const { view, pinnedOverride, filtering, testIdPrefix } = props;
+  const { view, pinnedOverride, filtering, testIdPrefix, shelf = false } = props;
   const headerId = useId();
   const pinned: MultiComputerPinnedRead | undefined = pinnedOverride ?? view.pinned;
   if (!pinned || pinned.loading) return null;
   const testId = `${testIdPrefix}-pinned`;
+  if (shelf) return <SessionListPinnedShelf {...props} pinned={pinned} testId={testId} />;
   // A failed refresh keeps the pins it already shows; the paging row below offers Retry.
   if (pinned.failed && pinned.sessions.length === 0) {
     return <GroupLoadFailure retryTestId={`${testId}-retry`} onRetry={pinned.retry} />;
@@ -97,17 +106,34 @@ export function SessionListPinned(props: SessionListPinnedProps) {
 }
 
 /**
- * The header count: a search narrows the rows, so a count would name what the search hides; past
- * the page, "100+". It counts pins: the sessions a pin carries list under it, uncounted.
+ * The Pinned shelf's body: the pins in their order with what they carry, their location lines and
+ * reorder verbs, or what to do when nothing is pinned. A failed first read offers Retry.
  */
-function sessionListPinnedCount(
-  pinned: SessionListPinnedRead,
-  filtering: boolean
-): number | string | null {
-  if (filtering) return null;
-  return pinned.more
-    ? `${SESSION_LIST_PINNED_LIMIT}+`
-    : buildSessionListThreads(pinned.sessions, "").length;
+function SessionListPinnedShelf(
+  props: SessionListPinnedProps & { pinned: MultiComputerPinnedRead; testId: string }
+) {
+  const { pinned, testId, filtering, view } = props;
+  if (pinned.failed && pinned.sessions.length === 0) {
+    return <GroupLoadFailure retryTestId={`${testId}-retry`} onRetry={pinned.retry} />;
+  }
+  if (pinned.sessions.length === 0 && !pinned.more) {
+    return (
+      <Empty
+        className="px-3 py-8"
+        data-testid={`${testId}-empty`}
+        description={filtering ? undefined : "Choose Pin to top on a session to keep it here."}
+        fill={false}
+        icon={Pin}
+        size="compact"
+        title={`${emptyForScope(filtering ? "matching pinned sessions" : "pinned sessions", view.scopeLabel)}.`}
+      />
+    );
+  }
+  return (
+    <div data-testid={testId}>
+      <SessionListPinnedRows {...props} />
+    </div>
+  );
 }
 
 function SessionListPinnedRows({
@@ -134,39 +160,45 @@ function SessionListPinnedRows({
   });
   const layoutFor = sessionListPinnedLayout(threads, reorder, dnd);
   const badgeOf = pinned.badgeOf ?? view.badgeOf;
+  // An offline or read-only computer's pins keep their cached location, with no new reads.
+  const locationOf = usePinnedSessionLocations(pinned.sessions, badgeOf, session =>
+    sessionComputerReadable(pinned.computerBySessionId, session)
+  );
   const listContent = (
-    <SessionListBadgeContext value={badgeOf}>
-      <div className="flex flex-col gap-0.5">
-        {threads.map(thread => {
-          const computerId = sessionComputerOf(thread.session);
-          const rowKey = sessionRowKey({ computerId, sessionId: thread.session.id });
-          return (
-            <SessionListThread
-              key={rowKey}
-              session={thread.session}
-              childSessions={thread.childSessions}
-              currentSessionId={currentSessionId}
-              owner={ownerOf?.(thread.session)}
-              ownerOf={ownerOf}
-              collapsed={collapsedThreads.has(rowKey)}
-              subagentThreads={subagentThreads}
-              onThreadBranchChange={onThreadBranchChange}
-              onSelectSession={session => {
-                const targetComputer = sessionComputerOf(session, computerId);
-                onSelectSession(
-                  isRemoteComputerId(targetComputer)
-                    ? { ...session, computerId: targetComputer }
-                    : session
-                );
-              }}
-              sessionActions={sessionActions}
-              testIdPrefix={testIdPrefix}
-              layoutFor={layoutFor}
-            />
-          );
-        })}
-      </div>
-    </SessionListBadgeContext>
+    <SessionListLocationContext value={locationOf}>
+      <SessionListBadgeContext value={badgeOf}>
+        <div className="flex flex-col gap-0.5">
+          {threads.map(thread => {
+            const computerId = sessionComputerOf(thread.session);
+            const rowKey = sessionRowKey({ computerId, sessionId: thread.session.id });
+            return (
+              <SessionListThread
+                key={rowKey}
+                session={thread.session}
+                childSessions={thread.childSessions}
+                currentSessionId={currentSessionId}
+                owner={ownerOf?.(thread.session)}
+                ownerOf={ownerOf}
+                collapsed={collapsedThreads.has(rowKey)}
+                subagentThreads={subagentThreads}
+                onThreadBranchChange={onThreadBranchChange}
+                onSelectSession={session => {
+                  const targetComputer = sessionComputerOf(session, computerId);
+                  onSelectSession(
+                    isRemoteComputerId(targetComputer)
+                      ? { ...session, computerId: targetComputer }
+                      : session
+                  );
+                }}
+                sessionActions={sessionActions}
+                testIdPrefix={testIdPrefix}
+                layoutFor={layoutFor}
+              />
+            );
+          })}
+        </div>
+      </SessionListBadgeContext>
+    </SessionListLocationContext>
   );
   return (
     <SessionListPinnedSectionContext value>

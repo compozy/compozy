@@ -45,9 +45,13 @@ WITH RECURSIVE family(root_id, id, workspace_id, profile_id) AS (
  SELECT f.root_id, s.id, s.workspace_id, s.profile_id FROM sessions s INDEXED BY idx_sessions_parent JOIN family f ON s.parent_session_id = f.id
  WHERE s.workspace_id = f.workspace_id AND s.profile_id = f.profile_id AND COALESCE(s.lineage_kind, '') NOT IN ('fork', 'continue')
 )
-SELECT f.root_id, s.id, s.workspace_id, s.profile_id, s.name, COALESCE(s.worktree_id, '') AS worktree_id, COALESCE(w.name, '') AS worktree_name
+SELECT f.root_id, s.id, s.workspace_id, s.profile_id, s.name, COALESCE(s.worktree_id, '') AS worktree_id, COALESCE(w.name, '') AS worktree_name,
+ CAST(CASE WHEN COALESCE(s.worktree_id, '') <> '' THEN
+  CASE WHEN w.state IN ('pending','ready') THEN CASE WHEN ws.detached = 1 THEN '' ELSE COALESCE(ws.branch,w.branch,'') END ELSE '' END
+  ELSE s.branch END AS TEXT) AS branch
 FROM family f JOIN sessions s ON s.id = f.id
 LEFT JOIN worktrees w ON w.id = s.worktree_id AND w.workspace_id = s.workspace_id
+LEFT JOIN worktree_status ws ON ws.worktree_id = w.id
 `
 
 type ReadSessionWorkFamilyRow struct {
@@ -58,6 +62,7 @@ type ReadSessionWorkFamilyRow struct {
 	Name         sql.NullString `json:"name"`
 	WorktreeID   string         `json:"worktree_id"`
 	WorktreeName string         `json:"worktree_name"`
+	Branch       string         `json:"branch"`
 }
 
 func (q *Queries) ReadSessionWorkFamily(ctx context.Context, ids any) ([]ReadSessionWorkFamilyRow, error) {
@@ -77,6 +82,7 @@ func (q *Queries) ReadSessionWorkFamily(ctx context.Context, ids any) ([]ReadSes
 			&i.Name,
 			&i.WorktreeID,
 			&i.WorktreeName,
+			&i.Branch,
 		); err != nil {
 			return nil, err
 		}

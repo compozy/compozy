@@ -12,7 +12,7 @@ fix_status:
 retest_status:
 fix_commits:
 evidence: https://pub-6cb601c36b3b4de9bc57fae6b15686d0.r2.dev/pin-sessions/88426ae3176c/ (01..11 PNGs, dark)
-last_report:
+last_report: docs/qa/reports/2026-12-02-pr-2137-pinned-location.md
 overlaps: ET-web-session-folders-manual-order; ET-web-session-list-aggregate-parity; RT-session-list-row-actions; ET-web-session-list-bulk-actions; ET-web-sessions-by-computer-list
 ---
 
@@ -46,6 +46,17 @@ folder counts drop by the carried rows; pin the grandchild too and confirm it sh
 pin above another and use Move up from the keyboard, reload and open a second window to confirm
 the order; Unpin and confirm every descendant returns to its group, folder, and slot.
 
+## Unpin across an Active page boundary
+
+1. Use Created order in a project where the parent's children fill the first Active page.
+2. Pin the parent. Confirm Pinned shows the child sessions and its subagent roster.
+3. Unpin the parent. Confirm that each child on the Active page appears once, inside the parent's thread.
+4. Open the parent's subagent roster from that thread.
+5. Select Next sessions. Confirm the catalog continues from the last ranked session of the previous page.
+
+The session catalog manager suite covers SQLite, live and stopped workers, totals, and the cursor.
+The subagent navigation E2E-009 suite covers the pin controls, restored thread, and roster.
+
 Known limits: there is no bulk Pin/Unpin; pinned rows in the Pinned section are not part of a bulk
 selection; the Pinned order cannot be changed in an aggregate (All projects or all profiles) list
 or during a search; subagent sessions follow their parent. An archived or Later pin carries nothing
@@ -72,3 +83,68 @@ walked: paging past 100 pins, reload and daemon restart persistence (owned by th
 3. Confirm the remote pin displays its computer name.
 4. Scope the window to the remote computer and one project and profile. Confirm eligible pins can be reordered.
 5. Restore **All computers**. Confirm the window disables cross-computer pin reordering.
+
+## Location line and Pinned shelf (#2136)
+
+Issue #2136: a row in Pinned names where it lives on its own small line above the agent/model
+line: project folder › project › session folder (for example `Clients › compozy › Releases`).
+Segments that do not apply are left out with no stray `›`: a project outside any project folder, a
+session outside any session folder, and, in a project's own list, the project itself (the line
+then shows only the session folder, or no line). When the rail is narrow, the project folder elides
+first, then the session folder; the project name truncates last. The row tooltip starts with the
+full path, and the row's accessible name ends with "in {path}". A remote pin keeps its computer
+label on the agent/model line. Rows outside Pinned are unchanged. The folder names come from the
+session-folder and project-folder reads the list already uses; no new API.
+
+The toolbar has a **Pinned** toggle beside Archived and Later, with the pin count when known. It is
+mutually exclusive with them; turning it on shows only the pins with their subtrees, in pin order,
+with their location lines and the usual reorder verbs, and turning it off returns to the active
+list. With nothing pinned it reads "No pinned sessions in {profile} yet." with "Choose Pin to top on
+a session to keep it here.". The shelf is per window and never persisted, like Archived and Later:
+a reload starts on the active list. The shelf lists pins in the same order as the Pinned section: pin
+order on one computer, the window's sort when several computers are in view (each computer keeps
+its own pin order; an order across computers is a separate product decision).
+
+An archived or parked pin is not listed in the Pinned section, the Pinned shelf or the toggle count
+(the Pinned read asks for the active population), and comes back at its pin position on Unarchive or
+Back from Later, without a reload; the pin itself is kept.
+
+Walk (#2136): in All projects, put a project in a project folder, a session in a session folder of
+that project, and pin it; confirm the three segments, then narrow the rail and confirm the project
+stays readable while the folders elide; hover for the full path. Pin a session outside any folder
+in a project outside any project folder and confirm only the project shows. Focus one project and
+confirm the line shows only the session folder. Turn on Pinned, reorder two pins with Move up,
+turn it off, then archive a pin and confirm it leaves Pinned and the count, and Unarchive it.
+
+Owning coverage: `session-row-location.test.ts` (segment selection), the SessionList "Pinned location
+and shelf" suite (line, tooltip, omission, computer label, shelf switching, empty shelf),
+`session-pinned-location.spec.ts` (truncation order measured in Chromium), `use-pinned-session-locations.test.tsx`
+(offline or read-only computers keep their cached location with no request),
+`use-session-list-pinned-read.test.tsx` (archive and Later leave and return), and the
+SessionSidebar/Pinned stories.
+
+2026-12-02 isolated-lab walk (#2136, PR #2137 at `dacb516f4`): targeted lab (web, CLI, API) with its
+own home, port and socket and no inherited `COMPOZY_*` variable; daemon and the auth-free `acpmock`
+driver built from the branch; Web from the branch's Vite dev server proxied to the lab daemon;
+Chromium through Playwright. Seeded only through the lab CLI: `northstar-payments-platform` inside
+the project folder "Client engagements and partner programs" with the session folder "Queue cutover
+and settlement reconciliation", plus `launch-notes` and `atlas-console` outside any folder; five
+sessions, three pins. Results:
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| Three segments, Pinned only | Pass | The deep pin read "Client engagements and partner programs › northstar-payments-platform › Queue cutover and settlement reconciliation"; only the three pinned rows carried a line; its project badge left line 2. |
+| Dropped segments | Pass | The `launch-notes` and `atlas-console` pins showed the project alone, with no `›`. |
+| Single-project view | Pass | In `northstar-payments-platform` the pin showed only the session folder; in `launch-notes` the pin outside any folder showed no line. |
+| Truncation order at a narrow rail | Pass | Rail narrowed with its keyboard resize handle at 1280 and 2400 px windows: 424 px project folder 40 px (cut), project and session folder whole; 307 to 202 px project folder 0, project whole, session folder cut; 144 px both folders 0, project cut. No width broke the order. |
+| Tooltip | Pass | The target's tooltip led with the full path; its accessible name ended "in {path}"; a regular row's tooltip kept only the time. |
+| Pinned shelf on and off, count | Pass | On: only the three pins in pin order, no groups or fold header, location lines kept, count 3. Off: the full list returned. Archived and Later each turned it off, and it turned them off. |
+| Reorder on the shelf | Pass | In `northstar-payments-platform`, a second pin from its row button went on top; Move up on the shelf restored the deep pin first, and `compozy session list --pinned only --sort pinned` read the same order. |
+| Archive and Unarchive, live | Pass | Archiving the deep pin removed it from the shelf (count 2 to 1); it listed under Archived; Unarchive returned it first, count 2, with no reload. |
+| Later and Back from Later, live | Pass | Move to Later removed the pinned sibling (count 1); the Later view listed it with Unpin still offered; Back from Later returned it in place, count 2, with no reload. |
+| Empty shelf | Pass | After unpinning both pins: "No pinned sessions in default yet." with "Choose Pin to top on a session to keep it here.". |
+
+Onboarding was completed through the API path the E2E fixtures use, since it is outside this walk.
+No R2 screenshots: `wrangler` is not available in the session; lab-local captures only. The strict
+QA audit passed, with CI on the walked head as the gate evidence. Teardown was clean (no survivors,
+both lab ports free). Report: `docs/qa/reports/2026-12-02-pr-2137-pinned-location.md`.

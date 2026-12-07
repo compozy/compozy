@@ -10,6 +10,8 @@
  * list preference: the topbar globe owns it (ADR-004).
  */
 
+import type { SessionListShelf } from "./session-list-shelf";
+
 export const SESSION_LIST_SORTS = [
   "created",
   "name",
@@ -124,8 +126,13 @@ export function sessionBoardSort(sort: SessionListSort): SessionBoardSort {
 /**
  * Subagent sessions stay out of the sidebar page (ADR-005): the parent row
  * carries their chip. A search widens the population so matching subagents
- * appear, nested under their parent.
+ * appear, nested under their parent. The Archived shelf widens it too: an archived
+ * subagent of an active parent is listed there like an archived child session,
+ * because its parent's list hides archived subagents.
  */
-export function sessionListSubagentsParam(search: string | undefined): "include" | "exclude" {
-  return search?.trim() ? "include" : "exclude";
+export function sessionListSubagentsParam(
+  search: string | undefined,
+  shelf?: SessionListShelf
+): "include" | "exclude" {
+  return search?.trim() || shelf === "archive" ? "include" : "exclude";
 }

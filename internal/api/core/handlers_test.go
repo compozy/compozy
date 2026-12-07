@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -2164,6 +2165,72 @@ func TestSessionLifecycleProfileScope(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestSubagentChildSessionMutationAuthority(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		action, method, suffix string
+		operatorStatus         int
+	}{
+		{"archive", http.MethodPost, "/archive", http.StatusOK},
+		{"archive and stop", http.MethodPost, "/archive?stop=true", http.StatusOK},
+		{"unarchive", http.MethodPost, "/unarchive", http.StatusOK},
+		{"delete", http.MethodDelete, "", http.StatusNoContent},
+		{"stop", http.MethodPost, "/stop", http.StatusNoContent},
+	} {
+		t.Run("Should restrict "+tc.action+" to the delegator and operator", func(t *testing.T) {
+			t.Parallel()
+			child := testutil.NewSessionInfo("sess-child")
+			child.WorkspaceID = "ws-workspace"
+			child.ProfileID = store.DefaultProfileID
+			child.State = session.StateActive
+			child.Lineage = &store.SessionLineage{SpawnRole: store.SubagentSpawnRole, ParentSessionID: "sess-parent"}
+			var calls int
+			mutate := func(context.Context, string) error {
+				calls++
+				return nil
+			}
+			archive := func(_ context.Context, _, _ string) (*session.Info, error) {
+				calls++
+				stopped := *child
+				stopped.State = session.StateStopped
+				return &stopped, nil
+			}
+			manager := &testutil.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					if id == child.ID {
+						return child, nil
+					}
+					caller := *child
+					caller.ID, caller.AgentName, caller.Lineage = id, "coder", nil
+					return &caller, nil
+				},
+				ArchiveWithStopFn: archive, UnarchiveFn: archive, DeleteFn: mutate, StopFn: mutate,
+			}
+			fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			path := "/workspaces/ws-workspace/sessions/" + child.ID + tc.suffix
+			request := httptest.NewRequestWithContext(t.Context(), tc.method, path, http.NoBody)
+			request.Header.Set(agentidentity.HeaderSessionID, "sess-other-parent")
+			request.Header.Set(agentidentity.HeaderAgent, "coder")
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, request)
+			if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "not found") ||
+				calls != 0 {
+				t.Fatalf("foreign caller = %d %s, calls=%d", response.Code, response.Body, calls)
+			}
+			request.Header.Set(agentidentity.HeaderSessionID, child.Lineage.ParentSessionID)
+			response = httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, request)
+			if response.Code != tc.operatorStatus || calls != 1 {
+				t.Fatalf("delegator = %d %s, calls=%d", response.Code, response.Body, calls)
+			}
+			response = performRequest(t, fixture.Engine, tc.method, path, nil)
+			if response.Code != tc.operatorStatus || calls != 2 {
+				t.Fatalf("operator = %d %s, calls=%d", response.Code, response.Body, calls)
+			}
+		})
 	}
 }
 
@@ -7296,6 +7363,9 @@ func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 				!reflect.DeepEqual(payload.Daemon.Readiness, controller.DaemonReadiness()) {
 				t.Fatalf("identity readiness=%+v", payload.Daemon.Readiness)
 			}
+			if payload.Daemon.OS != runtime.GOOS {
+				t.Fatalf("identity daemon.os=%q, want %q", payload.Daemon.OS, runtime.GOOS)
+			}
 		}
 	})
 
@@ -8208,6 +8278,38 @@ func TestSessionMCPDetailAndScope(t *testing.T) {
 			*payload.Session.MCPSummary != reader.summary || reader.reads != 0 {
 			t.Fatalf("detail=%d %s, full reads=%d", response.Code, response.Body.String(), reader.reads)
 		}
+		response = performRequest(t, fixture.Engine, http.MethodGet, "/sessions/sess-mcp?skip_mcp_summary=true", nil)
+		var routing contract.SessionResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &routing); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != http.StatusOK || routing.Session.ID != info.ID ||
+			routing.Session.ProfileID != info.ProfileID ||
+			routing.Session.MCPSummary != nil ||
+			reader.summaryReads != 1 {
+			t.Fatalf(
+				"routing detail=%d %s, summary reads=%d",
+				response.Code,
+				response.Body.String(),
+				reader.summaryReads,
+			)
+		}
+		info.Type = session.SessionTypeTriage
+		hidden := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodGet,
+			"/sessions/sess-mcp?all_profiles=true&skip_mcp_summary=true",
+			nil,
+		)
+		if hidden.Code != http.StatusNotFound || hidden.Body.Len() == 0 || reader.summaryReads != 1 {
+			t.Fatalf(
+				"triage routing detail=%d %s, summary reads=%d",
+				hidden.Code,
+				hidden.Body.String(),
+				reader.summaryReads,
+			)
+		}
 	})
 	t.Parallel()
 	t.Run("Should omit waiting previews from app-token reads without mutating operator rows", func(t *testing.T) {
@@ -8441,7 +8543,8 @@ func (s *sessionMCPHandlerStub) CheckSessionMCP(_ context.Context, _ string, nam
 
 type sessionMCPSummaryHandlerStub struct {
 	*sessionMCPHandlerStub
-	summary session.MCPSummary
+	summary      session.MCPSummary
+	summaryReads int
 }
 
 var _ interface {
@@ -8449,5 +8552,6 @@ var _ interface {
 } = (*sessionMCPSummaryHandlerStub)(nil)
 
 func (s *sessionMCPSummaryHandlerStub) SessionMCPSummary(context.Context, string) (*session.MCPSummary, error) {
+	s.summaryReads++
 	return &s.summary, nil
 }

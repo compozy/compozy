@@ -229,6 +229,7 @@ func sessionCatalogEventPayload(event session.CatalogEvent) contract.SessionCata
 	}
 	return contract.SessionCatalogEventPayload{
 		Name:                     name,
+		NameChanged:              event.NameChanged,
 		ExecutionLocationChanged: event.ExecutionLocationChanged,
 		Kind:                     string(event.Kind),
 		ProfileID:                event.ProfileID,

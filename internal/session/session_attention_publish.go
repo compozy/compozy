@@ -111,6 +111,9 @@ func (m *Manager) emitAttentionCommit(
 func (m *Manager) publishAttentionEdge(ctx context.Context, before *Info, after *Info) (Badge, bool) {
 	m.rememberPublishedAttention(after)
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, after))
+	if AttentionDismissible(before) != AttentionDismissible(after) {
+		m.publishSubagentChildFields(ctx, after)
+	}
 	from, to := BadgeForInfo(before), BadgeForInfo(after)
 	if from == to {
 		return to, false

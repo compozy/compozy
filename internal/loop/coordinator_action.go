@@ -467,7 +467,7 @@ func actionRunResultPayload(output ActionOutput) (json.RawMessage, error) {
 	}
 	payload := map[string]any{}
 	if strings.TrimSpace(output.Text) != "" {
-		payload["text"] = output.Text
+		payload[resultTextKey] = output.Text
 	}
 	if strings.TrimSpace(output.SessionID) != "" {
 		payload["session_id"] = output.SessionID

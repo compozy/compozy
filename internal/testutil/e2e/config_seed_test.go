@@ -465,13 +465,16 @@ func TestShortSocketPathUsesTempDirAndAllowsEarlyRemoval(t *testing.T) {
 
 func TestSeedConfigPersistsProviderUsageOverlay(t *testing.T) {
 	t.Parallel()
-	t.Run("Should keep provider usage disabled in a provider-free lab", func(t *testing.T) {
+	t.Run("Should keep provider usage and model downloads disabled in a provider-free lab", func(t *testing.T) {
 		t.Parallel()
 		home := NewHomePaths(t)
 		SeedConfig(
 			t,
 			home,
-			ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) { cfg.ProviderUsage.Enabled = false }},
+			ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
+				cfg.ProviderUsage.Enabled = false
+				cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
+			}},
 		)
 		loaded, err := compozyconfig.LoadForHome(home)
 		if err != nil {
@@ -479,6 +482,9 @@ func TestSeedConfigPersistsProviderUsageOverlay(t *testing.T) {
 		}
 		if loaded.ProviderUsage.Enabled {
 			t.Fatal("provider usage enabled despite the lab configuration")
+		}
+		if loaded.ModelCatalog.Sources.ModelsDev.EffectiveEnabled() {
+			t.Fatal("model catalog downloads enabled despite the lab configuration")
 		}
 	})
 }

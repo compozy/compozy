@@ -9,6 +9,28 @@ import (
 	"strings"
 )
 
+// GetComputerParams carries the path, query, and header parameters.
+type GetComputerParams struct {
+	ID string `url:"id"`
+}
+
+// GetComputer Inspect a computer and its routes
+func (c *Client) GetComputer(ctx context.Context, params GetComputerParams) (*Computer, error) {
+	path := "/api/computers/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out Computer
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetComputerSetupParams carries the path, query, and header parameters.
+type GetComputerSetupParams struct {
+	SetupID string `url:"setup_id"`
+	WaitMs  *int   `url:"wait_ms"`
+}
+
 // GetComputerSetup Read or wait for SSH setup progress
 func (c *Client) GetComputerSetup(ctx context.Context, params GetComputerSetupParams) (*ComputerSetupStatus, error) {
 	path := "/api/computers/setups/{setup_id}"
@@ -404,39 +426,4 @@ type GetHookCatalogParams struct {
 	Event     *string `url:"event"`
 	Source    *string `url:"source"`
 	Mode      *string `url:"mode"`
-}
-
-// GetHookCatalog List the resolved hook catalog
-func (c *Client) GetHookCatalog(ctx context.Context, params GetHookCatalogParams) (*HookCatalogResponse, error) {
-	path := "/api/hooks/catalog"
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Agent != nil {
-		query.Set("agent", *params.Agent)
-	}
-	if params.Event != nil {
-		query.Set("event", *params.Event)
-	}
-	if params.Source != nil {
-		query.Set("source", *params.Source)
-	}
-	if params.Mode != nil {
-		query.Set("mode", *params.Mode)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out HookCatalogResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetHookEventsParams carries the path, query, and header parameters.
-type GetHookEventsParams struct {
-	Family   *string `url:"family"`
-	SyncOnly *bool   `url:"sync_only"`
 }

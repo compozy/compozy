@@ -11,6 +11,46 @@ import (
 	"strings"
 )
 
+// GetMarketplaceCatalogEntryParams carries the path, query, and header parameters.
+type GetMarketplaceCatalogEntryParams struct {
+	Source        *string `url:"source"`
+	EntryID       string  `url:"entry_id"`
+	InstalledName *string `url:"installed_name"`
+	Scope         *string `url:"scope"`
+	Profile       *string `url:"profile"`
+	WorkspaceID   *string `url:"workspace_id"`
+}
+
+// GetMarketplaceCatalogEntry Get a catalog entry or an explicitly selected installed extension
+func (c *Client) GetMarketplaceCatalogEntry(ctx context.Context, params GetMarketplaceCatalogEntryParams) (*MarketplaceEntryResponse, error) {
+	path := "/api/marketplace/entries/{entry_id}"
+	query := url.Values{}
+	if params.Source != nil {
+		query.Set("source", *params.Source)
+	}
+	path = strings.ReplaceAll(path, "{entry_id}", url.PathEscape(params.EntryID))
+	if params.InstalledName != nil {
+		query.Set("installed_name", *params.InstalledName)
+	}
+	if params.Scope != nil {
+		query.Set("scope", *params.Scope)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out MarketplaceEntryResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetMarketplaceSectionsParams carries the path, query, and header parameters.
 type GetMarketplaceSectionsParams struct {
 	Q           *string `url:"q"`
@@ -402,40 +442,6 @@ func (c *Client) GetRuntimeIdentity(ctx context.Context) (*RuntimeIdentityPayloa
 func (c *Client) GetScheduler(ctx context.Context) (*SchedulerStatusResponse, error) {
 	path := "/api/scheduler"
 	var out SchedulerStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetSchedulerBacklogParams carries the path, query, and header parameters.
-type GetSchedulerBacklogParams struct {
-	Limit         *int    `url:"limit"`
-	Scope         *string `url:"scope"`
-	Workspace     *string `url:"workspace"`
-	IncludePaused *bool   `url:"include_paused"`
-}
-
-// GetSchedulerBacklog List queued scheduler backlog rows
-func (c *Client) GetSchedulerBacklog(ctx context.Context, params GetSchedulerBacklogParams) (*SchedulerBacklogResponse, error) {
-	path := "/api/scheduler/backlog"
-	query := url.Values{}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
-	}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.IncludePaused != nil {
-		query.Set("include_paused", strconv.FormatBool(*params.IncludePaused))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SchedulerBacklogResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

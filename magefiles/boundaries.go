@@ -26,6 +26,8 @@ type directImportBoundary struct {
 
 func directImportBoundaries() []directImportBoundary {
 	forbidden := []directImportBoundary{
+		{"internal/api/requestorigin", "internal/api/core"},
+		{"internal/api/requestorigin", "internal/api/httpapi"},
 		{"internal/config", "internal/daemon"},
 		{"internal/acp", "internal/daemon"},
 		{"internal/session", "internal/daemon"},

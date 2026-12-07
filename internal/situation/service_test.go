@@ -132,6 +132,72 @@ func TestRenderPromptProvenanceCacheStability(t *testing.T) {
 	})
 }
 
+// Invariant: the clock section carries the user's zone, offset, and local time beside UTC session
+// timestamps, falls back to UTC for an unloadable zone, renders after provenance, and is absent
+// without a zone source. Owning layer: situation service and prompt renderer.
+func TestContextForSessionReportsUserClock(t *testing.T) {
+	t.Parallel()
+
+	info := &session.Info{
+		ID: "sess-1", AgentName: "coder", Provider: "codex", Type: session.SessionTypeUser,
+		State: session.StateActive, CreatedAt: fixedTime(), UpdatedAt: fixedTime(),
+	}
+	contextFor := func(t *testing.T, timezone func() string) contract.AgentContextPayload {
+		t.Helper()
+		payload, err := NewService(Deps{Now: fixedNow, Timezone: timezone}).ContextForSession(t.Context(), info)
+		if err != nil {
+			t.Fatalf("ContextForSession() error = %v", err)
+		}
+		return payload
+	}
+
+	t.Run("Should report the user zone and local time while keeping UTC timestamps", func(t *testing.T) {
+		t.Parallel()
+
+		payload := contextFor(t, func() string { return "America/Sao_Paulo" })
+		want := contract.AgentClockPayload{
+			Timezone: "America/Sao_Paulo", UTCOffset: "-03:00", Now: "2026-04-26T09:00:00-03:00",
+		}
+		if payload.Clock == nil || *payload.Clock != want {
+			t.Fatalf("Clock = %#v, want %#v", payload.Clock, want)
+		}
+		if payload.Session.CreatedAt.Location() != time.UTC {
+			t.Fatalf("Session.CreatedAt = %s, want UTC", payload.Session.CreatedAt)
+		}
+		rendered, err := RenderPrompt(&payload)
+		if err != nil {
+			t.Fatalf("RenderPrompt() error = %v", err)
+		}
+		assertOrder(t, rendered, []string{`"provenance"`, `"clock": {"timezone":"America/Sao_Paulo"`})
+	})
+
+	t.Run("Should fall back to UTC for an unloadable zone", func(t *testing.T) {
+		t.Parallel()
+
+		payload := contextFor(t, func() string { return "Mars/Olympus" })
+		want := contract.AgentClockPayload{Timezone: "UTC", UTCOffset: "+00:00", Now: "2026-04-26T12:00:00Z"}
+		if payload.Clock == nil || *payload.Clock != want {
+			t.Fatalf("Clock = %#v, want %#v", payload.Clock, want)
+		}
+	})
+
+	t.Run("Should omit the clock without a zone source", func(t *testing.T) {
+		t.Parallel()
+
+		payload := contextFor(t, nil)
+		if payload.Clock != nil {
+			t.Fatalf("Clock = %#v, want nil", payload.Clock)
+		}
+		rendered, err := RenderPrompt(&payload)
+		if err != nil {
+			t.Fatalf("RenderPrompt() error = %v", err)
+		}
+		if strings.Contains(rendered, `"clock"`) {
+			t.Fatalf("RenderPrompt() = %s, want no clock section", rendered)
+		}
+	})
+}
+
 func TestContextForSessionRuntimeIdentity(t *testing.T) {
 	t.Parallel()
 
@@ -1651,6 +1717,25 @@ func (fn workspaceResolverFunc) Resolve(
 	return fn(ctx, idOrPath)
 }
 
+type userWorkspaceResolverStub struct {
+	resolveFn     func(context.Context, string) (workspacepkg.ResolvedWorkspace, error)
+	resolveUserFn func(context.Context, string) (workspacepkg.ResolvedWorkspace, error)
+}
+
+func (s userWorkspaceResolverStub) Resolve(
+	ctx context.Context,
+	idOrPath string,
+) (workspacepkg.ResolvedWorkspace, error) {
+	return s.resolveFn(ctx, idOrPath)
+}
+
+func (s userWorkspaceResolverStub) ResolveUser(
+	ctx context.Context,
+	profileID string,
+) (workspacepkg.ResolvedWorkspace, error) {
+	return s.resolveUserFn(ctx, profileID)
+}
+
 type agentResolverFunc func(string, *workspacepkg.ResolvedWorkspace) (compozyconfig.AgentDef, error)
 
 func (fn agentResolverFunc) ResolveAgent(
@@ -2173,6 +2258,71 @@ func TestCapabilitiesForSession(t *testing.T) {
 			if err != nil || len(result.Capabilities) != 1 || result.Capabilities[0].ID != expected {
 				t.Fatalf("capabilities = %#v, %v", result, err)
 			}
+		}
+	})
+	t.Run("Should resolve user-scope sessions without looking up the home path as a workspace", func(t *testing.T) {
+		t.Parallel()
+		userInfo := &session.Info{
+			ID:        "sess-global-main",
+			ProfileID: store.DefaultProfileID,
+			AgentName: "watcher",
+			Workspace: "/home/operator",
+			Provider:  "codex",
+		}
+		var resolveUserCalls int
+		resolver := userWorkspaceResolverStub{
+			resolveFn: func(_ context.Context, target string) (workspacepkg.ResolvedWorkspace, error) {
+				t.Fatalf("unexpected workspace path lookup %q for user-scope session", target)
+				return workspacepkg.ResolvedWorkspace{}, nil
+			},
+			resolveUserFn: func(_ context.Context, profileID string) (workspacepkg.ResolvedWorkspace, error) {
+				resolveUserCalls++
+				if profileID != store.DefaultProfileID {
+					t.Fatalf("ResolveUser profileID = %q, want %q", profileID, store.DefaultProfileID)
+				}
+				return workspacepkg.ResolvedWorkspace{
+					Scope:       workspacepkg.ScopeUser,
+					ProfileID:   profileID,
+					ProfileName: "default",
+					RootDir:     "/home/operator",
+				}, nil
+			},
+		}
+		service := NewService(Deps{
+			WorkspaceResolver: resolver,
+			AgentResolver: agentResolverFunc(
+				func(name string, resolved *workspacepkg.ResolvedWorkspace) (compozyconfig.AgentDef, error) {
+					if name != "watcher" || resolved == nil || resolved.Scope != workspacepkg.ScopeUser {
+						t.Fatalf("agent resolver got (%q, %#v)", name, resolved)
+					}
+					return compozyconfig.AgentDef{
+						Name: name,
+						Capabilities: &compozyconfig.CapabilityCatalog{
+							Capabilities: []compozyconfig.CapabilityDef{{ID: "watch"}},
+						},
+					}, nil
+				},
+			),
+		})
+		got, err := service.CapabilitiesForSession(t.Context(), userInfo)
+		if err != nil || len(got.Capabilities) != 1 || got.Capabilities[0].ID != "watch" {
+			t.Fatalf("CapabilitiesForSession() = %#v, %v", got, err)
+		}
+		if resolveUserCalls != 1 {
+			t.Fatalf("ResolveUser calls = %d, want 1", resolveUserCalls)
+		}
+
+		// Plain WorkspaceResolver without UserRuntimeResolver also avoids Resolve(home).
+		plainService := NewService(Deps{
+			WorkspaceResolver: workspaceResolverFunc(
+				func(_ context.Context, target string) (workspacepkg.ResolvedWorkspace, error) {
+					t.Fatalf("unexpected Resolve(%q) for user-scope session", target)
+					return workspacepkg.ResolvedWorkspace{}, nil
+				},
+			),
+		})
+		if _, err := plainService.CapabilitiesForSession(t.Context(), userInfo); err != nil {
+			t.Fatalf("plain CapabilitiesForSession() error = %v", err)
 		}
 	})
 	t.Run("Should propagate cancellation and dependency failures", func(t *testing.T) {

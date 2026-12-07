@@ -150,6 +150,22 @@ type SettingsMCPAuthConfigViewPayload struct {
 	Scopes                 []string `json:"scopes,omitempty"`
 }
 
+// SettingsMCPAuthRefreshFailurePayload is the redacted record of a failed MCP OAuth renewal.
+// It carries the token endpoint status and OAuth error code, never tokens or error_description.
+type SettingsMCPAuthRefreshFailurePayload struct {
+	// Class is the bounded failure class, for example invalid_grant, token_endpoint or network.
+	Class string `json:"class"`
+	// HTTPStatus is the token endpoint response status when the endpoint answered.
+	HTTPStatus int `json:"http_status,omitempty"`
+	// OAuthError is the provider's sanitized OAuth error code, including codes outside RFC 6749.
+	OAuthError string `json:"oauth_error,omitempty"`
+	// GrantRejected is true when the provider ended the sign-in and only a new sign-in restores access.
+	GrantRejected bool `json:"grant_rejected"`
+	// Attempts counts consecutive failed renewals of the current grant.
+	Attempts   int       `json:"attempts"`
+	OccurredAt time.Time `json:"occurred_at"`
+}
+
 type SettingsMCPAuthStatusPayload struct {
 	ServerName   string     `json:"server_name"`
 	Owner        string     `json:"owner"`
@@ -167,6 +183,8 @@ type SettingsMCPAuthStatusPayload struct {
 	Refreshable  bool       `json:"refreshable"`
 	TokenPresent bool       `json:"token_present"`
 	Diagnostic   string     `json:"diagnostic,omitempty"`
+	// LastRefreshFailure is the latest failed renewal of the current grant, if any.
+	LastRefreshFailure *SettingsMCPAuthRefreshFailurePayload `json:"last_refresh_failure,omitempty"`
 	// Inherited is true when the requested scope has no own definition and this record belongs
 	// to the broader scope that declares the effective definition and owns its credential.
 	Inherited bool `json:"inherited,omitempty"`

@@ -52,7 +52,7 @@ func (c *daemonClient) sessionReadPath(ctx context.Context, id, suffix string) (
 	if err != nil {
 		return "", err
 	}
-	record, err := c.GetSession(ctx, sessionID)
+	record, err := c.GetSessionForRouting(ctx, sessionID)
 	if err != nil {
 		return "", fmt.Errorf("cli: resolve session %q history owner: %w", sessionID, err)
 	}

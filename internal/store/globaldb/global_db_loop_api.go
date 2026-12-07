@@ -53,11 +53,11 @@ func (g *LoopRepo) ListLoopRuns(
 	}
 	clauses := []store.Clause{
 		store.ReadScopeClause("profile_id", normalized.ReadScope),
-
 		store.StringClause("loop_name", normalized.LoopName),
 		store.StringClause("status", string(normalized.Status)),
 		store.StringClause("origin_kind", normalized.OriginKind),
 		store.StringClause("origin_session_id", normalized.OriginSessionID),
+		store.StringClause("parent_loop_run_id", string(normalized.ParentLoopRunID)),
 		store.TimeClause("created_at", ">=", normalized.CreatedAfter),
 	}
 	where, args := store.BuildClauses(clauses...)
@@ -130,6 +130,7 @@ func (g *LoopRepo) validateLoopRunListPosition(
 		store.StringClause("status", string(query.Status)),
 		store.StringClause("origin_kind", query.OriginKind),
 		store.StringClause("origin_session_id", query.OriginSessionID),
+		store.StringClause("parent_loop_run_id", string(query.ParentLoopRunID)),
 		store.TimeClause("created_at", ">=", query.CreatedAfter),
 		store.StringClause("id", string(query.After.ID)),
 	}
@@ -358,6 +359,7 @@ func normalizeLoopRunListQuery(query looppkg.RunListQuery) (looppkg.RunListQuery
 	normalized.Status = looppkg.Status(strings.TrimSpace(string(query.Status)))
 	normalized.OriginKind = strings.TrimSpace(query.OriginKind)
 	normalized.OriginSessionID = strings.TrimSpace(query.OriginSessionID)
+	normalized.ParentLoopRunID = looppkg.RunID(strings.TrimSpace(string(query.ParentLoopRunID)))
 	normalized.CreatedAfter = query.CreatedAfter.UTC()
 	if err := normalized.ReadScope.Validate(); err != nil {
 		return looppkg.RunListQuery{}, fmt.Errorf("%w: %w", looppkg.ErrValidation, err)

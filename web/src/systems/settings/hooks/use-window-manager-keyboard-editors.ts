@@ -13,7 +13,8 @@ export function useWindowManagerKeyboardEditors(
 ) {
   const bindings = useWindowManagerBindingMutations(
     workspaceId === "" ? null : workspaceId,
-    clientId
+    clientId,
+    section.revision
   );
   const recorder = useWindowManagerShortcutRecorder(section, bindings);
   const globalRecorder = useGlobalShortcutRecorder(section, bindings);

@@ -22,14 +22,22 @@ const MAX_CONTEXT_READS = 64;
 export function useSubagentContextSessions(
   sessions: readonly SessionPayload[],
   revealed: SessionPayload | null | undefined,
-  searching: boolean
+  searching: boolean,
+  archiveShelf = false
 ): readonly SessionPayload[] {
   const queryClient = useQueryClient();
   const loaded = new Map<string, SessionPayload>();
   const deleted = new Set<string>();
   const reads: SubagentContextRequest[] = [];
   for (let hop = 0; hop < MAX_CONTEXT_READS; hop++) {
-    const pending = subagentContextRequests({ sessions, loaded, deleted, revealed, searching });
+    const pending = subagentContextRequests({
+      sessions,
+      loaded,
+      deleted,
+      revealed,
+      searching,
+      archiveShelf,
+    });
     let resolved = false;
     for (const request of pending) {
       reads.push(request);
@@ -57,5 +65,5 @@ export function useSubagentContextSessions(
       sessionDetailOptions(request.workspaceId, request.sessionId, request.computerId)
     ),
   });
-  return withSubagentContext({ sessions, loaded, deleted, revealed, searching });
+  return withSubagentContext({ sessions, loaded, deleted, revealed, searching, archiveShelf });
 }

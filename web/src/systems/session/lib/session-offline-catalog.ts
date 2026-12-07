@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
+import { sessionCatalogPageRows } from "./session-catalog-ancestors";
 import { sessionKeys } from "./query-keys";
 import { matchesOfflineSessionQuery } from "./session-list-computer-filter";
 import { normalizeSessionListFilters } from "./session-list-query";
@@ -12,13 +13,14 @@ function extractCachedSessions(data: unknown): readonly SessionPayload[] {
   if (!data || typeof data !== "object") return [];
   const candidate = data as {
     pages?: readonly SessionCatalogPageResponse[];
-    sessions?: readonly SessionPayload[];
+    sessions?: SessionPayload[];
+    ancestors?: SessionCatalogPageResponse["ancestors"];
   };
   if (Array.isArray(candidate.pages)) {
-    return candidate.pages.flatMap(page => page.sessions);
+    return candidate.pages.flatMap(sessionCatalogPageRows);
   }
   if (Array.isArray(candidate.sessions)) {
-    return candidate.sessions;
+    return sessionCatalogPageRows({ sessions: candidate.sessions, ancestors: candidate.ancestors });
   }
   return [];
 }
@@ -85,6 +87,7 @@ function compatibleOfflinePopulation(cached: SessionListFilters, wanted: Session
     sort: _sort,
     limit: _limit,
     include_health: _health,
+    include_ancestors: _ancestors,
     skip_total: _total,
     workspace_id: _workspace,
     workspace_ids: _workspaces,

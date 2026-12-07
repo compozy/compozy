@@ -9,6 +9,25 @@ import (
 	"strings"
 )
 
+// ContinueSession Continue a session with another agent, runtime, or declared route
+func (c *Client) ContinueSession(ctx context.Context, params ContinueSessionParams, body ContinueSessionRequest) (*SessionDeriveResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/continue"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionDeriveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ControlTerminalRecordingParams carries the path, query, and header parameters.
 type ControlTerminalRecordingParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -422,21 +441,4 @@ func (c *Client) DecideAccountApproval(ctx context.Context, params DecideAccount
 		return nil, err
 	}
 	return &out, nil
-}
-
-// DeleteAccount Start account deletion and sign out
-func (c *Client) DeleteAccount(ctx context.Context, body AccountDeleteRequest) (*AccountDeleteResponse, error) {
-	path := "/api/account"
-	var out AccountDeleteResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteAgentParams carries the path, query, and header parameters.
-type DeleteAgentParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
 }

@@ -102,6 +102,24 @@ describe("session tree batch execution", () => {
     expect(retry.every(result => result.status === "done")).toBe(true);
   });
 
+  // Invariant: a later run over earlier receipts gives a target new to it its own receipt, so
+  // its outcome reaches progress, selection feedback and totals (a mixed delete's second pass).
+  it("adds a receipt for a target the previous receipts do not hold", async () => {
+    const results = await runSessionBatch({
+      action: "delete",
+      ids: ["deferred"],
+      previous: [{ id: "first", status: "done" }],
+      onProgress: () => {},
+      execute: async () => {
+        throw new Error("locked");
+      },
+    });
+    expect(results).toEqual([
+      { id: "first", status: "done" },
+      { id: "deferred", status: "failed", error: "locked" },
+    ]);
+  });
+
   it("serializes a fork and its child using their inherited daemon root", async () => {
     const sessions = [
       row("fork", {

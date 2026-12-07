@@ -9,6 +9,40 @@ import (
 	"strings"
 )
 
+// GetSchedulerBacklogParams carries the path, query, and header parameters.
+type GetSchedulerBacklogParams struct {
+	Limit         *int    `url:"limit"`
+	Scope         *string `url:"scope"`
+	Workspace     *string `url:"workspace"`
+	IncludePaused *bool   `url:"include_paused"`
+}
+
+// GetSchedulerBacklog List queued scheduler backlog rows
+func (c *Client) GetSchedulerBacklog(ctx context.Context, params GetSchedulerBacklogParams) (*SchedulerBacklogResponse, error) {
+	path := "/api/scheduler/backlog"
+	query := url.Values{}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Scope != nil {
+		query.Set("scope", *params.Scope)
+	}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.IncludePaused != nil {
+		query.Set("include_paused", strconv.FormatBool(*params.IncludePaused))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SchedulerBacklogResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetSessionParams carries the path, query, and header parameters.
 type GetSessionParams struct {
 	WorkspaceID   string  `url:"workspace_id"`
@@ -55,10 +89,11 @@ func (c *Client) GetSessionAttentionSummary(ctx context.Context) (*SessionAttent
 
 // GetSessionByIDParams carries the path, query, and header parameters.
 type GetSessionByIDParams struct {
-	SessionID     string  `url:"session_id"`
-	IncludeHealth *bool   `url:"include_health"`
-	Profile       *string `url:"profile"`
-	AllProfiles   *bool   `url:"all_profiles"`
+	SessionID      string  `url:"session_id"`
+	IncludeHealth  *bool   `url:"include_health"`
+	SkipMcpSummary *bool   `url:"skip_mcp_summary"`
+	Profile        *string `url:"profile"`
+	AllProfiles    *bool   `url:"all_profiles"`
 }
 
 // GetSessionByID Get one session snapshot by id
@@ -68,6 +103,9 @@ func (c *Client) GetSessionByID(ctx context.Context, params GetSessionByIDParams
 	query := url.Values{}
 	if params.IncludeHealth != nil {
 		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
+	}
+	if params.SkipMcpSummary != nil {
+		query.Set("skip_mcp_summary", strconv.FormatBool(*params.SkipMcpSummary))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -405,40 +443,4 @@ type GetSessionInheritedTranscriptParams struct {
 	BeforeSequence *int64  `url:"before_sequence"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
-}
-
-// GetSessionInheritedTranscript Get a bounded page of a derived session's source transcript through the derive cut
-func (c *Client) GetSessionInheritedTranscript(ctx context.Context, params GetSessionInheritedTranscriptParams) (*SessionTranscriptResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/inherited"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.BeforeSequence != nil {
-		query.Set("before_sequence", strconv.FormatInt(*params.BeforeSequence, 10))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionTranscriptResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetSessionMCPParams carries the path, query, and header parameters.
-type GetSessionMCPParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

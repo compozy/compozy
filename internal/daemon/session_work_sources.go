@@ -24,6 +24,31 @@ type sessionWorkSources struct {
 	now     func() time.Time
 }
 
+type workStatusCacheKey struct{ id string }
+type workStatusCacheValue struct {
+	info *session.Info
+	err  error
+}
+
+type workLoopCacheKey struct{ id string }
+type workLoopCacheValue struct {
+	rows []looppkg.SessionWork
+	err  error
+}
+
+func (s sessionWorkSources) cachedSessionStatus(ctx context.Context, id string) (*session.Info, error) {
+	cache := session.WorkInspectionCacheFromContext(ctx)
+	key := workStatusCacheKey{id: id}
+	if raw, ok := cache.Get(key); ok {
+		if cached, valid := raw.(workStatusCacheValue); valid {
+			return cached.info, cached.err
+		}
+	}
+	info, err := storedSessionStatus(ctx, s.manager, id)
+	cache.Set(key, workStatusCacheValue{info: info, err: err})
+	return info, err
+}
+
 func (s sessionWorkSources) tools(ctx context.Context, id string) ([]session.WorkSignal, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -43,7 +68,7 @@ func (s sessionWorkSources) tools(ctx context.Context, id string) ([]session.Wor
 }
 
 func (s sessionWorkSources) children(ctx context.Context, id string) ([]session.WorkSignal, error) {
-	parent, err := storedSessionStatus(ctx, s.manager, id)
+	parent, err := s.cachedSessionStatus(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +179,7 @@ func (s sessionWorkSources) leases(ctx context.Context, id string) ([]session.Wo
 	if s.state.tasks == nil {
 		return nil, errors.New("task store is unavailable")
 	}
-	info, err := storedSessionStatus(ctx, s.manager, id)
+	info, err := s.cachedSessionStatus(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -181,19 +206,35 @@ func (s sessionWorkSources) leases(ctx context.Context, id string) ([]session.Wo
 }
 
 func (s sessionWorkSources) loopWork(ctx context.Context, id string) ([]looppkg.SessionWork, error) {
+	cache := session.WorkInspectionCacheFromContext(ctx)
+	key := workLoopCacheKey{id: id}
+	if raw, ok := cache.Get(key); ok {
+		if cached, valid := raw.(workLoopCacheValue); valid {
+			return cached.rows, cached.err
+		}
+	}
 	reader, ok := s.state.registry.(sessionLoopWorkReader)
 	if !ok {
 		return nil, errors.New("loop work store is unavailable")
 	}
-	info, err := storedSessionStatus(ctx, s.manager, id)
+	info, err := s.cachedSessionStatus(ctx, id)
 	if err != nil {
+		cache.Set(key, workLoopCacheValue{err: err})
 		return nil, err
 	}
 	var judgeRunID looppkg.RunID
 	if s.state.tasks != nil && s.state.tasks.loopJudges != nil {
 		judgeRunID = s.state.tasks.loopJudges.executions.loopRunForSession(id)
 	}
-	return reader.ListSessionLoopWork(ctx, store.ReadScope{ProfileID: info.ProfileID}, info.WorkspaceID, id, judgeRunID)
+	rows, err := reader.ListSessionLoopWork(
+		ctx,
+		store.ReadScope{ProfileID: info.ProfileID},
+		info.WorkspaceID,
+		id,
+		judgeRunID,
+	)
+	cache.Set(key, workLoopCacheValue{rows: rows, err: err})
+	return rows, err
 }
 
 // loops projects durable Loop work, omitting quiet paused or watching Runs that require no attention.

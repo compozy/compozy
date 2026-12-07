@@ -46,20 +46,79 @@ func exactRedactStringWithSecrets(value string, secrets []string) string {
 		return ""
 	}
 
-	redacted := authorizationHeaderPattern.ReplaceAllStringFunc(value, redactAuthorizationHeader)
-	redacted = bearerTokenPattern.ReplaceAllString(redacted, "Bearer "+Marker)
-	redacted = ClaimTokens(redacted)
-	redacted = gatewaySecretPattern.ReplaceAllString(redacted, "${1}"+Marker)
-	redacted = urlUserinfoPattern.ReplaceAllString(redacted, "${1}"+Marker+"@")
-	redacted = quotedAssignmentPattern.ReplaceAllStringFunc(redacted, redactQuotedAssignment)
-	// Every assignment requires one of these separators. Avoid scanning long
-	// unstructured output for a key when the pattern cannot possibly match.
-	if strings.ContainsAny(redacted, ":=") {
+	// Each guard is a required literal or delimiter in the expression it protects.
+	redacted := value
+	hasColonOrEqual := strings.ContainsAny(redacted, ":=")
+	if hasColonOrEqual && containsASCIIFold(redacted, "authorization") {
+		redacted = authorizationHeaderPattern.ReplaceAllStringFunc(redacted, redactAuthorizationHeader)
+	}
+	if containsASCIIFold(redacted, "bearer") && strings.ContainsAny(redacted, " \t\n\f\r") {
+		redacted = bearerTokenPattern.ReplaceAllString(redacted, "Bearer "+Marker)
+	}
+	if strings.IndexByte(redacted, '_') >= 0 {
+		if containsASCIIFold(redacted, "compozy_claim_") {
+			redacted = ClaimTokens(redacted)
+		}
+		if containsASCIIFold(redacted, "cpz_gw") {
+			redacted = gatewaySecretPattern.ReplaceAllString(redacted, "${1}"+Marker)
+		}
+	}
+	if strings.Contains(redacted, "://") {
+		redacted = urlUserinfoPattern.ReplaceAllString(redacted, "${1}"+Marker+"@")
+	}
+	if hasColonOrEqual {
+		if strings.ContainsAny(redacted, `"'`) {
+			redacted = quotedAssignmentPattern.ReplaceAllStringFunc(redacted, redactQuotedAssignment)
+		}
 		redacted = assignmentPattern.ReplaceAllStringFunc(redacted, redactAssignment)
 	}
-	redacted = shellFlagPattern.ReplaceAllStringFunc(redacted, redactShellFlag)
-	redacted = secretReferencePattern.ReplaceAllString(redacted, Marker)
+	if strings.Contains(redacted, "--") {
+		redacted = shellFlagPattern.ReplaceAllStringFunc(redacted, redactShellFlag)
+	}
+	if strings.IndexByte(redacted, ':') >= 0 &&
+		(containsASCIIFold(redacted, "env:") || containsASCIIFold(redacted, "vault:")) {
+		redacted = secretReferencePattern.ReplaceAllString(redacted, Marker)
+	}
 	return replaceRegisteredSecrets(redacted, secrets)
+}
+
+// containsASCIIFold reports whether value contains the lowercase ASCII substring lowerSub,
+// comparing ASCII letters case-insensitively without allocating.
+func containsASCIIFold(value string, lowerSub string) bool {
+	n := len(lowerSub)
+	if n == 0 {
+		return true
+	}
+	if len(value) < n {
+		return false
+	}
+	firstLower := lowerSub[0]
+	firstUpper := firstLower
+	if firstLower >= 'a' && firstLower <= 'z' {
+		firstUpper = firstLower - ('a' - 'A')
+	}
+	limit := len(value) - n
+	for i := 0; i <= limit; i++ {
+		c := value[i]
+		if c != firstLower && c != firstUpper {
+			continue
+		}
+		matched := true
+		for j := 1; j < n; j++ {
+			vc := value[i+j]
+			if vc >= 'A' && vc <= 'Z' {
+				vc += 'a' - 'A'
+			}
+			if vc != lowerSub[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
 }
 
 func replaceRegisteredSecrets(value string, secrets []string) string {
@@ -135,6 +194,9 @@ func rangeInsideRedactionMarker(start int, end int, ranges []redactionMarkerRang
 
 // ClaimTokens removes raw task-claim bearer tokens without applying other redaction rules.
 func ClaimTokens(value string) string {
+	if !containsASCIIFold(value, "compozy_claim_") {
+		return value
+	}
 	return claimTokenPattern.ReplaceAllString(value, "compozy_claim_"+Marker)
 }
 

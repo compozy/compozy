@@ -77,8 +77,16 @@ function SessionListThreadView({
   // never folds away while the operator is viewing it (nav VC-02).
   const foldable = childSessions.filter(child => !isSubagentSession(child));
   const revealed = childSessions.filter(isSubagentSession);
+  // A child's listed parent is the root or another row of this thread.
+  const parentArchived = (child: SessionPayload) => {
+    const parentId = child.lineage?.parent_session_id;
+    const parent =
+      parentId === session.id ? session : childSessions.find(other => other.id === parentId);
+    return parent !== undefined && parent.archived_at !== null;
+  };
   const branch = (
     <SessionListBranchRow
+      selection={selection}
       session={session}
       childSessions={foldable}
       selectedIds={selection?.selectedIds}
@@ -113,6 +121,7 @@ function SessionListThreadView({
         return (
           <TreeBranchNode key={sessionRowKeyFor(child)}>
             <SessionListBranchRow
+              selection={selection}
               session={child}
               childSessions={[]}
               collapsed
@@ -128,6 +137,7 @@ function SessionListThreadView({
                   // A child in its root's profile repeats nothing; only a different owner is tagged.
                   owner={childOwner && childOwner.id !== owner?.id ? childOwner : undefined}
                   inheritsProject={(child.workspace_id ?? "") === (session.workspace_id ?? "")}
+                  parentArchived={parentArchived(child)}
                   current={sessionRowKeyFor(child) === currentSessionId}
                   onSelect={() => onSelectSession(child)}
                   selection={selection}
@@ -154,6 +164,7 @@ function SessionListThreadView({
           {revealed.map(child => (
             <TreeBranchNode key={sessionRowKeyFor(child)}>
               <SessionListBranchRow
+                selection={selection}
                 session={child}
                 childSessions={[]}
                 collapsed
@@ -167,6 +178,7 @@ function SessionListThreadView({
                     {...layoutFor?.(child)}
                     session={child}
                     inheritsProject={(child.workspace_id ?? "") === (session.workspace_id ?? "")}
+                    parentArchived={parentArchived(child)}
                     current={sessionRowKeyFor(child) === currentSessionId}
                     onSelect={() => onSelectSession(child)}
                     selection={selection}
@@ -239,10 +251,13 @@ function SessionListBranchRow({
   row,
   childRow,
   selectedIds,
+  selection,
 }: {
   session: SessionPayload;
   childSessions: readonly SessionPayload[];
   selectedIds?: ReadonlySet<string>;
+  /** The list's bulk selection, which delegated subagent rows join. */
+  selection?: SessionRowSelection;
   collapsed: boolean;
   subagentThreads: SessionSubagentFolds;
   onThreadBranchChange: SessionThreadBranchChange;
@@ -287,6 +302,8 @@ function SessionListBranchRow({
           currentSessionId={currentSessionId}
           onSelectSession={onSelectSession}
           testIdPrefix={testIdPrefix}
+          selection={selection}
+          parentArchived={Boolean(session.archived_at)}
         />
       </TreeBranch>
     );

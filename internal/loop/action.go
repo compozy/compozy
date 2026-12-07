@@ -12,16 +12,18 @@ import (
 )
 
 type actionRegistryConfig struct {
-	runtime        tools.Registry
-	runAgent       ActionExecutor
-	runLoop        ActionExecutor
-	transform      ActionExecutor
-	goal           ActionExecutor
-	sessionBinder  ActionSessionBinder
-	loopStarter    ActionLoopStarter
-	eventReader    ActionEventRangeReader
-	toolWorkspace  ActionToolWorkspaceRootResolver
-	maxResultBytes int64
+	runtime                 tools.Registry
+	runAgent                ActionExecutor
+	runLoop                 ActionExecutor
+	transform               ActionExecutor
+	goal                    ActionExecutor
+	sessionBinder           ActionSessionBinder
+	subagentAwaiter         ActionSubagentAwaiter
+	subagentAwaiterResolver ActionSubagentAwaiterResolver
+	loopStarter             ActionLoopStarter
+	eventReader             ActionEventRangeReader
+	toolWorkspace           ActionToolWorkspaceRootResolver
+	maxResultBytes          int64
 }
 
 // ActionRegistryOption configures the loop action registry.
@@ -59,6 +61,23 @@ func WithActionGoalExecutor(executor ActionExecutor) ActionRegistryOption {
 func WithActionSessionBinder(binder ActionSessionBinder) ActionRegistryOption {
 	return func(cfg *actionRegistryConfig) {
 		cfg.sessionBinder = binder
+	}
+}
+
+// WithActionSubagentAwaiter wires host-mediated subagent observation for run-agent.
+func WithActionSubagentAwaiter(awaiter ActionSubagentAwaiter) ActionRegistryOption {
+	return func(cfg *actionRegistryConfig) {
+		cfg.subagentAwaiter = awaiter
+	}
+}
+
+// ActionSubagentAwaiterResolver resolves host-mediated subagent observation when a run starts.
+type ActionSubagentAwaiterResolver func() ActionSubagentAwaiter
+
+// WithActionSubagentAwaiterResolver wires subagent observation that becomes available after registry boot.
+func WithActionSubagentAwaiterResolver(resolver ActionSubagentAwaiterResolver) ActionRegistryOption {
+	return func(cfg *actionRegistryConfig) {
+		cfg.subagentAwaiterResolver = resolver
 	}
 }
 
@@ -137,7 +156,11 @@ func NewActionRegistry(runtime tools.Registry, opts ...ActionRegistryOption) (*A
 		cfg.runLoop = &RunLoopActionExecutor{starter: cfg.loopStarter}
 	}
 	if cfg.runAgent == nil {
-		cfg.runAgent = &RunAgentActionExecutor{binder: cfg.sessionBinder}
+		cfg.runAgent = &RunAgentActionExecutor{
+			binder:                  cfg.sessionBinder,
+			subagentAwaiter:         cfg.subagentAwaiter,
+			subagentAwaiterResolver: cfg.subagentAwaiterResolver,
+		}
 	}
 	return &ActionRegistry{
 		runtime:        runtime,

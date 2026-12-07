@@ -25,6 +25,7 @@ const (
 	HostAPIMethodConversationsDay         = extensionprotocol.HostAPIMethodConversationsDay
 	HostAPIMethodObserveHealth            = extensionprotocol.HostAPIMethodObserveHealth
 	HostAPIMethodListLogs                 = extensionprotocol.HostAPIMethodListLogs
+	HostAPIMethodLoopsUsage               = extensionprotocol.HostAPIMethodLoopsUsage
 	HostAPIMethodSkillsList               = extensionprotocol.HostAPIMethodSkillsList
 	HostAPIMethodModelsList               = extensionprotocol.HostAPIMethodModelsList
 	HostAPIMethodModelsRefresh            = extensionprotocol.HostAPIMethodModelsRefresh

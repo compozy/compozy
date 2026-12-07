@@ -23,6 +23,7 @@ const (
 	HostAPIMethodConversationsDay         HostAPIMethod = "conversations/day"
 	HostAPIMethodObserveHealth            HostAPIMethod = "observe/health"
 	HostAPIMethodListLogs                 HostAPIMethod = "logs/list"
+	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"
 	HostAPIMethodSkillsList               HostAPIMethod = "skills/list"
 	HostAPIMethodModelsList               HostAPIMethod = "models/list"
 	HostAPIMethodModelsRefresh            HostAPIMethod = "models/refresh"
@@ -102,6 +103,7 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodConversationsDay,
 	HostAPIMethodObserveHealth,
 	HostAPIMethodListLogs,
+	HostAPIMethodLoopsUsage,
 	HostAPIMethodSkillsList,
 	HostAPIMethodModelsList,
 	HostAPIMethodModelsRefresh,

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // PermissionIntent distinguishes live scope inheritance from an authored list.
@@ -49,35 +51,61 @@ func NormalizeSessionPermissionPolicy(policy SessionPermissionPolicy) SessionPer
 	}
 }
 
+// normalizeSessionPermissionPolicyInPlace normalizes freshly decoded policy slices without cloning canonical lists.
+func normalizeSessionPermissionPolicyInPlace(policy SessionPermissionPolicy) SessionPermissionPolicy {
+	if policy.AncestorMCPCeiling != nil {
+		normalized := normalizePolicyAtomsInPlace(*policy.AncestorMCPCeiling)
+		policy.AncestorMCPCeiling = &normalized
+	}
+	policy.Tools = normalizePolicyAtomsInPlace(policy.Tools)
+	policy.Skills = normalizePolicyAtomsInPlace(policy.Skills)
+	policy.MCPServers = normalizePolicyAtomsInPlace(policy.MCPServers)
+	policy.WorkspacePaths = normalizePolicyAtomsInPlace(policy.WorkspacePaths)
+	return policy
+}
+
 func validateSessionPermissionPolicy(policy SessionPermissionPolicy) error {
-	for _, mode := range []PermissionIntent{policy.MCPServersMode, policy.ToolsMode} {
-		if mode != "" && mode != PermissionInherit && mode != PermissionList {
-			return fmt.Errorf("store: invalid permission intent %q", mode)
+	if err := validatePermissionIntent(policy.MCPServersMode); err != nil {
+		return err
+	}
+	if err := validatePermissionIntent(policy.ToolsMode); err != nil {
+		return err
+	}
+	for idx, value := range policy.Tools {
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("store: session permission policy tools contains an empty atom")
+		}
+		if err := validateCanonicalToolIDAtom(value); err != nil {
+			return fmt.Errorf(
+				"store: session permission policy tools[%d] must be canonical ToolID: %w",
+				idx,
+				err,
+			)
 		}
 	}
-	checks := []struct {
-		name   string
-		values []string
-	}{
-		{name: "tools", values: policy.Tools},
-		{name: "skills", values: policy.Skills},
-		{name: "mcp_servers", values: policy.MCPServers},
-		{name: "workspace_paths", values: policy.WorkspacePaths},
+	if err := validateNonEmptyPolicyAtoms("skills", policy.Skills); err != nil {
+		return err
 	}
-	for _, check := range checks {
-		for idx, value := range check.values {
-			if strings.TrimSpace(value) == "" {
-				return fmt.Errorf("store: session permission policy %s contains an empty atom", check.name)
-			}
-			if check.name == "tools" {
-				if err := validateCanonicalToolIDAtom(value); err != nil {
-					return fmt.Errorf(
-						"store: session permission policy tools[%d] must be canonical ToolID: %w",
-						idx,
-						err,
-					)
-				}
-			}
+	if err := validateNonEmptyPolicyAtoms("mcp_servers", policy.MCPServers); err != nil {
+		return err
+	}
+	if err := validateNonEmptyPolicyAtoms("workspace_paths", policy.WorkspacePaths); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validatePermissionIntent(mode PermissionIntent) error {
+	if mode != "" && mode != PermissionInherit && mode != PermissionList {
+		return fmt.Errorf("store: invalid permission intent %q", mode)
+	}
+	return nil
+}
+
+func validateNonEmptyPolicyAtoms(name string, values []string) error {
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("store: session permission policy %s contains an empty atom", name)
 		}
 	}
 	return nil
@@ -107,49 +135,123 @@ func ValidateChildSessionToolSubset(parent SessionPermissionPolicy, child Sessio
 }
 
 func validateCanonicalToolIDAtom(value string) error {
-	switch {
-	case value == "":
+	n := len(value)
+	if n == 0 {
 		return fmt.Errorf("id is required")
-	case !strings.Contains(value, "__"):
-		return fmt.Errorf("id must include canonical namespace separator")
-	case len(value) > 64:
-		return fmt.Errorf("id exceeds 64 characters")
-	case strings.Contains(value, "___"):
-		return fmt.Errorf("reserved separator is ambiguous")
 	}
-	for segment := range strings.SplitSeq(value, "__") {
-		if segment == "" {
-			return fmt.Errorf("id contains an empty segment")
-		}
-		if strings.HasPrefix(segment, "_") || strings.HasSuffix(segment, "_") {
-			return fmt.Errorf("segment uses reserved underscore boundary")
-		}
-		for i, r := range segment {
-			if i == 0 {
-				if r < 'a' || r > 'z' {
-					return fmt.Errorf("segment must start with a lowercase letter")
-				}
-				continue
+	if n > 64 {
+		return fmt.Errorf("id exceeds 64 characters")
+	}
+	// Single-pass ASCII validation matching the exact canonical ToolID segment rules.
+	hasSeparator := false
+	segStart := 0
+	for i := 0; i < n; {
+		if value[i] == '_' && i+1 < n && value[i+1] == '_' {
+			if i+2 < n && value[i+2] == '_' {
+				return fmt.Errorf("reserved separator is ambiguous")
 			}
-			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
-				continue
+			if err := validateToolIDSegment(value[segStart:i]); err != nil {
+				return err
 			}
-			return fmt.Errorf("segment contains an unsupported character")
+			hasSeparator = true
+			i += 2
+			segStart = i
+			continue
 		}
+		i++
+	}
+	if !hasSeparator {
+		return fmt.Errorf("id must include canonical namespace separator")
+	}
+	return validateToolIDSegment(value[segStart:n])
+}
+
+func validateToolIDSegment(segment string) error {
+	if segment == "" {
+		return fmt.Errorf("id contains an empty segment")
+	}
+	if segment[0] == '_' || segment[len(segment)-1] == '_' {
+		return fmt.Errorf("segment uses reserved underscore boundary")
+	}
+	if segment[0] < 'a' || segment[0] > 'z' {
+		return fmt.Errorf("segment must start with a lowercase letter")
+	}
+	for i := 1; i < len(segment); i++ {
+		c := segment[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' {
+			continue
+		}
+		return fmt.Errorf("segment contains an unsupported character")
 	}
 	return nil
 }
 
+func hasEdgeWhitespace(value string) bool {
+	if value == "" {
+		return false
+	}
+	first := value[0]
+	if first <= ' ' {
+		return first == ' ' || first == '\t' || first == '\n' || first == '\r' || first == '\v' || first == '\f'
+	}
+	if first >= utf8.RuneSelf {
+		r, _ := utf8.DecodeRuneInString(value)
+		if unicode.IsSpace(r) {
+			return true
+		}
+	}
+	last := value[len(value)-1]
+	if last <= ' ' {
+		return last == ' ' || last == '\t' || last == '\n' || last == '\r' || last == '\v' || last == '\f'
+	}
+	if last >= utf8.RuneSelf {
+		r, _ := utf8.DecodeLastRuneInString(value)
+		if unicode.IsSpace(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCanonicalPolicyAtoms(values []string) bool {
+	for i, value := range values {
+		if hasEdgeWhitespace(value) {
+			return false
+		}
+		if i > 0 && values[i-1] >= value {
+			return false
+		}
+	}
+	return true
+}
+
 func normalizePolicyAtoms(values []string) []string {
-	if values == nil {
+	if len(values) == 0 {
 		return []string{}
 	}
-	normalized := make([]string, 0, len(values))
-	for _, value := range values {
-		normalized = append(normalized, strings.TrimSpace(value))
+	if isCanonicalPolicyAtoms(values) {
+		return slices.Clone(values)
+	}
+	normalized := make([]string, len(values))
+	for i, value := range values {
+		normalized[i] = strings.TrimSpace(value)
 	}
 	slices.Sort(normalized)
 	return slices.Compact(normalized)
+}
+
+func normalizePolicyAtomsInPlace(values []string) []string {
+	if len(values) == 0 {
+		return []string{}
+	}
+	if isCanonicalPolicyAtoms(values) {
+		return values
+	}
+	for i, value := range values {
+		values[i] = strings.TrimSpace(value)
+	}
+	slices.Sort(values)
+	return slices.Compact(values)
 }
 
 // EncodeSessionPermissionPolicy marshals normalized permission policy metadata.
@@ -167,17 +269,23 @@ func EncodeSessionPermissionPolicy(policy SessionPermissionPolicy) (string, erro
 
 // DecodeSessionPermissionPolicy unmarshals permission policy metadata from the global session catalog.
 func DecodeSessionPermissionPolicy(raw string) (SessionPermissionPolicy, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return NormalizeSessionPermissionPolicy(SessionPermissionPolicy{}), nil
+	policy, err := parseSessionPermissionPolicy(raw)
+	if err != nil {
+		return SessionPermissionPolicy{}, err
 	}
-	var policy SessionPermissionPolicy
-	if err := json.Unmarshal([]byte(trimmed), &policy); err != nil {
-		return SessionPermissionPolicy{}, fmt.Errorf("store: parse session permission policy json: %w", err)
-	}
-	normalized := NormalizeSessionPermissionPolicy(policy)
+	normalized := normalizeSessionPermissionPolicyInPlace(policy)
 	if err := validateSessionPermissionPolicy(normalized); err != nil {
 		return SessionPermissionPolicy{}, err
 	}
 	return normalized, nil
+}
+
+func parseSessionPermissionPolicy(raw string) (SessionPermissionPolicy, error) {
+	var policy SessionPermissionPolicy
+	if trimmed := strings.TrimSpace(raw); trimmed != "" {
+		if err := json.Unmarshal([]byte(trimmed), &policy); err != nil {
+			return SessionPermissionPolicy{}, fmt.Errorf("store: parse session permission policy json: %w", err)
+		}
+	}
+	return policy, nil
 }

@@ -1437,6 +1437,172 @@ func TestLinterShouldWarnForUnknownOutputSchemaReferences(t *testing.T) {
 		linter := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{}))
 		requireLintWarning(t, linter.Lint(def), refs.CodeUnresolvablePath)
 	})
+
+	t.Run("Should expose default await aggregate references without an authored schema", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		delete(agent.Params, "output_schema")
+		agent.Params["await_subagents"] = true
+		def.Graph.Nodes = append(def.Graph.Nodes, dsl.Node{
+			ID: "after_agent", Class: dsl.NodeClassAction, Kind: string(dsl.ActionRunAgent),
+			Params: dsl.NodeParams{
+				"agent": "codex",
+				"prompt": "Wait: {{ .nodes.agent.output.text }} ({{ .nodes.agent.output.tokens_used }}) " +
+					"{{ .nodes.agent.output.subagents_complete }}",
+			},
+		})
+		def.Graph.Edges = append(def.Graph.Edges, dsl.Edge{From: "agent", To: "after_agent"})
+
+		diagnostics := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def)
+		for _, diagnostic := range diagnostics {
+			if diagnostic.Severity == loop.SeverityError {
+				t.Fatalf("Lint() emitted blocking error: %#v", diagnostics)
+			}
+			if diagnostic.Severity == loop.SeverityWarning && diagnostic.Code == refs.CodeUnresolvablePath {
+				t.Fatalf("Lint() = %#v, want aggregate reference to resolve", diagnostics)
+			}
+		}
+	})
+
+	t.Run("Should reject authored await aggregate keys", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"subagents": map[string]any{"type": "array"}},
+		}
+		diagnostics := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def)
+		requireLintMessageContains(t, diagnostics, refs.CodeUnresolvablePath, "reserved await-subagents field")
+	})
+
+	t.Run("Should preserve an authored text object schema", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"text": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"summary": map[string]any{"type": "string"},
+					},
+				},
+			},
+		}
+		def.Graph.Nodes = append(def.Graph.Nodes, dsl.Node{
+			ID: "after_agent", Class: dsl.NodeClassAction, Kind: string(dsl.ActionRunAgent),
+			Params: dsl.NodeParams{
+				"agent": "codex", "prompt": "Use {{ .nodes.agent.output.text.summary }}",
+			},
+		})
+		def.Graph.Edges = append(def.Graph.Edges, dsl.Edge{From: "agent", To: "after_agent"})
+
+		for _, diagnostic := range loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def) {
+			if diagnostic.Severity == loop.SeverityError ||
+				(diagnostic.Severity == loop.SeverityWarning && diagnostic.Code == refs.CodeUnresolvablePath) {
+				t.Fatalf("Lint() = %#v, want authored text.summary reference to resolve", diagnostic)
+			}
+		}
+	})
+
+	t.Run("Should not advertise tokens used when authored output omits it", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"summary": map[string]any{"type": "string"},
+			},
+		}
+		def.Graph.Nodes = append(def.Graph.Nodes, dsl.Node{
+			ID: "after_agent", Class: dsl.NodeClassAction, Kind: string(dsl.ActionRunAgent),
+			Params: dsl.NodeParams{
+				"agent": "codex", "prompt": "Use {{ .nodes.agent.output.tokens_used }}",
+			},
+		})
+		def.Graph.Edges = append(def.Graph.Edges, dsl.Edge{From: "agent", To: "after_agent"})
+
+		requireLintWarning(
+			t,
+			loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def),
+			refs.CodeUnresolvablePath,
+		)
+	})
+
+	t.Run("Should accept an awaited object root expressed through allOf", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"allOf": []any{
+				map[string]any{
+					"type":       "object",
+					"properties": map[string]any{"summary": map[string]any{"type": "string"}},
+				},
+			},
+		}
+
+		for _, diagnostic := range loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def) {
+			if diagnostic.Severity == loop.SeverityError {
+				t.Fatalf("Lint() = %#v, want an allOf object root to pass", diagnostic)
+			}
+		}
+	})
+
+	t.Run("Should reject an awaited null-only root", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{"type": "null"}
+
+		diagnostics := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def)
+		requireLintDiagnostic(t, diagnostics, refs.CodeUnresolvablePath, loop.SeverityError)
+	})
+
+	t.Run("Should reject a oneOf union that cannot be an object", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"oneOf": []any{map[string]any{"type": "array"}},
+		}
+
+		diagnostics := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def)
+		requireLintDiagnostic(t, diagnostics, refs.CodeUnresolvablePath, loop.SeverityError)
+	})
+
+	t.Run("Should reject an awaited array output schema", func(t *testing.T) {
+		t.Parallel()
+
+		def := validDefinition()
+		agent := requireNode(t, &def, "agent")
+		agent.Params["await_subagents"] = true
+		agent.Params["output_schema"] = map[string]any{
+			"type":  "array",
+			"items": map[string]any{"type": "string"},
+		}
+
+		diagnostics := loop.NewLinter(loop.WithToolSchemaSource(fakeToolSchemas{})).Lint(def)
+		requireLintDiagnostic(t, diagnostics, refs.CodeUnresolvablePath, loop.SeverityError)
+		requireLintMessageContains(t, diagnostics, refs.CodeUnresolvablePath, "root type object")
+	})
 }
 
 func TestLinterShouldRejectClosedEnumAndReservedSchemaViolations(t *testing.T) {

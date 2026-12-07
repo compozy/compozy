@@ -162,7 +162,7 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 			},
 		}
 		manager := &testutil.StubSessionManager{
-			ListForWorkspaceFn: func(_ context.Context, workspaceID string) ([]*session.Info, error) {
+			ListForWorkspaceFn: func(_ context.Context, workspaceID string, _ store.ReadScope) ([]*session.Info, error) {
 				if workspaceID != workspace.ID {
 					t.Fatalf("ListForWorkspace id = %q, want %q", workspaceID, workspace.ID)
 				}
@@ -308,7 +308,7 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 		}
 		fixture.Handlers.Profiles = sessionProfileServiceStub{}
 		fixture.Handlers.Sessions = &testutil.StubSessionManager{
-			ListForWorkspaceFn: func(_ context.Context, id string) ([]*session.Info, error) {
+			ListForWorkspaceFn: func(_ context.Context, id string, _ store.ReadScope) ([]*session.Info, error) {
 				if id != workspace.ID {
 					t.Fatalf("workspace id = %s", id)
 				}

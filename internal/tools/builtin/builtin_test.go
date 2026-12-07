@@ -1428,6 +1428,10 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDSubagentDelegate, risk: toolspkg.RiskDestructive, destructive: true, openWorld: true},
 		{id: toolspkg.ToolIDSubagentStatus, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSubagentCancel, risk: toolspkg.RiskDestructive, destructive: true},
+		{id: toolspkg.ToolIDSubagentDelete, risk: toolspkg.RiskDestructive, destructive: true},
+		{id: toolspkg.ToolIDSubagentArchive, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSubagentUnarchive, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSubagentRename, risk: toolspkg.RiskMutating},
 		{id: "compozy__agent_create", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__agent_heartbeat_sources", risk: toolspkg.RiskRead, readOnly: true},
@@ -3852,9 +3856,19 @@ func TestSubagentDescriptorSchemas(t *testing.T) {
 		schema := compileNativeSchema(t, d, d.InputSchema, "input")
 		for _, input := range []map[string]any{
 			{}, {"task": ""}, {"task": "work", "mode": "poll"}, {"task": "work", "role": "owner"}, {"task": "work", "permission_mode": "admin"},
+			{"task": "work", "target": map[string]any{"runtime_policy": "explicit"}},
+			{"task": "work", "target": map[string]any{"unknown_field": true}},
 		} {
 			if err := schema.Validate(input); err == nil {
 				t.Fatalf("accepted %#v", input)
+			}
+		}
+		for _, policy := range []string{"inherit", "pinned"} {
+			if err := schema.Validate(map[string]any{
+				"task":   "work",
+				"target": map[string]any{"agent": "reviewer", "runtime_policy": policy},
+			}); err != nil {
+				t.Fatalf("rejected runtime_policy=%s: %v", policy, err)
 			}
 		}
 		for _, mode := range []string{"async", "wait"} {
@@ -3933,7 +3947,9 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__session_worktree_unbind",
 			"compozy__subagent_cancel",
 			"compozy__subagent_delegate",
+			"compozy__subagent_rename",
 			"compozy__subagent_status",
+			"compozy__subagent_unarchive",
 			"compozy__task_block",
 			"compozy__task_child_create",
 			"compozy__task_create",
@@ -4206,6 +4222,10 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__subagent_cancel":                   false,
 			"compozy__subagent_delegate":                 false,
 			"compozy__subagent_status":                   false,
+			"compozy__subagent_archive":                  false,
+			"compozy__subagent_unarchive":                false,
+			"compozy__subagent_rename":                   false,
+			"compozy__subagent_delete":                   false,
 			"compozy__task_block":                        false,
 			"compozy__task_cancel":                       false,
 			"compozy__task_child_create":                 false,

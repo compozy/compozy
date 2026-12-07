@@ -51,50 +51,76 @@ WHERE origin = 'delegated' AND child_session_id = sqlc.arg(child_id)
  AND (child_activity <> 'stopped' OR status NOT IN ('completed','failed','canceled','interrupted'));
 
 -- name: ListSubagentsByParent :many
-SELECT * FROM session_subagents
-WHERE parent_session_id = sqlc.arg(parent)
- AND (sqlc.arg(workspace) = '' OR workspace_id = sqlc.arg(workspace))
- AND (sqlc.arg(origins) = '[]' OR origin IN (SELECT value FROM json_each(sqlc.arg(origins))))
- AND (sqlc.arg(statuses) = '[]' OR status IN (SELECT value FROM json_each(sqlc.arg(statuses))))
- AND (sqlc.arg(cursor_id) = '' OR (created_at,id) < (sqlc.arg(cursor_time),sqlc.arg(cursor_id)))
-ORDER BY created_at DESC,id DESC LIMIT sqlc.arg(page_limit);
+SELECT sqlc.embed(session_subagents), child.archived_at AS child_archived_at
+FROM session_subagents
+LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
+ AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
+WHERE session_subagents.parent_session_id = sqlc.arg(parent)
+ AND (sqlc.arg(workspace) = '' OR session_subagents.workspace_id = sqlc.arg(workspace))
+ AND CASE CAST(sqlc.arg(archive_filter) AS TEXT)
+  WHEN 'exclude' THEN child.archived_at IS NULL
+  WHEN 'only' THEN child.archived_at IS NOT NULL
+  ELSE 1 END
+ AND (sqlc.arg(origins) = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(sqlc.arg(origins))))
+ AND (sqlc.arg(statuses) = '[]' OR session_subagents.status IN (SELECT value FROM json_each(sqlc.arg(statuses))))
+ AND (sqlc.arg(cursor_id) = '' OR (session_subagents.created_at,session_subagents.id) < (sqlc.arg(cursor_time),sqlc.arg(cursor_id)))
+ORDER BY session_subagents.created_at DESC,session_subagents.id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: ListSubagentsByParentUrgency :many
 -- Active work first, matching the clients' display order: waiting, working
 -- (a resumed child included), then failed, queued, settled; then newest.
-SELECT * FROM session_subagents
-WHERE parent_session_id = sqlc.arg(parent)
- AND (sqlc.arg(workspace) = '' OR workspace_id = sqlc.arg(workspace))
- AND (sqlc.arg(origins) = '[]' OR origin IN (SELECT value FROM json_each(sqlc.arg(origins))))
- AND (sqlc.arg(statuses) = '[]' OR status IN (SELECT value FROM json_each(sqlc.arg(statuses))))
+SELECT sqlc.embed(session_subagents), child.archived_at AS child_archived_at
+FROM session_subagents
+LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
+ AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
+WHERE session_subagents.parent_session_id = sqlc.arg(parent)
+ AND (sqlc.arg(workspace) = '' OR session_subagents.workspace_id = sqlc.arg(workspace))
+ AND CASE CAST(sqlc.arg(archive_filter) AS TEXT)
+  WHEN 'exclude' THEN child.archived_at IS NULL
+  WHEN 'only' THEN child.archived_at IS NOT NULL
+  ELSE 1 END
+ AND (sqlc.arg(origins) = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(sqlc.arg(origins))))
+ AND (sqlc.arg(statuses) = '[]' OR session_subagents.status IN (SELECT value FROM json_each(sqlc.arg(statuses))))
  AND (sqlc.arg(cursor_id) = '' OR
-  (CASE WHEN status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1
-   WHEN status = 'waiting' THEN 0 WHEN status = 'running' THEN 1 WHEN status = 'failed' THEN 2
-   WHEN status = 'queued' THEN 3 ELSE 4 END) > CAST(sqlc.arg(cursor_rank) AS INTEGER) OR
-  ((CASE WHEN status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1
-   WHEN status = 'waiting' THEN 0 WHEN status = 'running' THEN 1 WHEN status = 'failed' THEN 2
-   WHEN status = 'queued' THEN 3 ELSE 4 END) = CAST(sqlc.arg(cursor_rank) AS INTEGER) AND
-   (created_at,id) < (sqlc.arg(cursor_time),sqlc.arg(cursor_id))))
-ORDER BY CASE WHEN status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1
-  WHEN status = 'waiting' THEN 0 WHEN status = 'running' THEN 1 WHEN status = 'failed' THEN 2
-  WHEN status = 'queued' THEN 3 ELSE 4 END,
- created_at DESC,id DESC LIMIT sqlc.arg(page_limit);
+  (CASE WHEN session_subagents.status IN ('completed','failed','canceled','interrupted') AND session_subagents.child_activity = 'working' THEN 1
+   WHEN session_subagents.status = 'waiting' THEN 0 WHEN session_subagents.status = 'running' THEN 1 WHEN session_subagents.status = 'failed' THEN 2
+   WHEN session_subagents.status = 'queued' THEN 3 ELSE 4 END) > CAST(sqlc.arg(cursor_rank) AS INTEGER) OR
+  ((CASE WHEN session_subagents.status IN ('completed','failed','canceled','interrupted') AND session_subagents.child_activity = 'working' THEN 1
+   WHEN session_subagents.status = 'waiting' THEN 0 WHEN session_subagents.status = 'running' THEN 1 WHEN session_subagents.status = 'failed' THEN 2
+   WHEN session_subagents.status = 'queued' THEN 3 ELSE 4 END) = CAST(sqlc.arg(cursor_rank) AS INTEGER) AND
+   (session_subagents.created_at,session_subagents.id) < (sqlc.arg(cursor_time),sqlc.arg(cursor_id))))
+ORDER BY CASE WHEN session_subagents.status IN ('completed','failed','canceled','interrupted') AND session_subagents.child_activity = 'working' THEN 1
+  WHEN session_subagents.status = 'waiting' THEN 0 WHEN session_subagents.status = 'running' THEN 1 WHEN session_subagents.status = 'failed' THEN 2
+  WHEN session_subagents.status = 'queued' THEN 3 ELSE 4 END,
+ session_subagents.created_at DESC,session_subagents.id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: ListSubagentsByWorkspace :many
-SELECT * FROM session_subagents
-WHERE workspace_id = sqlc.arg(workspace)
- AND (sqlc.arg(origins) = '[]' OR origin IN (SELECT value FROM json_each(sqlc.arg(origins))))
- AND (sqlc.arg(statuses) = '[]' OR status IN (SELECT value FROM json_each(sqlc.arg(statuses))))
- AND (sqlc.arg(cursor_id) = '' OR (created_at,id) < (sqlc.arg(cursor_time),sqlc.arg(cursor_id)))
-ORDER BY created_at DESC,id DESC LIMIT sqlc.arg(page_limit);
+SELECT sqlc.embed(session_subagents), child.archived_at AS child_archived_at
+FROM session_subagents
+LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
+ AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
+WHERE session_subagents.workspace_id = sqlc.arg(workspace)
+ AND CASE CAST(sqlc.arg(archive_filter) AS TEXT)
+  WHEN 'exclude' THEN child.archived_at IS NULL
+  WHEN 'only' THEN child.archived_at IS NOT NULL
+  ELSE 1 END
+ AND (sqlc.arg(origins) = '[]' OR session_subagents.origin IN (SELECT value FROM json_each(sqlc.arg(origins))))
+ AND (sqlc.arg(statuses) = '[]' OR session_subagents.status IN (SELECT value FROM json_each(sqlc.arg(statuses))))
+ AND (sqlc.arg(cursor_id) = '' OR (session_subagents.created_at,session_subagents.id) < (sqlc.arg(cursor_time),sqlc.arg(cursor_id)))
+ORDER BY session_subagents.created_at DESC,session_subagents.id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: SubagentSummaries :many
-SELECT parent_session_id, count(*) AS total,
- sum(CASE WHEN status IN ('queued','running','waiting') THEN 1 ELSE 0 END) AS live,
- sum(CASE WHEN status = 'failed' AND child_activity <> 'working' THEN 1 ELSE 0 END) AS failed,
- sum(CASE WHEN status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1 ELSE 0 END) AS resumed,
- sum(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END) AS attention
-FROM session_subagents WHERE parent_session_id IN (SELECT value FROM json_each(sqlc.arg(parent_ids))) GROUP BY parent_session_id;
+SELECT r.parent_session_id, count(*) AS total,
+ sum(CASE WHEN r.status IN ('queued','running','waiting') THEN 1 ELSE 0 END) AS live,
+ sum(CASE WHEN r.status = 'failed' AND child_activity <> 'working' THEN 1 ELSE 0 END) AS failed,
+ sum(CASE WHEN r.status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1 ELSE 0 END) AS resumed,
+ sum(CASE WHEN r.status = 'waiting' THEN 1 ELSE 0 END) AS attention
+FROM session_subagents r
+LEFT JOIN sessions parent ON parent.id = r.parent_session_id AND parent.workspace_id = r.workspace_id
+LEFT JOIN sessions child ON child.id = r.child_session_id AND child.workspace_id = r.workspace_id AND r.origin = 'delegated'
+WHERE r.parent_session_id IN (SELECT value FROM json_each(sqlc.arg(parent_ids)))
+ AND (CAST(sqlc.arg(visible_only) AS INTEGER) = 0 OR parent.archived_at IS NOT NULL OR child.archived_at IS NULL)
+GROUP BY r.parent_session_id;
 
 -- name: GetOpenSubagentWake :one
 SELECT * FROM session_subagent_wakes WHERE parent_session_id = ? AND state = 'open';
@@ -316,3 +342,8 @@ WHERE id = sqlc.arg(id) AND origin = 'provider_native'
  AND status IN ('completed','failed','canceled','interrupted')
  AND (@run_id = '' OR @run_id >= usage_run_id)
  AND settled_at < sqlc.arg(now);
+
+-- name: RenameDelegatedSubagentByChild :execrows
+UPDATE session_subagents SET title = sqlc.arg(title),
+ updated_at = CASE WHEN title <> sqlc.arg(title) THEN MAX(updated_at, sqlc.arg(now)) ELSE updated_at END
+WHERE workspace_id = sqlc.arg(workspace_id) AND child_session_id = sqlc.arg(child_session_id) AND origin = 'delegated';

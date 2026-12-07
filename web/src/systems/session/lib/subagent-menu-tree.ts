@@ -1,0 +1,159 @@
+/**
+ * One subagent row's menu on the rail, in the session menu's order: Rename, Copy ▸, Mark as seen,
+ * Stop, Archive or Unarchive, Delete. A delegated row takes the verbs its state allows; a
+ * provider-native row follows its parent turn and offers Copy only. Later, Pin, Move, Move to
+ * profile, Fork and Continue stay hidden: a subagent has no place of its own.
+ */
+import {
+  Archive,
+  CheckCheck,
+  Clipboard,
+  Copy,
+  GitBranch,
+  Hash,
+  Link2,
+  MessageSquare,
+  Pencil,
+  RotateCcw,
+  Square,
+  Trash2,
+} from "@compozy/ui/icons";
+
+import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
+
+import type { SubagentView } from "../components/subagents/types";
+import {
+  isSubagentArchived,
+  isSubagentSelectable,
+  subagentBranchName,
+  subagentPullRequestUrl,
+  subagentVerbAllowed,
+} from "./subagent-selection";
+
+export type SubagentCopyKind =
+  | "Subagent ID"
+  | "Session ID"
+  | "Subagent title"
+  | "Branch name"
+  | "Pull request link";
+
+export interface SubagentMenuHandlers {
+  onCopy: (text: string, kind: SubagentCopyKind) => void;
+  onRename?: () => void;
+  onMarkSeen?: () => void;
+  onStop?: () => void;
+  onArchive?: () => void;
+  onUnarchive?: () => void;
+  onDelete?: () => void;
+}
+
+const separator = (id: string): MenuTreeNode => ({ kind: "separator", id });
+
+function item(
+  testId: string,
+  id: string,
+  label: string,
+  icon: Extract<MenuTreeNode, { kind: "item" }>["icon"],
+  onSelect: (() => void) | undefined,
+  destructive = false
+): MenuTreeNode[] {
+  if (!onSelect) return [];
+  return [
+    {
+      kind: "item",
+      id,
+      label,
+      icon,
+      testId: `${testId}-${id}`,
+      onSelect,
+      ...(destructive ? { destructive: true } : {}),
+    },
+  ];
+}
+
+function copyNode(subagent: SubagentView, testId: string, onCopy: SubagentMenuHandlers["onCopy"]) {
+  const branch = subagentBranchName(subagent);
+  const pullRequest = subagentPullRequestUrl(subagent);
+  const childSessionId = subagent.child_session_id;
+  return {
+    kind: "sub",
+    id: "copy",
+    label: "Copy",
+    icon: Clipboard,
+    testId: `${testId}-copy`,
+    children: [
+      ...item(testId, "copy-id", "Copy subagent ID", Hash, () =>
+        onCopy(subagent.id, "Subagent ID")
+      ),
+      ...item(
+        testId,
+        "copy-session-id",
+        "Copy session ID",
+        MessageSquare,
+        childSessionId ? () => onCopy(childSessionId, "Session ID") : undefined
+      ),
+      ...item(testId, "copy-title", "Copy title", Copy, () =>
+        onCopy(subagent.title, "Subagent title")
+      ),
+      separator("copy-work"),
+      ...item(
+        testId,
+        "copy-branch",
+        "Copy branch name",
+        GitBranch,
+        branch ? () => onCopy(branch, "Branch name") : undefined
+      ),
+      ...item(
+        testId,
+        "copy-pr",
+        "Copy pull request link",
+        Link2,
+        pullRequest ? () => onCopy(pullRequest, "Pull request link") : undefined
+      ),
+    ],
+  } satisfies MenuTreeNode;
+}
+
+/** The row's menu; a verb whose handler is absent, or that the row's state refuses, is hidden. */
+export function subagentMenuTree(
+  subagent: SubagentView,
+  testId: string,
+  handlers: SubagentMenuHandlers
+): MenuTreeNode[] {
+  const copy = copyNode(subagent, testId, handlers.onCopy);
+  if (!isSubagentSelectable(subagent)) return tidyMenuTree([copy]);
+  const when = (allowed: boolean, handler: (() => void) | undefined) =>
+    allowed ? handler : undefined;
+  const archived = isSubagentArchived(subagent);
+  return tidyMenuTree([
+    ...item(testId, "rename", "Rename subagent", Pencil, handlers.onRename),
+    copy,
+    separator("organize"),
+    ...item(
+      testId,
+      "mark-seen",
+      "Mark as seen",
+      CheckCheck,
+      when(subagentVerbAllowed("mark-seen", subagent), handlers.onMarkSeen)
+    ),
+    separator("lifecycle"),
+    ...item(
+      testId,
+      "stop",
+      "Stop subagent",
+      Square,
+      when(subagentVerbAllowed("stop", subagent), handlers.onStop)
+    ),
+    ...(archived
+      ? item(testId, "unarchive", "Unarchive subagent", RotateCcw, handlers.onUnarchive)
+      : item(
+          testId,
+          "archive",
+          "Archive subagent",
+          Archive,
+          when(subagentVerbAllowed("archive", subagent), handlers.onArchive)
+        )),
+    separator("danger"),
+    ...item(testId, "delete", "Delete subagent", Trash2, handlers.onDelete, true),
+  ]);
+}
