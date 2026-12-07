@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +17,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/version"
 )
 
 // authTestEnv builds a helper-peer environment without duplicating HOME or the
@@ -409,6 +411,18 @@ func TestAuthenticationSteerCapability(t *testing.T) {
 		if _, err := initializeAuthSession(t.Context(), proc, opts.AgentName); err != nil {
 			t.Fatal(err)
 		}
+		caps := proc.CapsSnapshot()
+		if caps.AgentName != "Synthetic ACP" || caps.AgentVersion != "1.5.18" {
+			t.Fatalf("runtime identity = %q %q", caps.AgentName, caps.AgentVersion)
+		}
+		params := captureRequestParams(t, filepath.Join(dir, "capture"), "initialize")
+		var client acpsdk.Implementation
+		if err := json.Unmarshal(params["clientInfo"], &client); err != nil {
+			t.Fatal(err)
+		}
+		if client.Name != "compozy" || client.Version != version.Current().Version || client.Title == nil || *client.Title != "CompozyOS" {
+			t.Fatalf("client identity = %+v", client)
+		}
 		if got := proc.CapsSnapshot().SteerCapability; got != "steer_ext" {
 			t.Fatalf("steering=%q, want steer_ext", got)
 		}
@@ -597,4 +611,139 @@ func TestIsAuthRequiredError(t *testing.T) {
 	if IsAuthRequiredError(other) {
 		t.Fatal("IsAuthRequiredError(wrapped -32603) = true, want false")
 	}
+}
+
+// Invariant: disposable native sessions remove only their own files after process exit. Owner: ACP probes.
+func TestAgyProbeFileCleanup(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"authentication", "login", "inspection", "model discovery"} {
+		t.Run("Should remove native files after "+kind+" exits", func(t *testing.T) {
+			t.Parallel()
+			if runtime.GOOS == "windows" {
+				t.Skip("native shell fixture requires Unix")
+			}
+			home := t.TempDir()
+			record := filepath.Join(t.TempDir(), "record")
+			req, cwd := authTestRequest(t, "auth_raw_probe_files", home, record, "")
+			executable := filepath.Join(t.TempDir(), "agy")
+			if err := os.WriteFile(executable, []byte("#!/bin/sh\nexec "+helperCommand(t)+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			req.Command = fmt.Sprintf("%q acp", executable)
+			var err error
+			switch kind {
+			case "authentication":
+				err = ProbeAuthentication(t.Context(), req.SessionInspectionRequest)
+			case "login":
+				err = Authenticate(t.Context(), req)
+			case "inspection":
+				_, err = InspectSessionConfigOptions(t.Context(), req.SessionInspectionRequest)
+			case "model discovery":
+				_, err = InspectSessionModels(t.Context(), req.SessionInspectionRequest)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			authPeerGone(t, record)
+			for _, relative := range authProbeFilePaths(authProbeSessionID) {
+				if _, err := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", relative)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("probe file %s remains: %v", relative, err)
+				}
+			}
+			if _, err := os.Stat(cwd); err != nil {
+				t.Fatalf("caller cwd removed: %v", err)
+			}
+		})
+	}
+}
+
+func TestAgyProbeFileCleanupBoundaries(t *testing.T) {
+	t.Parallel()
+	type cleanupCase struct {
+		name       string
+		command    string
+		id         string
+		bound      string
+		resumed    string
+		running    bool
+		ordinary   bool
+		wantRemove bool
+	}
+	tests := []cleanupCase{
+		{name: "Should remove an owned UUID", id: authProbeSessionID, wantRemove: true},
+		{name: "Should preserve a foreign UUID", id: "87654321-4321-4321-8321-cba987654321"},
+		{name: "Should refuse a non UUID", id: "../escape"},
+		{name: "Should preserve a bound session", id: authProbeSessionID, bound: "compozy-session"},
+		{name: "Should preserve a resumed session", id: authProbeSessionID, resumed: authProbeSessionID},
+		{name: "Should preserve files while the process runs", id: authProbeSessionID, running: true},
+		{name: "Should preserve ordinary sessions", id: authProbeSessionID, ordinary: true},
+		{name: "Should preserve non native sessions", id: authProbeSessionID, command: "other acp"},
+	}
+	for _, flag := range []string{"--gemini-dir", "--gemini_dir", "--app-data-dir", "--app_data_dir", "--cli_dir_name"} {
+		for _, value := range []string{" custom", "=custom"} {
+			tests = append(tests, cleanupCase{name: "Should refuse custom location " + flag + value, command: "agy acp " + flag + value, id: authProbeSessionID})
+		}
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			if err := writeAuthProbeFiles(home); err != nil {
+				t.Fatal(err)
+			}
+			command := tt.command
+			if command == "" {
+				command = "agy acp"
+			}
+			files := newAgyProbeFiles(StartOpts{
+				Command: command, Inspection: !tt.ordinary, CompozySessionID: tt.bound, ResumeSessionID: tt.resumed,
+				Env: []string{"HOME=" + home, "USERPROFILE=" + home}, Launcher: newLocalLauncher(testDiscardLogger(), defaultStopTimeout, 0),
+			})
+			files.recordCreatedSession(tt.id)
+			proc := &AgentProcess{discardedProbe: files, done: make(chan struct{}), logger: testDiscardLogger()}
+			if !tt.running {
+				close(proc.done)
+			}
+			proc.cleanupDiscardedProbe()
+			for _, relative := range authProbeFilePaths(authProbeSessionID) {
+				_, err := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", relative))
+				if tt.wantRemove && !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("file remains: %s: %v", relative, err)
+				}
+				if !tt.wantRemove && err != nil {
+					t.Fatalf("unowned file removed: %s: %v", relative, err)
+				}
+			}
+		})
+	}
+}
+
+func TestAgyProbeCleanupRefusesSymlink(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve redirected files and log the cleanup failure", func(t *testing.T) {
+		t.Parallel()
+		home, target := t.TempDir(), t.TempDir()
+		if err := writeAuthProbeFiles(target); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(target, ".gemini"), filepath.Join(home, ".gemini")); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		var logs strings.Builder
+		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		files := newAgyProbeFiles(StartOpts{Command: "agy acp", Inspection: true,
+			Env: []string{"HOME=" + home, "USERPROFILE=" + home}, Launcher: newLocalLauncher(logger, defaultStopTimeout, 0)})
+		files.recordCreatedSession(authProbeSessionID)
+		proc := &AgentProcess{discardedProbe: files, done: make(chan struct{}), logger: logger}
+		close(proc.done)
+		proc.cleanupDiscardedProbe()
+		for _, relative := range authProbeFilePaths(authProbeSessionID) {
+			if _, err := os.Stat(filepath.Join(target, ".gemini", "antigravity-cli", relative)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !strings.Contains(logs.String(), "level=DEBUG") || !strings.Contains(logs.String(), "cleanup failed") {
+			t.Fatalf("cleanup diagnostic missing: %s", logs.String())
+		}
+	})
 }

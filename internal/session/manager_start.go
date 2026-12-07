@@ -144,7 +144,11 @@ func (m *Manager) startAgentProcess(
 		)
 	}
 	logger.Info("session.provider_route.selected", "phase", spec.startAction, "attempt", spec.fallbackAttempt)
+	startedAt := m.now().UTC()
 	proc, err := m.driver.Start(ctx, startOpts)
+	if _, accepted := acp.AcceptedSessionID(err); err == nil || accepted {
+		m.clearAgySignInFailure(startOpts, startedAt)
+	}
 	if err != nil {
 		logger.Warn("session.start.driver_start_failed", "phase", spec.startAction, "error", err)
 		return proc, startupFailure(
@@ -202,5 +206,18 @@ func (s *sessionStartSpec) startupPromptContext(updatedAt time.Time) StartupProm
 		SoulSnapshot: cloneSoulSnapshotPointer(s.soulSnapshot),
 		CreatedAt:    s.createdAt,
 		UpdatedAt:    updatedAt,
+	}
+}
+
+func (m *Manager) clearAgySignInFailure(opts acp.StartOpts, observedAt time.Time) {
+	if opts.ResumeSessionID != "" || opts.ProviderConfig == nil ||
+		opts.ProviderConfig.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI ||
+		!compozyconfig.IsNativeAgyACPCommand(opts.Command) {
+		return
+	}
+	provider := *opts.ProviderConfig
+	provider.Command = opts.Command
+	if m.providerAuthVerdicts.Known(opts.ProviderName, provider, opts.Env) {
+		m.providerAuthVerdicts.DropNeedsLogin(opts.ProviderName, observedAt)
 	}
 }

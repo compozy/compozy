@@ -173,6 +173,7 @@ func (d *Driver) stop(ctx context.Context, proc *AgentProcess, inspection bool) 
 	if proc == nil {
 		return errors.New("acp: agent process is required")
 	}
+	defer proc.cleanupDiscardedProbe()
 	if proc.done == nil {
 		return errProcessLifecycleUninitialized
 	}

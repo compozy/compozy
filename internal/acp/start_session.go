@@ -112,6 +112,7 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 	}
 
 	// session/new returned a session id: ACP accepted this binding (ADR-005).
+	process.discardedProbe.recordCreatedSession(string(newResponse.SessionID))
 	process.SessionID = string(newResponse.SessionID)
 	process.bindSessionRoute(newResponse.SessionID)
 	d.logStartStage(normalized, process, "session_new", startOutcomeSucceeded, stageStartedAt)

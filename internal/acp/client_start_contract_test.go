@@ -29,6 +29,7 @@ import (
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/version"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -4379,6 +4380,37 @@ func TestAgySessionSetupMeta(t *testing.T) {
 		}
 		if meta := sessionSetupMeta(StartOpts{ProviderName: "codex", Command: "codex-acp"}); meta != nil {
 			t.Fatalf("codex meta = %#v, want nil", meta)
+		}
+	})
+}
+
+// Invariant: initialize identities survive session setup and capability snapshots. Owner: ACP startup.
+func TestStartRuntimeIdentity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain runtime identity and send the build identity", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		capture := filepath.Join(dir, "capture")
+		req, _ := authTestRequest(t, "auth_raw_login_ready", "", filepath.Join(dir, "record"), capture)
+		driver := New()
+		proc, err := driver.Start(t.Context(), StartOpts{
+			AgentName: req.AgentName, Command: req.Command, Cwd: req.Cwd, Env: req.Env, Inspection: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stopProcess(t, driver, proc)
+		caps := proc.CapsSnapshot()
+		if caps.AgentName != "Synthetic ACP" || caps.AgentVersion != "1.5.18" {
+			t.Fatalf("runtime identity = %q %q", caps.AgentName, caps.AgentVersion)
+		}
+		params := captureRequestParams(t, capture, "initialize")
+		var client acpsdk.Implementation
+		if err := json.Unmarshal(params["clientInfo"], &client); err != nil {
+			t.Fatal(err)
+		}
+		if client.Name != "compozy" || client.Version != version.Current().Version || client.Title == nil || *client.Title != "CompozyOS" {
+			t.Fatalf("client identity = %+v", client)
 		}
 	})
 }

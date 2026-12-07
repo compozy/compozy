@@ -19,6 +19,7 @@ import (
 
 // AgentProcess represents one running ACP-backed agent subprocess.
 type AgentProcess struct {
+	discardedProbe   *agyProbeFiles
 	modeProviderName string
 	executionPolicy  string
 	PID              int
