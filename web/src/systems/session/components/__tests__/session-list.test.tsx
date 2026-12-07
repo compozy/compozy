@@ -6029,10 +6029,8 @@ describe("SessionList loading", () => {
 
   it("Should keep the rows it has while a loaded page refetches or loads more, and keep them clickable unless stale", async () => {
     const user = userEvent.setup();
-    const onSelectSession = vi.fn();
-    const { update } = renderList({
+    const { onSelect, update } = renderList({
       sessions,
-      onSelectSession,
       view: {
         ...view,
         catalog: sessionListCatalogFixture({
@@ -6050,16 +6048,16 @@ describe("SessionList loading", () => {
     const row = screen.getByTestId("session-sidebar-session-running");
     expect(row).toBeVisible();
     await user.click(row);
-    expect(onSelectSession).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledTimes(1);
 
     // Stale search placeholder still blocks row selection until the new query lands.
-    onSelectSession.mockClear();
+    onSelect.mockClear();
     update(sessions, {
       ...view,
       catalog: sessionListCatalogFixture({ sessions, paging: true, placeholder: true }),
     });
     await user.click(screen.getByTestId("session-sidebar-session-running"));
-    expect(onSelectSession).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("Should hold grouped lists' place with header and row placeholders while their facets load", () => {

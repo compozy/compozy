@@ -104,17 +104,26 @@ export function SessionListCatalogNavigation({
   if (!catalog.paging && !catalog.hasMore && !showRetry) return null;
   return (
     <div className="flex items-center justify-between gap-2 px-2 py-2">
-      {catalog.paging ? (
-        <span role="status" className="text-micro text-subtle">
-          Loading sessions…
-        </span>
-      ) : catalog.hasMore && !showRetry ? (
-        <Button type="button" variant="ghost" size="sm" onClick={catalog.loadMore}>
-          Load more
-        </Button>
-      ) : (
-        <span />
-      )}
+      <div className="flex items-center gap-2">
+        {catalog.hasMore && !showRetry ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-disabled={catalog.paging || undefined}
+            onClick={() => {
+              if (!catalog.paging) catalog.loadMore();
+            }}
+          >
+            Load more
+          </Button>
+        ) : null}
+        {catalog.paging ? (
+          <span role="status" className="text-micro text-subtle">
+            Loading sessions…
+          </span>
+        ) : null}
+      </div>
       {/* An empty failed list already states the failure with its one Retry above. */}
       {showRetry ? (
         <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>

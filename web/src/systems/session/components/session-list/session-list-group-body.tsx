@@ -431,15 +431,22 @@ function GroupPager({ catalog }: { catalog: GroupCatalog }) {
           </Button>
         </GroupNote>
       ) : null}
-      {catalog.paging ? (
+      {catalog.paging || (catalog.hasMore && !showRetry) ? (
         <GroupNote>
-          <span role="status">Loading sessions…</span>
-        </GroupNote>
-      ) : catalog.hasMore && !showRetry ? (
-        <GroupNote>
-          <Button type="button" variant="ghost" size="sm" onClick={catalog.loadMore}>
-            Load more
-          </Button>
+          {catalog.hasMore && !showRetry ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-disabled={catalog.paging || undefined}
+              onClick={() => {
+                if (!catalog.paging) catalog.loadMore();
+              }}
+            >
+              Load more
+            </Button>
+          ) : null}
+          {catalog.paging ? <span role="status">Loading sessions…</span> : null}
         </GroupNote>
       ) : null}
     </>

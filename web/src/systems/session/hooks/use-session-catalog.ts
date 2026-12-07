@@ -73,8 +73,6 @@ function useSessionCatalogAutoFill(input: {
   const nextCursor = data?.pages.at(-1)?.page.next_cursor ?? undefined;
   const threadCount = minThreads > 0 ? buildSessionListThreads(sessions, "").length : 0;
   const rowCount = sessions.length;
-  // In TanStack Query v5, a failed fetchNextPage leaves status="success" (isError=false)
-  // and only sets isFetchNextPageError=true, so both flags must be checked.
   const hasError = isError || isFetchNextPageError;
 
   useEffect(() => {
