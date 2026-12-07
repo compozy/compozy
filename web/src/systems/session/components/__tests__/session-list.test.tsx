@@ -3994,23 +3994,26 @@ describe("SessionList folders and manual order", () => {
     expect(within(menu).queryByRole("menuitem", { name: "Move" })).not.toBeInTheDocument();
   });
 
-  // Invariant: stale aggregate rows cannot navigate while a page change is in flight.
-  it.each([true, false])("Should gate aggregate selection while paging is %s", async paging => {
-    const rows = [{ ...layoutRows[0]!, profile_id: "default", profile_name: "default" }];
-    const { onSelect } = renderList({
-      sessions: rows,
-      view: {
-        ...view,
-        aggregate: true,
-        catalog: sessionListCatalogFixture({ sessions: rows, paging }),
-      },
-    });
-    const row = screen.getByTestId("session-sidebar-session-r1");
-    await userEvent.setup().click(row);
-    expect(onSelect).toHaveBeenCalledTimes(paging ? 0 : 1);
-    if (paging) expect(row.closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
-    else expect(row.closest("[aria-busy]")).toBeNull();
-  });
+  // Invariant: stale aggregate rows cannot navigate while a replacement search is in flight.
+  it.each([true, false])(
+    "Should gate aggregate selection while placeholder is %s",
+    async placeholder => {
+      const rows = [{ ...layoutRows[0]!, profile_id: "default", profile_name: "default" }];
+      const { onSelect } = renderList({
+        sessions: rows,
+        view: {
+          ...view,
+          aggregate: true,
+          catalog: sessionListCatalogFixture({ sessions: rows, placeholder, paging: placeholder }),
+        },
+      });
+      const row = screen.getByTestId("session-sidebar-session-r1");
+      await userEvent.setup().click(row);
+      expect(onSelect).toHaveBeenCalledTimes(placeholder ? 0 : 1);
+      if (placeholder) expect(row.closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+      else expect(row.closest("[aria-busy]")).toBeNull();
+    }
+  );
 
   it("Should select mixed-profile rows together in the aggregate", async () => {
     const rows = [
@@ -6044,7 +6047,7 @@ describe("SessionList loading", () => {
     });
 
     expect(screen.queryByTestId("session-list-skeleton")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Loading sessions…");
+    expect(screen.getByText("Loading sessions…")).toHaveAttribute("role", "status");
     const row = screen.getByTestId("session-sidebar-session-running");
     expect(row).toBeVisible();
     await user.click(row);

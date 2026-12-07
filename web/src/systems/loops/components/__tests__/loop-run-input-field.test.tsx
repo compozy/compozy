@@ -263,16 +263,18 @@ describe("Loop session reference paging", () => {
     expect(
       requests.some(url => url.pathname === "/api/sessions" && url.searchParams.has("q"))
     ).toBe(false);
+    await waitFor(() =>
+      expect(
+        requests.some(
+          url =>
+            url.pathname === "/api/sessions" &&
+            url.searchParams.get("q") === "reviewer" &&
+            url.searchParams.get("search_fields") === "title_agent" &&
+            !url.searchParams.has("cursor")
+        )
+      ).toBe(true)
+    );
     await screen.findByRole("option", { name: /Older reviewed session/ });
-    expect(
-      requests.some(
-        url =>
-          url.pathname === "/api/sessions" &&
-          url.searchParams.get("q") === "reviewer" &&
-          url.searchParams.get("search_fields") === "title_agent" &&
-          !url.searchParams.has("cursor")
-      )
-    ).toBe(true);
     expect(requests.some(url => url.searchParams.get("q") === "rev")).toBe(false);
     expect(requests.some(url => url.pathname === "/api/sessions/facets")).toBe(false);
     expect(
