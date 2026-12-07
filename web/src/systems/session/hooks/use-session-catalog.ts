@@ -13,6 +13,7 @@ import {
   advanceCatalogAutoFill,
   initialCatalogAutoFillState,
   startCatalogLoadMoreBatch,
+  type CatalogAutoFillState,
 } from "../lib/session-catalog-auto-fill";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
@@ -50,8 +51,79 @@ export function scopedCatalogFilters(
   };
 }
 
+function useSessionCatalogAutoFill(input: {
+  active: boolean;
+  minThreads: number;
+  queryKeySignature: string;
+  page: InfiniteQueryObserverResult<InfiniteData<SessionCatalogPageResponse>>;
+  sessions: readonly SessionCatalogPageResponse["sessions"][number][];
+}) {
+  const { active, minThreads, queryKeySignature, page, sessions } = input;
+  const autoFillRef = useRef<CatalogAutoFillState | null>(null);
+  const loadedPageCount = page.data?.pages.length ?? 0;
+  const nextCursor = page.data?.pages.at(-1)?.page.next_cursor ?? undefined;
+  const threadCount = minThreads > 0 ? buildSessionListThreads(sessions, "").length : 0;
+  const rowCount = sessions.length;
+  const hasError = page.isError || page.isFetchNextPageError;
+
+  useEffect(() => {
+    if (!active || minThreads <= 0) return;
+    const previous = autoFillRef.current ?? initialCatalogAutoFillState();
+    const { state, shouldFetch } = advanceCatalogAutoFill(previous, {
+      key: queryKeySignature,
+      minThreads,
+      loadedPageCount,
+      rowCount,
+      threadCount,
+      hasNextPage: page.hasNextPage,
+      nextCursor,
+      isFetching: page.isFetching,
+      isError: hasError,
+      isPlaceholderData: page.isPlaceholderData,
+    });
+    autoFillRef.current = state;
+    if (shouldFetch) {
+      void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+    }
+  }, [
+    active,
+    hasError,
+    loadedPageCount,
+    minThreads,
+    nextCursor,
+    page,
+    queryKeySignature,
+    rowCount,
+    threadCount,
+  ]);
+
+  const loadMore = () => {
+    if (!page.isFetching && !page.isPlaceholderData && page.hasNextPage) {
+      if (minThreads > 0) {
+        autoFillRef.current = startCatalogLoadMoreBatch({
+          key: queryKeySignature,
+          minThreads,
+          threadCount,
+          loadedPageCount,
+          rowCount,
+          nextCursor,
+        });
+      }
+      void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+    }
+  };
+
+  const resetBudget = () => {
+    if (minThreads > 0 && autoFillRef.current) {
+      autoFillRef.current = { ...autoFillRef.current, autoPagesUsed: 0 };
+    }
+  };
+
+  return { hasError, loadMore, resetBudget };
+}
+
 /**
- * One session catalog page for a data scope: a project, User (`@user`), or
+ * One session catalog for a data scope: a project, User (`@user`), or
  * every project. `null` — an unsettled scope — reads nothing; it never
  * widens to the aggregate. `lens` overrides the read profile lens (a
  * Group-by profile group reads exactly one profile).
@@ -102,43 +174,13 @@ export function useSessionCatalog(
     enabled: active && withFacets,
   });
   const catalog = sessionCatalogPageView(page);
-  const minThreads = options.minThreads ?? 0;
-  const autoFillRef = useRef(initialCatalogAutoFillState());
-  const loadedPageCount = page.data?.pages.length ?? 0;
-  const nextCursor = page.data?.pages.at(-1)?.page.next_cursor ?? undefined;
-  const threadCount = minThreads > 0 ? buildSessionListThreads(catalog.sessions, "").length : 0;
-  const rowCount = catalog.sessions.length;
-  const hasError = page.isError || page.isFetchNextPageError;
-
-  useEffect(() => {
-    if (!active || minThreads <= 0) return;
-    const { state, shouldFetch } = advanceCatalogAutoFill(autoFillRef.current, {
-      key: queryKeySignature,
-      minThreads,
-      loadedPageCount,
-      rowCount,
-      threadCount,
-      hasNextPage: page.hasNextPage,
-      nextCursor,
-      isFetching: page.isFetching,
-      isError: hasError,
-      isPlaceholderData: page.isPlaceholderData,
-    });
-    autoFillRef.current = state;
-    if (shouldFetch) {
-      void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
-    }
-  }, [
+  const autoFill = useSessionCatalogAutoFill({
     active,
-    hasError,
-    loadedPageCount,
-    minThreads,
-    nextCursor,
-    page,
+    minThreads: options.minThreads ?? 0,
     queryKeySignature,
-    rowCount,
-    threadCount,
-  ]);
+    page,
+    sessions: catalog.sessions,
+  });
 
   if (!active) {
     return {
@@ -161,31 +203,11 @@ export function useSessionCatalog(
     ...catalog,
     facets: withFacets ? facets.data?.facets : undefined,
     total: (withFacets ? facets.data?.facets.all : undefined) ?? catalog.total,
-    failed: hasError || (withFacets && facets.isError),
-    loadMore: () => {
-      if (!page.isFetching && !page.isPlaceholderData && page.hasNextPage) {
-        if (minThreads > 0) {
-          autoFillRef.current = startCatalogLoadMoreBatch({
-            key: queryKeySignature,
-            minThreads,
-            threadCount,
-            loadedPageCount,
-            rowCount,
-            nextCursor,
-          });
-        }
-        void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
-      }
-    },
+    failed: autoFill.hasError || (withFacets && facets.isError),
+    loadMore: autoFill.loadMore,
     retry: () => {
-      if (minThreads > 0) {
-        autoFillRef.current = { ...autoFillRef.current, autoPagesUsed: 0 };
-      }
-      if (page.isFetchNextPageError) {
-        void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
-      } else {
-        void page.refetch();
-      }
+      autoFill.resetBudget();
+      catalog.retry();
       if (withFacets) void facets.refetch();
     },
   };

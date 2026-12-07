@@ -1,7 +1,4 @@
-import {
-  SESSION_LIST_MAX_AUTO_PAGES,
-  SESSION_LIST_MIN_THREADS,
-} from "./session-list-view-helpers";
+import { SESSION_LIST_MAX_AUTO_PAGES, SESSION_LIST_MIN_THREADS } from "./session-list-view-helpers";
 
 /** Tracks bounded auto-continuation toward a minimum visible thread count. */
 export interface CatalogAutoFillState {
@@ -13,10 +10,7 @@ export interface CatalogAutoFillState {
   lastCursor: string | undefined;
 }
 
-export function initialCatalogAutoFillState(
-  key = "",
-  targetThreads = 0
-): CatalogAutoFillState {
+export function initialCatalogAutoFillState(key = "", targetThreads = 0): CatalogAutoFillState {
   return {
     key,
     targetThreads,

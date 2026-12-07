@@ -60,13 +60,14 @@ export function useSessionListPartitions(
   );
   const results = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
   const manual = filters.sort === "manual";
-  const autoFillRef = useRef<Map<string, CatalogAutoFillState>>(new Map());
+  const autoFillRef = useRef<Map<string, CatalogAutoFillState> | null>(null);
 
   useEffect(() => {
     if (!enabled || debouncing || minThreads <= 0 || source.entries.length === 0) return;
+    const states = (autoFillRef.current ??= new Map());
     const prefix = `${computerId}|${filterKey}|`;
-    for (const key of autoFillRef.current.keys()) {
-      if (!key.startsWith(prefix)) autoFillRef.current.delete(key);
+    for (const key of states.keys()) {
+      if (!key.startsWith(prefix)) states.delete(key);
     }
     source.entries.forEach(({ folder, countOnly, observer }, index) => {
       if (countOnly) return;
@@ -75,8 +76,7 @@ export function useSessionListPartitions(
       const page = sessionCatalogPageView(result);
       const partitionKey = `${prefix}${folder}`;
       const previous =
-        autoFillRef.current.get(partitionKey) ??
-        initialCatalogAutoFillState(partitionKey, minThreads);
+        states.get(partitionKey) ?? initialCatalogAutoFillState(partitionKey, minThreads);
       const { state, shouldFetch } = advanceCatalogAutoFill(previous, {
         key: partitionKey,
         minThreads,
@@ -89,7 +89,7 @@ export function useSessionListPartitions(
         isError: result.isError || result.isFetchNextPageError,
         isPlaceholderData: result.isPlaceholderData,
       });
-      autoFillRef.current.set(partitionKey, state);
+      states.set(partitionKey, state);
       if (shouldFetch) {
         void observer.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
       }
@@ -111,9 +111,7 @@ export function useSessionListPartitions(
             countOnly,
             // Debouncing blocks actions but only actual load-more activity gets a footer.
             showNavigation:
-              page.paging ||
-              page.hasMore ||
-              (page.failed && page.sessions.length > 0),
+              page.paging || page.hasMore || (page.failed && page.sessions.length > 0),
             paging: page.paging || debouncing,
             hasMore: page.hasMore && !debouncing,
             loading: enabled && result.isPending && !result.isError,
@@ -122,7 +120,8 @@ export function useSessionListPartitions(
               if (countOnly || debouncing) return;
               if (!result.isFetching && !result.isPlaceholderData && result.hasNextPage) {
                 if (minThreads > 0) {
-                  autoFillRef.current.set(
+                  const states = (autoFillRef.current ??= new Map());
+                  states.set(
                     partitionKey,
                     startCatalogLoadMoreBatch({
                       key: partitionKey,
@@ -138,7 +137,7 @@ export function useSessionListPartitions(
               }
             },
             retry: () => {
-              if (minThreads > 0) {
+              if (minThreads > 0 && autoFillRef.current) {
                 const current = autoFillRef.current.get(partitionKey);
                 if (current) {
                   autoFillRef.current.set(partitionKey, { ...current, autoPagesUsed: 0 });
