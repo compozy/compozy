@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -100,6 +101,8 @@ type AgentProcess struct {
 	permissionTimeout      time.Duration
 	permissionWaitResolver PermissionWaitResolver
 	permissionEventHandler func(AgentEvent, bool)
+	sessionStateHandler    func(AgentEvent) error
+	idleUpdatesDropped     atomic.Uint64
 	elicitationAsker       ElicitationAsker
 	hostedApprovals        hostedApprovals
 	hostedAnnounced        hostedAnnouncements

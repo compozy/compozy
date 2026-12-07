@@ -1688,6 +1688,10 @@ func TestHandleSessionUpdateAvailableCommands(t *testing.T) {
 		t.Parallel()
 
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		proc.sessionStateHandler = func(event AgentEvent) error {
+			t.Errorf("active prompt used idle state delivery: %#v", event)
+			return nil
+		}
 		active, err := proc.beginPrompt(t.Context(), "turn-commands", 4)
 		if err != nil {
 			t.Fatalf("beginPrompt() error = %v", err)
@@ -3461,4 +3465,79 @@ func (p *AgentProcess) beginPrompt(
 		cancel = cancelFns[0]
 	}
 	return p.beginPromptState(ctx, turnID, "", 0, trace.SpanContext{}, bufferSize, cancel)
+}
+
+func TestHandleIdleSessionUpdates(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"available_commands_update", "current_mode_update", "config_option_update", "session_info_update", "usage_update"} {
+		t.Run("Should deliver idle "+kind+" without a turn", func(t *testing.T) {
+			t.Parallel()
+			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+			var events []AgentEvent
+			proc.sessionStateHandler = func(event AgentEvent) error {
+				events = append(events, event)
+				return nil
+			}
+			update := map[string]any{"sessionUpdate": kind}
+			switch kind {
+			case "available_commands_update":
+				update["availableCommands"] = []map[string]any{{"name": "compact", "description": "Compact context"}}
+			case "current_mode_update":
+				update["currentModeId"] = "code"
+			case "config_option_update":
+				update["configOptions"] = []any{}
+			case "session_info_update":
+				update["title"] = "Session title"
+			case "usage_update":
+				update["used"], update["size"] = 0, 1048576
+			}
+			if err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
+				SessionID: "sess-direct", Update: mustMarshalJSON(update),
+			})); err != nil {
+				t.Fatal(err)
+			}
+			if len(events) != 1 || events[0].TurnID != "" || proc.currentPrompt() != nil {
+				t.Fatalf("idle delivery = %#v, want one state event without a turn", events)
+			}
+			if kind == "available_commands_update" && events[0].AvailableCommandSet().Values()[0].Name != "compact" {
+				t.Fatalf("command update = %#v", events[0])
+			}
+			if kind == "usage_update" && (events[0].Usage == nil || events[0].Usage.TurnID != "" ||
+				events[0].Usage.ContextUsed == nil || *events[0].Usage.ContextUsed != 0) {
+				t.Fatalf("usage update = %#v", events[0])
+			}
+		})
+	}
+	t.Run("Should count dropped content without delivering session state", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		proc.sessionStateHandler = func(event AgentEvent) error {
+			t.Errorf("unexpected state event: %#v", event)
+			return nil
+		}
+		for _, kind := range []string{"agent_message_chunk", "agent_thought_chunk", "user_message_chunk", "tool_call", "tool_call_update"} {
+			if err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
+				SessionID: "sess-direct", Update: mustMarshalJSON(map[string]any{"sessionUpdate": kind}),
+			})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := proc.idleUpdatesDropped.Load(); got != 5 {
+			t.Fatalf("dropped updates = %d, want 5", got)
+		}
+	})
+	t.Run("Should return a failed state delivery", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		failure := errors.New("state storage failed")
+		proc.sessionStateHandler = func(AgentEvent) error { return failure }
+		err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
+			SessionID: "sess-direct", Update: mustMarshalJSON(map[string]any{
+				"sessionUpdate": "available_commands_update", "availableCommands": []any{},
+			}),
+		}))
+		if !errors.Is(err, failure) {
+			t.Fatalf("delivery error = %v, want %v", err, failure)
+		}
+	})
 }

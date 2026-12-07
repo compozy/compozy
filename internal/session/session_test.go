@@ -629,3 +629,63 @@ func TestResolveCompactionCommand(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionIdleAdvertisedCommands(t *testing.T) {
+	t.Parallel()
+	t.Run("Should persist advertisements before and after binding without a turn", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		advertisement := acp.AgentEvent{Type: acp.EventTypeAvailableCommands, Timestamp: at}.
+			WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "compact"}})
+		h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+			if err := opts.SessionStateHandler(advertisement); err != nil {
+				return nil, err
+			}
+			return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "native-id"), nil
+		}
+		target := createSession(t, h)
+		if commands := target.Info().AdvertisedCommands; len(commands) != 1 || commands[0].Name != "compact" {
+			t.Fatalf("commands after binding = %#v", commands)
+		}
+		if meta := readMeta(t, target.MetaPath()); len(meta.AdvertisedCommands) != 1 {
+			t.Fatalf("persisted commands = %#v", meta.AdvertisedCommands)
+		}
+		update := advertisement.WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "plan"}})
+		if err := h.driver.startCalls[0].SessionStateHandler(update); err != nil {
+			t.Fatal(err)
+		}
+		if commands := target.Info().AdvertisedCommands; len(commands) != 1 || commands[0].Name != "plan" {
+			t.Fatalf("commands after idle update = %#v", commands)
+		}
+		if err := h.manager.Stop(t.Context(), target.ID); err != nil {
+			t.Fatal(err)
+		}
+		h.driver.startHook = nil
+		resumed, err := h.manager.Resume(t.Context(), target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if commands := resumed.Info().AdvertisedCommands; len(commands) != 1 || commands[0].Name != "plan" {
+			t.Fatalf("restored commands after binding = %#v", commands)
+		}
+		if err := h.driver.startCalls[len(h.driver.startCalls)-1].SessionStateHandler(advertisement.WithAvailableCommands(nil)); err != nil {
+			t.Fatal(err)
+		}
+		if commands := resumed.Info().AdvertisedCommands; len(commands) != 0 {
+			t.Fatalf("empty replacement did not clear commands: %#v", commands)
+		}
+		rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeAvailableCommands})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 3 {
+			t.Fatalf("advertisement rows = %d, want 3", len(rows))
+		}
+		for _, row := range rows {
+			if row.TurnID != "" {
+				t.Fatalf("state update created a turn: %#v", row)
+			}
+		}
+	})
+}

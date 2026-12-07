@@ -11,6 +11,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -41,6 +42,7 @@ type rebuildReplayContext struct {
 	workspace        *workspacepkg.ResolvedWorkspace
 	historyAvailable bool
 	reason           string
+	command          string
 }
 
 func (m *Manager) buildResumeReplay(
@@ -116,6 +118,13 @@ func (m *Manager) renderBoundedResumeReplay(
 	imported *store.SessionImportedContext,
 	options rebuildReplayContext,
 ) (string, int, error) {
+	if compozyconfig.IsNativeAgyACPCommand(options.command) {
+		quoted, err := quoteAgyReplayMessages(messages)
+		if err != nil {
+			return "", 0, err
+		}
+		messages = quoted
+	}
 	previouslyOmitted := slices.ContainsFunc(messages, func(message transcript.Message) bool {
 		return message.ID == deriveOmittedMessageID
 	})
@@ -151,7 +160,10 @@ func (m *Manager) resolveRebuildReplayContext(
 	imported *store.SessionImportedContext,
 	rebuild []rebuildReplayContext,
 ) (rebuildReplayContext, error) {
-	options := rebuildReplayContext{reason: "resume"}
+	session.mu.RLock()
+	command := session.providerRoute.Command
+	session.mu.RUnlock()
+	options := rebuildReplayContext{reason: "resume", command: command}
 	if len(rebuild) > 0 {
 		options = rebuild[0]
 	} else {

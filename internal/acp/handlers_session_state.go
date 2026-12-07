@@ -26,6 +26,10 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 		return nil
 	case sessionUpdateRouteBound:
 	}
+	if sessionContentUpdate(envelope.SessionUpdate) && p.currentPrompt() == nil {
+		p.dropIdleSessionUpdate(envelope.SessionUpdate)
+		return nil
+	}
 	if envelope.SessionUpdate == "user_message_chunk" {
 		return nil
 	}
@@ -38,7 +42,7 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 		usage := p.validatedUsage(tokenUsageFromUsageUpdate(p.activeTurnID(), update))
 		if !usage.IsZero() {
 			merged := p.mergePromptUsage(usage)
-			p.emitPromptEvent(AgentEvent{
+			return p.emitSessionStateEvent(AgentEvent{
 				Type:      EventTypeUsage,
 				SessionID: string(raw.SessionID),
 				TurnID:    merged.TurnID,
@@ -86,8 +90,13 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 	if err != nil {
 		return err
 	}
+	if sessionStateUpdate(envelope.SessionUpdate) {
+		return p.emitSessionStateEvent(event)
+	}
 	event = p.markToolEventPrechecked(event)
-	p.emitPromptEvent(event)
+	if !p.emitPromptEvent(event) {
+		p.dropIdleSessionUpdate(envelope.SessionUpdate)
+	}
 	return nil
 }
 
@@ -106,4 +115,45 @@ func (p *AgentProcess) captureForkSessionUpdate(params json.RawMessage, id acpsd
 	if !p.captureForkUpdate(notification) {
 		p.dropForeignSessionTraffic(id, kind)
 	}
+}
+
+func sessionContentUpdate(kind string) bool {
+	switch kind {
+	case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update",
+		"plan", "plan_update", "plan_removed":
+		return true
+	default:
+		return false
+	}
+}
+
+func sessionStateUpdate(kind string) bool {
+	switch kind {
+	case "available_commands_update", "current_mode_update", "config_option_update", "session_info_update", "usage_update":
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *AgentProcess) emitSessionStateEvent(event AgentEvent) error {
+	if p.emitPromptEvent(event) || p.sessionStateHandler == nil {
+		return nil
+	}
+	if p.processCtx != nil && p.processCtx.Err() != nil {
+		return nil
+	}
+	event.TurnID = ""
+	if event.Usage != nil {
+		usage := *event.Usage
+		usage.TurnID = ""
+		event.Usage = &usage
+	}
+	return p.sessionStateHandler(event)
+}
+
+func (p *AgentProcess) dropIdleSessionUpdate(kind string) {
+	dropped := p.idleUpdatesDropped.Add(1)
+	p.usageLogger().Debug("acp: dropped session update without an active prompt",
+		"session_update", redact.ClaimTokens(kind), "provider", p.providerName, "dropped_total", dropped)
 }

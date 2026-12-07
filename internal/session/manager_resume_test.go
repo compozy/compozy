@@ -4050,3 +4050,58 @@ func TestCurrentExecutionDirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestResumeReplayNativeAgyCommands(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, command string
+		quoted        bool
+	}{
+		{"Should protect native agy replay", "agy acp", true},
+		{"Should protect native Antigravity replay", "antigravity --agent synthetic acp", true},
+		{"Should preserve another provider replay", "codex-acp", false},
+		{"Should preserve an agy wrapper replay", "wrapper agy acp", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			target := createSession(t, h)
+			text := "/goal\nUse /compact and /tmp/file"
+			if err := h.manager.recordEvent(t.Context(), target, acp.AgentEvent{
+				Type: acp.EventTypeUserMessage, Text: text, TurnID: "historical-turn",
+				Timestamp: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			options := rebuildReplayContext{workspace: &workspace, command: tc.command}
+			block, _, err := h.manager.buildResumeReplay(t.Context(), target, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := text
+			if tc.quoted {
+				want = "/\u2060goal\nUse /\u2060compact and /tmp/file"
+			}
+			messages := resumeReplayMessagesFromPrompt(t, block)
+			if len(messages) != 1 || messages[0].Content != want {
+				t.Fatalf("replay = %#v, want content %q", messages, want)
+			}
+			rebound, _, err := h.manager.reboundResumeReplay(target, block, options)
+			if err != nil || rebound != block {
+				t.Fatalf("rebound replay changed: %q, error %v", rebound, err)
+			}
+			rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeUserMessage})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("stored messages = %#v, error %v", rows, err)
+			}
+			event, err := transcript.UnmarshalAgentEvent(rows[0].Content)
+			if err != nil || event.Text != text {
+				t.Fatalf("stored text changed: %#v, error %v", event, err)
+			}
+		})
+	}
+}

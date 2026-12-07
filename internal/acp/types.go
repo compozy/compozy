@@ -110,6 +110,7 @@ type StartOpts struct {
 	ProviderConfig         *compozyconfig.ProviderConfig
 	ProviderAuthEnv        *authproviders.ProbeEnv
 	PermissionEventHandler func(AgentEvent, bool)
+	SessionStateHandler    func(AgentEvent) error
 	ActivateMCPServers     func(context.Context) error
 	FinalizeStartup        func(context.Context) (string, StartupManifest, error)
 	CheckInTools           bool

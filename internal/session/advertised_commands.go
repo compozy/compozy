@@ -113,3 +113,17 @@ func ResolveCompactionCommand(commands []store.SessionAdvertisedCommand) (string
 	}
 	return "", false
 }
+
+func (m *Manager) sessionStateHandler(target *Session) func(acp.AgentEvent) error {
+	return func(event acp.AgentEvent) error {
+		ctx, cancel := context.WithTimeout(m.fallbackLifecycleContext(), defaultLifecycleTimeout)
+		defer cancel()
+		// State updates have no turn, including when a new prompt starts during delivery.
+		event.TurnID = ""
+		if err := m.recordEvent(ctx, target, event); err != nil {
+			return fmt.Errorf("session: persist runtime state update: %w", err)
+		}
+		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.Info()))
+		return nil
+	}
+}
