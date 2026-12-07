@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -818,6 +819,9 @@ func TestAdvertisedCommandsPersistence(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		target := createSession(t, h)
+		if len(target.Info().AdvertisedCommands) != 0 {
+			t.Fatal("first announcement fixture already has commands")
+		}
 		proc := target.processHandle()
 		event := acp.AgentEvent{Type: acp.EventTypeAvailableCommands, SessionID: proc.SessionID}.
 			WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "compact"}})
@@ -921,5 +925,53 @@ func TestRuntimeRollbackLatestCommands(t *testing.T) {
 	}
 	if !reflect.DeepEqual(readMeta(t, target.MetaPath()).AdvertisedCommands, latest) {
 		t.Fatal("rollback persisted stale commands")
+	}
+}
+
+func TestAdvertisedCommandsWriteRetry(t *testing.T) {
+	t.Parallel()
+	for _, failure := range []error{fileutil.ErrPublishedNotDurable, errors.New("directory close failed")} {
+		t.Run("Should retry an equal announcement after "+failure.Error(), func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			target := createSession(t, h)
+			proc := target.processHandle()
+			commands := []store.SessionAdvertisedCommand{{Name: "compact"}}
+			writes := 0
+			write := func(path string, meta *store.SessionMeta) error {
+				writes++
+				if err := store.WriteSessionMeta(path, meta); err != nil {
+					return err
+				}
+				if writes == 1 {
+					return failure
+				}
+				return nil
+			}
+			if err := h.manager.applyAdvertisedCommands(target, proc, commands, write); !errors.Is(err, failure) {
+				t.Fatalf("first write = %v", err)
+			}
+			retry := target.Info().AdvertisedCommands
+			if errors.Is(failure, fileutil.ErrPublishedNotDurable) != (len(retry) == 1) {
+				t.Fatalf("memory after failure = %#v", retry)
+			}
+			if err := h.manager.applyAdvertisedCommands(target, proc, retry, write); err != nil {
+				t.Fatal(err)
+			}
+			if writes != 2 {
+				t.Fatalf("retry writes = %d", writes)
+			}
+			persisted := readMeta(t, target.MetaPath())
+			if !slices.EqualFunc(persisted.AdvertisedCommandsValue(),
+				retry, store.SessionAdvertisedCommandsEqual) {
+				t.Fatal("retry did not reconcile disk")
+			}
+			if err := h.manager.applyAdvertisedCommands(target, proc, retry, write); err != nil {
+				t.Fatal(err)
+			}
+			if writes != 2 {
+				t.Fatalf("successful retry left pending writes: %d", writes)
+			}
+		})
 	}
 }

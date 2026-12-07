@@ -2375,6 +2375,10 @@ func TestApplyAutomaticSessionTitleOwnsGeneratedIdentity(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("automatic title persistence did not reach the catalog")
 		}
+		if session.persistMu.TryLock() {
+			session.persistMu.Unlock()
+			t.Fatal("metadata writer acquired persistence lock during automatic title write")
+		}
 		if session.mu.TryRLock() {
 			session.mu.RUnlock()
 			t.Fatal("session read lock acquired during persistence, want blocked")

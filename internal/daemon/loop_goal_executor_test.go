@@ -1104,25 +1104,22 @@ type liveGoalCommandReader struct {
 
 func (r liveGoalCommandReader) Get(string) (*session.Session, bool) { return r.target, r.target != nil }
 
-func TestGoalLiveCompactionCommands(t *testing.T) {
+func TestGoalStoredCompactionCommands(t *testing.T) {
 	t.Parallel()
-	reader := liveGoalCommandReader{staticLoopSessionEventReader: staticLoopSessionEventReader{
+	reader := liveGoalCommandReader{
 		events: []store.SessionEvent{managedGoalContextEvent(t, 1,
 			acp.AgentEvent{Type: acp.EventTypeAvailableCommands, Title: acp.SystemEventTitleAvailableCommandsUpdate}.
 				WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "compress"}}))},
-	}}
-	for _, commands := range [][]store.SessionAdvertisedCommand{{{Name: "compact"}}, {}} {
-		reader.target = &session.Session{AdvertisedCommands: commands}
-		runtime := loopGoalContextRuntime{sessions: reader}
-		got, ok, err := runtime.CompactionCommand(t.Context(), looppkg.ActionSessionBinding{})
-		want, supported := session.ResolveCompactionCommand(commands)
-		if err != nil || got != want || ok != supported {
-			t.Fatalf("live command = %q/%v/%v, want %q/%v", got, ok, err, want, supported)
-		}
 	}
-	reader.target = nil
+	reader.target = &session.Session{State: session.StateStopped}
 	runtime := loopGoalContextRuntime{sessions: reader}
 	got, ok, err := runtime.CompactionCommand(t.Context(), looppkg.ActionSessionBinding{})
+	if err != nil || got != "compress" || !ok {
+		t.Fatalf("stopped fallback = %q/%v/%v", got, ok, err)
+	}
+	reader.target = nil
+	runtime = loopGoalContextRuntime{sessions: reader}
+	got, ok, err = runtime.CompactionCommand(t.Context(), looppkg.ActionSessionBinding{})
 	if err != nil || got != "compress" || !ok {
 		t.Fatalf("fallback = %q/%v/%v", got, ok, err)
 	}

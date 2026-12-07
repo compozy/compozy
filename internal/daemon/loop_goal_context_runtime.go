@@ -130,8 +130,10 @@ func (r *loopGoalContextRuntime) CompactionCommand(
 		Get(string) (*session.Session, bool)
 	}); ok {
 		if target, exists := live.Get(binding.SessionID); exists {
-			command, supported := session.ResolveCompactionCommand(target.Info().AdvertisedCommands)
-			return command, supported, nil
+			if info, active := target.LiveInfo(); active {
+				command, supported := session.ResolveCompactionCommand(info.AdvertisedCommands)
+				return command, supported, nil
+			}
 		}
 	}
 	events, err := r.sessions.Events(ctx, binding.SessionID, store.EventQuery{

@@ -178,7 +178,8 @@ func (m *Manager) applyAdvertisedCommands(
 		}
 	}
 	commands = normalizeAdvertisedCommands(commands)
-	if slices.EqualFunc(commands, target.AdvertisedCommands, store.SessionAdvertisedCommandsEqual) {
+	if !target.commandsWriteFailed &&
+		slices.EqualFunc(commands, target.AdvertisedCommands, store.SessionAdvertisedCommandsEqual) {
 		target.mu.Unlock()
 		return nil
 	}
@@ -190,11 +191,12 @@ func (m *Manager) applyAdvertisedCommands(
 	}
 	previous := target.AdvertisedCommands
 	meta, path := target.metaLocked(), target.metaPath
-	meta.AdvertisedCommands = commands
+	meta.SetAdvertisedCommands(commands)
 	target.mu.Unlock()
 	err := write(path, &meta)
 	target.mu.Lock()
 	defer target.mu.Unlock()
+	target.commandsWriteFailed = err != nil
 	if target.process == proc && (err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable)) {
 		if slices.EqualFunc(target.AdvertisedCommands, previous, store.SessionAdvertisedCommandsEqual) {
 			target.AdvertisedCommands = commands

@@ -92,7 +92,7 @@ func (p *AgentProcess) captureForkSessionUpdate(params json.RawMessage, id acpsd
 
 func sessionContentUpdate(kind string) bool {
 	switch kind {
-	case sessionUpdateUserMessage, "agent_message_chunk", "agent_thought_chunk", EventTypeToolCall, "tool_call_update",
+	case sessionUpdateUserMessage, "agent_message_chunk", "agent_thought_chunk", EventTypeToolCall, sessionUpdateToolCall,
 		EventTypePlan, "plan_update", "plan_removed":
 		return true
 	default:
@@ -102,9 +102,9 @@ func sessionContentUpdate(kind string) bool {
 
 func sessionStateUpdate(kind string) bool {
 	switch kind {
-	case "available_commands_update",
+	case EventTypeAvailableCommands,
 		sessionUpdateCurrentMode,
-		"config_option_update",
+		sessionUpdateConfigOption,
 		"session_info_update",
 		sessionUpdateUsage:
 		return true
@@ -133,7 +133,7 @@ func (p *AgentProcess) emitSessionStateEvent(kind string, event AgentEvent) erro
 // observeIdleHostedToolCall keeps the hosted approval announcement of a tool call that
 // arrives after its turn settled, because the approval request can still follow it.
 func (p *AgentProcess) observeIdleHostedToolCall(params json.RawMessage, kind string) {
-	if kind != EventTypeToolCall && kind != "tool_call_update" {
+	if kind != EventTypeToolCall && kind != sessionUpdateToolCall {
 		return
 	}
 	var notification acpsdk.SessionNotification
