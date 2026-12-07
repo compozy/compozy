@@ -400,3 +400,57 @@ Closed the remaining unwalked native CLI legs from `2026-11-17` against `agy` CL
 - `#1889` native file tools: session `sess-31d991eea6e2afc8` completed 6 individual mid-turn `tool_call`/`tool_result` pairs (`read`/`edit` `alpha.txt` & `beta.txt`, `create` `gamma.txt`, terminal `printf QA_TERMINAL`) with `client_calls_count: 0`.
 - Narrow policies & refusals: built-in `agy` and flag-bearing `agy --disable-telemetry acp` refused `approve-reads` pre-launch with `native_tool_policy_unsupported`; `Hydrogen --reasoning-effort max` exited 71 with `reasoning_effort_unsupported` preserving `xhigh`.
 - Steps 7–8 & `#1883`: removing `agy` with `agy_acp_server.par` on `PATH` reported `missing_cli` / `provider_cli_missing` on both `--local` and `--remote` (`par_never_executed=true`); clean `HOME` reported `needs_login` / `provider_not_authenticated`, refused session start, and kept both dummy `.gemini/antigravity` & `.antigravity` sentinels byte-identical; `compozy provider auth login agy --timeout 30s` reused operator sign-in with immediate `authenticated` + `last_probe_at`. (Clean-HOME interactive consent remains covered by `2026-11-17` Round 2; gateway-routed ACP client FS edit approval was not separately re-walked.)
+
+## T3 Code parity — 2026-12-07 (automated coverage only; live walk pending)
+
+These steps cover the Antigravity fixes ported from T3 Code. No step in this section has a live
+walk yet. Unit coverage owns each invariant until an operator walks the steps on a signed-in `agy`.
+
+Wire evidence: a live `agy` 1.5.18 capture of `initialize` and `session/new` with no prompt, and
+the stored events of 10 real `agy` sessions (about 1,900 tool calls).
+
+1. Slash commands before the first prompt. Start an `agy` session and send no prompt. Within a few
+   seconds the composer lists the Antigravity commands (for example `/goal`, `/compact`, `/plan`).
+   Stop and resume the session: the list shows again within a few seconds, with no prompt.
+2. Question form. Ask Antigravity to use its question tool with two or more questions and a free-text
+   option. Each question shows its own title in numeric order (`q2` before `q10`). The free-text
+   field shows inside its question. Answer one question with a choice and one with text: Antigravity
+   receives both answers.
+3. Failed command. Ask for a command that exits with a non-zero code (for example `ls /no-such-dir`).
+   The tool card shows failed, and the output and exit code stay visible. A `tool.post_error` hook
+   fires for the call, and `tool.post_call` does not.
+4. Hosted tool identity. Ask Antigravity to call `compozy__notify` and `compozy__subagent_delegate`.
+   The transcript shows the same cards as on Claude and Codex, and a `tool.post_call` hook receives
+   the `compozy__…` tool name.
+5. Task list. Give a multi-step task. The `update_steps` calls show as a checklist with pending,
+   in-progress, and completed items.
+6. Edit card. Ask for one edit and one new file. Each card shows the file path and the change.
+7. Discarded probe sessions. Count the files in `~/.gemini/antigravity-cli/conversations/`. Run
+   `compozy provider auth status agy --remote` and `compozy provider models refresh agy`. The count
+   is the same after both commands. A real session keeps its files.
+8. Custom data directory. Set the provider command to `agy --gemini-dir <dir> acp` and repeat step 7.
+   CompozyOS deletes nothing.
+9. Stale sign-in verdict. With a stored `needs_login` verdict and a valid Antigravity login, start
+   an `agy` session. The session starts, and `compozy provider list` no longer reports `needs_login`.
+10. Replayed history. In a session whose history quotes a line that starts with `/goal`, switch the
+    runtime to `agy` so that CompozyOS replays the history. Antigravity does not run the command,
+    and the stored transcript is unchanged.
+11. Operator MCP file. Make `~/.gemini/config/mcp_config.json` empty: Settings → MCP servers shows no
+    Antigravity server and no error. Add a server with a `serverUrl` key: the row shows as an HTTP
+    server and Copy keeps the URL.
+12. Usage rows. Open the usage tray with an Antigravity row. Gemini model groups come first. A group
+    with no usage shows no reset time.
+
+Automated coverage (2026-12-07): `internal/acp/handlers_test.go` (`TestHandleIdleSessionUpdates`,
+`TestTranslateAgyHostedToolCalls`, `TestTranslateAgyExecuteResults`, `TestTranslateAgyTodoSteps`,
+`TestTranslateAgyEditInput`, `TestTranslateAgyProviderIsolation`, `TestAgyToolResultAdmission`,
+`TestSessionStateConfirmationAndOrder`), `internal/acp/elicitation_test.go`,
+`internal/acp/authentication_test.go` (`TestAgyProbeFileCleanup`, `TestAgyProbeFileCleanupBoundaries`,
+`TestAgyProbeCleanupRefusesSymlink`, `TestAgyProbeDirectoryHandle`),
+`internal/transcript/subagent_replay_integration_test.go` (`TestAgyFixtureReplay`),
+`internal/providers/auth_verdicts_test.go` (`TestAuthVerdictsRecordSignIn`),
+`internal/session/session_test.go` (`TestSessionIdleAdvertisedCommands`, `TestIdleUsageProjection`), `internal/session/manager_resume_test.go`
+(`TestResumeReplayNativeAgyCommands`), `internal/session/manager_start_test.go`
+(`TestStartAgySignInProof`), `internal/runtimemcp/read_test.go`, and
+`internal/providerusage/collector_agy_test.go`.
+

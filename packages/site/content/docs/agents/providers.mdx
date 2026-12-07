@@ -199,6 +199,17 @@ answers. CompozyOS routes that question to you as a choice prompt under every po
 Every Antigravity session also turns off the CLI's `run_workflow` tool, which would otherwise write
 `skills/system/run-workflow/SKILL.md` into your workspace.
 
+Antigravity can also send a question as a form. CompozyOS shows each question with its own title,
+in the order Antigravity numbered them. A free-text answer stays with its question.
+
+CompozyOS shows the slash commands that Antigravity advertises when the session starts, before your
+first prompt.
+
+Sign-in checks, model discovery, and session inspection each open a short Antigravity session.
+When the check ends, CompozyOS deletes the files of that session from the Antigravity store
+(`~/.gemini/antigravity-cli`). It deletes only a session that the check created. It deletes nothing
+when the command sets a custom data directory.
+
 ### GitHub Copilot CLI
 
 The `copilot` built-in launches `copilot --acp --stdio` and needs no `[providers.copilot]` block.
