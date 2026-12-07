@@ -19,14 +19,14 @@ func (s *Session) Info() *Info {
 	return s.infoLocked()
 }
 
-// LiveInfo returns a consistent snapshot only while the session has an active process.
+// LiveInfo returns a consistent snapshot of an active session, including after idle process release.
 func (s *Session) LiveInfo() (*Info, bool) {
 	if s == nil {
 		return nil, false
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.State != StateActive || s.process == nil {
+	if s.State != StateActive {
 		return nil, false
 	}
 	return s.infoLocked(), true

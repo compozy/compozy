@@ -1124,3 +1124,20 @@ func TestGoalStoredCompactionCommands(t *testing.T) {
 		t.Fatalf("fallback = %q/%v/%v", got, ok, err)
 	}
 }
+
+func TestGoalIdleReleasedCompactionCommands(t *testing.T) {
+	t.Parallel()
+	// Idle release preserves the active session and its commands but removes the process.
+	reader := liveGoalCommandReader{
+		target: &session.Session{
+			State:              session.StateActive,
+			RuntimeStatus:      session.RuntimeStatusUnbound,
+			AdvertisedCommands: []store.SessionAdvertisedCommand{{Name: "compact"}},
+		},
+	}
+	runtime := loopGoalContextRuntime{sessions: reader}
+	command, supported, err := runtime.CompactionCommand(t.Context(), looppkg.ActionSessionBinding{})
+	if err != nil || !supported || command != "compact" {
+		t.Fatalf("idle-released command = %q/%v/%v", command, supported, err)
+	}
+}
