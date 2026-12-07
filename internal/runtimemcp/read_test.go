@@ -137,20 +137,30 @@ func TestRuntimeDecoders(t *testing.T) {
 			t.Run("Should retain conflict with "+alias, func(t *testing.T) {
 				t.Parallel()
 				c := fixtureContext(t)
-				putFile(t, filepath.Join(c.Home, ".gemini", "config", "mcp_config.json"),
-					`{"mcpServers":{"remote":{"serverUrl":"https://a.example/mcp","`+alias+`":"https://b.example/mcp"}}}`)
+				putFile(
+					t,
+					filepath.Join(c.Home, ".gemini", "config", "mcp_config.json"),
+					`{"mcpServers":{"remote":{"serverUrl":"https://a.example/mcp","`+alias+`":"https://b.example/mcp"}}}`,
+				)
 				snapshot := groupFor(t, c, runtimeAntigravity)
 				server := serverFor(t, snapshot, "remote")
-				if snapshot.ReadState != "ok" || server.Copyable || !strings.Contains(server.CopyBlockedReason, "serverUrl") {
+				if snapshot.ReadState != "ok" || server.Copyable ||
+					!strings.Contains(server.CopyBlockedReason, "serverUrl") {
 					t.Fatalf("unexpected snapshot: %+v", snapshot)
 				}
-				resolved, err := (Reader{}).Resolve(t.Context(), Request{Context: c, Runtime: runtimeAntigravity}, "remote", nil)
+				resolved, err := (Reader{}).Resolve(
+					t.Context(),
+					Request{Context: c, Runtime: runtimeAntigravity},
+					"remote",
+					nil,
+				)
 				if err != nil {
 					t.Fatal(err)
 				}
 				_, err = resolved.CopyDefinition()
 				failure, ok := errors.AsType[*ImportError](err)
-				if !ok || failure.Code != "mcp_import_unsupported_definition" || !strings.Contains(failure.Message, "serverUrl") {
+				if !ok || failure.Code != "mcp_import_unsupported_definition" ||
+					!strings.Contains(failure.Message, "serverUrl") {
 					t.Fatalf("copy error = %v, want unsupported serverUrl definition", err)
 				}
 			})

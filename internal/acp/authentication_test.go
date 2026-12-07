@@ -852,7 +852,12 @@ func TestAgyProbeForcedStopCleanup(t *testing.T) {
 			t.Fatalf("Stop = %v, want cancellation", err)
 		}
 		for _, relative := range authProbeFilePaths(authProbeSessionID) {
-			if _, err := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", relative)); !errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(
+				filepath.Join(home, ".gemini", "antigravity-cli", relative),
+			); !errors.Is(
+				err,
+				os.ErrNotExist,
+			) {
 				t.Fatalf("probe file remains: %s: %v", relative, err)
 			}
 		}
