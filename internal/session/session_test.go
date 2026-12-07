@@ -771,3 +771,42 @@ func TestLatestProcessAdvertisements(t *testing.T) {
 		}
 	})
 }
+
+func TestProcessBindingAdvertisedCommands(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                    string
+		sameProcess, advertised bool
+		want                    string
+	}{
+		{name: "Should clear old commands when a new process has no snapshot"},
+		{name: "Should apply the new process snapshot after clearing old commands", advertised: true, want: "new"},
+		{name: "Should preserve commands when the same process has no snapshot", sameProcess: true, want: "old"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			previous := NewAgentProcess(AgentProcessOptions{SessionID: "previous"})
+			target := &Session{process: previous, AdvertisedCommands: []store.SessionAdvertisedCommand{{Name: "old"}}}
+			next := previous
+			if !tc.sameProcess {
+				next = NewAgentProcess(AgentProcessOptions{
+					SessionID: "next",
+					LatestAdvertisedCommands: func() ([]store.SessionAdvertisedCommand, bool) {
+						return []store.SessionAdvertisedCommand{{Name: "new"}}, tc.advertised
+					},
+				})
+			}
+			target.mu.Lock()
+			target.updateFromProcessLocked(next, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), false)
+			target.mu.Unlock()
+			got := target.Info().AdvertisedCommands
+			if tc.want == "" {
+				if len(got) != 0 {
+					t.Fatalf("old commands survived process replacement: %#v", got)
+				}
+			} else if len(got) != 1 || got[0].Name != tc.want {
+				t.Fatalf("commands = %#v, want %q", got, tc.want)
+			}
+		})
+	}
+}

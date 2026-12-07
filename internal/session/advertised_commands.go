@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 func (s *Session) replaceAdvertisedCommands(commands []store.SessionAdvertisedCommand, observedAt time.Time) {
@@ -36,6 +37,35 @@ func (m *Manager) persistAdvertisedCommandsFromEvent(
 		return nil
 	}
 	return m.applyLatestAdvertisedCommands(session, proc)
+}
+
+func (m *Manager) restoreAdvertisedCommands(ctx context.Context, session *Session) error {
+	if session == nil {
+		return nil
+	}
+	recorder := session.recorderHandle()
+	if recorder == nil {
+		return nil
+	}
+	events, err := recorder.Query(ctx, store.EventQuery{Type: acp.EventTypeAvailableCommands, Limit: 1})
+	if err != nil {
+		return fmt.Errorf("session: restore advertised commands: %w", err)
+	}
+	if len(events) == 0 {
+		return nil
+	}
+	event, err := transcript.UnmarshalAgentEvent(events[len(events)-1].Content)
+	if err != nil {
+		return fmt.Errorf("session: decode advertised command replacement set: %w", err)
+	}
+	if event.Type != acp.EventTypeAvailableCommands {
+		return fmt.Errorf("session: advertised command event type changed to %q", event.Type)
+	}
+	session.replaceAdvertisedCommands(
+		normalizeAdvertisedCommands(event.AvailableCommandSet().Values()),
+		events[len(events)-1].Timestamp,
+	)
+	return nil
 }
 
 func normalizeAdvertisedCommands(commands []store.SessionAdvertisedCommand) []store.SessionAdvertisedCommand {
