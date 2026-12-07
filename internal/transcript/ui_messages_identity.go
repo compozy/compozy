@@ -99,8 +99,15 @@ func hostedToolArguments(name string, input json.RawMessage) json.RawMessage {
 		ToolName   string
 		Arguments  json.RawMessage
 	}
-	if json.Unmarshal(input, &envelope) != nil || envelope.ServerName != toolmeta.HostedServerName ||
-		envelope.ToolName != toolmeta.NormalizeHostedToolName(name) {
+	if json.Unmarshal(input, &envelope) != nil || envelope.ServerName != toolmeta.HostedServerName {
+		return input
+	}
+	toolName := toolmeta.NormalizeHostedToolName(name)
+	if envelope.ToolName != toolName && envelope.ToolName != "" {
+		return input
+	}
+	if envelope.ToolName == "" && (toolName == "" ||
+		name != "mcp__"+toolmeta.HostedServerName+"__"+toolName) {
 		return input
 	}
 	var arguments map[string]json.RawMessage

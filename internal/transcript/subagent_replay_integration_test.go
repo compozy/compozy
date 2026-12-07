@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
@@ -174,7 +175,7 @@ func TestAgyFixtureReplay(t *testing.T) {
 			`{"sessionUpdate":"tool_call","toolCallId":"command","kind":"execute","title":"example --check","status":"in_progress","rawInput":{"CommandLine":"example --check"}}`,
 			`{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","title":"File source.go","status":"in_progress","rawInput":{"Path":"source.go","Target":"snippet","Replacement":"replacement"}}`,
 			`{"sessionUpdate":"tool_call_update","toolCallId":"edit","status":"completed","rawOutput":{},"content":[{"type":"diff","path":"source.go","oldText":"whole before","newText":"whole after"}]}`,
-			`{"sessionUpdate":"tool_call","toolCallId":"hosted","kind":"other","title":"MCP Tool compozy__session_prompt","status":"in_progress","rawInput":{"ServerName":"compozy-hosted-tools","ToolName":"compozy__session_prompt","Arguments":{"session_id":"target-session","message":"example"},"toolSummary":"Send example"}}`,
+			`{"sessionUpdate":"tool_call","toolCallId":"hosted","kind":"other","title":"Running compozy__session_prompt","status":"in_progress","rawInput":{"ServerName":"compozy-hosted-tools","Arguments":{"session_id":"target-session","message":"example"},"toolSummary":"Send example"}}`,
 		}
 		var steps []acpmock.Step
 		for _, update := range updates {
@@ -208,6 +209,7 @@ func TestAgyFixtureReplay(t *testing.T) {
 		driver := acp.New()
 		proc, err := driver.Start(ctx, acp.StartOpts{
 			AgentName: "native", Cwd: dir, Command: fmt.Sprintf("%q acp", executable),
+			Permissions: compozyconfig.PermissionModeApproveAll,
 		})
 		if err != nil {
 			t.Fatal(err)
