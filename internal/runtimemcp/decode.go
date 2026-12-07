@@ -95,10 +95,8 @@ func decodeServers(runtime string, doc object) (object, error) {
 	}
 	for _, raw := range servers {
 		definition := obj(raw)
-		if has(definition, "serverUrl") {
-			if !has(definition, fieldURL) && !has(definition, fieldHTTPURL) {
-				definition[fieldURL] = definition["serverUrl"]
-			}
+		if has(definition, "serverUrl") && !has(definition, fieldURL) && !has(definition, fieldHTTPURL) {
+			definition[fieldURL] = definition["serverUrl"]
 			delete(definition, "serverUrl")
 		}
 	}
