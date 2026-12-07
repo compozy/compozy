@@ -53,12 +53,13 @@ export function useSessionListContainerCatalog(
     ? { has: id => folderFolds.has(folderComputerFoldKey(computerId, id)) }
     : folderFolds;
   const filters = sessionListGroupFilters(view, group, folders.layout !== undefined);
+  const searchUnsettled = search.trim() !== (filters.q ?? "").trim();
   const partitions = useSessionListPartitions(
     sessionCatalogScopedFilters(group.scope, filters, group.lens),
     sessionListPartitionFolders(folders.layout?.folders, folders.pendingEdits),
     scopedFolds,
     enabled,
-    search.trim() !== (filters.q ?? "").trim(),
+    searchUnsettled,
     folders.pendingEdits,
     computerId,
     SESSION_LIST_MIN_THREADS
@@ -68,7 +69,7 @@ export function useSessionListContainerCatalog(
     lens: group.lens,
     computerId,
     matchedWorkspaceIds: group.matchedWorkspaceIds,
-    minThreads: SESSION_LIST_MIN_THREADS,
+    minThreads: searchUnsettled ? undefined : SESSION_LIST_MIN_THREADS,
   });
   const catalog = partitions?.catalog ?? {
     ...read,
@@ -86,6 +87,7 @@ function settledEmptyCatalog(catalog: GroupCatalog): GroupCatalog {
     placeholder: false,
     loadingMore: false,
     failed: false,
+    loadMoreFailed: false,
     hasMore: false,
     paging: false,
   };

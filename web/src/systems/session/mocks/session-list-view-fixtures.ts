@@ -56,6 +56,7 @@ export function sessionListCatalogFixture(
     placeholder: false,
     loadingMore: false,
     failed: false,
+    loadMoreFailed: false,
     hasMore: false,
     paging: false,
     loadMore: noop,

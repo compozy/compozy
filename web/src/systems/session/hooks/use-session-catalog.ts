@@ -205,6 +205,7 @@ export function useSessionCatalog(
       placeholder: false,
       loadingMore: false,
       failed: false,
+      loadMoreFailed: false,
       hasMore: false,
       paging: false,
       facets: undefined,
@@ -242,6 +243,8 @@ export function sessionCatalogPageView(
     /** Appending another page beneath already-visible rows. */
     loadingMore: page.isFetchingNextPage,
     failed: page.isError || page.isFetchNextPageError,
+    /** True specifically when a continuation (`fetchNextPage`) failed, vs an initial/refresh failure. */
+    loadMoreFailed: page.isFetchNextPageError,
     hasMore: !page.isPlaceholderData && page.hasNextPage,
     paging: page.isPlaceholderData || page.isFetchingNextPage,
     loadMore: () => {

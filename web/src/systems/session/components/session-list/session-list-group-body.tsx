@@ -425,7 +425,7 @@ function GroupPager({ catalog }: { catalog: GroupCatalog }) {
     <>
       {showRetry ? (
         <GroupNote>
-          {catalog.hasMore ? "Couldn’t load more sessions" : "Couldn’t refresh sessions"}{" "}
+          {catalog.loadMoreFailed ? "Couldn’t load more sessions" : "Couldn’t refresh sessions"}{" "}
           <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
             Retry
           </Button>
@@ -438,6 +438,7 @@ function GroupPager({ catalog }: { catalog: GroupCatalog }) {
               type="button"
               variant="ghost"
               size="sm"
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               aria-disabled={catalog.paging || undefined}
               onClick={() => {
                 if (!catalog.paging) catalog.loadMore();

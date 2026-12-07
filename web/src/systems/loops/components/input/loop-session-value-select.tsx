@@ -131,8 +131,12 @@ export function LoopSessionValueSelect({
               type="button"
               size="sm"
               variant="ghost"
-              disabled={catalog.paging || catalog.loading}
-              onClick={catalog.loadMore}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              aria-disabled={catalog.paging || catalog.loading || undefined}
+              onClick={() => {
+                if (catalog.paging || catalog.loading) return;
+                catalog.loadMore();
+              }}
             >
               {catalog.paging ? "Loading…" : "Load more"}
             </Button>

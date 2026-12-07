@@ -199,12 +199,19 @@ function SessionParentSearch({
       </CommandList>
       {hasMore ? (
         <div className="flex justify-end border-t border-line p-2">
+          <span className="sr-only" role="status">
+            {loadingMore ? "Loading more sessions…" : ""}
+          </span>
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            disabled={stale || loadingMore}
-            onClick={onLoadMore}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            aria-disabled={stale || loadingMore || undefined}
+            onClick={() => {
+              if (stale || loadingMore) return;
+              onLoadMore();
+            }}
             onKeyDown={stopCommandEnter}
           >
             {stale || loadingMore ? "Loading…" : "Load more"}

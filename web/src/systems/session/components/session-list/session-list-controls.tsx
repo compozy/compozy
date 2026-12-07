@@ -110,6 +110,7 @@ export function SessionListCatalogNavigation({
             type="button"
             variant="ghost"
             size="sm"
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             aria-disabled={catalog.paging || undefined}
             onClick={() => {
               if (!catalog.paging) catalog.loadMore();

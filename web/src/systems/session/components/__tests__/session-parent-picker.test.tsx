@@ -121,6 +121,23 @@ describe("SessionParentPicker", () => {
     expect(handlers.onChoose).not.toHaveBeenCalled();
   });
 
+  it("Should keep Load more focusable, ignore extra activations, and announce status while loading more", async () => {
+    const user = userEvent.setup();
+    const handlers = renderPicker({
+      candidates: [session("p1")],
+      hasMore: true,
+      loadingMore: true,
+    });
+    const loadMore = screen.getByRole("button", { name: "Loading…" });
+    expect(loadMore).not.toBeDisabled();
+    expect(loadMore).toHaveAttribute("aria-disabled", "true");
+    loadMore.focus();
+    expect(loadMore).toHaveFocus();
+    await user.click(loadMore);
+    expect(handlers.onLoadMore).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading more sessions…");
+  });
+
   it("Should report a failed parent read with a retry", async () => {
     const user = userEvent.setup();
     const handlers = renderPicker({ failed: true });

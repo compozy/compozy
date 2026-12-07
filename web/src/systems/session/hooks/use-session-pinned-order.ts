@@ -76,19 +76,20 @@ export function useSessionPinnedOrder(
         ? `session-layout:${computerId}:${workspaceId}:${profile.trim()}`
         : `session-layout:${workspaceId}:${profile.trim()}`,
     },
-    mutationFn: async ({ batches }: PinnedReorderVariables) => {
-      for (const batch of batches) {
-        if (remote) {
-          await reorderPinnedSessions(
-            { workspaceId, profile: profile || undefined },
-            batch,
-            computerId
-          );
-        } else {
-          await reorderPinnedSessions({ workspaceId, profile: profile || undefined }, batch);
-        }
-      }
-    },
+    mutationFn: ({ batches }: PinnedReorderVariables) =>
+      batches.reduce<Promise<unknown>>(
+        (chain, batch) =>
+          chain.then(() =>
+            remote
+              ? reorderPinnedSessions(
+                  { workspaceId, profile: profile || undefined },
+                  batch,
+                  computerId
+                )
+              : reorderPinnedSessions({ workspaceId, profile: profile || undefined }, batch)
+          ),
+        Promise.resolve()
+      ),
     onMutate: async ({ sessionIds }: PinnedReorderVariables) => {
       await queryClient.cancelQueries({ queryKey: keys.workspaceLists(workspaceId) });
       const previous = queryClient.getQueriesData<CatalogEnvelope>({ queryKey: catalogPrefix });
