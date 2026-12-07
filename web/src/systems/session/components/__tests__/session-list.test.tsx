@@ -2976,15 +2976,15 @@ describe("SessionList Pinned", () => {
     expect(screen.getByTestId("session-sidebar-pinned-toggle")).toHaveTextContent(/^Pinned$/);
     update([], { ...view, pinned: pinnedRead([]) });
     expect(screen.queryByTestId("session-sidebar-pinned")).not.toBeInTheDocument();
-    // A later page an unpin emptied keeps the section and its Previous; the list is not empty.
+    // While more pins exist beyond loaded pages, Load more stays available and the list is not empty.
     update([], {
       ...view,
       catalog: sessionListCatalogFixture(),
-      pinned: { ...pinnedRead([], true), catalog: sessionListCatalogFixture({ previous: true }) },
+      pinned: { ...pinnedRead([], true), catalog: sessionListCatalogFixture({ hasMore: true }) },
     });
     expect(
       within(screen.getByTestId("session-sidebar-pinned")).getByRole("button", {
-        name: "Previous sessions",
+        name: "Load more",
       })
     ).toBeVisible();
     expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
@@ -3088,8 +3088,24 @@ describe("SessionList Pinned", () => {
     await chooseItem(user, await screen.findByTestId("session-row-up-pinned-2"));
     expect(reorder).toHaveBeenCalledExactlyOnceWith(["pinned-2", "pinned"]);
 
+    // With additional unchanged pins present, Move up sends only the swapped pair.
+    reorder.mockClear();
+    const third: SessionPayload = { ...pinned, id: "pinned-3", name: "Backlog triage" };
+    update([], {
+      ...view,
+      pinned: { ...pinnedRead([pinned, second, third]), reorder },
+    });
+    await user.click(screen.getByTestId("session-row-actions-pinned-3"));
+    await openSubmenu(user, await screen.findByTestId("session-row-move-pinned-3"));
+    await chooseItem(user, await screen.findByTestId("session-row-up-pinned-3"));
+    expect(reorder).toHaveBeenCalledExactlyOnceWith(["pinned-3", "pinned-2"]);
+
     // Dragging a pin past another reorders them; a carried row is no drag source.
     reorder.mockClear();
+    update([], {
+      ...view,
+      pinned: { ...pinnedRead([pinned, second, carried, orphan]), reorder },
+    });
     const row = (id: string) => screen.getByTestId(`session-sidebar-session-${id}`).parentElement!;
     for (const id of ["carried", "orphan"]) {
       fireEvent.dragStart(row(id));
@@ -3994,23 +4010,26 @@ describe("SessionList folders and manual order", () => {
     expect(within(menu).queryByRole("menuitem", { name: "Move" })).not.toBeInTheDocument();
   });
 
-  // Invariant: stale aggregate rows cannot navigate while a page change is in flight.
-  it.each([true, false])("Should gate aggregate selection while paging is %s", async paging => {
-    const rows = [{ ...layoutRows[0]!, profile_id: "default", profile_name: "default" }];
-    const { onSelect } = renderList({
-      sessions: rows,
-      view: {
-        ...view,
-        aggregate: true,
-        catalog: sessionListCatalogFixture({ sessions: rows, paging }),
-      },
-    });
-    const row = screen.getByTestId("session-sidebar-session-r1");
-    await userEvent.setup().click(row);
-    expect(onSelect).toHaveBeenCalledTimes(paging ? 0 : 1);
-    if (paging) expect(row.closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
-    else expect(row.closest("[aria-busy]")).toBeNull();
-  });
+  // Invariant: stale aggregate rows cannot navigate while a replacement search is in flight.
+  it.each([true, false])(
+    "Should gate aggregate selection while placeholder is %s",
+    async placeholder => {
+      const rows = [{ ...layoutRows[0]!, profile_id: "default", profile_name: "default" }];
+      const { onSelect } = renderList({
+        sessions: rows,
+        view: {
+          ...view,
+          aggregate: true,
+          catalog: sessionListCatalogFixture({ sessions: rows, placeholder, paging: placeholder }),
+        },
+      });
+      const row = screen.getByTestId("session-sidebar-session-r1");
+      await userEvent.setup().click(row);
+      expect(onSelect).toHaveBeenCalledTimes(placeholder ? 0 : 1);
+      if (placeholder) expect(row.closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+      else expect(row.closest("[aria-busy]")).toBeNull();
+    }
+  );
 
   it("Should select mixed-profile rows together in the aggregate", async () => {
     const rows = [
@@ -4308,7 +4327,7 @@ describe("SessionList folders and manual order", () => {
   // A reorder pins the listed rows ahead of every omitted member, so it needs the
   // whole container on screen.
   it.each([
-    ["on a later catalog page", { previous: true }, {}],
+    ["while more sessions remain unloaded", { hasMore: true }, {}],
     ["while a worktree narrows the list", {}, { worktreeId: "wt-1" }],
   ])("Should keep manual reorder off %s", async (_case, page, narrowed) => {
     const layout = fakeLayout();
@@ -4320,12 +4339,12 @@ describe("SessionList folders and manual order", () => {
       needsYou: undefined,
       loading: false,
       placeholder: false,
+      loadingMore: false,
       failed: false,
-      next: false,
-      previous: false,
+      loadMoreFailed: false,
+      hasMore: false,
       paging: false,
-      nextPage: vi.fn(),
-      previousPage: vi.fn(),
+      loadMore: vi.fn(),
       retry: vi.fn(),
       ...page,
     };
@@ -4353,20 +4372,20 @@ describe("SessionList folders and manual order", () => {
   // minimum, so without `shrink-0` a long page squeezed the zone and its rows spilled under the
   // paging row that follows it. jsdom has no layout, so the class is the guard; the
   // ArchivedPaged contract story shows the rendered geometry.
-  it("Should keep the folder list's root zone from shrinking above the paging row", () => {
+  it("Should keep the folder list's root zone from shrinking above the Load more row", () => {
     renderList({
       sessions: layoutRows,
       view: {
         ...view,
         shelf: "archive",
         layout: fakeLayout(),
-        catalog: sessionListCatalogFixture({ sessions: layoutRows, next: true }),
+        catalog: sessionListCatalogFixture({ sessions: layoutRows, hasMore: true }),
       },
     });
     const root = screen.getByTestId("session-sidebar-root");
-    // Structure only: the pager is the root zone's next sibling in the scroll column.
+    // Structure only: the Load more footer is the root zone's next sibling in the scroll column.
     expect(root.nextElementSibling).toContainElement(
-      screen.getByRole("button", { name: "Next sessions" })
+      screen.getByRole("button", { name: "Load more" })
     );
     expect(root).toHaveClass("shrink-0");
   });
@@ -6028,14 +6047,37 @@ describe("SessionList loading", () => {
     expect(screen.getByText(/^No sessions/)).toBeVisible();
   });
 
-  it("Should keep the rows it has while a loaded page refetches or pages", () => {
-    renderList({
+  it("Should keep the rows it has while a loaded page refetches or loads more, and keep them clickable unless stale", async () => {
+    const user = userEvent.setup();
+    const { onSelect, update } = renderList({
       sessions,
-      view: { ...view, catalog: sessionListCatalogFixture({ sessions, paging: true }) },
+      view: {
+        ...view,
+        catalog: sessionListCatalogFixture({
+          sessions,
+          paging: true,
+          loadingMore: true,
+          placeholder: false,
+          hasMore: true,
+        }),
+      },
     });
 
     expect(screen.queryByTestId("session-list-skeleton")).not.toBeInTheDocument();
-    expect(screen.getByTestId("session-sidebar-session-running")).toBeVisible();
+    expect(screen.getByText("Loading sessions…")).toHaveAttribute("role", "status");
+    const row = screen.getByTestId("session-sidebar-session-running");
+    expect(row).toBeVisible();
+    await user.click(row);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+
+    // Stale search placeholder still blocks row selection until the new query lands.
+    onSelect.mockClear();
+    update(sessions, {
+      ...view,
+      catalog: sessionListCatalogFixture({ sessions, paging: true, placeholder: true }),
+    });
+    await user.click(screen.getByTestId("session-sidebar-session-running"));
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("Should hold grouped lists' place with header and row placeholders while their facets load", () => {

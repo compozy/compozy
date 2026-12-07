@@ -242,12 +242,12 @@ vi.mock("@/systems/session", async importOriginal => ({
         idle: counts.idle,
       },
       loading: paletteMocks.sessionsLoading,
+      placeholder: false,
+      loadingMore: false,
       failed: false,
-      next: matching.length > 100,
-      previous: false,
+      hasMore: matching.length > 100,
       paging: false,
-      nextPage: paletteMocks.nextCatalogPage,
-      previousPage: paletteMocks.previousCatalogPage,
+      loadMore: paletteMocks.nextCatalogPage,
       retry: vi.fn(),
     };
   },
@@ -1997,8 +1997,8 @@ describe("palette nested views", () => {
       expect.objectContaining({ sort: "navigator", limit: 100 })
     );
     expect(screen.getByTestId("os-palette-session-filter-all")).toHaveTextContent(/All\s*212/);
-    expect(screen.getByText("100 sessions on this page.")).toBeInTheDocument();
-    await user.click(screen.getByTestId("os-palette-sessions-next"));
+    expect(screen.getByText("100 sessions loaded.")).toBeInTheDocument();
+    await user.click(screen.getByTestId("os-palette-sessions-load-more"));
     expect(paletteMocks.nextCatalogPage).toHaveBeenCalledTimes(1);
     await user.click(input);
     await user.paste("Session 211");

@@ -15,12 +15,12 @@ import {
   useSessionListDnd,
   type SessionDropLayout,
 } from "../../hooks/use-session-list-dnd";
-import { shiftId } from "../../lib/session-folders";
+import { changedSlotSlice, shiftId } from "../../lib/session-folders";
 import {
   SessionListComputerContext,
   sessionComputerReadable,
 } from "../../lib/session-list-computer";
-import { buildSessionListThreads, type SessionThreadModel } from "../../lib/session-list-threads";
+import { buildSessionListThreads } from "../../lib/session-list-threads";
 import {
   SESSION_LIST_PINNED_FOLD_KEY,
   SessionListPinnedSectionContext,
@@ -152,13 +152,20 @@ function SessionListPinnedRows({
   const ownerOf = view.aggregate ? view.ownerOf : undefined;
   const paged = pinned.more || pinned.failed;
   // A search can list a carried row as a root, so pins reorder only over the unfiltered section.
-  const reorder = filtering ? undefined : pinned.reorder;
+  const pinIds = threads.flatMap(thread => (thread.session.pinned_at ? [thread.session.id] : []));
+  const reorder =
+    !filtering && pinned.reorder
+      ? (nextIds: readonly string[]) => {
+          const changed = changedSlotSlice(pinIds, nextIds);
+          if (changed.length > 0) pinned.reorder?.(changed);
+        }
+      : undefined;
   const dnd = useSessionListDnd(reorder ? pinnedDropLayout(reorder) : undefined, {
     manual: true,
     reorderable: reorder !== undefined,
     computerId: view.computerId,
   });
-  const layoutFor = sessionListPinnedLayout(threads, reorder, dnd);
+  const layoutFor = sessionListPinnedLayout(pinIds, reorder, dnd);
   const badgeOf = pinned.badgeOf ?? view.badgeOf;
   // An offline or read-only computer's pins keep their cached location, with no new reads.
   const locationOf = usePinnedSessionLocations(pinned.sessions, badgeOf, session =>
@@ -229,13 +236,12 @@ function pinnedDropLayout(reorder: (sessionIds: readonly string[]) => void): Ses
  * order under it and take no order verbs. Absent while the section cannot reorder.
  */
 function sessionListPinnedLayout(
-  threads: readonly SessionThreadModel[],
+  ids: readonly string[],
   reorder: ((sessionIds: readonly string[]) => void) | undefined,
   dnd: ReturnType<typeof useSessionListDnd>
 ): ((session: SessionPayload) => SessionThreadRootLayout | undefined) | undefined {
   if (!reorder) return undefined;
   // A carried row whose pin is outside this read stands as a root here; only pins reorder.
-  const ids = threads.flatMap(thread => (thread.session.pinned_at ? [thread.session.id] : []));
   const container = { folderId: null, ids };
   const pins = new Set(ids);
   return session => {
