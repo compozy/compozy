@@ -3088,8 +3088,24 @@ describe("SessionList Pinned", () => {
     await chooseItem(user, await screen.findByTestId("session-row-up-pinned-2"));
     expect(reorder).toHaveBeenCalledExactlyOnceWith(["pinned-2", "pinned"]);
 
+    // With additional unchanged pins present, Move up sends only the swapped pair.
+    reorder.mockClear();
+    const third: SessionPayload = { ...pinned, id: "pinned-3", name: "Backlog triage" };
+    update([], {
+      ...view,
+      pinned: { ...pinnedRead([pinned, second, third]), reorder },
+    });
+    await user.click(screen.getByTestId("session-row-actions-pinned-3"));
+    await openSubmenu(user, await screen.findByTestId("session-row-move-pinned-3"));
+    await chooseItem(user, await screen.findByTestId("session-row-up-pinned-3"));
+    expect(reorder).toHaveBeenCalledExactlyOnceWith(["pinned-3", "pinned-2"]);
+
     // Dragging a pin past another reorders them; a carried row is no drag source.
     reorder.mockClear();
+    update([], {
+      ...view,
+      pinned: { ...pinnedRead([pinned, second, carried, orphan]), reorder },
+    });
     const row = (id: string) => screen.getByTestId(`session-sidebar-session-${id}`).parentElement!;
     for (const id of ["carried", "orphan"]) {
       fireEvent.dragStart(row(id));

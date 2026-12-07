@@ -18,6 +18,7 @@ import { primarySessionFixture } from "../../testing";
 import { sessionKeys } from "../../lib/query-keys";
 import type { SessionCatalogPageResponse, SessionPayload } from "../../types";
 import { useSessionFolders } from "../use-session-folders";
+import { useSessionPinnedOrder } from "../use-session-pinned-order";
 import { useWorkspaceLayout } from "../use-workspace-layout";
 import { createDeferred } from "@/test/event-recorder";
 
@@ -341,5 +342,135 @@ describe("useWorkspaceLayout", () => {
       expect(toastError).toHaveBeenCalledWith("Couldn't move the project.", expect.anything())
     );
     expect(placements()).toEqual(served.placements);
+  });
+});
+
+describe("useSessionPinnedOrder", () => {
+  const pinnedKey = [
+    ...sessionKeys.workspaceLists("ws"),
+    "page",
+    { workspace_id: "ws", sort: "pinned" },
+  ];
+  const makePin = (id: string): SessionPayload =>
+    ({
+      ...primarySessionFixture,
+      id,
+      archived_at: null,
+      pinned_at: "2026-10-17T00:00:00Z",
+    }) as SessionPayload;
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+    toastError.mockClear();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("Should reorder pins optimistically across accumulated page boundaries and keep order if refetch fails", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page0 = Array.from({ length: 100 }, (_, index) => makePin(`p-${index + 1}`));
+    const page1 = [makePin("p-101"), makePin("p-102")];
+    queryClient.setQueryData(pinnedKey, {
+      pageParams: [undefined, "cursor-2"],
+      pages: [
+        { sessions: page0, page: { has_more: true, next_cursor: "cursor-2", limit: 100 } },
+        { sessions: page1, page: { has_more: false, limit: 100 } },
+      ] as unknown as SessionCatalogPageResponse[],
+    });
+
+    const writes: Array<{ path: string; body: { pinned?: boolean; session_ids: string[] } }> = [];
+    const writeGate = createDeferred<Response>();
+    vi.mocked(globalThis.fetch).mockImplementation(async input => {
+      const request = input as Request;
+      if (request.method === "PUT") {
+        writes.push({
+          path: new URL(request.url).pathname,
+          body: (await request.clone().json()) as { pinned?: boolean; session_ids: string[] },
+        });
+        return writeGate.promise;
+      }
+      // Simulate a failed background refresh after the save succeeds.
+      return json({ error: "temporary refresh outage" }, 503);
+    });
+
+    const { result } = renderHook(
+      () => useSessionPinnedOrder({ computerId: "local", workspaceId: "ws", profile: "default" }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+
+    act(() => result.current?.(["p-101", "p-100"]));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      path: "/api/workspaces/ws/session-order/sessions",
+      body: { pinned: true, session_ids: ["p-101", "p-100"] },
+    });
+
+    const readBoundary = () => {
+      const data = queryClient.getQueryData<typeof envelope>(pinnedKey);
+      return {
+        page0Last: data?.pages[0]?.sessions.at(-1)?.id,
+        page1First: data?.pages[1]?.sessions[0]?.id,
+      };
+    };
+    expect(readBoundary()).toEqual({ page0Last: "p-101", page1First: "p-100" });
+
+    await act(async () => {
+      writeGate.resolve(json({ folders: [] }));
+    });
+    expect(toastError).not.toHaveBeenCalled();
+    expect(readBoundary()).toEqual({ page0Last: "p-101", page1First: "p-100" });
+  });
+
+  it("Should keep every pinned reorder request within 500 IDs when more than 500 pins are loaded", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const allPins = Array.from({ length: 550 }, (_, index) => makePin(`p-${index}`));
+    const pages = Array.from({ length: 6 }, (_, pageIndex) => ({
+      sessions: allPins.slice(pageIndex * 100, (pageIndex + 1) * 100),
+      page: { has_more: pageIndex < 5, limit: 100 },
+    })) as unknown as SessionCatalogPageResponse[];
+    queryClient.setQueryData(pinnedKey, {
+      pageParams: [undefined, "c2", "c3", "c4", "c5", "c6"],
+      pages,
+    });
+
+    const sentBatches: string[][] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async input => {
+      const request = input as Request;
+      if (request.method === "PUT") {
+        const body = (await request.clone().json()) as { session_ids: string[] };
+        sentBatches.push(body.session_ids);
+      }
+      return json({ folders: [] });
+    });
+
+    const { result } = renderHook(
+      () => useSessionPinnedOrder({ computerId: "local", workspaceId: "ws", profile: "default" }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+
+    // Dragging the last pin (index 549) before the first pin (index 0) spans 550 slots (> 500).
+    const fullNext = ["p-549", ...allPins.slice(0, 549).map(item => item.id)];
+    act(() => result.current?.(fullNext));
+
+    await waitFor(() => expect(sentBatches).toHaveLength(2));
+    expect(sentBatches.every(batch => batch.length <= 500)).toBe(true);
+    expect(sentBatches[0]).toHaveLength(500);
+    expect(sentBatches[1]).toHaveLength(51);
+
+    const updatedIds = queryClient
+      .getQueryData<typeof envelope>(pinnedKey)
+      ?.pages.flatMap(page => page.sessions.map(item => item.id));
+    expect(updatedIds?.slice(0, 3)).toEqual(["p-549", "p-0", "p-1"]);
+    expect(updatedIds?.at(-1)).toBe("p-548");
+    expect(toastError).not.toHaveBeenCalled();
   });
 });
