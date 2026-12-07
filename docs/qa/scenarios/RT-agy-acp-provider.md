@@ -451,9 +451,11 @@ Automated coverage (2026-12-07): `internal/acp/handlers_test.go` (`TestAdvertise
 `internal/providers/auth_verdicts_test.go` (`TestAuthVerdictsRecordSignIn`),
 `internal/session/session_test.go` (`TestLatestProcessAdvertisements`,
 `TestProcessBindingAdvertisedCommands`, `TestAdvertisedCommandsPersistence`,
-`TestRuntimeRollbackLatestCommands`, `TestTurnUsageProjection`),
+`TestRuntimeRollbackLatestCommands`, `TestAdvertisedCommandsWriteRetry`, `TestTurnUsageProjection`),
+`internal/session/prompt_activity_test.go` (`TestIdleReleaseRollbackCommands`),
 `internal/session/manager_prompt_contract_test.go` (`TestAgentCommandsFollowCurrentRuntime`),
-`internal/daemon/loop_goal_executor_test.go` (`TestGoalLiveCompactionCommands`),
+`internal/daemon/loop_goal_executor_test.go` (`TestGoalStoredCompactionCommands`),
+`internal/daemon/loop_goal_managed_runtime_integration_test.go` (`TestGoalActiveCompactionCommands`),
 `internal/session/manager_resume_test.go` (`TestResumeReplayNativeAgyCommands`),
 `internal/session/manager_start_test.go` (`TestStartAgySignInProof`),
 `internal/runtimemcp/read_test.go`, and
