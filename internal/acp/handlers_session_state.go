@@ -27,6 +27,7 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 	case sessionUpdateRouteBound:
 	}
 	if sessionContentUpdate(envelope.SessionUpdate) && p.currentPrompt() == nil {
+		p.observeIdleHostedToolCall(params, envelope.SessionUpdate)
 		p.dropIdleSessionUpdate(envelope.SessionUpdate)
 		return nil
 	}
@@ -86,7 +87,7 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 		p.setConfigOptionCurrent(sessionConfigModeKey, mode)
 	}
 	p.observeHostedToolCall(notification.Update)
-	event, err := translateSessionUpdate(notification, raw.Update, p.activeTurnID())
+	event, err := p.translateSessionUpdate(notification, raw.Update, p.activeTurnID())
 	if err != nil {
 		return err
 	}
@@ -150,6 +151,19 @@ func (p *AgentProcess) emitSessionStateEvent(event AgentEvent) error {
 		event.Usage = &usage
 	}
 	return p.sessionStateHandler(event)
+}
+
+// observeIdleHostedToolCall keeps the hosted approval announcement of a tool call that
+// arrives after its turn settled, because the approval request can still follow it.
+func (p *AgentProcess) observeIdleHostedToolCall(params json.RawMessage, kind string) {
+	if kind != "tool_call" && kind != "tool_call_update" {
+		return
+	}
+	var notification acpsdk.SessionNotification
+	if err := json.Unmarshal(params, &notification); err != nil {
+		return
+	}
+	p.observeHostedToolCall(notification.Update)
 }
 
 func (p *AgentProcess) dropIdleSessionUpdate(kind string) {

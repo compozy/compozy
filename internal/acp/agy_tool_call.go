@@ -18,11 +18,10 @@ func (p *AgentProcess) normalizeAgyToolCall(event AgentEvent) (AgentEvent, error
 	kind := firstTrimmedNonEmpty(event.ToolKind(), previous.kind)
 	title := firstTrimmedNonEmpty(event.Title, previous.title)
 	name := firstTrimmedNonEmpty(event.ToolName(), previous.name)
-	var raw map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(event.Raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&raw); err != nil {
-		return AgentEvent{}, fmt.Errorf("acp: decode agy tool update: %w", err)
+	raw, ok := decodeAgyToolUpdate(event.Raw)
+	if !ok {
+		// Normalization only improves presentation, so an unreadable update keeps its provider shape.
+		return event, nil
 	}
 	input, _ := raw["rawInput"].(map[string]any)
 	input = maps.Clone(input)
@@ -72,6 +71,16 @@ func (p *AgentProcess) normalizeAgyToolCall(event AgentEvent) (AgentEvent, error
 		status = "failed"
 	}
 	return event.WithProviderToolMetadata(event.ParentToolCallID(), name, status), nil
+}
+
+func decodeAgyToolUpdate(data json.RawMessage) (map[string]any, bool) {
+	var raw map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&raw); err != nil || raw == nil {
+		return nil, false
+	}
+	return raw, true
 }
 
 func agyExecute(event AgentEvent, title string, input, output map[string]any) (string, bool) {
