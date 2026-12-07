@@ -143,6 +143,7 @@ function sessionsQuery({
     needsYou: undefined,
     sessions: data ?? [],
     failed: isError || data === undefined,
+    loadMoreFailed: false,
     loading: isLoading,
     placeholder: false,
     loadingMore: false,

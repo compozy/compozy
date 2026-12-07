@@ -4341,6 +4341,7 @@ describe("SessionList folders and manual order", () => {
       placeholder: false,
       loadingMore: false,
       failed: false,
+      loadMoreFailed: false,
       hasMore: false,
       paging: false,
       loadMore: vi.fn(),

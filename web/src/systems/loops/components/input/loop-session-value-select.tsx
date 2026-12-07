@@ -137,6 +137,9 @@ export function LoopSessionValueSelect({
                 if (catalog.paging || catalog.loading) return;
                 catalog.loadMore();
               }}
+              onKeyDown={event => {
+                if (event.key === "Enter") event.stopPropagation();
+              }}
             >
               {catalog.paging ? "Loading…" : "Load more"}
             </Button>
