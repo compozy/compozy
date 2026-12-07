@@ -28,7 +28,8 @@ type AuthVerdicts struct {
 	entries map[string]authVerdictEntry
 	// signedIn is the newest sign-in another source verified per provider; a needs_login probe that
 	// started before it is outdated and cannot record.
-	signedIn map[string]time.Time
+	signedIn      map[string]time.Time
+	routeSignedIn map[string]map[[32]byte]time.Time
 }
 
 type authVerdictEntry struct {
@@ -41,9 +42,10 @@ type authVerdictEntry struct {
 // NewAuthVerdicts constructs an empty daemon-scoped verdict store.
 func NewAuthVerdicts() *AuthVerdicts {
 	return &AuthVerdicts{
-		now:      time.Now,
-		entries:  make(map[string]authVerdictEntry),
-		signedIn: make(map[string]time.Time),
+		now:           time.Now,
+		entries:       make(map[string]authVerdictEntry),
+		signedIn:      make(map[string]time.Time),
+		routeSignedIn: make(map[string]map[[32]byte]time.Time),
 	}
 }
 
@@ -74,11 +76,13 @@ func (v *AuthVerdicts) Record(
 	if previous, ok := v.entries[name]; ok && previous.startedAt.After(startedAt) {
 		return
 	}
-	if result.State == ProviderAuthStateNeedsLogin && v.signedIn[name].After(startedAt) {
+	fingerprint := authVerdictFingerprint(provider, env)
+	if result.State == ProviderAuthStateNeedsLogin &&
+		(v.signedIn[name].After(startedAt) || v.routeSignedIn[name][fingerprint].After(startedAt)) {
 		return
 	}
 	v.entries[name] = authVerdictEntry{
-		fingerprint: authVerdictFingerprint(provider, env),
+		fingerprint: fingerprint,
 		startedAt:   startedAt,
 		verdict:     AuthVerdict{Classification: result, CheckedAt: v.now().UTC()},
 	}
@@ -94,6 +98,7 @@ func (v *AuthVerdicts) Forget(providerNames ...string) {
 	for _, name := range providerNames {
 		delete(v.entries, strings.TrimSpace(name))
 		delete(v.signedIn, strings.TrimSpace(name))
+		delete(v.routeSignedIn, strings.TrimSpace(name))
 	}
 }
 
@@ -122,6 +127,39 @@ func (v *AuthVerdicts) DropNeedsLogin(providerName string, observedAt time.Time)
 	}
 	v.entries[name] = authVerdictEntry{startedAt: entry.startedAt, dropped: true}
 	return true
+}
+
+// RecordSignIn prevents older probes for the same launch identity from restoring a sign-in failure.
+func (v *AuthVerdicts) RecordSignIn(
+	providerName string,
+	provider compozyconfig.ProviderConfig,
+	env []string,
+	observedAt time.Time,
+) {
+	if v == nil || provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI {
+		return
+	}
+	name := strings.TrimSpace(providerName)
+	if name == "" {
+		return
+	}
+	fingerprint := authVerdictFingerprint(provider, env)
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	proofs := v.routeSignedIn[name]
+	if proofs == nil {
+		proofs = make(map[[32]byte]time.Time)
+		v.routeSignedIn[name] = proofs
+	}
+	if observedAt.After(proofs[fingerprint]) {
+		proofs[fingerprint] = observedAt
+	}
+	entry, found := v.entries[name]
+	if found && entry.fingerprint == fingerprint && !entry.dropped &&
+		entry.verdict.Classification.State == ProviderAuthStateNeedsLogin && entry.startedAt.Before(observedAt) {
+		entry.dropped = true
+		v.entries[name] = entry
+	}
 }
 
 // Lookup returns the provider's last verdict while its sign-in identity and the auth home it was

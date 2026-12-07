@@ -87,30 +87,74 @@ func removeAgyProbeFiles(home, id string) (resultErr error) {
 		return err
 	}
 	defer func() { resultErr = errors.Join(resultErr, root.Close()) }()
-	base := filepath.Join(".gemini", "antigravity-cli")
-	for _, dir := range []string{".gemini", base, filepath.Join(base, "conversations"), filepath.Join(base, "brain"), filepath.Join(base, "annotations")} {
-		info, err := root.Lstat(dir)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("acp: refuse redirected probe directory %q", dir)
-		}
+	gemini, err := openAgyProbeDirectory(root, ".gemini")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, gemini.Close()) }()
+	store, err := openAgyProbeDirectory(gemini, "antigravity-cli")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, store.Close()) }()
 	var errs []error
-	for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".db-journal", ".meta"} {
-		if err := root.Remove(filepath.Join(base, "conversations", id+suffix)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	for _, name := range []string{"conversations", "brain", "annotations"} {
+		if err := removeAgyProbeDirectoryFiles(store, name, id); err != nil {
 			errs = append(errs, err)
 		}
 	}
-	if err := root.RemoveAll(filepath.Join(base, "brain", id)); err != nil {
-		errs = append(errs, err)
+	return errors.Join(errs...)
+}
+
+func openAgyProbeDirectory(parent *os.Root, name string) (*os.Root, error) {
+	expected, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
 	}
-	if err := root.Remove(filepath.Join(base, "annotations", id+".pbtxt")); err != nil && !errors.Is(err, os.ErrNotExist) {
-		errs = append(errs, err)
+	if !expected.IsDir() {
+		return nil, fmt.Errorf("acp: refuse redirected probe directory %q", name)
+	}
+	dir, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	actual, err := dir.Stat(".")
+	if err == nil && !os.SameFile(expected, actual) {
+		err = fmt.Errorf("acp: probe directory changed during cleanup: %q", name)
+	}
+	if err != nil {
+		return nil, errors.Join(err, dir.Close())
+	}
+	return dir, nil
+}
+
+func removeAgyProbeDirectoryFiles(store *os.Root, name, id string) (resultErr error) {
+	dir, err := openAgyProbeDirectory(store, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, dir.Close()) }()
+	if name == "brain" {
+		return dir.RemoveAll(id)
+	}
+	suffixes := []string{".pbtxt"}
+	if name == "conversations" {
+		suffixes = []string{".db", ".db-wal", ".db-shm", ".db-journal", ".meta"}
+	}
+	var errs []error
+	for _, suffix := range suffixes {
+		if err := dir.Remove(id + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }

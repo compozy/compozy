@@ -221,7 +221,10 @@ func (h *rawAuthHelper) handleSessionNew(frame rawAuthEnvelope) {
 		}
 		h.respond(frame.ID, map[string]any{
 			"sessionId": authProbeSessionID,
-			"models":    map[string]any{"currentModelId": "synthetic", "availableModels": []map[string]any{{"modelId": "synthetic", "name": "Synthetic"}}},
+			"models": map[string]any{
+				"currentModelId":  "synthetic",
+				"availableModels": []map[string]any{{"modelId": "synthetic", "name": "Synthetic"}},
+			},
 		})
 	case "login_ready":
 		h.respond(frame.ID, map[string]any{"sessionId": "sess-auth"})

@@ -185,3 +185,55 @@ func TestAuthVerdicts(t *testing.T) {
 		}
 	})
 }
+
+// Invariant: sign-in proofs fence older probes only for the same fingerprint. Owner: AuthVerdicts.
+func TestAuthVerdictsRecordSignIn(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name          string
+		publishFirst  bool
+		differentHome bool
+		newer         bool
+		forget        bool
+		wantVerdict   bool
+	}{
+		{name: "Should fence an unpublished older probe"},
+		{name: "Should drop a published older probe", publishFirst: true},
+		{name: "Should preserve another fingerprint", differentHome: true, wantVerdict: true},
+		{name: "Should preserve a newer probe", newer: true, wantVerdict: true},
+		{name: "Should forget the fingerprint proof", forget: true, wantVerdict: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			verdicts := NewAuthVerdicts()
+			provider := compozyconfig.ProviderConfig{Command: "agy acp"}
+			env := []string{"HOME=" + t.TempDir()}
+			proofEnv := env
+			if tt.differentHome {
+				proofEnv = []string{"HOME=" + t.TempDir()}
+			}
+			observed := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+			started := observed.Add(-time.Second)
+			if tt.newer {
+				started = observed.Add(time.Second)
+			}
+			publish := func() {
+				verdicts.Record("agy", provider, env, Classification{State: ProviderAuthStateNeedsLogin}, started)
+			}
+			if tt.publishFirst {
+				publish()
+			}
+			verdicts.RecordSignIn("agy", provider, proofEnv, observed)
+			if tt.forget {
+				verdicts.Forget("agy")
+			}
+			if !tt.publishFirst {
+				publish()
+			}
+			_, found := verdicts.Lookup("agy", provider, env)
+			if found != tt.wantVerdict {
+				t.Fatalf("verdict present = %t, want %t", found, tt.wantVerdict)
+			}
+		})
+	}
+}

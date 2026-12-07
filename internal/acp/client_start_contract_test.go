@@ -4409,7 +4409,8 @@ func TestStartRuntimeIdentity(t *testing.T) {
 		if err := json.Unmarshal(params["clientInfo"], &client); err != nil {
 			t.Fatal(err)
 		}
-		if client.Name != "compozy" || client.Version != version.Current().Version || client.Title == nil || *client.Title != "CompozyOS" {
+		if client.Name != "compozy" || client.Version != version.Current().Version ||
+			client.Title == nil || *client.Title != "CompozyOS" {
 			t.Fatalf("client identity = %+v", client)
 		}
 	})

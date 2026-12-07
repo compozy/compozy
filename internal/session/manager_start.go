@@ -144,10 +144,9 @@ func (m *Manager) startAgentProcess(
 		)
 	}
 	logger.Info("session.provider_route.selected", "phase", spec.startAction, "attempt", spec.fallbackAttempt)
-	startedAt := m.now().UTC()
 	proc, err := m.driver.Start(ctx, startOpts)
 	if _, accepted := acp.AcceptedSessionID(err); err == nil || accepted {
-		m.clearAgySignInFailure(startOpts, startedAt)
+		m.clearAgySignInFailure(startOpts, m.now().UTC())
 	}
 	if err != nil {
 		logger.Warn("session.start.driver_start_failed", "phase", spec.startAction, "error", err)
@@ -217,7 +216,5 @@ func (m *Manager) clearAgySignInFailure(opts acp.StartOpts, observedAt time.Time
 	}
 	provider := *opts.ProviderConfig
 	provider.Command = opts.Command
-	if m.providerAuthVerdicts.Known(opts.ProviderName, provider, opts.Env) {
-		m.providerAuthVerdicts.DropNeedsLogin(opts.ProviderName, observedAt)
-	}
+	m.providerAuthVerdicts.RecordSignIn(opts.ProviderName, provider, opts.Env, observedAt)
 }

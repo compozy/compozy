@@ -420,7 +420,8 @@ func TestAuthenticationSteerCapability(t *testing.T) {
 		if err := json.Unmarshal(params["clientInfo"], &client); err != nil {
 			t.Fatal(err)
 		}
-		if client.Name != "compozy" || client.Version != version.Current().Version || client.Title == nil || *client.Title != "CompozyOS" {
+		if client.Name != "compozy" || client.Version != version.Current().Version ||
+			client.Title == nil || *client.Title != "CompozyOS" {
 			t.Fatalf("client identity = %+v", client)
 		}
 		if got := proc.CapsSnapshot().SteerCapability; got != "steer_ext" {
@@ -681,7 +682,10 @@ func TestAgyProbeFileCleanupBoundaries(t *testing.T) {
 	}
 	for _, flag := range []string{"--gemini-dir", "--gemini_dir", "--app-data-dir", "--app_data_dir", "--cli_dir_name"} {
 		for _, value := range []string{" custom", "=custom"} {
-			tests = append(tests, cleanupCase{name: "Should refuse custom location " + flag + value, command: "agy acp " + flag + value, id: authProbeSessionID})
+			tests = append(tests, cleanupCase{
+				name:    "Should refuse custom location " + flag + value,
+				command: "agy acp " + flag + value, id: authProbeSessionID,
+			})
 		}
 	}
 	for _, tt := range tests {
@@ -697,7 +701,8 @@ func TestAgyProbeFileCleanupBoundaries(t *testing.T) {
 			}
 			files := newAgyProbeFiles(StartOpts{
 				Command: command, Inspection: !tt.ordinary, CompozySessionID: tt.bound, ResumeSessionID: tt.resumed,
-				Env: []string{"HOME=" + home, "USERPROFILE=" + home}, Launcher: newLocalLauncher(testDiscardLogger(), defaultStopTimeout, 0),
+				Env:      []string{"HOME=" + home, "USERPROFILE=" + home},
+				Launcher: newLocalLauncher(testDiscardLogger(), defaultStopTimeout, 0),
 			})
 			files.recordCreatedSession(tt.id)
 			proc := &AgentProcess{discardedProbe: files, done: make(chan struct{}), logger: testDiscardLogger()}
@@ -744,6 +749,56 @@ func TestAgyProbeCleanupRefusesSymlink(t *testing.T) {
 		}
 		if !strings.Contains(logs.String(), "level=DEBUG") || !strings.Contains(logs.String(), "cleanup failed") {
 			t.Fatalf("cleanup diagnostic missing: %s", logs.String())
+		}
+	})
+}
+
+func TestAgyProbeDirectoryHandle(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep deletion in the opened directory after replacement", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		for _, name := range []string{"brain", "replacement"} {
+			path := filepath.Join(home, name, authProbeSessionID)
+			if err := os.MkdirAll(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(path, "note"), []byte("synthetic"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		root, err := os.OpenRoot(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := root.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		brain, err := openAgyProbeDirectory(root, "brain")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := brain.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := os.Rename(filepath.Join(home, "brain"), filepath.Join(home, "original")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(home, "replacement"), filepath.Join(home, "brain")); err != nil {
+			t.Fatal(err)
+		}
+		if err := brain.RemoveAll(authProbeSessionID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(home, "original", authProbeSessionID)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("owned tree remains: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(home, "brain", authProbeSessionID, "note")); err != nil {
+			t.Fatalf("replacement tree changed: %v", err)
 		}
 	})
 }

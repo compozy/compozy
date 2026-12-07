@@ -2278,12 +2278,17 @@ func TestStartAgySignInProof(t *testing.T) {
 		resume        string
 		fail          bool
 		accepted      bool
+		delayed       bool
 		differentHome bool
 		newer         bool
 		wantClear     bool
 	}{
 		{name: "Should clear an older sign-in failure", command: "agy acp", wantClear: true},
-		{name: "Should clear failure after accepted session setup fails", command: "agy acp", fail: true, accepted: true, wantClear: true},
+		{name: "Should fence an unpublished probe", command: "agy acp", delayed: true, wantClear: true},
+		{
+			name:    "Should clear failure after accepted session setup fails",
+			command: "agy acp", fail: true, accepted: true, wantClear: true,
+		},
 		{name: "Should preserve failure after a failed start", command: "agy acp", fail: true},
 		{name: "Should preserve failure for a resumed session", command: "agy acp", resume: "existing"},
 		{name: "Should preserve failure for another runtime", command: "other acp"},
@@ -2301,8 +2306,17 @@ func TestStartAgySignInProof(t *testing.T) {
 			if tt.newer {
 				recorded = observed.Add(time.Minute)
 			}
-			verdicts.Record("agy", provider, env, providers.Classification{State: providers.ProviderAuthStateNeedsLogin}, recorded)
-			opts := acp.StartOpts{ProviderName: "agy", ProviderConfig: &provider, Command: tt.command, Env: env, ResumeSessionID: tt.resume}
+			publish := func() {
+				verdicts.Record("agy", provider, env,
+					providers.Classification{State: providers.ProviderAuthStateNeedsLogin}, recorded)
+			}
+			if !tt.delayed {
+				publish()
+			}
+			opts := acp.StartOpts{
+				ProviderName: "agy", ProviderConfig: &provider,
+				Command: tt.command, Env: env, ResumeSessionID: tt.resume,
+			}
 			if tt.differentHome {
 				opts.Env = []string{"HOME=" + t.TempDir()}
 			}
@@ -2328,6 +2342,9 @@ func TestStartAgySignInProof(t *testing.T) {
 						t.Errorf("Stop: %v", err)
 					}
 				})
+			}
+			if tt.delayed {
+				publish()
 			}
 			_, found := verdicts.Lookup("agy", provider, env)
 			if found == tt.wantClear {
