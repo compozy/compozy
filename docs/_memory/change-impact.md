@@ -7343,7 +7343,7 @@ Owner: `agy-t3code-parity` (no issue, operator request).
   `needs_login` verdict of the same identity. Replayed history sent to native `agy` gets a word
   joiner after the slash of a command-shaped token. Stored events stay unchanged. Goal resolves
   its compaction command from the command list of the live session, the same source that manual
-  compaction uses. It reads the stored events when the session has no active process.
+  compaction uses. It reads the stored events for a stopped or absent session.
 - **Web, official skill, docs and QA.** No Web change: the transcript reuses the existing command,
   edit, and checklist cards. The provider guide describes the question form, early slash commands,
   and probe cleanup. `RT-agy-acp-provider` lists the steps. The live walk is pending.
