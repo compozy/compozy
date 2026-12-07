@@ -187,15 +187,19 @@ func (m *Manager) applyAdvertisedCommands(
 			return err
 		}
 	}
+	previous := target.AdvertisedCommands
 	meta, path := target.metaLocked(), target.metaPath
 	meta.SetAdvertisedCommands(commands)
 	target.mu.Unlock()
 	err := write(path, &meta)
 	target.mu.Lock()
 	defer target.mu.Unlock()
-	target.commandsWriteFailed = err != nil
-	if target.process == proc &&
-		!slices.EqualFunc(target.AdvertisedCommands, commands, store.SessionAdvertisedCommandsEqual) {
+	// A list installed during the write is newer than the captured one, so it stays and the next
+	// apply writes again.
+	superseded := !slices.EqualFunc(target.AdvertisedCommands, previous, store.SessionAdvertisedCommandsEqual)
+	target.commandsWriteFailed = err != nil || superseded
+	if target.process == proc && !superseded &&
+		!slices.EqualFunc(previous, commands, store.SessionAdvertisedCommandsEqual) {
 		target.AdvertisedCommands = commands
 		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.infoLocked()))
 	}

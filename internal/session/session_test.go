@@ -941,6 +941,48 @@ func TestRuntimeRollbackLatestCommands(t *testing.T) {
 	}
 }
 
+func TestAdvertisedCommandsNewerDuringWrite(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep a list installed while the metadata write runs", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		proc := target.processHandle()
+		captured := []store.SessionAdvertisedCommand{{Name: "compact"}}
+		newer := []store.SessionAdvertisedCommand{{Name: "compress"}}
+		writes := 0
+		write := func(path string, meta *store.SessionMeta) error {
+			writes++
+			if writes == 1 {
+				target.mu.Lock()
+				target.AdvertisedCommands = store.CloneSessionAdvertisedCommands(newer)
+				target.mu.Unlock()
+			}
+			return store.WriteSessionMeta(path, meta)
+		}
+		if err := h.manager.applyAdvertisedCommands(target, proc, captured, write); err != nil {
+			t.Fatal(err)
+		}
+		if got := target.Info().AdvertisedCommands; !slices.EqualFunc(
+			got,
+			newer,
+			store.SessionAdvertisedCommandsEqual,
+		) {
+			t.Fatalf("memory after a superseded write = %#v, want %#v", got, newer)
+		}
+		if err := h.manager.applyAdvertisedCommands(target, proc, newer, write); err != nil {
+			t.Fatal(err)
+		}
+		if writes != 2 {
+			t.Fatalf("writes = %d, want the equal list written again", writes)
+		}
+		persisted := readMeta(t, target.MetaPath())
+		if !slices.EqualFunc(persisted.AdvertisedCommandsValue(), newer, store.SessionAdvertisedCommandsEqual) {
+			t.Fatalf("disk after the second write = %#v, want %#v", persisted.AdvertisedCommandsValue(), newer)
+		}
+	})
+}
+
 func TestAdvertisedCommandsWriteRetry(t *testing.T) {
 	t.Parallel()
 	for _, failure := range []error{fileutil.ErrPublishedNotDurable, errors.New("directory close failed")} {
