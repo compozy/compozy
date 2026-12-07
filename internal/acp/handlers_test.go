@@ -284,6 +284,62 @@ func TestTranslateAgySparseToolUpdates(t *testing.T) {
 	}
 }
 
+func TestAgyEditLocationUpdates(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name  string
+		input string
+	}{
+		{"Should project the first edit location without earlier input", ""},
+		{"Should preserve earlier edit arguments during location-only progress",
+			`{"Path":"source.go","Target":"before","Replacement":"after"}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+			proc.Command, proc.Args = "agy", []string{"acp"}
+			active, err := proc.beginPrompt(t.Context(), "turn-edit", 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer proc.endPrompt(active)
+			if test.input != "" {
+				initial := translateAgyTestUpdate(t, proc, fmt.Sprintf(
+					`{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","title":"File source.go","status":"in_progress","rawInput":%s}`,
+					test.input,
+				))
+				if !proc.emitPromptEvent(initial) {
+					t.Fatal("initial edit was not emitted")
+				}
+			}
+			updateType := "tool_call"
+			if test.input != "" {
+				updateType = "tool_call_update"
+			}
+			event := translateAgyTestUpdate(t, proc, fmt.Sprintf(
+				`{"sessionUpdate":%q,"toolCallId":"edit","kind":"edit","title":"File source.go","status":"in_progress","locations":[{"path":"source.go","line":7}]}`,
+				updateType,
+			))
+			if test.input != "" {
+				if len(event.ToolInput()) != 0 {
+					t.Fatalf("location update replaces retained arguments: %s", event.ToolInput())
+				}
+				return
+			}
+			var input struct {
+				Path string `json:"file_path"`
+				Line int    `json:"line"`
+			}
+			if err := json.Unmarshal(event.ToolInput(), &input); err != nil {
+				t.Fatal(err)
+			}
+			if input.Path != "source.go" || input.Line != 7 {
+				t.Fatalf("initial location input = %+v", input)
+			}
+		})
+	}
+}
+
 func translateAgyTestUpdate(t *testing.T, proc *AgentProcess, update string) AgentEvent {
 	t.Helper()
 	var notification acpsdk.SessionNotification

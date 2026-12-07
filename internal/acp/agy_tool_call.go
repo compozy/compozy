@@ -41,7 +41,7 @@ func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentE
 		case "execute":
 			name, failed = agyExecute(event, title, input, output)
 		case "edit":
-			name, input = agyEditPresentation(input, raw, previous.name)
+			name, input = agyEditPresentation(input, raw, previous.name, previous.hasInput)
 		case "", "other":
 			if title == "Run update_steps" {
 				if todos, ok := agyTodos(input); ok {
@@ -219,7 +219,16 @@ func agyTodos(input map[string]any) ([]map[string]any, bool) {
 	return todos, true
 }
 
-func agyEditPresentation(input, raw map[string]any, previousName string) (string, map[string]any) {
+func agyEditPresentation(
+	input, raw map[string]any,
+	previousName string,
+	hasPreviousInput bool,
+) (string, map[string]any) {
+	if input == nil && !hasPreviousInput {
+		if locations, ok := raw["locations"].([]any); ok && len(locations) > 0 {
+			input = make(map[string]any)
+		}
+	}
 	if input != nil {
 		return agyEditInput(input, raw, previousName), input
 	}
