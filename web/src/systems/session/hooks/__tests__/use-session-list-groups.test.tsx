@@ -658,33 +658,14 @@ describe("useSessionListView", () => {
     expect(result.current.partitions?.get("@root")).toMatchObject({
       sessions: [{ id: "older-root" }],
       total: 1,
-      next: false,
+      hasMore: false,
     });
-    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({ total: 101, next: true });
-
-    act(() => result.current.partitions?.get("sfold-alpha")?.nextPage());
-    await waitFor(() =>
-      expect(result.current.catalog?.sessions).toEqual([
-        { id: "older-root" },
-        { id: "folder-tail" },
-      ])
-    );
     expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
       total: 101,
-      previous: true,
-      next: false,
-    });
-    expect(result.current.partitions?.get("@root")).toMatchObject({
-      total: 1,
-      previous: false,
-      next: false,
+      hasMore: true,
     });
 
-    act(() => result.current.partitions?.get("sfold-alpha")?.previousPage());
-    await waitFor(() => expect(result.current.catalog?.sessions).toHaveLength(101));
-    expect(result.current.partitions?.get("@root")?.sessions).toEqual([{ id: "older-root" }]);
-
-    // A draft search pauses navigation without adding a pager to the one-page root.
+    // A draft search pauses load-more without adding a footer to the one-page root.
     act(() => result.current.setSearch?.("older"));
     expect(result.current.partitions?.get("@root")).toMatchObject({
       paging: true,
@@ -692,9 +673,26 @@ describe("useSessionListView", () => {
     });
     expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
       paging: true,
-      next: false,
+      hasMore: false,
       showNavigation: true,
     });
+    act(() => result.current.setSearch?.(""));
+
+    // Load more appends folder-tail to the existing 100 folder rows instead of replacing them.
+    act(() => result.current.partitions?.get("sfold-alpha")?.loadMore());
+    await waitFor(() => expect(result.current.catalog?.sessions).toHaveLength(102));
+    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
+      total: 101,
+      hasMore: false,
+    });
+    expect(result.current.partitions?.get("sfold-alpha")?.sessions.at(-1)).toEqual({
+      id: "folder-tail",
+    });
+    expect(result.current.partitions?.get("@root")).toMatchObject({
+      total: 1,
+      hasMore: false,
+    });
+    expect(result.current.partitions?.get("@root")?.sessions).toEqual([{ id: "older-root" }]);
 
     shell.sort = "manual";
     const manual = renderHook(() => useSessionListView(), { wrapper: clientWrapper() });
@@ -718,6 +716,90 @@ describe("useSessionListView", () => {
     }
     act(() => manual.result.current.setShelf("active"));
     expect(settingsWrites()).toEqual([]);
+  });
+
+  it("Should auto-fill an expanded folder partition to at least 10 threads and advance on loadMore", async () => {
+    sessionFolders = [{ id: "sfold-alpha", name: "Alpha", position: 0, session_count: 30 }];
+    const folderRoots = (start: number, count: number) =>
+      Array.from({ length: count }, (_, idx) => {
+        const id = `froot-${start + idx}`;
+        return [
+          { id, folder_id: "sfold-alpha" },
+          {
+            id: `${id}-child`,
+            folder_id: "sfold-alpha",
+            lineage: { parent_session_id: id, root_session_id: id, spawn_depth: 1 },
+          },
+        ];
+      }).flat();
+
+    let failCursor3 = true;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async query => {
+      if (query?.folder === "@root") {
+        return {
+          sessions: [{ id: "root-only" }],
+          page: { total: 1, has_more: false, limit: 100 },
+        } as never;
+      }
+      if (query?.folder === "sfold-alpha") {
+        if (!query.cursor) {
+          return {
+            sessions: folderRoots(1, 5),
+            page: { total: 30, has_more: true, next_cursor: "fc2", limit: 100 },
+          } as never;
+        }
+        if (query.cursor === "fc2") {
+          return {
+            sessions: folderRoots(6, 5),
+            page: { total: 30, has_more: true, next_cursor: "fc3", limit: 100 },
+          } as never;
+        }
+        if (query.cursor === "fc3") {
+          if (failCursor3) {
+            failCursor3 = false;
+            throw new Error("partition fetch failed");
+          }
+          return {
+            sessions: folderRoots(11, 5),
+            page: { total: 30, has_more: false, limit: 100 },
+          } as never;
+        }
+      }
+      return { sessions: [], page: { has_more: false, limit: 100 } } as never;
+    });
+
+    const { result } = renderHook(() => useSessionListView(), { wrapper });
+    // Page 1 (5 threads) auto-continues to fc2 (10 threads total = 20 rows), then stops.
+    await waitFor(() =>
+      expect(result.current.partitions?.get("sfold-alpha")?.sessions).toHaveLength(20)
+    );
+    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
+      hasMore: true,
+      failed: false,
+      placeholder: false,
+    });
+
+    // Debounced draft search marks placeholder=true and pauses loadMore.
+    act(() => result.current.setSearch?.("draft"));
+    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
+      placeholder: true,
+      hasMore: false,
+    });
+    act(() => result.current.setSearch?.(""));
+
+    // Explicit loadMore hits transient failure on fc3, retains loaded rows, and retry recovers.
+    act(() => result.current.partitions?.get("sfold-alpha")?.loadMore());
+    await waitFor(() => expect(result.current.partitions?.get("sfold-alpha")?.failed).toBe(true));
+    expect(result.current.partitions?.get("sfold-alpha")?.sessions).toHaveLength(20);
+
+    act(() => result.current.partitions?.get("sfold-alpha")?.retry());
+    await waitFor(() =>
+      expect(result.current.partitions?.get("sfold-alpha")?.sessions).toHaveLength(30)
+    );
+    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
+      hasMore: false,
+      failed: false,
+    });
   });
   it("Should project a pending move across partitions and restore the old folder if it fails", async () => {
     sessionFolders = [{ id: "sfold-alpha", name: "Alpha", position: 0, session_count: 0 }];

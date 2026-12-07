@@ -15,7 +15,7 @@ import { createDeferred } from "@/test/event-recorder";
 import { describe, expect, it, vi } from "vitest";
 
 import { primarySessionFixture } from "../../testing";
-import type { SessionFolderPayload, SessionPayload } from "../../types";
+import type { SessionCatalogPageResponse, SessionFolderPayload, SessionPayload } from "../../types";
 import {
   applyFolderRemoval,
   applySessionMove,
@@ -23,6 +23,9 @@ import {
   applySessionSlotOrder,
   applySessionsMovedFirst,
   buildSessionListSections,
+  changedSlotSlice,
+  patchCatalogPages,
+  pinnedReorderBatches,
   placeId,
   sectionsVisibleOrder,
   SESSION_BULK_MOVE_DIFFERENT_COMPUTERS,
@@ -219,6 +222,78 @@ describe("layout order helpers", () => {
     ]);
     expect(applyFolderRemoval(page, "f").every(item => item.folder_id === undefined)).toBe(true);
   });
+
+  it("Should trim unchanged prefix/suffix pins and batch moves above the daemon limit", () => {
+    expect(changedSlotSlice(["p1", "p2", "p3", "p4"], ["p1", "p3", "p2", "p4"])).toEqual([
+      "p3",
+      "p2",
+    ]);
+    expect(changedSlotSlice(["p1", "p2"], ["p1", "p2"])).toEqual([]);
+
+    const before = Array.from({ length: 8 }, (_, index) => `p${index}`);
+    const applyAll = (batches: readonly (readonly string[])[]) =>
+      batches.reduce(
+        (current, batch) =>
+          applySessionSlotOrder(
+            current.map(id => session(id)),
+            batch
+          ).map(item => item.id),
+        before
+      );
+
+    // Drag up across more than maxOrder slots (maxOrder = 4 -> step 3).
+    const movedUp = ["p7", ...before.slice(0, 7)];
+    const upBatches = pinnedReorderBatches(before, movedUp, 4);
+    expect(upBatches.every(batch => batch.length <= 4)).toBe(true);
+    expect(upBatches.length).toBeGreaterThan(1);
+    expect(applyAll(upBatches)).toEqual(movedUp);
+
+    // Drag down across more than maxOrder slots.
+    const movedDown = [...before.slice(1), "p0"];
+    const downBatches = pinnedReorderBatches(before, movedDown, 4);
+    expect(downBatches.every(batch => batch.length <= 4)).toBe(true);
+    expect(downBatches.length).toBeGreaterThan(1);
+    expect(applyAll(downBatches)).toEqual(movedDown);
+
+    // Arbitrary permutation above maxOrder.
+    const reversed = [...before].reverse();
+    const revBatches = pinnedReorderBatches(before, reversed, 4);
+    expect(revBatches.every(batch => batch.length <= 4)).toBe(true);
+    expect(applyAll(revBatches)).toEqual(reversed);
+  });
+
+  it("Should reorder accumulated catalog pages across page boundaries without keeping duplicate moved roots", () => {
+    const pageOf = (ids: readonly string[]) =>
+      ({
+        sessions: ids.map(id => session(id)),
+        page: { has_more: false, limit: 100 },
+      }) as unknown as SessionCatalogPageResponse;
+
+    const pages = [pageOf(["p1", "p2"]), pageOf(["p3", "p4"])];
+    const reordered = patchCatalogPages(pages, rows => applySessionSlotOrder(rows, ["p3", "p2"]));
+    expect(reordered[0]?.sessions.map(item => item.id)).toEqual(["p1", "p3"]);
+    expect(reordered[1]?.sessions.map(item => item.id)).toEqual(["p2", "p4"]);
+
+    // Duplicate ancestor copy in a later page must not shadow a moved root's new slot.
+    const withDup = [
+      {
+        sessions: [session("a"), session("a-child", undefined, "a"), session("b")],
+        page: { has_more: true, limit: 100 },
+      } as unknown as SessionCatalogPageResponse,
+      {
+        sessions: [session("a"), session("a-child-2", undefined, "a"), session("c")],
+        page: { has_more: false, limit: 100 },
+      } as unknown as SessionCatalogPageResponse,
+    ];
+    const deduped = patchCatalogPages(withDup, rows => applySessionSlotOrder(rows, ["c", "a"]));
+    expect(deduped.flatMap(page => page.sessions.map(item => item.id))).toEqual([
+      "c",
+      "a-child",
+      "b",
+      "a-child-2",
+      "a",
+    ]);
+  });
 });
 
 describe("visibleSessionOrder", () => {
@@ -318,7 +393,7 @@ describe("visibleSessionOrder", () => {
     const root = sessionListPartitionOptions(filters, SESSION_LIST_ROOT_FOLDER, false);
     queryClient.setQueryData(root.queryKey, {
       pages: [{ sessions: [session("moving")], page: { has_more: false, limit: 100, total: 1 } }],
-      pageParams: [{ previous: [] }],
+      pageParams: [undefined],
     });
     expect(order(sessionListVisibleOrder(view, input))).toEqual(["moving"]);
 

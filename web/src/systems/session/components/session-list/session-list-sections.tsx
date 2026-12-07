@@ -20,6 +20,7 @@ import {
 } from "../../hooks/use-session-list-dnd";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import {
+  MAX_SESSION_LAYOUT_ORDER,
   sessionHasOwnPlacement,
   shiftId,
   type SessionListSections as Sections,
@@ -132,8 +133,7 @@ export function SessionListSections({
               (page.total === page.sessions.length &&
                 !page.loading &&
                 !page.failed &&
-                !page.previous &&
-                !page.next &&
+                !page.hasMore &&
                 !page.paging))
           }
           roots={roots}
@@ -143,7 +143,7 @@ export function SessionListSections({
           subagentThreads={subagentThreads}
           onThreadBranchChange={onThreadBranchChange}
           onSelectSession={session => {
-            if (!page?.paging) onSelectSession(session);
+            if (!page?.placeholder) onSelectSession(session);
           }}
           selection={selection}
           sessionActions={sessionActions}
@@ -278,12 +278,14 @@ function SectionThreads({
   folderId: string | null;
   roots: ReadonlyMap<string, SessionPayload>;
 }) {
+  const ids = threads.flatMap(thread =>
+    sessionHasOwnPlacement(thread.session) ? [thread.session.id] : []
+  );
+  const containerOrderable = orderable && ids.length <= MAX_SESSION_LAYOUT_ORDER;
   const container: SessionDropContainer = {
     folderId,
-    orderable,
-    ids: threads.flatMap(thread =>
-      sessionHasOwnPlacement(thread.session) ? [thread.session.id] : []
-    ),
+    orderable: containerOrderable,
+    ids,
   };
   const rootIds = new Set(threads.map(thread => sessionRowKeyFor(thread.session)));
   // Only a thread's root row carries folder moves, order verbs, and its own drag source.
@@ -315,7 +317,7 @@ function SectionThreads({
             folders: layout.folders,
             folderId: container.folderId,
             onMove: folderId => layout.moveSession(id, folderId),
-            ...(orderable ? { onMoveUp: reorder(-1), onMoveDown: reorder(1) } : {}),
+            ...(containerOrderable ? { onMoveUp: reorder(-1), onMoveDown: reorder(1) } : {}),
           }
         : undefined,
       drag: dnd?.sessionRow(

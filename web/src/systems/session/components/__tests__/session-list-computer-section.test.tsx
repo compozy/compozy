@@ -345,7 +345,7 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       );
       client.setQueryData(sessionKeys.forComputer(computerId).folders("ws-shared", "default"), []);
       client.setQueryData(sessionCatalogOptions(filters, computerId).queryKey, {
-        pageParams: [{ previous: [] }],
+        pageParams: [undefined],
         pages: [
           {
             sessions: [

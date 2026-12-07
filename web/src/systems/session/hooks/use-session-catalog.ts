@@ -5,12 +5,20 @@ import {
   type InfiniteQueryObserverResult,
   type InfiniteData,
 } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
+import {
+  advanceCatalogAutoFill,
+  initialCatalogAutoFillState,
+  startCatalogLoadMoreBatch,
+  type CatalogAutoFillState,
+} from "../lib/session-catalog-auto-fill";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../lib/session-catalog-options";
-import { sessionCatalogPageRows } from "../lib/session-catalog-ancestors";
+import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 
 export function scopedCatalogFilters(
@@ -43,8 +51,91 @@ export function scopedCatalogFilters(
   };
 }
 
+function useSessionCatalogAutoFill(input: {
+  active: boolean;
+  minThreads: number;
+  queryKeySignature: string;
+  page: InfiniteQueryObserverResult<InfiniteData<SessionCatalogPageResponse>>;
+  sessions: readonly SessionCatalogPageResponse["sessions"][number][];
+}) {
+  const { active, minThreads, queryKeySignature, page, sessions } = input;
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isError,
+    isFetchNextPageError,
+    isFetching,
+    isPlaceholderData,
+  } = page;
+  const autoFillRef = useRef<CatalogAutoFillState | null>(null);
+  const loadedPageCount = data?.pages.length ?? 0;
+  const nextCursor = data?.pages.at(-1)?.page.next_cursor ?? undefined;
+  const threadCount = minThreads > 0 ? buildSessionListThreads(sessions, "").length : 0;
+  const rowCount = sessions.length;
+  const hasError = isError || isFetchNextPageError;
+
+  useEffect(() => {
+    if (!active || minThreads <= 0) return;
+    const previous = autoFillRef.current ?? initialCatalogAutoFillState();
+    const { state, shouldFetch } = advanceCatalogAutoFill(previous, {
+      key: queryKeySignature,
+      minThreads,
+      loadedPageCount,
+      rowCount,
+      threadCount,
+      hasNextPage,
+      nextCursor,
+      isFetching,
+      isError: hasError,
+      isPlaceholderData,
+    });
+    autoFillRef.current = state;
+    if (shouldFetch) {
+      void fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+    }
+  }, [
+    active,
+    fetchNextPage,
+    hasError,
+    hasNextPage,
+    isFetching,
+    isPlaceholderData,
+    loadedPageCount,
+    minThreads,
+    nextCursor,
+    queryKeySignature,
+    rowCount,
+    threadCount,
+  ]);
+
+  const loadMore = () => {
+    if (!isFetching && !isPlaceholderData && hasNextPage) {
+      if (minThreads > 0) {
+        autoFillRef.current = startCatalogLoadMoreBatch({
+          key: queryKeySignature,
+          minThreads,
+          threadCount,
+          loadedPageCount,
+          rowCount,
+          nextCursor,
+        });
+      }
+      void fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+    }
+  };
+
+  const resetBudget = () => {
+    if (minThreads > 0 && autoFillRef.current) {
+      autoFillRef.current = { ...autoFillRef.current, autoPagesUsed: 0 };
+    }
+  };
+
+  return { hasError, loadMore, resetBudget };
+}
+
 /**
- * One session catalog page for a data scope: a project, User (`@user`), or
+ * One session catalog for a data scope: a project, User (`@user`), or
  * every project. `null` — an unsettled scope — reads nothing; it never
  * widens to the aggregate. `lens` overrides the read profile lens (a
  * Group-by profile group reads exactly one profile).
@@ -58,6 +149,8 @@ export function useSessionCatalog(
     lens?: ProfileScopeParams;
     computerId?: ComputerId;
     matchedWorkspaceIds?: readonly string[] | null;
+    /** Minimum top-level threads to load initially and per "Load more" press. */
+    minThreads?: number;
   } = {}
 ) {
   const { params } = useProfileReadScope();
@@ -71,6 +164,7 @@ export function useSessionCatalog(
   );
   const active = enabled && scope !== null && !emptyRemoteMatch;
   const pageOptions = sessionCatalogOptions(scoped, computerId);
+  const queryKeySignature = JSON.stringify(pageOptions.queryKey);
   const { q: _search, ...population } = pageOptions.queryKey[6];
   const populationKey = JSON.stringify(population);
   const page = useInfiniteQuery({
@@ -92,6 +186,14 @@ export function useSessionCatalog(
     enabled: active && withFacets,
   });
   const catalog = sessionCatalogPageView(page);
+  const autoFill = useSessionCatalogAutoFill({
+    active,
+    minThreads: options.minThreads ?? 0,
+    queryKeySignature,
+    page,
+    sessions: catalog.sessions,
+  });
+
   if (!active) {
     return {
       ...catalog,
@@ -101,23 +203,25 @@ export function useSessionCatalog(
       needsYou: 0,
       loading: false,
       placeholder: false,
+      loadingMore: false,
       failed: false,
-      next: false,
-      previous: false,
+      loadMoreFailed: false,
+      hasMore: false,
       paging: false,
       facets: undefined,
       retry: () => undefined,
-      nextPage: () => undefined,
-      previousPage: () => undefined,
+      loadMore: () => undefined,
     };
   }
   return {
     ...catalog,
     facets: withFacets ? facets.data?.facets : undefined,
     total: (withFacets ? facets.data?.facets.all : undefined) ?? catalog.total,
-    failed: page.isError || (withFacets && facets.isError),
+    failed: autoFill.hasError || (withFacets && facets.isError),
+    loadMore: autoFill.loadMore,
     retry: () => {
-      void page.refetch();
+      autoFill.resetBudget();
+      catalog.retry();
       if (withFacets) void facets.refetch();
     },
   };
@@ -127,29 +231,32 @@ export function sessionCatalogPageView(
   page: InfiniteQueryObserverResult<InfiniteData<SessionCatalogPageResponse>>
 ) {
   return {
-    sessions: sessionCatalogPageRows(page.data?.pages[0]),
+    sessions: sessionCatalogPagesRows(page.data?.pages),
     total: page.data?.pages[0]?.page.total ?? undefined,
     /** Running sessions under the same scope and filters as `total` (#1926). */
     working: page.data?.pages[0]?.page.working ?? undefined,
     /** Sessions needing you under the same scope and filters as `total`. */
     needsYou: page.data?.pages[0]?.page.needs_you ?? undefined,
     loading: page.isLoading,
-    /** The page shown belongs to a previous search while the current one loads. */
+    /** The rows shown belong to a previous search while the current one loads. */
     placeholder: page.isPlaceholderData,
-    failed: page.isError,
-    next: !page.isPlaceholderData && page.hasNextPage,
-    previous: !page.isPlaceholderData && page.hasPreviousPage,
-    paging: page.isPlaceholderData || page.isFetchingNextPage || page.isFetchingPreviousPage,
-    nextPage: () => {
-      if (!page.isFetching && !page.isPlaceholderData)
+    /** Appending another page beneath already-visible rows. */
+    loadingMore: page.isFetchingNextPage,
+    failed: page.isError || page.isFetchNextPageError,
+    /** True specifically when a continuation (`fetchNextPage`) failed, vs an initial/refresh failure. */
+    loadMoreFailed: page.isFetchNextPageError,
+    hasMore: !page.isPlaceholderData && page.hasNextPage,
+    paging: page.isPlaceholderData || page.isFetchingNextPage,
+    loadMore: () => {
+      if (!page.isFetching && !page.isPlaceholderData && page.hasNextPage)
         void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
     },
-    previousPage: () => {
-      if (!page.isFetching && !page.isPlaceholderData)
-        void page.fetchPreviousPage({ cancelRefetch: false }).catch(() => undefined);
-    },
     retry: () => {
-      void page.refetch();
+      if (page.isFetchNextPageError) {
+        void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+      } else {
+        void page.refetch();
+      }
     },
   };
 }
