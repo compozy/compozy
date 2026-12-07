@@ -1,6 +1,7 @@
 import type { SessionProcessPolicy } from "../adapters/session-processes-api";
 import type { SessionBatchResult } from "../lib/session-batch";
 import type { SessionChildrenChoice, SessionChildrenScope } from "../lib/session-tree";
+import type { SubagentSelectionEntry } from "../lib/subagent-selection";
 import type { SessionPayload } from "../types";
 import type { SessionLaterConfirmation } from "./use-session-later-actions";
 
@@ -26,6 +27,16 @@ export interface SessionProcessChoice {
   run: (processes?: SessionProcessPolicy, withChildren?: boolean) => void;
 }
 
+/** The receipts of a session batch that ran; empty when no selected session was eligible. */
+export type SessionBatchSettled = (results: readonly SessionBatchResult[]) => void;
+
+/** What a selection adds to a lifecycle batch besides its sessions. */
+export interface SessionBatchExtras {
+  onSettled?: SessionBatchSettled;
+  /** The selection's other skips, by reason, for the batch's receipt. */
+  skipped?: ReadonlyMap<string, number>;
+}
+
 export interface SessionLifecycleActionHandlers {
   pendingAction: SessionLifecycleAction | null;
   /** Every session a pending action is working on; a parallel batch lists each running target. */
@@ -35,12 +46,24 @@ export interface SessionLifecycleActionHandlers {
   onArchive: (session: SessionPayload) => void;
   onUnarchive: (session: SessionPayload) => void;
   onDelete: (session: SessionPayload) => void;
-  onStopMany?: (sessions: readonly SessionPayload[]) => void;
-  onArchiveMany?: (sessions: readonly SessionPayload[]) => void;
-  onUnarchiveMany?: (sessions: readonly SessionPayload[]) => void;
+  /**
+   * `onSettled` receives the batch's receipts once it ran. A canceled confirmation never calls
+   * it, so work that joins the batch (a selection's subagent half) runs only when accepted.
+   */
+  onStopMany?: (sessions: readonly SessionPayload[], onSettled?: SessionBatchSettled) => void;
+  onArchiveMany?: (sessions: readonly SessionPayload[], onSettled?: SessionBatchSettled) => void;
+  /** `skipped` adds the selection's other skips to the batch's receipt. */
+  onUnarchiveMany?: (
+    sessions: readonly SessionPayload[],
+    skipped?: ReadonlyMap<string, number>
+  ) => void;
   /** Opens Move to Later; absent where the host renders no Later dialog. */
   onMoveToLater?: (session: SessionPayload) => void;
-  onMoveToLaterMany?: (sessions: readonly SessionPayload[]) => void;
+  /** `skipped` adds the selection's other skips (its subagent rows) to the batch's receipt. */
+  onMoveToLaterMany?: (
+    sessions: readonly SessionPayload[],
+    skipped?: ReadonlyMap<string, number>
+  ) => void;
   onBackFromLater?: (session: SessionPayload) => void;
   onBackFromLaterMany?: (sessions: readonly SessionPayload[]) => void;
   /** Clears a dismissible Needs you; absent where the host offers no Mark as seen. */
@@ -49,9 +72,11 @@ export interface SessionLifecycleActionHandlers {
   onMakeTopLevelMany?: (sessions: readonly SessionPayload[]) => void;
   /** Moves every selected session that can go under `parent` there; the rest are skipped. */
   onMoveUnderMany?: (sessions: readonly SessionPayload[], parent: SessionPayload) => void;
+  /** `subagents` join the same confirmation and delete through the subagent route. */
   onDeleteMany?: (
     sessions: readonly SessionPayload[],
-    onSelectionChange?: (remainingIds: readonly string[]) => void
+    onSelectionChange?: (remainingIds: readonly string[]) => void,
+    subagents?: readonly SubagentSelectionEntry[]
   ) => void;
   /**
    * Nests a top-level session under `parent` (dropped onto its row); absent where the host
@@ -63,6 +88,12 @@ export interface SessionLifecycleActionHandlers {
   /** Pin to top and Unpin; a session list adds them, a board card has none. */
   onPin?: (session: SessionPayload) => void;
   onUnpin?: (session: SessionPayload) => void;
+}
+
+/** The subagent rows a session delete confirmation also removes, with their receipts. */
+export interface SessionDeleteSubagentRows {
+  entries: readonly SubagentSelectionEntry[];
+  results: readonly SessionBatchResult[];
 }
 
 export interface SessionDeleteConfirmation {
@@ -78,6 +109,8 @@ export interface SessionDeleteConfirmation {
   processCount: number;
   /** A single target has side chats (open or closed), which are deleted with it. */
   sideChats?: boolean;
+  /** A mixed selection's subagents: counted in this confirmation, deleted through their route. */
+  subagents?: SessionDeleteSubagentRows;
   onOpenChange: (open: boolean) => void;
   /** `processes` answers what happens to running processes; absent when none run. */
   onConfirm: (processes?: SessionProcessPolicy) => void;

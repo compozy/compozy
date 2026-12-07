@@ -25,6 +25,7 @@ const (
 	HostAPIMethodObserveHealth            = extensionprotocol.HostAPIMethodObserveHealth
 	HostAPIMethodObserveAutonomy          = extensionprotocol.HostAPIMethodObserveAutonomy
 	HostAPIMethodListLogs                 = extensionprotocol.HostAPIMethodListLogs
+	HostAPIMethodLoopsUsage               = extensionprotocol.HostAPIMethodLoopsUsage
 	HostAPIMethodSkillsList               = extensionprotocol.HostAPIMethodSkillsList
 	HostAPIMethodModelsList               = extensionprotocol.HostAPIMethodModelsList
 	HostAPIMethodModelsRefresh            = extensionprotocol.HostAPIMethodModelsRefresh

@@ -218,6 +218,9 @@ func bindSessionMCPAuthority(state *bootState, resolver *nativeToolPolicyResolve
 	resolver.scopeTools = registry.PolicyProjection
 	if provider, ok := state.mcpToolProvider.(*toolspkg.MCPProvider); ok {
 		provider.SetHostedCatalogAuthority(resolver.hostedCatalogSources)
+		provider.SetHostedCatalogContext(func(ctx context.Context) context.Context {
+			return resolver.MCPAuthorityReadContext(resolver.PolicyReadContext(ctx, false))
+		})
 	}
 	bindSessionMCPReader(state, resolver, registry)
 	if manager, ok := state.sessions.(interface {

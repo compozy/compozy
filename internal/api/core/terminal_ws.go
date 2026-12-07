@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/requestorigin"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
@@ -38,7 +39,7 @@ func (h *BaseHandlers) StreamTerminal(c *gin.Context) {
 		}
 		return
 	}
-	if !h.terminalHostAllowed(c.Request) || !h.terminalOriginAllowed(c.Request) {
+	if !h.terminalRequestAllowed(c.Request) {
 		h.respondTerminalStatus(
 			c,
 			http.StatusForbidden,
@@ -72,7 +73,7 @@ func (h *BaseHandlers) StreamTerminal(c *gin.Context) {
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: terminalWriteTimeout,
 		Subprotocols:     []string{terminalwire.Subprotocol},
-		CheckOrigin:      h.terminalOriginAllowed,
+		CheckOrigin:      h.terminalRequestAllowed,
 	}
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
@@ -180,17 +181,18 @@ func parseTerminalUint(value string, bits int) (uint64, error) {
 	return parsed, nil
 }
 
-func (h *BaseHandlers) terminalHostAllowed(request *http.Request) bool {
+func (h *BaseHandlers) terminalRequestAllowed(request *http.Request) bool {
 	if principal, ok := remotehost.PrincipalFromContext(request.Context()); ok {
-		// Browser credentials are bound to the hosted listener's own hostname.
-		return principal.Browser || request.Host == remoteproto.TunnelHost
+		return (principal.Browser || request.Host == remoteproto.TunnelHost) && h.terminalOriginAllowed(request)
 	}
 	if h.isUDSTransport() {
+		return h.terminalOriginAllowed(request)
+	}
+	if !requestorigin.HasBrowserRequestMetadata(request) {
 		return true
 	}
-	host := terminalHostname(request.Host)
-	configured := terminalHostname(h.Config.HTTP.Host)
-	return isTerminalLoopback(host) || configured != "" && strings.EqualFold(host, configured)
+	return requestorigin.RequestTargetAllowedForMode(request, h.Config.HTTP.Host, false) &&
+		(strings.TrimSpace(request.Header.Get("Origin")) == "" || h.terminalOriginAllowed(request))
 }
 
 func (h *BaseHandlers) isUDSTransport() bool {
@@ -208,22 +210,6 @@ func (h *BaseHandlers) terminalOriginAllowed(request *http.Request) bool {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(parsed.Host), strings.TrimSpace(request.Host))
-}
-
-func terminalHostname(value string) string {
-	value = strings.TrimSpace(value)
-	if host, _, err := net.SplitHostPort(value); err == nil {
-		return strings.Trim(host, "[]")
-	}
-	return strings.Trim(value, "[]")
-}
-
-func isTerminalLoopback(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 func terminalProtocolAllowed(request *http.Request) bool {

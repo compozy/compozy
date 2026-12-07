@@ -19,7 +19,7 @@ func (h *BaseHandlers) UpdateSettingsSkills(c *gin.Context) {
 	if !ok {
 		return
 	}
-	envelope, err := h.Settings.GetSection(c.Request.Context(), req.SectionRequest)
+	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, result)
 	if err != nil {
 		h.respondSettingsSkillsError(c, err)
 		return

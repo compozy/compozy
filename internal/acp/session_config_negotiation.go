@@ -40,7 +40,12 @@ func (d *Driver) applySessionMode(
 	if process.executionPolicy == ExecutionPolicyTriage {
 		modeID = triageReadOnlyMode(process.permissionModeProvider(), modes)
 		if modeID == "" {
-			return false, ErrTriageUnsupported
+			return false, fmt.Errorf(
+				"%w: provider %q offers no verified read-only mode; "+
+					"configure agents.heartbeat.triage_provider with a read-only-capable provider",
+				ErrTriageUnsupported,
+				process.permissionModeProvider(),
+			)
 		}
 	}
 	if modeID == "" {

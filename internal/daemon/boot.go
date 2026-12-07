@@ -432,7 +432,8 @@ func (d *Daemon) buildSituationContext(state *bootState) *situation.Service {
 			}
 			return provider
 		},
-		Now: d.now,
+		Now:      d.now,
+		Timezone: d.userTimezone(state),
 		WorkspaceResolverFunc: func() situation.WorkspaceResolver {
 			return state.workspaceResolver
 		},

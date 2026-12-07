@@ -30,6 +30,32 @@ type HostAPIMethodSpec struct {
 // EmptyResult is the empty JSON-RPC result for methods without payloads.
 type EmptyResult struct{}
 
+// LoopsUsageParams identifies one loop run and whether to include direct child runs.
+type LoopsUsageParams struct {
+	WorkspaceID     string `json:"workspace_id"`
+	RunID           string `json:"run_id"`
+	IncludeChildren bool   `json:"include_children"`
+}
+
+// LoopRunUsage is the measured token usage of one loop run.
+type LoopRunUsage struct {
+	RunID      string `json:"run_id"`
+	LoopName   string `json:"loop_name,omitempty"`
+	TokensUsed int64  `json:"tokens_used"`
+}
+
+// LoopsUsageResult reports measured usage for a run and its direct child runs.
+type LoopsUsageResult struct {
+	RunID       string         `json:"run_id"`
+	LoopName    string         `json:"loop_name,omitempty"`
+	TokensUsed  int64          `json:"tokens_used"`
+	Children    []LoopRunUsage `json:"children"`
+	TotalTokens int64          `json:"total_tokens"`
+	Scope       string         `json:"scope"`
+	Complete    bool           `json:"complete"`
+	Missing     []string       `json:"missing"`
+}
+
 // SessionsListParams filters visible sessions.
 type SessionsListParams struct {
 	Workspace string `json:"workspace,omitempty"`

@@ -18,6 +18,7 @@ type sessionClientAPI interface {
 	ListSessions(context.Context, SessionListQuery) (SessionListPage, error)
 	CreateSession(context.Context, CreateSessionRequest) (SessionRecord, error)
 	GetSession(context.Context, string) (SessionRecord, error)
+	agentSessionClient
 	GetSessionHealth(context.Context, string) (SessionHealthRecord, error)
 	GetSessionStatus(context.Context, string) (SessionStatusRecord, error)
 	GetSessionUsage(context.Context, string) (SessionUsageRecord, error)

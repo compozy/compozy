@@ -1,7 +1,6 @@
 import { ContextMenuGroup, ContextMenuLabel, MenuTreeItems, type MenuTreeHost } from "@compozy/ui";
 
-import type { SessionSelectionVerbs } from "../../lib/session-selection-verbs";
-import { sessionCountLabel } from "../../lib/session-folders";
+import { selectionHeading, type SessionSelectionVerbs } from "../../lib/session-selection-verbs";
 import { selectionMenuTree } from "../../lib/session-selection-menu-tree";
 
 /**
@@ -34,9 +33,7 @@ export function SessionSelectionContextItems({
 }) {
   return (
     <ContextMenuGroup data-testid={testId}>
-      <ContextMenuLabel data-testid={`${testId}-count`}>
-        {sessionCountLabel(verbs.count)}
-      </ContextMenuLabel>
+      <ContextMenuLabel data-testid={`${testId}-count`}>{selectionHeading(verbs)}</ContextMenuLabel>
       <SessionSelectionMenuItems verbs={verbs} kind="context" testId={testId} />
     </ContextMenuGroup>
   );

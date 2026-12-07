@@ -336,6 +336,9 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"DELETE /api/workspaces/:workspace_id/subagents/:subagent_id",
 		"GET /api/workspaces/:workspace_id/subagents/:subagent_id",
 		"POST /api/workspaces/:workspace_id/subagents/:subagent_id/cancel",
+		"POST /api/workspaces/:workspace_id/subagents/:subagent_id/archive",
+		"POST /api/workspaces/:workspace_id/subagents/:subagent_id/unarchive",
+		"PATCH /api/workspaces/:workspace_id/subagents/:subagent_id",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/clarifications",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/events",
@@ -2222,22 +2225,49 @@ func TestGetWorkspaceHandlerReturnsDetail(t *testing.T) {
 			Path: filepath.Join(rootDir, ".compozy", "profiles", "marketing"),
 		}},
 	}
+	listCalls := 0
 	manager := &stubSessionManager{
 		ListAllFn: func(context.Context) ([]*session.Info, error) {
+			listCalls++
 			info := newSessionInfo("sess-a")
 			info.WorkspaceID = "ws_alpha"
 			return []*session.Info{info}, nil
 		},
 	}
+	fullReads := 0
 	workspaces := stubWorkspaceService{
 		ResolveFn: func(_ context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {
+			fullReads++
 			if ref != "ws_alpha" {
 				t.Fatalf("Resolve() ref = %q, want ws_alpha", ref)
 			}
 			return resolved, nil
 		},
+		ResolveRegistrationFn: func(_ context.Context, ref string) (workspacepkg.Workspace, error) {
+			if ref != "ws_alpha" {
+				t.Fatalf("ResolveRegistration() ref = %q, want ws_alpha", ref)
+			}
+			return resolved.Workspace, nil
+		},
 	}
 	engine := newTestRouter(t, newTestHandlersWithWorkspace(t, manager, stubObserver{}, workspaces, homePaths))
+
+	t.Run("Should resolve a registration without loading runtime resources or sessions", func(t *testing.T) {
+		recorder := performRequest(t, engine, http.MethodGet, "/api/workspaces/ws_alpha?registration_only=true", nil)
+		var registration contract.WorkspaceDetailPayload
+		decodeJSONResponse(t, recorder, &registration)
+		if recorder.Code != http.StatusOK || registration.Workspace.ID != resolved.ID ||
+			registration.Workspace.RootDir != rootDir || listCalls != 0 || fullReads != 0 || len(registration.Agents) != 0 ||
+			len(registration.Skills) != 0 || len(registration.Sessions) != 0 || len(registration.Providers) != 0 {
+			t.Fatalf("registration = %+v, status = %d, inventory reads = %d, full reads = %d",
+				registration, recorder.Code, listCalls, fullReads)
+		}
+		invalid := performRequest(t, engine, http.MethodGet,
+			"/api/workspaces/ws_alpha?registration_only=true&profile=default&all_profiles=true", nil)
+		if invalid.Code != http.StatusBadRequest || listCalls != 0 {
+			t.Fatalf("conflicting profile scope = %d, inventory reads = %d", invalid.Code, listCalls)
+		}
+	})
 
 	recorder := performRequest(t, engine, http.MethodGet, "/api/workspaces/ws_alpha", nil)
 	if recorder.Code != http.StatusOK {
@@ -4192,6 +4222,30 @@ func TestRequestLoggingClientIdentity(t *testing.T) {
 				t.Fatalf("status=%d log=%s", response.Code, logs.String())
 			}
 		})
+	}
+}
+
+func TestRequestLoggingOmitsTerminalTicket(t *testing.T) {
+	var logs bytes.Buffer
+	engine := gin.New()
+	engine.Use(
+		requestLoggingMiddleware(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
+	)
+	engine.GET("/api/terminals/:id/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
+	req := httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		"/api/terminals/example/stream?ticket=secret-ticket-value",
+		http.NoBody,
+	)
+	engine.ServeHTTP(httptest.NewRecorder(), req)
+	// A log line that was never written would also "not contain" the ticket, so the
+	// regression only proves something once the request is known to have been logged.
+	if !strings.Contains(logs.String(), `"path":"/api/terminals/:id/stream"`) {
+		t.Fatalf("ticket-bearing request produced no log entry: %s", logs.String())
+	}
+	if strings.Contains(logs.String(), "secret-ticket-value") {
+		t.Fatal("ticket appeared in request log")
 	}
 }
 

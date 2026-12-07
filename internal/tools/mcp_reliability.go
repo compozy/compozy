@@ -65,6 +65,27 @@ type MCPSourceDiscovery struct {
 	complete    bool
 }
 
+func (p *MCPProvider) listSourceDescriptorsBorrowed(
+	ctx context.Context,
+	source SourceRef,
+	profileID string,
+	timeout time.Duration,
+) ([]Descriptor, bool, error) {
+	if cachedMCPProjection(ctx) {
+		if p.consent != nil {
+			admitted, err := p.consent(ctx, source, profileID)
+			if err != nil {
+				return nil, false, err
+			}
+			if !admitted {
+				return nil, true, nil
+			}
+		}
+		return p.cachedSourceDescriptorsBorrowed(source), true, nil
+	}
+	return p.listSourceDescriptors(ctx, source, profileID, timeout)
+}
+
 func (p *MCPProvider) listSourceDescriptors(
 	ctx context.Context,
 	source SourceRef,

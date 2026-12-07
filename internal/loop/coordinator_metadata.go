@@ -43,6 +43,9 @@ func coordinatorNodeMetadataWithFanOutItem(
 		if len(params.OutputSchema) > 0 {
 			payload[outputSchemaParamKey] = params.OutputSchema
 		}
+		if params.AwaitSubagents {
+			payload["await_subagents"] = true
+		}
 		handle := actionSessionHandle(node.Session)
 		payload["session_handle"] = actionSessionSharedKey(generation, node.ID, itemIndex, handle)
 	case dsl.ActionGoal:

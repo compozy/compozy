@@ -4,7 +4,11 @@ import { delimiter, join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { linuxDesktopEntry, registerLinuxDesktop } from "../linux-registration";
+import {
+  linuxDesktopEntry,
+  linuxDesktopIconTarget,
+  registerLinuxDesktop,
+} from "../linux-registration";
 
 import { DeepLinkQueue, lastDeepLink, parseDeepLink, productNavigationURL } from "../deep-link";
 
@@ -70,6 +74,54 @@ describe("Linux URI registration", () => {
     );
     expect(() => linuxDesktopEntry("/tmp/a\nExec=other", "1.2.3")).toThrow("Invalid desktop entry");
   });
+
+  it.skipIf(process.platform === "win32")(
+    "Should install the hicolor dock icon alongside compozyos.desktop",
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), "compozy-icon-"));
+      try {
+        const iconSource = join(dir, "source.png");
+        await writeFile(iconSource, "png-bytes");
+        const xdgMime = join(dir, "xdg-mime");
+        await writeFile(xdgMime, `#!/bin/sh\nexit 0\n`);
+        await chmod(xdgMime, 0o755);
+        vi.stubEnv("PATH", dir + delimiter + (process.env.PATH ?? ""));
+        await registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", dir, iconSource);
+        const installedIcon = await readFile(linuxDesktopIconTarget(dir), "utf8");
+        expect(installedIcon).toBe("png-bytes");
+        const desktopEntry = await readFile(join(dir, "applications", "compozyos.desktop"), "utf8");
+        expect(desktopEntry).toContain("Icon=compozyos\n");
+        expect(desktopEntry).toContain("StartupWMClass=compozyos\n");
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "Should still run xdg-mime default when copying the dock icon fails",
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), "compozy-icon-fail-"));
+      try {
+        const marker = join(dir, "xdg-mime-ran");
+        const xdgMime = join(dir, "xdg-mime");
+        await writeFile(xdgMime, `#!/bin/sh\necho ok > ${JSON.stringify(marker)}\nexit 0\n`);
+        await chmod(xdgMime, 0o755);
+        vi.stubEnv("PATH", dir + delimiter + (process.env.PATH ?? ""));
+        // Passing a directory as iconSourcePath makes copyFile fail while existsSync is true.
+        const iconErrors: unknown[] = [];
+        await registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", dir, dir, error => {
+          iconErrors.push(error);
+        });
+        expect((await readFile(marker, "utf8")).trim()).toBe("ok");
+        expect(iconErrors).toHaveLength(1);
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
 });
 
 // Invariant: MIME registration terminates a stalled child and releases startup within a bounded time.

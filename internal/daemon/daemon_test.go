@@ -3812,7 +3812,7 @@ func TestBootAutomationBuildsManagerDepsAndAttachesHookBoundary(t *testing.T) {
 	if got, want := captured.Config.Enabled, cfg.Automation.Enabled; got != want {
 		t.Fatalf("captured.Config.Enabled = %v, want %v", got, want)
 	}
-	if got, want := captured.Config.Timezone, cfg.Automation.Timezone; got != want {
+	if got, want := captured.Config.Timezone, cfg.AutomationTimezone(); got != want {
 		t.Fatalf("captured.Config.Timezone = %q, want %q", got, want)
 	}
 	if got, want := captured.Config.MaxConcurrentJobs, cfg.Automation.MaxConcurrentJobs; got != want {
@@ -8045,10 +8045,14 @@ func (f *fakeSessionManager) ListAll(context.Context) ([]*session.Info, error) {
 	return append([]*session.Info(nil), f.infos...), f.listAllErr
 }
 
-func (f *fakeSessionManager) ListForWorkspace(ctx context.Context, workspaceID string) ([]*session.Info, error) {
+func (f *fakeSessionManager) ListForWorkspace(
+	ctx context.Context,
+	workspaceID string,
+	scope store.ReadScope,
+) ([]*session.Info, error) {
 	infos, err := f.ListAll(ctx)
 	return slices.DeleteFunc(infos, func(info *session.Info) bool {
-		return info == nil || info.WorkspaceID != workspaceID
+		return info == nil || info.WorkspaceID != workspaceID || !scope.Matches(info.ProfileID)
 	}), err
 }
 

@@ -35,5 +35,8 @@ func buildHostAPIOptions(
 	if deps.ViewPatches != nil {
 		opts = append(opts, extensionpkg.WithHostAPIViewPatchPublisher(deps.ViewPatches))
 	}
+	if deps.LoopRuns != nil {
+		opts = append(opts, extensionpkg.WithHostAPILoopRunReader(deps.LoopRuns))
+	}
 	return opts
 }

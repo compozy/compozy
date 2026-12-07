@@ -3,10 +3,8 @@ package auth
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"math/rand/v2"
-	"net"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -50,61 +48,6 @@ func WithEarlyRenewalWindow(window time.Duration) ServiceOption {
 func registrationSecretUnavailable(err error) bool {
 	return errors.Is(err, vault.ErrSecretNotFound) || errors.Is(err, vault.ErrMissingSecret) ||
 		errors.Is(err, vault.ErrUnsupportedSecretRef)
-}
-
-type tokenEndpointError struct {
-	status int
-	cause  string
-}
-
-func (e *tokenEndpointError) Error() string {
-	return fmt.Sprintf("mcp auth: token endpoint rejected request with HTTP %d (%s)", e.status, e.cause)
-}
-
-func newTokenEndpointError(status int, code string) error {
-	cause := "token_endpoint"
-	switch code {
-	case "":
-		cause = "invalid_response"
-	case "invalid_grant", "revoked", "invalid_client", "unauthorized_client", "invalid_request", "invalid_scope",
-		"unsupported_grant_type", "temporarily_unavailable", "server_error":
-		cause = code
-	}
-	return &tokenEndpointError{status: status, cause: cause}
-}
-
-func definitiveRefreshFailure(err error) bool {
-	endpoint, ok := errors.AsType[*tokenEndpointError](err)
-	if !ok || endpoint.status >= 500 || endpoint.status == 429 {
-		return false
-	}
-	switch endpoint.cause {
-	case "invalid_grant", "revoked", "invalid_client", "unauthorized_client":
-		return true
-	default:
-		return false
-	}
-}
-
-func refreshFailureClass(err error) string {
-	if endpoint, ok := errors.AsType[*tokenEndpointError](err); ok {
-		return endpoint.cause
-	}
-	switch {
-	case errors.Is(err, context.Canceled):
-		return "canceled"
-	case errors.Is(err, context.DeadlineExceeded):
-		return "timeout"
-	case errors.Is(err, ErrTokenMutationStale):
-		return "superseded"
-	case errors.Is(err, ErrTokenBindingInvalid):
-		return "binding_invalid"
-	default:
-		if _, ok := errors.AsType[net.Error](err); ok {
-			return "network"
-		}
-		return "refresh_unavailable"
-	}
 }
 
 type refreshFailure struct{ err error }
@@ -230,33 +173,48 @@ func (s *Service) serializedRefresh(
 	}
 	if target.refreshGeneration != generation {
 		target.refreshGeneration = generation
-		target.refreshAttempts, target.refreshRetryAt = 0, time.Time{}
+		target.refreshAttempts, target.refreshRejections, target.refreshRetryAt = 0, 0, time.Time{}
 	}
 	if s.now().Before(target.refreshRetryAt) {
 		return Status{}, target.refreshCanUseAccessToken, ErrRefreshBackoff
 	}
 	target.refreshAttempts++
+	attempt := refreshAttempt{number: target.refreshAttempts, priorRejections: target.refreshRejections}
 	off := new(atomic.Bool)
 	refreshCtx = context.WithValue(refreshCtx, renewalOffKey{}, off)
-	status, err := s.refresh(refreshCtx, cfg, observed, generation, dueOnly)
+	status, err := s.refresh(refreshCtx, cfg, observed, generation, dueOnly, attempt)
+	target.refreshRejections = attempt.rejectionsAfter(err)
 	if off.Load() {
-		target.refreshAttempts, target.refreshRetryAt = 0, time.Time{}
+		target.refreshAttempts, target.refreshRejections, target.refreshRetryAt = 0, 0, time.Time{}
 		return Status{}, false, ErrServerDisabled
 	}
+	definitive := err != nil && definitiveRefreshFailure(err, target.refreshRejections, s.rejectionLimit)
+	rejected := definitive && status.Status == StatusNeedsLogin
 	if err != nil {
-		s.logger.WarnContext(ctx, "mcp.auth.refresh_failed",
-			"server", cfg.Target.ServerName, "owner", cfg.Target.Normalize().Owner,
-			"scope", string(cfg.Target.Scope), "workspace_id", cfg.Target.WorkspaceID,
-			"cause_class", refreshFailureClass(err), "attempt", target.refreshAttempts)
+		s.logRefreshFailure(ctx, cfg, err, target.refreshAttempts, rejected)
 	}
 	if err == nil || (status.TokenPresent && errors.Is(err, ErrTokenBindingInvalid)) {
-		target.refreshAttempts, target.refreshRetryAt = 0, time.Time{}
+		target.refreshAttempts, target.refreshRejections, target.refreshRetryAt = 0, 0, time.Time{}
 		return status, false, err
 	}
-	if definitiveRefreshFailure(err) && status.Status == StatusNeedsLogin {
+	if rejected {
+		// rejectRefresh already recorded the failure with the deletion.
 		return status, false, nil
 	}
+	return s.retryLater(cfg, target, generation, err, definitive)
+}
+
+// retryLater records a renewal that may still recover and schedules its backed-off retry.
+func (s *Service) retryLater(
+	cfg ServerConfig, target *targetMutationGeneration, generation uint64, err error, definitive bool,
+) (Status, bool, error) {
 	if !errors.Is(err, ErrTokenMutationStale) {
+		if !errors.Is(err, context.Canceled) {
+			failure := bindDefinition(cfg, newRefreshFailure(err, target.refreshAttempts, false, s.now()))
+			if recordErr := s.generation.recordRefreshFailure(cfg.Target, generation, failure); recordErr != nil {
+				return Status{}, false, errors.Join(err, recordErr)
+			}
+		}
 		delay := s.refreshBackoff
 		for attempt := 1; attempt < target.refreshAttempts && delay < s.refreshBackoffMax; attempt++ {
 			delay = min(delay*2, s.refreshBackoffMax)
@@ -266,9 +224,19 @@ func (s *Service) serializedRefresh(
 		delay = min(delay, s.refreshBackoffMax)
 		target.refreshRetryAt = s.now().Add(delay)
 	}
-	target.refreshCanUseAccessToken = !definitiveRefreshFailure(err) && !errors.Is(err, ErrTokenBindingInvalid) &&
+	target.refreshCanUseAccessToken = !definitive && !errors.Is(err, ErrTokenBindingInvalid) &&
 		!errors.Is(err, ErrTokenMutationStale)
 	return Status{}, target.refreshCanUseAccessToken, &refreshFailure{err: err}
+}
+
+// logRefreshFailure never logs token material or the provider's error_description.
+func (s *Service) logRefreshFailure(ctx context.Context, cfg ServerConfig, err error, attempt int, rejected bool) {
+	failure := newRefreshFailure(err, attempt, rejected, s.now())
+	s.logger.WarnContext(ctx, "mcp.auth.refresh_failed",
+		"server", cfg.Target.ServerName, "owner", cfg.Target.Normalize().Owner,
+		"scope", string(cfg.Target.Scope), "workspace_id", cfg.Target.WorkspaceID,
+		"cause_class", failure.Class, "http_status", failure.HTTPStatus, "oauth_error", failure.OAuthError,
+		"grant_rejected", rejected, "attempt", attempt)
 }
 
 func (s *Service) keepValidAccessToken(ctx context.Context, cfg ServerConfig, refreshErr error) (Status, error) {

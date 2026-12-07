@@ -74,17 +74,20 @@ func listTaskCatalogWithExecutor(
 	if err != nil {
 		return taskpkg.CatalogPage{}, err
 	}
-	tasks, err := queryTaskCatalogPage(ctx, exec, query, baseWhere, baseArgs, where, filterArgs)
-	if err != nil {
-		return taskpkg.CatalogPage{}, err
-	}
-
 	page := taskpkg.CatalogPage{
-		Tasks:        tasks,
 		StatusFacets: statusFacets,
 		OwnerFacets:  ownerFacets,
 		Total:        total,
 		Limit:        query.Limit,
+	}
+	// Both reads share one transaction, and normalization already validated the cursor.
+	if total == 0 {
+		page.Tasks = []taskpkg.Summary{}
+		return page, nil
+	}
+	page.Tasks, err = queryTaskCatalogPage(ctx, exec, query, baseWhere, baseArgs, where, filterArgs)
+	if err != nil {
+		return taskpkg.CatalogPage{}, err
 	}
 	if len(page.Tasks) <= query.Limit {
 		return page, nil
@@ -183,8 +186,9 @@ func queryTaskCatalogPage(
 		return nil, err
 	}
 	statement := taskCatalogStatement("SELECT "+taskCatalogSelectColumns+" FROM catalog", baseWhere, pageWhere) +
-		taskCatalogOrderBy(query.Sort) + taskCatalogLimitClause(query.Limit+1)
+		taskCatalogOrderBy(query.Sort) + " LIMIT ?"
 	pageArgs := append(append([]any(nil), baseArgs...), pageFilterArgs...)
+	pageArgs = append(pageArgs, query.Limit+1)
 	// dynamic-sql: catalog pagination appends a probe limit to the structurally composed statement.
 	rows, err := exec.QueryContext(ctx, statement, pageArgs...)
 	if err != nil {

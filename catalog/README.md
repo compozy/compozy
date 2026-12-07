@@ -19,7 +19,7 @@ retry. Unrelated files in the destination are preserved.
 
 Generated output:
 
-- `v3/extensions.json`: the eighteen extensions, including seventeen packaged MCP servers.
+- `v3/extensions.json`: the nineteen extensions, including seventeen packaged MCP servers.
 - `v3/marketplaces.json`: ordered plugin marketplace presets.
 - `artifacts/*.tar.gz`: deterministic package archives referenced by the extension feed.
 

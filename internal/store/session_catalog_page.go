@@ -200,6 +200,11 @@ type SessionCatalogPager interface {
 	PageSessions(ctx context.Context, query SessionCatalogPageQuery) (SessionCatalogPage, error)
 }
 
+// SessionCatalogAncestorReader reads matching parents by exact ID outside the page cursor.
+type SessionCatalogAncestorReader interface {
+	SessionCatalogAncestors(ctx context.Context, query SessionCatalogPageQuery, ids []string) ([]SessionInfo, error)
+}
+
 // SessionAutomationRunCandidate is one live hierarchy member the
 // ExcludeAutomation rule classifies. InitiatorID and FamilyRootID classify a
 // session whose row is not saved yet; an empty FamilyRootID names the session

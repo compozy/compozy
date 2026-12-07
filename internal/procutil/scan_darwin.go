@@ -29,6 +29,7 @@ func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedPr
 		return nil, true, fmt.Errorf("scan process table: %w", err)
 	}
 	result := make([]ScannedProcess, 0, len(rows))
+	uid := os.Getuid()
 	for i := range rows {
 		row := &rows[i]
 		if err := ctx.Err(); err != nil {
@@ -39,7 +40,7 @@ func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedPr
 			continue
 		}
 		// Retain inaccessible members too: a group signal requires proven ownership of every member.
-		if environment && int(row.Eproc.Ucred.Uid) == os.Getuid() {
+		if environment && int(row.Eproc.Ucred.Uid) == uid {
 			raw, readErr := unix.SysctlRaw("kern.procargs2", p.PID)
 			if readErr == nil {
 				darwinArguments(&p, raw)

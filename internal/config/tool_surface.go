@@ -67,6 +67,7 @@ var (
 		"defaults.provider":                                        ConfigValueString,
 		configDefaultsModelPath:                                    ConfigValueString,
 		configDefaultsReasoningEffortPath:                          ConfigValueString,
+		configDefaultsTimezonePath:                                 ConfigValueString,
 		"agents.always_on.rotation_threshold":                      ConfigValueFloat,
 		"agents.always_on.unattended_turn_limit":                   ConfigValueInt,
 		"agents.always_on.max_active_instances":                    ConfigValueInt,
@@ -98,6 +99,7 @@ var (
 		"agents.heartbeat.quiet_backoff_cap":                       ConfigValueDuration,
 		"agents.heartbeat.max_interval":                            ConfigValueDuration,
 		"agents.heartbeat.max_concurrent_triage":                   ConfigValueInt,
+		"agents.heartbeat.triage_provider":                         ConfigValueString,
 		"agents.heartbeat.fatigue_limit":                           ConfigValueInt,
 		toolSurfaceAgentsHeartbeatSessionHealthStaleAfterPath:      ConfigValueDuration,
 		toolSurfaceAgentsHeartbeatSessionHealthHookMinIntervalPath: ConfigValueDuration,
@@ -169,6 +171,7 @@ func RedactedConfigMap(cfg *Config) map[string]any {
 		return map[string]any{}
 	}
 	addQuietCompatibilityView(cfg, values)
+	addAutomationTimezoneView(cfg, values)
 	return values
 }
 

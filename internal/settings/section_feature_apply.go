@@ -42,7 +42,6 @@ func applyAutomationSettings(editor *compozyconfig.OverlayEditor, settings Autom
 		value any
 	}{
 		{path: []string{string(SectionAutomation), sectionsEnabledKey}, value: settings.Enabled},
-		{path: []string{string(SectionAutomation), "timezone"}, value: settings.Timezone},
 		{path: []string{string(SectionAutomation), "max_concurrent_jobs"}, value: settings.MaxConcurrentJobs},
 		{
 			path:  []string{string(SectionAutomation), "default_fire_limit", sectionsMaxKey},
@@ -53,7 +52,19 @@ func applyAutomationSettings(editor *compozyconfig.OverlayEditor, settings Autom
 			value: settings.DefaultFireLimit.Window,
 		},
 	}
+	timezonePath := []string{string(SectionAutomation), sectionsTimezoneKey}
+	if err := setOrDeleteValue(editor, timezonePath, settings.Timezone); err != nil {
+		return err
+	}
 	return applyValueUpdates(editor, updates)
+}
+
+// setOrDeleteValue writes a string key, or removes it when value is empty so the key inherits again.
+func setOrDeleteValue(editor *compozyconfig.OverlayEditor, path []string, value string) error {
+	if value == "" {
+		return editor.Delete(path)
+	}
+	return editor.SetValue(path, value)
 }
 
 func applyObservabilitySettings(editor *compozyconfig.OverlayEditor, settings compozyconfig.ObservabilityConfig) error {

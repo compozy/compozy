@@ -10,7 +10,11 @@ import type {
   SettingsProviderUsageSection,
   SettingsUpdateProviderUsageRequest,
 } from "../types";
-import { SettingsApiError, throwSettingsSaveTransportError } from "./settings-api-error";
+import {
+  SettingsApiError,
+  settingsApiErrorFromResponse,
+  throwSettingsSaveTransportError,
+} from "./settings-api-error";
 
 export async function getSettingsProviderUsage(
   signal?: AbortSignal
@@ -44,10 +48,7 @@ export async function updateSettingsProviderUsage(
     })
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update provider usage settings", response, error),
-      response.status
-    );
+    throw settingsApiErrorFromResponse("Failed to update provider usage settings", response, error);
   }
   return requireResponseData(data, response, "Failed to update provider usage settings");
 }

@@ -52,6 +52,7 @@ type HostedProxyClient interface {
 // HostedProxyOptions configures one `compozy tool mcp` stdio proxy process.
 type HostedProxyOptions struct {
 	ToolListThreshold int
+	DeferBuiltins     bool
 	SessionID         string
 	Nonce             string
 	Stdin             io.Reader
@@ -121,7 +122,8 @@ func RunHostedProxy(ctx context.Context, client HostedProxyClient, opts HostedPr
 	mcpServer.AddReceivingMiddleware(privateToolListCacheMiddleware())
 	mcpServer.AddReceivingMiddleware(hostedProviderProtocolVersionMiddleware())
 	catalog.apply(mcpServer, client, bind.BindID, HostedProjectionResponse{Tools: bind.Tools, Catalog: bind.Catalog})
-	if opts.ToolListThreshold > 0 {
+	budgeted := opts.ToolListThreshold > 0 || opts.DeferBuiltins
+	if budgeted {
 		stdout = hostedListOutput{Writer: stdout, catalog: catalog}
 	}
 
@@ -135,7 +137,7 @@ func RunHostedProxy(ctx context.Context, client HostedProxyClient, opts HostedPr
 		hostedProviderProtocolTransport{
 			Transport: hostedIdentityTransport{
 				Transport:  &sdkmcp.IOTransport{Reader: io.NopCloser(stdin), Writer: nopWriteCloser{Writer: stdout}},
-				trackLists: opts.ToolListThreshold > 0,
+				trackLists: budgeted,
 			},
 		},
 	)

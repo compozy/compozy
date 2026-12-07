@@ -183,6 +183,9 @@ func TestSessionWorkspaceStatusMappings(t *testing.T) {
 	if got := statusForSessionError(compozyconfig.ErrProviderUnavailable); got != http.StatusBadRequest {
 		t.Fatalf("statusForSessionError(provider unavailable) = %d, want %d", got, http.StatusBadRequest)
 	}
+	if got := statusForSessionError(compozyconfig.ErrAgentProviderRequired); got != http.StatusUnprocessableEntity {
+		t.Fatalf("statusForSessionError(agent provider required) = %d, want %d", got, http.StatusUnprocessableEntity)
+	}
 	for _, tc := range []struct {
 		name       string
 		err        error

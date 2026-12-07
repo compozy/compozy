@@ -1053,7 +1053,7 @@ func TestStopIfParentStopped(t *testing.T) {
 		if !owned {
 			t.Fatal("claimSessionStopRun() did not own the run")
 		}
-		run.guard = func(context.Context, *Info) error { return failure }
+		run.guard = &stopGuard{check: func(context.Context, *Info) error { return failure }}
 		go func() { joined <- h.manager.Stop(joinCtx, worker.ID) }()
 		<-joinCtx.joined
 		h.manager.prepareSessionStopRun(ctx, run, CauseUserRequested, detail)
@@ -1078,7 +1078,7 @@ func TestStopIfParentStopped(t *testing.T) {
 		settled := &sessionStopRun{
 			ready:   closedSignalChan(),
 			done:    closedSignalChan(),
-			guard:   h.manager.parentStopGuard,
+			guard:   &stopGuard{check: h.manager.parentStopGuard},
 			outcome: StopOutcome{FinalState: StateStopped, Verified: true},
 		}
 		h.manager.mu.Lock()

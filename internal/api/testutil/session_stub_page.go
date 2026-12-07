@@ -8,16 +8,19 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
 
-func (s *StubSessionManager) ListForWorkspace(ctx context.Context, workspaceID string) ([]*session.Info, error) {
+func (s *StubSessionManager) ListForWorkspace(
+	ctx context.Context, workspaceID string, scope store.ReadScope,
+) ([]*session.Info, error) {
 	if s.ListForWorkspaceFn != nil {
-		return s.ListForWorkspaceFn(ctx, workspaceID)
+		return s.ListForWorkspaceFn(ctx, workspaceID, scope)
 	}
 	infos, err := s.ListAll(ctx)
 	filtered := make([]*session.Info, 0, len(infos))
 	for _, info := range infos {
-		if info != nil && info.WorkspaceID == workspaceID {
+		if info != nil && info.WorkspaceID == workspaceID && scope.Matches(info.ProfileID) {
 			filtered = append(filtered, info)
 		}
 	}

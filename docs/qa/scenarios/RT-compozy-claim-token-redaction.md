@@ -20,3 +20,7 @@ QA impact 2026-07-26: the raw claim-token identity moved to `compozy_claim_` acr
 generation and every leak fence. Planning flag only; the next QA cycle must plant both
 lowercase and uppercase-shaped Compozy tokens and prove zero raw hits across all listed
 surfaces without renaming the stable public fields.
+
+For transcript display and replay, include a nested claim field, a public session ID,
+and a JSON integer above the JavaScript safe integer limit. Read the event through the
+daemon. The claim field must disappear. The ID and integer must retain their original values.

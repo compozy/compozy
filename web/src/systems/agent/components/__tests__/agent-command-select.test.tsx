@@ -63,7 +63,7 @@ describe("AgentCommandSelect", () => {
     );
   });
 
-  it("Should lead the composer trigger with the full agent name and leave the category path to the list", async () => {
+  it("Should show only the agent in the composer trigger and list and leave the category path to the list", async () => {
     const user = userEvent.setup();
     render(
       <UIProvider reducedMotion="never" skipAnimations>
@@ -83,11 +83,13 @@ describe("AgentCommandSelect", () => {
     );
     const trigger = screen.getByTestId("trigger");
     expect(trigger).toHaveTextContent("Product Launch Manager Agent");
-    expect(trigger).toHaveTextContent("claude");
+    // The model picker beside it names the runtime, so the composer shows no provider.
+    expect(trigger).not.toHaveTextContent("claude");
     expect(screen.queryByTestId("agent-command-select-trigger-category")).not.toBeInTheDocument();
 
     await user.click(trigger);
     expect((await screen.findAllByText("Operations / Launch week")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("claude")).not.toBeInTheDocument();
   });
 
   it("Should show placeholder text when no agent is selected", () => {

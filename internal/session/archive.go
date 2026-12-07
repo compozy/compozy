@@ -21,14 +21,17 @@ var (
 	ErrSessionArchiveStopFailed = errors.New("session: stop before archiving failed")
 )
 
-// Archive removes a stopped session from the default catalog without deleting
-// its history or attachments, which remain readable after unarchive.
+// Archive hides stopped sessions and stops settled subagents whose child sessions are idle.
 func (m *Manager) Archive(ctx context.Context, workspaceID string, sessionID string) (*Info, error) {
+	sessionID = strings.TrimSpace(sessionID)
 	var info *Info
-	err := m.archiveStoppingSideMembers(ctx, sessionID, func() error {
+	attempt := func() error {
 		var err error
 		info, err = m.setArchived(ctx, workspaceID, sessionID, true)
 		return err
+	}
+	err := m.archiveStoppingSideMembers(ctx, sessionID, func() error {
+		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, attempt)
 	})
 	return info, err
 }
@@ -64,6 +67,9 @@ func newArchiveRequiresStoppedError(sessionID string, cause error) error {
 // failed stop leaves the session unarchived and reports ErrSessionArchiveStopFailed.
 func (m *Manager) ArchiveWithStop(ctx context.Context, workspaceID string, sessionID string) (*Info, error) {
 	sessionID = strings.TrimSpace(sessionID)
+	if m.isSubagentArchiveTarget(ctx, workspaceID, sessionID) {
+		return m.Archive(ctx, workspaceID, sessionID)
+	}
 	var info *Info
 	err := m.archiveStoppingLiveMembers(ctx, sessionID, func() error {
 		var archiveErr error
@@ -171,7 +177,50 @@ func (m *Manager) setArchived(
 	info := sessionInfoFromCatalog(&stored)
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
 	m.publishSideFamily(ctx, workspaceID, sessionID)
+	m.publishSubagentChildFields(ctx, info)
 	return info, nil
+}
+
+func (m *Manager) isSubagentArchiveTarget(ctx context.Context, workspaceID, sessionID string) bool {
+	if ctx == nil {
+		return false
+	}
+	meta, err := m.readSessionMetaReadOnly(ctx, strings.TrimSpace(sessionID))
+	return err == nil && meta.WorkspaceID == strings.TrimSpace(workspaceID) && isSubagentLineage(meta.Lineage)
+}
+
+// The store alone decides whether the roster qualifies for an idle stop.
+func (m *Manager) archiveIdleSubagent(
+	ctx context.Context, workspaceID, sessionID string, attempt func() error,
+) error {
+	err := attempt()
+	if !errors.Is(err, store.ErrSubagentArchiveNeedsIdleStop) {
+		return err
+	}
+	guard := &stopGuard{
+		idleOnly: true,
+		check: func(_ context.Context, info *Info) error {
+			if !isSubagentLineage(info.Lineage) || info.WorkspaceID != strings.TrimSpace(workspaceID) {
+				return ErrSessionNotFound
+			}
+			if info.State == StateStarting {
+				return store.ErrSubagentArchiveRequiresSettled
+			}
+			return nil
+		},
+	}
+	_, err = m.guardedStopWithCauseReceipt(ctx, sessionID, CauseUserRequested, "", guard, nil)
+	switch {
+	case errors.Is(err, store.ErrSubagentArchiveRequiresSettled):
+		return err
+	case err != nil && !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, errStopDeclinedEnded):
+		return fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, err)
+	}
+	err = attempt()
+	if errors.Is(err, store.ErrSubagentArchiveNeedsIdleStop) {
+		return store.ErrSubagentArchiveRequiresSettled
+	}
+	return err
 }
 
 func archiveStoreError(sessionID string, err error) error {
@@ -211,6 +260,9 @@ func (m *Manager) setSessionArchivedWithResumeGuard(
 	m.resumeLifecycle.mu.Lock()
 	defer m.resumeLifecycle.mu.Unlock()
 	if m.resumeLifecycle.runs[sessionID] != nil {
+		if m.isSubagentArchiveTarget(ctx, workspaceID, sessionID) {
+			return store.SessionInfo{}, store.ErrSubagentArchiveRequiresSettled
+		}
 		return store.SessionInfo{}, newArchiveRequiresStoppedError(sessionID, nil)
 	}
 	return archiveStore.SetSessionArchived(ctx, workspaceID, sessionID, true)

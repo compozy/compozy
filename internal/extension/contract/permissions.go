@@ -18,6 +18,7 @@ const (
 	permissionAutomationWrite = "automation.write"
 	permissionHeartbeatRead   = "heartbeat.read"
 	permissionHeartbeatWrite  = "heartbeat.write"
+	permissionLoopRead        = "loop.read"
 	permissionSessionRead     = "session.read"
 	permissionSessionWrite    = "session.write"
 	permissionSoulRead        = "soul.read"
@@ -81,6 +82,7 @@ var consentByHostAPIMethod = map[string]string{
 	"models/refresh":             "model.write",
 	"models/status":              "model.read",
 	"logs/list":                  "logs.read",
+	"loops/usage":                permissionLoopRead,
 	"observe/health":             "observe.read",
 	"observe/autonomy":           "observe.read",
 	"sessions/create":            permissionSessionWrite,

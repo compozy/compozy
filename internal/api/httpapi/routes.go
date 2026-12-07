@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/compozy/compozy/internal/api/requestorigin"
 	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/api/core"
@@ -22,7 +23,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 	})
 	api.Use(browserRequestProtectionMiddleware(handlers.boundHost))
 
-	if !isLoopbackHost(canonicalHost(handlers.boundHost)) {
+	if !requestorigin.IsLoopbackHost(requestorigin.CanonicalHost(handlers.boundHost)) {
 		api = api.Group("", loopbackAPIGuard(handlers.boundHost))
 	}
 

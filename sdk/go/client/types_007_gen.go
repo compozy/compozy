@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+// CreateTaskRequest is a daemon API value.
+type CreateTaskRequest struct {
+	ID                 string          `json:"id,omitempty"`
+	Identifier         string          `json:"identifier,omitempty"`
+	Scope              TaskScope       `json:"scope"`
+	Workspace          string          `json:"workspace,omitempty"`
+	Title              string          `json:"title"`
+	Description        string          `json:"description,omitempty"`
+	Priority           Priority        `json:"priority,omitempty"`
+	MaxAttempts        *int            `json:"max_attempts,omitempty"`
+	AutoEnqueueOnReady bool            `json:"auto_enqueue_on_ready,omitempty"`
+	Draft              bool            `json:"draft,omitempty"`
+	ApprovalPolicy     ApprovalPolicy  `json:"approval_policy,omitempty"`
+	Owner              *Ownership      `json:"owner,omitempty"`
+	WakeCreator        *bool           `json:"wake_creator,omitempty"`
+	Metadata           json.RawMessage `json:"metadata,omitempty"`
+}
+
 // CreateTriggerRequest is a daemon API value.
 type CreateTriggerRequest struct {
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
@@ -66,6 +84,7 @@ type DaemonIdentityPayload struct {
 	HTTPHost    string                  `json:"http_host"`
 	HTTPPort    int                     `json:"http_port"`
 	UserHomeDir string                  `json:"user_home_dir"`
+	OS          string                  `json:"os,omitempty"`
 	Version     string                  `json:"version"`
 	Readiness   *DaemonReadinessPayload `json:"readiness,omitzero"`
 }
@@ -89,6 +108,7 @@ type DaemonStatusPayload struct {
 	HTTPHost       string                  `json:"http_host"`
 	HTTPPort       int                     `json:"http_port"`
 	UserHomeDir    string                  `json:"user_home_dir"`
+	OS             string                  `json:"os,omitempty"`
 	ActiveSessions int                     `json:"active_sessions"`
 	TotalSessions  int                     `json:"total_sessions"`
 	Version        string                  `json:"version,omitempty"`
@@ -384,6 +404,7 @@ type ErrorPayload struct {
 	Error           string                    `json:"error"`
 	Code            string                    `json:"code,omitempty"`
 	CurrentTurnID   string                    `json:"current_turn_id,omitempty"`
+	CurrentRevision string                    `json:"current_revision,omitempty"`
 	Details         map[string]string         `json:"details,omitempty"`
 	Diagnostic      *DiagnosticItem           `json:"diagnostic,omitzero"`
 	ConfigPath      string                    `json:"config_path,omitempty"`
@@ -417,24 +438,4 @@ type EventSubscription struct {
 type ExecutionPolicy struct {
 	SingleFlight bool `json:"single_flight"`
 	RetrySafe    bool `json:"retry_safe"`
-}
-
-// ExecutionProfile is a daemon API value.
-type ExecutionProfile struct {
-	TaskID       string             `json:"task_id"`
-	Coordinator  CoordinatorProfile `json:"coordinator"`
-	Worker       WorkerProfile      `json:"worker"`
-	Review       ReviewProfile      `json:"review"`
-	Participants ParticipantPolicy  `json:"participants"`
-	Worktree     WorktreePolicy     `json:"worktree"`
-	Runtime      RuntimePolicy      `json:"runtime"`
-	CreatedAt    time.Time          `json:"created_at"`
-	UpdatedAt    time.Time          `json:"updated_at"`
-}
-
-// ExtensionCommandGroupPayload is a daemon API value.
-type ExtensionCommandGroupPayload struct {
-	Extension string `json:"extension"`
-	Path      string `json:"path"`
-	Summary   string `json:"summary"`
 }

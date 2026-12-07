@@ -86,6 +86,7 @@ function StreamMarkdownCode({
         caption={rawLanguage ? (normalizedLanguage ?? rawLanguage) : undefined}
         copyable
         density="compact"
+        streaming={streaming}
         className="my-5"
       />
     );
@@ -248,6 +249,14 @@ function StreamMarkdown({
   className,
   ...props
 }: StreamMarkdownProps) {
+  const hasSlots = slots !== undefined;
+  const hasLocalLink = LocalLink !== undefined;
+  const mergedComponents: Partial<Components> = {
+    ...(hasSlots ? SLOT_COMPONENTS : STREAM_MARKDOWN_COMPONENTS),
+    ...(authored ? AUTHORED_COMPONENTS : undefined),
+    ...(hasLocalLink ? LOCAL_LINK_COMPONENTS : undefined),
+    ...components,
+  };
   const renderLocalLink: RenderLocalLink | undefined = LocalLink
     ? (href, linkChildren) => <LocalLink href={href}>{linkChildren}</LocalLink>
     : undefined;
@@ -256,18 +265,8 @@ function StreamMarkdown({
       data-slot="stream-markdown"
       streaming={streaming}
       compact={compact}
-      components={{
-        ...(slots ? SLOT_COMPONENTS : STREAM_MARKDOWN_COMPONENTS),
-        ...(authored ? AUTHORED_COMPONENTS : undefined),
-        ...(LocalLink ? LOCAL_LINK_COMPONENTS : undefined),
-        ...components,
-      }}
-      plugins={streamMarkdownPlugins(
-        slots !== undefined,
-        authored,
-        LocalLink !== undefined,
-        linkBase
-      )}
+      components={mergedComponents}
+      plugins={streamMarkdownPlugins(hasSlots, authored, hasLocalLink, linkBase)}
       className={cn(authored && "[&_:not(pre)>code]:whitespace-pre-wrap", className)}
       {...props}
     >

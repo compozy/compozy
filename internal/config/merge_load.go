@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	burnttoml "github.com/BurntSushi/toml"
@@ -47,6 +48,10 @@ func applyConfigOverlay(dst *Config, overlay *configOverlay, roleSource string) 
 	}
 	if roleSource == RoleFieldSourceWorkspace || roleSource == RoleFieldSourceWorkspaceProfile {
 		overlay.Tools.Policy.restrictTo(dst.Tools.Policy)
+	}
+	if roleSource != RoleFieldSourceGlobal && overlay.Defaults.Timezone != nil {
+		slog.Warn("config: defaults.timezone is a user setting; overlay ignored")
+		overlay.Defaults.Timezone = nil
 	}
 	if roleSource != RoleFieldSourceGlobal && overlay.Agents.Heartbeat.Sources.present() {
 		slog.Warn("config: [agents.heartbeat.sources] is daemon-wide; overlay ignored")
@@ -257,6 +262,9 @@ func (o defaultsOverlay) Apply(dst *DefaultsConfig) {
 	if o.ReasoningEffort != nil {
 		dst.ReasoningEffort = *o.ReasoningEffort
 	}
+	if o.Timezone != nil {
+		dst.Timezone = *o.Timezone
+	}
 }
 
 func (o agentsOverlay) Apply(dst *AgentsConfig) {
@@ -280,6 +288,9 @@ func (o soulOverlay) Apply(dst *SoulConfig) {
 
 func (o heartbeatOverlay) Apply(dst *HeartbeatConfig) {
 	o.Sources.Apply(&dst.Sources)
+	if o.TriageProvider != nil {
+		dst.TriageProvider = strings.TrimSpace(*o.TriageProvider)
+	}
 	if o.TriageModels != nil {
 		dst.TriageModels = maps.Clone(o.TriageModels)
 	}

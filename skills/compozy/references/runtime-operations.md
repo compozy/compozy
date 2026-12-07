@@ -1262,36 +1262,60 @@ plain `session_spawn` children keep the creator wake above. Claude's own Agent/T
 recorded too, as `origin: "provider_native"` rows with no child session; they never wake the parent and
 cannot be canceled.
 
-Operators and agents outside a turn read, cancel and delete subagents through the CLI and the
-matching HTTP/UDS routes:
+Use the CLI or the equivalent HTTP and UDS routes to manage a subagent:
 
 ```bash
-compozy session subagents <session-id> [--origin delegated|provider_native] [--status running,completed] [--limit 50] [--cursor <c>] [--json]
-compozy session subagents show <subagent-id> [--json]
-compozy session subagents cancel <subagent-id> [--reason <text>] [--json]
-compozy session subagents delete <subagent-id> [--json]
+compozy session subagents <session-id> [--archived exclude|include|only] [--origin delegated|provider_native] [--status running,completed] [--limit 50] [--cursor <c>]
+compozy session subagents show <subagent-id> [-o json]
+compozy session subagents cancel <subagent-id> [<subagent-id>...] [--reason <text>] [-o json]
+compozy session subagents delete <subagent-id> [<subagent-id>...] [--with-children] [--keep-processes | --terminate-processes] [-o json]
+compozy session subagents archive <subagent-id> [<subagent-id>...] [-o json]
+compozy session subagents unarchive <subagent-id> [<subagent-id>...] [-o json]
+compozy session subagents rename <subagent-id> <title> [-o json]
 compozy session list --subagents include|exclude|only
 ```
 
-HTTP/UDS: `GET /api/workspaces/{workspace_id}/sessions/{session_id}/subagents`,
-`GET /api/workspaces/{workspace_id}/subagents/{subagent_id}`,
-`POST /api/workspaces/{workspace_id}/subagents/{subagent_id}/cancel` (202 `cancel_requested`; 409
-`subagent_not_cancelable` for provider-native rows), and `DELETE
-/api/workspaces/{workspace_id}/subagents/{subagent_id}` (204; 409 `subagent_not_deletable` for
-provider-native rows). A delete removes the child session's transcript and history first and then the
-roster row, so a failed session delete leaves the row visible and retryable. An unknown or inaccessible
-session returns `session_not_found`; an unknown subagent returns `subagent_not_found`. The session
-list's `subagents` filter defaults to `include`; each parent row carries `subagent_summary` (`live`,
-`total`, `failed`, `attention`, `most_urgent`). The parent's session stream adds `subagents_snapshot`,
-`subagent_updated` and `subagent_removed` (`{session_id, subagent_id}`) events.
+Cancel, delete, archive, and unarchive process IDs in argument order. Each ID gets a receipt.
+The CLI exits with status 1 if any action fails. With multiple IDs, `-o json` returns an array of receipts.
+
+Use `GET /api/workspaces/{workspace_id}/sessions/{session_id}/subagents` for the roster.
+Set `archived` to `exclude`, `include`, or `only`. The default is `exclude` for unarchived parents
+and `include` for archived parents. The session catalog's separate `subagents` filter defaults to `include`.
+Each parent reports `subagent_summary` for its default roster filter.
+The session stream emits `subagents_snapshot`, `subagent_updated`, and `subagent_removed`.
+
+Use `/api/workspaces/{workspace_id}/subagents/{subagent_id}` for one subagent:
+
+| Method and suffix | Result                                                                         |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `GET`             | 200 with the roster row.                                                       |
+| `POST /cancel`    | 202 with the cancellation status.                                              |
+| `POST /archive`   | 200 with the roster row and `archived_at` set.                                 |
+| `POST /unarchive` | 200 with the roster row and `archived_at: null`.                               |
+| `PATCH`           | Send `{"title":"New title"}`. The response is 200 with the updated roster row. |
+| `DELETE`          | 204 after the daemon deletes the child history and the roster row.             |
+
+Set `with_children=true` to delete descendants of the child session in the same request.
+Set `processes=terminate` to terminate session-owned processes. The default is `keep`.
+A failure leaves the child link and the roster row available for a retry.
+Tree deletion proceeds deepest first. A retry continues with the remaining sessions.
+An inaccessible session returns `session_not_found`. An inaccessible subagent returns `subagent_not_found`.
+The roster reports `attention_dismissible` when the operator can mark the child session as seen.
+Use the child session's existing mark-seen action.
 
 Lifecycle rules that matter for operations:
 
 - Stopping a parent cancels its live delegated subagents depth-first in the same stop, and no wake
   follows. Interrupting a parent turn keeps that turn's subagents running, but their results no longer
   wake the parent; read them with `compozy session subagents show`.
-- Subagent sessions have no standalone archive. Archiving or unarchiving the parent cascades to its
-  subagents; archiving a subagent directly returns 409 `subagent_archive_follows_parent`.
+- To archive a subagent directly, its delegation must be terminal. Archive stops an idle child session first.
+  A live delegation or a child with a turn in flight returns 409 `subagent_archive_requires_settled`.
+  The parent still receives a pending result. Archiving the parent also archives its delegated subagents.
+  Restoring the parent restores only the subagents that share its archive timestamp.
+  A direct unarchive under an archived parent returns 409 `subagent_unarchive_parent_archived`.
+- A rename through either route updates the roster title and the child session name. A title must contain 1 to 64 characters after whitespace normalization.
+- Provider-native rows support Copy. Cancel, delete, archive, unarchive, and rename return 409 with
+  `subagent_not_cancelable`, `subagent_not_deletable`, `subagent_not_archivable`, or `subagent_not_renamable`.
 - Results and pending wakes survive daemon restarts. Boot recovery finalizes subagents that settled
   while the daemon was down, re-offers their wake once, fails delegations stuck before their child
   started, and stops orphaned subagent sessions; each action logs `subagent.recovered`.

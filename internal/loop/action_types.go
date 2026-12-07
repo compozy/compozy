@@ -40,6 +40,11 @@ const (
 	jsonSchemaNullType                = "null"
 	jsonSchemaTitleKey                = "title"
 	jsonSchemaEntityKindKey           = "x-compozy-kind"
+	subagentSummaryKey                = "subagents"
+	subagentTokensUsedKey             = "tokens_used"
+	resultTextKey                     = "text"
+	awaitSubagentsCompleteKey         = "subagents_complete"
+	awaitTimedOutKey                  = "await_timed_out"
 )
 
 var (
@@ -397,4 +402,30 @@ type ActionPromptResult struct {
 	StopReason       ActionStopReason
 	FenceDisposition ActionDisposition
 	ReasonCode       ReasonCode
+}
+
+// ActionSubagentSummary is the bounded, transcript-free status of one host-mediated subagent.
+type ActionSubagentSummary struct {
+	ID         string `json:"id"`
+	Status     string `json:"status"`
+	TokensUsed int64  `json:"tokens_used"`
+	Terminal   bool   `json:"-"`
+	Completed  bool   `json:"-"`
+}
+
+// ActionSubagentUpdate signals a committed change to a parent session's host-mediated subagents.
+type ActionSubagentUpdate struct {
+	Subagent ActionSubagentSummary
+	Removed  bool
+}
+
+// ActionSubagentAwaiter observes host-mediated subagents of a run-agent session.
+type ActionSubagentAwaiter interface {
+	ListHostSubagents(
+		ctx context.Context,
+		workspaceID WorkspaceID,
+		parentSessionID string,
+	) ([]ActionSubagentSummary, error)
+	SubscribeHostSubagents(ctx context.Context, parentSessionID string) (<-chan ActionSubagentUpdate, func(), error)
+	IsSessionStopped(ctx context.Context, sessionID string) (bool, error)
 }

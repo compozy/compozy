@@ -64,7 +64,10 @@ function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {
 }
 
 type TooltipContentProps = TooltipPrimitive.Popup.Props &
-  Pick<TooltipPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset">;
+  Pick<
+    TooltipPrimitive.Positioner.Props,
+    "align" | "alignOffset" | "anchor" | "side" | "sideOffset"
+  >;
 
 function TooltipContent({
   className,
@@ -72,6 +75,7 @@ function TooltipContent({
   sideOffset = 4,
   align = "center",
   alignOffset = 0,
+  anchor,
   children,
   ...props
 }: TooltipContentProps) {
@@ -88,6 +92,7 @@ function TooltipContent({
           <TooltipPrimitive.Positioner
             align={align}
             alignOffset={alignOffset}
+            anchor={anchor}
             side={side}
             sideOffset={sideOffset}
             className="pointer-events-none isolate z-50"

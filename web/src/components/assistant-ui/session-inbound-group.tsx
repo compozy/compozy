@@ -72,10 +72,13 @@ function isSilentMessage(message: ThreadMessageLike): boolean {
   return silent;
 }
 
+const EMPTY_INBOUND_GROUPS: ReadonlyMap<string, SessionInboundGroupMember> = new Map();
+
 function inboundGroupMembers(messages: readonly ThreadMessageLike[]) {
   const cached = groupsByMessages.get(messages);
   if (cached) return cached;
-  const members = sessionInboundGroups(messages, isSilentMessage);
+  const raw = sessionInboundGroups(messages, isSilentMessage);
+  const members = raw.size === 0 ? EMPTY_INBOUND_GROUPS : raw;
   groupsByMessages.set(messages, members);
   return members;
 }

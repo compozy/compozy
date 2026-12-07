@@ -12,6 +12,25 @@ type OwnedCatalogPage = Omit<SessionCatalogPageResponse, "sessions"> & {
   sessions: SessionPayload[];
 };
 
+/** Find a row in either a cursor-addressed page or a mounted infinite query. */
+export function sessionFromCatalogPages(
+  data: unknown,
+  sessionId: string
+): SessionPayload | undefined {
+  const catalog = data as (Partial<OwnedCatalogPage> & { pages?: OwnedCatalogPage[] }) | undefined;
+  if (Array.isArray(catalog?.pages)) {
+    for (const page of catalog.pages) {
+      const row = sessionFromCatalogPage(page, sessionId);
+      if (row) return row;
+    }
+  }
+  return sessionFromCatalogPage(catalog, sessionId);
+}
+
+function sessionFromCatalogPage(page: Partial<OwnedCatalogPage> | undefined, id: string) {
+  return page?.sessions?.find(row => row.id === id) ?? page?.ancestors?.find(row => row.id === id);
+}
+
 export interface SessionCatalogCursor {
   cursor?: string;
   previous: (string | undefined)[];
@@ -40,7 +59,7 @@ export function sessionCatalogOptions(
             computerId
           )
         : await fetchSessionCatalogPage({ ...normalized, cursor: pageParam.cursor }, signal);
-      return remote ? { ...page, sessions: withSessionsComputer(page.sessions, computerId) } : page;
+      return remote ? catalogPageForComputer(page, computerId) : page;
     },
     initialPageParam: { previous: [] } as SessionCatalogCursor,
     getNextPageParam: (page, _pages, current) =>
@@ -91,13 +110,21 @@ export function sessionCatalogPageQueryOptions(
       const page = remote
         ? await fetchSessionCatalogPage(request, signal, computerId)
         : await fetchSessionCatalogPage(request, signal);
-      return remote ? { ...page, sessions: withSessionsComputer(page.sessions, computerId) } : page;
+      return remote ? catalogPageForComputer(page, computerId) : page;
     },
     staleTime: 5_000,
     ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
     refetchOnWindowFocus: false,
     retry: false,
   });
+}
+
+function catalogPageForComputer(page: OwnedCatalogPage, computerId: ComputerId): OwnedCatalogPage {
+  return {
+    ...page,
+    sessions: withSessionsComputer(page.sessions, computerId),
+    ...(page.ancestors && { ancestors: withSessionsComputer(page.ancestors, computerId) }),
+  };
 }
 
 export function sessionLaunchPreviewOptions(filters: SessionListFilters) {
@@ -123,6 +150,7 @@ export function sessionFacetsOptions(
     skip_total: _skip,
     sort: _sort,
     include_health: _health,
+    include_ancestors: _ancestors,
     search_fields: _fields,
     board_column: _column,
     folder: _folder,

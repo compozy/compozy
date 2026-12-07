@@ -11,11 +11,15 @@ import type {
 } from "../../lib/symbol-palette";
 import { matchesSymbolQuery, SYMBOL_PICKER_DEFAULT_LABELS } from "../../lib/symbol-palette";
 import { cn } from "../../lib/utils";
+import { Spinner } from "../spinner";
 import { PillGroup } from "./pill-group";
 import { SearchInput } from "./search-input";
 import { SymbolPickerColorSection } from "./symbol-picker-color-section";
-import { SymbolPickerEmojiPane } from "./symbol-picker-emoji-pane";
 import { SymbolPickerIconGrid } from "./symbol-picker-icon-grid";
+
+const LazySymbolPickerEmojiPane = React.lazy(() =>
+  import("./symbol-picker-emoji-pane").then(module => ({ default: module.SymbolPickerEmojiPane }))
+);
 
 export interface SymbolPickerProps extends Omit<React.ComponentProps<"div">, "onChange"> {
   /** The chosen color, as `#rrggbb`. */
@@ -136,15 +140,27 @@ export function SymbolPicker({
           />
         </>
       ) : (
-        <SymbolPickerEmojiPane
-          emojibaseUrl={emojibaseUrl}
-          locale={emojiLocale}
-          selected={symbol.kind === "emoji" ? symbol.value : ""}
-          onSelect={value => onSymbolChange({ kind: "emoji", value })}
-          color={color}
-          surface={surface}
-          labels={labels}
-        />
+        <React.Suspense
+          fallback={
+            <div
+              role="status"
+              aria-label={labels.loadingEmojis}
+              className="grid h-symbol-picker-grid place-items-center rounded-md"
+            >
+              <Spinner aria-hidden="true" className="size-4 text-subtle" />
+            </div>
+          }
+        >
+          <LazySymbolPickerEmojiPane
+            emojibaseUrl={emojibaseUrl}
+            locale={emojiLocale}
+            selected={symbol.kind === "emoji" ? symbol.value : ""}
+            onSelect={value => onSymbolChange({ kind: "emoji", value })}
+            color={color}
+            surface={surface}
+            labels={labels}
+          />
+        </React.Suspense>
       )}
     </div>
   );

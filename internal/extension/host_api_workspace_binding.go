@@ -47,6 +47,7 @@ var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorksp
 	extensionprotocol.HostAPIMethodObserveHealth:            HostAPIWorkspaceBindingNone,
 	extensionprotocol.HostAPIMethodObserveAutonomy:          HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodListLogs:                 HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodLoopsUsage:               HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSkillsList:               HostAPIWorkspaceBindingPath,
 	extensionprotocol.HostAPIMethodModelsList:               HostAPIWorkspaceBindingNone,
 	extensionprotocol.HostAPIMethodModelsRefresh:            HostAPIWorkspaceBindingNone,

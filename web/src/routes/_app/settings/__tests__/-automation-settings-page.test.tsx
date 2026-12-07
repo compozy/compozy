@@ -1,7 +1,8 @@
 // Suite: Settings › Automation route composition.
 // Invariant: the Manage group links to the one Automations window with combined counts, and
 // the engine/limit fields keep their config keys under the plain automation labels.
-// The timezone picker searches IANA choices, preserves unmatched input, and uses the daemon host zone.
+// The timezone picker searches IANA choices, preserves unmatched input, uses the daemon host zone,
+// and clears an override so schedules inherit the CompozyOS time zone.
 // Owning layer: Settings Automation route page. Boundary OUT: the settings page model (owned
 // by use-settings-automation-page.test.tsx) and the router.
 import { render, screen } from "@testing-library/react";
@@ -18,11 +19,13 @@ const envelope: SettingsAutomationSection = {
   config: {
     enabled: true,
     timezone: "UTC",
+    timezone_inherited: false,
     max_concurrent_jobs: 4,
     default_fire_limit: { max: 5, window: "1m" },
   },
   runtime: {
     host_timezone: "America/Sao_Paulo",
+    inherited_timezone: "Europe/Paris",
     available: false,
     running: false,
     scheduler_running: false,
@@ -94,6 +97,30 @@ describe("AutomationSettingsPage", () => {
       "America/Sao_Paulo"
     );
     expect(screen.queryByText(/Schedules use/)).not.toBeInTheDocument();
+  });
+
+  it("Should clear the override so schedules inherit the CompozyOS time zone", async () => {
+    const user = userEvent.setup();
+    render(<AutomationSettingsPage />);
+    await user.click(screen.getByRole("button", { name: "Schedule time zone" }));
+    await user.click(
+      await screen.findByRole("option", { name: "Use your CompozyOS time zone (Europe/Paris)" })
+    );
+    expect(screen.getByRole("button", { name: "Schedule time zone" })).toHaveTextContent(
+      "Europe/Paris (inherited)"
+    );
+    expect(
+      screen.getByText(
+        "Schedules use your CompozyOS time zone, Europe/Paris. Change it in General."
+      )
+    ).toBeInTheDocument();
+    // Picking the inherited zone itself keeps inheriting instead of creating an override.
+    await user.click(screen.getByRole("button", { name: "Schedule time zone" }));
+    await user.type(screen.getByRole("combobox", { name: "Search time zones" }), "Paris");
+    await user.click(await screen.findByRole("option", { name: "Europe/Paris" }));
+    expect(screen.getByRole("button", { name: "Schedule time zone" })).toHaveTextContent(
+      "Europe/Paris (inherited)"
+    );
   });
 
   it.each(["Invalid/Zone", "+03:00"])(

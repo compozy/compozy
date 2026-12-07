@@ -164,21 +164,18 @@ func (c *daemonClient) DeleteSession(
 	if err != nil {
 		return err
 	}
+	return c.doJSON(ctx, http.MethodDelete, path, sessionDeleteQuery(withChildren, processes), nil, nil)
+}
+
+func sessionDeleteQuery(withChildren bool, processes contract.SessionProcessPolicy) url.Values {
 	query := url.Values{}
 	if processes != "" {
 		query.Set("processes", string(processes))
 	}
 	if withChildren {
-		query.Set("with_children", strconv.FormatBool(withChildren))
+		query.Set("with_children", "true")
 	}
-	return c.doJSON(
-		ctx,
-		http.MethodDelete,
-		path,
-		query,
-		nil,
-		nil,
-	)
+	return query
 }
 
 func (c *daemonClient) ResumeSession(ctx context.Context, id string) (SessionRecord, error) {

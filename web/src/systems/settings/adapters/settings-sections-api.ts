@@ -36,6 +36,7 @@ import type {
 import {
   normalizeOptionalText,
   SettingsApiError,
+  settingsApiErrorFromResponse,
   settingsErrorDetail,
   throwSettingsSaveTransportError,
 } from "./settings-api-error";
@@ -77,10 +78,7 @@ export async function updateSettingsGeneral(
     })
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update general settings", response, error),
-      response.status
-    );
+    throw settingsApiErrorFromResponse("Failed to update general settings", response, error);
   }
   return requireResponseData(data, response, "Failed to update general settings");
 }
@@ -187,12 +185,7 @@ export async function updateSettingsSkills(
     // Source validation answers with a coded body; keep it so the section can
     // render the daemon's own sentence and code instead of a status number.
     const detail = settingsErrorDetail(error);
-    throw new SettingsApiError(
-      detail?.message ??
-        defaultApiErrorMessage("Failed to update skills settings", response, error),
-      response.status,
-      detail
-    );
+    throw settingsApiErrorFromResponse("Failed to update skills settings", response, error, detail);
   }
   return requireResponseData(data, response, "Failed to update skills settings");
 }
@@ -224,10 +217,7 @@ export async function updateSettingsAutomation(
     })
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update automation settings", response, error),
-      response.status
-    );
+    throw settingsApiErrorFromResponse("Failed to update automation settings", response, error);
   }
   return requireResponseData(data, response, "Failed to update automation settings");
 }
@@ -264,10 +254,7 @@ export async function updateSettingsAttention(
     })
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update attention settings", response, error),
-      response.status
-    );
+    throw settingsApiErrorFromResponse("Failed to update attention settings", response, error);
   }
   return requireResponseData(data, response, "Failed to update attention settings");
 }
@@ -292,10 +279,7 @@ export async function updateSettingsShell(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update shell settings", response, error),
-      response.status
-    );
+    throw settingsApiErrorFromResponse("Failed to update shell settings", response, error);
   }
   return requireResponseData(data, response, "Failed to update shell settings");
 }
@@ -324,10 +308,7 @@ export async function updateSettingsObservability(
     })
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update observability settings", response, error),
-      response.status
-    );
+    throw settingsApiErrorFromResponse("Failed to update observability settings", response, error);
   }
   return requireResponseData(data, response, "Failed to update observability settings");
 }
@@ -358,9 +339,10 @@ export async function updateSettingsHooksExtensions(
     })
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
-    throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to update hooks and extensions settings", response, error),
-      response.status
+    throw settingsApiErrorFromResponse(
+      "Failed to update hooks and extensions settings",
+      response,
+      error
     );
   }
   return requireResponseData(data, response, "Failed to update hooks and extensions settings");

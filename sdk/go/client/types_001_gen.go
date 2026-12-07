@@ -389,6 +389,13 @@ type AgentCatalogResponse struct {
 	SessionsAvailable bool                             `json:"sessions_available"`
 }
 
+// AgentClockPayload is a daemon API value.
+type AgentClockPayload struct {
+	Timezone  string `json:"timezone"`
+	UTCOffset string `json:"utc_offset"`
+	Now       string `json:"now"`
+}
+
 // AgentContextPayload is a daemon API value.
 type AgentContextPayload struct {
 	Soul         AgentSoulSectionPayload       `json:"soul"`
@@ -399,6 +406,7 @@ type AgentContextPayload struct {
 	Capabilities AgentCapabilitySectionPayload `json:"capabilities"`
 	Limits       AgentLimitsPayload            `json:"limits"`
 	Provenance   AgentContextProvenancePayload `json:"provenance"`
+	Clock        *AgentClockPayload            `json:"clock,omitempty"`
 }
 
 // AgentContextProvenancePayload is a daemon API value.
@@ -438,11 +446,4 @@ type AgentDiagnosticPayload struct {
 	Path      string `json:"path"`
 	ErrorKind string `json:"error_kind"`
 	Message   string `json:"message"`
-}
-
-// AgentDraftRuntime is a daemon API value.
-type AgentDraftRuntime struct {
-	Provider        string `json:"provider"`
-	Model           string `json:"model,omitempty"`
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }

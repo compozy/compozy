@@ -11,8 +11,12 @@ import (
 
 // AutomationSettings groups the editable automation-engine settings.
 type AutomationSettings struct {
-	Enabled           bool
-	Timezone          string
+	Enabled bool
+	// Timezone is the effective schedule zone on read and the requested zone on write.
+	Timezone string
+	// TimezoneInherited reports, or on write requests, an unset automation.timezone that follows
+	// defaults.timezone.
+	TimezoneInherited bool
 	MaxConcurrentJobs int
 	DefaultFireLimit  automationmodel.FireLimitConfig
 }
@@ -190,20 +194,27 @@ type DaemonRuntimeStatus struct {
 	ActiveAgents   int
 	TotalSessions  int
 	Version        string
+	HostTimezone   string
+	// FallbackTimezone is the zone agents use while defaults.timezone is unset, and
+	// FallbackTimezoneSource names where it comes from: automation, host, or utc.
+	FallbackTimezone       string
+	FallbackTimezoneSource string
 }
 
 // AutomationRuntimeStatus summarizes automation runtime state.
 type AutomationRuntimeStatus struct {
-	HostTimezone     string
-	Available        bool
-	Running          bool
-	SchedulerRunning bool
-	JobTotal         int
-	JobEnabled       int
-	TriggerTotal     int
-	TriggerEnabled   int
-	NextFire         *time.Time
-	LastSyncedAt     *time.Time
+	HostTimezone string
+	// InheritedTimezone is the schedule zone an unset automation.timezone resolves to.
+	InheritedTimezone string
+	Available         bool
+	Running           bool
+	SchedulerRunning  bool
+	JobTotal          int
+	JobEnabled        int
+	TriggerTotal      int
+	TriggerEnabled    int
+	NextFire          *time.Time
+	LastSyncedAt      *time.Time
 }
 
 // ObservabilityRuntimeStatus summarizes observability runtime state.

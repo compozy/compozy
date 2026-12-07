@@ -1756,6 +1756,46 @@ func TestReloadChangedPaths(t *testing.T) {
 		}
 	})
 
+	// #2126: reload compares the stored automation.timezone, not the effective zone Settings reports.
+	t.Run("Should keep a stored automation zone with whitespace unchanged beside a live change", func(t *testing.T) {
+		t.Parallel()
+
+		current := &compozyconfig.Config{
+			Client:     compozyconfig.ClientConfig{RequestTimeout: 30 * time.Second},
+			Automation: compozyconfig.AutomationConfig{Timezone: " Europe/Paris "},
+		}
+		desired := &compozyconfig.Config{
+			Client:     compozyconfig.ClientConfig{RequestTimeout: 2 * time.Minute},
+			Automation: compozyconfig.AutomationConfig{Timezone: " Europe/Paris "},
+		}
+		want := []string{"client.request_timeout"}
+		if got := reloadChangedPaths(current, desired); !slices.Equal(got, want) {
+			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
+		}
+		if got := classifyReloadLifecycle(current, desired); got != lifecycle.Live {
+			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.Live)
+		}
+	})
+
+	t.Run("Should report an explicit automation zone equal to the inherited one", func(t *testing.T) {
+		t.Parallel()
+
+		current := &compozyconfig.Config{
+			Client: compozyconfig.ClientConfig{RequestTimeout: 30 * time.Second},
+		}
+		desired := &compozyconfig.Config{
+			Client:     compozyconfig.ClientConfig{RequestTimeout: 2 * time.Minute},
+			Automation: compozyconfig.AutomationConfig{Timezone: "UTC"},
+		}
+		got := reloadChangedPaths(current, desired)
+		if !slices.Contains(got, "automation.timezone") || !slices.Contains(got, "client.request_timeout") {
+			t.Fatalf("reloadChangedPaths() = %#v, want the automation.timezone and client changes", got)
+		}
+		if lifecycleGot := classifyReloadLifecycle(current, desired); lifecycleGot != lifecycle.RestartRequired {
+			t.Fatalf("classifyReloadLifecycle() = %q, want %q", lifecycleGot, lifecycle.RestartRequired)
+		}
+	})
+
 	t.Run("Should classify a client request budget change as live", func(t *testing.T) {
 		t.Parallel()
 

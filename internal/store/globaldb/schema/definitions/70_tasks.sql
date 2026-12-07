@@ -222,6 +222,8 @@ CREATE INDEX idx_tasks_priority ON tasks(priority);
 
 CREATE INDEX idx_tasks_profile ON tasks(profile_id);
 
+CREATE INDEX idx_tasks_profile_scope_workspace ON tasks(profile_id, scope, workspace_id, status);
+
 CREATE INDEX idx_tasks_review_policy ON tasks(review_policy);
 
 CREATE INDEX idx_tasks_review_round ON tasks(review_round);
@@ -231,6 +233,9 @@ CREATE INDEX idx_tasks_scope ON tasks(scope);
 CREATE INDEX idx_tasks_status ON tasks(status);
 
 CREATE INDEX idx_tasks_workspace ON tasks(workspace_id);
+
+CREATE INDEX idx_tasks_workspace_scope ON tasks(workspace_id, scope, status)
+    WHERE workspace_id IS NOT NULL;
 
 CREATE UNIQUE INDEX uq_task_events_event_seq ON task_events(event_seq);
 

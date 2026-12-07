@@ -5,14 +5,23 @@ import (
 	"errors"
 	"maps"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/filesnap"
 )
 
 type agentConfigObservation struct {
-	snapshots  map[string]filesnap.Snapshot
-	lastAccess time.Time
+	snapshots      map[string]filesnap.Snapshot
+	lastAccessUnix atomic.Int64
+}
+
+func (o *agentConfigObservation) lastAccess() time.Time {
+	return time.Unix(0, o.lastAccessUnix.Load()).UTC()
+}
+
+func (o *agentConfigObservation) setLastAccess(t time.Time) {
+	o.lastAccessUnix.Store(t.UnixNano())
 }
 
 type AgentConfigScope struct {
@@ -76,10 +85,12 @@ func (r *Resolver) touchAgentConfigObservationLocked(
 ) {
 	previous := r.agentConfigObserved[key]
 	if previous == nil {
-		r.agentConfigObserved[key] = &agentConfigObservation{cloneSnapshots(snapshots), now}
+		obs := &agentConfigObservation{snapshots: cloneSnapshots(snapshots)}
+		obs.setLastAccess(now)
+		r.agentConfigObserved[key] = obs
 		return
 	}
-	previous.lastAccess = now
+	previous.setLastAccess(now)
 	var added map[string]filesnap.Snapshot
 	for path, snapshot := range snapshots {
 		if _, found := previous.snapshots[path]; !found {
@@ -90,7 +101,9 @@ func (r *Resolver) touchAgentConfigObservationLocked(
 		}
 	}
 	if added != nil {
-		r.agentConfigObserved[key] = &agentConfigObservation{added, now}
+		obs := &agentConfigObservation{snapshots: added}
+		obs.setLastAccess(now)
+		r.agentConfigObserved[key] = obs
 	}
 }
 
@@ -125,8 +138,15 @@ func (r *Resolver) PollAgentConfig(ctx context.Context) (bool, error) {
 		if r.agentConfigObserved[key] != previous {
 			continue
 		}
-		paths := previous.snapshots
 		cached := r.agentConfigCache[key]
+		if !changed && captureErr == nil {
+			if generation == r.agentConfigGeneration && cached != nil &&
+				filesnap.Equal(cached.snapshots, previous.snapshots) && !validatedAt.Before(cached.validatedAt) {
+				cached.validatedAt = validatedAt
+			}
+			continue
+		}
+		paths := previous.snapshots
 		if cached != nil {
 			paths = cached.snapshots
 		}
@@ -136,12 +156,9 @@ func (r *Resolver) PollAgentConfig(ctx context.Context) (bool, error) {
 				next[path] = snapshot
 			}
 		}
-		r.agentConfigObserved[key] = &agentConfigObservation{next, previous.lastAccess}
-		// Renew only the same dependency set, at the poll's start, retaining the build fence.
-		if !changed && captureErr == nil && generation == r.agentConfigGeneration && cached != nil &&
-			filesnap.Equal(cached.snapshots, next) && !validatedAt.Before(cached.validatedAt) {
-			cached.validatedAt = validatedAt
-		}
+		obs := &agentConfigObservation{snapshots: next}
+		obs.setLastAccess(previous.lastAccess())
+		r.agentConfigObserved[key] = obs
 	}
 	r.mu.Unlock()
 	if changed {

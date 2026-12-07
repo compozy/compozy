@@ -18,6 +18,7 @@ export function SessionListControls({
   newFolderUnavailable,
   computerLayout,
   laterCount,
+  pinnedCount,
   archiveStoppedDisabled = false,
   archiveStoppedSource,
   disableAlwaysOnCreate = false,
@@ -30,6 +31,7 @@ export function SessionListControls({
   newFolderUnavailable: string | null;
   computerLayout?: SessionViewOptionsMenuProps["computerLayout"];
   laterCount?: number;
+  pinnedCount?: number;
   archiveStoppedDisabled?: boolean;
   archiveStoppedSource?: ComputerSessionsSource | null;
   disableAlwaysOnCreate?: boolean;
@@ -46,6 +48,7 @@ export function SessionListControls({
       <SessionListToolbar
         shelf={view.shelf}
         laterCount={laterCount ?? view.laterCount}
+        pinnedCount={pinnedCount}
         sort={view.sort}
         groupBy={view.groupBy}
         groupByOptions={view.groupByOptions}

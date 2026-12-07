@@ -3,7 +3,7 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import type { SessionListPair } from "../lib/session-list-groups";
-import { sessionListPinnedFilters } from "../lib/session-list-pinned";
+import { sessionListPinnedFilters, sessionListShelfReadsPins } from "../lib/session-list-pinned";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionListFilters, SessionPayload } from "../types";
 import { useSessionCatalog } from "./use-session-catalog";
@@ -34,7 +34,7 @@ export interface SessionListPinnedRead {
 
 /**
  * The Pinned section's read: the list's own filters over pins and what they carry, in Pinned
- * order. Absent where the list has no Pinned section (the archive and Later shelves).
+ * order. Absent on the archive and Later shelves.
  */
 export function useSessionListPinnedRead({
   scope,
@@ -59,8 +59,8 @@ export function useSessionListPinnedRead({
   matchedWorkspaceIds?: readonly string[] | null;
   allowReorder?: boolean;
 }): SessionListPinnedRead | undefined {
-  // Only the active shelf has a Pinned section.
-  const shown = enabled && shelf === "active";
+  // Only the active list's Pinned section and the Pinned shelf read pins.
+  const shown = enabled && sessionListShelfReadsPins(shelf);
   const read = useSessionCatalog(scope, sessionListPinnedFilters(groupFilters), shown, {
     computerId,
     lens,

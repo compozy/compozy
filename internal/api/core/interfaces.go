@@ -297,6 +297,7 @@ type WorkspaceService interface {
 	Update(ctx context.Context, id string, opts workspacepkg.UpdateOptions) error
 	List(ctx context.Context) ([]workspacepkg.Workspace, error)
 	Get(ctx context.Context, idOrNameOrPath string) (workspacepkg.Workspace, error)
+	ResolveRegistration(ctx context.Context, ref string) (workspacepkg.Workspace, error)
 	Resolve(ctx context.Context, idOrNameOrPath string) (workspacepkg.ResolvedWorkspace, error)
 	ResolveOrRegister(ctx context.Context, path string) (workspacepkg.ResolvedWorkspace, error)
 }

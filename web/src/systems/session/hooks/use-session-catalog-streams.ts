@@ -75,10 +75,14 @@ function defaultEventSourceFactory(url: string): SessionCatalogEventSource {
   return createStreamEventSource(url, { transport: "websocket", resumeWithLastEventId: true });
 }
 
-function parseSessionCatalogEvent(event: Event): SessionCatalogEventPayload | undefined {
+function parseSessionCatalogEvent(
+  event: Event
+): SessionCatalogEventPayload | "workspace_layout" | "history_cleanup" | undefined {
   if (!(event instanceof MessageEvent) || typeof event.data !== "string") return undefined;
   try {
     const payload = JSON.parse(event.data) as Partial<SessionCatalogEventPayload>;
+    if (payload.kind === "workspace_layout" || payload.kind === "history_cleanup")
+      return payload.kind;
     // A folder or manual-order change names its workspace but no session.
     if (payload.kind === "layout") {
       return typeof payload.workspace_id === "string" && payload.workspace_id.trim() !== ""
@@ -94,20 +98,6 @@ function parseSessionCatalogEvent(event: Event): SessionCatalogEventPayload | un
       return undefined;
     }
     return payload as SessionCatalogEventPayload;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Kinds that name a profile but no workspace or session: a project-folder change, and a
- * history cleanup (#1717) that progressed or ended.
- */
-function profileEventKind(event: Event): "workspace_layout" | "history_cleanup" | undefined {
-  if (!(event instanceof MessageEvent) || typeof event.data !== "string") return undefined;
-  try {
-    const kind = (JSON.parse(event.data) as { kind?: unknown }).kind;
-    return kind === "workspace_layout" || kind === "history_cleanup" ? kind : undefined;
   } catch {
     return undefined;
   }
@@ -240,20 +230,19 @@ function openSessionCatalogStream(
     void queryClient.cancelQueries(files).then(() => queryClient.invalidateQueries(files));
   };
   const handleCatalogChange: EventListener = event => {
-    const profileKind = profileEventKind(event);
-    if (profileKind === "workspace_layout") {
+    const payload = parseSessionCatalogEvent(event);
+    if (payload === "workspace_layout") {
       // Project folders changed (issue #1044): no session moved, the layout rereads.
       markLive();
       void queryClient.invalidateQueries({ queryKey: sessionKeys.workspaceLayouts() });
       return;
     }
-    if (profileKind === "history_cleanup") {
+    if (payload === "history_cleanup") {
       // A cleanup run moved on; each session it deleted arrives as its own `deleted` event.
       markLive();
       void queryClient.invalidateQueries({ queryKey: sessionKeys.historyCleanup() });
       return;
     }
-    const payload = parseSessionCatalogEvent(event);
     if (!payload) return;
     markLive();
     reconciler.wake(payload.workspace_id, payload);
@@ -289,7 +278,12 @@ function openSessionCatalogStream(
     if (payload) {
       applyAgentInstanceUpdate(queryClient, payload);
       invalidateAgentInstanceReads(queryClient, payload.id);
-    } else void invalidateAgentInstances(queryClient);
+      if (payload.workspace_id) reconciler.wake(payload.workspace_id);
+      else reconciler.wake();
+    } else {
+      void invalidateAgentInstances(queryClient);
+      reconciler.wake();
+    }
   };
   const handleAttentionEdge: EventListener = event => {
     const payload = parseNamedEvent<SessionAttentionEventPayload>(event, [

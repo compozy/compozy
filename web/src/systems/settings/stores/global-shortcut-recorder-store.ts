@@ -7,6 +7,7 @@ export interface GlobalShortcutConflict {
   chord: string;
   owner: string;
   desired: WindowManagerGlobalShortcutMap;
+  expectedRevision?: string;
 }
 
 export interface GlobalShortcutRecorderContext {

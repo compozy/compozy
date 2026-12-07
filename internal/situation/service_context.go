@@ -29,7 +29,13 @@ func (s *Service) ContextForStartup(
 		return contract.AgentContextPayload{}, err
 	}
 
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, startup.WorkspaceID, startup.Workspace, resolvedWorkspace)
+	workspaceSnapshot, err := s.resolveWorkspace(
+		ctx,
+		startup.ProfileID,
+		startup.WorkspaceID,
+		startup.Workspace,
+		resolvedWorkspace,
+	)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -64,6 +70,7 @@ func (s *Service) ContextForStartup(
 		Capabilities: capabilities,
 		Limits:       limits,
 		Provenance:   s.provenance(),
+		Clock:        s.clock(),
 	}
 
 	normalized := contract.NormalizeAgentContextPayload(&payload)
@@ -85,7 +92,7 @@ func (s *Service) ContextForSession(
 		return contract.AgentContextPayload{}, err
 	}
 
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, info.WorkspaceID, info.Workspace, nil)
+	workspaceSnapshot, err := s.resolveWorkspace(ctx, info.ProfileID, info.WorkspaceID, info.Workspace, nil)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -126,6 +133,7 @@ func (s *Service) ContextForSession(
 		Capabilities: capabilities,
 		Limits:       limits,
 		Provenance:   s.provenance(),
+		Clock:        s.clock(),
 	}
 
 	payload.Task, err = s.taskContext(ctx, info.ProfileID, info.ID, workspaceSnapshot)
@@ -151,7 +159,7 @@ func (s *Service) CapabilitiesForSession(
 	if err := checkContext(ctx); err != nil {
 		return contract.AgentCapabilitySectionPayload{}, err
 	}
-	workspaceSnapshot, err := s.resolveWorkspace(ctx, info.WorkspaceID, info.Workspace, nil)
+	workspaceSnapshot, err := s.resolveWorkspace(ctx, info.ProfileID, info.WorkspaceID, info.Workspace, nil)
 	if err != nil {
 		return contract.AgentCapabilitySectionPayload{}, err
 	}

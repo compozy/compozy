@@ -77,14 +77,16 @@ func (r ReviewSpec) EffectiveDecisions() []ReviewDecision {
 
 // RunAgentParams is the canonical schema for action kind run-agent.
 type RunAgentParams struct {
-	Agent        string          `json:"agent"                   yaml:"agent"`
-	Prompt       string          `json:"prompt"                  yaml:"prompt"`
-	OutputSchema Schema          `json:"output_schema,omitempty" yaml:"output_schema,omitempty"`
-	Environment  EnvironmentSpec `json:"environment,omitzero"    yaml:"environment,omitempty"`
-	Runtime      RuntimeSpec     `json:"runtime,omitzero"        yaml:"runtime,omitempty"`
-	AllowedTools []string        `json:"allowed_tools,omitempty" yaml:"allowed_tools,omitempty"`
-	MaxTurns     int             `json:"max_turns,omitzero"      yaml:"max_turns,omitempty"`
-	Extra        map[string]any  `json:"-"                       yaml:",inline"`
+	Agent          string          `json:"agent"                     yaml:"agent"`
+	Prompt         string          `json:"prompt"                    yaml:"prompt"`
+	OutputSchema   Schema          `json:"output_schema,omitempty"   yaml:"output_schema,omitempty"`
+	Environment    EnvironmentSpec `json:"environment,omitzero"      yaml:"environment,omitempty"`
+	Runtime        RuntimeSpec     `json:"runtime,omitzero"          yaml:"runtime,omitempty"`
+	AllowedTools   []string        `json:"allowed_tools,omitempty"   yaml:"allowed_tools,omitempty"`
+	MaxTurns       int             `json:"max_turns,omitzero"        yaml:"max_turns,omitempty"`
+	AwaitSubagents bool            `json:"await_subagents,omitzero"  yaml:"await_subagents,omitempty"`
+	AwaitTimeoutMS int             `json:"await_timeout_ms,omitzero" yaml:"await_timeout_ms,omitempty"`
+	Extra          map[string]any  `json:"-"                         yaml:",inline"`
 }
 
 // GoalParams is the canonical schema for action kind goal.

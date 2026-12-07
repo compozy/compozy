@@ -126,7 +126,7 @@ func resolveProfileForWorkspaceWithArchived(
 	base := profileResolution{}
 	if hasWorkspace {
 		base.WorkspaceID = workspace.ID
-		base.WorkspaceName = workspace.Detail.Workspace.Name
+		base.WorkspaceName = workspace.Name
 	}
 	if explicit := strings.TrimSpace(flag); explicit != "" {
 		return resolveExplicitProfile(cmd, byName, explicit, profileResolutionFlag, base, allowArchived)

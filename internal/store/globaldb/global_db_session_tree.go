@@ -77,8 +77,8 @@ func (g *SessionRepo) archiveSessionTree(
 				return e
 			}
 		}
-		if root.Lineage != nil && root.Lineage.SpawnRole == store.SubagentSpawnRole {
-			return store.ErrSubagentArchiveFollowsParent
+		if e := guardIndependentSubagentArchive(ctx, exec, &root, true); e != nil {
+			return e
 		}
 		descendants, e := sessionTreeDescendants(ctx, exec, workspaceID, sessionID)
 		if e != nil {

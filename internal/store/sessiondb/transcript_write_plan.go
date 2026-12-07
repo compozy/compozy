@@ -46,12 +46,13 @@ func (s *SessionDB) writeProjectedEvents(
 			err = s.commitTranscriptWrite(ctx, plan)
 		}
 		if err == nil {
-			s.transcriptFolds.commit()
+			lastSequence := plan.nextSequence + int64(len(plan.events)) - 1
+			s.transcriptFolds.commitAt(plan.after.Generation, plan.nextSequence, lastSequence)
 			return plan.events, true, nil
 		}
 		// A second handle can append, archive, clear or rewind between preparation
 		// and publication. Discard the speculative folds and prepare a new snapshot.
-		s.transcriptFolds.begin()
+		s.transcriptFolds.abort()
 		if !errors.Is(err, errTranscriptChanged) {
 			return nil, false, err
 		}
@@ -95,6 +96,7 @@ func (s *SessionDB) prepareTranscriptWrite(
 	plan.events = slices.Clone(events)
 	plan.entryKeys = make([]string, len(events))
 	assigned := make(map[string][]store.SessionEvent)
+	assignedDecoded := make(map[string][]*transcript.DecodedEvent)
 	affected := make(map[string]struct{})
 	for i := range plan.events {
 		event := &plan.events[i]
@@ -109,12 +111,17 @@ func (s *SessionDB) prepareTranscriptWrite(
 		key := assignment.Entry.Key
 		plan.entryKeys[i] = key
 		assigned[key] = append(assigned[key], *event)
+		if assignment.Decoded != nil {
+			assignedDecoded[key] = append(assignedDecoded[key], assignment.Decoded)
+		}
 		affected[key] = struct{}{}
 		for _, completed := range assignment.CompletedKeys {
 			affected[completed] = struct{}{}
 		}
 	}
-	plan.entries, err = s.prepareTranscriptEntries(ctx, tx, projector, affected, assigned)
+	plan.entries, err = s.prepareTranscriptEntries(
+		ctx, tx, projector, plan.nextSequence, affected, assigned, assignedDecoded,
+	)
 	plan.after = projector.State()
 	plan.toolRoutes = projector.ToolRoutes()
 	return plan, err
@@ -142,8 +149,9 @@ func (s *SessionDB) findIdenticalEvent(
 }
 
 func (s *SessionDB) prepareTranscriptEntries(
-	ctx context.Context, db projectionDB, projector *transcript.Projector,
+	ctx context.Context, db projectionDB, projector *transcript.Projector, nextSequence int64,
 	affected map[string]struct{}, assigned map[string][]store.SessionEvent,
+	assignedDecoded map[string][]*transcript.DecodedEvent,
 ) ([]preparedTranscriptEntry, error) {
 	identities := make([]transcript.EntryIdentity, 0, len(affected))
 	for key := range affected {
@@ -163,7 +171,10 @@ func (s *SessionDB) prepareTranscriptEntries(
 		if candidate.MessageID == "" {
 			candidate.MessageID = candidate.BaseMessageID
 		}
-		entry, err := s.prepareAssignedEntry(ctx, db, projector.State().Generation, candidate, assigned[identity.Key])
+		entry, err := s.prepareAssignedEntry(
+			ctx, db, projector.State().Generation, nextSequence, candidate,
+			assigned[identity.Key], assignedDecoded[identity.Key],
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -183,8 +194,10 @@ func (s *SessionDB) prepareTranscriptEntries(
 					ctx,
 					db,
 					projector.State().Generation,
+					nextSequence,
 					identity,
 					assigned[identity.Key],
+					assignedDecoded[identity.Key],
 				)
 				if err != nil {
 					return nil, err
@@ -201,11 +214,13 @@ func (s *SessionDB) prepareTranscriptEntries(
 }
 
 func (s *SessionDB) prepareAssignedEntry(
-	ctx context.Context, db projectionDB, generation int64,
-	identity transcript.EntryIdentity, added []store.SessionEvent,
+	ctx context.Context, db projectionDB, generation int64, nextSequence int64,
+	identity transcript.EntryIdentity, added []store.SessionEvent, addedDecoded []*transcript.DecodedEvent,
 ) (preparedTranscriptEntry, error) {
 	if identity.Kind == transcript.EntryKindAssistant {
-		entry, count, parts, err := s.prepareAssistantEntry(ctx, db, generation, identity, added)
+		entry, count, parts, err := s.prepareAssistantEntry(
+			ctx, db, generation, nextSequence, identity, added, addedDecoded,
+		)
 		if err != nil {
 			return preparedTranscriptEntry{}, err
 		}

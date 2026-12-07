@@ -278,6 +278,45 @@ func (q *Queries) InsertInstanceWakeState(ctx context.Context, instanceID string
 	return err
 }
 
+const listConfigRejectedWakeIDs = `-- name: ListConfigRejectedWakeIDs :many
+SELECT w.instance_id FROM agent_instance_wake_state w
+JOIN agent_instances i ON i.id=w.instance_id
+WHERE w.instance_id>?1 AND w.occurrence_id=''
+AND i.state='active' AND i.archived_at IS NULL AND i.checks_enabled=1
+AND (SELECT e.reason FROM agent_heartbeat_wake_events e WHERE e.instance_id=w.instance_id
+AND NOT (e.source='instance_check' AND e.result IN ('skipped','cancelled'))
+ORDER BY e.created_at DESC,e.id DESC LIMIT 1)='triage_config_unavailable'
+ORDER BY w.instance_id LIMIT ?2
+`
+
+type ListConfigRejectedWakeIDsParams struct {
+	AfterID   string `json:"after_id"`
+	PageLimit int64  `json:"page_limit"`
+}
+
+func (q *Queries) ListConfigRejectedWakeIDs(ctx context.Context, arg ListConfigRejectedWakeIDsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listConfigRejectedWakeIDs, arg.AfterID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var instance_id string
+		if err := rows.Scan(&instance_id); err != nil {
+			return nil, err
+		}
+		items = append(items, instance_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDueInstanceWakes = `-- name: ListDueInstanceWakes :many
 SELECT w.instance_id, w.next_wake_at, w.last_wake_at, w.last_digest, w.last_digest_at, w.automation_cursor, w.unattended_turns, w.engaged_at, w.events_omitted, w.quiet_streak, w.failure_streak, w.occurrence_id, w.triage_session_id, w.occurrence_started_at, w.rotation_due_session, w.occurrence_cancelled FROM agent_instance_wake_state w JOIN agent_instances i ON i.id=w.instance_id
 WHERE i.state='active' AND i.archived_at IS NULL AND i.checks_enabled=1

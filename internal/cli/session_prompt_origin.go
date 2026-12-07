@@ -111,7 +111,7 @@ func (flags *sessionPromptCommandFlags) originCredentials(
 	if !ok {
 		return agentidentity.Credentials{}, errors.New("cli: --from-session requires a daemon session lookup")
 	}
-	record, err := lookup.GetSession(cmd.Context(), fromSession)
+	record, err := lookup.GetSessionForRouting(cmd.Context(), fromSession)
 	if err != nil {
 		return agentidentity.Credentials{}, fmt.Errorf("cli: resolve --from-session %q: %w", fromSession, err)
 	}

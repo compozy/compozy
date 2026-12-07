@@ -2851,6 +2851,7 @@ func newBlockingModelCatalogListService() *blockingModelCatalogListService {
 }
 
 type recordingModelCatalogService struct {
+	listCalls    int
 	models       []modelcatalog.Model
 	refreshCalls int
 	lastRefresh  modelcatalog.RefreshOptions
@@ -3214,6 +3215,7 @@ func (s *recordingModelCatalogService) ListModels(
 	_ context.Context,
 	opts modelcatalog.ListOptions,
 ) ([]modelcatalog.Model, error) {
+	s.listCalls++
 	s.lastList = opts
 	return append([]modelcatalog.Model(nil), s.models...), nil
 }

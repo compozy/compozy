@@ -107,16 +107,20 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 		m.finishFinalization(session.ID, err)
 		return
 	}
+	// Snapshot post-stop observers before releasing the stop barrier so Stop() callers
+	// cannot observe post-return observer rewiring during finalization cleanup.
+	replyWatches := m.ReplyWatches()
+	subagentService := m.subagentService()
 	// Keep post-stop work drainable while releasing the barrier its transcript reads need.
 	finishDrain := m.trackPromptDrain()
 	defer finishDrain()
 	m.finishFinalization(session.ID, nil)
 	m.retryChildSettleWake(ctx, info)
-	if service := m.ReplyWatches(); service != nil {
-		service.OnTurnSettled(ctx, session.ID, "")
+	if replyWatches != nil {
+		replyWatches.OnTurnSettled(ctx, session.ID, "")
 	}
-	if service := m.subagentService(); service != nil {
-		m.logSubagentError(service.OnChildSettled(ctx, session.ID))
+	if subagentService != nil {
+		m.logSubagentError(subagentService.OnChildSettled(ctx, session.ID))
 	}
 }
 

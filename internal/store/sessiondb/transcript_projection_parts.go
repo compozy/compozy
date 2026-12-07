@@ -83,21 +83,33 @@ func appendProjectionPartRows(
 	part.Title, part.ErrorText = "", ""
 	before.Input, before.RawInput, before.Output, before.Data = nil, nil, nil, nil
 	before.Title, before.ErrorText = "", ""
-	header, err := jsonv2.Marshal(part, json.DefaultOptionsV1())
-	if err != nil {
-		return nil, err
-	}
-	previous, err := jsonv2.Marshal(before, json.DefaultOptionsV1())
-	if err != nil {
-		return nil, err
-	}
-	if !bytes.Equal(previous, header) {
+	if !transcriptPartHeaderEqual(before, part) {
+		header, err := jsonv2.Marshal(part, json.DefaultOptionsV1())
+		if err != nil {
+			return nil, err
+		}
 		add(partHeaderField, 0, string(header))
 	}
 	if change.Text != "" {
 		add(partTextField, sequence, change.Text)
 	}
 	return rows, nil
+}
+
+// transcriptPartHeaderEqual compares all fields of UIMessagePart serialized in the part header
+// after Input, RawInput, Output, Data, Title, and ErrorText have been cleared.
+func transcriptPartHeaderEqual(a, b transcript.UIMessagePart) bool {
+	return a.ParentToolCallID == b.ParentToolCallID &&
+		a.Type == b.Type &&
+		a.ID == b.ID &&
+		a.Text == b.Text &&
+		a.MediaType == b.MediaType &&
+		a.URL == b.URL &&
+		a.Filename == b.Filename &&
+		a.State == b.State &&
+		a.ToolName == b.ToolName &&
+		a.ToolCallID == b.ToolCallID &&
+		a.Preliminary == b.Preliminary
 }
 
 type projectedMessage struct {
