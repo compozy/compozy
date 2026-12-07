@@ -112,6 +112,7 @@ export function useSessionListPartitions(
             // Debouncing blocks actions but only actual load-more activity gets a footer.
             showNavigation:
               page.paging || page.hasMore || (page.failed && page.sessions.length > 0),
+            placeholder: page.placeholder || debouncing,
             paging: page.paging || debouncing,
             hasMore: page.hasMore && !debouncing,
             loading: enabled && result.isPending && !result.isError,

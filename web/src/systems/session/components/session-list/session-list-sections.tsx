@@ -142,7 +142,7 @@ export function SessionListSections({
           subagentThreads={subagentThreads}
           onThreadBranchChange={onThreadBranchChange}
           onSelectSession={session => {
-            if (!page?.paging) onSelectSession(session);
+            if (!page?.placeholder) onSelectSession(session);
           }}
           selection={selection}
           sessionActions={sessionActions}

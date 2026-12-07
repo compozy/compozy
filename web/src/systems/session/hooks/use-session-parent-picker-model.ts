@@ -63,9 +63,10 @@ export function useSessionParentPickerModel(
     search,
     onSearchChange: setSearch,
     loading: catalog.loading,
-    // Rows of a previous search or page stay on screen while the next one loads;
+    // Rows of a previous search stay on screen while the new search loads;
     // they must not be chosen by an Enter meant for the new query.
-    stale: catalog.paging || !committed,
+    stale: catalog.placeholder || !committed,
+    loadingMore: catalog.loadingMore,
     failed: catalog.failed,
     onRetry: catalog.retry,
     hasMore: committed && catalog.hasMore,

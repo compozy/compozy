@@ -284,7 +284,7 @@ function SessionListPairGroupContent({
   const groupSelection = use(SessionListGroupSelectionContext);
   const { computerId, readOnly } = pairGroupReadTarget(group, view);
   const select = (session: SessionListTarget) => {
-    if (partitions || !catalog.paging) {
+    if (partitions || !catalog.placeholder) {
       props.onSelectSession(isRemoteComputerId(computerId) ? { ...session, computerId } : session);
     }
   };
@@ -418,33 +418,28 @@ function GroupThreads({
   );
 }
 
-/** A failed refresh over loaded rows, and the group's own Load more footer. */
+/** A failed refresh/continuation over loaded rows, and the group's own Load more footer. */
 function GroupPager({ catalog }: { catalog: GroupCatalog }) {
+  const showRetry = catalog.failed && catalog.sessions.length > 0;
   return (
     <>
-      {catalog.failed && catalog.sessions.length > 0 ? (
+      {showRetry ? (
         <GroupNote>
-          Couldn’t refresh sessions{" "}
+          {catalog.hasMore ? "Couldn’t load more sessions" : "Couldn’t refresh sessions"}{" "}
           <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
             Retry
           </Button>
         </GroupNote>
       ) : null}
-      {catalog.paging || catalog.hasMore ? (
+      {catalog.paging ? (
         <GroupNote>
-          {catalog.hasMore ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={catalog.paging}
-              onClick={catalog.loadMore}
-            >
-              {catalog.paging ? "Loading sessions…" : "Load more"}
-            </Button>
-          ) : (
-            <span role="status">Loading sessions…</span>
-          )}
+          <span role="status">Loading sessions…</span>
+        </GroupNote>
+      ) : catalog.hasMore && !showRetry ? (
+        <GroupNote>
+          <Button type="button" variant="ghost" size="sm" onClick={catalog.loadMore}>
+            Load more
+          </Button>
         </GroupNote>
       ) : null}
     </>

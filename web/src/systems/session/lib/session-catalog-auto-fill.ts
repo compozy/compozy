@@ -23,9 +23,10 @@ export function initialCatalogAutoFillState(key = "", targetThreads = 0): Catalo
 
 /**
  * Decide whether the catalog should automatically fetch the next page to reach
- * its visible thread target. Returns the updated state when a fetch should fire,
- * or `null` when the target is met, the safety cap is reached, a page failed, or
- * the previous continuation made no progress.
+ * its visible thread target. Returns `{ state, shouldFetch: true }` when a
+ * fetch should fire, or `{ state, shouldFetch: false }` when the target is met,
+ * the safety cap is reached, a page failed, or the previous continuation made
+ * no progress.
  */
 export function advanceCatalogAutoFill(
   previous: CatalogAutoFillState,

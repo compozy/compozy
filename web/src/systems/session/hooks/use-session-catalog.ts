@@ -59,12 +59,23 @@ function useSessionCatalogAutoFill(input: {
   sessions: readonly SessionCatalogPageResponse["sessions"][number][];
 }) {
   const { active, minThreads, queryKeySignature, page, sessions } = input;
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isError,
+    isFetchNextPageError,
+    isFetching,
+    isPlaceholderData,
+  } = page;
   const autoFillRef = useRef<CatalogAutoFillState | null>(null);
-  const loadedPageCount = page.data?.pages.length ?? 0;
-  const nextCursor = page.data?.pages.at(-1)?.page.next_cursor ?? undefined;
+  const loadedPageCount = data?.pages.length ?? 0;
+  const nextCursor = data?.pages.at(-1)?.page.next_cursor ?? undefined;
   const threadCount = minThreads > 0 ? buildSessionListThreads(sessions, "").length : 0;
   const rowCount = sessions.length;
-  const hasError = page.isError || page.isFetchNextPageError;
+  // In TanStack Query v5, a failed fetchNextPage leaves status="success" (isError=false)
+  // and only sets isFetchNextPageError=true, so both flags must be checked.
+  const hasError = isError || isFetchNextPageError;
 
   useEffect(() => {
     if (!active || minThreads <= 0) return;
@@ -75,30 +86,33 @@ function useSessionCatalogAutoFill(input: {
       loadedPageCount,
       rowCount,
       threadCount,
-      hasNextPage: page.hasNextPage,
+      hasNextPage,
       nextCursor,
-      isFetching: page.isFetching,
+      isFetching,
       isError: hasError,
-      isPlaceholderData: page.isPlaceholderData,
+      isPlaceholderData,
     });
     autoFillRef.current = state;
     if (shouldFetch) {
-      void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+      void fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
     }
   }, [
     active,
+    fetchNextPage,
     hasError,
+    hasNextPage,
+    isFetching,
+    isPlaceholderData,
     loadedPageCount,
     minThreads,
     nextCursor,
-    page,
     queryKeySignature,
     rowCount,
     threadCount,
   ]);
 
   const loadMore = () => {
-    if (!page.isFetching && !page.isPlaceholderData && page.hasNextPage) {
+    if (!isFetching && !isPlaceholderData && hasNextPage) {
       if (minThreads > 0) {
         autoFillRef.current = startCatalogLoadMoreBatch({
           key: queryKeySignature,
@@ -109,7 +123,7 @@ function useSessionCatalogAutoFill(input: {
           nextCursor,
         });
       }
-      void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+      void fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
     }
   };
 
@@ -191,6 +205,7 @@ export function useSessionCatalog(
       needsYou: 0,
       loading: false,
       placeholder: false,
+      loadingMore: false,
       failed: false,
       hasMore: false,
       paging: false,
@@ -226,6 +241,8 @@ export function sessionCatalogPageView(
     loading: page.isLoading,
     /** The rows shown belong to a previous search while the current one loads. */
     placeholder: page.isPlaceholderData,
+    /** Appending another page beneath already-visible rows. */
+    loadingMore: page.isFetchingNextPage,
     failed: page.isError || page.isFetchNextPageError,
     hasMore: !page.isPlaceholderData && page.hasNextPage,
     paging: page.isPlaceholderData || page.isFetchingNextPage,

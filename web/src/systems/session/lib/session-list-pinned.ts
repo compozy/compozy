@@ -76,9 +76,8 @@ export function sessionListPinnedCount(
   filtering: boolean
 ): number | string | null {
   if (filtering) return null;
-  return pinned.more
-    ? `${SESSION_LIST_PINNED_LIMIT}+`
-    : buildSessionListThreads(pinned.sessions, "").length;
+  const loaded = buildSessionListThreads(pinned.sessions, "").length;
+  return pinned.more ? `${Math.max(SESSION_LIST_PINNED_LIMIT, loaded)}+` : loaded;
 }
 
 /**

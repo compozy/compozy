@@ -99,9 +99,9 @@ export function LoopSessionValueSelect({
                 key={session.id}
                 value={session.id}
                 data-checked={session.id === value ? "true" : "false"}
-                disabled={catalog.paging}
+                disabled={catalog.stale}
                 onSelect={() => {
-                  if (catalog.paging) return;
+                  if (catalog.stale) return;
                   onChange(session.id);
                   setOpen(false);
                 }}

@@ -104,20 +104,14 @@ export function SessionListCatalogNavigation({
   if (!catalog.paging && !catalog.hasMore && !showRetry) return null;
   return (
     <div className="flex items-center justify-between gap-2 px-2 py-2">
-      {catalog.hasMore ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={catalog.paging}
-          onClick={catalog.loadMore}
-        >
-          {catalog.paging ? "Loading sessions…" : "Load more"}
-        </Button>
-      ) : catalog.paging ? (
+      {catalog.paging ? (
         <span role="status" className="text-micro text-subtle">
           Loading sessions…
         </span>
+      ) : catalog.hasMore && !showRetry ? (
+        <Button type="button" variant="ghost" size="sm" onClick={catalog.loadMore}>
+          Load more
+        </Button>
       ) : (
         <span />
       )}

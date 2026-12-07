@@ -242,6 +242,8 @@ vi.mock("@/systems/session", async importOriginal => ({
         idle: counts.idle,
       },
       loading: paletteMocks.sessionsLoading,
+      placeholder: false,
+      loadingMore: false,
       failed: false,
       hasMore: matching.length > 100,
       paging: false,

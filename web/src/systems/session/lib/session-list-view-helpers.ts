@@ -93,13 +93,13 @@ export function awaitingReads<C extends { loading: boolean }>(
   };
 }
 
-/** While a search is still debouncing, the list is pending and loading more waits for it. */
-export function settledSearchCatalog<C extends { paging: boolean; hasMore: boolean }>(
-  catalog: C,
-  searchSettled: boolean
-): C {
+/** While a search is still debouncing, shown rows are stale and loading more waits for it. */
+export function settledSearchCatalog<
+  C extends { paging: boolean; placeholder: boolean; hasMore: boolean },
+>(catalog: C, searchSettled: boolean): C {
   return {
     ...catalog,
+    placeholder: catalog.placeholder || !searchSettled,
     paging: catalog.paging || !searchSettled,
     hasMore: searchSettled && catalog.hasMore,
   };

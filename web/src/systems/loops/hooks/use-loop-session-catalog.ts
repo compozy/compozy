@@ -38,6 +38,7 @@ export function useLoopSessionCatalog(workspaceId: string, value: string) {
       : undefined;
   return {
     ...catalog,
+    stale: catalog.placeholder || search !== remoteSearch,
     paging: catalog.paging || search !== remoteSearch,
     hasMore: search === remoteSearch && catalog.hasMore,
     search,

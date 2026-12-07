@@ -4320,6 +4320,7 @@ describe("SessionList folders and manual order", () => {
       needsYou: undefined,
       loading: false,
       placeholder: false,
+      loadingMore: false,
       failed: false,
       hasMore: false,
       paging: false,
@@ -6026,14 +6027,39 @@ describe("SessionList loading", () => {
     expect(screen.getByText(/^No sessions/)).toBeVisible();
   });
 
-  it("Should keep the rows it has while a loaded page refetches or pages", () => {
-    renderList({
+  it("Should keep the rows it has while a loaded page refetches or loads more, and keep them clickable unless stale", async () => {
+    const user = userEvent.setup();
+    const onSelectSession = vi.fn();
+    const { update } = renderList({
       sessions,
-      view: { ...view, catalog: sessionListCatalogFixture({ sessions, paging: true }) },
+      onSelectSession,
+      view: {
+        ...view,
+        catalog: sessionListCatalogFixture({
+          sessions,
+          paging: true,
+          loadingMore: true,
+          placeholder: false,
+          hasMore: true,
+        }),
+      },
     });
 
     expect(screen.queryByTestId("session-list-skeleton")).not.toBeInTheDocument();
-    expect(screen.getByTestId("session-sidebar-session-running")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading sessions…");
+    const row = screen.getByTestId("session-sidebar-session-running");
+    expect(row).toBeVisible();
+    await user.click(row);
+    expect(onSelectSession).toHaveBeenCalledTimes(1);
+
+    // Stale search placeholder still blocks row selection until the new query lands.
+    onSelectSession.mockClear();
+    update(sessions, {
+      ...view,
+      catalog: sessionListCatalogFixture({ sessions, paging: true, placeholder: true }),
+    });
+    await user.click(screen.getByTestId("session-sidebar-session-running"));
+    expect(onSelectSession).not.toHaveBeenCalled();
   });
 
   it("Should hold grouped lists' place with header and row placeholders while their facets load", () => {

@@ -145,6 +145,7 @@ function sessionsQuery({
     failed: isError || data === undefined,
     loading: isLoading,
     placeholder: false,
+    loadingMore: false,
     hasMore: false,
     paging: false,
     loadMore: vi.fn(),

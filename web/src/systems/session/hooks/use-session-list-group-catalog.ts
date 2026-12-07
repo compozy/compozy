@@ -84,6 +84,7 @@ function settledEmptyCatalog(catalog: GroupCatalog): GroupCatalog {
     sessions: [],
     loading: false,
     placeholder: false,
+    loadingMore: false,
     failed: false,
     hasMore: false,
     paging: false,

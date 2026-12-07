@@ -26,8 +26,10 @@ export interface SessionParentPickerProps {
   search: string;
   onSearchChange: (search: string) => void;
   loading: boolean;
-  /** The rows belong to a previous search or page while the next one loads. */
+  /** The rows belong to a previous search while the next one loads. */
   stale: boolean;
+  /** Appending another page beneath already-visible candidates. */
+  loadingMore?: boolean;
   failed: boolean;
   onRetry: () => void;
   hasMore: boolean;
@@ -132,6 +134,7 @@ function SessionParentSearch({
   onSearchChange,
   loading,
   stale,
+  loadingMore = false,
   failed,
   onRetry,
   hasMore,
@@ -200,11 +203,11 @@ function SessionParentSearch({
             type="button"
             size="sm"
             variant="ghost"
-            disabled={stale}
+            disabled={stale || loadingMore}
             onClick={onLoadMore}
             onKeyDown={stopCommandEnter}
           >
-            {stale ? "Loading…" : "Load more"}
+            {stale || loadingMore ? "Loading…" : "Load more"}
           </Button>
         </div>
       ) : null}

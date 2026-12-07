@@ -62,7 +62,8 @@ export function useOsPaletteSessionsView({
   const workspaceNames = new Map(
     registeredWorkspaces.map(workspace => [workspace.id, workspace.name])
   );
-  const loading = catalog.loading || catalog.paging || searchPending;
+  const rowsStale = catalog.loading || catalog.placeholder || searchPending;
+  const loading = rowsStale || catalog.paging;
 
   return {
     rows: [
@@ -71,7 +72,7 @@ export function useOsPaletteSessionsView({
         workspaceNames,
         onDismiss,
         jumpToSession,
-        busy: loading,
+        busy: rowsStale,
       }),
       ...paletteSessionPageRows({ ...catalog, paging: loading }),
     ],
@@ -197,7 +198,7 @@ function paletteSessionPageRows(catalog: PaletteSessionCatalog): PaletteViewRow[
     rows.push({
       value: "sessions:load-more",
       testId: "os-palette-sessions-load-more",
-      node: catalog.paging ? "Loading sessions…" : "Load more",
+      node: catalog.paging ? "Loading sessions…" : "Load more sessions",
       disabled: catalog.paging,
       onSelect: catalog.loadMore,
     });
