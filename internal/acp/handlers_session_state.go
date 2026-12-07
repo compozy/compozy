@@ -31,28 +31,12 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 		p.dropIdleSessionUpdate(envelope.SessionUpdate)
 		return nil
 	}
-	if envelope.SessionUpdate == "user_message_chunk" {
+	if envelope.SessionUpdate == sessionUpdateUserMessage {
 		return nil
 	}
 
-	if envelope.SessionUpdate == "usage_update" {
-		var update wireUsageUpdate
-		if err := json.Unmarshal(raw.Update, &update); err != nil {
-			return fmt.Errorf("acp: decode usage_update: %w", err)
-		}
-		usage := p.validatedUsage(tokenUsageFromUsageUpdate(p.activeTurnID(), update))
-		if !usage.IsZero() {
-			merged := p.mergePromptUsage(usage)
-			return p.emitSessionStateEvent(envelope.SessionUpdate, AgentEvent{
-				Type:      EventTypeUsage,
-				SessionID: string(raw.SessionID),
-				TurnID:    merged.TurnID,
-				Timestamp: usage.Timestamp,
-				Usage:     &merged,
-				Raw:       redact.ClaimTokensJSON(raw.Update),
-			})
-		}
-		return nil
+	if envelope.SessionUpdate == sessionUpdateUsage {
+		return p.handleSessionUsageUpdate(raw, envelope.SessionUpdate)
 	}
 
 	if envelope.SessionUpdate == "compaction_update" || envelope.SessionUpdate == "compaction_summary_chunk" {
@@ -70,22 +54,10 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 	if notification.Update.ConfigOptionUpdate != nil {
 		p.setConfigOptions(sessionConfigOptionsFromSDK(notification.Update.ConfigOptionUpdate.ConfigOptions))
 	}
-	if notification.Update.CurrentModeUpdate != nil {
-		mode := string(notification.Update.CurrentModeUpdate.CurrentModeId)
-		if p.executionPolicy == ExecutionPolicyTriage &&
-			triageReadOnlyMode(p.permissionModeProvider(), []string{mode}) == "" {
-			err := fmt.Errorf("%w: provider changed triage mode to %q", ErrTriageUnsupported, mode)
-			p.promptMu.Lock()
-			p.triagePolicyErr = err
-			active := p.activePrompt
-			p.promptMu.Unlock()
-			if active != nil {
-				active.failIngest(err)
-			}
-			return err
-		}
-		p.setConfigOptionCurrent(sessionConfigModeKey, mode)
+	if err := p.applySessionModeUpdate(notification); err != nil {
+		return err
 	}
+
 	p.observeHostedToolCall(notification.Update)
 	event, err := p.translateSessionUpdate(notification, raw.Update, p.activeTurnID())
 	if err != nil {
@@ -120,8 +92,8 @@ func (p *AgentProcess) captureForkSessionUpdate(params json.RawMessage, id acpsd
 
 func sessionContentUpdate(kind string) bool {
 	switch kind {
-	case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update",
-		"plan", "plan_update", "plan_removed":
+	case sessionUpdateUserMessage, "agent_message_chunk", "agent_thought_chunk", EventTypeToolCall, "tool_call_update",
+		EventTypePlan, "plan_update", "plan_removed":
 		return true
 	default:
 		return false
@@ -130,7 +102,7 @@ func sessionContentUpdate(kind string) bool {
 
 func sessionStateUpdate(kind string) bool {
 	switch kind {
-	case "available_commands_update", "current_mode_update", "config_option_update", "session_info_update", "usage_update":
+	case "available_commands_update", sessionUpdateCurrentMode, "config_option_update", "session_info_update", sessionUpdateUsage:
 		return true
 	default:
 		return false
@@ -145,8 +117,8 @@ func (p *AgentProcess) emitSessionStateEvent(kind string, event AgentEvent) erro
 		return nil
 	}
 	if event.Type == EventTypeAvailableCommands && p.boundSessionRoute() == acpsdk.SessionId(event.SessionID) {
-		if p.sessionStateHandler != nil {
-			p.sessionStateHandler(p)
+		if handler := p.sessionStateHandler.Load(); handler != nil {
+			(*handler)(p)
 		}
 		return nil
 	}
@@ -157,7 +129,7 @@ func (p *AgentProcess) emitSessionStateEvent(kind string, event AgentEvent) erro
 // observeIdleHostedToolCall keeps the hosted approval announcement of a tool call that
 // arrives after its turn settled, because the approval request can still follow it.
 func (p *AgentProcess) observeIdleHostedToolCall(params json.RawMessage, kind string) {
-	if kind != "tool_call" && kind != "tool_call_update" {
+	if kind != EventTypeToolCall && kind != "tool_call_update" {
 		return
 	}
 	var notification acpsdk.SessionNotification
@@ -171,4 +143,40 @@ func (p *AgentProcess) dropIdleSessionUpdate(kind string) {
 	dropped := p.idleUpdatesDropped.Add(1)
 	p.usageLogger().Debug("acp: dropped session update without an active prompt",
 		"session_update", redact.ClaimTokens(kind), "provider", p.providerName, "dropped_total", dropped)
+}
+
+func (p *AgentProcess) handleSessionUsageUpdate(raw wireSessionNotification, kind string) error {
+	var update wireUsageUpdate
+	if err := json.Unmarshal(raw.Update, &update); err != nil {
+		return fmt.Errorf("acp: decode usage_update: %w", err)
+	}
+	usage := p.validatedUsage(tokenUsageFromUsageUpdate(p.activeTurnID(), update))
+	if usage.IsZero() {
+		return nil
+	}
+	merged := p.mergePromptUsage(usage)
+	return p.emitSessionStateEvent(kind, AgentEvent{
+		Type: EventTypeUsage, SessionID: string(raw.SessionID), TurnID: merged.TurnID,
+		Timestamp: usage.Timestamp, Usage: &merged, Raw: redact.ClaimTokensJSON(raw.Update),
+	})
+}
+
+func (p *AgentProcess) applySessionModeUpdate(notification acpsdk.SessionNotification) error {
+	if notification.Update.CurrentModeUpdate != nil {
+		mode := string(notification.Update.CurrentModeUpdate.CurrentModeId)
+		if p.executionPolicy == ExecutionPolicyTriage &&
+			triageReadOnlyMode(p.permissionModeProvider(), []string{mode}) == "" {
+			err := fmt.Errorf("%w: provider changed triage mode to %q", ErrTriageUnsupported, mode)
+			p.promptMu.Lock()
+			p.triagePolicyErr = err
+			active := p.activePrompt
+			p.promptMu.Unlock()
+			if active != nil {
+				active.failIngest(err)
+			}
+			return err
+		}
+		p.setConfigOptionCurrent(sessionConfigModeKey, mode)
+	}
+	return nil
 }

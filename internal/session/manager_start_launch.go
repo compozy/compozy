@@ -28,7 +28,9 @@ func (m *Manager) prepareSessionLaunch(
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session runtime adapter failed", err)
 	}
-	startOpts.SessionStateHandler = m.sessionStateHandler(session)
+	session.mu.Lock()
+	session.commandsHandler = m.sessionStateHandler(session)
+	session.mu.Unlock()
 	startOpts.StartupManifest = runtime.startupManifest
 	startOpts, err = m.prepareProviderForStart(ctx, session, runtime.agent, startOpts)
 	if err != nil {

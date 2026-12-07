@@ -3800,7 +3800,6 @@ func TestAdvertisedCommandSnapshots(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
 		triggers := 0
-		proc.sessionStateHandler = func(*AgentProcess) { triggers++ }
 		send := func(id, name string) {
 			t.Helper()
 			if err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
@@ -3821,6 +3820,7 @@ func TestAdvertisedCommandSnapshots(t *testing.T) {
 			t.Fatal("unbound list escaped")
 		}
 		proc.bindSessionRoute("confirmed")
+		proc.SetSessionStateHandler(func(*AgentProcess) { triggers++ })
 		commands, exists := proc.LatestAdvertisedCommands()
 		if !exists || len(commands) != 1 || commands[0].Name != "latest" {
 			t.Fatalf("confirmed snapshot = %v", commands)
@@ -3847,7 +3847,7 @@ func TestAdvertisedCommandSnapshots(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
 		proc.bindSessionRoute("sess-direct")
-		proc.sessionStateHandler = func(*AgentProcess) { t.Error("non-command update triggered persistence") }
+		proc.SetSessionStateHandler(func(*AgentProcess) { t.Error("non-command update triggered persistence") })
 		for _, update := range []string{
 			`{"sessionUpdate":"config_option_update","configOptions":[{"id":"mode","name":"Mode","type":"select","currentValue":"plan","options":[{"value":"plan","name":"Plan"},{"value":"code","name":"Code"}]}]}`,
 			`{"sessionUpdate":"current_mode_update","currentModeId":"code"}`,

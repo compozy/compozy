@@ -101,7 +101,7 @@ type AgentProcess struct {
 	permissionTimeout      time.Duration
 	permissionWaitResolver PermissionWaitResolver
 	permissionEventHandler func(AgentEvent, bool)
-	sessionStateHandler    func(*AgentProcess)
+	sessionStateHandler    atomic.Pointer[func(*AgentProcess)]
 	idleUpdatesDropped     atomic.Uint64
 	elicitationAsker       ElicitationAsker
 	hostedApprovals        hostedApprovals

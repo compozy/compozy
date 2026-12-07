@@ -78,7 +78,7 @@ func translateSessionUpdate(
 		))
 	case notification.Update.CurrentModeUpdate != nil:
 		event.Type = EventTypeSystem
-		event.Title = "current_mode_update"
+		event.Title = sessionUpdateCurrentMode
 	case notification.Update.ConfigOptionUpdate != nil:
 		event.Type = EventTypeSystem
 		event.Title = sessionUpdateConfigOption

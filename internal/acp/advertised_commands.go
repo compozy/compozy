@@ -44,3 +44,12 @@ func (p *AgentProcess) expectAdvertisedCommands(id acpsdk.SessionId) {
 		}
 	}
 }
+
+// SetSessionStateHandler installs the idle notification handler after the process becomes current.
+func (p *AgentProcess) SetSessionStateHandler(handler func(*AgentProcess)) {
+	if handler == nil {
+		p.sessionStateHandler.Store(nil)
+		return
+	}
+	p.sessionStateHandler.Store(&handler)
+}

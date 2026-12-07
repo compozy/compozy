@@ -208,3 +208,13 @@ func (m *Manager) applyAdvertisedCommands(
 	}
 	return nil
 }
+
+// attachCommandsHandlerLocked closes the gap between launch announcements and the bind snapshot.
+func (s *Session) attachCommandsHandlerLocked() {
+	if s.process == nil {
+		return
+	}
+	if native, ok := s.process.native.(*acp.AgentProcess); ok && native != nil {
+		native.SetSessionStateHandler(s.commandsHandler)
+	}
+}

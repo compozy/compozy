@@ -294,6 +294,7 @@ func (s *Session) restoreRecoveryBinding(
 // restoreRuntimeBindingLocked restores the accepted binding and its auth failure after an unsuccessful transition.
 func (s *Session) restoreRuntimeBindingLocked(snapshot *runtimeBindingSnapshot, failure string, now time.Time) {
 	s.process = snapshot.process
+	s.attachCommandsHandlerLocked()
 	if s.failure == nil && snapshot.sessionFailure != nil && snapshot.sessionFailure.Kind == store.FailureProviderAuth {
 		s.failure = store.CloneSessionFailure(snapshot.sessionFailure)
 	}

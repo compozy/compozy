@@ -194,7 +194,6 @@ func (d *Driver) newAgentProcess(
 		permissionTimeout:      d.permissionWait,
 		permissionWaitResolver: d.permissionWaitResolver,
 		permissionEventHandler: normalized.PermissionEventHandler,
-		sessionStateHandler:    normalized.SessionStateHandler,
 		elicitationAsker:       startElicitationAsker(normalized),
 		compozySessionID:       normalized.CompozySessionID,
 		controlTimeout:         d.controlTimeout,
