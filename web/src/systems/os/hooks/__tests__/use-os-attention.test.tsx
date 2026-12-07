@@ -143,13 +143,13 @@ function sessionsQuery({
     needsYou: undefined,
     sessions: data ?? [],
     failed: isError || data === undefined,
+    loadMoreFailed: false,
     loading: isLoading,
     placeholder: false,
-    next: false,
-    previous: false,
+    loadingMore: false,
+    hasMore: false,
     paging: false,
-    nextPage: vi.fn(),
-    previousPage: vi.fn(),
+    loadMore: vi.fn(),
     retry: vi.fn(),
   } as ReturnType<typeof useSessionCatalog>;
 }

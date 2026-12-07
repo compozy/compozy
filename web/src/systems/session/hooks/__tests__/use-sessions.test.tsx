@@ -786,7 +786,7 @@ describe("bounded session catalog", () => {
     );
   });
 
-  it("Should keep one visible page on invalidation and navigate older history explicitly", async () => {
+  it("Should accumulate pages on loadMore, deduplicate ancestors, and refresh loaded pages on invalidation", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.mocked(fetchSessionFacets).mockResolvedValue({
       facets: {
@@ -803,42 +803,165 @@ describe("bounded session catalog", () => {
       by_profile: [],
       later: 0,
     });
-    vi.mocked(fetchSessionCatalogPage).mockImplementation(async query => ({
-      sessions: [makeSession({ id: query?.cursor ? "sess-old" : "sess-new" })],
-      page: {
-        has_more: !query?.cursor,
-        next_cursor: query?.cursor ? undefined : "older",
-        limit: 100,
+    const parent = makeSession({ id: "sess-parent", name: "Parent" });
+    const childOne = makeSession({
+      id: "sess-child-1",
+      lineage: {
+        parent_session_id: "sess-parent",
+        root_session_id: "sess-parent",
+        spawn_depth: 1,
+        spawn_role: "worker",
+        auto_stop_on_parent: false,
+        notify_creator: false,
+        spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+        permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
       },
-    }));
+    });
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async query =>
+      query?.cursor
+        ? {
+            sessions: [parent, makeSession({ id: "sess-old" })],
+            page: { has_more: false, limit: 100 },
+          }
+        : {
+            sessions: [childOne, makeSession({ id: "sess-new" })],
+            ancestors: [parent],
+            page: { has_more: true, next_cursor: "older", limit: 100 },
+          }
+    );
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client }, children);
     const { result } = renderHook(
       () => useSessionCatalog(ALPHA, { limit: 100 }, true, { facets: true }),
       { wrapper }
     );
-    await waitFor(() => expect(result.current.sessions[0]?.id).toBe("sess-new"));
-    expect(result.current.total).toBe(201);
-    expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(1);
-    act(() => result.current.nextPage());
-    await waitFor(() => expect(result.current.sessions[0]?.id).toBe("sess-old"));
-    vi.mocked(fetchSessionCatalogPage).mockClear();
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: sessionKeys.workspaceLists("ws_alpha") });
-    });
-    expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(1);
-    expect(fetchSessionCatalogPage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ cursor: "older", skip_total: true }),
-      expect.any(AbortSignal)
+    await waitFor(() =>
+      expect(result.current.sessions.map(session => session.id)).toEqual([
+        "sess-parent",
+        "sess-child-1",
+        "sess-new",
+      ])
     );
+    expect(result.current.total).toBe(201);
+    expect(result.current.hasMore).toBe(true);
+    expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.loadMore());
+    await waitFor(() =>
+      expect(result.current.sessions.map(session => session.id)).toEqual([
+        "sess-parent",
+        "sess-child-1",
+        "sess-new",
+        "sess-old",
+      ])
+    );
+    expect(result.current.hasMore).toBe(false);
     expect(
       client.getQueryData<{ pages: unknown[] }>(
         sessionCatalogOptions({ workspace_id: "ws_alpha", limit: 100, profile: "default" }).queryKey
       )?.pages
-    ).toHaveLength(1);
-    act(() => result.current.previousPage());
-    await waitFor(() => expect(result.current.sessions[0]?.id).toBe("sess-new"));
+    ).toHaveLength(2);
+
+    vi.mocked(fetchSessionCatalogPage).mockClear();
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.workspaceLists("ws_alpha") });
+    });
+    expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(2);
+    expect(fetchSessionCatalogPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: "older", skip_total: true }),
+      expect.any(AbortSignal)
+    );
   });
+
+  it("Should auto-fill to minThreads on initial load and per loadMore, and stop on error", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const childOf = (parentId: string, index: number) =>
+      makeSession({
+        id: `${parentId}-child-${index}`,
+        lineage: {
+          parent_session_id: parentId,
+          root_session_id: parentId,
+          spawn_depth: 1,
+          spawn_role: "worker",
+          auto_stop_on_parent: false,
+          notify_creator: false,
+          spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+          permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+        },
+      });
+    const rootBatch = (start: number, count: number) =>
+      Array.from({ length: count }, (_, idx) => {
+        const id = `root-${start + idx}`;
+        return [makeSession({ id }), childOf(id, 1)];
+      }).flat();
+
+    let failCursor5 = true;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async query => {
+      switch (query?.cursor) {
+        case undefined:
+          // Page 1: 4 roots (below minThreads=10)
+          return {
+            sessions: rootBatch(1, 4),
+            page: { has_more: true, next_cursor: "c2", limit: 100 },
+          };
+        case "c2":
+          // Page 2: 4 more roots (8 total, still below 10)
+          return {
+            sessions: rootBatch(5, 4),
+            page: { has_more: true, next_cursor: "c3", limit: 100 },
+          };
+        case "c3":
+          // Page 3: 3 more roots (11 total >= 10 -> auto-fill stops here)
+          return {
+            sessions: rootBatch(9, 3),
+            page: { has_more: true, next_cursor: "c4", limit: 100 },
+          };
+        case "c4":
+          // Page 4 (user clicks loadMore): 5 more roots (16 total < 11+10=21)
+          return {
+            sessions: rootBatch(12, 5),
+            page: { has_more: true, next_cursor: "c5", limit: 100 },
+          };
+        case "c5":
+          if (failCursor5) {
+            failCursor5 = false;
+            throw new Error("transient failure");
+          }
+          // Page 5 (after retry): 5 more roots (21 total >= 21)
+          return {
+            sessions: rootBatch(17, 5),
+            page: { has_more: false, limit: 100 },
+          };
+        default:
+          return { sessions: [], page: { has_more: false, limit: 100 } };
+      }
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(
+      () => useSessionCatalog(ALPHA, { limit: 100 }, true, { minThreads: 10 }),
+      { wrapper }
+    );
+
+    // Auto-fills through c3 until at least 10 top-level threads are loaded, then stops.
+    await waitFor(() => expect(result.current.sessions).toHaveLength(22));
+    expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(3);
+    expect(result.current.hasMore).toBe(true);
+
+    // Explicit loadMore targets 11 + 10 = 21 roots; c4 loads 5 roots, c5 fails and stops looping.
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.sessions).toHaveLength(32);
+    expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(5);
+
+    // Explicit retry resumes the failed continuation page without dropping loaded rows.
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.sessions).toHaveLength(42));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.hasMore).toBe(false);
+    expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(6);
+  });
+
   it("Should retain search rows without reusing another workspace or fetching unused facets", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.mocked(fetchSessionCatalogPage).mockResolvedValueOnce({
@@ -868,9 +991,8 @@ describe("bounded session catalog", () => {
     rerender({ workspace: ALPHA, search: "changed" });
     expect(result.current.sessions[0]?.id).toBe("sess-original");
     expect(result.current.paging).toBe(true);
-    expect(result.current.next).toBe(false);
-    expect(result.current.previous).toBe(false);
-    act(() => result.current.nextPage());
+    expect(result.current.hasMore).toBe(false);
+    act(() => result.current.loadMore());
     expect(fetchSessionCatalogPage).toHaveBeenCalledTimes(2);
     rerender({ workspace: BETA, search: "changed" });
     expect(result.current.sessions).toEqual([]);

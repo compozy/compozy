@@ -139,7 +139,7 @@ function archivedSession(id: string, title: string, parentId?: string): SessionP
   };
 }
 
-const ARCHIVED_PAGE = Array.from({ length: 8 }, (_, index) => {
+const ARCHIVED_PAGE = Array.from({ length: 10 }, (_, index) => {
   const id = `session-archived-${index}`;
   const root = archivedSession(id, `Archived slice ${index + 1}`);
   return index % 2 === 0 ? [root, archivedSession(`${id}-child`, "Port the worker", id)] : [root];
@@ -207,18 +207,22 @@ function catalogHandler(failWorkspace?: string, hasMore = false) {
       return HttpResponse.json({ error: "unreachable" }, { status: 503 });
     }
     const profile = url.searchParams.get("profile");
+    const cursor = url.searchParams.get("cursor");
     const rows = hasMore ? ARCHIVED_PAGE : STORY_SESSIONS;
     const sessions = rows.filter(row => {
       if (selector && row.workspace_id !== (selector === "@user" ? "" : selector)) return false;
       return !profile || row.profile_name === profile;
     });
+    const more = hasMore && !cursor;
     return HttpResponse.json({
-      sessions,
+      sessions: cursor
+        ? sessions.map(row => ({ ...row, id: `${row.id}-more`, name: `${row.name} (older)` }))
+        : sessions,
       page: {
-        has_more: hasMore,
+        has_more: more,
         limit: 100,
         total: hasMore ? sessions.length * 2 : sessions.length,
-        ...(hasMore ? { next_cursor: "story-page-2" } : {}),
+        ...(more ? { next_cursor: "story-page-2" } : {}),
       },
     });
   });
@@ -268,7 +272,7 @@ function storyView(state: CatalogState): SessionListViewModel {
         ...view,
         shelf: "archive",
         layout: ARCHIVED_LAYOUT,
-        catalog: sessionListCatalogFixture({ sessions: ARCHIVED_PAGE, next: true }),
+        catalog: sessionListCatalogFixture({ sessions: ARCHIVED_PAGE, hasMore: true }),
       };
     case "grouped-paged":
       return {
@@ -403,20 +407,20 @@ export const ScopedProfileEmpty: Story = {
   args: { state: "empty-scoped" },
 };
 
-/** A long Archived page keeps Next sessions on its own line after the last row (#1724). */
+/** A long Archived page keeps Load more on its own line after the last row (#1724). */
 export const ArchivedPaged: Story = {
   args: { state: "archived-paged" },
   play: async ({ canvasElement }) => {
-    within(canvasElement).getByRole("button", { name: "Next sessions" }).scrollIntoView();
+    within(canvasElement).getByRole("button", { name: "Load more" }).scrollIntoView();
   },
 };
 
-/** Grouped by project with a next page: a check that grouped mode keeps its pager below the rows (#1724 never affected it). */
+/** Grouped by project with more sessions: a check that grouped mode keeps Load more below the rows (#1724 never affected it). */
 export const GroupedPaged: Story = {
   args: { state: "grouped-paged" },
   parameters: storybookMswParameters({ session: [catalogHandler(undefined, true)] }),
   play: async ({ canvasElement }) => {
-    const next = await within(canvasElement).findByRole("button", { name: "Next sessions" });
-    next.scrollIntoView();
+    const more = await within(canvasElement).findByRole("button", { name: "Load more" });
+    more.scrollIntoView();
   },
 };

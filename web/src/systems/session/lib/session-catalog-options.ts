@@ -31,11 +31,6 @@ function sessionFromCatalogPage(page: Partial<OwnedCatalogPage> | undefined, id:
   return page?.sessions?.find(row => row.id === id) ?? page?.ancestors?.find(row => row.id === id);
 }
 
-export interface SessionCatalogCursor {
-  cursor?: string;
-  previous: (string | undefined)[];
-}
-
 /** Live refresh interval for remote facets and visible remote pages (Q-C). */
 export const REMOTE_SESSION_REFETCH_MS = 15_000;
 
@@ -52,25 +47,15 @@ export function sessionCatalogOptions(
   return infiniteQueryOptions({
     queryKey: keys.catalogPage(normalized),
     queryFn: async ({ pageParam, signal }): Promise<OwnedCatalogPage> => {
+      const request = pageParam ? { ...normalized, cursor: pageParam } : normalized;
       const page = remote
-        ? await fetchSessionCatalogPage(
-            { ...normalized, cursor: pageParam.cursor },
-            signal,
-            computerId
-          )
-        : await fetchSessionCatalogPage({ ...normalized, cursor: pageParam.cursor }, signal);
+        ? await fetchSessionCatalogPage(request, signal, computerId)
+        : await fetchSessionCatalogPage(request, signal);
       return remote ? catalogPageForComputer(page, computerId) : page;
     },
-    initialPageParam: { previous: [] } as SessionCatalogCursor,
-    getNextPageParam: (page, _pages, current) =>
-      page.page.has_more && page.page.next_cursor
-        ? { cursor: page.page.next_cursor, previous: [...current.previous, current.cursor] }
-        : undefined,
-    getPreviousPageParam: (_page, _pages, current) =>
-      current.previous.length > 0
-        ? { cursor: current.previous.at(-1), previous: current.previous.slice(0, -1) }
-        : undefined,
-    maxPages: 1,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: page =>
+      page.page.has_more && page.page.next_cursor ? page.page.next_cursor : undefined,
     staleTime: 5_000,
     ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
     refetchOnWindowFocus: false,
@@ -178,9 +163,9 @@ export const SESSION_BOARD_REFETCH_MS = 60_000;
 
 /**
  * One board column (or the Archive bar): the catalog filtered by the daemon's
- * `board_column` before pagination. "Load more" accumulates pages, so unlike the
- * list there is no `maxPages`. The key sits under the workspace list family, so
- * the catalog stream's wake re-reads it like every other catalog read.
+ * `board_column` before pagination. "Load more" accumulates pages without a
+ * `maxPages` cap. The key sits under the workspace list family, so the catalog
+ * stream's wake re-reads it like every other catalog read.
  */
 export function sessionBoardPageOptions(
   filters: SessionListFilters,

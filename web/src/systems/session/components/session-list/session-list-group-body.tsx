@@ -284,7 +284,7 @@ function SessionListPairGroupContent({
   const groupSelection = use(SessionListGroupSelectionContext);
   const { computerId, readOnly } = pairGroupReadTarget(group, view);
   const select = (session: SessionListTarget) => {
-    if (partitions || !catalog.paging) {
+    if (partitions || !catalog.placeholder) {
       props.onSelectSession(isRemoteComputerId(computerId) ? { ...session, computerId } : session);
     }
   };
@@ -418,36 +418,36 @@ function GroupThreads({
   );
 }
 
-/** A failed refresh over loaded rows, and the group's own previous/next paging. */
+/** A failed refresh/continuation over loaded rows, and the group's own Load more footer. */
 function GroupPager({ catalog }: { catalog: GroupCatalog }) {
+  const showRetry = catalog.failed && catalog.sessions.length > 0;
   return (
     <>
-      {catalog.failed && catalog.sessions.length > 0 ? (
+      {showRetry ? (
         <GroupNote>
-          Couldn’t refresh sessions{" "}
-          <Button variant="ghost" size="sm" onClick={catalog.retry}>
+          {catalog.loadMoreFailed ? "Couldn’t load more sessions" : "Couldn’t refresh sessions"}{" "}
+          <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
             Retry
           </Button>
         </GroupNote>
       ) : null}
-      {catalog.paging || catalog.previous || catalog.next ? (
+      {catalog.paging || (catalog.hasMore && !showRetry) ? (
         <GroupNote>
-          {catalog.paging ? <span role="status">Loading sessions…</span> : null}
-          {catalog.previous ? (
+          {catalog.hasMore && !showRetry ? (
             <Button
+              type="button"
               variant="ghost"
               size="sm"
-              disabled={catalog.paging}
-              onClick={catalog.previousPage}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              aria-disabled={catalog.paging || undefined}
+              onClick={() => {
+                if (!catalog.paging) catalog.loadMore();
+              }}
             >
-              Previous sessions
+              Load more
             </Button>
           ) : null}
-          {catalog.next ? (
-            <Button variant="ghost" size="sm" disabled={catalog.paging} onClick={catalog.nextPage}>
-              Next sessions
-            </Button>
-          ) : null}
+          {catalog.paging ? <span role="status">Loading sessions…</span> : null}
         </GroupNote>
       ) : null}
     </>

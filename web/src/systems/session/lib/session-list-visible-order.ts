@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { SessionFolderPayload, SessionListFilters, SessionPayload } from "../types";
+import { sessionCatalogPagesRows } from "./session-catalog-ancestors";
 import { sessionCatalogOptions, sessionFoldersOptions } from "./session-catalog-options";
 import {
   pendingSessionLayoutEdit,
@@ -102,8 +103,8 @@ function readGroupPages(
     group.lens
   );
   if (!readFolders?.length) {
-    const page = input.queryClient.getQueryData(sessionCatalogOptions(filters).queryKey)?.pages[0];
-    return { key: group.key, folders, sessions: page?.sessions ?? [] };
+    const pages = input.queryClient.getQueryData(sessionCatalogOptions(filters).queryKey)?.pages;
+    return { key: group.key, folders, sessions: sessionCatalogPagesRows(pages) };
   }
   const filtering = Boolean(filters.q?.trim());
   const folderIds = readFolders.flatMap(folder =>
@@ -111,8 +112,8 @@ function readGroupPages(
   );
   const entries = [SESSION_LIST_ROOT_FOLDER, ...folderIds].map(folder => {
     const options = sessionListPartitionOptions(filters, folder, false);
-    const page = input.queryClient.getQueryData(options.queryKey)?.pages[0];
-    return [folder, { sessions: page?.sessions ?? [] }] as const;
+    const pages = input.queryClient.getQueryData(options.queryKey)?.pages;
+    return [folder, { sessions: sessionCatalogPagesRows(pages) }] as const;
   });
   return {
     key: group.key,
