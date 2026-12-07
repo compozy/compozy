@@ -5,21 +5,83 @@ import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
 
 import { reorderPinnedSessions } from "../adapters/session-folders-api";
 import { sessionKeys } from "../lib/query-keys";
-import { applySessionSlotOrder } from "../lib/session-folders";
+import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
+import {
+  applySessionSlotOrder,
+  MAX_SESSION_LAYOUT_ORDER,
+  patchCatalogPages,
+  pinnedReorderBatches,
+} from "../lib/session-folders";
 import type { SessionListPair } from "../lib/session-list-groups";
-import type { SessionCatalogPageResponse } from "../types";
+import type { SessionCatalogPageResponse, SessionPayload } from "../types";
 
 type CatalogEnvelope = InfiniteData<SessionCatalogPageResponse>;
 
+interface PinnedReorderVariables {
+  sessionIds: readonly string[];
+  batches: readonly (readonly string[])[];
+}
+
+function extractOrderedIds(
+  sessions: readonly SessionPayload[],
+  wanted: ReadonlySet<string>
+): string[] {
+  const ids: string[] = [];
+  for (const session of sessions) {
+    if (wanted.has(session.id)) ids.push(session.id);
+  }
+  return ids;
+}
+
+function activePinnedOrder(
+  queryClient: ReturnType<typeof useQueryClient>,
+  catalogPrefix: readonly unknown[],
+  sessionIds: readonly string[],
+  currentSessions?: readonly SessionPayload[]
+): string[] | null {
+  const wanted = new Set(sessionIds);
+  if (wanted.size !== sessionIds.length) return null;
+  if (currentSessions) {
+    const visible = extractOrderedIds(currentSessions, wanted);
+    if (visible.length === sessionIds.length) return visible;
+  }
+  for (const queryType of ["active", "all"] as const) {
+    for (const [key, envelope] of queryClient.getQueriesData<CatalogEnvelope>({
+      queryKey: catalogPrefix,
+      type: queryType,
+    })) {
+      if (!envelope || (key.at(-1) as { sort?: string } | undefined)?.sort !== "pinned") continue;
+      const before = extractOrderedIds(sessionCatalogPagesRows(envelope.pages), wanted);
+      if (before.length === sessionIds.length) return before;
+    }
+  }
+  return null;
+}
+
+function resolvePinnedReorderBatches(
+  queryClient: ReturnType<typeof useQueryClient>,
+  catalogPrefix: readonly unknown[],
+  sessionIds: readonly string[],
+  currentSessions?: readonly SessionPayload[]
+): string[][] {
+  if (sessionIds.length === 0) return [];
+  if (sessionIds.length <= MAX_SESSION_LAYOUT_ORDER) return [[...sessionIds]];
+  const before = activePinnedOrder(queryClient, catalogPrefix, sessionIds, currentSessions);
+  if (before) return pinnedReorderBatches(before, sessionIds, MAX_SESSION_LAYOUT_ORDER);
+  return [[...sessionIds]];
+}
+
 /**
  * Manual order of the Pinned section for one (computer, workspace, profile) pair, the scope its
- * writes are authorized in. A reorder patches every served Pinned page at once, restores the ones
- * still showing the patch when the daemon refuses, and rereads the workspace's lists either way.
- * Absent (`undefined`) without a pair: an aggregate list shows pins of several pairs and offers no
- * reorder.
+ * writes are authorized in. A reorder patches every served Pinned envelope across all accumulated
+ * pages at once, sends only the changed slots in batches within `MAX_SESSION_LAYOUT_ORDER`,
+ * restores the ones still showing the patch when the daemon refuses, and rereads the workspace's
+ * lists either way. Absent (`undefined`) without a pair: an aggregate list shows pins of several
+ * pairs and offers no reorder.
  */
 export function useSessionPinnedOrder(
-  pair: SessionListPair | null
+  pair: SessionListPair | null,
+  currentSessions?: readonly SessionPayload[]
 ): ((sessionIds: readonly string[]) => void) | undefined {
   const queryClient = useQueryClient();
   const computerId = normalizeComputerId(pair?.computerId);
@@ -35,19 +97,25 @@ export function useSessionPinnedOrder(
         ? `session-layout:${computerId}:${workspaceId}:${profile.trim()}`
         : `session-layout:${workspaceId}:${profile.trim()}`,
     },
-    mutationFn: (sessionIds: readonly string[]) =>
-      remote
-        ? reorderPinnedSessions(
-            { workspaceId, profile: profile || undefined },
-            sessionIds,
-            computerId
-          )
-        : reorderPinnedSessions({ workspaceId, profile: profile || undefined }, sessionIds),
-    onMutate: async (sessionIds: readonly string[]) => {
+    mutationFn: ({ batches }: PinnedReorderVariables) =>
+      batches.reduce<Promise<unknown>>(
+        (chain, batch) =>
+          chain.then(() =>
+            remote
+              ? reorderPinnedSessions(
+                  { workspaceId, profile: profile || undefined },
+                  batch,
+                  computerId
+                )
+              : reorderPinnedSessions({ workspaceId, profile: profile || undefined }, batch)
+          ),
+        Promise.resolve()
+      ),
+    onMutate: async ({ sessionIds }: PinnedReorderVariables) => {
       await queryClient.cancelQueries({ queryKey: keys.workspaceLists(workspaceId) });
       const previous = queryClient.getQueriesData<CatalogEnvelope>({ queryKey: catalogPrefix });
-      // Each patched page with what it held and what the patch wrote, so a failure restores only
-      // pages still showing the patch and keeps any newer read.
+      // Each patched envelope with what it held and what the patch wrote, so a failure restores
+      // only envelopes still showing the patch and keeps any newer read.
       const patched: Array<{
         key: readonly unknown[];
         before: CatalogEnvelope;
@@ -57,10 +125,9 @@ export function useSessionPinnedOrder(
         if (!envelope || (key.at(-1) as { sort?: string } | undefined)?.sort !== "pinned") continue;
         const written: CatalogEnvelope = {
           ...envelope,
-          pages: envelope.pages.map(page => ({
-            ...page,
-            sessions: applySessionSlotOrder(page.sessions, sessionIds),
-          })),
+          pages: patchCatalogPages(envelope.pages, sessions =>
+            applySessionSlotOrder(sessions, sessionIds)
+          ),
         };
         // The cache may structurally share the patch, so compare against what it actually holds.
         const held = queryClient.setQueryData<CatalogEnvelope>(key, written);
@@ -68,7 +135,7 @@ export function useSessionPinnedOrder(
       }
       return { patched };
     },
-    onError: (error, _sessionIds, context) => {
+    onError: (error, _variables, context) => {
       for (const { key, before, written } of context?.patched ?? []) {
         if (queryClient.getQueryData<CatalogEnvelope>(key) === written) {
           queryClient.setQueryData<CatalogEnvelope>(key, before);
@@ -81,5 +148,14 @@ export function useSessionPinnedOrder(
     onSettled: () => queryClient.invalidateQueries({ queryKey: keys.workspaceLists(workspaceId) }),
   });
   if (pair === null) return undefined;
-  return sessionIds => mutation.mutate(sessionIds);
+  return sessionIds => {
+    const batches = resolvePinnedReorderBatches(
+      queryClient,
+      catalogPrefix,
+      sessionIds,
+      currentSessions
+    );
+    if (batches.length === 0) return;
+    mutation.mutate({ sessionIds, batches });
+  };
 }

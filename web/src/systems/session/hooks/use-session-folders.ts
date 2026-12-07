@@ -27,6 +27,7 @@ import {
   applySessionMove,
   applySessionOrder,
   applySessionsMovedFirst,
+  patchCatalogPages,
   shiftId,
 } from "../lib/session-folders";
 import {
@@ -118,7 +119,7 @@ export function useSessionFolders(options: {
       const manual = filters?.sort === "manual";
       queryClient.setQueryData<CatalogEnvelope>(key, {
         ...envelope,
-        pages: envelope.pages.map(page => ({ ...page, sessions: update(page.sessions, manual) })),
+        pages: patchCatalogPages(envelope.pages, sessions => update(sessions, manual)),
       });
     }
   };

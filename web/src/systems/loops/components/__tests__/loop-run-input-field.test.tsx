@@ -226,20 +226,10 @@ describe("Loop session reference paging", () => {
         </LoopInputCatalogBoundary>
       </QueryClientProvider>
     );
-    const rendered = render(view(""));
+    const rendered = render(view("sess-old"));
     await waitFor(() =>
       expect(requests.filter(url => url.pathname === "/api/sessions")).toHaveLength(1)
     );
-    fireEvent.click(screen.getByTestId("loop-run-field-input-session"));
-    await screen.findByRole("option", { name: /Recent session/ });
-    expect(requests.some(url => url.searchParams.has("cursor"))).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    fireEvent.click(await screen.findByRole("option", { name: /Older reviewed session/ }));
-    expect(onChange).toHaveBeenCalledWith("sess-old");
-    rendered.rerender(view("sess-old"));
-    fireEvent.click(screen.getByTestId("loop-run-field-input-session"));
-    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
-    await screen.findByRole("option", { name: /Recent session/ });
     await waitFor(() =>
       expect(screen.getByTestId("loop-run-field-input-session")).toHaveTextContent(
         "Older reviewed session"
@@ -249,6 +239,17 @@ describe("Loop session reference paging", () => {
     expect(
       requests.find(url => url.pathname === "/api/sessions/sess-old")?.searchParams.get("profile")
     ).toBe("default");
+    rendered.rerender(view(""));
+    fireEvent.click(screen.getByTestId("loop-run-field-input-session"));
+    await screen.findByRole("option", { name: /Recent session/ });
+    expect(requests.some(url => url.searchParams.has("cursor"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Older reviewed session/ }));
+    expect(onChange).toHaveBeenCalledWith("sess-old");
+    rendered.rerender(view("sess-old"));
+    fireEvent.click(screen.getByTestId("loop-run-field-input-session"));
+    await screen.findByRole("option", { name: /Recent session/ });
+    expect(screen.getByRole("option", { name: /Older reviewed session/ })).toBeInTheDocument();
     // Remote search coalesces a typing burst while the input remains immediate.
     const searchInput = screen.getByRole("combobox", { name: "Search sessions" });
     fireEvent.change(searchInput, { target: { value: "rev" } });
@@ -262,16 +263,18 @@ describe("Loop session reference paging", () => {
     expect(
       requests.some(url => url.pathname === "/api/sessions" && url.searchParams.has("q"))
     ).toBe(false);
+    await waitFor(() =>
+      expect(
+        requests.some(
+          url =>
+            url.pathname === "/api/sessions" &&
+            url.searchParams.get("q") === "reviewer" &&
+            url.searchParams.get("search_fields") === "title_agent" &&
+            !url.searchParams.has("cursor")
+        )
+      ).toBe(true)
+    );
     await screen.findByRole("option", { name: /Older reviewed session/ });
-    expect(
-      requests.some(
-        url =>
-          url.pathname === "/api/sessions" &&
-          url.searchParams.get("q") === "reviewer" &&
-          url.searchParams.get("search_fields") === "title_agent" &&
-          !url.searchParams.has("cursor")
-      )
-    ).toBe(true);
     expect(requests.some(url => url.searchParams.get("q") === "rev")).toBe(false);
     expect(requests.some(url => url.pathname === "/api/sessions/facets")).toBe(false);
     expect(

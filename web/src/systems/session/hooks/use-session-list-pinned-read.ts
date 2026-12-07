@@ -18,10 +18,10 @@ export interface SessionListPinnedRead {
   /** More pins than one page of the read holds. */
   more: boolean;
   retry: () => void;
-  /** The read's own paging (by pin), independent of the list's pages. */
+  /** The read's own load-more continuation (by pin), independent of the list's pages. */
   catalog?: Pick<
     ReturnType<typeof useSessionCatalog>,
-    "sessions" | "paging" | "previous" | "next" | "failed" | "previousPage" | "nextPage" | "retry"
+    "sessions" | "paging" | "hasMore" | "failed" | "loadMore" | "retry"
   >;
   partitions?: SessionListPartitions;
   folderOf?: ReadonlyMap<string, string | null>;
@@ -66,14 +66,14 @@ export function useSessionListPinnedRead({
     lens,
     matchedWorkspaceIds,
   });
-  const reorder = useSessionPinnedOrder(allowReorder ? pair : null);
+  const reorder = useSessionPinnedOrder(allowReorder ? pair : null, read.sessions);
   if (!shown) return undefined;
   // While what the list reads under is unresolved, its pins read as loading, never as rows.
   return {
     sessions: pending ? [] : read.sessions,
     loading: read.loading || pending,
     failed: read.failed,
-    more: read.next || read.previous,
+    more: read.hasMore,
     retry: read.retry,
     catalog: read,
     reorder,

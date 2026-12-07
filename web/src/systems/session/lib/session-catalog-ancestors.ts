@@ -31,14 +31,42 @@ export function withCatalogAncestors<Row>(
 
 type CatalogRows = Pick<SessionCatalogPageResponse, "sessions" | "ancestors">;
 
+const EMPTY_CATALOG_ROWS: SessionPayload[] = [];
 const pageRows = new WeakMap<CatalogRows, SessionPayload[]>();
+const pagesRows = new WeakMap<readonly CatalogRows[], SessionPayload[]>();
 
 export function sessionCatalogPageRows(page: CatalogRows | undefined): SessionPayload[] {
-  if (!page) return [];
+  if (!page) return EMPTY_CATALOG_ROWS;
   if (!page.ancestors?.length) return page.sessions;
   const cached = pageRows.get(page);
   if (cached) return cached;
   const rows = withCatalogAncestors(page.sessions, page.ancestors, row => row);
   pageRows.set(page, rows);
+  return rows;
+}
+
+/**
+ * Flatten accumulated catalog pages in order without duplicating rows across
+ * pages. Keeping the first seen entry preserves an ancestor's place in earlier
+ * pages when its own ranked row or later children arrive on subsequent pages.
+ */
+export function sessionCatalogPagesRows(
+  pages: readonly CatalogRows[] | undefined
+): SessionPayload[] {
+  if (!pages?.length) return EMPTY_CATALOG_ROWS;
+  if (pages.length === 1) return sessionCatalogPageRows(pages[0]);
+  const cached = pagesRows.get(pages);
+  if (cached) return cached;
+  const rows: SessionPayload[] = [];
+  const seen = new Set<string>();
+  for (const page of pages) {
+    for (const row of sessionCatalogPageRows(page)) {
+      const key = sessionRowKeyFor(row);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push(row);
+    }
+  }
+  pagesRows.set(pages, rows);
   return rows;
 }
