@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+type PromptRuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+type ProviderModelConfigurationPayload struct {
+	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
+	Fast            *bool   `json:"fast,omitempty"`
+	Thinking        *bool   `json:"thinking,omitempty"`
+}
+
+type ProviderModelListResponse struct {
+	Models []ProviderModelPayload `json:"models"`
+}
+
 type ProviderModelPayload struct {
 	ProviderID             string                              `json:"provider_id"`
 	ModelID                string                              `json:"model_id"`
@@ -123,17 +141,4 @@ type ResourceSnapshotRecord struct {
 	ID    string          `json:"id"`
 	Scope ResourceScope   `json:"scope"`
 	Spec  json.RawMessage `json:"spec"`
-}
-
-type ResourceSource struct {
-	Kind ResourceSourceKind `json:"kind"`
-	ID   string             `json:"id"`
-}
-
-type ResourceSourceKind string
-
-type ResourcesListParams struct {
-	Kind  ResourceKind   `json:"kind,omitempty"`
-	Scope *ResourceScope `json:"scope,omitempty"`
-	Limit int            `json:"limit,omitempty"`
 }
