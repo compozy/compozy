@@ -145,6 +145,9 @@ func (d *Driver) Stop(ctx context.Context, proc *AgentProcess) error {
 	if ctx == nil {
 		return errors.New("acp: context is required")
 	}
+	if proc != nil {
+		defer proc.cleanupDiscardedProbe()
+	}
 	stopCtx, cancel := context.WithTimeout(ctx, d.StopBudget())
 	defer cancel()
 	stopErr := d.stop(stopCtx, proc, false)

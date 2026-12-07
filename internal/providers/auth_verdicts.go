@@ -76,7 +76,7 @@ func (v *AuthVerdicts) Record(
 	if previous, ok := v.entries[name]; ok && previous.startedAt.After(startedAt) {
 		return
 	}
-	fingerprint := authVerdictFingerprint(provider, env)
+	fingerprint := authVerdictFingerprint(providerName, provider, env)
 	if result.State == ProviderAuthStateNeedsLogin &&
 		(v.signedIn[name].After(startedAt) || v.routeSignedIn[name][fingerprint].After(startedAt)) {
 		return
@@ -143,7 +143,7 @@ func (v *AuthVerdicts) RecordSignIn(
 	if name == "" {
 		return
 	}
-	fingerprint := authVerdictFingerprint(provider, env)
+	fingerprint := authVerdictFingerprint(providerName, provider, env)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	proofs := v.routeSignedIn[name]
@@ -174,7 +174,7 @@ func (v *AuthVerdicts) Lookup(
 		return AuthVerdict{}, false
 	}
 	name := strings.TrimSpace(providerName)
-	fingerprint := authVerdictFingerprint(provider, env)
+	fingerprint := authVerdictFingerprint(providerName, provider, env)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	entry, found := v.entries[name]
@@ -194,7 +194,7 @@ func (v *AuthVerdicts) Known(providerName string, provider compozyconfig.Provide
 	if v == nil || provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI {
 		return false
 	}
-	fingerprint := authVerdictFingerprint(provider, env)
+	fingerprint := authVerdictFingerprint(providerName, provider, env)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	entry, found := v.entries[strings.TrimSpace(providerName)]
@@ -225,7 +225,7 @@ func (v *AuthVerdicts) Apply(
 func AuthenticationRouteFingerprint(providerName string, provider compozyconfig.ProviderConfig) string {
 	provider.RuntimeProvider = provider.RuntimeProviderName(providerName)
 	provider.Command = strings.TrimSpace(provider.Command)
-	identity := authVerdictFingerprint(provider, nil)
+	identity := authVerdictFingerprint(providerName, provider, nil)
 	return compozyconfig.CommandFingerprint(strings.Join([]string{
 		provider.Command,
 		string(identity[:]),
@@ -247,13 +247,17 @@ var authVerdictHomeKeys = []string{
 // and carries only runtime fields, so the identity uses the executable's base name and the
 // auth-relevant fields that both the configured and the prepared provider share. Only the hash is
 // stored.
-func authVerdictFingerprint(provider compozyconfig.ProviderConfig, env []string) [32]byte {
+func authVerdictFingerprint(
+	providerName string,
+	provider compozyconfig.ProviderConfig,
+	env []string,
+) [32]byte {
 	parts := []string{
 		string(provider.EffectiveAuthMode()),
 		string(provider.EffectiveEnvPolicy()),
 		string(provider.EffectiveHomePolicy()),
 		string(provider.EffectiveHarness()),
-		strings.TrimSpace(provider.RuntimeProvider),
+		provider.RuntimeProviderName(providerName),
 		strings.TrimSpace(provider.AuthStatusCmd),
 		strings.TrimSpace(provider.AuthACPMethod),
 	}

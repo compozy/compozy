@@ -175,12 +175,12 @@ func TestAuthVerdicts(t *testing.T) {
 	t.Run("Should ignore env outside the auth home keys", func(t *testing.T) {
 		t.Parallel()
 
-		left := authVerdictFingerprint(provider, []string{"HOME=/daemon", "PATH=/a", "TERM=xterm"})
-		right := authVerdictFingerprint(provider, []string{"PATH=/b", "HOME=/daemon"})
+		left := authVerdictFingerprint("acme", provider, []string{"HOME=/daemon", "PATH=/a", "TERM=xterm"})
+		right := authVerdictFingerprint("acme", provider, []string{"PATH=/b", "HOME=/daemon"})
 		if left != right {
 			t.Fatal("fingerprint changed with env outside the auth home keys")
 		}
-		if left == authVerdictFingerprint(provider, []string{"HOME=/daemon", "CODEX_HOME=/codex"}) {
+		if left == authVerdictFingerprint("acme", provider, []string{"HOME=/daemon", "CODEX_HOME=/codex"}) {
 			t.Fatal("fingerprint ignored CODEX_HOME")
 		}
 	})

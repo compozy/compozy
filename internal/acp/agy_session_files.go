@@ -18,6 +18,7 @@ type agyProbeFiles struct {
 	mu         sync.Mutex
 	home       string
 	sessionIDs []string
+	cleaned    bool
 }
 
 func newAgyProbeFiles(opts StartOpts) *agyProbeFiles {
@@ -74,6 +75,10 @@ func (p *AgentProcess) cleanupDiscardedProbe() {
 	f := p.discardedProbe
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.cleaned || len(f.sessionIDs) == 0 {
+		return
+	}
+	f.cleaned = true
 	for _, id := range f.sessionIDs {
 		if err := removeAgyProbeFiles(f.home, id); err != nil {
 			p.logger.Debug(

@@ -2300,10 +2300,10 @@ func TestStartAgySignInProof(t *testing.T) {
 			verdicts := providers.NewAuthVerdicts()
 			observed := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 			h := newHarness(t, WithProviderAuthVerdicts(verdicts), WithNow(func() time.Time { return observed }))
-			provider := compozyconfig.ProviderConfig{
-				Command:  tt.command,
-				AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
-			}
+			provider := compozyconfig.BuiltinProviders()["agy"]
+			provider.Command = tt.command
+			runtimeProvider := provider
+			runtimeProvider.RuntimeProvider = provider.RuntimeProviderName("agy")
 			env := []string{"HOME=" + t.TempDir()}
 			recorded := observed.Add(-time.Minute)
 			if tt.newer {
@@ -2317,15 +2317,15 @@ func TestStartAgySignInProof(t *testing.T) {
 				publish()
 			}
 			opts := acp.StartOpts{
-				ProviderName: "agy", ProviderConfig: &provider,
+				ProviderName: "agy", ProviderConfig: &runtimeProvider,
 				Command: tt.command, Env: env, ResumeSessionID: tt.resume,
 			}
 			if tt.differentHome {
 				opts.Env = []string{"HOME=" + t.TempDir()}
 			}
+			failure := errors.New("start refused")
 			if tt.fail {
 				h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) {
-					failure := errors.New("start refused")
 					if tt.accepted {
 						return nil, acp.WrapAcceptedStart("accepted", failure)
 					}
@@ -2333,8 +2333,13 @@ func TestStartAgySignInProof(t *testing.T) {
 				}
 			}
 			proc, err := h.manager.startAgentProcess(t.Context(), &sessionStartSpec{}, opts)
-			if tt.fail && err == nil {
-				t.Fatal("expected start failure")
+			if tt.fail && !errors.Is(err, failure) {
+				t.Fatalf("start error = %v, want injected refusal", err)
+			}
+			if tt.accepted {
+				if id, ok := acp.AcceptedSessionID(err); !ok || id != "accepted" {
+					t.Fatalf("accepted session marker = %q, %t", id, ok)
+				}
 			}
 			if !tt.fail && err != nil {
 				t.Fatal(err)

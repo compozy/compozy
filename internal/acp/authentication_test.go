@@ -814,3 +814,88 @@ func TestAgyProbeDirectoryHandle(t *testing.T) {
 		}
 	})
 }
+
+// Invariant: forced probe stops remove owned files once, after supervised exit. Owner: ACP lifecycle.
+func TestAgyProbeForcedStopCleanup(t *testing.T) {
+	t.Parallel()
+	t.Run("Should remove files after forced termination", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("native shell fixture requires Unix")
+		}
+		home := t.TempDir()
+		req, _ := authTestRequest(t, "auth_raw_probe_files", home, filepath.Join(t.TempDir(), "record"), "")
+		executable := filepath.Join(t.TempDir(), "agy")
+		if err := os.WriteFile(executable, []byte("#!/bin/sh\nexec "+helperCommand(t)+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		req.Command = fmt.Sprintf("%q acp", executable)
+		opts, err := normalizeAuthStartOpts(req.SessionInspectionRequest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		driver := New()
+		proc, err := driver.launchAgentProcess(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { stopProcess(t, driver, proc) })
+		if _, err := initializeAuthSession(t.Context(), proc, opts.AgentName); err != nil {
+			t.Fatal(err)
+		}
+		if err := createAuthProbeSession(t.Context(), proc, opts.AgentName); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := driver.Stop(ctx, proc); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Stop = %v, want cancellation", err)
+		}
+		for _, relative := range authProbeFilePaths(authProbeSessionID) {
+			if _, err := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", relative)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("probe file remains: %s: %v", relative, err)
+			}
+		}
+		if err := writeAuthProbeFiles(home); err != nil {
+			t.Fatal(err)
+		}
+		proc.cleanupDiscardedProbe()
+		path := filepath.Join(home, ".gemini", "antigravity-cli", "conversations", authProbeSessionID+".db")
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("cleanup ran twice: %v", err)
+		}
+	})
+}
+
+func TestAgyProbeExitedLeaderCleanup(t *testing.T) {
+	t.Parallel()
+	t.Run("Should clean after an exited leader completes supervision", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("process identity fixture requires Unix")
+		}
+		driver := New()
+		original := startHelperProcess(t, driver, "echo_prompt", "", StartOpts{})
+		stopProcess(t, driver, original)
+		home := t.TempDir()
+		if err := writeAuthProbeFiles(home); err != nil {
+			t.Fatal(err)
+		}
+		pending := &AgentProcess{
+			PID: original.PID, StartedAt: original.StartedAt, done: make(chan struct{}), logger: testDiscardLogger(),
+			discardedProbe: &agyProbeFiles{home: home, sessionIDs: []string{authProbeSessionID}},
+		}
+		if err := driver.forceStoppedProcess(pending); err != nil {
+			t.Fatal(err)
+		}
+		pending.cleanupDiscardedProbe()
+		path := filepath.Join(home, ".gemini", "antigravity-cli", "conversations", authProbeSessionID+".db")
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("cleanup preceded supervision: %v", err)
+		}
+		pending.waitForExit(t.Context(), time.Second)
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("probe file remains: %v", err)
+		}
+	})
+}
