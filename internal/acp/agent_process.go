@@ -3,7 +3,6 @@ package acp
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os/exec"
@@ -102,18 +101,13 @@ type AgentProcess struct {
 	permissionTimeout      time.Duration
 	permissionWaitResolver PermissionWaitResolver
 	permissionEventHandler func(AgentEvent, bool)
-	sessionStateHandler    func(AgentEvent) error
+	sessionStateHandler    func(*AgentProcess)
 	idleUpdatesDropped     atomic.Uint64
 	elicitationAsker       ElicitationAsker
 	hostedApprovals        hostedApprovals
 	hostedAnnounced        hostedAnnouncements
 	compozySessionID       string
 	controlTimeout         time.Duration
-
-	sessionStateMu           sync.Mutex
-	pendingSessionState      []json.RawMessage
-	pendingSessionStateBytes int
-	sessionStateRejected     bool
 
 	systemPromptMu       sync.Mutex
 	systemPrompt         string

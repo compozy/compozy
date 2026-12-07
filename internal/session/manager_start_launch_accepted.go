@@ -83,12 +83,6 @@ func (m *Manager) launchAcceptedSessionStart(accepted *acceptedSessionStart) err
 			fmt.Errorf("session: prepare creation identity for %q: %w", spec.sessionID, err),
 		)
 	}
-	if err := m.restoreAdvertisedCommands(ctx, session); err != nil {
-		return startupFailure(
-			"session advertised command restoration failed",
-			fmt.Errorf("session: restore advertised commands for %q: %w", spec.sessionID, err),
-		)
-	}
 
 	accepted.persistFailure = accepted.async || !spec.discardStartFailure
 	startOpts, err := m.launchAcceptedSessionAttempts(accepted, &runtime)

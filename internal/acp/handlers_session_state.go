@@ -9,12 +9,6 @@ import (
 )
 
 func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
-	p.sessionStateMu.Lock()
-	defer p.sessionStateMu.Unlock()
-	return p.handleSessionUpdateLocked(params)
-}
-
-func (p *AgentProcess) handleSessionUpdateLocked(params json.RawMessage) error {
 	var raw wireSessionNotification
 	if err := json.Unmarshal(params, &raw); err != nil {
 		return fmt.Errorf("acp: decode session/update notification: %w", err)
@@ -22,9 +16,6 @@ func (p *AgentProcess) handleSessionUpdateLocked(params json.RawMessage) error {
 	var envelope wireSessionUpdateEnvelope
 	if err := json.Unmarshal(raw.Update, &envelope); err != nil {
 		return fmt.Errorf("acp: decode session/update envelope: %w", err)
-	}
-	if retained, err := p.retainUnboundSessionState(params, raw.SessionID, envelope.SessionUpdate); retained {
-		return err
 	}
 	switch p.routeSessionUpdate(raw.SessionID) {
 	case sessionUpdateRouteFork:
@@ -52,7 +43,7 @@ func (p *AgentProcess) handleSessionUpdateLocked(params json.RawMessage) error {
 		usage := p.validatedUsage(tokenUsageFromUsageUpdate(p.activeTurnID(), update))
 		if !usage.IsZero() {
 			merged := p.mergePromptUsage(usage)
-			return p.emitSessionStateEvent(AgentEvent{
+			return p.emitSessionStateEvent(envelope.SessionUpdate, AgentEvent{
 				Type:      EventTypeUsage,
 				SessionID: string(raw.SessionID),
 				TurnID:    merged.TurnID,
@@ -101,7 +92,7 @@ func (p *AgentProcess) handleSessionUpdateLocked(params json.RawMessage) error {
 		return err
 	}
 	if sessionStateUpdate(envelope.SessionUpdate) {
-		return p.emitSessionStateEvent(event)
+		return p.emitSessionStateEvent(envelope.SessionUpdate, event)
 	}
 	event = p.markToolEventPrechecked(event)
 	if !p.emitPromptEvent(event) {
@@ -146,23 +137,21 @@ func sessionStateUpdate(kind string) bool {
 	}
 }
 
-// Announcements bypass prompt queues to preserve receive order across turn boundaries.
-func (p *AgentProcess) emitSessionStateEvent(event AgentEvent) error {
-	if event.Type != EventTypeAvailableCommands || p.sessionStateHandler == nil {
-		if p.emitPromptEvent(event) || p.sessionStateHandler == nil {
-			return nil
-		}
+func (p *AgentProcess) emitSessionStateEvent(kind string, event AgentEvent) error {
+	if event.Type == EventTypeAvailableCommands {
+		p.storeAdvertisedCommands(acpsdk.SessionId(event.SessionID), event.AvailableCommandSet().Values())
 	}
-	if p.processCtx != nil && p.processCtx.Err() != nil {
+	if p.emitPromptEvent(event) {
 		return nil
 	}
-	event.TurnID = ""
-	if event.Usage != nil {
-		usage := *event.Usage
-		usage.TurnID = ""
-		event.Usage = &usage
+	if event.Type == EventTypeAvailableCommands && p.boundSessionRoute() == acpsdk.SessionId(event.SessionID) {
+		if p.sessionStateHandler != nil {
+			p.sessionStateHandler(p)
+		}
+		return nil
 	}
-	return p.sessionStateHandler(event)
+	p.dropIdleSessionUpdate(kind)
+	return nil
 }
 
 // observeIdleHostedToolCall keeps the hosted approval announcement of a tool call that
@@ -182,22 +171,4 @@ func (p *AgentProcess) dropIdleSessionUpdate(kind string) {
 	dropped := p.idleUpdatesDropped.Add(1)
 	p.usageLogger().Debug("acp: dropped session update without an active prompt",
 		"session_update", redact.ClaimTokens(kind), "provider", p.providerName, "dropped_total", dropped)
-}
-
-func (p *AgentProcess) retainUnboundSessionState(
-	params json.RawMessage, id acpsdk.SessionId, kind string,
-) (bool, error) {
-	if p.sessionStateHandler == nil || !sessionStateUpdate(kind) || p.boundSessionRoute() != "" {
-		return false, nil
-	}
-	if p.sessionStateRejected {
-		p.dropForeignSessionTraffic(id, kind)
-		return true, nil
-	}
-	if len(p.pendingSessionState) >= 128 || len(params) > defaultIngestMaxBytes-p.pendingSessionStateBytes {
-		return true, ErrIngestSaturated
-	}
-	p.pendingSessionState = append(p.pendingSessionState, CloneRawMessage(params))
-	p.pendingSessionStateBytes += len(params)
-	return true, nil
 }

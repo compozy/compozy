@@ -4960,11 +4960,22 @@ func TestAgentCommandsFollowCurrentRuntime(t *testing.T) {
 					return "current context\n\n" + message, nil
 				}),
 			)
+			var advertised sync.Map
+			h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+				proc := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "command-runtime")
+				advertised.Store(proc.handle, []store.SessionAdvertisedCommand{})
+				proc.handle.commandsSnapshotFn = func() ([]store.SessionAdvertisedCommand, bool) {
+					value, exists := advertised.Load(proc.handle)
+					return value.([]store.SessionAdvertisedCommand), exists
+				}
+				return proc, nil
+			}
 			session := createSession(t, h)
 			var calls atomic.Int32
-			h.driver.promptHook = func(_ *fakeProcess, request acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			h.driver.promptHook = func(proc *fakeProcess, request acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 				events := make(chan acp.AgentEvent, 2)
 				if calls.Add(1) == 1 {
+					advertised.Store(proc.handle, []store.SessionAdvertisedCommand{{Name: "context"}})
 					events <- (acp.AgentEvent{Type: acp.EventTypeAvailableCommands, TurnID: request.TurnID, Timestamp: h.manager.now()}).WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "context"}})
 				}
 				events <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: request.TurnID, Timestamp: h.manager.now()}

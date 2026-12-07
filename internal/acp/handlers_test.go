@@ -3736,162 +3736,6 @@ func (p *AgentProcess) beginPrompt(
 	return p.beginPromptState(ctx, turnID, "", 0, trace.SpanContext{}, bufferSize, cancel)
 }
 
-func TestHandleIdleSessionUpdates(t *testing.T) {
-	t.Parallel()
-	for _, kind := range []string{"available_commands_update", "current_mode_update", "config_option_update", "session_info_update", "usage_update"} {
-		t.Run("Should deliver idle "+kind+" without a turn", func(t *testing.T) {
-			t.Parallel()
-			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
-			if err := proc.confirmSessionState("sess-direct"); err != nil {
-				t.Fatal(err)
-			}
-			var events []AgentEvent
-			proc.sessionStateHandler = func(event AgentEvent) error {
-				events = append(events, event)
-				return nil
-			}
-			update := map[string]any{"sessionUpdate": kind}
-			switch kind {
-			case "available_commands_update":
-				update["availableCommands"] = []map[string]any{{"name": "compact", "description": "Compact context"}}
-			case "current_mode_update":
-				update["currentModeId"] = "code"
-			case "config_option_update":
-				update["configOptions"] = []any{}
-			case "session_info_update":
-				update["title"] = "Session title"
-			case "usage_update":
-				update["used"], update["size"] = 0, 1048576
-			}
-			if err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
-				SessionID: "sess-direct", Update: mustMarshalJSON(update),
-			})); err != nil {
-				t.Fatal(err)
-			}
-			if len(events) != 1 || events[0].TurnID != "" || proc.currentPrompt() != nil {
-				t.Fatalf("idle delivery = %#v, want one state event without a turn", events)
-			}
-			if kind == "available_commands_update" && events[0].AvailableCommandSet().Values()[0].Name != "compact" {
-				t.Fatalf("command update = %#v", events[0])
-			}
-			if kind == "usage_update" && (events[0].Usage == nil || events[0].Usage.TurnID != "" ||
-				events[0].Usage.ContextUsed == nil || *events[0].Usage.ContextUsed != 0) {
-				t.Fatalf("usage update = %#v", events[0])
-			}
-		})
-	}
-	t.Run("Should count dropped content without delivering session state", func(t *testing.T) {
-		t.Parallel()
-		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
-		if err := proc.confirmSessionState("sess-direct"); err != nil {
-			t.Fatal(err)
-		}
-		proc.sessionStateHandler = func(event AgentEvent) error {
-			t.Errorf("unexpected state event: %#v", event)
-			return nil
-		}
-		for _, kind := range []string{"agent_message_chunk", "agent_thought_chunk", "user_message_chunk", "tool_call", "tool_call_update"} {
-			if err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
-				SessionID: "sess-direct", Update: mustMarshalJSON(map[string]any{"sessionUpdate": kind}),
-			})); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if got := proc.idleUpdatesDropped.Load(); got != 5 {
-			t.Fatalf("dropped updates = %d, want 5", got)
-		}
-	})
-	t.Run("Should return a failed state delivery", func(t *testing.T) {
-		t.Parallel()
-		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
-		if err := proc.confirmSessionState("sess-direct"); err != nil {
-			t.Fatal(err)
-		}
-		failure := errors.New("state storage failed")
-		proc.sessionStateHandler = func(AgentEvent) error { return failure }
-		err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
-			SessionID: "sess-direct", Update: mustMarshalJSON(map[string]any{
-				"sessionUpdate": "available_commands_update", "availableCommands": []any{},
-			}),
-		}))
-		if !errors.Is(err, failure) {
-			t.Fatalf("delivery error = %v, want %v", err, failure)
-		}
-	})
-}
-
-func TestSessionStateConfirmationAndOrder(t *testing.T) {
-	t.Parallel()
-	t.Run("Should retain only confirmed session advertisements in receive order", func(t *testing.T) {
-		t.Parallel()
-		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
-		var commands []string
-		proc.sessionStateHandler = func(event AgentEvent) error {
-			commands = append(commands, event.AvailableCommandSet().Values()[0].Name)
-			return nil
-		}
-		send := func(id, command string) {
-			t.Helper()
-			if err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
-				SessionID: acpsdk.SessionId(id), Update: mustMarshalJSON(map[string]any{
-					"sessionUpdate":     "available_commands_update",
-					"availableCommands": []map[string]any{{"name": command, "description": command}},
-				}),
-			})); err != nil {
-				t.Fatal(err)
-			}
-		}
-		send("foreign", "wrong")
-		send("confirmed", "first")
-		if len(commands) != 0 {
-			t.Fatalf("unconfirmed commands persisted: %v", commands)
-		}
-		if err := proc.confirmSessionState("confirmed"); err != nil {
-			t.Fatal(err)
-		}
-		active, err := proc.beginPrompt(t.Context(), "turn", 4)
-		if err != nil {
-			t.Fatal(err)
-		}
-		send("confirmed", "during")
-		proc.endPrompt(active)
-		send("confirmed", "after")
-		if !slices.Equal(commands, []string{"first", "during", "after"}) {
-			t.Fatalf("advertisement order = %v", commands)
-		}
-		for event := range active.events {
-			if event.Type == EventTypeAvailableCommands {
-				t.Fatal("advertisement also entered prompt queue")
-			}
-		}
-	})
-	t.Run("Should discard advertisements from a refused attempt", func(t *testing.T) {
-		t.Parallel()
-		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
-		var count int
-		proc.sessionStateHandler = func(AgentEvent) error { count++; return nil }
-		update := mustMarshalJSON(wireSessionNotification{
-			SessionID: "confirmed", Update: mustMarshalJSON(map[string]any{
-				"sessionUpdate": "available_commands_update", "availableCommands": []any{},
-			}),
-		})
-		if err := proc.handleSessionUpdate(update); err != nil {
-			t.Fatal(err)
-		}
-		proc.discardPendingSessionState()
-		if err := proc.handleSessionUpdate(update); err != nil {
-			t.Fatal(err)
-		}
-		proc.beginSessionStateAttempt()
-		if err := proc.confirmSessionState("confirmed"); err != nil {
-			t.Fatal(err)
-		}
-		if count != 0 {
-			t.Fatalf("refused attempt persisted %d advertisements", count)
-		}
-	})
-}
-
 func TestAgyToolResultAdmission(t *testing.T) {
 	t.Parallel()
 	t.Run("Should classify a sparse result after its execute call arrives", func(t *testing.T) {
@@ -3948,4 +3792,78 @@ func TestAgyToolResultAdmission(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAdvertisedCommandSnapshots(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain only the confirmed latest list and preserve the turn stream", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		triggers := 0
+		proc.sessionStateHandler = func(*AgentProcess) { triggers++ }
+		send := func(id, name string) {
+			t.Helper()
+			if err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
+				SessionID: acpsdk.SessionId(id), Update: mustMarshalJSON(map[string]any{
+					"sessionUpdate":     "available_commands_update",
+					"availableCommands": []map[string]any{{"name": name, "description": name}},
+				}),
+			})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 140 {
+			send("confirmed", "old")
+		}
+		send("confirmed", "latest")
+		send("foreign", "wrong")
+		if _, exists := proc.LatestAdvertisedCommands(); exists || triggers != 0 {
+			t.Fatal("unbound list escaped")
+		}
+		proc.bindSessionRoute("confirmed")
+		commands, exists := proc.LatestAdvertisedCommands()
+		if !exists || len(commands) != 1 || commands[0].Name != "latest" {
+			t.Fatalf("confirmed snapshot = %v", commands)
+		}
+		send("foreign", "wrong-after-bind")
+		active, err := proc.beginPrompt(t.Context(), "turn-commands", 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.endPrompt(active)
+		send("confirmed", "during")
+		events := collectEventsUntilCount(t, active.events, 1)
+		if events[0].TurnID != "turn-commands" || events[0].AvailableCommandSet().Values()[0].Name != "during" {
+			t.Fatalf("turn announcement = %#v", events[0])
+		}
+		proc.endPrompt(active)
+		send("confirmed", "idle")
+		commands, _ = proc.LatestAdvertisedCommands()
+		if triggers != 1 || commands[0].Name != "idle" {
+			t.Fatalf("idle snapshot = %v, triggers %d", commands, triggers)
+		}
+	})
+	t.Run("Should drop other idle state events while retaining process side effects", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		proc.bindSessionRoute("sess-direct")
+		proc.sessionStateHandler = func(*AgentProcess) { t.Error("non-command update triggered persistence") }
+		for _, update := range []string{
+			`{"sessionUpdate":"config_option_update","configOptions":[{"id":"mode","name":"Mode","type":"select","currentValue":"plan","options":[{"value":"plan","name":"Plan"},{"value":"code","name":"Code"}]}]}`,
+			`{"sessionUpdate":"current_mode_update","currentModeId":"code"}`,
+			`{"sessionUpdate":"session_info_update","title":"Example"}`,
+			`{"sessionUpdate":"usage_update","used":0,"size":1048576}`,
+		} {
+			if err := proc.handleSessionUpdate(json.RawMessage(`{"sessionId":"sess-direct","update":` + update + `}`)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if proc.idleUpdatesDropped.Load() != 4 {
+			t.Fatal("idle state drops were not counted")
+		}
+		options := proc.CapsSnapshot().ConfigOptions
+		if len(options) != 1 || options[0].CurrentValueID != "code" {
+			t.Fatalf("process options = %#v", options)
+		}
+	})
 }

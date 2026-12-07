@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -631,85 +632,19 @@ func TestResolveCompactionCommand(t *testing.T) {
 	}
 }
 
-func TestSessionIdleAdvertisedCommands(t *testing.T) {
+func TestTurnUsageProjection(t *testing.T) {
 	t.Parallel()
-	t.Run("Should persist advertisements before and after binding without a turn", func(t *testing.T) {
-		t.Parallel()
-		h := newHarness(t)
-		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-		advertisement := acp.AgentEvent{Type: acp.EventTypeAvailableCommands, Timestamp: at}.
-			WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "compact"}})
-		h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
-			if err := opts.SessionStateHandler(advertisement); err != nil {
-				return nil, err
-			}
-			return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "native-id"), nil
-		}
-		target := createSession(t, h)
-		if commands := target.Info().AdvertisedCommands; len(commands) != 1 || commands[0].Name != "compact" {
-			t.Fatalf("commands after binding = %#v", commands)
-		}
-		if meta := readMeta(t, target.MetaPath()); len(meta.AdvertisedCommands) != 1 {
-			t.Fatalf("persisted commands = %#v", meta.AdvertisedCommands)
-		}
-		update := advertisement.WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "plan"}})
-		if err := h.driver.startCalls[0].SessionStateHandler(update); err != nil {
-			t.Fatal(err)
-		}
-		if commands := target.Info().AdvertisedCommands; len(commands) != 1 || commands[0].Name != "plan" {
-			t.Fatalf("commands after idle update = %#v", commands)
-		}
-		if err := h.manager.Stop(t.Context(), target.ID); err != nil {
-			t.Fatal(err)
-		}
-		h.driver.startHook = nil
-		resumed, err := h.manager.Resume(t.Context(), target.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if commands := resumed.Info().AdvertisedCommands; len(commands) != 1 || commands[0].Name != "plan" {
-			t.Fatalf("restored commands after binding = %#v", commands)
-		}
-		if err := h.driver.startCalls[len(h.driver.startCalls)-1].SessionStateHandler(advertisement.WithAvailableCommands(nil)); err != nil {
-			t.Fatal(err)
-		}
-		if commands := resumed.Info().AdvertisedCommands; len(commands) != 0 {
-			t.Fatalf("empty replacement did not clear commands: %#v", commands)
-		}
-		rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeAvailableCommands})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(rows) != 3 {
-			t.Fatalf("advertisement rows = %d, want 3", len(rows))
-		}
-		for _, row := range rows {
-			if row.TurnID != "" {
-				t.Fatalf("state update created a turn: %#v", row)
-			}
-		}
-	})
-}
-
-func TestIdleUsageProjection(t *testing.T) {
-	t.Parallel()
-	t.Run("Should retain idle usage without writing a turn projection", func(t *testing.T) {
+	t.Run("Should skip turn projections when usage has no turn", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		target := createSession(t, h)
 		probe := &idleUsageRecorder{EventRecorder: target.recorderHandle()}
 		target.setRecorder(probe)
 		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-		if err := h.manager.sessionStateHandler(target)(acp.AgentEvent{
+		h.manager.recordPromptTokenUsageProjection(t.Context(), target, probe, acp.AgentEvent{
 			Type: acp.EventTypeUsage, Timestamp: at,
 			Usage: &acp.TokenUsage{ContextUsed: new(int64(0)), ContextSize: new(int64(1048576)), Timestamp: at},
-		}); err != nil {
-			t.Fatal(err)
-		}
-		rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeUsage})
-		if err != nil || len(rows) != 1 || rows[0].TurnID != "" {
-			t.Fatalf("idle usage rows = %#v, error %v", rows, err)
-		}
+		})
 		if probe.writes != 0 {
 			t.Fatalf("idle usage wrote %d turn projections", probe.writes)
 		}
@@ -731,4 +666,108 @@ type idleUsageRecorder struct {
 func (r *idleUsageRecorder) RecordTokenUsage(ctx context.Context, usage store.TokenUsage) error {
 	r.writes++
 	return r.EventRecorder.RecordTokenUsage(ctx, usage)
+}
+
+func TestLatestProcessAdvertisements(t *testing.T) {
+	t.Parallel()
+	t.Run("Should apply idle snapshots without events and reject stale process triggers", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		var latest atomic.Pointer[[]store.SessionAdvertisedCommand]
+		latest.Store(new([]store.SessionAdvertisedCommand{{Name: "initial"}}))
+		source := &acp.AgentProcess{}
+		h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+			proc := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "current-native")
+			proc.handle.native = source
+			proc.handle.commandsSnapshotFn = func() ([]store.SessionAdvertisedCommand, bool) {
+				return store.CloneSessionAdvertisedCommands(*latest.Load()), true
+			}
+			return proc, nil
+		}
+		target := createSession(t, h)
+		proc := target.processHandle()
+		if target.Info().AdvertisedCommands[0].Name != "initial" {
+			t.Fatal("bind omitted latest snapshot")
+		}
+		catalog, cancel, err := h.manager.SubscribeSessionCatalogEvents(t.Context(),
+			CatalogScope{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		latest.Store(new([]store.SessionAdvertisedCommand{{Name: "idle"}}))
+		target.mu.Lock()
+		h.manager.sessionStateHandler(target)(source)
+		target.mu.Unlock()
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if target.Info().AdvertisedCommands[0].Name != "idle" {
+			t.Fatal("idle snapshot did not apply")
+		}
+		if readMeta(t, target.MetaPath()).AdvertisedCommands[0].Name != "idle" {
+			t.Fatal("idle snapshot was not persisted")
+		}
+		select {
+		case <-catalog:
+		default:
+			t.Fatal("idle snapshot was not published")
+		}
+		rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeAvailableCommands})
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("idle transcript rows = %v, error %v", rows, err)
+		}
+		originalPath := target.MetaPath()
+		target.mu.Lock()
+		target.metaPath = t.TempDir()
+		target.mu.Unlock()
+		if err := h.manager.applyLatestAdvertisedCommands(target, proc); err != nil {
+			t.Fatalf("identical announcement attempted a write: %v", err)
+		}
+		err = h.manager.persistAdvertisedCommandsFromEvent(t.Context(), target,
+			acp.AgentEvent{Type: acp.EventTypeAvailableCommands, SessionID: proc.SessionID}.
+				WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "stale"}}))
+		target.mu.Lock()
+		target.metaPath = originalPath
+		target.mu.Unlock()
+		if err != nil {
+			t.Fatalf("equal latest snapshot attempted a write: %v", err)
+		}
+		if target.Info().AdvertisedCommands[0].Name != "idle" {
+			t.Fatal("late event replaced latest snapshot")
+		}
+		select {
+		case event := <-catalog:
+			t.Fatalf("duplicate catalog event: %#v", event)
+		default:
+		}
+		candidate := NewAgentProcess(AgentProcessOptions{SessionID: "candidate-native",
+			LatestAdvertisedCommands: func() ([]store.SessionAdvertisedCommand, bool) {
+				return []store.SessionAdvertisedCommand{{Name: "candidate"}}, true
+			},
+		})
+		if err := h.manager.applyLatestAdvertisedCommands(target, candidate); err != nil {
+			t.Fatal(err)
+		}
+		if target.Info().AdvertisedCommands[0].Name != "idle" {
+			t.Fatal("uncommitted candidate replaced commands")
+		}
+		selection := target.Info().EffectiveRuntime()
+		target.completeRuntimeTransition(candidate, selection, RuntimeTransitionProcessReplacement, h.manager.now())
+		defer target.completeRuntimeTransition(proc, selection, RuntimeTransitionProcessReplacement, h.manager.now())
+		if err := h.manager.persistSessionMetadataOnly(target); err != nil {
+			t.Fatal(err)
+		}
+		if readMeta(t, target.MetaPath()).AdvertisedCommands[0].Name != "candidate" {
+			t.Fatal("committed snapshot was not persisted")
+		}
+		latest.Store(new([]store.SessionAdvertisedCommand{{Name: "superseded"}}))
+		h.manager.sessionStateHandler(target)(source)
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if target.Info().AdvertisedCommands[0].Name != "candidate" {
+			t.Fatal("superseded process replaced commands")
+		}
+	})
 }

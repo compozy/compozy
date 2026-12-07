@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // sessionUpdateRoute is the destination of one inbound ACP notification or
@@ -33,6 +34,7 @@ type sessionRouter struct {
 	fork           *forkCapture
 	foreignLogged  map[acpsdk.SessionId]struct{}
 	foreignDropped uint64
+	commands       map[acpsdk.SessionId][]store.SessionAdvertisedCommand
 }
 
 // forkCapture collects notifications for non-bound ids while a session/fork
@@ -49,38 +51,11 @@ func (p *AgentProcess) bindSessionRoute(id acpsdk.SessionId) {
 	p.sessionRoutes.mu.Lock()
 	defer p.sessionRoutes.mu.Unlock()
 	p.sessionRoutes.bound = id
-}
-
-func (p *AgentProcess) confirmSessionState(id acpsdk.SessionId) error {
-	if p == nil {
-		return nil
-	}
-	p.sessionStateMu.Lock()
-	defer p.sessionStateMu.Unlock()
-	p.bindSessionRoute(id)
-	pending := p.pendingSessionState
-	p.pendingSessionState = nil
-	p.pendingSessionStateBytes = 0
-	for _, params := range pending {
-		if err := p.handleSessionUpdateLocked(params); err != nil {
-			return err
+	for key := range p.sessionRoutes.commands {
+		if key != id {
+			delete(p.sessionRoutes.commands, key)
 		}
 	}
-	return nil
-}
-
-func (p *AgentProcess) discardPendingSessionState() {
-	p.sessionStateMu.Lock()
-	defer p.sessionStateMu.Unlock()
-	p.pendingSessionState = nil
-	p.pendingSessionStateBytes = 0
-	p.sessionStateRejected = true
-}
-
-func (p *AgentProcess) beginSessionStateAttempt() {
-	p.sessionStateMu.Lock()
-	defer p.sessionStateMu.Unlock()
-	p.sessionStateRejected = false
 }
 
 func (p *AgentProcess) boundSessionRoute() acpsdk.SessionId {
