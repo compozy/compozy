@@ -35,8 +35,12 @@ func TestDispatchACPAgentHookEventDispatchesToolAndPermissionFamilies(t *testing
 				return nil
 			},
 		}
-		event := acp.AgentEvent{Type: acp.EventTypeToolResult, ToolCallID: "command",
-			Raw: json.RawMessage(`{"sessionUpdate":"tool_call_update","status":"completed","rawOutput":{"exit_code":2}}`),
+		event := acp.AgentEvent{
+			Type:       acp.EventTypeToolResult,
+			ToolCallID: "command",
+			Raw: json.RawMessage(
+				`{"sessionUpdate":"tool_call_update","status":"completed","rawOutput":{"exit_code":2}}`,
+			),
 		}.WithTool("Bash", nil, true).WithProviderToolMetadata("", "Bash", "failed")
 		dispatchACPAgentHookEvent(t.Context(), discardLogger(), runtime, hookspkg.SessionContext{}, event,
 			time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))

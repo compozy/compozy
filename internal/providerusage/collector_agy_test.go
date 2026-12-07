@@ -72,7 +72,9 @@ func agyTestCollector(t *testing.T, url string, keychain KeychainReader, platfor
 func TestAgyCollector(t *testing.T) {
 	t.Run("Should hide unused resets and order Gemini before third party windows", func(t *testing.T) {
 		t.Parallel()
-		keychain := &fakeClaudeKeychain{data: agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour))}
+		keychain := &fakeClaudeKeychain{
+			data: agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour)),
+		}
 		server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/v1internal:loadCodeAssist":
@@ -85,7 +87,11 @@ func TestAgyCollector(t *testing.T) {
  {"bucketId":"3p-5h","window":"5h","remainingFraction":1,"resetTime":"2026-10-21T03:00:00Z"},
  {"bucketId":"gemini-5h","window":"5h","remainingFraction":0.5,"resetTime":"2026-10-21T03:00:00Z"}]}`)
 			case "/v1internal:fetchAvailableModels":
-				writeCollectorResponse(t, w, `{"models":{"gemini-test":{"quotaInfo":{"remainingFraction":1,"resetTime":"2026-10-21T03:00:00Z"}}}}`)
+				writeCollectorResponse(
+					t,
+					w,
+					`{"models":{"gemini-test":{"quotaInfo":{"remainingFraction":1,"resetTime":"2026-10-21T03:00:00Z"}}}}`,
+				)
 			default:
 				t.Errorf("unexpected path: %s", r.URL.Path)
 				w.WriteHeader(http.StatusNotFound)
@@ -93,7 +99,14 @@ func TestAgyCollector(t *testing.T) {
 		})
 		snapshot, err := collectorRun(t, agyTestCollector(t, server.URL, keychain, "darwin"), agyTestTarget(true))
 		requireNoError(t, err)
-		want := []string{"bucket:gemini-5h", "bucket:gemini-weekly", "model:gemini-test", "bucket:3p-5h", "bucket:3p-weekly", "bucket:other"}
+		want := []string{
+			"bucket:gemini-5h",
+			"bucket:gemini-weekly",
+			"model:gemini-test",
+			"bucket:3p-5h",
+			"bucket:3p-weekly",
+			"bucket:other",
+		}
 		requireEqual(t, len(want), len(snapshot.Windows))
 		for index, window := range snapshot.Windows {
 			requireEqual(t, want[index], window.ID)

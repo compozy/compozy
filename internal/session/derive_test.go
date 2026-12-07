@@ -743,11 +743,19 @@ func TestAgyReplaySlashCommands(t *testing.T) {
 	}
 	t.Run("Should protect imported text and tool payloads without changing their source", func(t *testing.T) {
 		t.Parallel()
-		messages := []transcript.Message{{
-			ID: "source", Role: transcript.RoleUser, Content: "/goal\n/compact", Thinking: "Use /plan",
-			ToolInput:  json.RawMessage(`{"text":"/clear","number":9007199254740993}`),
-			ToolResult: &transcript.ToolResult{Content: "/schedule", RawOutput: json.RawMessage(`{"text":"/teamwork"}`)},
-		}}
+		messages := []transcript.Message{
+			{
+				ID:        "source",
+				Role:      transcript.RoleUser,
+				Content:   "/goal\n/compact",
+				Thinking:  "Use /plan",
+				ToolInput: json.RawMessage(`{"text":"/clear","number":9007199254740993}`),
+				ToolResult: &transcript.ToolResult{
+					Content:   "/schedule",
+					RawOutput: json.RawMessage(`{"text":"/teamwork"}`),
+				},
+			},
+		}
 		quoted, err := quoteAgyReplayMessages(messages)
 		if err != nil {
 			t.Fatal(err)

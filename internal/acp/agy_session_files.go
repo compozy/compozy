@@ -76,7 +76,15 @@ func (p *AgentProcess) cleanupDiscardedProbe() {
 	defer f.mu.Unlock()
 	for _, id := range f.sessionIDs {
 		if err := removeAgyProbeFiles(f.home, id); err != nil {
-			p.logger.Debug("acp: discarded probe file cleanup failed", "agent_name", p.AgentName, "session_id", id, "error", err)
+			p.logger.Debug(
+				"acp: discarded probe file cleanup failed",
+				"agent_name",
+				p.AgentName,
+				"session_id",
+				id,
+				"error",
+				err,
+			)
 		}
 	}
 }

@@ -2300,7 +2300,10 @@ func TestStartAgySignInProof(t *testing.T) {
 			verdicts := providers.NewAuthVerdicts()
 			observed := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 			h := newHarness(t, WithProviderAuthVerdicts(verdicts), WithNow(func() time.Time { return observed }))
-			provider := compozyconfig.ProviderConfig{Command: tt.command, AuthMode: compozyconfig.ProviderAuthModeNativeCLI}
+			provider := compozyconfig.ProviderConfig{
+				Command:  tt.command,
+				AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+			}
 			env := []string{"HOME=" + t.TempDir()}
 			recorded := observed.Add(-time.Minute)
 			if tt.newer {

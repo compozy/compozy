@@ -180,7 +180,8 @@ func TestAgyFixtureReplay(t *testing.T) {
 		var steps []acpmock.Step
 		for _, update := range updates {
 			steps = append(steps, acpmock.Step{Kind: acpmock.StepKindDriverControl,
-				DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlWriteRawJSONRPC,
+				DriverControl: &acpmock.DriverControlStep{
+					Action:     acpmock.DriverControlWriteRawJSONRPC,
 					RawJSONRPC: `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"native-session-1","update":` + update + `}}`,
 				}})
 		}

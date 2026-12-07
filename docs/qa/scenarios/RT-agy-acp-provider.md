@@ -441,16 +441,21 @@ the stored events of 10 real `agy` sessions (about 1,900 tool calls).
 12. Usage rows. Open the usage tray with an Antigravity row. Gemini model groups come first. A group
     with no usage shows no reset time.
 
-Automated coverage (2026-12-07): `internal/acp/handlers_test.go` (`TestHandleIdleSessionUpdates`,
-`TestTranslateAgyHostedToolCalls`, `TestTranslateAgyExecuteResults`, `TestTranslateAgyTodoSteps`,
-`TestTranslateAgyEditInput`, `TestTranslateAgyProviderIsolation`, `TestAgyToolResultAdmission`,
-`TestSessionStateConfirmationAndOrder`), `internal/acp/elicitation_test.go`,
+Automated coverage (2026-12-07): `internal/acp/handlers_test.go` (`TestAdvertisedCommandSnapshots`,
+`TestPrebindCommandAdmission`, `TestTranslateAgyHostedToolCalls`, `TestTranslateAgyExecuteResults`,
+`TestTranslateAgyTodoSteps`, `TestTranslateAgyEditInput`, `TestTranslateAgyProviderIsolation`,
+`TestAgyToolResultAdmission`), `internal/acp/elicitation_test.go`,
 `internal/acp/authentication_test.go` (`TestAgyProbeFileCleanup`, `TestAgyProbeFileCleanupBoundaries`,
 `TestAgyProbeCleanupRefusesSymlink`, `TestAgyProbeDirectoryHandle`),
 `internal/transcript/subagent_replay_integration_test.go` (`TestAgyFixtureReplay`),
 `internal/providers/auth_verdicts_test.go` (`TestAuthVerdictsRecordSignIn`),
-`internal/session/session_test.go` (`TestSessionIdleAdvertisedCommands`, `TestIdleUsageProjection`), `internal/session/manager_resume_test.go`
-(`TestResumeReplayNativeAgyCommands`), `internal/session/manager_start_test.go`
-(`TestStartAgySignInProof`), `internal/runtimemcp/read_test.go`, and
+`internal/session/session_test.go` (`TestLatestProcessAdvertisements`,
+`TestProcessBindingAdvertisedCommands`, `TestAdvertisedCommandsPersistence`,
+`TestRuntimeRollbackLatestCommands`, `TestTurnUsageProjection`),
+`internal/session/manager_prompt_contract_test.go` (`TestAgentCommandsFollowCurrentRuntime`),
+`internal/daemon/loop_goal_executor_test.go` (`TestGoalLiveCompactionCommands`),
+`internal/session/manager_resume_test.go` (`TestResumeReplayNativeAgyCommands`),
+`internal/session/manager_start_test.go` (`TestStartAgySignInProof`),
+`internal/runtimemcp/read_test.go`, and
 `internal/providerusage/collector_agy_test.go`.
 

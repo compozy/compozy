@@ -647,7 +647,12 @@ func TestAgyProbeFileCleanup(t *testing.T) {
 			}
 			authPeerGone(t, record)
 			for _, relative := range authProbeFilePaths(authProbeSessionID) {
-				if _, err := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", relative)); !errors.Is(err, os.ErrNotExist) {
+				if _, err := os.Stat(
+					filepath.Join(home, ".gemini", "antigravity-cli", relative),
+				); !errors.Is(
+					err,
+					os.ErrNotExist,
+				) {
 					t.Fatalf("probe file %s remains: %v", relative, err)
 				}
 			}
@@ -736,8 +741,15 @@ func TestAgyProbeCleanupRefusesSymlink(t *testing.T) {
 		}
 		var logs strings.Builder
 		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-		files := newAgyProbeFiles(StartOpts{Command: "agy acp", Inspection: true,
-			Env: []string{"HOME=" + home, "USERPROFILE=" + home}, Launcher: newLocalLauncher(logger, defaultStopTimeout, 0)})
+		files := newAgyProbeFiles(StartOpts{
+			Command:    "agy acp",
+			Inspection: true,
+			Env: []string{
+				"HOME=" + home,
+				"USERPROFILE=" + home,
+			},
+			Launcher: newLocalLauncher(logger, defaultStopTimeout, 0),
+		})
 		files.recordCreatedSession(authProbeSessionID)
 		proc := &AgentProcess{discardedProbe: files, done: make(chan struct{}), logger: logger}
 		close(proc.done)

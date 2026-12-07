@@ -102,7 +102,11 @@ func sessionContentUpdate(kind string) bool {
 
 func sessionStateUpdate(kind string) bool {
 	switch kind {
-	case "available_commands_update", sessionUpdateCurrentMode, "config_option_update", "session_info_update", sessionUpdateUsage:
+	case "available_commands_update",
+		sessionUpdateCurrentMode,
+		"config_option_update",
+		"session_info_update",
+		sessionUpdateUsage:
 		return true
 	default:
 		return false

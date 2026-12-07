@@ -7341,7 +7341,9 @@ Owner: `agy-t3code-parity` (no issue, operator request).
   (`.gemini/antigravity-cli`). It deletes only ids that the probe created, after the process exits,
   and never when a data-location flag is set. A successful native `session/new` clears a stored
   `needs_login` verdict of the same identity. Replayed history sent to native `agy` gets a word
-  joiner after the slash of a command-shaped token. Stored events stay unchanged.
+  joiner after the slash of a command-shaped token. Stored events stay unchanged. Goal resolves
+  its compaction command from the command list of the live session, the same source that manual
+  compaction uses. It reads the stored events only when no live session exists.
 - **Web, official skill, docs and QA.** No Web change: the transcript reuses the existing command,
   edit, and checklist cards. The provider guide describes the question form, early slash commands,
   and probe cleanup. `RT-agy-acp-provider` lists the steps. The live walk is pending.

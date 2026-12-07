@@ -102,7 +102,8 @@ func agyExecute(event AgentEvent, title string, input, output map[string]any) (s
 	}
 	agyCopyString(input, "command", "CommandLine")
 	agyCopyString(input, "cwd", "Cwd")
-	failed := event.ToolError() || event.ToolStatus() == string(acpsdk.ToolCallStatusCompleted) && agyNonzeroExit(output)
+	failed := event.ToolError() ||
+		event.ToolStatus() == string(acpsdk.ToolCallStatusCompleted) && agyNonzeroExit(output)
 	return "Bash", failed
 }
 

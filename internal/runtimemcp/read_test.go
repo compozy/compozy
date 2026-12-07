@@ -107,10 +107,15 @@ func TestRuntimeDecoders(t *testing.T) {
 	t.Run("Should resolve and copy an Antigravity serverUrl", func(t *testing.T) {
 		t.Parallel()
 		c := fixtureContext(t)
-		putFile(t, filepath.Join(c.Home, ".gemini", "config", "mcp_config.json"), `{"mcpServers":{"remote":{"serverUrl":"https://example.test/mcp"}}}`)
+		putFile(
+			t,
+			filepath.Join(c.Home, ".gemini", "config", "mcp_config.json"),
+			`{"mcpServers":{"remote":{"serverUrl":"https://example.test/mcp"}}}`,
+		)
 		snapshot := groupFor(t, c, "agy")
 		server := serverFor(t, snapshot, "remote")
-		if snapshot.ReadState != "ok" || server.Transport != "http" || server.Target != "example.test" || !server.Copyable {
+		if snapshot.ReadState != "ok" || server.Transport != "http" || server.Target != "example.test" ||
+			!server.Copyable {
 			t.Fatalf("unexpected snapshot: %+v", snapshot)
 		}
 		resolved, err := (Reader{}).Resolve(t.Context(), Request{Context: c, Runtime: "agy"}, "remote", nil)

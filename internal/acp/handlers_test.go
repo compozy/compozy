@@ -3751,7 +3751,9 @@ func TestAgyToolResultAdmission(t *testing.T) {
 			`{"sessionUpdate":"tool_call_update","toolCallId":"command","status":"completed","rawOutput":{"exit_code":2,"output":"failed"}}`,
 			`{"sessionUpdate":"tool_call","toolCallId":"command","title":"example","kind":"execute","status":"in_progress","rawInput":{"CommandLine":"example"}}`,
 		} {
-			if err := proc.handleSessionUpdate(json.RawMessage(`{"sessionId":"sess-direct","update":` + update + `}`)); err != nil {
+			if err := proc.handleSessionUpdate(
+				json.RawMessage(`{"sessionId":"sess-direct","update":` + update + `}`),
+			); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -3854,7 +3856,9 @@ func TestAdvertisedCommandSnapshots(t *testing.T) {
 			`{"sessionUpdate":"session_info_update","title":"Example"}`,
 			`{"sessionUpdate":"usage_update","used":0,"size":1048576}`,
 		} {
-			if err := proc.handleSessionUpdate(json.RawMessage(`{"sessionId":"sess-direct","update":` + update + `}`)); err != nil {
+			if err := proc.handleSessionUpdate(
+				json.RawMessage(`{"sessionId":"sess-direct","update":` + update + `}`),
+			); err != nil {
 				t.Fatal(err)
 			}
 		}
