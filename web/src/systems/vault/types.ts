@@ -7,11 +7,14 @@ export type VaultSecretDetail = VaultSecretResponse["secret"];
 export type PutVaultSecretRequest = OperationRequestBody<"putVaultSecret">;
 export type VaultListFilter = NonNullable<OperationQuery<"listVaultSecrets">>;
 
+// Mirrors supportedNamespaces in internal/vault/types.go; update both together.
 export const VAULT_NAMESPACES = [
   "automation",
   "extensions",
   "hooks",
   "mcp",
+  "observability",
+  "profiles",
   "providers",
   "sessions",
 ] as const;

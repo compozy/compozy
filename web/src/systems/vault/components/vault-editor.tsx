@@ -71,7 +71,7 @@ export function VaultEditor({
               <RequiredMark />
             </>
           }
-          help="Start with providers/, profiles/, automation/, mcp/, hooks/, extensions/, or sessions/, followed by a path. For example: automation/editorial/notes-token. Keep the first path part lowercase."
+          help="Start with providers/, profiles/, automation/, mcp/, hooks/, extensions/, sessions/, or observability/, followed by a path. For example: automation/editorial/notes-token. Keep the first path part lowercase."
           helpLabel="About name"
           description={
             savedAs ? (
