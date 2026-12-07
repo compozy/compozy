@@ -108,6 +108,13 @@ func (m *Manager) reboundResumeReplay(
 	if err := json.Unmarshal([]byte(payload), &messages); err != nil {
 		return "", 0, fmt.Errorf("session: decode persisted resume replay: %w", err)
 	}
+	if !compozyconfig.IsNativeAgyACPCommand(options.command) {
+		canonical, err := unquoteAgyReplayMessages(messages)
+		if err != nil {
+			return "", 0, err
+		}
+		messages = canonical
+	}
 	// Reuse the original cut so maintenance events cannot become carried history.
 	return m.renderBoundedResumeReplay(session, messages, session.importedContextSnapshot(), options)
 }

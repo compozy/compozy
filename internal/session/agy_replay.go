@@ -13,6 +13,18 @@ import (
 var replayJSONString = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 
 func quoteAgyReplayMessages(messages []transcript.Message) ([]transcript.Message, error) {
+	return transformReplayMessages(messages, quoteReplaySlashCommands)
+}
+
+func unquoteAgyReplayMessages(messages []transcript.Message) ([]transcript.Message, error) {
+	return transformReplayMessages(messages, func(value string) string {
+		return strings.ReplaceAll(value, "/\u2060", "/")
+	})
+}
+
+func transformReplayMessages(
+	messages []transcript.Message, transform func(string) string,
+) ([]transcript.Message, error) {
 	payload, err := json.Marshal(messages)
 	if err != nil {
 		return nil, fmt.Errorf("session: encode replay for slash command quoting: %w", err)
@@ -26,7 +38,7 @@ func quoteAgyReplayMessages(messages []transcript.Message) ([]transcript.Message
 		if err = json.Unmarshal(token, &value); err != nil {
 			return token
 		}
-		quoted := quoteReplaySlashCommands(value)
+		quoted := transform(value)
 		if quoted == value {
 			return token
 		}

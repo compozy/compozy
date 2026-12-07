@@ -4094,6 +4094,19 @@ func TestResumeReplayNativeAgyCommands(t *testing.T) {
 			if err != nil || rebound != block {
 				t.Fatalf("rebound replay changed: %q, error %v", rebound, err)
 			}
+			if tc.quoted {
+				target.setPendingResumeReplay(block)
+				pending := target.runtimeBindingSnapshot().pendingResumeReplay
+				options.command = "codex-acp"
+				relaunched, _, err := h.manager.reboundResumeReplay(target, pending, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				restored := resumeReplayMessagesFromPrompt(t, relaunched)
+				if len(restored) != 1 || restored[0].Content != text {
+					t.Fatalf("non-native replay = %#v, want canonical content %q", restored, text)
+				}
+			}
 			rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeUserMessage})
 			if err != nil || len(rows) != 1 {
 				t.Fatalf("stored messages = %#v, error %v", rows, err)

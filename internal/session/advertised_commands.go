@@ -2,14 +2,12 @@ package session
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
-	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -189,7 +187,6 @@ func (m *Manager) applyAdvertisedCommands(
 			return err
 		}
 	}
-	previous := target.AdvertisedCommands
 	meta, path := target.metaLocked(), target.metaPath
 	meta.SetAdvertisedCommands(commands)
 	target.mu.Unlock()
@@ -197,13 +194,10 @@ func (m *Manager) applyAdvertisedCommands(
 	target.mu.Lock()
 	defer target.mu.Unlock()
 	target.commandsWriteFailed = err != nil
-	if target.process == proc && (err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable)) {
-		if slices.EqualFunc(target.AdvertisedCommands, previous, store.SessionAdvertisedCommandsEqual) {
-			target.AdvertisedCommands = commands
-		}
-		if slices.EqualFunc(target.AdvertisedCommands, commands, store.SessionAdvertisedCommandsEqual) {
-			m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.infoLocked()))
-		}
+	if target.process == proc &&
+		!slices.EqualFunc(target.AdvertisedCommands, commands, store.SessionAdvertisedCommandsEqual) {
+		target.AdvertisedCommands = commands
+		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.infoLocked()))
 	}
 	if err != nil {
 		return fmt.Errorf("session: persist advertised commands: %w", err)

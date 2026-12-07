@@ -858,14 +858,27 @@ func TestAdvertisedCommandsPersistence(t *testing.T) {
 		if !reflect.DeepEqual(readMeta(t, target.MetaPath()).AdvertisedCommands, commands) {
 			t.Fatal("disk and memory differ")
 		}
-		err = h.manager.applyAdvertisedCommands(target, proc,
-			[]store.SessionAdvertisedCommand{{Name: "compress"}},
+		catalog, cancel, err := h.manager.SubscribeSessionCatalogEvents(t.Context(),
+			CatalogScope{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		err = h.manager.applyAdvertisedCommands(target, proc, nil,
 			func(string, *store.SessionMeta) error { return os.ErrPermission })
 		if !errors.Is(err, os.ErrPermission) {
 			t.Fatalf("error = %v", err)
 		}
-		if !reflect.DeepEqual(target.Info().AdvertisedCommands, commands) {
-			t.Fatal("unpublished commands applied")
+		if len(target.Info().AdvertisedCommands) != 0 {
+			t.Fatal("failed write retained withdrawn commands")
+		}
+		if !target.commandsWriteFailed {
+			t.Fatal("failed write lost retry state")
+		}
+		select {
+		case <-catalog:
+		default:
+			t.Fatal("withdrawn commands were not published after write failure")
 		}
 	})
 	t.Run("Should coalesce idle bursts and persist the newest snapshot", func(t *testing.T) {
@@ -952,7 +965,7 @@ func TestAdvertisedCommandsWriteRetry(t *testing.T) {
 				t.Fatalf("first write = %v", err)
 			}
 			retry := target.Info().AdvertisedCommands
-			if errors.Is(failure, fileutil.ErrPublishedNotDurable) != (len(retry) == 1) {
+			if !slices.EqualFunc(retry, commands, store.SessionAdvertisedCommandsEqual) {
 				t.Fatalf("memory after failure = %#v", retry)
 			}
 			if err := h.manager.applyAdvertisedCommands(target, proc, retry, write); err != nil {
