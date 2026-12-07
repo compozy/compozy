@@ -11,10 +11,13 @@ import (
 )
 
 func (p *AgentProcess) normalizeAgyToolCall(event AgentEvent) (AgentEvent, error) {
+	return normalizeAgyToolCall(event, p.agyToolProjection(event.ToolCallID))
+}
+
+func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentEvent, error) {
 	if event.Type != EventTypeToolCall && event.Type != EventTypeToolResult {
 		return event, nil
 	}
-	previous := p.agyToolProjection(event.ToolCallID)
 	kind := firstTrimmedNonEmpty(event.ToolKind(), previous.kind)
 	title := firstTrimmedNonEmpty(event.Title, previous.title)
 	name := firstTrimmedNonEmpty(event.ToolName(), previous.name)
@@ -27,8 +30,8 @@ func (p *AgentProcess) normalizeAgyToolCall(event AgentEvent) (AgentEvent, error
 	input = maps.Clone(input)
 	output, _ := raw["rawOutput"].(map[string]any)
 	failed := event.ToolError()
-	if hosted, arguments := agyHostedTool(title, input); hosted != "" {
-		name, input = hosted, arguments
+	if hosted := agyHostedTool(title, input); hosted != "" {
+		name = hosted
 	} else if strings.HasPrefix(previous.name, "mcp__"+toolmeta.HostedServerName+"__") {
 		name = previous.name
 	} else {
@@ -40,7 +43,6 @@ func (p *AgentProcess) normalizeAgyToolCall(event AgentEvent) (AgentEvent, error
 				input = make(map[string]any)
 			}
 			name = agyEditInput(input, raw, previous.name)
-			agyEditOutput(input, raw)
 		case "", "other":
 			if title == "Run update_steps" {
 				if todos, ok := agyTodos(input); ok {
@@ -53,18 +55,21 @@ func (p *AgentProcess) normalizeAgyToolCall(event AgentEvent) (AgentEvent, error
 		}
 	}
 	encodedInput := event.ToolInput()
-	if input != nil {
+	if strings.HasPrefix(name, "mcp__"+toolmeta.HostedServerName+"__") {
+		var wire struct {
+			Input json.RawMessage `json:"rawInput"`
+		}
+		if err := json.Unmarshal(event.Raw, &wire); err != nil {
+			return event, nil
+		}
+		encodedInput = wire.Input
+	} else if input != nil {
 		encoded, err := json.Marshal(input)
 		if err != nil {
 			return AgentEvent{}, fmt.Errorf("acp: encode agy tool input: %w", err)
 		}
 		encodedInput = encoded
 	}
-	encodedRaw, err := json.Marshal(raw)
-	if err != nil {
-		return AgentEvent{}, fmt.Errorf("acp: encode agy tool update: %w", err)
-	}
-	event.Raw = encodedRaw
 	event = event.WithTool(name, encodedInput, failed).WithToolKind(kind)
 	status := event.ToolStatus()
 	if failed && status == "completed" {
@@ -89,7 +94,6 @@ func agyExecute(event AgentEvent, title string, input, output map[string]any) (s
 	}
 	agyCopyString(input, "command", "CommandLine")
 	agyCopyString(input, "cwd", "Cwd")
-	agyCopyString(output, "stdout", "output", "combinedOutput", "combined_output")
 	failed := event.ToolError() || event.ToolStatus() == "completed" && agyNonzeroExit(output)
 	return "Bash", failed
 }
@@ -106,7 +110,7 @@ func (p *AgentProcess) agyToolProjection(id string) toolCallProjection {
 	return active.seenToolCalls[strings.TrimSpace(id)]
 }
 
-func agyHostedTool(title string, input map[string]any) (string, map[string]any) {
+func agyHostedTool(title string, input map[string]any) string {
 	title = strings.TrimSuffix(strings.TrimSpace(title), "?")
 	var candidate string
 	for _, prefix := range []string{"Run ", "Running ", "MCP Tool "} {
@@ -116,31 +120,26 @@ func agyHostedTool(title string, input map[string]any) (string, map[string]any) 
 		}
 	}
 	if candidate == "" {
-		return "", input
+		return ""
 	}
 	if tool, ok := strings.CutPrefix(candidate, "mcp_"+toolmeta.HostedServerName+"_"); ok {
 		candidate = tool
 	} else {
 		server, _ := input["ServerName"].(string)
 		if server != toolmeta.HostedServerName {
-			return "", input
+			return ""
 		}
 		if candidate == "call_mcp_tool" {
 			candidate, _ = input["ToolName"].(string)
 		}
 		if declared, _ := input["ToolName"].(string); declared != "" && declared != candidate {
-			return "", input
-		}
-		if arguments, ok := input["Arguments"].(map[string]any); ok {
-			input = arguments
+			return ""
 		}
 	}
 	if !agyHostedToolID(candidate) {
-		return "", input
+		return ""
 	}
-	input = maps.Clone(input)
-	delete(input, "toolSummary")
-	return "mcp__" + toolmeta.HostedServerName + "__" + candidate, input
+	return "mcp__" + toolmeta.HostedServerName + "__" + candidate
 }
 
 func agyHostedToolID(candidate string) bool {
@@ -247,38 +246,4 @@ func agyEditInput(input, raw map[string]any, previousName string) string {
 		return "Write"
 	}
 	return "Edit"
-}
-
-func agyEditOutput(input, raw map[string]any) {
-	output, ok := raw["rawOutput"].(map[string]any)
-	if !ok {
-		if raw["rawOutput"] != nil {
-			return
-		}
-		output = make(map[string]any)
-	}
-	if path, ok := input["file_path"].(string); ok {
-		output["file_path"] = path
-	}
-	if content, ok := input["content"].(string); ok {
-		output["content"] = content
-	}
-	if next, ok := input["new_string"].(string); ok {
-		output["structuredPatch"] = []map[string]any{{
-			"path": input["file_path"], "oldText": input["old_string"], "newText": next,
-		}}
-	}
-	content, _ := raw["content"].([]any)
-	diffs := make([]any, 0, len(content))
-	for _, value := range content {
-		if diff, ok := value.(map[string]any); ok && diff["type"] == "diff" {
-			diffs = append(diffs, diff)
-		}
-	}
-	if len(diffs) > 0 {
-		output["structuredPatch"] = diffs
-	}
-	if len(output) > 0 {
-		raw["rawOutput"] = output
-	}
 }

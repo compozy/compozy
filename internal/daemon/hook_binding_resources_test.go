@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +18,32 @@ import (
 
 func TestDispatchACPAgentHookEventDispatchesToolAndPermissionFamilies(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should prefer typed tool failure over the provider completion status", func(t *testing.T) {
+		t.Parallel()
+		var got []hookspkg.HookEvent
+		runtime := &fakeHookRuntime{
+			onToolPostCall: func(_ context.Context, p hookspkg.ToolPostCallPayload) error {
+				got = append(got, p.Event)
+				return nil
+			},
+			onToolPostError: func(_ context.Context, p hookspkg.ToolPostErrorPayload) error {
+				got = append(got, p.Event)
+				if !strings.Contains(p.Error, `"exit_code":2`) {
+					t.Fatalf("error = %s", p.Error)
+				}
+				return nil
+			},
+		}
+		event := acp.AgentEvent{Type: acp.EventTypeToolResult, ToolCallID: "command",
+			Raw: json.RawMessage(`{"sessionUpdate":"tool_call_update","status":"completed","rawOutput":{"exit_code":2}}`),
+		}.WithTool("Bash", nil, true).WithProviderToolMetadata("", "Bash", "failed")
+		dispatchACPAgentHookEvent(t.Context(), discardLogger(), runtime, hookspkg.SessionContext{}, event,
+			time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+		if len(got) != 1 || got[0] != hookspkg.HookToolPostError {
+			t.Fatalf("hooks = %v", got)
+		}
+	})
 
 	t.Run("Should dispatch completion hooks for results carried by initial terminal calls", func(t *testing.T) {
 		t.Parallel()

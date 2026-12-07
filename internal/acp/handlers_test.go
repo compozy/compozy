@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -32,8 +33,8 @@ func TestTranslateAgyHostedToolCalls(t *testing.T) {
 		{"Should normalize the stored hosted title", "Run mcp_compozy-hosted-tools_compozy__notify", `{"title":"Notice","toolSummary":"Notify"}`, "mcp__compozy-hosted-tools__compozy__notify"},
 		{"Should normalize the running hosted title", "Running mcp_compozy-hosted-tools_compozy__notify?", `{"title":"Notice"}`, "mcp__compozy-hosted-tools__compozy__notify"},
 		{"Should resolve a server-qualified running tool", "Running compozy__notify", `{"ServerName":"compozy-hosted-tools","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
-		{"Should unwrap a deferred hosted call", "MCP Tool compozy__notify", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
-		{"Should unwrap the named MCP proxy", "Run call_mcp_tool", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
+		{"Should preserve a deferred hosted call", "MCP Tool compozy__notify", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
+		{"Should preserve the named MCP proxy", "Run call_mcp_tool", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
 		{"Should leave another server unchanged", "Run mcp_other_server_compozy__notify", `{}`, "Run mcp_other_server_compozy__notify"},
 		{"Should reject a hosted server prefix collision", "Run mcp_compozy-hosted-tools_extra_compozy__notify", `{}`, "Run mcp_compozy-hosted-tools_extra_compozy__notify"},
 		{"Should require a server for a bare running tool", "Running compozy__notify", `{}`, "Running compozy__notify"},
@@ -61,8 +62,12 @@ func TestTranslateAgyHostedToolCalls(t *testing.T) {
 				if err := json.Unmarshal(event.ToolInput(), &input); err != nil {
 					t.Fatal(err)
 				}
-				if input["title"] != "Notice" || input["toolSummary"] != nil || input["Arguments"] != nil {
-					t.Fatalf("hosted arguments = %#v", input)
+				var original map[string]any
+				if err := json.Unmarshal([]byte(test.input), &original); err != nil {
+					t.Fatal(err)
+				}
+				if string(event.ToolInput()) != test.input || !reflect.DeepEqual(input, original) {
+					t.Fatalf("hosted input changed: got %#v, want %#v", input, original)
 				}
 			}
 		})
@@ -122,8 +127,8 @@ func TestTranslateAgyExecuteResults(t *testing.T) {
 					t.Fatalf("raw output %s = %#v, want %#v", key, wire.RawOutput[key], want)
 				}
 			}
-			if output, ok := original["output"]; ok && wire.RawOutput["stdout"] != output {
-				t.Fatalf("stdout = %#v, want %#v", wire.RawOutput["stdout"], output)
+			if string(event.Raw) != raw {
+				t.Fatal("normalization changed the provider frame")
 			}
 		})
 	}
@@ -223,9 +228,8 @@ func TestTranslateAgyEditInput(t *testing.T) {
 			if err := json.Unmarshal(event.Raw, &wire); err != nil {
 				t.Fatal(err)
 			}
-			if wire.RawOutput["file_path"] != test.path ||
-				test.tool == "Edit" && wire.RawOutput["structuredPatch"] == nil {
-				t.Fatalf("edit output = %#v", wire.RawOutput)
+			if len(wire.RawOutput) != 0 || string(event.Raw) != raw {
+				t.Fatal("edit normalization duplicated input or diff into raw output")
 			}
 		})
 	}
@@ -3886,4 +3890,62 @@ func TestSessionStateConfirmationAndOrder(t *testing.T) {
 			t.Fatalf("refused attempt persisted %d advertisements", count)
 		}
 	})
+}
+
+func TestAgyToolResultAdmission(t *testing.T) {
+	t.Parallel()
+	t.Run("Should classify a sparse result after its execute call arrives", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		proc.Command, proc.Args = "agy", []string{"acp"}
+		active, err := proc.beginPrompt(t.Context(), "turn-reordered", 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.endPrompt(active)
+		for _, update := range []string{
+			`{"sessionUpdate":"tool_call_update","toolCallId":"command","status":"completed","rawOutput":{"exit_code":2,"output":"failed"}}`,
+			`{"sessionUpdate":"tool_call","toolCallId":"command","title":"example","kind":"execute","status":"in_progress","rawInput":{"CommandLine":"example"}}`,
+		} {
+			if err := proc.handleSessionUpdate(json.RawMessage(`{"sessionId":"sess-direct","update":` + update + `}`)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		events := collectEventsUntilCount(t, active.events, 2)
+		if events[0].Type != EventTypeToolCall || events[1].Type != EventTypeToolResult ||
+			events[1].ToolName() != "Bash" || !events[1].ToolError() || events[1].ToolStatus() != "failed" {
+			t.Fatalf("reordered events = %#v", events)
+		}
+	})
+	for _, kind := range []string{"execute", "edit"} {
+		t.Run("Should admit a large "+kind+" frame without duplicate raw content", func(t *testing.T) {
+			t.Parallel()
+			proc := &AgentProcess{Command: "agy", Args: []string{"acp"}}
+			text := strings.Repeat("x", 5<<20)
+			update := map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "large",
+				"title": "example", "kind": kind, "status": "completed"}
+			if kind == "execute" {
+				update["rawOutput"] = map[string]any{"exit_code": 2, "output": text}
+			} else {
+				update["rawInput"] = map[string]any{"Path": "example.txt", "Content": text}
+				update["rawOutput"] = map[string]any{}
+			}
+			raw, err := json.Marshal(update)
+			if err != nil {
+				t.Fatal(err)
+			}
+			event := translateAgyTestUpdate(t, proc, string(raw))
+			if string(event.Raw) != string(raw) {
+				t.Fatal("provider frame was amplified")
+			}
+			gate := NewIngestGate(1, defaultIngestMaxBytes)
+			if err := gate.Admit(event); err != nil {
+				t.Fatalf("large frame admission: %v", err)
+			}
+			got, err := gate.Next(t.Context())
+			if err != nil || string(got.Raw) != string(raw) {
+				t.Fatalf("admitted frame changed: %v", err)
+			}
+		})
+	}
 }

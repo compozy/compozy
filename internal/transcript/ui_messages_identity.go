@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 func toolInputFromDecoded(decoded *decodedStoredEvent) (json.RawMessage, bool) {
@@ -15,14 +16,15 @@ func toolInputFromDecoded(decoded *decodedStoredEvent) (json.RawMessage, bool) {
 	if len(decoded.parsed.ToolInput) == 0 {
 		return nil, false
 	}
+	input := hostedToolArguments(decoded.parsed.ToolName, decoded.parsed.ToolInput)
 	var value any
-	if err := json.Unmarshal(decoded.parsed.ToolInput, &value); err != nil {
-		return acp.CloneRawMessage(decoded.parsed.ToolInput), true
+	if err := json.Unmarshal(input, &value); err != nil {
+		return acp.CloneRawMessage(input), true
 	}
 	if !toolInputReadyValue(value) {
 		return nil, false
 	}
-	return acp.CloneRawMessage(decoded.parsed.ToolInput), true
+	return acp.CloneRawMessage(input), true
 }
 
 func toolInputReadyValue(input any) bool {
@@ -89,4 +91,21 @@ func uniqueUIMessageID(id string, used map[string]struct{}) string {
 			return candidate
 		}
 	}
+}
+
+func hostedToolArguments(name string, input json.RawMessage) json.RawMessage {
+	var envelope struct {
+		ServerName string
+		ToolName   string
+		Arguments  json.RawMessage
+	}
+	if json.Unmarshal(input, &envelope) != nil || envelope.ServerName != toolmeta.HostedServerName ||
+		envelope.ToolName != toolmeta.NormalizeHostedToolName(name) {
+		return input
+	}
+	var arguments map[string]json.RawMessage
+	if json.Unmarshal(envelope.Arguments, &arguments) != nil || arguments == nil {
+		return input
+	}
+	return envelope.Arguments
 }
