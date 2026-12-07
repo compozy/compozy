@@ -3867,3 +3867,48 @@ func TestAdvertisedCommandSnapshots(t *testing.T) {
 		}
 	})
 }
+
+func TestPrebindCommandAdmission(t *testing.T) {
+	t.Parallel()
+	for _, accepted := range []acpsdk.SessionId{"a", "e"} {
+		t.Run("Should retain admitted IDs and count refused IDs "+string(accepted), func(t *testing.T) {
+			t.Parallel()
+			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+			for _, id := range []acpsdk.SessionId{"a", "b", "c", "d", "e"} {
+				proc.storeAdvertisedCommands(id, []store.SessionAdvertisedCommand{{Name: string(id)}})
+			}
+			if proc.sessionRoutes.commandsRefused != 1 {
+				t.Fatal("missing refusal count")
+			}
+			proc.bindSessionRoute(accepted)
+			commands, exists := proc.LatestAdvertisedCommands()
+			if accepted == "a" {
+				if !exists || len(commands) != 1 || commands[0].Name != "a" {
+					t.Fatal("accepted list evicted")
+				}
+			} else if exists {
+				t.Fatal("refused ID has a snapshot")
+			}
+			proc.storeAdvertisedCommands(accepted, []store.SessionAdvertisedCommand{{Name: "compact"}})
+			commands, exists = proc.LatestAdvertisedCommands()
+			if !exists || commands[0].Name != "compact" {
+				t.Fatal("bound announcement lost")
+			}
+		})
+	}
+	t.Run("Should retain only the requested load or resume ID", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		proc.expectAdvertisedCommands("expected")
+		for _, id := range []acpsdk.SessionId{"a", "b", "c", "d", "e", "expected"} {
+			proc.storeAdvertisedCommands(id, []store.SessionAdvertisedCommand{{Name: "compact"}})
+		}
+		if len(proc.sessionRoutes.commands) != 1 || proc.sessionRoutes.commandsRefused != 0 {
+			t.Fatal("foreign IDs consumed snapshot capacity")
+		}
+		proc.bindSessionRoute("expected")
+		if commands, exists := proc.LatestAdvertisedCommands(); !exists || commands[0].Name != "compact" {
+			t.Fatal("load snapshot lost")
+		}
+	})
+}

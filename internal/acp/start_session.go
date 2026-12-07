@@ -59,6 +59,7 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 			McpServers: loadRequest.McpServers, AdditionalDirectories: normalized.AdditionalDirs,
 			SessionID: loadRequest.SessionId}
 	}
+	process.expectAdvertisedCommands(loadRequest.SessionId)
 	loadResponse, err := process.sendControlRequest[wireSessionSetupResponse](ctx,
 		method,
 		request,

@@ -8,17 +8,16 @@ import (
 func (p *AgentProcess) storeAdvertisedCommands(id acpsdk.SessionId, commands []store.SessionAdvertisedCommand) {
 	p.sessionRoutes.mu.Lock()
 	defer p.sessionRoutes.mu.Unlock()
-	if p.sessionRoutes.routeLocked(id) != sessionUpdateRouteBound {
+	if p.sessionRoutes.routeLocked(id) != sessionUpdateRouteBound ||
+		(p.sessionRoutes.commandsExpected != "" && id != p.sessionRoutes.commandsExpected) {
 		return
 	}
 	if p.sessionRoutes.commands == nil {
 		p.sessionRoutes.commands = make(map[acpsdk.SessionId][]store.SessionAdvertisedCommand)
 	}
 	if _, exists := p.sessionRoutes.commands[id]; !exists && len(p.sessionRoutes.commands) >= 4 {
-		for key := range p.sessionRoutes.commands {
-			delete(p.sessionRoutes.commands, key)
-			break
-		}
+		p.sessionRoutes.commandsRefused++
+		return
 	}
 	p.sessionRoutes.commands[id] = store.CloneSessionAdvertisedCommands(commands)
 }
@@ -32,4 +31,16 @@ func (p *AgentProcess) LatestAdvertisedCommands() ([]store.SessionAdvertisedComm
 	}
 	commands, exists := p.sessionRoutes.commands[p.sessionRoutes.bound]
 	return store.CloneSessionAdvertisedCommands(commands), exists
+}
+
+// expectAdvertisedCommands limits load and resume snapshots to the requested session.
+func (p *AgentProcess) expectAdvertisedCommands(id acpsdk.SessionId) {
+	p.sessionRoutes.mu.Lock()
+	defer p.sessionRoutes.mu.Unlock()
+	p.sessionRoutes.commandsExpected = id
+	for key := range p.sessionRoutes.commands {
+		if key != id {
+			delete(p.sessionRoutes.commands, key)
+		}
+	}
 }

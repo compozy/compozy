@@ -325,6 +325,9 @@ func (s *Session) restoreRuntimeBindingLocked(snapshot *runtimeBindingSnapshot, 
 	s.Liveness = store.CloneSessionLivenessMeta(snapshot.liveness)
 	s.agentDef = compozyconfig.CloneAgentDef(snapshot.agentDef)
 	s.AdvertisedCommands = store.CloneSessionAdvertisedCommands(snapshot.advertisedCommands)
+	if commands, exists := s.process.LatestAdvertisedCommands(); exists {
+		s.AdvertisedCommands = normalizeAdvertisedCommands(commands)
+	}
 	s.startupManifest = acp.CloneStartupManifest(snapshot.startupManifest)
 	s.nativeToolsUnavailable = snapshot.nativeToolsUnavailable
 	if !now.IsZero() {

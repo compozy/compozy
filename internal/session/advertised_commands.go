@@ -2,12 +2,14 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -35,6 +37,9 @@ func (m *Manager) persistAdvertisedCommandsFromEvent(
 	proc := session.processHandle()
 	if proc == nil || (event.SessionID != "" && event.SessionID != proc.SessionID) {
 		return nil
+	}
+	if proc.commandsSnapshotFn == nil {
+		return m.applyAdvertisedCommands(session, proc, event.AvailableCommandSet().Values(), store.WriteSessionMeta)
 	}
 	return m.applyLatestAdvertisedCommands(session, proc)
 }
@@ -117,47 +122,89 @@ func (p *AgentProcess) LatestAdvertisedCommands() ([]store.SessionAdvertisedComm
 }
 
 func (m *Manager) sessionStateHandler(target *Session) func(*acp.AgentProcess) {
-	return func(source *acp.AgentProcess) {
-		m.startTrackedPromptTask(func() {
-			proc := target.processHandle()
-			if proc == nil || proc.native != source {
-				return
+	// Notifications request a fresh read of the current process, never authority for their source.
+	return func(_ *acp.AgentProcess) {
+		for {
+			state := target.commandsApplyState.Load()
+			if !target.commandsApplyState.CompareAndSwap(state, 3) {
+				continue
 			}
+			if state == 0 {
+				m.startTrackedPromptTask(func() { m.drainAdvertisedCommands(target) })
+			}
+			return
+		}
+	}
+}
+
+func (m *Manager) drainAdvertisedCommands(target *Session) {
+	for {
+		target.commandsApplyState.Store(1)
+		if proc := target.processHandle(); proc != nil {
 			if err := m.applyLatestAdvertisedCommands(target, proc); err != nil {
 				m.sessionLogger(target).Error("session: apply advertised commands failed", "error", err)
 			}
-		})
+		}
+		if target.commandsApplyState.CompareAndSwap(1, 0) {
+			return
+		}
 	}
 }
 
 func (m *Manager) applyLatestAdvertisedCommands(target *Session, proc *AgentProcess) error {
+	if proc == nil || proc.commandsSnapshotFn == nil {
+		return nil
+	}
+	return m.applyAdvertisedCommands(target, proc, nil, store.WriteSessionMeta)
+}
+
+func (m *Manager) applyAdvertisedCommands(
+	target *Session, proc *AgentProcess, commands []store.SessionAdvertisedCommand,
+	write func(string, *store.SessionMeta) error,
+) error {
 	target.persistMu.Lock()
 	defer target.persistMu.Unlock()
 	target.mu.Lock()
-	defer target.mu.Unlock()
 	if target.process != proc {
+		target.mu.Unlock()
 		return nil
 	}
-	commands, exists := proc.LatestAdvertisedCommands()
-	if !exists {
-		return nil
+	if proc.commandsSnapshotFn != nil {
+		var exists bool
+		commands, exists = proc.LatestAdvertisedCommands()
+		if !exists {
+			target.mu.Unlock()
+			return nil
+		}
 	}
 	commands = normalizeAdvertisedCommands(commands)
 	if slices.EqualFunc(commands, target.AdvertisedCommands, store.SessionAdvertisedCommandsEqual) {
+		target.mu.Unlock()
 		return nil
 	}
 	for _, command := range commands {
 		if err := command.Validate(); err != nil {
+			target.mu.Unlock()
 			return err
 		}
 	}
 	previous := target.AdvertisedCommands
-	target.AdvertisedCommands = commands
-	meta := target.metaLocked()
-	if err := store.WriteSessionMeta(target.metaPath, &meta); err != nil {
-		target.AdvertisedCommands = previous
+	meta, path := target.metaLocked(), target.metaPath
+	meta.AdvertisedCommands = commands
+	target.mu.Unlock()
+	err := write(path, &meta)
+	target.mu.Lock()
+	defer target.mu.Unlock()
+	if target.process == proc && (err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable)) {
+		if slices.EqualFunc(target.AdvertisedCommands, previous, store.SessionAdvertisedCommandsEqual) {
+			target.AdvertisedCommands = commands
+		}
+		if slices.EqualFunc(target.AdvertisedCommands, commands, store.SessionAdvertisedCommandsEqual) {
+			m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.infoLocked()))
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("session: persist advertised commands: %w", err)
 	}
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.infoLocked()))
 	return nil
 }
