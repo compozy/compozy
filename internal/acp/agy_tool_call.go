@@ -7,6 +7,7 @@ import (
 	"maps"
 	"strings"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/toolmeta"
 )
 
@@ -26,9 +27,8 @@ func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentE
 		// Normalization only improves presentation, so an unreadable update keeps its provider shape.
 		return event, nil
 	}
-	input, _ := raw["rawInput"].(map[string]any)
-	input = maps.Clone(input)
-	output, _ := raw["rawOutput"].(map[string]any)
+	input := maps.Clone(agyToolObject(raw["rawInput"]))
+	output := agyToolObject(raw["rawOutput"])
 	failed := event.ToolError()
 	if hosted := agyHostedTool(title, input); hosted != "" {
 		name = hosted
@@ -72,10 +72,18 @@ func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentE
 	}
 	event = event.WithTool(name, encodedInput, failed).WithToolKind(kind)
 	status := event.ToolStatus()
-	if failed && status == "completed" {
-		status = "failed"
+	if failed && status == string(acpsdk.ToolCallStatusCompleted) {
+		status = string(acpsdk.ToolCallStatusFailed)
 	}
 	return event.WithProviderToolMetadata(event.ParentToolCallID(), name, status), nil
+}
+
+func agyToolObject(value any) map[string]any {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return nil
+	}
+	return object
 }
 
 func decodeAgyToolUpdate(data json.RawMessage) (map[string]any, bool) {
@@ -94,7 +102,7 @@ func agyExecute(event AgentEvent, title string, input, output map[string]any) (s
 	}
 	agyCopyString(input, "command", "CommandLine")
 	agyCopyString(input, "cwd", "Cwd")
-	failed := event.ToolError() || event.ToolStatus() == "completed" && agyNonzeroExit(output)
+	failed := event.ToolError() || event.ToolStatus() == string(acpsdk.ToolCallStatusCompleted) && agyNonzeroExit(output)
 	return "Bash", failed
 }
 
@@ -125,14 +133,17 @@ func agyHostedTool(title string, input map[string]any) string {
 	if tool, ok := strings.CutPrefix(candidate, "mcp_"+toolmeta.HostedServerName+"_"); ok {
 		candidate = tool
 	} else {
-		server, _ := input["ServerName"].(string)
-		if server != toolmeta.HostedServerName {
+		server, ok := input["ServerName"].(string)
+		if !ok || server != toolmeta.HostedServerName {
 			return ""
 		}
 		if candidate == "call_mcp_tool" {
-			candidate, _ = input["ToolName"].(string)
+			candidate, ok = input["ToolName"].(string)
+			if !ok {
+				return ""
+			}
 		}
-		if declared, _ := input["ToolName"].(string); declared != "" && declared != candidate {
+		if declared, ok := input["ToolName"].(string); ok && declared != "" && declared != candidate {
 			return ""
 		}
 	}
@@ -147,8 +158,8 @@ func agyHostedToolID(candidate string) bool {
 		return false
 	}
 	for _, char := range candidate {
-		if !(char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' ||
-			char >= '0' && char <= '9' || char == '_' || char == '-') {
+		if (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') &&
+			(char < '0' || char > '9') && char != '_' && char != '-' {
 			return false
 		}
 	}
@@ -192,7 +203,10 @@ func agyTodos(input map[string]any) ([]map[string]any, bool) {
 		if !ok || strings.TrimSpace(title) == "" {
 			return nil, false
 		}
-		status, _ := step["status"].(string)
+		status, ok := step["status"].(string)
+		if !ok {
+			return nil, false
+		}
 		switch status {
 		case "done":
 			status = "completed"
@@ -210,9 +224,9 @@ func agyEditInput(input, raw map[string]any, previousName string) string {
 	agyCopyString(input, "old_string", "Target", "TargetContent")
 	agyCopyString(input, "new_string", "Replacement", "ReplacementContent")
 	agyCopyString(input, "content", "Content", "CodeContent")
-	locations, _ := raw["locations"].([]any)
-	if len(locations) > 0 {
-		location, _ := locations[0].(map[string]any)
+	locations, ok := raw["locations"].([]any)
+	if ok && len(locations) > 0 {
+		location := agyToolObject(locations[0])
 		if path, ok := location["path"].(string); ok && path != "" {
 			input["file_path"] = path
 		}
@@ -220,7 +234,10 @@ func agyEditInput(input, raw map[string]any, previousName string) string {
 			input["line"] = line
 		}
 	}
-	content, _ := raw["content"].([]any)
+	content, ok := raw["content"].([]any)
+	if !ok {
+		content = nil
+	}
 	for _, value := range content {
 		diff, ok := value.(map[string]any)
 		if !ok || diff["type"] != "diff" {

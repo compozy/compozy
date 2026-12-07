@@ -218,15 +218,18 @@ func projectEditToolResult(payload *canonicalEventPayload, raw map[string]any) {
 	result := payload.ToolResult
 	result.FilePath = firstNonEmpty(result.FilePath, nestedString(input, "file_path"))
 	result.Content = firstNonEmpty(result.Content, nestedString(input, "content"))
-	content, _ := raw["content"].([]any)
-	var diffs []any
+	content, ok := raw["content"].([]any)
+	if !ok {
+		content = nil
+	}
+	var diffs []map[string]any
 	for _, value := range content {
 		if diff, ok := value.(map[string]any); ok && diff["type"] == "diff" {
 			diffs = append(diffs, diff)
 		}
 	}
 	if len(diffs) > 0 {
-		first, _ := diffs[0].(map[string]any)
+		first := diffs[0]
 		result.FilePath = firstNonEmpty(nestedString(first, "path"), result.FilePath)
 		result.StructuredPatch = rawMessageFromValue(diffs)
 	} else if next, ok := input["new_string"].(string); ok && len(result.StructuredPatch) == 0 {
