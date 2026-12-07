@@ -449,7 +449,11 @@ describe("useSessionPinnedOrder", () => {
     });
 
     const { result } = renderHook(
-      () => useSessionPinnedOrder({ computerId: "local", workspaceId: "ws", profile: "default" }),
+      () =>
+        useSessionPinnedOrder(
+          { computerId: "local", workspaceId: "ws", profile: "default" },
+          allPins
+        ),
       {
         wrapper: ({ children }: { children: ReactNode }) => (
           <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -472,5 +476,60 @@ describe("useSessionPinnedOrder", () => {
     expect(updatedIds?.slice(0, 3)).toEqual(["p-549", "p-0", "p-1"]);
     expect(updatedIds?.at(-1)).toBe("p-548");
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("Should not skip a pin reorder when an inactive cached query holds a stale opposite order", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const staleWorktreeKey = [
+      ...sessionKeys.workspaceLists("ws"),
+      "page",
+      { workspace_id: "ws", sort: "pinned", worktree: "wt-old" },
+    ];
+    // Stale inactive query already lists [p-b, p-a], while the current visible list shows [p-a, p-b].
+    queryClient.setQueryData(staleWorktreeKey, {
+      pageParams: [undefined],
+      pages: [
+        {
+          sessions: [makePin("p-b"), makePin("p-a")],
+          page: { has_more: false, limit: 100 },
+        },
+      ] as unknown as SessionCatalogPageResponse[],
+    });
+    const currentSessions = [makePin("p-a"), makePin("p-b")];
+    queryClient.setQueryData(pinnedKey, {
+      pageParams: [undefined],
+      pages: [
+        {
+          sessions: currentSessions,
+          page: { has_more: false, limit: 100 },
+        },
+      ] as unknown as SessionCatalogPageResponse[],
+    });
+
+    const sent: string[][] = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async input => {
+      const request = input as Request;
+      if (request.method === "PUT") {
+        const body = (await request.clone().json()) as { session_ids: string[] };
+        sent.push(body.session_ids);
+      }
+      return json({ folders: [] });
+    });
+
+    const { result } = renderHook(
+      () =>
+        useSessionPinnedOrder(
+          { computerId: "local", workspaceId: "ws", profile: "default" },
+          currentSessions
+        ),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+
+    act(() => result.current?.(["p-b", "p-a"]));
+    await waitFor(() => expect(sent).toEqual([["p-b", "p-a"]]));
   });
 });

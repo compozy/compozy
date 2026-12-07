@@ -66,7 +66,7 @@ export function useSessionListPinnedRead({
     lens,
     matchedWorkspaceIds,
   });
-  const reorder = useSessionPinnedOrder(allowReorder ? pair : null);
+  const reorder = useSessionPinnedOrder(allowReorder ? pair : null, read.sessions);
   if (!shown) return undefined;
   // While what the list reads under is unresolved, its pins read as loading, never as rows.
   return {

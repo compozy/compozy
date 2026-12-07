@@ -310,18 +310,23 @@ export function useMultiComputerPinned(options: {
     queryClient
   );
 
+  const aggregated = active
+    ? aggregatePinnedEntries({
+        specs,
+        slots,
+        queries,
+        queryClient,
+        sort,
+      })
+    : undefined;
+
   // O6: single-computer scope may reorder pins when one (computer, workspace, profile) pair applies.
-  const reorder = useSessionPinnedOrder(pinnedReorderPair(sources, scope, localLens));
+  const reorder = useSessionPinnedOrder(
+    pinnedReorderPair(sources, scope, localLens),
+    aggregated?.sessions
+  );
 
-  if (!active) return undefined;
-
-  const aggregated = aggregatePinnedEntries({
-    specs,
-    slots,
-    queries,
-    queryClient,
-    sort,
-  });
+  if (!aggregated) return undefined;
 
   const retryAll = () => {
     slots.forEach((slot, index) => {

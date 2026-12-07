@@ -13,7 +13,7 @@ import {
   pinnedReorderBatches,
 } from "../lib/session-folders";
 import type { SessionListPair } from "../lib/session-list-groups";
-import type { SessionCatalogPageResponse } from "../types";
+import type { SessionCatalogPageResponse, SessionPayload } from "../types";
 
 type CatalogEnvelope = InfiniteData<SessionCatalogPageResponse>;
 
@@ -22,21 +22,38 @@ interface PinnedReorderVariables {
   batches: readonly (readonly string[])[];
 }
 
-function cachedPinnedOrder(
+function extractOrderedIds(
+  sessions: readonly SessionPayload[],
+  wanted: ReadonlySet<string>
+): string[] {
+  const ids: string[] = [];
+  for (const session of sessions) {
+    if (wanted.has(session.id)) ids.push(session.id);
+  }
+  return ids;
+}
+
+function activePinnedOrder(
   queryClient: ReturnType<typeof useQueryClient>,
   catalogPrefix: readonly unknown[],
-  sessionIds: readonly string[]
+  sessionIds: readonly string[],
+  currentSessions?: readonly SessionPayload[]
 ): string[] | null {
   const wanted = new Set(sessionIds);
   if (wanted.size !== sessionIds.length) return null;
-  for (const [key, envelope] of queryClient.getQueriesData<CatalogEnvelope>({
-    queryKey: catalogPrefix,
-  })) {
-    if (!envelope || (key.at(-1) as { sort?: string } | undefined)?.sort !== "pinned") continue;
-    const before = sessionCatalogPagesRows(envelope.pages)
-      .filter(session => wanted.has(session.id))
-      .map(session => session.id);
-    if (before.length === sessionIds.length) return before;
+  if (currentSessions) {
+    const visible = extractOrderedIds(currentSessions, wanted);
+    if (visible.length === sessionIds.length) return visible;
+  }
+  for (const queryType of ["active", "all"] as const) {
+    for (const [key, envelope] of queryClient.getQueriesData<CatalogEnvelope>({
+      queryKey: catalogPrefix,
+      type: queryType,
+    })) {
+      if (!envelope || (key.at(-1) as { sort?: string } | undefined)?.sort !== "pinned") continue;
+      const before = extractOrderedIds(sessionCatalogPagesRows(envelope.pages), wanted);
+      if (before.length === sessionIds.length) return before;
+    }
   }
   return null;
 }
@@ -44,11 +61,14 @@ function cachedPinnedOrder(
 function resolvePinnedReorderBatches(
   queryClient: ReturnType<typeof useQueryClient>,
   catalogPrefix: readonly unknown[],
-  sessionIds: readonly string[]
+  sessionIds: readonly string[],
+  currentSessions?: readonly SessionPayload[]
 ): string[][] {
-  const before = cachedPinnedOrder(queryClient, catalogPrefix, sessionIds);
+  if (sessionIds.length === 0) return [];
+  if (sessionIds.length <= MAX_SESSION_LAYOUT_ORDER) return [[...sessionIds]];
+  const before = activePinnedOrder(queryClient, catalogPrefix, sessionIds, currentSessions);
   if (before) return pinnedReorderBatches(before, sessionIds, MAX_SESSION_LAYOUT_ORDER);
-  return sessionIds.length > 0 ? [[...sessionIds]] : [];
+  return [[...sessionIds]];
 }
 
 /**
@@ -60,7 +80,8 @@ function resolvePinnedReorderBatches(
  * pairs and offers no reorder.
  */
 export function useSessionPinnedOrder(
-  pair: SessionListPair | null
+  pair: SessionListPair | null,
+  currentSessions?: readonly SessionPayload[]
 ): ((sessionIds: readonly string[]) => void) | undefined {
   const queryClient = useQueryClient();
   const computerId = normalizeComputerId(pair?.computerId);
@@ -128,7 +149,12 @@ export function useSessionPinnedOrder(
   });
   if (pair === null) return undefined;
   return sessionIds => {
-    const batches = resolvePinnedReorderBatches(queryClient, catalogPrefix, sessionIds);
+    const batches = resolvePinnedReorderBatches(
+      queryClient,
+      catalogPrefix,
+      sessionIds,
+      currentSessions
+    );
     if (batches.length === 0) return;
     mutation.mutate({ sessionIds, batches });
   };
