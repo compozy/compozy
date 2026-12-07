@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os/exec"
@@ -108,6 +109,11 @@ type AgentProcess struct {
 	hostedAnnounced        hostedAnnouncements
 	compozySessionID       string
 	controlTimeout         time.Duration
+
+	sessionStateMu           sync.Mutex
+	pendingSessionState      []json.RawMessage
+	pendingSessionStateBytes int
+	sessionStateRejected     bool
 
 	systemPromptMu       sync.Mutex
 	systemPrompt         string

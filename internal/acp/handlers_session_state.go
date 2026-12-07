@@ -9,6 +9,12 @@ import (
 )
 
 func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
+	p.sessionStateMu.Lock()
+	defer p.sessionStateMu.Unlock()
+	return p.handleSessionUpdateLocked(params)
+}
+
+func (p *AgentProcess) handleSessionUpdateLocked(params json.RawMessage) error {
 	var raw wireSessionNotification
 	if err := json.Unmarshal(params, &raw); err != nil {
 		return fmt.Errorf("acp: decode session/update notification: %w", err)
@@ -16,6 +22,9 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 	var envelope wireSessionUpdateEnvelope
 	if err := json.Unmarshal(raw.Update, &envelope); err != nil {
 		return fmt.Errorf("acp: decode session/update envelope: %w", err)
+	}
+	if retained, err := p.retainUnboundSessionState(params, raw.SessionID, envelope.SessionUpdate); retained {
+		return err
 	}
 	switch p.routeSessionUpdate(raw.SessionID) {
 	case sessionUpdateRouteFork:
@@ -137,9 +146,12 @@ func sessionStateUpdate(kind string) bool {
 	}
 }
 
+// Announcements bypass prompt queues to preserve receive order across turn boundaries.
 func (p *AgentProcess) emitSessionStateEvent(event AgentEvent) error {
-	if p.emitPromptEvent(event) || p.sessionStateHandler == nil {
-		return nil
+	if event.Type != EventTypeAvailableCommands || p.sessionStateHandler == nil {
+		if p.emitPromptEvent(event) || p.sessionStateHandler == nil {
+			return nil
+		}
 	}
 	if p.processCtx != nil && p.processCtx.Err() != nil {
 		return nil
@@ -170,4 +182,22 @@ func (p *AgentProcess) dropIdleSessionUpdate(kind string) {
 	dropped := p.idleUpdatesDropped.Add(1)
 	p.usageLogger().Debug("acp: dropped session update without an active prompt",
 		"session_update", redact.ClaimTokens(kind), "provider", p.providerName, "dropped_total", dropped)
+}
+
+func (p *AgentProcess) retainUnboundSessionState(
+	params json.RawMessage, id acpsdk.SessionId, kind string,
+) (bool, error) {
+	if p.sessionStateHandler == nil || !sessionStateUpdate(kind) || p.boundSessionRoute() != "" {
+		return false, nil
+	}
+	if p.sessionStateRejected {
+		p.dropForeignSessionTraffic(id, kind)
+		return true, nil
+	}
+	if len(p.pendingSessionState) >= 128 || len(params) > defaultIngestMaxBytes-p.pendingSessionStateBytes {
+		return true, ErrIngestSaturated
+	}
+	p.pendingSessionState = append(p.pendingSessionState, CloneRawMessage(params))
+	p.pendingSessionStateBytes += len(params)
+	return true, nil
 }

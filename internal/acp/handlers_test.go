@@ -1957,10 +1957,6 @@ func TestHandleSessionUpdateAvailableCommands(t *testing.T) {
 		t.Parallel()
 
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
-		proc.sessionStateHandler = func(event AgentEvent) error {
-			t.Errorf("active prompt used idle state delivery: %#v", event)
-			return nil
-		}
 		active, err := proc.beginPrompt(t.Context(), "turn-commands", 4)
 		if err != nil {
 			t.Fatalf("beginPrompt() error = %v", err)
@@ -3742,6 +3738,9 @@ func TestHandleIdleSessionUpdates(t *testing.T) {
 		t.Run("Should deliver idle "+kind+" without a turn", func(t *testing.T) {
 			t.Parallel()
 			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+			if err := proc.confirmSessionState("sess-direct"); err != nil {
+				t.Fatal(err)
+			}
 			var events []AgentEvent
 			proc.sessionStateHandler = func(event AgentEvent) error {
 				events = append(events, event)
@@ -3780,6 +3779,9 @@ func TestHandleIdleSessionUpdates(t *testing.T) {
 	t.Run("Should count dropped content without delivering session state", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		if err := proc.confirmSessionState("sess-direct"); err != nil {
+			t.Fatal(err)
+		}
 		proc.sessionStateHandler = func(event AgentEvent) error {
 			t.Errorf("unexpected state event: %#v", event)
 			return nil
@@ -3798,6 +3800,9 @@ func TestHandleIdleSessionUpdates(t *testing.T) {
 	t.Run("Should return a failed state delivery", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		if err := proc.confirmSessionState("sess-direct"); err != nil {
+			t.Fatal(err)
+		}
 		failure := errors.New("state storage failed")
 		proc.sessionStateHandler = func(AgentEvent) error { return failure }
 		err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
@@ -3807,6 +3812,78 @@ func TestHandleIdleSessionUpdates(t *testing.T) {
 		}))
 		if !errors.Is(err, failure) {
 			t.Fatalf("delivery error = %v, want %v", err, failure)
+		}
+	})
+}
+
+func TestSessionStateConfirmationAndOrder(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain only confirmed session advertisements in receive order", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		var commands []string
+		proc.sessionStateHandler = func(event AgentEvent) error {
+			commands = append(commands, event.AvailableCommandSet().Values()[0].Name)
+			return nil
+		}
+		send := func(id, command string) {
+			t.Helper()
+			if err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
+				SessionID: acpsdk.SessionId(id), Update: mustMarshalJSON(map[string]any{
+					"sessionUpdate":     "available_commands_update",
+					"availableCommands": []map[string]any{{"name": command, "description": command}},
+				}),
+			})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		send("foreign", "wrong")
+		send("confirmed", "first")
+		if len(commands) != 0 {
+			t.Fatalf("unconfirmed commands persisted: %v", commands)
+		}
+		if err := proc.confirmSessionState("confirmed"); err != nil {
+			t.Fatal(err)
+		}
+		active, err := proc.beginPrompt(t.Context(), "turn", 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		send("confirmed", "during")
+		proc.endPrompt(active)
+		send("confirmed", "after")
+		if !slices.Equal(commands, []string{"first", "during", "after"}) {
+			t.Fatalf("advertisement order = %v", commands)
+		}
+		for event := range active.events {
+			if event.Type == EventTypeAvailableCommands {
+				t.Fatal("advertisement also entered prompt queue")
+			}
+		}
+	})
+	t.Run("Should discard advertisements from a refused attempt", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		var count int
+		proc.sessionStateHandler = func(AgentEvent) error { count++; return nil }
+		update := mustMarshalJSON(wireSessionNotification{
+			SessionID: "confirmed", Update: mustMarshalJSON(map[string]any{
+				"sessionUpdate": "available_commands_update", "availableCommands": []any{},
+			}),
+		})
+		if err := proc.handleSessionUpdate(update); err != nil {
+			t.Fatal(err)
+		}
+		proc.discardPendingSessionState()
+		if err := proc.handleSessionUpdate(update); err != nil {
+			t.Fatal(err)
+		}
+		proc.beginSessionStateAttempt()
+		if err := proc.confirmSessionState("confirmed"); err != nil {
+			t.Fatal(err)
+		}
+		if count != 0 {
+			t.Fatalf("refused attempt persisted %d advertisements", count)
 		}
 	})
 }

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -688,4 +689,46 @@ func TestSessionIdleAdvertisedCommands(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestIdleUsageProjection(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain idle usage without writing a turn projection", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		probe := &idleUsageRecorder{EventRecorder: target.recorderHandle()}
+		target.setRecorder(probe)
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		if err := h.manager.sessionStateHandler(target)(acp.AgentEvent{
+			Type: acp.EventTypeUsage, Timestamp: at,
+			Usage: &acp.TokenUsage{ContextUsed: new(int64(0)), ContextSize: new(int64(1048576)), Timestamp: at},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeUsage})
+		if err != nil || len(rows) != 1 || rows[0].TurnID != "" {
+			t.Fatalf("idle usage rows = %#v, error %v", rows, err)
+		}
+		if probe.writes != 0 {
+			t.Fatalf("idle usage wrote %d turn projections", probe.writes)
+		}
+		h.manager.recordPromptTokenUsageProjection(t.Context(), target, probe, acp.AgentEvent{
+			Type: acp.EventTypeUsage, TurnID: "active-turn",
+			Usage: &acp.TokenUsage{TurnID: "active-turn", TotalTokens: new(int64(5)), Timestamp: at},
+		})
+		if probe.writes != 1 {
+			t.Fatalf("active usage wrote %d turn projections, want 1", probe.writes)
+		}
+	})
+}
+
+type idleUsageRecorder struct {
+	EventRecorder
+	writes int
+}
+
+func (r *idleUsageRecorder) RecordTokenUsage(ctx context.Context, usage store.TokenUsage) error {
+	r.writes++
+	return r.EventRecorder.RecordTokenUsage(ctx, usage)
 }

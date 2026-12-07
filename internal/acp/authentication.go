@@ -257,7 +257,9 @@ func createAuthProbeSession(
 	}
 	proc.discardedProbe.recordCreatedSession(string(response.SessionID))
 	proc.SessionID = string(response.SessionID)
-	proc.bindSessionRoute(response.SessionID)
+	if err := proc.confirmSessionState(response.SessionID); err != nil {
+		return err
+	}
 	return nil
 }
 

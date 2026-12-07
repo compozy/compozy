@@ -23,6 +23,8 @@ func (d *Driver) negotiateSession(ctx context.Context, process *AgentProcess, no
 }
 
 func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normalized StartOpts) error {
+	process.beginSessionStateAttempt()
+	defer process.discardPendingSessionState()
 	stageStartedAt := time.Now()
 	method := acpsdk.AgentMethodSessionLoad
 	caps := process.CapsSnapshot()
@@ -77,7 +79,9 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 	// session/load returned: ACP accepted this binding. Every later failure is an
 	// accepted failure so fallback-chain owners never try another route.
 	process.SessionID = normalized.ResumeSessionID
-	process.bindSessionRoute(acpsdk.SessionId(normalized.ResumeSessionID))
+	if err := process.confirmSessionState(acpsdk.SessionId(normalized.ResumeSessionID)); err != nil {
+		return WrapAcceptedStart(process.SessionID, err)
+	}
 	if err := process.checkpointProcessOwner(ctx); err != nil {
 		return WrapAcceptedStart(process.SessionID, err)
 	}
@@ -86,6 +90,8 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 }
 
 func (d *Driver) createSession(ctx context.Context, process *AgentProcess, normalized StartOpts) error {
+	process.beginSessionStateAttempt()
+	defer process.discardPendingSessionState()
 	stageStartedAt := time.Now()
 	newRequest := acpsdk.NewSessionRequest{
 		Cwd:        normalized.Cwd,
@@ -114,7 +120,9 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 	// session/new returned a session id: ACP accepted this binding (ADR-005).
 	process.discardedProbe.recordCreatedSession(string(newResponse.SessionID))
 	process.SessionID = string(newResponse.SessionID)
-	process.bindSessionRoute(newResponse.SessionID)
+	if err := process.confirmSessionState(newResponse.SessionID); err != nil {
+		return WrapAcceptedStart(process.SessionID, err)
+	}
 	d.logStartStage(normalized, process, "session_new", startOutcomeSucceeded, stageStartedAt)
 	if err := process.checkpointProcessOwner(ctx); err != nil {
 		return WrapAcceptedStart(process.SessionID, err)

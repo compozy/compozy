@@ -51,6 +51,38 @@ func (p *AgentProcess) bindSessionRoute(id acpsdk.SessionId) {
 	p.sessionRoutes.bound = id
 }
 
+func (p *AgentProcess) confirmSessionState(id acpsdk.SessionId) error {
+	if p == nil {
+		return nil
+	}
+	p.sessionStateMu.Lock()
+	defer p.sessionStateMu.Unlock()
+	p.bindSessionRoute(id)
+	pending := p.pendingSessionState
+	p.pendingSessionState = nil
+	p.pendingSessionStateBytes = 0
+	for _, params := range pending {
+		if err := p.handleSessionUpdateLocked(params); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *AgentProcess) discardPendingSessionState() {
+	p.sessionStateMu.Lock()
+	defer p.sessionStateMu.Unlock()
+	p.pendingSessionState = nil
+	p.pendingSessionStateBytes = 0
+	p.sessionStateRejected = true
+}
+
+func (p *AgentProcess) beginSessionStateAttempt() {
+	p.sessionStateMu.Lock()
+	defer p.sessionStateMu.Unlock()
+	p.sessionStateRejected = false
+}
+
 func (p *AgentProcess) boundSessionRoute() acpsdk.SessionId {
 	p.sessionRoutes.mu.Lock()
 	defer p.sessionRoutes.mu.Unlock()
