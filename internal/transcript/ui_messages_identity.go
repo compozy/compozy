@@ -116,3 +116,39 @@ func hostedToolArguments(name string, input json.RawMessage) json.RawMessage {
 	}
 	return envelope.Arguments
 }
+
+// Completed edits can provide changed lines after the initial path-only announcement.
+func mergeFinalEditInput(input, finalInput json.RawMessage, toolName string) json.RawMessage {
+	if toolName != "Edit" {
+		return input
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(finalInput, &fields) != nil {
+		return input
+	}
+	var merged map[string]json.RawMessage
+	if json.Unmarshal(input, &merged) != nil || merged == nil {
+		return input
+	}
+	changed := false
+	for _, key := range []string{"file_path", "old_string", "new_string"} {
+		value, exists := fields[key]
+		if !exists {
+			continue
+		}
+		var text *string
+		if json.Unmarshal(value, &text) != nil || text == nil {
+			continue
+		}
+		merged[key] = value
+		changed = true
+	}
+	if !changed {
+		return input
+	}
+	encoded, err := json.Marshal(merged)
+	if err != nil {
+		return input
+	}
+	return encoded
+}

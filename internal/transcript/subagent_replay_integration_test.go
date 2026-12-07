@@ -173,7 +173,7 @@ func TestAgyFixtureReplay(t *testing.T) {
 		updates := []string{
 			`{"sessionUpdate":"tool_call_update","toolCallId":"command","status":"completed","rawOutput":{"exit_code":2,"output":"command failed"}}`,
 			`{"sessionUpdate":"tool_call","toolCallId":"command","kind":"execute","title":"example --check","status":"in_progress","rawInput":{"CommandLine":"example --check"}}`,
-			`{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","title":"File source.go","status":"in_progress","rawInput":{"Path":"source.go","Target":"snippet","Replacement":"replacement"}}`,
+			`{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","title":"File source.go","status":"in_progress","rawInput":{"Path":"source.go"}}`,
 			`{"sessionUpdate":"tool_call_update","toolCallId":"edit","status":"completed","rawOutput":{},"content":[{"type":"diff","path":"source.go","oldText":"whole before","newText":"whole after"}]}`,
 			`{"sessionUpdate":"tool_call","toolCallId":"hosted","kind":"other","title":"Running compozy__session_prompt","status":"in_progress","rawInput":{"ServerName":"compozy-hosted-tools","Arguments":{"session_id":"target-session","message":"example"},"toolSummary":"Send example"}}`,
 		}
@@ -293,6 +293,17 @@ func TestAgyFixtureReplay(t *testing.T) {
 					if part.Type != "tool-Edit" || result.FilePath != "source.go" ||
 						len(diffs) != 1 || diffs[0]["newText"] != "whole after" {
 						t.Fatalf("edit = %#v, result = %#v", part, result)
+					}
+					var input struct {
+						Path string `json:"file_path"`
+						Old  string `json:"old_string"`
+						New  string `json:"new_string"`
+					}
+					if err := json.Unmarshal(part.Input, &input); err != nil {
+						t.Fatal(err)
+					}
+					if input.Path != "source.go" || input.Old != "whole before" || input.New != "whole after" {
+						t.Fatalf("edit card input = %+v", input)
 					}
 					editSeen = true
 				}
