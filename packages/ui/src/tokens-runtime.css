@@ -42,7 +42,6 @@
     font-weight: var(--font-weight-normal);
     line-height: 1.5;
     letter-spacing: var(--tracking-body);
-    text-rendering: optimizeLegibility;
   }
 
   ::selection {

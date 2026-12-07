@@ -102,6 +102,7 @@ type ListSessionSubagentsParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
 	Origin      *string `url:"origin"`
+	Archived    *string `url:"archived"`
 	Status      *string `url:"status"`
 	Limit       *int    `url:"limit"`
 	Cursor      *string `url:"cursor"`
@@ -118,6 +119,9 @@ func (c *Client) ListSessionSubagents(ctx context.Context, params ListSessionSub
 	query := url.Values{}
 	if params.Origin != nil {
 		query.Set("origin", *params.Origin)
+	}
+	if params.Archived != nil {
+		query.Set("archived", *params.Archived)
 	}
 	if params.Status != nil {
 		query.Set("status", *params.Status)
@@ -187,6 +191,7 @@ type ListSessionsParams struct {
 	AllWorkspaces             *bool     `url:"all_workspaces"`
 	WorkspaceIds              *[]string `url:"workspace_ids"`
 	IncludeHealth             *bool     `url:"include_health"`
+	IncludeAncestors          *bool     `url:"include_ancestors"`
 	SkipTotal                 *bool     `url:"skip_total"`
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
@@ -234,6 +239,9 @@ func (c *Client) ListSessions(ctx context.Context, params ListSessionsParams) (*
 	}
 	if params.IncludeHealth != nil {
 		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
+	}
+	if params.IncludeAncestors != nil {
+		query.Set("include_ancestors", strconv.FormatBool(*params.IncludeAncestors))
 	}
 	if params.SkipTotal != nil {
 		query.Set("skip_total", strconv.FormatBool(*params.SkipTotal))

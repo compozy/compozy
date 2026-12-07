@@ -254,6 +254,7 @@ func statusForSessionValidationError(err error) (int, bool) {
 	case isProviderNegotiationFailure(err),
 		isProviderAuthFailure(err),
 		isReasoningEffortUnsupportedFailure(err),
+		errors.Is(err, compozyconfig.ErrAgentProviderRequired),
 		errors.Is(err, skills.ErrAgentLocalInvalid),
 		errors.Is(err, session.ErrPromptImagesUnsupported),
 		errors.Is(err, session.ErrPromptFilesUnsupported):
@@ -273,6 +274,7 @@ func statusForSessionConflictError(err error) (int, bool) {
 		errors.Is(err, session.ErrSessionArchiveRequiresStopped),
 		errors.Is(err, session.ErrSubagentArchiveFollows),
 		errors.Is(err, store.ErrSubagentArchiveFollowsParent),
+		isSubagentActionConflict(err),
 		errors.Is(err, store.ErrSessionArchived),
 		errors.Is(err, store.ErrSessionIsInstanceMain),
 		errors.Is(err, session.ErrConversationRewindBusy),

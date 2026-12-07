@@ -29,9 +29,9 @@ export function SessionTurnOutcomesProvider({
   const { messages } = useSessionTranscriptThreadState();
   return (
     <SessionActiveTurnContext value={activeTurnId}>
-      <SessionTurnOutcomesContext.Provider value={outcomesFor(messages)}>
+      <SessionTurnOutcomesContext value={outcomesFor(messages)}>
         {children}
-      </SessionTurnOutcomesContext.Provider>
+      </SessionTurnOutcomesContext>
     </SessionActiveTurnContext>
   );
 }

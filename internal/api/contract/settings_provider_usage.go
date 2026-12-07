@@ -15,7 +15,8 @@ type SettingsProviderUsagePayload struct {
 }
 
 type SettingsProviderUsageUpdateRequest struct {
-	Config SettingsProviderUsagePayload `json:"config"`
+	Config           SettingsProviderUsagePayload `json:"config"`
+	ExpectedRevision string                       `json:"expected_revision,omitempty"`
 }
 
 type SettingsProviderUsageResponse struct {

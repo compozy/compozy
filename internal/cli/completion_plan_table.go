@@ -373,6 +373,9 @@ var completionCommandOptOut = map[string]struct{}{
 	"session subagents show":               {}, // session-scoped subagent ID
 	"session subagents cancel":             {}, // session-scoped subagent ID
 	"session subagents delete":             {}, // session-scoped subagent ID
+	"session subagents archive":            {}, // session-scoped subagent ID
+	"session subagents unarchive":          {}, // session-scoped subagent ID
+	"session subagents rename":             {}, // session-scoped subagent ID
 	"skill disable":                        {}, // skill name
 	"skill enable":                         {}, // skill name
 	"skill expose":                         {}, // skill name

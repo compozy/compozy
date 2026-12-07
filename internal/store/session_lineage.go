@@ -135,11 +135,30 @@ func DecodeCatalogSessionLineage(
 		return nil, err
 	}
 	lineage.PermissionPolicy = withPermissionIntent(policy, lineage.Kind, sessionType)
-	normalized := NormalizeSessionLineage(sessionID, &lineage)
+	normalized := normalizeDecodedSessionLineage(sessionID, lineage)
 	if err := validateNormalizedSessionLineage(sessionID, normalized); err != nil {
 		return nil, err
 	}
 	return normalized, nil
+}
+
+func normalizeDecodedSessionLineage(sessionID string, normalized SessionLineage) *SessionLineage {
+	normalized.ParentSessionID = strings.TrimSpace(normalized.ParentSessionID)
+	normalized.RootSessionID = strings.TrimSpace(normalized.RootSessionID)
+	normalized.SpawnRole = strings.TrimSpace(normalized.SpawnRole)
+	normalized.Kind = LineageKind(strings.TrimSpace(string(normalized.Kind)))
+	normalized.OriginMessageID = strings.TrimSpace(normalized.OriginMessageID)
+	normalized.OriginAgentName = strings.TrimSpace(normalized.OriginAgentName)
+	if normalized.TTLExpiresAt != nil {
+		utc := normalized.TTLExpiresAt.UTC()
+		normalized.TTLExpiresAt = &utc
+	}
+	normalized.PermissionPolicy = normalizeSessionPermissionPolicyInPlace(normalized.PermissionPolicy)
+
+	if normalized.ParentSessionID == "" && normalized.RootSessionID == "" {
+		normalized.RootSessionID = strings.TrimSpace(sessionID)
+	}
+	return &normalized
 }
 
 // ValidateSessionLineage ensures lineage is structurally usable by spawn policy enforcement.

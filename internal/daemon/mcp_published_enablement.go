@@ -110,6 +110,7 @@ func (s settingsMCPConsent) SetPublishedMCPEnabled(
 	if state.toolProjectionEpoch != nil {
 		state.toolProjectionEpoch.Advance()
 	}
+	state.signalMCPCatalogRefresh()
 	server.Disabled = new(!enabled)
 	return settings.MCPPublishedDefinition{
 		Target: target, ManagementTarget: publishedMCPManagementTarget(selected.Scope, target), Server: server,

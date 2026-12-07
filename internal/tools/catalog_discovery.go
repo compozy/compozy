@@ -50,7 +50,10 @@ func captureCatalogDiscovery(ctx context.Context, d Descriptor, result ToolResul
 	}
 	for _, entry := range rows {
 		id := ToolID(entry.Descriptor.ID)
-		if entry.Decision.Callable && strings.HasPrefix(id.String(), "mcp__") && id.Validate() == nil {
+		name := id.String()
+		if entry.Decision.Callable &&
+			(strings.HasPrefix(name, "mcp__") || strings.HasPrefix(name, "compozy__")) &&
+			id.Validate() == nil {
 			*ids = append(*ids, id)
 		}
 	}

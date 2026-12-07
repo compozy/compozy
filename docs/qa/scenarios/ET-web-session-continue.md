@@ -5,7 +5,7 @@ title: Continue a session with another agent from the web
 persona: Bruno
 journey: J-14
 expected: A user session's row menu (sessions modal, window sidebar, agent detail) and its window overflow offer "Continue with another agent…" (in the row menu under "New from this ▸") (absent for archived, spawned, coordinator, and system rows). The dialog ("Continue with another agent", eyebrow "Operate · Session") preselects the first agent that is not the source's, shows the daemon-measured context line ("Carries over N messages · X KiB", or "Carries over K of N messages · X KiB" plus "M earlier messages omitted to fit the context budget.", "A turn is still in progress; it will not be carried over." for a running source), keeps Continue disabled while measuring (bounded: past 15 s the line reads "Measuring this session's context took too long."), and after a failed or slow measurement ("Couldn't measure this session's context.") shows "The conversation still carries over." with "Try again" and keeps Continue available, shows a Route select ("Default" + "Route n · provider · model", with an account suffix when two routes collide) only for agents that declare fallback routes and then hides Runtime (route XOR runtime), accepts an optional first message, and defaults Open in to New window. Continue shows "Starting the new session…" with Cancel and the close button still available (they stop waiting; a child the daemon already created stays in the list); a submit that outlives 60 s reads "Starting the new session took too long. Try again; if it was created, it opens." and Continue replays the same idempotency key. Continue creates exactly one child, and opens it in a new window (This window retargets the current window instead; lists outside a session window always open a new window). The child's status line shows the neutral pill "Continued from {source agent}" linking to the source; its transcript starts with the hairline divider "Continued from {source title}" (alone above "Nothing said here yet" before the first message); the inspector shows Origin "continue · from {agent}" and Seed "replay". The source window and transcript are unchanged. A rate-limited or unauthenticated turn whose next step is handoff shows "Continue this session with another agent or route." with a "Continue with another agent…" button that opens the same dialog for that session; nothing is created until Continue. The dead-runtime banner reads "Restart in a new session" and creates a recovery child. No surface in this feature is danger-toned except refusal text.
-entry_points: web session window overflow (continue-menu-item); session row overflow (session-row-continue-{id}) in the sessions modal, window sidebar, and agent detail; provider-error marker (provider-error-continue); SessionContinueDialog (session-continue-dialog, session-derive-preview, session-continue-route-select, session-derive-placement, session-continue-submit); SessionOriginPill (session-origin-pill); SessionContinueDivider (session-origin-divider); inspector Origin section (ledger-origin, ledger-seed); dead-runtime banner; GET …/derive/preview; POST …/continue
+entry_points: web session window overflow (continue-menu-item); composer agent picker (session-composer-agent-select, session-composer-agent-switch-note); session row overflow (session-row-continue-{id}) in the sessions modal, window sidebar, and agent detail; provider-error marker (provider-error-continue); SessionContinueDialog (session-continue-dialog, session-derive-preview, session-continue-route-select, session-derive-placement, session-continue-submit); SessionOriginPill (session-origin-pill); SessionContinueDivider (session-origin-divider); inspector Origin section (ledger-origin, ledger-seed); dead-runtime banner; GET …/derive/preview; POST …/continue
 qa_status: untested
 bug_ids: BUG-20260928-agent-resource-drops-fallback-chain; BUG-20260928-derive-budget-ignores-workspace-overlay; BUG-20260928-derive-retry-creates-second-child; BUG-20260928-derived-child-empty-state-hidden; BUG-20260929-derive-refusal-below-fold; BUG-20261006-derived-child-runtime-not-selected; BUG-20261006-derived-child-nested-under-source
 fix_status: fixed
@@ -62,6 +62,24 @@ commands:
     messages." (or "all {n} messages") from the child's derivation. Delete, archive or rewind the
     source, then expand on a fresh window: "The source conversation is no longer available. The
     agent's carried context is unaffected."; the child still sends and answers normally.
+
+16. Composer agent picker (issue: switch agents from the composer): in a local user session window
+    the composer row starts with the agent picker showing the session's agent; the list has no
+    always-on agents. Choose another agent: "Send continues in a new session" replaces the model
+    picker. Send "Implement the spec": exactly one `POST …/continue` with that `agent_name` and
+    `message`, the window retargets to the child (pill "Continued from {source agent}"), the
+    child's first turn is that message, and the source transcript is unchanged. Choose the own agent
+    again before sending, or select Cancel beside the note: the model picker returns and the send
+    prompts the source. `/side why?`
+    with a switch armed opens a side chat and creates no session. A send with an attached file,
+    with or without text, keeps the draft and shows "Files can't go to another agent yet. Send the
+    message alone." A staged terminal excerpt goes into the child's first message and its chip
+    clears. A refusal after the child was created shows "The new session was already created."
+    with "Open new session", which opens the child in this window. If the switch stops being offered while an agent is chosen
+    (for example, a failed always-on instances read), the row shows "Agent switch unavailable"
+    with Cancel, and a send is refused with "Can't switch agents right now. Try again, or cancel
+    the switch." It never prompts the source session. The picker is absent on a remote
+    computer's session and an always-on main.
 
 Automated evidence at authoring time: `session-continue-dialog.test.tsx`, `use-session-derive.test.ts`,
 `runtime-activity-notice.test.tsx`, `session-status-line.test.tsx`, `session-thread.test.tsx`,

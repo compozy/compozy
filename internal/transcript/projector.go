@@ -105,6 +105,7 @@ func (p *Projector) Assign(ctx context.Context, stored store.SessionEvent) (Assi
 		Entry:         identity,
 		CompletedKeys: completed,
 		ToolKey:       toolKey,
+		Decoded:       &DecodedEvent{decoded: decoded},
 	}, nil
 }
 

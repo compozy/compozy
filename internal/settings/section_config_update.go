@@ -66,6 +66,7 @@ func (s *service) updateRolesSection(
 	}
 	changed := diffRolesSettings(&loaded.config.Roles, &desired)
 	return s.updateScopedConfigSection(
+		ctx,
 		req.Section,
 		changed,
 		loaded.target,
@@ -95,7 +96,7 @@ func (s *service) updateGeneralSection(
 		desired.Terminal = cfg.Terminal
 	}
 	changed := diffGeneralSettings(&cfg, desired)
-	return s.updateConfigSection(req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
+	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
 		return applyGeneralSettings(editor, desired)
 	})
 }
@@ -114,7 +115,7 @@ func (s *service) updateAutomationSection(
 	desired := *req.Automation
 	desired.Timezone = automationTimezoneOverride(&cfg, desired)
 	changed := diffAutomationSettings(&cfg, desired)
-	return s.updateConfigSection(req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
+	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
 		return applyAutomationSettings(editor, desired)
 	})
 }
@@ -168,9 +169,15 @@ func (s *service) updateShellSection(
 		return MutationResult{}, validationError(err)
 	}
 	changed := diffShellSettings(cfg.Shell, desired)
-	result, err := s.updateConfigSection(req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
-		return applyShellSettings(editor, desired)
-	})
+	result, err := s.updateConfigSection(
+		ctx,
+		req.Section,
+		changed,
+		target,
+		func(editor *compozyconfig.OverlayEditor) error {
+			return applyShellSettings(editor, desired)
+		},
+	)
 	if err != nil {
 		return result, err
 	}
@@ -197,7 +204,7 @@ func (s *service) updateObservabilitySection(
 		)
 	}
 	changed := diffObservabilitySettings(cfg.Observability, *req.Observability)
-	return s.updateConfigSection(req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
+	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
 		return applyObservabilitySettings(editor, *req.Observability)
 	})
 }
@@ -216,7 +223,7 @@ func (s *service) updateHooksExtensionsSection(
 		)
 	}
 	changed := diffExtensionsSettings(cfg.Extensions, *req.HooksExtensions)
-	return s.updateConfigSection(req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
+	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
 		return applyExtensionsSettings(editor, *req.HooksExtensions)
 	})
 }
@@ -325,15 +332,17 @@ func (s *service) loadRolesSectionUpdate(
 }
 
 func (s *service) updateConfigSection(
+	ctx context.Context,
 	section SectionName,
 	changed []string,
 	target compozyconfig.WriteTarget,
 	mutate func(*compozyconfig.OverlayEditor) error,
 ) (MutationResult, error) {
-	return s.updateScopedConfigSection(section, changed, target, ScopeUser, "", "", mutate)
+	return s.updateScopedConfigSection(ctx, section, changed, target, ScopeUser, "", "", mutate)
 }
 
 func (s *service) updateScopedConfigSection(
+	ctx context.Context,
 	section SectionName,
 	changed []string,
 	target compozyconfig.WriteTarget,
@@ -343,11 +352,12 @@ func (s *service) updateScopedConfigSection(
 	mutate func(*compozyconfig.OverlayEditor) error,
 ) (MutationResult, error) {
 	return s.updateScopedConfigSectionForProfile(
-		section, changed, target, scope, workspaceID, "", workspaceRoot, mutate,
+		ctx, section, changed, target, scope, workspaceID, "", workspaceRoot, mutate,
 	)
 }
 
 func (s *service) updateScopedConfigSectionForProfile(
+	ctx context.Context,
 	section SectionName,
 	changed []string,
 	target compozyconfig.WriteTarget,
@@ -378,7 +388,7 @@ func (s *service) updateScopedConfigSectionForProfile(
 		return MutationResult{}, err
 	}
 
-	if _, err := compozyconfig.EditConfigOverlay(s.homePaths, workspaceRoot, target, mutate); err != nil {
+	if _, err := s.editConfigOverlay(ctx, workspaceRoot, target, mutate); err != nil {
 		return MutationResult{}, fmt.Errorf("settings: write section %q: %w", section, err)
 	}
 

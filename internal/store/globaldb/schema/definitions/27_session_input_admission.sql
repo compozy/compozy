@@ -92,6 +92,10 @@ CREATE INDEX idx_session_input_queue_goal_owner
 	CREATE INDEX idx_session_input_queue_pending
 			ON session_input_queue(session_id, status, origin_class, delivery DESC, priority DESC, enqueued_at ASC, id ASC);
 
+CREATE INDEX idx_session_input_queue_board_pending
+			ON session_input_queue(session_id)
+			WHERE status = 'dispatching' OR (status = 'queued' AND dispatchable = 1);
+
 	CREATE UNIQUE INDEX uq_session_input_queue_prompt_admission
 			ON session_input_queue(prompt_admission_id)
 			WHERE prompt_admission_id IS NOT NULL;

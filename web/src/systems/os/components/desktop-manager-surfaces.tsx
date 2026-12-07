@@ -1,5 +1,5 @@
 import { cn } from "@compozy/ui";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { useDesktopManagerSurfaces } from "../hooks/use-desktop-manager-surfaces";
 import { useDesktopOverviewDrag } from "../hooks/use-desktop-overview-drag";
@@ -9,7 +9,10 @@ import type { OsWindow } from "../lib/os-types";
 import { sessionWindowLookupKey } from "../lib/session-window-identity";
 import { windowManagerStore } from "../stores/window-manager-store";
 import type { DesktopOverviewItem, DesktopsOverviewState } from "../lib/desktops-overview-model";
-import { DesktopsOverview } from "./desktops-overview";
+
+const LazyDesktopsOverview = lazy(() =>
+  import("./desktops-overview").then(module => ({ default: module.DesktopsOverview }))
+);
 
 function overviewState(input: {
   hydration: "pending" | "live" | "degraded";
@@ -78,13 +81,16 @@ export function DesktopManagerSurfaces({
   const { coordinator } = useOsShell();
   const { startOverviewTabDrag, dropTargetDesktopId, dropSurface, dragKind } =
     useDesktopOverviewDrag();
+  const overviewOpen = model.overlay?.kind === "desktops-overview";
   const desktops: DesktopOverviewItem[] = model.desktops.map((desktop, index) => ({
     ...desktop,
     needsYou: needsYouDesktopIds.has(desktop.id),
     switchShortcut: switchShortcuts[index] ?? null,
   }));
   const sessionById = useTabSessions(
-    tabSessionIds(desktops.flatMap(desktop => desktop.tabs.flatMap(tab => tab.members)))
+    overviewOpen
+      ? tabSessionIds(desktops.flatMap(desktop => desktop.tabs.flatMap(tab => tab.members)))
+      : []
   );
   const sessionOf = (win: OsWindow) =>
     win.app === "session" && win.instanceKey
@@ -111,36 +117,42 @@ export function DesktopManagerSurfaces({
           className
         )}
       />
-      <DesktopsOverview
-        open={model.overlay?.kind === "desktops-overview"}
-        container={overlayHost}
-        state={overview}
-        initialFocusSegment={model.overviewSegmentRequest}
-        desktopAction={model.overviewDesktopAction}
-        onDesktopActionApplied={() => windowManagerStore.trigger.overviewDesktopActionConsumed()}
-        dragKind={dragKind}
-        dropSurface={dropSurface}
-        busy={model.pending !== null}
-        canMutate={model.canMutate}
-        onOpenChange={onOpenChange}
-        onCreateDesktop={onCreateDesktop}
-        onSwitchDesktop={onSwitchDesktop}
-        onRenameDesktop={onRenameDesktop}
-        onReorderDesktop={onReorderDesktop}
-        onDeleteDesktop={onDeleteDesktop}
-        onMoveTab={onMoveTab}
-        // Choosing a tab switches to its desktop and shows it there (AC-5): focusing its lead
-        // window does both for this client, as a tab click in the bar does.
-        onChooseTab={(desktopId, windowId) => {
-          if (desktopId !== model.activeDesktopId) onSwitchDesktop(desktopId);
-          void coordinator.userFocus(windowId);
-        }}
-        onTabPointerDown={startOverviewTabDrag}
-        dropTargetDesktopId={dropTargetDesktopId}
-        sessionOf={sessionOf}
-        onRetry={onRetry}
-        onResolveConflict={onResolveConflict}
-      />
+      {overviewOpen ? (
+        <Suspense fallback={null}>
+          <LazyDesktopsOverview
+            open
+            container={overlayHost}
+            state={overview}
+            initialFocusSegment={model.overviewSegmentRequest}
+            desktopAction={model.overviewDesktopAction}
+            onDesktopActionApplied={() =>
+              windowManagerStore.trigger.overviewDesktopActionConsumed()
+            }
+            dragKind={dragKind}
+            dropSurface={dropSurface}
+            busy={model.pending !== null}
+            canMutate={model.canMutate}
+            onOpenChange={onOpenChange}
+            onCreateDesktop={onCreateDesktop}
+            onSwitchDesktop={onSwitchDesktop}
+            onRenameDesktop={onRenameDesktop}
+            onReorderDesktop={onReorderDesktop}
+            onDeleteDesktop={onDeleteDesktop}
+            onMoveTab={onMoveTab}
+            // Choosing a tab switches to its desktop and shows it there (AC-5): focusing its lead
+            // window does both for this client, as a tab click in the bar does.
+            onChooseTab={(desktopId, windowId) => {
+              if (desktopId !== model.activeDesktopId) onSwitchDesktop(desktopId);
+              void coordinator.userFocus(windowId);
+            }}
+            onTabPointerDown={startOverviewTabDrag}
+            dropTargetDesktopId={dropTargetDesktopId}
+            sessionOf={sessionOf}
+            onRetry={onRetry}
+            onResolveConflict={onResolveConflict}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }

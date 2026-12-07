@@ -132,3 +132,10 @@ Confirming an include-children delete re-reads descendant trees and re-asks if u
 or running processes appeared. Closing retains the target in both hosts while the UI primitive hides
 its content. The lifecycle, dialog, board-host, and sessions-host suites own these states; CI
 verification and a focused live catalog re-walk remain pending.
+
+QA impact 2026-12-05 (subagent action parity, PR #2161): a subagent session's row menu (revealed
+row, Kanban card, window header) now offers `Rename` and, once the subagent is settled, `Archive`;
+an archived one offers `Unarchive`. Delete on a subagent session resolves its roster row and calls
+`DELETE /subagents/:id`; it falls back to the session route when no roster row names the child.
+The subagent rail row's own menu is owned by ET-web-subagent-card. Automated owner: the
+`deleteSubagentOfChildSession` adapter case. Live walk pending.

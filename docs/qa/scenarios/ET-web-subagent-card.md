@@ -197,3 +197,30 @@ own read. Open the same stopped session in two windows while its roster read is 
 or disable one window: the remaining window receives a replacement read and hydrates its saved child
 states without polling or refocusing. The existing roster, live-tail,
 subagent-wiring and roster-control-poll suites own these regressions.
+
+QA impact 2026-12-05 (subagent action parity, PR #2161): a delegated subagent row on the rail now
+has the session row's verbs. Its menu reads `Rename subagent`, `Copy ▸` (`Copy subagent ID`,
+`Copy session ID`, `Copy title`, plus `Copy branch name` and `Copy pull request link` when the
+isolated subagent has them), `Mark as seen` when it needs you, `Stop subagent` on a live row,
+`Archive subagent` on a settled row whose child runs no turn, `Unarchive subagent` on an archived
+row whose parent session is not archived, and `Delete subagent`. Under an archived parent, an
+archived row offers Copy, Rename, and Delete only, because the daemon refuses to unarchive it before
+its parent. A bulk Unarchive never sends those rows: its receipt reads "{N} skipped: {n} under an
+archived parent. Unarchive the parent session first.". The Archived shelf also lists archived
+subagent sessions (`subagents=include` with `archive=only`): one of an active parent nests under
+that parent, which leads the thread as a context row, and its session menu offers `Unarchive
+session`. One whose parent is archived stays only in that parent's subagent list. A provider-native row offers Copy only. Later, Pin, Move, Move to
+profile, Fork, and Continue never show. Archive removes the row from its parent's list; the roster
+hides archived subagents by default. Rename sends `PATCH /subagents/:id` and renames the child
+session too. A refused archive toasts "Could not archive subagent" with "Stop the subagent before
+you archive it.". Walk: settle a delegated subagent, archive it from the rail, confirm the row
+leaves, then rename and delete another one. Archive the parent, open it on the Archived shelf,
+and confirm its archived subagent row offers no Unarchive; select the parent and that row, run
+Unarchive, and confirm the receipt names the skipped row and no subagent unarchive request leaves.
+Archive a settled subagent of an active parent, open the Archived shelf, confirm it nests under
+that parent, and unarchive it from its row menu. Automated owners: the `SessionList subagents` cases in
+`session-list.test.tsx` (menu gating per row kind and state, Unarchive hidden under an archived
+parent, bulk Unarchive skip receipt, Archived shelf Unarchive under an active parent, rename
+route), the Archived shelf population case in `use-session-list-groups.test.tsx`, the Archived
+shelf context case in `session-hierarchy.test.ts` and the
+`profile-bound subagents` adapter cases. Live walk pending; verdict unchanged.

@@ -672,6 +672,83 @@ func TestManagerListPageOverlaysActiveAndBindsCursor(t *testing.T) {
 		}
 	})
 
+	t.Run("Should include the parent of paged workers after unpin", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		manager := newWorkspaceSessionReadFixture(t, 1, 1)
+		const workspace = "ws-read-00"
+		const parentID = "sess-read-000"
+		for index, state := range []State{StateActive, StateStopped, StateStopped} {
+			worker := &Session{
+				ID: fmt.Sprintf("worker-%d", index), ProfileID: store.DefaultProfileID,
+				WorkspaceID: workspace, AgentName: "coder", Provider: "claude",
+				Type: SessionTypeSpawned, State: state, RuntimeStatus: store.SessionRuntimeReady,
+				CreatedAt: benchmarkSessionTime.Add(time.Duration(index+1) * time.Minute),
+				UpdatedAt: benchmarkSessionTime.Add(time.Duration(index+1) * time.Minute),
+				Lineage: &store.SessionLineage{
+					ParentSessionID: parentID, RootSessionID: parentID, SpawnDepth: 1,
+					Kind: store.LineageKindSpawn, SpawnRole: "worker",
+				},
+			}
+			if err := manager.sessionCatalog.RegisterSession(
+				ctx,
+				new(sessionCatalogInfoFromRuntime(worker.Info())),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if state == StateActive {
+				manager.sessions[worker.ID] = worker
+			}
+		}
+		if _, err := manager.Pin(ctx, workspace, parentID); err != nil {
+			t.Fatal(err)
+		}
+		activeQuery := ListQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: workspace,
+			Pinned: PinnedExclude, Sort: ListSortCreated, Limit: 3, IncludeAncestors: true,
+		}
+		pinnedQuery := activeQuery
+		pinnedQuery.Pinned, pinnedQuery.Sort, pinnedQuery.Limit = PinnedOnly, ListSortPinned, 1
+		pinnedQuery.IncludeAncestors = false
+		pinned, err := manager.ListPage(ctx, pinnedQuery)
+		if err != nil || pinned.Total != 1 || len(pinned.Sessions) != 4 || pinned.Sessions[0].ID != parentID {
+			t.Fatalf("pinned page = %+v, %v; want one pin with three workers", pinned, err)
+		}
+		whilePinned, err := manager.ListPage(ctx, activeQuery)
+		if err != nil || whilePinned.Total != 0 || len(whilePinned.Sessions) != 0 || len(whilePinned.Ancestors) != 0 {
+			t.Fatalf("active page while pinned = %+v, %v; want an empty page", whilePinned, err)
+		}
+		if _, err := manager.Unpin(ctx, workspace, parentID); err != nil {
+			t.Fatal(err)
+		}
+		active, err := manager.ListPage(ctx, activeQuery)
+		if err != nil || active.Total != 4 || len(active.Sessions) != 3 || !active.HasMore || active.NextCursor == "" {
+			t.Fatalf("active page after unpin = %+v, %v; want three workers and a continuation", active, err)
+		}
+		if len(active.Ancestors) != 1 || active.Ancestors[0].ID != parentID || active.Ancestors[0].PinnedAt != nil {
+			t.Fatalf("active context = %+v; want the unpinned parent", active.Ancestors)
+		}
+		for _, row := range active.Sessions {
+			if store.HierarchyParentSessionID(row.Lineage) != parentID {
+				t.Fatalf("worker %s has lineage %+v; want parent %s", row.ID, row.Lineage, parentID)
+			}
+		}
+		if active.Sessions[2].State != StateActive {
+			t.Fatalf("worker %s has state %q; want live overlay", active.Sessions[2].ID, active.Sessions[2].State)
+		}
+		activeQuery.Cursor = active.NextCursor
+		next, err := manager.ListPage(ctx, activeQuery)
+		if err != nil || next.HasMore || next.Total != 4 || len(next.Sessions) != 1 ||
+			next.Sessions[0].ID != parentID || len(next.Ancestors) != 0 {
+			t.Fatalf("next page = %+v, %v; want the parent at its original rank", next, err)
+		}
+		activeQuery.Cursor, activeQuery.SessionType = "", SessionTypeSpawned
+		filtered, err := manager.ListPage(ctx, activeQuery)
+		if err != nil || filtered.Total != 3 || len(filtered.Sessions) != 3 || len(filtered.Ancestors) != 0 {
+			t.Fatalf("spawned page = %+v, %v; want workers without the filtered parent", filtered, err)
+		}
+	})
+
 	t.Run("Should drop instance main sessions from the page and its total", func(t *testing.T) {
 		t.Parallel()
 		catalog := &multiPagedRecordingSessionCatalog{recordingSessionCatalog: newRecordingSessionCatalog()}
@@ -702,6 +779,39 @@ func TestManagerListPageOverlaysActiveAndBindsCursor(t *testing.T) {
 		page, err := h.manager.ListPage(ctx, query)
 		if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != ordinary.ID {
 			t.Fatalf("catalog without mains = %#v, %v", page, err)
+		}
+
+		// A non-main root session of the same always-on agent stays visible under
+		// HideChildren + ExcludeInstanceMain, while a depth-1 spawned worker stays hidden.
+		secondRoot := &Info{
+			ID:          "second-always-on-root",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+			AgentName:   main.AgentName,
+			Type:        SessionTypeUser,
+			State:       StateActive,
+		}
+		childOfMain := &Info{
+			ID:          "child-of-main",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+			AgentName:   "coder",
+			Type:        SessionTypeUser,
+			State:       StateActive,
+			Lineage: &store.SessionLineage{
+				Kind:            store.LineageKindSpawn,
+				ParentSessionID: main.ID,
+				RootSessionID:   main.ID,
+				SpawnDepth:      1,
+			},
+		}
+		queryWithHiddenChildren := query
+		queryWithHiddenChildren.HideChildren = true
+		if !sessionMatchesLineageFilters(secondRoot, queryWithHiddenChildren) {
+			t.Fatal("non-main root session of always-on agent was hidden under HideChildren")
+		}
+		if sessionMatchesLineageFilters(childOfMain, queryWithHiddenChildren) {
+			t.Fatal("depth-1 child of instance main bypassed HideChildren")
 		}
 	})
 

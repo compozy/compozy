@@ -190,7 +190,7 @@ func TestManagerDelete(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
 		deleted := make(chan error, 1)
-		go func() { deleted <- h.manager.deletePreparedSession(ctx, created.ID, info, nil) }()
+		go func() { deleted <- h.manager.deletePreparedSession(ctx, created.ID, info, sessionDeleteOptions{}) }()
 		select {
 		case err := <-deleted:
 			if !errors.Is(err, context.DeadlineExceeded) ||

@@ -97,7 +97,12 @@ const (
 	ErrorCodeCompactionUnsupported ErrorCode = "compaction_unsupported"
 	// ErrorCodeSessionArchiveStopFailed reports a stop-first archive whose stop
 	// failed, leaving the session unarchived.
-	ErrorCodeSessionArchiveStopFailed ErrorCode = "session_archive_stop_failed"
+	ErrorCodeSessionArchiveStopFailed        ErrorCode = "session_archive_stop_failed"
+	ErrorCodeSubagentArchiveRequiresSettled  ErrorCode = "subagent_archive_requires_settled"
+	ErrorCodeSubagentUnarchiveParentArchived ErrorCode = "subagent_unarchive_parent_archived"
+	ErrorCodeSubagentNotArchivable           ErrorCode = "subagent_not_archivable"
+	ErrorCodeSubagentNotRenamable            ErrorCode = "subagent_not_renamable"
+	ErrorCodeSubagentNotDeletable            ErrorCode = "subagent_not_deletable"
 	// ErrorCodeSessionInLater reports a session parked in Later.
 	ErrorCodeSessionInLater ErrorCode = "session_in_later"
 	// ErrorCodeSubagentLaterFollowsParent reports a subagent parked on its own.

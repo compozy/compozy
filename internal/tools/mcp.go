@@ -173,7 +173,11 @@ func (p *MCPProvider) Resolve(ctx context.Context, scope Scope, id ToolID) (Hand
 	if err := id.Validate(); err != nil {
 		return nil, false, err
 	}
-	descriptors, err := p.List(ctx, scope)
+	owner, err := MCPToolOwner(id)
+	if err != nil {
+		return nil, false, nil
+	}
+	descriptors, _, err := p.listProjectionForOwner(ctx, scope, owner, true)
 	if err != nil {
 		return nil, false, err
 	}
@@ -181,16 +185,20 @@ func (p *MCPProvider) Resolve(ctx context.Context, scope Scope, id ToolID) (Hand
 		if descriptors[i].ID != id {
 			continue
 		}
-		return &mcpHandle{
-			descriptor:  cloneDescriptor(descriptors[i]),
-			exec:        p.exec,
-			auth:        p.auth,
-			scope:       scope,
-			reliability: p.reliability,
-			provider:    p,
-		}, true, nil
+		return p.handleForDescriptor(scope, descriptors[i]), true, nil
 	}
 	return nil, false, nil
+}
+
+func (p *MCPProvider) handleForDescriptor(scope Scope, descriptor Descriptor) Handle {
+	return &mcpHandle{
+		descriptor:  cloneDescriptor(descriptor),
+		exec:        p.exec,
+		auth:        p.auth,
+		scope:       scope,
+		reliability: p.reliability,
+		provider:    p,
+	}
 }
 
 type mcpHandle struct {
@@ -483,14 +491,4 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func applyMCPReadAuthority(d *Descriptor, overrides map[string]bool) {
-	approved := overrides[string(d.ID)]
-	if !d.mcpReadOnlyOverride || (!d.mcpReadOnlyOperatorOverride && !approved) ||
-		d.Backend.Kind != BackendMCP ||
-		d.Destructive {
-		return
-	}
-	d.ReadOnly, d.ConcurrencySafe, d.OpenWorld, d.Risk = true, true, false, RiskRead
 }

@@ -138,11 +138,18 @@ type ProjectionResolver interface {
 	LatestAssistantIdentity(context.Context, string) (EntryIdentity, bool, error)
 }
 
+// DecodedEvent caches the decoded representation of one SessionEvent between
+// Projector.Assign and incremental EntryFold reduction.
+type DecodedEvent struct {
+	decoded *decodedStoredEvent
+}
+
 // Assignment binds one canonical event to its stable logical entry.
 type Assignment struct {
 	Entry         EntryIdentity
 	CompletedKeys []string
 	ToolKey       string
+	Decoded       *DecodedEvent
 }
 
 // ProjectionSegment is one complete rebuildable materialized entry.

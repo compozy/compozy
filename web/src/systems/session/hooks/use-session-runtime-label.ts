@@ -1,9 +1,10 @@
+import { use } from "react";
+
 import type { ComputerId } from "@/lib/computer-scope";
-import { useQuery } from "@tanstack/react-query";
+import type { ProviderModelPayload } from "@/systems/model-catalog";
+import type { ProviderSummary } from "@/systems/providers";
 
-import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
-import { providerListOptions } from "@/systems/providers";
-
+import { SessionRuntimeCatalogContext } from "./use-session-catalog-metadata";
 import type { SessionRuntimeEffective } from "../types";
 
 export interface SessionRuntimeLabel {
@@ -21,17 +22,38 @@ export interface SessionRuntimeLabel {
 }
 
 type Runtime = Pick<SessionRuntimeEffective, "provider" | "model" | "reasoning_effort">;
+
+const PROVIDER_NAMES = new WeakMap<readonly ProviderSummary[], Map<string, string>>();
 const MODEL_NAMES = new WeakMap<
   readonly ProviderModelPayload[],
   Map<string, Map<string, string>>
 >();
 
+function providerDisplayName(
+  providers: readonly ProviderSummary[] | undefined,
+  provider: string
+): string | undefined {
+  if (!providers || !provider) return undefined;
+  let index = PROVIDER_NAMES.get(providers);
+  if (!index) {
+    index = new Map();
+    for (const entry of providers) {
+      if (!index.has(entry.name)) {
+        const displayName = entry.display_name?.trim();
+        if (displayName) index.set(entry.name, displayName);
+      }
+    }
+    PROVIDER_NAMES.set(providers, index);
+  }
+  return index.get(provider);
+}
+
 function modelDisplayName(
-  models: readonly ProviderModelPayload[],
+  models: readonly ProviderModelPayload[] | undefined,
   provider: string,
   model: string
 ) {
-  if (!provider || !model) return "";
+  if (!models || !provider || !model) return "";
   let index = MODEL_NAMES.get(models);
   if (!index) {
     index = new Map();
@@ -75,25 +97,17 @@ export function useSessionRuntimeLabel(
   const nextModel = next?.model?.trim() ?? "";
   const hasProvider = Boolean(provider || nextProvider);
   const hasModel = Boolean((provider && model) || (nextProvider && nextModel));
-  const providers = useQuery({
-    ...providerListOptions({ computerId, enabled: hasProvider }),
-    subscribed: hasProvider,
-    select: data => {
-      const name = (id: string) =>
-        id ? data.providers.find(entry => entry.name === id)?.display_name?.trim() : undefined;
-      return [name(provider), name(nextProvider)] as const;
-    },
-  }).data;
-  const models = useQuery({
-    ...allModelsListOptions({ view: "all", computerId, includeStale: true, enabled: hasModel }),
-    subscribed: hasModel,
-    select: data =>
-      [
-        modelDisplayName(data.models, provider, model),
-        modelDisplayName(data.models, nextProvider, nextModel),
-      ] as const,
-  }).data;
-  const label = runtimeLabel(current, providers?.[0], models?.[0]);
-  const pending = runtimeLabel(next, providers?.[1], models?.[1]);
+  const useRuntimeCatalog = use(SessionRuntimeCatalogContext);
+  const { providers, models } = useRuntimeCatalog(computerId, { hasProvider, hasModel });
+  const label = runtimeLabel(
+    current,
+    providerDisplayName(providers, provider),
+    modelDisplayName(models, provider, model)
+  );
+  const pending = runtimeLabel(
+    next,
+    providerDisplayName(providers, nextProvider),
+    modelDisplayName(models, nextProvider, nextModel)
+  );
   return label && pending ? { ...label, next: pending } : label;
 }

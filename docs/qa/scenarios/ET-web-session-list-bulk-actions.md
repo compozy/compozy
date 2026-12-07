@@ -228,3 +228,28 @@ session list suites own them. The bulk-selection walk above stays deferred, so `
 3. Stop the selected sessions. Confirm each computer stops its own session.
 4. Induce one per-computer failure. Confirm the list identifies the failed computer and keeps its failed rows selected.
 5. Change the computer scope or layout. Confirm the window clears the selection.
+
+## Subagents in the selection (PR #2161)
+
+1. Open a parent's subagent branch with three delegated subagents (one live, two settled) and one
+   provider-native subagent.
+2. ⌘/Ctrl-click two subagent rows and one session row. Confirm the bar reads "3 selected" with one
+   set of verbs. Confirm the provider-native row has no checkbox and ⌘-click does not select it.
+3. Shift-click across the parent and its subagent rows. Confirm the range follows the rail order.
+   ⌘A selects the visible sessions and the loaded subagent rows. Esc clears.
+4. Open More actions and choose Archive with the live subagent selected. Confirm only the settled
+   subagents archive and the receipt says "1 skipped: 1 still running.".
+5. Choose Move to Later with a subagent selected. Confirm the sessions move and the toast says
+   "1 subagent skipped" with "Subagents follow their parent session.".
+6. Delete a subagent-only selection. Confirm the dialog reads "Delete 2 subagents" and each row
+   deletes through `DELETE /subagents/:id`. Delete a mixed selection. Confirm the session dialog
+   counts both and adds "(1 of them subagents)".
+7. Right-click a selected subagent row inside a multi-selection. Confirm the menu shows the
+   selection's verbs, not the row's own verbs, under the heading "{N} selected". Confirm each
+   count names its members, as in "Delete 1 session and 3 subagents"; an all-subagent selection
+   says "subagents" and an all-session selection keeps "sessions".
+
+Automated owners: the `SessionList subagents` cases in `session-list.test.tsx` (mixed count,
+provider-native not selectable, subagent-only bulk delete route, archive skips live rows) and
+`use-session-selection.test.ts` (subagent keys outlive catalog pruning; settled subagent sessions
+archivable). Live walk pending.

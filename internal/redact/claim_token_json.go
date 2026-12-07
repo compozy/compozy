@@ -1,8 +1,15 @@
 package redact
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
+)
+
+var (
+	emptyJSONObjectBytes = []byte("{}")
+	emptyJSONArrayBytes  = []byte("[]")
+	nullJSONBytes        = []byte("null")
 )
 
 // ClaimTokensJSON removes raw claim-token fields and values from a JSON payload.
@@ -27,12 +34,19 @@ func ClaimTokensJSON(raw json.RawMessage) json.RawMessage {
 
 // DisplayJSON removes claim tokens and applies display protection to the same decoded document.
 func DisplayJSON(raw json.RawMessage) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if bytes.Equal(trimmed, emptyJSONObjectBytes) ||
+		bytes.Equal(trimmed, emptyJSONArrayBytes) ||
+		bytes.Equal(trimmed, nullJSONBytes) {
+		return bytes.Clone(raw), nil
+	}
 	value, err := decodeJSONDocument(raw)
 	if err != nil {
 		return nil, err
 	}
 	value, claimsChanged := redactClaimTokensJSONValue(value)
-	value, displayChanged := processRedactor().redactJSONValue(value, nil, nil, true, nil, nil)
+	secrets := dynamicSecrets.valuesSnapshot()
+	value, displayChanged := processRedactor().redactJSONValueWithSecrets(value, nil, nil, true, secrets, nil, nil)
 	return marshalRedactedDocument(raw, value, claimsChanged || displayChanged)
 }
 

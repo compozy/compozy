@@ -172,4 +172,69 @@ describe("useSettingsPersonaPage", () => {
       await Promise.resolve();
     });
   });
+
+  it("Should drop a pending Reapply continuation after a profile scope round trip", async () => {
+    getSettingsPersona.mockImplementation((filter: SettingsPersonaFilter) =>
+      Promise.resolve({
+        ...section(filter),
+        revision:
+          filter.scope === "profile" && filter.profile === "marketing"
+            ? "sha256:mkt-r1"
+            : "sha256:user-r1",
+      })
+    );
+
+    const staleError = Object.assign(
+      new Error("Settings changed since you last loaded this section."),
+      {
+        status: 409,
+        code: "settings_stale",
+        currentRevision: "sha256:mkt-r2",
+      }
+    );
+    updateSettingsPersona.mockRejectedValueOnce(staleError);
+
+    profile.destination = "marketing";
+    const { rerender, result } = renderPage();
+    await waitFor(() => expect(result.current.envelope?.revision).toBe("sha256:mkt-r1"));
+
+    act(() => result.current.setDraft(current => ({ ...current!, provider: "claude" })));
+    act(() => result.current.handleSave());
+    await waitFor(() => expect(result.current.isSaveConflict).toBe(true));
+
+    // Hold the Reapply refetch open across the marketing -> default -> marketing round trip.
+    const marketingRefetches: Array<(value: SettingsPersonaSection) => void> = [];
+    getSettingsPersona.mockImplementation((filter: SettingsPersonaFilter) => {
+      if (filter.scope === "profile" && filter.profile === "marketing") {
+        return new Promise<SettingsPersonaSection>(resolve => {
+          marketingRefetches.push(resolve);
+        });
+      }
+      return Promise.resolve({ ...section(filter), revision: "sha256:user-r1" });
+    });
+
+    // Start Reapply in marketing, then round-trip marketing -> default -> marketing before refetch settles.
+    act(() => result.current.handleReapply());
+    profile.destination = "default";
+    rerender();
+    await waitFor(() => expect(result.current.draft?.agent).toBe("general"));
+
+    profile.destination = "marketing";
+    rerender();
+    await waitFor(() => expect(result.current.draft?.agent).toBe("campaigns"));
+
+    await act(async () => {
+      for (const resolve of marketingRefetches) {
+        resolve({
+          ...section({ scope: "profile", profile: "marketing" }),
+          revision: "sha256:mkt-r2",
+        });
+      }
+      await Promise.resolve();
+    });
+
+    // The replaced marketing store no longer shows the old draft, so Reapply must not overwrite it.
+    expect(updateSettingsPersona).toHaveBeenCalledTimes(1);
+    expect(result.current.draft?.provider).toBe("openai");
+  });
 });

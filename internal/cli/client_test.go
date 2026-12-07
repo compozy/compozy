@@ -5863,18 +5863,27 @@ func TestSubagentClientRequests(t *testing.T) {
 			t.Fatalf("result=%+v error=%v", result, err)
 		}
 	})
-	t.Run("Should delete without a response body", func(t *testing.T) {
+	t.Run("Should send delete options and accept an empty response body", func(t *testing.T) {
 		t.Parallel()
 		client := &daemonClient{
 			target: LocalClientTarget("/tmp/compozy.sock"),
 			httpClient: &http.Client{Transport: roundTripperFunc(func(request *http.Request) (*http.Response, error) {
-				if request.Method != "DELETE" || request.URL.Path != "/api/workspaces/ws/subagents/sub-1" {
+				if request.Method != "DELETE" || request.URL.Path != "/api/workspaces/ws/subagents/sub-1" ||
+					request.URL.Query().
+						Get("with_children") !=
+						"true" || request.URL.Query().Get("processes") != "terminate" {
 					t.Fatalf("request=%s %s", request.Method, request.URL)
 				}
 				return newHTTPResponse(204, ""), nil
 			})},
 		}
-		if err := client.DeleteSubagent(t.Context(), "ws", "sub-1"); err != nil {
+		if err := client.DeleteSubagent(
+			t.Context(),
+			"ws",
+			"sub-1",
+			true,
+			contract.SessionProcessesTerminate,
+		); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -5886,10 +5895,24 @@ func TestSubagentClientRequests(t *testing.T) {
 				return newHTTPResponse(409, `{"code":"subagent_not_deletable","error":"native"}`), nil
 			})},
 		}
-		err := client.DeleteSubagent(t.Context(), "ws", "native")
+		err := client.DeleteSubagent(t.Context(), "ws", "native", false, "")
 		apiErr, ok := errors.AsType[*daemonAPIError](err)
 		if !ok || apiErr.statusCode != 409 || apiErr.payload.Code != "subagent_not_deletable" {
 			t.Fatalf("error=%v", err)
+		}
+	})
+	t.Run("Should preserve the typed rename refusal", func(t *testing.T) {
+		t.Parallel()
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return newHTTPResponse(409, `{"code":"subagent_not_renamable","error":"native"}`), nil
+			})},
+		}
+		_, err := client.RenameSubagent(t.Context(), "ws", "native", "Review")
+		apiErr, ok := errors.AsType[*daemonAPIError](err)
+		if !ok || apiErr.statusCode != 409 || apiErr.payload.Code != "subagent_not_renamable" {
+			t.Fatalf("error = %v", err)
 		}
 	})
 	for _, kind := range []string{"session", "subagent"} {

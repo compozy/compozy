@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   stableWindowManagerClientId,
   type WindowManagerConfig,
-  windowManagerConfigOptions,
+  windowManagerSettingsOptions,
 } from "@/systems/os";
 import { useProfileReadScope } from "@/systems/profiles";
 import { useActiveWorkspace } from "@/systems/workspace";
@@ -27,6 +27,9 @@ export interface LayoutsSettingsData {
   workspaceName: string | null;
   /** Global window-manager defaults — the page's save-bar baseline. */
   config: WindowManagerConfig | null;
+  /** Optimistic concurrency revision token for the loaded window-manager section. */
+  revision?: string;
+  refetchConfigRevision?: () => Promise<string | undefined>;
   layout: WindowManagerLayoutState | null;
   profiles: readonly WindowManagerLayoutResourceRecord[];
   retry: () => void;
@@ -45,7 +48,7 @@ export function useLayoutsSettingsData(): LayoutsSettingsData {
   // it is editing rather than letting the daemon resolve `default` (US-026).
   const profileName = useProfileReadScope().destination;
   const [clientId] = useState(stableWindowManagerClientId);
-  const settings = useQuery(windowManagerConfigOptions(null, clientId, profileName));
+  const settings = useQuery(windowManagerSettingsOptions(null, clientId, profileName));
   const profiles = useQuery(windowManagerLayoutProfilesOptions(workspaceId, profileName));
   const layout = useQuery(windowManagerLayoutOptions(workspaceId, profileName));
   const waitingForWorkspace = !workspace.hasHydrated || workspace.isLoading || workspace.pending;
@@ -62,7 +65,9 @@ export function useLayoutsSettingsData(): LayoutsSettingsData {
     workspaceId,
     profileName,
     workspaceName: workspace.activeWorkspace?.name ?? null,
-    config: settings.data ?? null,
+    config: settings.data?.config ?? null,
+    ...(settings.data?.revision !== undefined ? { revision: settings.data.revision } : {}),
+    refetchConfigRevision: async () => (await settings.refetch()).data?.revision,
     layout: layout.data ?? null,
     profiles: profiles.data ?? [],
     retry: () => {

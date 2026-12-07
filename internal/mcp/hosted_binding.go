@@ -188,6 +188,20 @@ func (s *HostedService) Projection(
 	return s.projection(ctx, record)
 }
 
+// ProjectionReadOnly returns the shared immutable projection snapshot without cloning it.
+// Callers must treat the returned slices and maps as read-only (e.g. direct JSON serialization).
+func (s *HostedService) ProjectionReadOnly(
+	ctx context.Context,
+	bindID string,
+	peer PeerInfo,
+) (HostedProjectionResponse, error) {
+	record, err := s.recordForBind(ctx, bindID, peer)
+	if err != nil {
+		return HostedProjectionResponse{}, err
+	}
+	return s.projectionReadOnly(ctx, record)
+}
+
 // Call routes a hosted MCP tool call through the registry dispatch pipeline inside an mcp.hosted.call span.
 func (s *HostedService) Call(
 	ctx context.Context,

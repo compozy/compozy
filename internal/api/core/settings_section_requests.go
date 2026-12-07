@@ -137,7 +137,8 @@ func parseDeleteSettingsCollectionRequest(
 
 func parseUpdateSettingsGeneralRequest(c *gin.Context) (settingspkg.SectionUpdateRequest, error) {
 	var body struct {
-		Config *settingsGeneralUpdateConfigPayload `json:"config"`
+		Config           *settingsGeneralUpdateConfigPayload `json:"config"`
+		ExpectedRevision string                              `json:"expected_revision"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(
@@ -159,12 +160,17 @@ func parseUpdateSettingsGeneralRequest(c *gin.Context) (settingspkg.SectionUpdat
 	if err != nil {
 		return settingspkg.SectionUpdateRequest{}, err
 	}
-	return settingspkg.SectionUpdateRequest{SectionRequest: req, General: &config}, nil
+	return settingspkg.SectionUpdateRequest{
+		SectionRequest:   req,
+		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
+		General:          &config,
+	}, nil
 }
 
 func parseUpdateSettingsPersonaRequest(c *gin.Context) (settingspkg.SectionUpdateRequest, error) {
 	var body struct {
-		Config *contract.SettingsDefaultsPayload `json:"config"`
+		Config           *contract.SettingsDefaultsPayload `json:"config"`
+		ExpectedRevision string                            `json:"expected_revision"`
 	}
 	if err := decodeStrictJSONBody(c, &body); err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(
@@ -182,7 +188,11 @@ func parseUpdateSettingsPersonaRequest(c *gin.Context) (settingspkg.SectionUpdat
 	if err != nil {
 		return settingspkg.SectionUpdateRequest{}, err
 	}
-	return settingspkg.SectionUpdateRequest{SectionRequest: req, Persona: &config}, nil
+	return settingspkg.SectionUpdateRequest{
+		SectionRequest:   req,
+		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
+		Persona:          &config,
+	}, nil
 }
 
 func parseUpdateSettingsSkillsRequest(c *gin.Context) (settingspkg.SectionUpdateRequest, error) {
@@ -190,12 +200,16 @@ func parseUpdateSettingsSkillsRequest(c *gin.Context) (settingspkg.SectionUpdate
 	if err != nil {
 		return settingspkg.SectionUpdateRequest{}, err
 	}
-	payload, override, err := decodeSettingsSkillsUpdate(c.Request.Body, req.Scope)
+	payload, override, expectedRevision, err := decodeSettingsSkillsUpdate(c.Request.Body, req.Scope)
 	if err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(err)
 	}
 	if override != nil {
-		return settingspkg.SectionUpdateRequest{SectionRequest: req, SkillSourcesOverride: override}, nil
+		return settingspkg.SectionUpdateRequest{
+			SectionRequest:       req,
+			ExpectedRevision:     expectedRevision,
+			SkillSourcesOverride: override,
+		}, nil
 	}
 	if payload == nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(errors.New("skills.config is required"))
@@ -211,12 +225,17 @@ func parseUpdateSettingsSkillsRequest(c *gin.Context) (settingspkg.SectionUpdate
 	if err := config.ValidateForScope(writeScope); err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(err)
 	}
-	return settingspkg.SectionUpdateRequest{SectionRequest: req, Skills: &config}, nil
+	return settingspkg.SectionUpdateRequest{
+		SectionRequest:   req,
+		ExpectedRevision: expectedRevision,
+		Skills:           &config,
+	}, nil
 }
 
 func parseUpdateSettingsAutomationRequest(c *gin.Context) (settingspkg.SectionUpdateRequest, error) {
 	var body struct {
-		Config *contract.SettingsAutomationConfigPayload `json:"config"`
+		Config           *contract.SettingsAutomationConfigPayload `json:"config"`
+		ExpectedRevision string                                    `json:"expected_revision"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(
@@ -236,7 +255,11 @@ func parseUpdateSettingsAutomationRequest(c *gin.Context) (settingspkg.SectionUp
 	if err != nil {
 		return settingspkg.SectionUpdateRequest{}, err
 	}
-	return settingspkg.SectionUpdateRequest{SectionRequest: req, Automation: &config}, nil
+	return settingspkg.SectionUpdateRequest{
+		SectionRequest:   req,
+		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
+		Automation:       &config,
+	}, nil
 }
 
 // parseUpdateSettingsWindowManagerRequest decodes the scope and preserves the opt-in shortcut merge policy.
@@ -266,6 +289,7 @@ func parseUpdateSettingsWindowManagerRequest(c *gin.Context) (settingspkg.Sectio
 	}
 	return settingspkg.SectionUpdateRequest{
 		SectionRequest:                 req,
+		ExpectedRevision:               strings.TrimSpace(body.ExpectedRevision),
 		WindowManager:                  config,
 		WindowManagerPreserveShortcuts: body.PreserveShortcuts,
 		WindowManagerShortcuts:         body.Shortcuts,
@@ -292,7 +316,8 @@ func parseUpdateSettingsCmdPaletteRequest(c *gin.Context) (settingspkg.SectionUp
 		return settingspkg.SectionUpdateRequest{}, err
 	}
 	return settingspkg.SectionUpdateRequest{
-		SectionRequest: req,
+		SectionRequest:   req,
+		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
 		CmdPalette: &settingspkg.CmdPaletteUpdate{
 			FallbackAgentEnabled: body.FallbackAgentEnabled,
 			Personalization:      body.Personalization,
@@ -302,7 +327,8 @@ func parseUpdateSettingsCmdPaletteRequest(c *gin.Context) (settingspkg.SectionUp
 
 func parseUpdateSettingsAttentionRequest(c *gin.Context) (settingspkg.SectionUpdateRequest, error) {
 	var body struct {
-		Config *contract.UpdateSettingsAttentionPayload `json:"config"`
+		Config           *contract.UpdateSettingsAttentionPayload `json:"config"`
+		ExpectedRevision string                                   `json:"expected_revision"`
 	}
 	if err := decodeStrictJSONBody(c, &body); err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(
@@ -324,6 +350,7 @@ func parseUpdateSettingsAttentionRequest(c *gin.Context) (settingspkg.SectionUpd
 	}
 	return settingspkg.SectionUpdateRequest{
 		SectionRequest:                 req,
+		ExpectedRevision:               strings.TrimSpace(body.ExpectedRevision),
 		Attention:                      &config,
 		ReplaceAttentionWorkspaceMutes: body.Config.MutedWorkspaces != nil,
 	}, nil
@@ -331,7 +358,8 @@ func parseUpdateSettingsAttentionRequest(c *gin.Context) (settingspkg.SectionUpd
 
 func parseUpdateSettingsShellRequest(c *gin.Context) (settingspkg.SectionUpdateRequest, error) {
 	var body struct {
-		Config *contract.SettingsShellPayload `json:"config"`
+		Config           *contract.SettingsShellPayload `json:"config"`
+		ExpectedRevision string                         `json:"expected_revision"`
 	}
 	if err := decodeStrictJSONBody(c, &body); err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(
@@ -351,12 +379,17 @@ func parseUpdateSettingsShellRequest(c *gin.Context) (settingspkg.SectionUpdateR
 	if err != nil {
 		return settingspkg.SectionUpdateRequest{}, err
 	}
-	return settingspkg.SectionUpdateRequest{SectionRequest: req, Shell: &config}, nil
+	return settingspkg.SectionUpdateRequest{
+		SectionRequest:   req,
+		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
+		Shell:            &config,
+	}, nil
 }
 
 func parseUpdateSettingsObservabilityRequest(c *gin.Context) (settingspkg.SectionUpdateRequest, error) {
 	var body struct {
-		Config *contract.SettingsObservabilityConfigPayload `json:"config"`
+		Config           *contract.SettingsObservabilityConfigPayload `json:"config"`
+		ExpectedRevision string                                       `json:"expected_revision"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(
@@ -376,12 +409,17 @@ func parseUpdateSettingsObservabilityRequest(c *gin.Context) (settingspkg.Sectio
 	if err != nil {
 		return settingspkg.SectionUpdateRequest{}, err
 	}
-	return settingspkg.SectionUpdateRequest{SectionRequest: req, Observability: &config}, nil
+	return settingspkg.SectionUpdateRequest{
+		SectionRequest:   req,
+		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
+		Observability:    &config,
+	}, nil
 }
 
 func parseUpdateSettingsHooksExtensionsRequest(c *gin.Context) (settingspkg.SectionUpdateRequest, error) {
 	var body struct {
-		Config *contract.SettingsExtensionsConfigPayload `json:"config"`
+		Config           *contract.SettingsExtensionsConfigPayload `json:"config"`
+		ExpectedRevision string                                    `json:"expected_revision"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return settingspkg.SectionUpdateRequest{}, NewSettingsValidationError(
@@ -401,5 +439,9 @@ func parseUpdateSettingsHooksExtensionsRequest(c *gin.Context) (settingspkg.Sect
 	if err != nil {
 		return settingspkg.SectionUpdateRequest{}, err
 	}
-	return settingspkg.SectionUpdateRequest{SectionRequest: req, HooksExtensions: &config}, nil
+	return settingspkg.SectionUpdateRequest{
+		SectionRequest:   req,
+		ExpectedRevision: strings.TrimSpace(body.ExpectedRevision),
+		HooksExtensions:  &config,
+	}, nil
 }

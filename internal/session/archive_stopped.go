@@ -52,7 +52,7 @@ type ArchiveStoppedThread struct {
 	// SessionIDs are the members this operation archived, root first.
 	SessionIDs []string
 	// RestoreIDs are SessionIDs without subagents, root first: unarchiving
-	// them in order undoes the archive, as each subagent restores with its parent.
+	// them in order undoes the archive, including subagents through their parent.
 	RestoreIDs []string
 }
 

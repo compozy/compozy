@@ -64,17 +64,19 @@ func (g *SessionRepo) SessionCatalogRelations(
 }
 
 func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now string) (string, []any, error) {
-	source, sourceArgs, err := sessionCatalogBoardSource(query.RepositoryKeys, query.DefaultBranches)
+	// Drive child aggregation from json_each(?) -> idx_sessions_parent so SQLite probes
+	// only direct children of the requested page instead of scanning the entire workspace.
+	source, sourceArgs, err := sessionCatalogBoardSourceFrom(
+		"json_each(?) AS target JOIN sessions INDEXED BY idx_sessions_parent ON sessions.parent_session_id = target.value",
+		query.RepositoryKeys,
+		query.DefaultBranches,
+	)
 	if err != nil {
 		return "", nil, err
 	}
 	children, err := json.Marshal(query.SessionIDs)
 	if err != nil {
 		return "", nil, fmt.Errorf("store: encode child relation ids: %w", err)
-	}
-	parents, err := json.Marshal(query.ParentIDs)
-	if err != nil {
-		return "", nil, fmt.Errorf("store: encode parent relation ids: %w", err)
 	}
 	where, args, err := sessionCatalogPageFilters(store.SessionCatalogPageQuery{
 		ReadScope:         query.ReadScope,
@@ -88,18 +90,32 @@ func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now st
 	if err != nil {
 		return "", nil, err
 	}
-	where = append(
-		where,
-		sessionCatalogHierarchyChildExpression,
-		"parent_session_id IN (SELECT value FROM json_each(?))",
-	)
-	args = append(sourceArgs, args...)
-	args = append(args, string(children))
+	where = append(where, sessionCatalogHierarchyChildExpression)
+	// Positional placeholder order inside `source`:
+	// - len(RepositoryKeys) == 0: json_each(?) in FROM clause is the sole parameter.
+	// - len(RepositoryKeys) > 0: sourceArgs[0] (board_link_open) appears in SELECT before FROM json_each(?),
+	//   followed by sourceArgs[1] and sourceArgs[2] in LEFT JOIN forge_pull_requests.
+	combinedArgs := make([]any, 0, len(sourceArgs)+1+len(args)+len(query.ParentIDs))
+	if len(sourceArgs) == 0 {
+		combinedArgs = append(combinedArgs, string(children))
+	} else {
+		combinedArgs = append(combinedArgs, sourceArgs[0], string(children))
+		combinedArgs = append(combinedArgs, sourceArgs[1:]...)
+	}
+	combinedArgs = append(combinedArgs, args...)
 	statement := store.AppendWhere(
 		"SELECT parent_session_id, 'children', "+sessionCatalogBoardColumnExpression+", COUNT(1) FROM "+source,
 		where,
 	)
-	statement += " GROUP BY parent_session_id, 3 UNION ALL "
+	statement += " GROUP BY parent_session_id, 3"
+	if len(query.ParentIDs) == 0 {
+		return statement, combinedArgs, nil
+	}
+	parents, err := json.Marshal(query.ParentIDs)
+	if err != nil {
+		return "", nil, fmt.Errorf("store: encode parent relation ids: %w", err)
+	}
+	statement += " UNION ALL "
 	parentWhere, parentArgs := store.BuildClauses(
 		store.ReadScopeClause("profile_id", query.ReadScope),
 		store.SessionWorkspaceClause(query.WorkspaceID),
@@ -113,9 +129,9 @@ func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now st
 		"SELECT id, 'parent', "+sessionCatalogDisplayTitleExpression+", 0 FROM sessions",
 		parentWhere,
 	)
-	args = append(args, parentArgs...)
-	args = append(args, string(parents))
-	return statement, args, nil
+	combinedArgs = append(combinedArgs, parentArgs...)
+	combinedArgs = append(combinedArgs, string(parents))
+	return statement, combinedArgs, nil
 }
 
 // sessionContinuationChainLimit bounds a continue chain walk so malformed cyclic lineage terminates.

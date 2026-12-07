@@ -24,12 +24,14 @@ type UpdateSettingsAttentionPayload struct {
 
 // UpdateSettingsAttentionRequest is a daemon API value.
 type UpdateSettingsAttentionRequest struct {
-	Config UpdateSettingsAttentionPayload `json:"config"`
+	Config           UpdateSettingsAttentionPayload `json:"config"`
+	ExpectedRevision string                         `json:"expected_revision,omitempty"`
 }
 
 // UpdateSettingsAutomationRequest is a daemon API value.
 type UpdateSettingsAutomationRequest struct {
-	Config SettingsAutomationConfigPayload `json:"config"`
+	Config           SettingsAutomationConfigPayload `json:"config"`
+	ExpectedRevision string                          `json:"expected_revision,omitempty"`
 }
 
 // UpdateSettingsCmdPaletteRequest is a daemon API value.
@@ -37,41 +39,49 @@ type UpdateSettingsCmdPaletteRequest struct {
 	FallbackAgentEnabled *bool              `json:"fallback_agent_enabled,omitzero"`
 	Personalization      *bool              `json:"personalization,omitzero"`
 	Aliases              *map[string]string `json:"aliases,omitzero"`
+	ExpectedRevision     string             `json:"expected_revision,omitempty"`
 }
 
 // UpdateSettingsGeneralRequest is a daemon API value.
 type UpdateSettingsGeneralRequest struct {
-	Config SettingsGeneralConfigPayload `json:"config"`
+	Config           SettingsGeneralConfigPayload `json:"config"`
+	ExpectedRevision string                       `json:"expected_revision,omitempty"`
 }
 
 // UpdateSettingsHooksExtensionsRequest is a daemon API value.
 type UpdateSettingsHooksExtensionsRequest struct {
-	Config SettingsExtensionsConfigPayload `json:"config"`
+	Config           SettingsExtensionsConfigPayload `json:"config"`
+	ExpectedRevision string                          `json:"expected_revision,omitempty"`
 }
 
 // UpdateSettingsMarketplaceRequest is a daemon API value.
 type UpdateSettingsMarketplaceRequest struct {
-	Config SettingsMarketplaceCatalogPayload `json:"config"`
+	Config           SettingsMarketplaceCatalogPayload `json:"config"`
+	ExpectedRevision string                            `json:"expected_revision,omitempty"`
 }
 
 // UpdateSettingsObservabilityRequest is a daemon API value.
 type UpdateSettingsObservabilityRequest struct {
-	Config SettingsObservabilityConfigPayload `json:"config"`
+	Config           SettingsObservabilityConfigPayload `json:"config"`
+	ExpectedRevision string                             `json:"expected_revision,omitempty"`
 }
 
 // UpdateSettingsPersonaRequest is a daemon API value.
 type UpdateSettingsPersonaRequest struct {
-	Config SettingsDefaultsPayload `json:"config"`
+	Config           SettingsDefaultsPayload `json:"config"`
+	ExpectedRevision string                  `json:"expected_revision,omitempty"`
 }
 
 // UpdateSettingsRolesRequest is a daemon API value.
 type UpdateSettingsRolesRequest struct {
-	Config SettingsRolesConfigPayload `json:"config"`
+	Config           SettingsRolesConfigPayload `json:"config"`
+	ExpectedRevision string                     `json:"expected_revision,omitempty"`
 }
 
 // UpdateSettingsShellRequest is a daemon API value.
 type UpdateSettingsShellRequest struct {
-	Config SettingsShellPayload `json:"config"`
+	Config           SettingsShellPayload `json:"config"`
+	ExpectedRevision string               `json:"expected_revision,omitempty"`
 }
 
 // UpdateSettingsSkillsRequest is a daemon API value.
@@ -86,6 +96,7 @@ type UpdateSettingsWindowManagerRequest struct {
 	Aliases           *map[string]string                  `json:"aliases,omitzero"`
 	GlobalShortcuts   *map[string]string                  `json:"global_shortcuts,omitzero"`
 	Overwrite         bool                                `json:"overwrite,omitzero"`
+	ExpectedRevision  string                              `json:"expected_revision,omitempty"`
 }
 
 // UpdateTaskRequest is a daemon API value.
@@ -436,15 +447,4 @@ type WindowManagerRebaseGuard struct {
 	TargetNodeID  *WindowmanagerNodeID `json:"target_node_id,omitzero"`
 	SplitID       *WindowmanagerNodeID `json:"split_id,omitzero"`
 	BoundaryIndex *int                 `json:"boundary_index,omitzero"`
-}
-
-// WindowManagerResult is a daemon API value.
-type WindowManagerResult struct {
-	Deprecations []Deprecation            `json:"deprecations"`
-	Snapshot     WindowManagerSnapshot    `json:"snapshot"`
-	Applied      bool                     `json:"applied"`
-	Changes      ChangeSet                `json:"changes"`
-	Diagnostics  []Diagnostic             `json:"diagnostics,omitempty"`
-	Client       *WindowManagerClientView `json:"client,omitzero"`
-	RebasedFrom  *WindowManagerRevision   `json:"rebased_from,omitzero"`
 }

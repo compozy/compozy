@@ -98,6 +98,8 @@ func sessionCatalogListParameters() []ParameterSpec {
 		boolQueryParam("all_workspaces", "Use the explicit all-workspaces aggregate"),
 		workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
 		boolQueryParam("include_health", "Include metadata-only health for returned sessions"),
+		boolQueryParam("include_ancestors", "Include matching ancestors outside the ranked page. "+
+			"The ancestors field does not change the total or cursor. Pinned order ignores this option."),
 		boolQueryParam("skip_total", "Omit the exact catalog count for a bounded cursor read"),
 		boolQueryParam("exclude_instance_main", "Exclude always-on main sessions from the page and its total"),
 		boolQueryParam("exclude_finished_automation", finishedAutomationParamDescription),
@@ -114,7 +116,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 			"Subagent session visibility (default include)",
 			[]string{specIncludeKey, specExcludeKey, specOnlyKey},
 		),
-		enumQueryParam("children", "Managed child visibility", []string{"include", "exclude"}),
+		enumQueryParam("children", "Managed child visibility", []string{specIncludeKey, specExcludeKey}),
 		queryParam("parent", "Filter by exact parent session id", false),
 		queryParam("root", "Filter by exact root session id (includes the root itself)", false),
 		queryParam(

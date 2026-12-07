@@ -12,17 +12,20 @@ import (
 )
 
 type SubagentListQuery struct {
-	Origin string
-	Status string
-	Limit  int
-	Cursor string
+	Archived string
+	Origin   string
+	Status   string
+	Limit    int
+	Cursor   string
 }
 
 type sessionSubagentsClient interface {
 	ListSessionSubagents(context.Context, string, SubagentListQuery) (contract.SubagentListPayload, error)
 	GetSubagent(context.Context, string, string) (contract.SubagentPayload, error)
 	CancelSubagent(context.Context, string, string, string) (contract.SubagentCancelPayload, error)
-	DeleteSubagent(context.Context, string, string) error
+	DeleteSubagent(context.Context, string, string, bool, contract.SessionProcessPolicy) error
+	SetSubagentArchived(context.Context, string, string, bool) (contract.SubagentPayload, error)
+	RenameSubagent(context.Context, string, string, string) (contract.SubagentPayload, error)
 }
 
 var _ sessionSubagentsClient = (*daemonClient)(nil)
@@ -38,6 +41,9 @@ func (c *daemonClient) ListSessionSubagents(
 		return result, subagentClientError(err, "session_not_found", "Session "+id+" not found.")
 	}
 	values := url.Values{}
+	if query.Archived != "" {
+		values.Set("archived", query.Archived)
+	}
 	if query.Origin != "" {
 		values.Set("origin", query.Origin)
 	}
@@ -82,12 +88,46 @@ func (c *daemonClient) CancelSubagent(
 
 // DeleteSubagent permanently removes a delegated subagent and its child session.
 // The daemon answers 204 with no body.
-func (c *daemonClient) DeleteSubagent(ctx context.Context, workspaceID, id string) error {
+func (c *daemonClient) DeleteSubagent(
+	ctx context.Context, workspaceID, id string, withChildren bool, policy contract.SessionProcessPolicy,
+) error {
 	path, err := subagentClientPath(workspaceID, id)
 	if err != nil {
 		return err
 	}
-	err = c.doJSON(ctx, http.MethodDelete, path, nil, nil, nil)
+	err = c.doJSON(ctx, http.MethodDelete, path, sessionDeleteQuery(withChildren, policy), nil, nil)
+	return subagentMutationClientError(err)
+}
+
+func (c *daemonClient) SetSubagentArchived(
+	ctx context.Context, workspaceID, id string, archive bool,
+) (contract.SubagentPayload, error) {
+	suffix := "/unarchive"
+	if archive {
+		suffix = "/archive"
+	}
+	return c.mutateSubagent(ctx, workspaceID, id, http.MethodPost, suffix, nil)
+}
+
+func (c *daemonClient) RenameSubagent(
+	ctx context.Context, workspaceID, id, title string,
+) (contract.SubagentPayload, error) {
+	return c.mutateSubagent(ctx, workspaceID, id, http.MethodPatch, "", contract.SubagentRenameRequest{Title: title})
+}
+
+func (c *daemonClient) mutateSubagent(
+	ctx context.Context, workspaceID, id, method, suffix string, request any,
+) (contract.SubagentPayload, error) {
+	var result contract.SubagentPayload
+	path, err := subagentClientPath(workspaceID, id)
+	if err != nil {
+		return result, err
+	}
+	err = c.doJSON(ctx, method, path+suffix, nil, request, &result)
+	return result, subagentMutationClientError(err)
+}
+
+func subagentMutationClientError(err error) error {
 	if apiError, ok := errors.AsType[*daemonAPIError](err); ok && apiError.payload.Code != "" {
 		return fmt.Errorf("%s: %w", apiError.payload.Code, err)
 	}

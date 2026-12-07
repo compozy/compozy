@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,6 +14,14 @@ import (
 // DeleteSession removes one durable session catalog row and tombstones any derive
 // receipt whose child it was, in the same transaction.
 func (g *SessionRepo) DeleteSession(ctx context.Context, sessionID string) error {
+	return g.deleteSession(ctx, sessionID, "", "")
+}
+
+func (g *SessionRepo) DeleteSessionWithSubagent(ctx context.Context, sessionID, workspace, subagentID string) error {
+	return g.deleteSession(ctx, sessionID, workspace, subagentID)
+}
+
+func (g *SessionRepo) deleteSession(ctx context.Context, sessionID, workspace, subagentID string) error {
 	if err := g.checkReady(ctx, "delete session"); err != nil {
 		return err
 	}
@@ -30,8 +39,13 @@ func (g *SessionRepo) DeleteSession(ctx context.Context, sessionID string) error
 		if main {
 			return store.ErrSessionIsInstanceMain
 		}
-		if err := queries.StopDeletedSubagentChildActivity(ctx, sqlcgen.StopDeletedSubagentChildActivityParams{
-			ChildID: sql.NullString{String: target, Valid: true}, Now: store.FormatTimestamp(deletedAt),
+		childID := sql.NullString{String: target, Valid: true}
+		if subagentID != "" {
+			if err := deleteLinkedSubagent(ctx, queries, childID, workspace, subagentID); err != nil {
+				return err
+			}
+		} else if err := queries.StopDeletedSubagentChildActivity(ctx, sqlcgen.StopDeletedSubagentChildActivityParams{
+			ChildID: childID, Now: store.FormatTimestamp(deletedAt),
 		}); err != nil {
 			return fmt.Errorf("store: stop deleted subagent child activity %q: %w", target, err)
 		}
@@ -44,4 +58,25 @@ func (g *SessionRepo) DeleteSession(ctx context.Context, sessionID string) error
 		}
 		return markDerivationChildDeleted(ctx, queries, target, deletedAt)
 	})
+}
+
+// This runs in the session delete transaction so a failed delete leaves the child link available for retry.
+func deleteLinkedSubagent(
+	ctx context.Context, queries *sqlcgen.Queries, childID sql.NullString, workspace, subagentID string,
+) error {
+	row, err := queries.GetSubagentByChild(ctx, childID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.ErrSubagentNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if row.ID != subagentID || row.WorkspaceID != workspace || row.Origin != store.SubagentOriginDelegated {
+		return store.ErrSubagentNotFound
+	}
+	deleted, err := queries.DeleteSubagent(ctx, sqlcgen.DeleteSubagentParams{WorkspaceID: workspace, ID: subagentID})
+	if err == nil && deleted == 0 {
+		return store.ErrSubagentNotFound
+	}
+	return err
 }

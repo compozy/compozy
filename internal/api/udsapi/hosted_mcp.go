@@ -63,9 +63,9 @@ func (h *Handlers) hostedMCPProjection(c *gin.Context) {
 	}
 	var response mcppkg.HostedProjectionResponse
 	if c.Query("stream_snapshot") == "true" {
-		response, err = h.HostedMCP.StreamSnapshot(c.Request.Context(), c.Query("bind_id"), peer)
+		response, err = h.HostedMCP.StreamSnapshotReadOnly(c.Request.Context(), c.Query("bind_id"), peer)
 	} else {
-		response, err = h.HostedMCP.Projection(c.Request.Context(), c.Query("bind_id"), peer)
+		response, err = h.HostedMCP.ProjectionReadOnly(c.Request.Context(), c.Query("bind_id"), peer)
 	}
 	if err != nil {
 		h.logHostedMCPProjectionFailure(err)

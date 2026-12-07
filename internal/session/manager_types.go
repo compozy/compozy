@@ -13,6 +13,7 @@ import (
 	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/sessioncleanup"
 	speedpkg "github.com/compozy/compozy/internal/speed"
@@ -148,59 +149,62 @@ type sessionResumeRun struct {
 
 // Manager owns active session lifecycle and runtime orchestration.
 type Manager struct {
-	childWakePending           sync.Map
-	checkInToolsDisabled       bool
-	mcpAuthority               atomic.Pointer[MCPAuthorityResolver]
-	instanceCeiling            InstanceCeilingReader
-	instancePaused             func(context.Context, store.InstancePauseTrip) error
-	metadataCacheMu            sync.Mutex
-	metadataCache              map[string]cachedSessionMetadata
-	metadataCacheGeneration    uint64
-	restartInputsHeld          sync.Map
-	daemonShutdown             atomic.Pointer[daemonShutdownStop]
-	daemonShutdownTurnGrace    time.Duration
-	pullRequestReader          PullRequestReader
-	branchSnapshots            BranchSnapshotReader
-	branchSnapshotSaver        BranchSnapshotSaver
-	replyWatches               ReplyWatchService
-	laterMu                    sync.Mutex
-	laterOpMu                  sync.Mutex
-	laterProcesses             LaterProcessReleaser
-	subagents                  SubagentService
-	metadataWarnings           loggerpkg.FailureWarnings
-	missingAncestorWarned      sync.Map
-	supervisionMu              sync.Mutex
-	workSignals                *WorkSignalRegistry
-	mu                         sync.RWMutex
-	lifecycleMu                lifecycleMutex
-	worktreeDeliveryFences     map[string]bool
-	worktreeBindingUses        map[string]int
-	worktreeBindingNotifiers   []WorktreeBindingNotifier
-	providerAuthRecovery       providerAuthRecoveryLifecycle
-	sessions                   map[string]*Session
-	pending                    map[string]sessionReservation
-	finalizing                 map[string]*sessionFinalization
-	stopRuns                   map[string]*sessionStopRun
-	turnStopRuns               map[string]*turnStopRun
-	conversationFinalizing     map[string]chan struct{}
-	conversationOperationMu    sync.Mutex
-	conversationOperationLocks map[string]*conversationOperationLock
-	promptDrains               map[chan struct{}]struct{}
-	activePromptRuns           map[string]PromptRunIdentity
-	spawnMu                    sync.Mutex
-	managedInputMu             sync.Mutex
-	managedInputLeases         map[string]managedInputLease
-	goalCommandMu              sync.RWMutex
-	supervisedRecoveryMu       sync.RWMutex
-	supervisedWorkRecovery     SupervisedWorkRecovery
-	promptAdmissionMu          sync.Mutex
-	promptAdmissionLocks       map[string]*promptAdmissionLock
-	resumeReplayMu             sync.Mutex
-	resumeReplays              map[string]string
-	startLifecycle             sessionStartLifecycle
-	deriveFirstPrompts         map[string]*deriveFirstPromptRun
-	resumeLifecycle            sessionResumeLifecycle
-	processWatchLifecycle      sessionProcessWatchLifecycle
+	childWakePending              sync.Map
+	checkInToolsDisabled          bool
+	automaticProviderResolver     func(context.Context, *compozyconfig.Config) string
+	automaticProviderProbeTimeout time.Duration
+	providerAuthVerdicts          *authproviders.AuthVerdicts
+	mcpAuthority                  atomic.Pointer[MCPAuthorityResolver]
+	instanceCeiling               InstanceCeilingReader
+	instancePaused                func(context.Context, store.InstancePauseTrip) error
+	metadataCacheMu               sync.Mutex
+	metadataCache                 map[string]cachedSessionMetadata
+	metadataCacheGeneration       uint64
+	restartInputsHeld             sync.Map
+	daemonShutdown                atomic.Pointer[daemonShutdownStop]
+	daemonShutdownTurnGrace       time.Duration
+	pullRequestReader             PullRequestReader
+	branchSnapshots               BranchSnapshotReader
+	branchSnapshotSaver           BranchSnapshotSaver
+	replyWatches                  ReplyWatchService
+	laterMu                       sync.Mutex
+	laterOpMu                     sync.Mutex
+	laterProcesses                LaterProcessReleaser
+	subagents                     SubagentService
+	metadataWarnings              loggerpkg.FailureWarnings
+	missingAncestorWarned         sync.Map
+	supervisionMu                 sync.Mutex
+	workSignals                   *WorkSignalRegistry
+	mu                            sync.RWMutex
+	lifecycleMu                   lifecycleMutex
+	worktreeDeliveryFences        map[string]bool
+	worktreeBindingUses           map[string]int
+	worktreeBindingNotifiers      []WorktreeBindingNotifier
+	providerAuthRecovery          providerAuthRecoveryLifecycle
+	sessions                      map[string]*Session
+	pending                       map[string]sessionReservation
+	finalizing                    map[string]*sessionFinalization
+	stopRuns                      map[string]*sessionStopRun
+	turnStopRuns                  map[string]*turnStopRun
+	conversationFinalizing        map[string]chan struct{}
+	conversationOperationMu       sync.Mutex
+	conversationOperationLocks    map[string]*conversationOperationLock
+	promptDrains                  map[chan struct{}]struct{}
+	activePromptRuns              map[string]PromptRunIdentity
+	spawnMu                       sync.Mutex
+	managedInputMu                sync.Mutex
+	managedInputLeases            map[string]managedInputLease
+	goalCommandMu                 sync.RWMutex
+	supervisedRecoveryMu          sync.RWMutex
+	supervisedWorkRecovery        SupervisedWorkRecovery
+	promptAdmissionMu             sync.Mutex
+	promptAdmissionLocks          map[string]*promptAdmissionLock
+	resumeReplayMu                sync.Mutex
+	resumeReplays                 map[string]string
+	startLifecycle                sessionStartLifecycle
+	deriveFirstPrompts            map[string]*deriveFirstPromptRun
+	resumeLifecycle               sessionResumeLifecycle
+	processWatchLifecycle         sessionProcessWatchLifecycle
 
 	soulLocksMu             sync.Mutex
 	soulLocks               map[string]chan struct{}

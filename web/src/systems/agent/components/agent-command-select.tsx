@@ -41,9 +41,9 @@ export interface AgentCommandSelectProps {
   className?: string;
   /**
    * `field` (default) is the form control. `composer` is the chromeless pill
-   * for a prompt composer's tool row — the same read as the session composer's
-   * model picker: the full agent name first, the provider as quiet meta, and no
-   * category path (the list carries it).
+   * for a prompt composer's tool row: the agent alone, with no provider (the
+   * model picker beside it names the runtime) and no category path (the list
+   * carries it).
    */
   variant?: "field" | "composer";
 }
@@ -146,8 +146,6 @@ function ComposerAgentValue({
       <span className="min-w-0 max-w-56 truncate text-small-body font-medium text-fg-2 transition-colors group-hover:text-fg group-data-[popup-open]:text-fg">
         {identity.label}
       </span>
-      <NameSeparator />
-      <span className="shrink-0 text-eyebrow text-subtle">{agent.provider}</span>
       <CatalogStatus catalogError={catalogError} loading={loading} />
     </span>
   );
@@ -182,8 +180,8 @@ function EmptySelectionLabel({
 
 /**
  * A configured name before the catalog can say who it is: the name is known, so it shows as the
- * resolved value does (mark, name, provider) with only the provider as a placeholder, rather than
- * claiming the agent is unavailable while the catalog is still being read.
+ * resolved value does (mark, name, and in a field the provider) with only the provider as a
+ * placeholder, rather than claiming the agent is unavailable while the catalog is still being read.
  */
 function PendingAgentValue({ name, variant }: { name: string; variant: "field" | "composer" }) {
   const composer = variant === "composer";
@@ -198,9 +196,11 @@ function PendingAgentValue({ name, variant }: { name: string; variant: "field" |
       >
         {humanizeAgentSlug(name)}
       </span>
-      <Eyebrow className="shrink-0">
-        <SkeletonText className="w-12" />
-      </Eyebrow>
+      {composer ? null : (
+        <Eyebrow className="shrink-0">
+          <SkeletonText className="w-12" />
+        </Eyebrow>
+      )}
     </span>
   );
 }
@@ -330,6 +330,7 @@ export function AgentCommandSelect({
           loading={awaitingCatalog}
           isSelected={isSelected}
           onSelect={agent => choose(agent.name)}
+          showProvider={variant !== "composer"}
           leadingItems={
             clearLabel ? (
               <ClearAgentItem

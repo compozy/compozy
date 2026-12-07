@@ -19,6 +19,7 @@ import { sessionRunningProcesses } from "../lib/session-processes";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionChildrenChoice } from "../lib/session-tree";
 import type { SessionPayload } from "../types";
+import type { SessionDeleteSubagentRows } from "../hooks/session-lifecycle-types";
 
 export interface SessionDeleteDialogProps {
   open: boolean;
@@ -36,6 +37,8 @@ export interface SessionDeleteDialogProps {
   sideChats?: boolean;
   /** `processes` answers what happens to running processes; absent when none run. */
   onConfirm: (processes?: SessionProcessPolicy) => void;
+  /** A mixed selection's subagents, counted and listed with the sessions. */
+  subagents?: SessionDeleteSubagentRows;
 }
 
 /** Shared confirmation surface for every session deletion entry point. */
@@ -51,8 +54,9 @@ export function SessionDeleteDialog({
   processCount,
   sideChats = false,
   onConfirm,
+  subagents,
 }: SessionDeleteDialogProps) {
-  if (sessions && sessions.length > 1) {
+  if (sessions && sessions.length + (subagents?.entries.length ?? 0) > 1) {
     return (
       <SessionDeleteDialogSet
         open={open}
@@ -64,6 +68,7 @@ export function SessionDeleteDialog({
         childSessions={childSessions}
         processCount={processCount}
         onConfirm={onConfirm}
+        subagents={subagents}
       />
     );
   }

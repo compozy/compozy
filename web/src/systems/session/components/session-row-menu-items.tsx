@@ -20,6 +20,8 @@ export interface SessionRowMenuProps {
   readFolders?: boolean;
   /** Opens this session; Link another… and Show all need its window. */
   onOpen?: () => void;
+  /** The session's listed parent is archived: its subagent session cannot unarchive first. */
+  parentArchived?: boolean;
 }
 
 /**

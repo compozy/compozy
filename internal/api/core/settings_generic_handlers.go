@@ -1,9 +1,10 @@
 package core
 
 import (
+	"errors"
 	"fmt"
-
 	"net/http"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -11,6 +12,10 @@ import (
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/gin-gonic/gin"
 )
+
+const settingsExpectedRevisionDeprecationWarning = `299 compozy ` +
+	`"omitting expected_revision on settings updates is deprecated and will be removed in v0.10.0; ` +
+	`pass revision from GET as expected_revision"`
 
 func (h *BaseHandlers) getSettingsSection(c *gin.Context, section settingspkg.SectionName) {
 	if h.Settings == nil {
@@ -68,11 +73,23 @@ func (h *BaseHandlers) applySettingsSection(
 		req,
 	)
 	if err != nil {
+		if stale, ok := errors.AsType[*settingspkg.StaleRevisionError](err); ok {
+			c.JSON(http.StatusConflict, contract.ErrorPayload{
+				Code: contract.SettingsErrorCodeStale,
+				Error: "Settings changed since you last loaded this section. " +
+					"Reload the latest values or reapply your changes.",
+				CurrentRevision: stale.CurrentRevision,
+			})
+			return settingspkg.ApplyResult{}, false
+		}
 		if respondTypedError != nil && respondTypedError(c, err) {
 			return settingspkg.ApplyResult{}, false
 		}
 		h.respondError(c, StatusForSettingsError(err), err)
 		return settingspkg.ApplyResult{}, false
+	}
+	if strings.TrimSpace(req.ExpectedRevision) == "" {
+		c.Writer.Header().Add("Warning", settingsExpectedRevisionDeprecationWarning)
 	}
 	return result, true
 }
@@ -82,10 +99,11 @@ func (h *BaseHandlers) updateSettingsSectionEcho(
 	req settingspkg.SectionUpdateRequest,
 	respondTypedError func(*gin.Context, error) bool,
 ) {
-	if _, ok := h.applySettingsSection(c, req, respondTypedError); !ok {
+	result, ok := h.applySettingsSection(c, req, respondTypedError)
+	if !ok {
 		return
 	}
-	envelope, err := h.Settings.GetSection(c.Request.Context(), req.SectionRequest)
+	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, result)
 	if err != nil {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return
@@ -96,6 +114,17 @@ func (h *BaseHandlers) updateSettingsSectionEcho(
 		return
 	}
 	c.JSON(http.StatusOK, payload)
+}
+
+func (h *BaseHandlers) settingsResultEnvelope(
+	c *gin.Context,
+	req settingspkg.SectionRequest,
+	result settingspkg.ApplyResult,
+) (settingspkg.SectionEnvelope, error) {
+	if result.Envelope != nil {
+		return *result.Envelope, nil
+	}
+	return h.Settings.GetSection(c.Request.Context(), req)
 }
 
 func (h *BaseHandlers) listSettingsCollection(c *gin.Context, collection settingspkg.CollectionName) {

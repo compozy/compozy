@@ -105,7 +105,7 @@ func (h *BaseHandlers) updateSettingsShellSection(c *gin.Context, req settingspk
 	if !ok {
 		return
 	}
-	envelope, err := h.Settings.GetSection(c.Request.Context(), req.SectionRequest)
+	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, result)
 	if err != nil {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return

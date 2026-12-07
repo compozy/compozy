@@ -8138,6 +8138,24 @@ export interface paths {
     delete: operations["deleteSubagent"];
     options?: never;
     head?: never;
+    /** Rename a delegated subagent */
+    patch: operations["renameSubagent"];
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Archive a settled subagent */
+    post: operations["archiveSubagent"];
+    delete?: never;
+    options?: never;
+    head?: never;
     patch?: never;
     trace?: never;
   };
@@ -8152,6 +8170,23 @@ export interface paths {
     put?: never;
     /** Cancel a delegated subagent */
     post: operations["cancelSubagent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Restore an archived subagent */
+    post: operations["unarchiveSubagent"];
     delete?: never;
     options?: never;
     head?: never;
@@ -11494,6 +11529,7 @@ export interface components {
     DaemonIdentityPayload: {
       http_host: string;
       http_port: number;
+      os?: string;
       pid: number;
       readiness?: components["schemas"]["DaemonReadinessPayload"] | null;
       /** Format: date-time */
@@ -11512,6 +11548,7 @@ export interface components {
       http_host: string;
       http_port: number;
       min_app_version: string;
+      os?: string;
       pid: number;
       readiness?: components["schemas"]["DaemonReadinessPayload"] | null;
       runtime_restart?: components["schemas"]["RuntimeRestartPayload"] | null;
@@ -11740,6 +11777,7 @@ export interface components {
       client_message_id?: string;
       code?: string;
       config_path?: string;
+      current_revision?: string;
       current_turn_id?: string;
       details?: {
         [key: string]: string;
@@ -17221,6 +17259,7 @@ export interface components {
       working?: number | null;
     };
     SessionCatalogResponse: {
+      ancestors?: components["schemas"]["SessionPayload"][];
       page: components["schemas"]["SessionCatalogPagePayload"];
       sessions: components["schemas"]["SessionPayload"][];
     };
@@ -17464,6 +17503,7 @@ export interface components {
       client_message_id?: string;
       code?: string;
       config_path?: string;
+      current_revision?: string;
       current_turn_id?: string;
       details?: {
         [key: string]: string;
@@ -18135,6 +18175,7 @@ export interface components {
       client_message_id?: string;
       code?: string;
       config_path?: string;
+      current_revision?: string;
       current_turn_id?: string;
       details?: {
         [key: string]: string;
@@ -18509,6 +18550,7 @@ export interface components {
       profile?: string;
       restart_required?: boolean;
       restart_scope?: string;
+      revision?: string;
       /** @enum {string} */
       scope?: "user" | "profile" | "workspace" | "agent";
       /** @enum {string} */
@@ -18554,6 +18596,7 @@ export interface components {
       available_scopes: ("user" | "profile" | "workspace")[];
       config: components["schemas"]["SettingsAttentionPayload"];
       profile?: string;
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "profile" | "workspace";
       /** @enum {string} */
@@ -18584,6 +18627,7 @@ export interface components {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsAutomationConfigPayload"];
       links?: components["schemas"]["SettingsOperationalLinkPayload"][];
+      revision?: string;
       runtime: components["schemas"]["SettingsAutomationRuntimePayload"];
       /** @enum {string} */
       scope: "user";
@@ -18629,6 +18673,7 @@ export interface components {
       fallback_agent_enabled: boolean;
       personalization: boolean;
       profile?: string;
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "profile" | "workspace";
       /** @enum {string} */
@@ -18767,6 +18812,7 @@ export interface components {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsGeneralConfigPayload"];
       config_paths: components["schemas"]["SettingsConfigPathsPayload"];
+      revision?: string;
       runtime: components["schemas"]["SettingsDaemonRuntimePayload"];
       /** @enum {string} */
       scope: "user";
@@ -18942,6 +18988,7 @@ export interface components {
       config: components["schemas"]["SettingsExtensionsConfigPayload"];
       hooks?: components["schemas"]["SettingsHookItemPayload"][];
       installed?: components["schemas"]["SettingsInstalledExtensionPayload"][];
+      revision?: string;
       /** @enum {string} */
       scope: "user";
       /** @enum {string} */
@@ -19199,6 +19246,7 @@ export interface components {
     SettingsMarketplaceResponse: {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsMarketplaceCatalogPayload"];
+      revision?: string;
       /** @enum {string} */
       scope: "user";
       /** @enum {string} */
@@ -19228,6 +19276,7 @@ export interface components {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsObservabilityConfigPayload"];
       log_tail: components["schemas"]["SettingsLogTailCapabilityPayload"];
+      revision?: string;
       runtime: components["schemas"]["SettingsObservabilityRuntimePayload"];
       /** @enum {string} */
       scope: "user";
@@ -19277,6 +19326,7 @@ export interface components {
       available_scopes: ("user" | "profile" | "workspace")[];
       config: components["schemas"]["SettingsDefaultsPayload"];
       profile?: string;
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "profile" | "workspace";
       /** @enum {string} */
@@ -19438,6 +19488,7 @@ export interface components {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsProviderUsagePayload"];
       keychain_supported: boolean;
+      revision?: string;
       /** @enum {string} */
       scope: "user";
       /** @enum {string} */
@@ -19458,6 +19509,7 @@ export interface components {
     };
     SettingsProviderUsageUpdateRequest: {
       config: components["schemas"]["SettingsProviderUsagePayload"];
+      expected_revision?: string;
     };
     SettingsProviderWritePayload: {
       auth_acp_method?: string | null;
@@ -19523,6 +19575,7 @@ export interface components {
     SettingsRolesResponse: {
       available_scopes: ("user" | "workspace")[];
       config: components["schemas"]["SettingsRolesConfigPayload"];
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "workspace";
       /** @enum {string} */
@@ -19579,6 +19632,7 @@ export interface components {
       profile?: string;
       restart_required?: boolean;
       restart_scope?: string;
+      revision?: string;
       /** @enum {string} */
       scope?: "user" | "profile" | "workspace" | "agent";
       /** @enum {string} */
@@ -19622,6 +19676,7 @@ export interface components {
       available_scopes: "user"[];
       config: components["schemas"]["SettingsShellPayload"];
       legacy_scope: components["schemas"]["SettingsShellLegacyScopePayload"];
+      revision?: string;
       /** @enum {string} */
       scope: "user";
       /** @enum {string} */
@@ -19728,6 +19783,7 @@ export interface components {
       profile?: string;
       restart_required?: boolean;
       restart_scope?: string;
+      revision?: string;
       runtime_available: boolean;
       /** @enum {string} */
       scope: "user" | "profile" | "workspace" | "agent";
@@ -19776,6 +19832,7 @@ export interface components {
       inherits?: components["schemas"]["SettingsSkillSourceInheritancePayload"] | null;
       links?: components["schemas"]["SettingsOperationalLinkPayload"][];
       profile?: string;
+      revision?: string;
       runtime_available: boolean;
       /** @enum {string} */
       scope: "user" | "profile" | "workspace" | "agent";
@@ -20088,6 +20145,8 @@ export interface components {
     SettingsWindowManagerMutationError: {
       alias?: string;
       chord?: string;
+      code?: string;
+      current_revision?: string;
       error: string;
       message?: string;
       owner?: string;
@@ -20109,6 +20168,7 @@ export interface components {
       };
       extension_defaults: components["schemas"]["SettingsWindowManagerDefaultPayload"][];
       global_shortcuts: components["schemas"]["SettingsGlobalShortcutPayload"][];
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "workspace";
       /** @enum {string} */
@@ -20144,6 +20204,7 @@ export interface components {
       };
       extension_defaults: components["schemas"]["SettingsWindowManagerDefaultPayload"][];
       global_shortcuts: components["schemas"]["SettingsGlobalShortcutPayload"][];
+      revision?: string;
       /** @enum {string} */
       scope: "user" | "workspace";
       /** @enum {string} */
@@ -20489,6 +20550,9 @@ export interface components {
       subagents: components["schemas"]["SubagentPayload"][];
     };
     SubagentPayload: {
+      /** Format: date-time */
+      archived_at: string | null;
+      attention_dismissible?: boolean;
       /** @enum {string} */
       child_activity?: "working" | "idle" | "stopped";
       child_session_id: string | null;
@@ -20532,6 +20596,9 @@ export interface components {
     SubagentRemovedEvent: {
       session_id: string;
       subagent_id: string;
+    };
+    SubagentRenameRequest: {
+      title: string;
     };
     SubagentRuntimePayload: {
       agent: string;
@@ -21278,6 +21345,7 @@ export interface components {
       client_message_id?: string;
       code?: string;
       config_path?: string;
+      current_revision?: string;
       current_turn_id?: string;
       details?: {
         [key: string]: string;
@@ -23124,40 +23192,51 @@ export interface components {
     };
     UpdateSettingsAttentionRequest: {
       config: components["schemas"]["UpdateSettingsAttentionPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsAutomationRequest: {
       config: components["schemas"]["SettingsAutomationConfigPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsCmdPaletteRequest: {
       aliases?: {
         [key: string]: string;
       } | null;
+      expected_revision?: string;
       fallback_agent_enabled?: boolean | null;
       personalization?: boolean | null;
     };
     UpdateSettingsGeneralRequest: {
       config: components["schemas"]["SettingsGeneralConfigPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsHooksExtensionsRequest: {
       config: components["schemas"]["SettingsExtensionsConfigPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsMarketplaceRequest: {
       config: components["schemas"]["SettingsMarketplaceCatalogPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsObservabilityRequest: {
       config: components["schemas"]["SettingsObservabilityConfigPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsPersonaRequest: {
       config: components["schemas"]["SettingsDefaultsPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsRolesRequest: {
       config: components["schemas"]["SettingsRolesConfigPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsShellRequest: {
       config: components["schemas"]["SettingsShellPayload"];
+      expected_revision?: string;
     };
     UpdateSettingsSkillsRequest: {
       config?: components["schemas"]["SettingsSkillsConfigPayload"];
+      expected_revision?: string;
       override?: components["schemas"]["SettingsSkillsOverridePayload"] | null;
     };
     UpdateSettingsWindowManagerRequest: {
@@ -23165,6 +23244,7 @@ export interface components {
         [key: string]: string;
       } | null;
       config?: components["schemas"]["SettingsWindowManagerConfigPayload"] | null;
+      expected_revision?: string;
       global_shortcuts?: {
         [key: string]: string;
       } | null;
@@ -45006,6 +45086,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
+        /** @description Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option. */
+        include_ancestors?: boolean;
         /** @description Omit the exact catalog count for a bounded cursor read */
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
@@ -46602,6 +46684,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -46701,6 +46785,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -46823,6 +46909,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -46849,6 +46937,15 @@ export interface operations {
       };
       /** @description Workspace not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflicting settings change */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -46922,6 +47019,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -47048,6 +47147,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -47266,6 +47367,8 @@ export interface operations {
       /** @description Applied settings */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -48300,6 +48403,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -48451,6 +48556,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -48553,6 +48660,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -48960,6 +49069,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -49180,6 +49291,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -49315,6 +49428,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -49654,6 +49769,8 @@ export interface operations {
       /** @description OK */
       200: {
         headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
           [name: string]: unknown;
         };
         content: {
@@ -60891,6 +61008,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
+        /** @description Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option. */
+        include_ancestors?: boolean;
         /** @description Omit the exact catalog count for a bounded cursor read */
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
@@ -61280,7 +61399,7 @@ export interface operations {
       query?: {
         /** @description Keep (default) or terminate attributed session processes */
         processes?: "keep" | "terminate";
-        /** @description Stop a live session through the normal stop path before archiving it; a failed stop leaves it unarchived */
+        /** @description Stop a live session before archiving it. A subagent must settle before archive. Its child must have no turn in flight. */
         stop?: boolean;
         /** @description Also archive the session's child sessions, recursively, in one transaction; with stop=true their live members stop first and a failed stop archives nothing */
         with_children?: boolean;
@@ -66709,6 +66828,8 @@ export interface operations {
       query?: {
         /** @description Subagent origin */
         origin?: "delegated" | "provider_native";
+        /** @description Archive filter. Defaults to include for archived parents and exclude otherwise. */
+        archived?: "exclude" | "include" | "only";
         /** @description Comma-separated subagent statuses */
         status?: string;
         /** @description Subagents per page (default 50, maximum 200) */
@@ -67203,6 +67324,15 @@ export interface operations {
       };
       /** @description Session not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description A parent archive or a session lifecycle transition prevents the restore */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -67726,6 +67856,10 @@ export interface operations {
   deleteSubagent: {
     parameters: {
       query?: {
+        /** @description Keep (default) or terminate attributed session processes */
+        processes?: "keep" | "terminate";
+        /** @description Also delete descendants of the subagent's child session */
+        with_children?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -67774,7 +67908,176 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Subagent is provider-native and follows its parent turn */
+      /** @description Subagent cannot be deleted or process termination could not be verified */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Subagents unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  renameSubagent: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Subagent id */
+        subagent_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SubagentRenameRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SubagentPayload"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Capability denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or subagent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Subagent lifecycle conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Subagents unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  archiveSubagent: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Subagent id */
+        subagent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SubagentPayload"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Capability denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or subagent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Subagent lifecycle conflict */
       409: {
         headers: {
           [name: string]: unknown;
@@ -67862,6 +68165,88 @@ export interface operations {
         };
       };
       /** @description Subagent is not cancelable */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Subagents unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  unarchiveSubagent: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Subagent id */
+        subagent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SubagentPayload"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Capability denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or subagent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Subagent lifecycle conflict */
       409: {
         headers: {
           [name: string]: unknown;

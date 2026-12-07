@@ -111,7 +111,7 @@ func (m *Manager) stopWithCauseReceipt(ctx context.Context, id string, cause Sto
 }
 
 func (m *Manager) guardedStopWithCauseReceipt(
-	ctx context.Context, id string, cause StopCause, detail string, guard stopGuard, onCommitted func(),
+	ctx context.Context, id string, cause StopCause, detail string, guard *stopGuard, onCommitted func(),
 ) (bool, error) {
 	if cause == CauseNone {
 		cause = CauseUserRequested
@@ -237,10 +237,8 @@ func (m *Manager) prepareStopWithCauseMode(
 		appliedDetail = ""
 	}
 
-	if session.Info().State == StateActive && (!observedProcessExit || fatalPromptFailure) {
-		if err := m.dispatchSessionPreStop(ctx, session); err != nil {
-			return nil, nil, false, false, false, fmt.Errorf("session: prepare stop pre-stop hooks for %q: %w", id, err)
-		}
+	if err := m.prepareStopHooks(ctx, session, run, !observedProcessExit || fatalPromptFailure); err != nil {
+		return nil, nil, false, false, false, err
 	}
 
 	promptSetupDone, err := m.prepareStopStateAndGoals(ctx, session, appliedCause, appliedDetail, run)
@@ -256,6 +254,18 @@ func (m *Manager) prepareStopWithCauseMode(
 	}
 	process = session.processHandle()
 	return session, process, false, stopWasAlreadyRequested, observedProcessExit, nil
+}
+
+func (m *Manager) prepareStopHooks(ctx context.Context, session *Session, run *sessionStopRun, dispatch bool) error {
+	if run != nil && run.guard != nil && run.guard.idleOnly && session.IsPrompting() {
+		return store.ErrSubagentArchiveRequiresSettled
+	}
+	if dispatch && session.Info().State == StateActive {
+		if err := m.dispatchSessionPreStop(ctx, session); err != nil {
+			return fmt.Errorf("session: prepare stop pre-stop hooks for %q: %w", session.ID, err)
+		}
+	}
+	return nil
 }
 
 func (m *Manager) prepareStopStateAndGoals(

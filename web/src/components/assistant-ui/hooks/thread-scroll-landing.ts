@@ -15,19 +15,43 @@ const NAVIGATION_LANDING_MAX_FRAMES = 30;
 const NAVIGATION_LANDING_STABLE_FRAMES = 2;
 
 export function firstVisibleRow(viewport: HTMLDivElement): HTMLElement | null {
+  const rows = viewport.querySelectorAll<HTMLElement>("[data-message-id]");
+  if (rows.length === 0) return null;
   const viewportTop = viewport.getBoundingClientRect().top;
-  const rows = [...viewport.querySelectorAll<HTMLElement>("[data-message-id]")];
-  return rows.find(row => row.getBoundingClientRect().bottom >= viewportTop) ?? rows[0] ?? null;
+  // Rows are ordered top-to-bottom in the DOM, so binary search finds the first row
+  // whose bottom reaches the viewport in O(log N) layout reads.
+  let lo = 0;
+  let hi = rows.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid]!.getBoundingClientRect().bottom >= viewportTop) {
+      found = mid;
+      hi = mid - 1;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return found >= 0 ? rows[found]! : rows[0]!;
 }
 
 export function lastVisibleRow(viewport: HTMLDivElement): HTMLElement | null {
+  const rows = viewport.querySelectorAll<HTMLElement>("[data-message-id]");
+  if (rows.length === 0) return null;
   const viewportBottom = viewport.getBoundingClientRect().bottom;
-  const rows = [...viewport.querySelectorAll<HTMLElement>("[data-message-id]")];
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    const row = rows[index]!;
-    if (row.getBoundingClientRect().top <= viewportBottom) return row;
+  let lo = 0;
+  let hi = rows.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid]!.getBoundingClientRect().top <= viewportBottom) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
-  return rows[rows.length - 1] ?? null;
+  return found >= 0 ? rows[found]! : rows[rows.length - 1]!;
 }
 
 function rowForMessage(viewport: HTMLDivElement, messageId: string): HTMLElement | null {

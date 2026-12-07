@@ -40,6 +40,7 @@ function row(id: string, status: string): SubagentPayload {
     result_truncated: false,
     error: null,
     wait_timed_out: false,
+    archived_at: null,
     delivery: "none",
     isolation: "shared",
     started_at: "2026-10-09T12:00:00Z",

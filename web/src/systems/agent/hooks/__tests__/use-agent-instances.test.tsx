@@ -25,6 +25,7 @@ import {
   useAgentInstanceActions,
   useAgentInstanceCapacity,
   useAgentInstances,
+  useAgentInstancesState,
   useAgentDefinitionInstances,
   useResumeAgentInstances,
   useMarkAgentInstanceSeen,
@@ -320,6 +321,48 @@ describe("instance routes and the selected profile", () => {
     const { result } = renderHook(() => useAgentInstanceCapacity(), { wrapper });
 
     await waitFor(() => expect(result.current).toEqual({ limit: 25, active: 1, reached: false }));
+  });
+
+  // Invariant: under the aggregate, an empty instance list means "none" only after the profile
+  // list answered; while it loads the read is unsettled, and once it failed the read is failed.
+  // Owner: instance read state; canonical agent instance route suite.
+  it("Should keep the aggregate instance read unsettled while profiles load and failed when they fail", async () => {
+    setProfileView({ kind: "aggregate" });
+    const answer = createDeferred<void>();
+    server.use(
+      http.get("*/api/profiles", async () => {
+        await answer.promise;
+        return HttpResponse.json({ error: "profiles unavailable" }, { status: 500 });
+      })
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current).toMatchObject({ instances: [], settled: false, failed: false });
+
+    answer.resolve();
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.settled).toBe(true);
+  });
+
+  // Invariant: a profile whose read failed is reported unread, so its instances are unknown.
+  // Owner: instance read state; canonical agent instance route suite.
+  it("Should report a profile whose instance read failed under the aggregate", async () => {
+    setProfileView({ kind: "aggregate" });
+    serveProfiles({ default: [] });
+    server.use(
+      http.get("*/api/agent-instances", ({ request }) =>
+        new URL(request.url).searchParams.get("profile") === "marketing"
+          ? HttpResponse.json({ error: "profile unavailable" }, { status: 500 })
+          : undefined
+      )
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current).toMatchObject({ failed: false, unreadProfiles: ["marketing"] });
   });
 
   it("Should read every profile under the aggregate and act on a row in its own", async () => {

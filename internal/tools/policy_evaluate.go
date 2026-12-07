@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"slices"
 )
 
 type indexedPolicyEvaluator interface {
@@ -176,7 +175,7 @@ func (e *EffectivePolicyEvaluator) sessionAllowsMCP(d Descriptor) bool {
 			return false
 		}
 	}
-	if !slices.Contains(e.inputs.Session.MCPServers, name) {
+	if _, ok := e.sessionAllowedMCPServers[name]; !ok {
 		return false
 	}
 	if _, allowed := e.sessionAllowed[d.ID]; allowed {
@@ -189,13 +188,8 @@ func (e *EffectivePolicyEvaluator) sessionAllowsMCP(d Descriptor) bool {
 	if err != nil {
 		return false
 	}
-	for id := range e.sessionAllowed {
-		narrowed, err := MCPToolOwner(id)
-		if err == nil && narrowed == owner {
-			return false
-		}
-	}
-	return true
+	_, narrowed := e.sessionNarrowedMCPOwners[owner]
+	return !narrowed
 }
 
 func (e *EffectivePolicyEvaluator) EvaluateInput(d Descriptor, input json.RawMessage) (EffectiveToolDecision, error) {
