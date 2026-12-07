@@ -2976,15 +2976,15 @@ describe("SessionList Pinned", () => {
     expect(screen.getByTestId("session-sidebar-pinned-toggle")).toHaveTextContent(/^Pinned$/);
     update([], { ...view, pinned: pinnedRead([]) });
     expect(screen.queryByTestId("session-sidebar-pinned")).not.toBeInTheDocument();
-    // A later page an unpin emptied keeps the section and its Previous; the list is not empty.
+    // While more pins exist beyond loaded pages, Load more stays available and the list is not empty.
     update([], {
       ...view,
       catalog: sessionListCatalogFixture(),
-      pinned: { ...pinnedRead([], true), catalog: sessionListCatalogFixture({ previous: true }) },
+      pinned: { ...pinnedRead([], true), catalog: sessionListCatalogFixture({ hasMore: true }) },
     });
     expect(
       within(screen.getByTestId("session-sidebar-pinned")).getByRole("button", {
-        name: "Previous sessions",
+        name: "Load more",
       })
     ).toBeVisible();
     expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
@@ -4308,7 +4308,7 @@ describe("SessionList folders and manual order", () => {
   // A reorder pins the listed rows ahead of every omitted member, so it needs the
   // whole container on screen.
   it.each([
-    ["on a later catalog page", { previous: true }, {}],
+    ["while more sessions remain unloaded", { hasMore: true }, {}],
     ["while a worktree narrows the list", {}, { worktreeId: "wt-1" }],
   ])("Should keep manual reorder off %s", async (_case, page, narrowed) => {
     const layout = fakeLayout();
@@ -4321,11 +4321,9 @@ describe("SessionList folders and manual order", () => {
       loading: false,
       placeholder: false,
       failed: false,
-      next: false,
-      previous: false,
+      hasMore: false,
       paging: false,
-      nextPage: vi.fn(),
-      previousPage: vi.fn(),
+      loadMore: vi.fn(),
       retry: vi.fn(),
       ...page,
     };
@@ -4353,20 +4351,20 @@ describe("SessionList folders and manual order", () => {
   // minimum, so without `shrink-0` a long page squeezed the zone and its rows spilled under the
   // paging row that follows it. jsdom has no layout, so the class is the guard; the
   // ArchivedPaged contract story shows the rendered geometry.
-  it("Should keep the folder list's root zone from shrinking above the paging row", () => {
+  it("Should keep the folder list's root zone from shrinking above the Load more row", () => {
     renderList({
       sessions: layoutRows,
       view: {
         ...view,
         shelf: "archive",
         layout: fakeLayout(),
-        catalog: sessionListCatalogFixture({ sessions: layoutRows, next: true }),
+        catalog: sessionListCatalogFixture({ sessions: layoutRows, hasMore: true }),
       },
     });
     const root = screen.getByTestId("session-sidebar-root");
-    // Structure only: the pager is the root zone's next sibling in the scroll column.
+    // Structure only: the Load more footer is the root zone's next sibling in the scroll column.
     expect(root.nextElementSibling).toContainElement(
-      screen.getByRole("button", { name: "Next sessions" })
+      screen.getByRole("button", { name: "Load more" })
     );
     expect(root).toHaveClass("shrink-0");
   });

@@ -5,12 +5,19 @@ import {
   type InfiniteQueryObserverResult,
   type InfiniteData,
 } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
+import {
+  advanceCatalogAutoFill,
+  initialCatalogAutoFillState,
+  startCatalogLoadMoreBatch,
+} from "../lib/session-catalog-auto-fill";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../lib/session-catalog-options";
-import { sessionCatalogPageRows } from "../lib/session-catalog-ancestors";
+import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 
 export function scopedCatalogFilters(
@@ -58,6 +65,8 @@ export function useSessionCatalog(
     lens?: ProfileScopeParams;
     computerId?: ComputerId;
     matchedWorkspaceIds?: readonly string[] | null;
+    /** Minimum top-level threads to load initially and per "Load more" press. */
+    minThreads?: number;
   } = {}
 ) {
   const { params } = useProfileReadScope();
@@ -71,6 +80,7 @@ export function useSessionCatalog(
   );
   const active = enabled && scope !== null && !emptyRemoteMatch;
   const pageOptions = sessionCatalogOptions(scoped, computerId);
+  const queryKeySignature = JSON.stringify(pageOptions.queryKey);
   const { q: _search, ...population } = pageOptions.queryKey[6];
   const populationKey = JSON.stringify(population);
   const page = useInfiniteQuery({
@@ -92,6 +102,44 @@ export function useSessionCatalog(
     enabled: active && withFacets,
   });
   const catalog = sessionCatalogPageView(page);
+  const minThreads = options.minThreads ?? 0;
+  const autoFillRef = useRef(initialCatalogAutoFillState());
+  const loadedPageCount = page.data?.pages.length ?? 0;
+  const nextCursor = page.data?.pages.at(-1)?.page.next_cursor ?? undefined;
+  const threadCount = minThreads > 0 ? buildSessionListThreads(catalog.sessions, "").length : 0;
+  const rowCount = catalog.sessions.length;
+  const hasError = page.isError || page.isFetchNextPageError;
+
+  useEffect(() => {
+    if (!active || minThreads <= 0) return;
+    const { state, shouldFetch } = advanceCatalogAutoFill(autoFillRef.current, {
+      key: queryKeySignature,
+      minThreads,
+      loadedPageCount,
+      rowCount,
+      threadCount,
+      hasNextPage: page.hasNextPage,
+      nextCursor,
+      isFetching: page.isFetching,
+      isError: hasError,
+      isPlaceholderData: page.isPlaceholderData,
+    });
+    autoFillRef.current = state;
+    if (shouldFetch) {
+      void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+    }
+  }, [
+    active,
+    hasError,
+    loadedPageCount,
+    minThreads,
+    nextCursor,
+    page,
+    queryKeySignature,
+    rowCount,
+    threadCount,
+  ]);
+
   if (!active) {
     return {
       ...catalog,
@@ -102,22 +150,42 @@ export function useSessionCatalog(
       loading: false,
       placeholder: false,
       failed: false,
-      next: false,
-      previous: false,
+      hasMore: false,
       paging: false,
       facets: undefined,
       retry: () => undefined,
-      nextPage: () => undefined,
-      previousPage: () => undefined,
+      loadMore: () => undefined,
     };
   }
   return {
     ...catalog,
     facets: withFacets ? facets.data?.facets : undefined,
     total: (withFacets ? facets.data?.facets.all : undefined) ?? catalog.total,
-    failed: page.isError || (withFacets && facets.isError),
+    failed: hasError || (withFacets && facets.isError),
+    loadMore: () => {
+      if (!page.isFetching && !page.isPlaceholderData && page.hasNextPage) {
+        if (minThreads > 0) {
+          autoFillRef.current = startCatalogLoadMoreBatch({
+            key: queryKeySignature,
+            minThreads,
+            threadCount,
+            loadedPageCount,
+            rowCount,
+            nextCursor,
+          });
+        }
+        void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+      }
+    },
     retry: () => {
-      void page.refetch();
+      if (minThreads > 0) {
+        autoFillRef.current = { ...autoFillRef.current, autoPagesUsed: 0 };
+      }
+      if (page.isFetchNextPageError) {
+        void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+      } else {
+        void page.refetch();
+      }
       if (withFacets) void facets.refetch();
     },
   };
@@ -127,29 +195,28 @@ export function sessionCatalogPageView(
   page: InfiniteQueryObserverResult<InfiniteData<SessionCatalogPageResponse>>
 ) {
   return {
-    sessions: sessionCatalogPageRows(page.data?.pages[0]),
+    sessions: sessionCatalogPagesRows(page.data?.pages),
     total: page.data?.pages[0]?.page.total ?? undefined,
     /** Running sessions under the same scope and filters as `total` (#1926). */
     working: page.data?.pages[0]?.page.working ?? undefined,
     /** Sessions needing you under the same scope and filters as `total`. */
     needsYou: page.data?.pages[0]?.page.needs_you ?? undefined,
     loading: page.isLoading,
-    /** The page shown belongs to a previous search while the current one loads. */
+    /** The rows shown belong to a previous search while the current one loads. */
     placeholder: page.isPlaceholderData,
-    failed: page.isError,
-    next: !page.isPlaceholderData && page.hasNextPage,
-    previous: !page.isPlaceholderData && page.hasPreviousPage,
-    paging: page.isPlaceholderData || page.isFetchingNextPage || page.isFetchingPreviousPage,
-    nextPage: () => {
-      if (!page.isFetching && !page.isPlaceholderData)
+    failed: page.isError || page.isFetchNextPageError,
+    hasMore: !page.isPlaceholderData && page.hasNextPage,
+    paging: page.isPlaceholderData || page.isFetchingNextPage,
+    loadMore: () => {
+      if (!page.isFetching && !page.isPlaceholderData && page.hasNextPage)
         void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
     },
-    previousPage: () => {
-      if (!page.isFetching && !page.isPlaceholderData)
-        void page.fetchPreviousPage({ cancelRefetch: false }).catch(() => undefined);
-    },
     retry: () => {
-      void page.refetch();
+      if (page.isFetchNextPageError) {
+        void page.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+      } else {
+        void page.refetch();
+      }
     },
   };
 }

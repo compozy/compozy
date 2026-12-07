@@ -38,8 +38,7 @@ function renderPicker(props: Partial<SessionParentPickerProps> = {}) {
     onSearchChange: vi.fn(),
     onOpenChange: vi.fn(),
     onRetry: vi.fn(),
-    onNextPage: vi.fn(),
-    onPreviousPage: vi.fn(),
+    onLoadMore: vi.fn(),
   };
   render(
     <SessionParentPicker
@@ -50,8 +49,7 @@ function renderPicker(props: Partial<SessionParentPickerProps> = {}) {
       search=""
       loading={false}
       stale={false}
-      hasNext={false}
-      hasPrevious={false}
+      hasMore={false}
       failed={false}
       pending={false}
       {...handlers}
@@ -107,20 +105,19 @@ describe("SessionParentPicker", () => {
     expect(handlers.onChoose).not.toHaveBeenCalled();
   });
 
-  it("Should page through parents beyond the first page", async () => {
+  it("Should load more parents beyond the first page", async () => {
     const user = userEvent.setup();
-    const handlers = renderPicker({ candidates: [session("p1")], hasNext: true });
-    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(handlers.onNextPage).toHaveBeenCalledTimes(1);
+    const handlers = renderPicker({ candidates: [session("p1")], hasMore: true });
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    expect(handlers.onLoadMore).toHaveBeenCalledTimes(1);
   });
 
-  it("Should page, not choose the highlighted parent, on Enter from a page button", async () => {
+  it("Should load more, not choose the highlighted parent, on Enter from Load more", async () => {
     const user = userEvent.setup();
-    const handlers = renderPicker({ candidates: [session("p1")], hasNext: true });
-    screen.getByRole("button", { name: "Next" }).focus();
+    const handlers = renderPicker({ candidates: [session("p1")], hasMore: true });
+    screen.getByRole("button", { name: "Load more" }).focus();
     await user.keyboard("{Enter}");
-    expect(handlers.onNextPage).toHaveBeenCalledTimes(1);
+    expect(handlers.onLoadMore).toHaveBeenCalledTimes(1);
     expect(handlers.onChoose).not.toHaveBeenCalled();
   });
 

@@ -418,36 +418,33 @@ function GroupThreads({
   );
 }
 
-/** A failed refresh over loaded rows, and the group's own previous/next paging. */
+/** A failed refresh over loaded rows, and the group's own Load more footer. */
 function GroupPager({ catalog }: { catalog: GroupCatalog }) {
   return (
     <>
       {catalog.failed && catalog.sessions.length > 0 ? (
         <GroupNote>
           Couldn’t refresh sessions{" "}
-          <Button variant="ghost" size="sm" onClick={catalog.retry}>
+          <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
             Retry
           </Button>
         </GroupNote>
       ) : null}
-      {catalog.paging || catalog.previous || catalog.next ? (
+      {catalog.paging || catalog.hasMore ? (
         <GroupNote>
-          {catalog.paging ? <span role="status">Loading sessions…</span> : null}
-          {catalog.previous ? (
+          {catalog.hasMore ? (
             <Button
+              type="button"
               variant="ghost"
               size="sm"
               disabled={catalog.paging}
-              onClick={catalog.previousPage}
+              onClick={catalog.loadMore}
             >
-              Previous sessions
+              {catalog.paging ? "Loading sessions…" : "Load more"}
             </Button>
-          ) : null}
-          {catalog.next ? (
-            <Button variant="ghost" size="sm" disabled={catalog.paging} onClick={catalog.nextPage}>
-              Next sessions
-            </Button>
-          ) : null}
+          ) : (
+            <span role="status">Loading sessions…</span>
+          )}
         </GroupNote>
       ) : null}
     </>

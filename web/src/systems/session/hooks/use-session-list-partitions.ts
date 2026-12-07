@@ -1,8 +1,14 @@
 import { InfiniteQueryObserver, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
+import {
+  advanceCatalogAutoFill,
+  initialCatalogAutoFillState,
+  startCatalogLoadMoreBatch,
+  type CatalogAutoFillState,
+} from "../lib/session-catalog-auto-fill";
 import { normalizeSessionListFilters } from "../lib/session-list-query";
 import {
   projectPartitionRows,
@@ -10,6 +16,7 @@ import {
   SESSION_LIST_ROOT_FOLDER,
   sessionListPartitionOptions,
 } from "../lib/session-list-partitions";
+import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionFolderPayload, SessionListFilters } from "../types";
 import type { SessionFoldSet } from "../lib/session-sidebar-scope";
 import { sessionCatalogPageView } from "./use-session-catalog";
@@ -27,7 +34,8 @@ export function useSessionListPartitions(
   enabled: boolean,
   debouncing: boolean,
   edits: readonly PendingSessionLayoutEdit[] | undefined,
-  computerId: ComputerId = LOCAL_COMPUTER_ID
+  computerId: ComputerId = LOCAL_COMPUTER_ID,
+  minThreads = 0
 ) {
   const client = useQueryClient();
   const filterKey = JSON.stringify(normalizeSessionListFilters(filters));
@@ -52,6 +60,41 @@ export function useSessionListPartitions(
   );
   const results = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
   const manual = filters.sort === "manual";
+  const autoFillRef = useRef<Map<string, CatalogAutoFillState>>(new Map());
+
+  useEffect(() => {
+    if (!enabled || debouncing || minThreads <= 0 || source.entries.length === 0) return;
+    const prefix = `${computerId}|${filterKey}|`;
+    for (const key of autoFillRef.current.keys()) {
+      if (!key.startsWith(prefix)) autoFillRef.current.delete(key);
+    }
+    source.entries.forEach(({ folder, countOnly, observer }, index) => {
+      if (countOnly) return;
+      const result = results[index];
+      if (!result) return;
+      const page = sessionCatalogPageView(result);
+      const partitionKey = `${prefix}${folder}`;
+      const previous =
+        autoFillRef.current.get(partitionKey) ??
+        initialCatalogAutoFillState(partitionKey, minThreads);
+      const { state, shouldFetch } = advanceCatalogAutoFill(previous, {
+        key: partitionKey,
+        minThreads,
+        loadedPageCount: result.data?.pages.length ?? 0,
+        rowCount: page.sessions.length,
+        threadCount: buildSessionListThreads(page.sessions, "").length,
+        hasNextPage: result.hasNextPage,
+        nextCursor: result.data?.pages.at(-1)?.page.next_cursor ?? undefined,
+        isFetching: result.isFetching,
+        isError: result.isError || result.isFetchNextPageError,
+        isPlaceholderData: result.isPlaceholderData,
+      });
+      autoFillRef.current.set(partitionKey, state);
+      if (shouldFetch) {
+        void observer.fetchNextPage({ cancelRefetch: false }).catch(() => undefined);
+      }
+    });
+  }, [computerId, debouncing, enabled, filterKey, minThreads, results, source]);
 
   // Group selection subscribes to these rows. Keep optimistic rows stable between updates.
   return useMemo(() => {
@@ -60,22 +103,49 @@ export function useSessionListPartitions(
       source.entries.map(({ folder, countOnly }, index) => {
         const result = results[index]!;
         const page = sessionCatalogPageView(result);
+        const partitionKey = `${computerId}|${filterKey}|${folder}`;
         return [
           folder,
           {
             ...page,
             countOnly,
-            // Debouncing blocks actions but only actual page activity gets a pager.
+            // Debouncing blocks actions but only actual load-more activity gets a footer.
             showNavigation:
               page.paging ||
-              page.next ||
-              page.previous ||
+              page.hasMore ||
               (page.failed && page.sessions.length > 0),
             paging: page.paging || debouncing,
-            next: page.next && !debouncing,
-            previous: page.previous && !debouncing,
+            hasMore: page.hasMore && !debouncing,
             loading: enabled && result.isPending && !result.isError,
             sessions: countOnly ? [] : page.sessions,
+            loadMore: () => {
+              if (countOnly || debouncing) return;
+              if (!result.isFetching && !result.isPlaceholderData && result.hasNextPage) {
+                if (minThreads > 0) {
+                  autoFillRef.current.set(
+                    partitionKey,
+                    startCatalogLoadMoreBatch({
+                      key: partitionKey,
+                      minThreads,
+                      threadCount: buildSessionListThreads(page.sessions, "").length,
+                      loadedPageCount: result.data?.pages.length ?? 0,
+                      rowCount: page.sessions.length,
+                      nextCursor: result.data?.pages.at(-1)?.page.next_cursor ?? undefined,
+                    })
+                  );
+                }
+                page.loadMore();
+              }
+            },
+            retry: () => {
+              if (minThreads > 0) {
+                const current = autoFillRef.current.get(partitionKey);
+                if (current) {
+                  autoFillRef.current.set(partitionKey, { ...current, autoPagesUsed: 0 });
+                }
+              }
+              page.retry();
+            },
           },
         ] as const;
       })
@@ -92,7 +162,7 @@ export function useSessionListPartitions(
         facets: undefined,
       },
     };
-  }, [source, results, edits, manual, enabled, debouncing]);
+  }, [source, results, edits, manual, enabled, debouncing, computerId, filterKey, minThreads]);
 }
 
 // One observer per container keeps its cursor in an infinite-query envelope,

@@ -27,6 +27,11 @@ import {
   sessionUsageTurnsOptions,
 } from "../query-options";
 import {
+  advanceCatalogAutoFill,
+  initialCatalogAutoFillState,
+  startCatalogLoadMoreBatch,
+} from "../session-catalog-auto-fill";
+import {
   isSessionBoardQueryKey,
   REMOTE_SESSION_REFETCH_MS,
   sessionBoardPageOptions,
@@ -804,5 +809,76 @@ describe("computer-scoped catalog, facets, folder and layout keys (T-F1)", () =>
 
     const descendants = sessionDescendantsOptions(primarySessionFixture, "cmp_dev");
     expect(descendants.queryKey.slice(0, 2)).toEqual(["computer", "cmp_dev"]);
+  });
+
+  it("Should stop catalog auto-fill at the safety cap, repeated cursor, or zero-progress page", () => {
+    let state = initialCatalogAutoFillState();
+    const base = {
+      key: "ws_alpha",
+      minThreads: 10,
+      maxAutoPages: 2,
+      loadedPageCount: 1,
+      rowCount: 100,
+      threadCount: 4,
+      hasNextPage: true,
+      nextCursor: "c2",
+      isFetching: false,
+      isError: false,
+      isPlaceholderData: false,
+    };
+
+    const first = advanceCatalogAutoFill(state, base);
+    expect(first.shouldFetch).toBe(true);
+    state = first.state;
+
+    // Zero new rows on the next page halts auto-fill immediately.
+    const noProgress = advanceCatalogAutoFill(state, {
+      ...base,
+      loadedPageCount: 2,
+      rowCount: 100,
+      nextCursor: "c3",
+    });
+    expect(noProgress.shouldFetch).toBe(false);
+
+    // Repeated cursor halts auto-fill immediately.
+    const repeatedCursor = advanceCatalogAutoFill(state, {
+      ...base,
+      loadedPageCount: 2,
+      rowCount: 150,
+      nextCursor: "c2",
+    });
+    expect(repeatedCursor.shouldFetch).toBe(false);
+
+    // Valid progress advances up to maxAutoPages, then stops.
+    const second = advanceCatalogAutoFill(state, {
+      ...base,
+      loadedPageCount: 2,
+      rowCount: 200,
+      threadCount: 7,
+      nextCursor: "c3",
+    });
+    expect(second.shouldFetch).toBe(true);
+    state = second.state;
+
+    const atCap = advanceCatalogAutoFill(state, {
+      ...base,
+      loadedPageCount: 3,
+      rowCount: 300,
+      threadCount: 8,
+      nextCursor: "c4",
+    });
+    expect(atCap.shouldFetch).toBe(false);
+
+    // Explicit Load more starts a fresh batch targeting current threads + minThreads.
+    const batch = startCatalogLoadMoreBatch({
+      key: "ws_alpha",
+      minThreads: 10,
+      threadCount: 8,
+      loadedPageCount: 3,
+      rowCount: 300,
+      nextCursor: "c4",
+    });
+    expect(batch.targetThreads).toBe(18);
+    expect(batch.autoPagesUsed).toBe(0);
   });
 });

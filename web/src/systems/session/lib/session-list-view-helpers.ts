@@ -18,6 +18,17 @@ import type { SessionListFilters, SessionPayload } from "../types";
 
 export const SESSION_LIST_PAGE_SIZE = 100;
 
+/**
+ * Minimum top-level threads shown per workspace/container on initial load and
+ * appended per "Load more" press. Threads with many child sessions consume raw
+ * catalog rows before folding, so the list continues reading until enough
+ * top-level threads are visible (bounded by `SESSION_LIST_MAX_AUTO_PAGES`).
+ */
+export const SESSION_LIST_MIN_THREADS = 10;
+
+/** Safety cap on automatic continuation pages per load or "Load more" press. */
+export const SESSION_LIST_MAX_AUTO_PAGES = 8;
+
 /** Shown in the toolbar while the stored `manual` sort cannot apply to what is listed. */
 export const SESSION_LIST_MANUAL_SORT_NOTE =
   "Manual order applies inside one project and profile. Group the list to use it.";
@@ -82,15 +93,15 @@ export function awaitingReads<C extends { loading: boolean }>(
   };
 }
 
-/** While a search is still debouncing, the page is pending and paging waits for it. */
-export function settledSearchCatalog<
-  C extends { paging: boolean; next: boolean; previous: boolean },
->(catalog: C, searchSettled: boolean): C {
+/** While a search is still debouncing, the list is pending and loading more waits for it. */
+export function settledSearchCatalog<C extends { paging: boolean; hasMore: boolean }>(
+  catalog: C,
+  searchSettled: boolean
+): C {
   return {
     ...catalog,
     paging: catalog.paging || !searchSettled,
-    next: searchSettled && catalog.next,
-    previous: searchSettled && catalog.previous,
+    hasMore: searchSettled && catalog.hasMore,
   };
 }
 

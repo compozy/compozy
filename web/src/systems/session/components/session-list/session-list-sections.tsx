@@ -132,8 +132,7 @@ export function SessionListSections({
               (page.total === page.sessions.length &&
                 !page.loading &&
                 !page.failed &&
-                !page.previous &&
-                !page.next &&
+                !page.hasMore &&
                 !page.paging))
           }
           roots={roots}

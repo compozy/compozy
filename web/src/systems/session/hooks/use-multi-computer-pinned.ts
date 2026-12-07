@@ -354,11 +354,9 @@ export function useMultiComputerPinned(options: {
     catalog: {
       sessions: aggregated.sessions,
       paging: aggregated.paging,
-      previous: false,
-      next: aggregated.more,
+      hasMore: aggregated.more,
       failed: aggregated.anyFailed,
-      previousPage: () => undefined,
-      nextPage: loadMore,
+      loadMore,
       retry: retryAll,
     },
     computerBySessionId: aggregated.computerBySessionId,

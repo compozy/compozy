@@ -30,10 +30,8 @@ export interface SessionParentPickerProps {
   stale: boolean;
   failed: boolean;
   onRetry: () => void;
-  hasNext: boolean;
-  hasPrevious: boolean;
-  onNextPage: () => void;
-  onPreviousPage: () => void;
+  hasMore: boolean;
+  onLoadMore: () => void;
   /** A move is in flight; every choice waits for it. */
   pending: boolean;
   onChoose: (parent: SessionPayload) => void;
@@ -136,10 +134,8 @@ function SessionParentSearch({
   stale,
   failed,
   onRetry,
-  hasNext,
-  hasPrevious,
-  onNextPage,
-  onPreviousPage,
+  hasMore,
+  onLoadMore,
   pending,
   onChoose,
 }: SessionParentPickerProps & { title: string }) {
@@ -198,27 +194,17 @@ function SessionParentSearch({
           </>
         )}
       </CommandList>
-      {hasNext || hasPrevious ? (
-        <div className="flex justify-between gap-2 border-t border-line p-2">
+      {hasMore ? (
+        <div className="flex justify-end border-t border-line p-2">
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            disabled={!hasPrevious || stale}
-            onClick={onPreviousPage}
+            disabled={stale}
+            onClick={onLoadMore}
             onKeyDown={stopCommandEnter}
           >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={!hasNext || stale}
-            onClick={onNextPage}
-            onKeyDown={stopCommandEnter}
-          >
-            Next
+            {stale ? "Loading…" : "Load more"}
           </Button>
         </div>
       ) : null}

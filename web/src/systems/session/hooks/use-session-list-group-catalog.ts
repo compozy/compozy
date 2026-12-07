@@ -4,6 +4,7 @@ import { sessionListGroupFilters, type SessionListGroupSpec } from "../lib/sessi
 
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { sessionListPartitionFolders } from "../lib/session-list-partitions";
+import { SESSION_LIST_MIN_THREADS } from "../lib/session-list-view-helpers";
 import { folderComputerFoldKey, type SessionFoldSet } from "../lib/session-sidebar-scope";
 import type { SessionFoldersState } from "./use-session-folders";
 import { useSessionListPartitions } from "./use-session-list-partitions";
@@ -59,13 +60,15 @@ export function useSessionListContainerCatalog(
     enabled,
     search.trim() !== (filters.q ?? "").trim(),
     folders.pendingEdits,
-    computerId
+    computerId,
+    SESSION_LIST_MIN_THREADS
   );
   const read = useSessionCatalog(group.scope, filters, enabled && !partitions && !folders.loading, {
     facets: false,
     lens: group.lens,
     computerId,
     matchedWorkspaceIds: group.matchedWorkspaceIds,
+    minThreads: SESSION_LIST_MIN_THREADS,
   });
   const catalog = partitions?.catalog ?? {
     ...read,
@@ -82,8 +85,7 @@ function settledEmptyCatalog(catalog: GroupCatalog): GroupCatalog {
     loading: false,
     placeholder: false,
     failed: false,
-    next: false,
-    previous: false,
+    hasMore: false,
     paging: false,
   };
 }

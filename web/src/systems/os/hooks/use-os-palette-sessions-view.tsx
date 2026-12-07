@@ -193,21 +193,13 @@ function projectPaletteSessionRows(
 
 function paletteSessionPageRows(catalog: PaletteSessionCatalog): PaletteViewRow[] {
   const rows: PaletteViewRow[] = [];
-  if (catalog.previous)
+  if (catalog.hasMore)
     rows.push({
-      value: "sessions:previous",
-      testId: "os-palette-sessions-previous",
-      node: "Previous sessions",
+      value: "sessions:load-more",
+      testId: "os-palette-sessions-load-more",
+      node: catalog.paging ? "Loading sessions…" : "Load more",
       disabled: catalog.paging,
-      onSelect: catalog.previousPage,
-    });
-  if (catalog.next)
-    rows.push({
-      value: "sessions:next",
-      testId: "os-palette-sessions-next",
-      node: catalog.paging ? "Loading sessions…" : "Next sessions",
-      disabled: catalog.paging,
-      onSelect: catalog.nextPage,
+      onSelect: catalog.loadMore,
     });
   if (catalog.failed)
     rows.push({
@@ -220,12 +212,12 @@ function paletteSessionPageRows(catalog: PaletteSessionCatalog): PaletteViewRow[
 }
 
 function paletteSessionsNote(catalog: PaletteSessionCatalog, visibleCount: number) {
-  if (!catalog.paging && !catalog.failed && !catalog.next && !catalog.previous) return null;
+  if (!catalog.paging && !catalog.failed && !catalog.hasMore) return null;
   return (
     <OsPaletteViewNote>
       {catalog.paging ? "Loading sessions… " : ""}
       {catalog.failed ? "Couldn’t load sessions. " : ""}
-      {visibleCount > 0 ? `${visibleCount} sessions on this page.` : null}
+      {visibleCount > 0 ? `${visibleCount} sessions loaded.` : null}
     </OsPaletteViewNote>
   );
 }

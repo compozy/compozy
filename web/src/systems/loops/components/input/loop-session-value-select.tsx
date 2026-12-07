@@ -125,26 +125,19 @@ export function LoopSessionValueSelect({
             </Button>
           </div>
         ) : null}
-        <div className="flex justify-between gap-2 border-t border-line p-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={!catalog.previous || catalog.paging || catalog.loading}
-            onClick={catalog.previousPage}
-          >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={!catalog.next || catalog.paging || catalog.loading}
-            onClick={catalog.nextPage}
-          >
-            Next
-          </Button>
-        </div>
+        {catalog.hasMore ? (
+          <div className="flex justify-end border-t border-line p-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={catalog.paging || catalog.loading}
+              onClick={catalog.loadMore}
+            >
+              {catalog.paging ? "Loading…" : "Load more"}
+            </Button>
+          </div>
+        ) : null}
       </CommandSelectShell>
     </CommandSelect>
   );

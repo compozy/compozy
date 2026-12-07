@@ -318,7 +318,7 @@ describe("visibleSessionOrder", () => {
     const root = sessionListPartitionOptions(filters, SESSION_LIST_ROOT_FOLDER, false);
     queryClient.setQueryData(root.queryKey, {
       pages: [{ sessions: [session("moving")], page: { has_more: false, limit: 100, total: 1 } }],
-      pageParams: [{ previous: [] }],
+      pageParams: [undefined],
     });
     expect(order(sessionListVisibleOrder(view, input))).toEqual(["moving"]);
 

@@ -40,7 +40,7 @@ const session = (id: string, folderId?: string): SessionPayload =>
   }) as SessionPayload;
 const pageKey = [...sessionKeys.workspaceLists("ws"), "page", { workspace_id: "ws" }];
 const envelope = {
-  pageParams: [{ previous: [] }],
+  pageParams: [undefined],
   pages: [
     {
       sessions: [session("a"), session("b"), session("c", "sfold-a")],

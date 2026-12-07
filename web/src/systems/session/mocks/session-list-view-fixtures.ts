@@ -55,11 +55,9 @@ export function sessionListCatalogFixture(
     loading: false,
     placeholder: false,
     failed: false,
-    next: false,
-    previous: false,
+    hasMore: false,
     paging: false,
-    nextPage: noop,
-    previousPage: noop,
+    loadMore: noop,
     retry: noop,
     ...overrides,
   };

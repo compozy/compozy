@@ -68,10 +68,8 @@ export function useSessionParentPickerModel(
     stale: catalog.paging || !committed,
     failed: catalog.failed,
     onRetry: catalog.retry,
-    hasNext: committed && catalog.next,
-    hasPrevious: committed && catalog.previous,
-    onNextPage: catalog.nextPage,
-    onPreviousPage: catalog.previousPage,
+    hasMore: committed && catalog.hasMore,
+    onLoadMore: catalog.loadMore,
     pending: reparent.pending,
     onChoose: (parent: SessionPayload) => {
       if (!source) return;

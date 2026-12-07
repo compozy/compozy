@@ -658,33 +658,14 @@ describe("useSessionListView", () => {
     expect(result.current.partitions?.get("@root")).toMatchObject({
       sessions: [{ id: "older-root" }],
       total: 1,
-      next: false,
+      hasMore: false,
     });
-    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({ total: 101, next: true });
-
-    act(() => result.current.partitions?.get("sfold-alpha")?.nextPage());
-    await waitFor(() =>
-      expect(result.current.catalog?.sessions).toEqual([
-        { id: "older-root" },
-        { id: "folder-tail" },
-      ])
-    );
     expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
       total: 101,
-      previous: true,
-      next: false,
-    });
-    expect(result.current.partitions?.get("@root")).toMatchObject({
-      total: 1,
-      previous: false,
-      next: false,
+      hasMore: true,
     });
 
-    act(() => result.current.partitions?.get("sfold-alpha")?.previousPage());
-    await waitFor(() => expect(result.current.catalog?.sessions).toHaveLength(101));
-    expect(result.current.partitions?.get("@root")?.sessions).toEqual([{ id: "older-root" }]);
-
-    // A draft search pauses navigation without adding a pager to the one-page root.
+    // A draft search pauses load-more without adding a footer to the one-page root.
     act(() => result.current.setSearch?.("older"));
     expect(result.current.partitions?.get("@root")).toMatchObject({
       paging: true,
@@ -692,9 +673,26 @@ describe("useSessionListView", () => {
     });
     expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
       paging: true,
-      next: false,
+      hasMore: false,
       showNavigation: true,
     });
+    act(() => result.current.setSearch?.(""));
+
+    // Load more appends folder-tail to the existing 100 folder rows instead of replacing them.
+    act(() => result.current.partitions?.get("sfold-alpha")?.loadMore());
+    await waitFor(() => expect(result.current.catalog?.sessions).toHaveLength(102));
+    expect(result.current.partitions?.get("sfold-alpha")).toMatchObject({
+      total: 101,
+      hasMore: false,
+    });
+    expect(result.current.partitions?.get("sfold-alpha")?.sessions.at(-1)).toEqual({
+      id: "folder-tail",
+    });
+    expect(result.current.partitions?.get("@root")).toMatchObject({
+      total: 1,
+      hasMore: false,
+    });
+    expect(result.current.partitions?.get("@root")?.sessions).toEqual([{ id: "older-root" }]);
 
     shell.sort = "manual";
     const manual = renderHook(() => useSessionListView(), { wrapper: clientWrapper() });
