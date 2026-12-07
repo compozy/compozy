@@ -1,11 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState, type SetStateAction } from "react";
+import type { SetStateAction } from "react";
 
 import { useProfileReadScope } from "@/systems/profiles";
 
 import { SettingsApiError } from "../adapters/settings-api";
+import {
+  isSettingsStaleError,
+  resolveRefetchedRevision,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "../lib/revision";
 import { settingsPersonaFilterForProfile, settingsPersonaOptions } from "../lib/query-options";
 import type { SettingsPersonaFilter, SettingsPersonaSection } from "../types";
+import { useSettingsDraftStore } from "./use-settings-draft-store";
 import { useSettingsPage } from "./use-settings-page";
 import { useUpdateSettingsPersona } from "./use-settings-mutations";
 
@@ -22,25 +29,14 @@ export function useSettingsPersonaPage() {
   const filterKey = profileFilterKey(filter);
   const query = useQuery(settingsPersonaOptions(filter));
   const envelope = query.data ?? null;
-  const [draftState, setDraftState] = useState<{
-    draft: PersonaConfig | null;
-    filterKey: string;
-  }>({ draft: null, filterKey });
-  const draft =
-    draftState.filterKey === filterKey
-      ? (draftState.draft ?? envelope?.config ?? null)
-      : (envelope?.config ?? null);
+  const draftStore = useSettingsDraftStore<PersonaConfig>(
+    filterKey,
+    envelope?.config ?? null,
+    envelope?.revision
+  );
+  const draft = draftStore.draft;
   const setDraft = (update: SetStateAction<PersonaConfig | null>) => {
-    setDraftState(current => {
-      const currentDraft =
-        current.filterKey === filterKey
-          ? (current.draft ?? envelope?.config ?? null)
-          : (envelope?.config ?? null);
-      return {
-        draft: typeof update === "function" ? update(currentDraft) : update,
-        filterKey,
-      };
-    });
+    draftStore.setDraft(update);
   };
   const mutation = useUpdateSettingsPersona();
   const mutationHere =
@@ -51,6 +47,21 @@ export function useSettingsPersonaPage() {
       ? JSON.stringify(envelope.config) !== JSON.stringify(draft)
       : false;
 
+  const submitSave = (submitted: PersonaConfig, expectedRevision: string | undefined) => {
+    if (pendingHere) return;
+    mutation.mutate(
+      {
+        body: withExpectedRevision({ config: submitted }, expectedRevision),
+        filter,
+      },
+      {
+        onSuccess: result => {
+          draftStore.markSaved(submitted, result.revision);
+        },
+      }
+    );
+  };
+
   return {
     envelope,
     draft,
@@ -60,6 +71,7 @@ export function useSettingsPersonaPage() {
     error: query.error instanceof Error ? query.error : null,
     isDirty,
     isSaving: pendingHere,
+    isSaveConflict: mutationHere && isSettingsStaleError(mutation.error),
     saveError:
       mutationHere && mutation.error instanceof SettingsApiError
         ? mutation.error.message
@@ -69,11 +81,33 @@ export function useSettingsPersonaPage() {
     warnings: mutationHere ? mutation.data?.warnings : undefined,
     restart: page.restart,
     handleReset: () => {
-      if (envelope !== null) setDraft(envelope.config);
+      draftStore.resetDraft();
+      mutation.reset();
+    },
+    handleReloadLatest: () => {
+      draftStore.resetDraft();
+      mutation.reset();
+      void query.refetch();
+    },
+    handleReapply: () => {
+      const clickedDraft = draftStore.readDirtyDraft();
+      if (pendingHere || clickedDraft === null) return;
+      const clickedVersion = draftStore.readDraftVersion();
+      const fallbackRevision = mutationHere ? staleErrorCurrentRevision(mutation.error) : undefined;
+      void query.refetch().then(result => {
+        if (!draftStore.isScopeActive()) return;
+        const latestDraft = draftStore.readDirtyDraft();
+        if (latestDraft !== clickedDraft || draftStore.readDraftVersion() !== clickedVersion)
+          return;
+        const nextRevision = resolveRefetchedRevision(result, fallbackRevision, envelope?.revision);
+        draftStore.pinBaseRevision(nextRevision);
+        submitSave(latestDraft, nextRevision);
+      });
     },
     handleSave: () => {
-      if (draft === null || pendingHere) return;
-      mutation.mutate({ body: { config: draft }, filter });
+      const currentDraft = draftStore.readDraft();
+      if (currentDraft === null) return;
+      submitSave(currentDraft, draftStore.readBaseRevision());
     },
     handleRetry: () => {
       void query.refetch();

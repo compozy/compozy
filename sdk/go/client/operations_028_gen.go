@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// MarkTaskReadParams carries the path, query, and header parameters.
+type MarkTaskReadParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
 // MarkTaskRead Mark one task inbox item as read
 func (c *Client) MarkTaskRead(ctx context.Context, params MarkTaskReadParams) (*TaskTriageStateResponse, error) {
 	path := "/api/tasks/{id}/triage/read"

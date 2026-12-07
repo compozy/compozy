@@ -131,6 +131,8 @@ in another project. A pin that is archived or in Later stays pinned but carries 
 back. A project whose only sessions you pinned leaves the list until you unpin.
 **Unpin** returns the session and its children to their group and folder at the positions they
 held; pinning never changes a session's parent, folder, or manual position.
+When children rank before their parent, the Active page still shows them under that parent if it
+matches the same filters.
 
 A new pin goes on top. Drag a pin up or down inside Pinned, or use **Move up** and **Move down** in
 its **Move** menu, to set your own order; it stays the same after a reload and in every window.
@@ -241,6 +243,30 @@ Pinned Session windows and windows on other desktops are never reused. The conve
 screen keeps running and keeps its unsent draft; pick it again from the window's sessions sidebar.
 A session that already has its own window focuses that window. When you fork or continue a session,
 choose **New window** to keep both conversations on screen side by side.
+
+## Switch agents from the composer
+
+The composer's control row starts with the agent picker, before the model picker. It lists your
+on-demand agents. Always-on agents are not listed: they run as their own instances.
+
+1. Choose another agent, for example a spec agent when you are ready to implement.
+   The model picker gives way to the note "Send continues in a new session".
+2. Type the message and send it.
+
+CompozyOS continues the conversation with that agent, the same way as **Continue with another
+agent**, and sends your message as its first message. A terminal excerpt you staged goes with the
+message. The new session uses the agent's default model and replaces the current one in this
+window. The original session stays unchanged in the
+sessions list. To cancel before you send, select **Cancel** beside the note, or choose the session's own agent
+again.
+
+The picker is not available on remote computers, archived sessions, sessions an agent spawned, and
+an always-on agent's main session. Files cannot go with the message yet: send the text alone, then
+attach files in the new session. To pick a model or a route for the new session, use **Continue
+with another agent** from the session menu.
+
+If the new session starts but its first message fails, the error message offers **Open new
+session**. Open it there instead of sending again.
 
 ## Resize the sessions sidebar
 

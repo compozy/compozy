@@ -623,6 +623,22 @@ func TestHeartbeatConfigDefaultsAndValidation(t *testing.T) {
 		if len(cfg.TriageModels) != 0 {
 			t.Fatal("empty overlay did not clear models")
 		}
+		provider := "claude"
+		heartbeatOverlay{TriageProvider: &provider}.Apply(&cfg)
+		if cfg.TriageProvider != "claude" {
+			t.Fatalf("TriageProvider = %q, want claude", cfg.TriageProvider)
+		}
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("valid TriageProvider rejected: %v", err)
+		}
+		cfg.TriageProvider = " claude "
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(
+			err.Error(),
+			"agents.heartbeat.triage_provider must not have leading or trailing whitespace",
+		) {
+			t.Fatalf("untrimmed TriageProvider err = %v, want whitespace validation error", err)
+		}
 	})
 	t.Run("Should apply proactive interval and concurrency bounds under heartbeat", func(t *testing.T) {
 		t.Parallel()

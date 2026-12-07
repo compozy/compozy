@@ -7,6 +7,7 @@ import {
   type WindowManagerSettingsSection,
 } from "@/systems/os";
 
+import { withExpectedRevisionOption } from "../lib/revision";
 import { aliasEditorLogic, type AliasConflict } from "../stores/window-manager-alias-editor-store";
 import type { WindowManagerBindingMutations } from "./use-window-manager-binding-mutations";
 
@@ -52,23 +53,36 @@ export function useWindowManagerAliasEditor(
   const problems = useSelector(store, snapshot => snapshot.context.problems);
   const conflict = useSelector(store, snapshot => snapshot.context.conflict);
   const aliasesRef = useRef(section.aliases);
+  const revisionRef = useRef(section.revision);
   useEffect(() => {
     aliasesRef.current = section.aliases;
-  }, [section.aliases]);
+    revisionRef.current = section.revision;
+  }, [section.aliases, section.revision]);
   const sendTail = useRef<Promise<void> | null>(null);
   const { commit } = mutations;
 
-  const send = async (commandId: string, desired: WindowManagerAliasMap, alias: string) => {
+  const send = async (
+    commandId: string,
+    desired: WindowManagerAliasMap,
+    alias: string,
+    expectedRevision: string | undefined
+  ) => {
     try {
-      const nextSection = await commit({ aliases: desired });
+      const nextSection = await commit(
+        withExpectedRevisionOption({ aliases: desired }, expectedRevision)
+      );
       aliasesRef.current = nextSection.aliases;
+      revisionRef.current = nextSection.revision ?? revisionRef.current;
       store.trigger.draftCleared({ commandId });
       store.trigger.conflictDismissed();
     } catch (cause) {
       if (cause instanceof WindowManagerSettingsError && cause.code === "alias_conflict") {
         const owner = cause.owner ?? "";
         store.trigger.conflictSet({
-          conflict: { commandId, alias, owner, ownerTitle: titleFor(owner), desired },
+          conflict: withExpectedRevisionOption(
+            { commandId, alias, owner, ownerTitle: titleFor(owner), desired },
+            expectedRevision
+          ),
         });
         return;
       }
@@ -106,7 +120,7 @@ export function useWindowManagerAliasEditor(
         const desired: Record<string, string> = { ...aliasesRef.current };
         if (alias === "") delete desired[commandId];
         else desired[commandId] = alias;
-        await send(commandId, desired, alias);
+        await send(commandId, desired, alias, revisionRef.current);
       };
       const next = (sendTail.current ?? Promise.resolve()).then(run, run);
       sendTail.current = next.then(
@@ -118,10 +132,13 @@ export function useWindowManagerAliasEditor(
     cancel: commandId => store.trigger.draftCleared({ commandId }),
     overwrite: () => {
       if (conflict === null) return;
-      const { commandId, desired, alias } = conflict;
-      void commit({ aliases: desired, overwrite: true })
+      const { commandId, desired, alias, expectedRevision } = conflict;
+      void commit(
+        withExpectedRevisionOption({ aliases: desired, overwrite: true }, expectedRevision)
+      )
         .then(nextSection => {
           aliasesRef.current = nextSection.aliases;
+          revisionRef.current = nextSection.revision ?? revisionRef.current;
           store.trigger.draftCleared({ commandId });
           store.trigger.conflictDismissed();
         })

@@ -10,7 +10,8 @@ export type SessionCopyKind =
   | "Pull request link"
   | "Pull request links"
   | "Subagent ID"
-  | "Subagent title";
+  | "Subagent title"
+  | "IDs";
 
 const COPY_NOUN: Record<SessionCopyKind, string> = {
   "Session ID": "session ID",
@@ -23,6 +24,7 @@ const COPY_NOUN: Record<SessionCopyKind, string> = {
   "Pull request links": "pull request links",
   "Subagent ID": "subagent ID",
   "Subagent title": "subagent title",
+  IDs: "IDs",
 };
 
 /** Copies what a session menu hands out with the menus' clipboard and toast policy. */

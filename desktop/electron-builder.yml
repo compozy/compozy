@@ -26,6 +26,8 @@ extraResources:
     to: pages
   - from: .artifacts/runtime
     to: runtime
+  - from: build/icon.png
+    to: icon.png
 protocols:
   - name: CompozyOS
     schemes:

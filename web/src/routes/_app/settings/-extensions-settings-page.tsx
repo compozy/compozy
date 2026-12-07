@@ -16,6 +16,7 @@ export function ExtensionsSettingsPage() {
   const saveBarState = useSettingsSaveBarState({
     isDirty: page.isPolicyDirty,
     isSaving: page.isSavingPolicy,
+    isConflict: page.isPolicyConflict,
     error: page.savePolicyError,
     warnings: page.policyWarnings,
   });
@@ -55,6 +56,8 @@ export function ExtensionsSettingsPage() {
       restart={page.restart}
       saveBar={
         <SettingsSaveBar
+          onReapply={page.handleReapplyPolicy}
+          onReload={page.handleReloadPolicy}
           onReset={page.handleResetPolicy}
           onSave={page.handleSavePolicy}
           slug="extensions"

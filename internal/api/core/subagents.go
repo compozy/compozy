@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -21,13 +22,23 @@ func (h *BaseHandlers) ListSessionSubagents(c *gin.Context) {
 	}
 	id := c.Param("session_id")
 	workspaceID, ok := h.subagentWorkspace(c, "session_not_found", "Session "+id+" not found.")
-	if !ok || !h.authorizeSubagentParent(c, workspaceID, id, false, "session_not_found", "Session "+id+" not found.") {
+	if !ok {
+		return
+	}
+	parent := h.authorizeSubagentParent(c, workspaceID, id, false, "session_not_found", "Session "+id+" not found.")
+	if parent == nil {
 		return
 	}
 	query, err := parseSubagentListQuery(c)
 	if err != nil {
 		subagentError(c, 400, cmdPaletteInvalidRequestError, err.Error())
 		return
+	}
+	if query.Archive == "" {
+		query.Archive = store.SessionArchiveExclude
+		if parent.ArchivedAt != nil {
+			query.Archive = store.SessionArchiveInclude
+		}
 	}
 	query.WorkspaceID, query.ParentSessionID = workspaceID, id
 	page, err := h.Subagents.List(c.Request.Context(), query)
@@ -102,30 +113,34 @@ func (h *BaseHandlers) DeleteSubagent(c *gin.Context) {
 	if !ok {
 		return
 	}
-	actor := session.SubagentActor{Kind: session.SubagentActorOperator}
-	credentials := agentCallerCredentialsFromRequest(c)
-	if hasAgentCallerIdentityCredentials(credentials) {
-		caller, err := h.resolveAgentCallerForWorkspace(
-			c.Request.Context(),
-			credentials,
-			"subagent.delete",
-			row.WorkspaceID,
-		)
-		if err != nil {
-			h.respondError(c, StatusForAgentIdentityError(err), err)
+	actor, ok := h.subagentMutationActor(c, row.WorkspaceID, "subagent.delete")
+	if !ok {
+		return
+	}
+	withChildren, err := parseBoolQuery(c, withChildrenQuery)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
+	policy := contract.SessionProcessPolicy(c.Query("processes"))
+	if (withChildren || policy != "") && !h.prepareProcessPolicy(c, policy) {
+		return
+	}
+	opts := session.SubagentDeleteOptions{WithChildren: withChildren}
+	if policy == contract.SessionProcessesTerminate {
+		opts.BeforeDelete = func(ctx context.Context, info *session.Info) error {
+			if failure := h.settleProcessPolicy(ctx, info, policy); failure != nil {
+				return failure
+			}
+			return nil
+		}
+		opts.ContinueCleanup = func(id string, err error) { h.continueProcessCleanup(id, policy, err) }
+	}
+	if err := h.Subagents.Delete(c.Request.Context(), actor, row.WorkspaceID, row.ID, opts); err != nil {
+		if failure, ok := errors.AsType[*processPolicyFailure](err); ok {
+			h.respondError(c, failure.status, failure.err)
 			return
 		}
-		actor = session.SubagentActor{
-			Kind: session.SubagentActorAgent,
-			ID:   caller.Session.ID,
-			Caller: &session.SubagentCaller{
-				WorkspaceID: caller.Session.WorkspaceID,
-				SessionID:   caller.Session.ID,
-				AgentName:   caller.Session.AgentName,
-			},
-		}
-	}
-	if err := h.Subagents.Delete(c.Request.Context(), actor, row.WorkspaceID, row.ID); err != nil {
 		h.respondSubagentError(c, err)
 		return
 	}
@@ -160,7 +175,7 @@ func (h *BaseHandlers) authorizedSubagent(c *gin.Context, write bool) (session.S
 		return session.Subagent{}, false
 	}
 	if row.WorkspaceID != workspaceID ||
-		!h.authorizeSubagentParent(c, workspaceID, row.ParentSessionID, write, "subagent_not_found", message) {
+		h.authorizeSubagentParent(c, workspaceID, row.ParentSessionID, write, "subagent_not_found", message) == nil {
 		if row.WorkspaceID != workspaceID {
 			subagentError(c, 404, "subagent_not_found", message)
 		}
@@ -187,11 +202,11 @@ func (h *BaseHandlers) authorizeSubagentParent(
 	workspaceID, parentID string,
 	write bool,
 	code, message string,
-) bool {
+) *session.Info {
 	info, err := h.requireSessionInWorkspace(c.Request.Context(), workspaceID, parentID)
 	if err != nil {
 		subagentError(c, 404, code, message)
-		return false
+		return nil
 	}
 	var selection resolvedProfileReadScope
 	if write {
@@ -201,13 +216,17 @@ func (h *BaseHandlers) authorizeSubagentParent(
 	}
 	if err != nil || !selection.Scope.Matches(info.ProfileID) {
 		subagentError(c, 404, code, message)
-		return false
+		return nil
 	}
-	return true
+	return info
 }
 
 func parseSubagentListQuery(c *gin.Context) (store.SubagentListQuery, error) {
 	query := store.SubagentListQuery{Limit: 50, Cursor: c.Query("cursor")}
+	query.Archive = store.SessionArchiveFilter(c.Query("archived"))
+	if err := query.Archive.Validate(); err != nil {
+		return query, errors.New("archived must be exclude, include, or only")
+	}
 	if raw := c.Query("limit"); c.Request.URL.Query().Has("limit") {
 		limit, err := ParseOptionalInt(raw)
 		if err != nil || limit < 1 || limit > 200 {
@@ -261,7 +280,10 @@ func parseSubagentListQuery(c *gin.Context) (store.SubagentListQuery, error) {
 func subagentPagePayloads(page store.SubagentPage) []contract.SubagentPayload {
 	payloads := make([]contract.SubagentPayload, 0, len(page.Items))
 	for i := range page.Items {
-		payloads = append(payloads, contract.SubagentFromDomain(&session.Subagent{SessionSubagent: page.Items[i]}))
+		row := &page.Items[i]
+		payloads = append(payloads, contract.SubagentFromDomain(&session.Subagent{
+			SessionSubagent: *row, SubagentChildFields: page.ChildFields[row.ID],
+		}))
 	}
 	return payloads
 }
@@ -293,6 +315,12 @@ func (h *BaseHandlers) respondSubagentError(c *gin.Context, err error) {
 			"subagent_not_deletable",
 			"Provider-native subagents cannot be deleted; stop the parent turn instead.",
 		)
+	case isSubagentActionConflict(err),
+		errors.Is(err, session.ErrSessionArchiveStopFailed),
+		errors.Is(err, session.ErrSessionArchiveRequiresStopped):
+		h.respondError(c, StatusForSessionError(err), err)
+	case errors.Is(err, session.ErrValidation):
+		subagentError(c, http.StatusBadRequest, cmdPaletteInvalidRequestError, err.Error())
 	case errors.Is(err, session.ErrSubagentParentNotActive):
 		subagentError(
 			c,

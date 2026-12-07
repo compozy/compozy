@@ -16,9 +16,15 @@ import (
 // Callers may retain cleanup only when this marker accompanies a canceled wait.
 var ErrDeleteStopAccepted = errors.New("session: delete stop accepted")
 
+type sessionDeleteOptions struct {
+	archived      *store.ArchivedSessionDelete
+	beforeDelete  func(context.Context, *Info) error
+	deleteCatalog func(context.Context, string) error
+}
+
 // Delete removes one session from active runtime state and persisted history.
 func (m *Manager) Delete(ctx context.Context, id string) error {
-	return m.deleteSession(ctx, id, nil)
+	return m.deleteSession(ctx, id, sessionDeleteOptions{})
 }
 
 // DeleteArchived removes one session only while it is archived and owned by the
@@ -26,10 +32,10 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 // catalog row goes only if the deleting transaction still finds it archived, so
 // a session restored meanwhile is never deleted.
 func (m *Manager) DeleteArchived(ctx context.Context, target store.ArchivedSessionDelete) error {
-	return m.deleteSession(ctx, target.SessionID, &target)
+	return m.deleteSession(ctx, target.SessionID, sessionDeleteOptions{archived: &target})
 }
 
-func (m *Manager) deleteSession(ctx context.Context, id string, archived *store.ArchivedSessionDelete) (err error) {
+func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDeleteOptions) (err error) {
 	if m == nil {
 		return errors.New("session: manager is required")
 	}
@@ -60,17 +66,17 @@ func (m *Manager) deleteSession(ctx context.Context, id string, archived *store.
 	if err := m.guardInstanceMain(ctx, target); err != nil {
 		return err
 	}
-	if archived != nil {
-		if err := m.requireArchivedDelete(ctx, target, *archived); err != nil {
+	if opts.archived != nil {
+		if err := m.requireArchivedDelete(ctx, target, *opts.archived); err != nil {
 			return err
 		}
 	}
-	if handled, finish, deleteErr := m.deleteMissingSession(ctx, target, archived); handled {
+	if handled, finish, deleteErr := m.deleteMissingSession(ctx, target, opts); handled {
 		finishSubagent = finish
 		return deleteErr
 	}
-	if archived != nil {
-		if err := m.requireArchivedDelete(ctx, target, *archived); err != nil {
+	if opts.archived != nil {
+		if err := m.requireArchivedDelete(ctx, target, *opts.archived); err != nil {
 			return err
 		}
 	}
@@ -92,15 +98,26 @@ func (m *Manager) deleteSession(ctx context.Context, id string, archived *store.
 	if err := m.reconcileBudgetSessionBeforeDeletion(ctx, target); err != nil {
 		return err
 	}
-	if err := m.deleteSideSessions(ctx, target); err != nil {
+	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts.beforeDelete); err != nil {
 		return err
 	}
 
-	return m.deletePreparedSession(ctx, target, info, archived)
+	return m.deletePreparedSession(ctx, target, info, opts)
+}
+
+func (m *Manager) cleanSessionBeforeDelete(
+	ctx context.Context, target string, info *Info, beforeDelete func(context.Context, *Info) error,
+) error {
+	if beforeDelete != nil {
+		if err := beforeDelete(ctx, info); err != nil {
+			return err
+		}
+	}
+	return m.deleteSideSessions(ctx, target)
 }
 
 func (m *Manager) deletePreparedSession(
-	ctx context.Context, target string, info *Info, archived *store.ArchivedSessionDelete,
+	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
 ) error {
 	if err := m.lifecycleMu.LockContext(ctx); err != nil {
 		return fmt.Errorf("session: await delete lifecycle lock: %w", err)
@@ -113,7 +130,7 @@ func (m *Manager) deletePreparedSession(
 	}
 
 	if m.sessionCatalog != nil {
-		if err := m.deleteSessionCatalogRow(ctx, target, archived); err != nil {
+		if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
 			deleteErr := fmt.Errorf("session: delete catalog state for %q: %w", target, err)
 			if rollbackErr := m.rollbackStagedSessionDeletes(ctx, []stagedSessionDelete{staged}); rollbackErr != nil {
 				return errors.Join(deleteErr, rollbackErr)
@@ -152,7 +169,7 @@ func (m *Manager) reconcileBudgetSessionBeforeDeletion(ctx context.Context, targ
 }
 
 func (m *Manager) deleteMissingSession(
-	ctx context.Context, target string, archived *store.ArchivedSessionDelete,
+	ctx context.Context, target string, opts sessionDeleteOptions,
 ) (bool, func(bool), error) {
 	finishSubagent := func(bool) {}
 	if m.sessionCatalog == nil {
@@ -176,8 +193,8 @@ func (m *Manager) deleteMissingSession(
 			target,
 		)
 	}
-	if archived != nil {
-		if err := validateArchivedDelete(info, *archived); err != nil {
+	if opts.archived != nil {
+		if err := validateArchivedDelete(info, *opts.archived); err != nil {
 			return true, finishSubagent, err
 		}
 	}
@@ -198,11 +215,11 @@ func (m *Manager) deleteMissingSession(
 	}
 	// Missing history still requires a stopped, eligible source before the cascade.
 	// Keep the cascade outside lifecycleMu, as in the live-history path.
-	if err := m.deleteSideSessions(ctx, target); err != nil {
+	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts.beforeDelete); err != nil {
 		return true, finishSubagent, err
 	}
 	if _, err := os.Lstat(store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, target))); err == nil {
-		return true, finishSubagent, m.deletePreparedSession(ctx, target, info, archived)
+		return true, finishSubagent, m.deletePreparedSession(ctx, target, info, opts)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return true, finishSubagent, err
 	}
@@ -210,7 +227,7 @@ func (m *Manager) deleteMissingSession(
 		return true, finishSubagent, fmt.Errorf("session: await delete lifecycle lock: %w", err)
 	}
 	defer m.lifecycleMu.Unlock()
-	if err := m.deleteSessionCatalogRow(ctx, target, archived); err != nil {
+	if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
 		return true, finishSubagent, err
 	}
 	m.replyWatchSessionDeleted(ctx, target)
@@ -258,16 +275,19 @@ func validateArchivedDelete(info *Info, archived store.ArchivedSessionDelete) er
 func (m *Manager) deleteSessionCatalogRow(
 	ctx context.Context,
 	target string,
-	archived *store.ArchivedSessionDelete,
+	opts sessionDeleteOptions,
 ) error {
-	if archived == nil {
+	if opts.deleteCatalog != nil {
+		return opts.deleteCatalog(ctx, target)
+	}
+	if opts.archived == nil {
 		return m.sessionCatalog.DeleteSession(ctx, target)
 	}
 	cleanupStore, ok := m.sessionCatalog.(store.SessionHistoryCleanupStore)
 	if !ok {
 		return ErrSessionArchiveUnavailable
 	}
-	guarded := *archived
+	guarded := *opts.archived
 	guarded.SessionID = target
 	return cleanupStore.DeleteArchivedSession(ctx, guarded)
 }

@@ -625,9 +625,9 @@ func TestManagerMoveToProfile(t *testing.T) {
 					child.ID,
 				); !errors.Is(
 					err,
-					store.ErrSubagentArchiveFollowsParent,
+					store.ErrSubagentNotArchivable,
 				) {
-					t.Fatalf("Archive(subagent) = %v; want follows parent", err)
+					t.Fatalf("Archive(subagent) = %v; want missing delegated roster row", err)
 				}
 				cause := errors.New("target checkout failed")
 				if fail {

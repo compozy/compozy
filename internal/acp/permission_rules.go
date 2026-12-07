@@ -104,7 +104,10 @@ func (p *AgentProcess) automaticPermissionOutcome(requestID string, request acps
 	}
 	raw := buildPermissionEventRaw(requestID, applied, request)
 	if source == permissionSourceRule {
-		paths, err := p.permissions.resolvePathList(request.ToolCall.Locations)
+		paths, err := p.permissions.resolveRequestPathList(
+			request.ToolCall.Locations,
+			p.permissions.nativeAgyFilePermission(request.ToolCall.Kind),
+		)
 		if err == nil {
 			for index, rule := range p.permissions.rules {
 				if rule.Kind != "" && (request.ToolCall.Kind == nil || string(*request.ToolCall.Kind) != rule.Kind) {

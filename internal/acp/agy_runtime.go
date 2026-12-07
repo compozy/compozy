@@ -42,10 +42,7 @@ func agySessionMeta(opts StartOpts) any {
 }
 
 // validateNativeAgyToolPolicy refuses host policies the native Antigravity CLI cannot
-// enforce: it executes its own tools without host permission requests, so it can neither
-// ask for nor honor an approval or denial. Approve-all without deny rules keeps the runtime
-// usable; allow rules are accepted there because they never narrow what runs. Promptless
-// inspection or authentication stays allowed.
+// enforce because it can execute tools without a host permission request.
 func validateNativeAgyToolPolicy(opts StartOpts) error {
 	if opts.Inspection || !compozyconfig.IsNativeAgyACPCommand(startCommand(opts)) {
 		return nil
@@ -55,6 +52,16 @@ func validateNativeAgyToolPolicy(opts StartOpts) error {
 		permissions = compozyconfig.PermissionModeApproveReads
 	}
 	if permissions != compozyconfig.PermissionModeApproveAll {
+		if opts.ExecutionPolicyValue() == ExecutionPolicyTriage {
+			return fmt.Errorf(
+				"%w: the native Antigravity CLI executes its own tools without host permission requests, "+
+					"so %q permissions cannot be enforced before a tool runs; "+
+					"configure agents.heartbeat.triage_provider with a read-only-capable provider "+
+					"or select a host-mediated Antigravity ACP command",
+				ErrNativeAgyToolPolicyUnsupported,
+				permissions,
+			)
+		}
 		return fmt.Errorf(
 			"%w: the native Antigravity CLI executes its own tools without host permission requests, "+
 				"so %q permissions cannot be enforced before a tool runs; "+

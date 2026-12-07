@@ -137,10 +137,9 @@ type SessionSubagent struct {
 	RequestFingerprint string
 	Title              string
 	Role               string
-	// These three share one word: the row sits right below the hugeParam limit.
-	TaskChars       int32
-	ResultTruncated bool
-	ChildActivity   SubagentChildActivity
+	TaskChars          int32
+	ResultTruncated    bool
+	ChildActivity      SubagentChildActivity
 	// PendingTask holds the child's first-prompt text from reserve until the
 	// first prompt is admitted (MarkFirstPromptAdmitted clears it), so boot
 	// recovery can re-admit it. NULL afterwards; the task then lives in the
@@ -220,6 +219,7 @@ type SubagentSummary struct {
 
 // SubagentListQuery pages a parent's (or a workspace's) subagent rows, newest first.
 type SubagentListQuery struct {
+	Archive         SessionArchiveFilter `json:",omitempty"`
 	WorkspaceID     string
 	ParentSessionID string
 	Origins         []string
@@ -262,8 +262,15 @@ func SubagentUrgencyRank(row SessionSubagent) int {
 
 // SubagentPage is one page of subagent rows.
 type SubagentPage struct {
-	Items      []SessionSubagent
-	NextCursor string
+	Items       []SessionSubagent
+	ChildFields map[string]SubagentChildFields // keyed by subagent ID
+	NextCursor  string
+}
+
+// SubagentChildFields describes the child session at read time.
+type SubagentChildFields struct {
+	ArchivedAt           *time.Time
+	AttentionDismissible bool
 }
 
 // NativeReplayCursor is the (settled_at, id) position of the last

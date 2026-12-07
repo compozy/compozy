@@ -51,16 +51,29 @@ export function useTypeAppearance(): TypeAppearanceHandle {
       };
       // mutateAsync, not mutate callbacks: TanStack only runs per-call callbacks
       // for the latest call, so an earlier overlapping save would fail silently.
-      mutation.mutateAsync({ config: { sessions: {}, appearance } }).catch((error: unknown) => {
-        const subject = [size && "text size", spacing && "letter spacing"]
-          .filter(Boolean)
-          .join(" and ");
-        toast.error(
-          error instanceof Error && error.message
-            ? `Couldn't save the ${subject}: ${error.message}`
-            : `Couldn't save the ${subject}. Try again.`
-        );
-      });
+      // The serialized `settings-shell` mutation queue attaches and advances
+      // `expected_revision` per write so rapid changes do not conflict with each other.
+      mutation
+        .mutateAsync({
+          config: { sessions: {}, appearance },
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof Error &&
+            Reflect.get(error, "status") === 409 &&
+            Reflect.get(error, "code") === "settings_stale"
+          ) {
+            void query.refetch();
+          }
+          const subject = [size && "text size", spacing && "letter spacing"]
+            .filter(Boolean)
+            .join(" and ");
+          toast.error(
+            error instanceof Error && error.message
+              ? `Couldn't save the ${subject}: ${error.message}`
+              : `Couldn't save the ${subject}. Try again.`
+          );
+        });
     },
   };
 }

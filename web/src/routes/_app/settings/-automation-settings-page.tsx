@@ -38,6 +38,7 @@ export function AutomationSettingsPage() {
     isDirty: page.isDirty,
     isInvalid,
     isSaving: page.isSaving,
+    isConflict: page.isSaveConflict,
     error: page.saveError,
     warnings: page.warnings,
     lastAppliedLabel: page.lastAppliedLabel,
@@ -64,6 +65,15 @@ export function AutomationSettingsPage() {
   }
   const { draft, setDraft, restart } = page;
 
+  const handleReset = () => {
+    setValidationErrors({});
+    page.handleReset();
+  };
+  const handleReloadLatest = () => {
+    setValidationErrors({});
+    page.handleReloadLatest();
+  };
+
   return (
     <SettingsPageFrame
       restart={restart}
@@ -72,7 +82,9 @@ export function AutomationSettingsPage() {
           slug="automation"
           state={saveBarState}
           onSave={page.handleSave}
-          onReset={page.handleReset}
+          onReset={handleReset}
+          onReload={handleReloadLatest}
+          onReapply={page.handleReapply}
         />
       }
       slug="automation"
@@ -93,6 +105,7 @@ export function AutomationSettingsPage() {
       >
         <LimitsSection
           draft={draft}
+          resetRevision={page.resetRevision}
           setDraft={setDraft}
           validationErrors={validationErrors}
           setValidationError={setValidationError}
@@ -265,10 +278,12 @@ function EngineSection({
 
 function LimitsSection({
   draft,
+  resetRevision,
   setDraft,
   validationErrors,
   setValidationError,
 }: DraftSectionProps & {
+  resetRevision: number;
   validationErrors: Record<string, string | null>;
   setValidationError: (key: string) => (message: string | null) => void;
 }) {
@@ -289,6 +304,7 @@ function LimitsSection({
             min={0}
             className="w-24"
             data-testid="settings-page-automation-max-concurrent-input"
+            resetRevision={resetRevision}
             value={draft.max_concurrent_jobs}
             onValidityChange={setValidationError("maxConcurrentJobs")}
             onValueChange={value =>
@@ -319,6 +335,7 @@ function LimitsSection({
               min={0}
               className="w-24"
               data-testid="settings-page-automation-fire-limit-max-input"
+              resetRevision={resetRevision}
               value={draft.default_fire_limit.max}
               onValidityChange={setValidationError("defaultFireLimitMax")}
               onValueChange={value =>

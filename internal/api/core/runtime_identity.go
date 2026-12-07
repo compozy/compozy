@@ -2,6 +2,7 @@ package core
 
 import (
 	"net/http"
+	"runtime"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -27,6 +28,7 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 			HTTPHost:    strings.TrimSpace(h.Config.HTTP.Host),
 			HTTPPort:    httpPort,
 			UserHomeDir: h.daemonUserHomeDir(),
+			OS:          runtime.GOOS,
 			Version:     strings.TrimSpace(version.Current().Version),
 			Readiness:   readiness,
 		},

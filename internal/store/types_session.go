@@ -211,6 +211,7 @@ func (s *SessionInfo) validateUnscannedFields() error {
 // SessionListQuery filters session index queries through one explicit profile or
 // the AllProfiles aggregate.
 type SessionListQuery struct {
+	IDs             []string
 	Subagents       string
 	ReadScope       ReadScope
 	ID              string

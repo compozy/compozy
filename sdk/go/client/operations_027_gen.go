@@ -117,6 +117,7 @@ type ListWorkspaceSessionsParams struct {
 	WorkspaceID               string    `url:"workspace_id"`
 	WorkspaceIds              *[]string `url:"workspace_ids"`
 	IncludeHealth             *bool     `url:"include_health"`
+	IncludeAncestors          *bool     `url:"include_ancestors"`
 	SkipTotal                 *bool     `url:"skip_total"`
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
@@ -159,6 +160,9 @@ func (c *Client) ListWorkspaceSessions(ctx context.Context, params ListWorkspace
 	}
 	if params.IncludeHealth != nil {
 		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
+	}
+	if params.IncludeAncestors != nil {
+		query.Set("include_ancestors", strconv.FormatBool(*params.IncludeAncestors))
 	}
 	if params.SkipTotal != nil {
 		query.Set("skip_total", strconv.FormatBool(*params.SkipTotal))
@@ -439,10 +443,4 @@ func (c *Client) MarkSessionSeen(ctx context.Context, params MarkSessionSeenPara
 		return nil, err
 	}
 	return &out, nil
-}
-
-// MarkTaskReadParams carries the path, query, and header parameters.
-type MarkTaskReadParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
 }

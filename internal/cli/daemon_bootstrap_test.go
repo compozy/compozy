@@ -733,6 +733,239 @@ func TestResolveBootstrapRuntime(t *testing.T) {
 			t.Fatalf("resolveBootstrapRuntime() = (%q, %t), want operator path with owned=false", path, owned)
 		}
 	})
+
+	t.Run("Should ignore script shims on PATH such as Windows npm compozy.cmd", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := mustTestHomePaths(t)
+		shimPath := filepath.Join(t.TempDir(), "compozy.cmd")
+		writeFile(t, shimPath, "@echo off\r\n")
+		deps := newTestDeps(t, &stubClient{})
+		deps.lookPath = func(string) (string, error) { return shimPath, nil }
+
+		installedPath := bootstrapRuntimePath(homePaths)
+		path, owned := resolveBootstrapRuntime(deps, homePaths, installedPath)
+		if path != installedPath || owned {
+			t.Fatalf(
+				"resolveBootstrapRuntime() = (%q, %t), want installedPath %q with owned=false",
+				path,
+				owned,
+				installedPath,
+			)
+		}
+	})
+
+	t.Run("Should reject stale PATH runtimes and provision the bundled runtime instead", func(t *testing.T) {
+		homePaths := mustTestHomePaths(t)
+		stalePath := filepath.Join(t.TempDir(), "compozy.exe")
+		writeFile(t, stalePath, "stale-0.2.15")
+		bundlePath := filepath.Join(t.TempDir(), "bundled-compozy.exe")
+		writeFile(t, bundlePath, "bundled-0.8.2")
+
+		var spawnedPath string
+		spawned := false
+		deps := newTestDeps(t, &stubClient{})
+		deps.resolveHome = func() (compozyconfig.HomePaths, error) { return homePaths, nil }
+		deps.lookPath = func(string) (string, error) { return stalePath, nil }
+		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+			if !spawned {
+				return compozydaemon.Info{}, os.ErrNotExist
+			}
+			return compozydaemon.Info{PID: 77, Port: 2123}, nil
+		}
+		deps.processAlive = func(pid int) bool { return spawned && pid == 77 }
+		deps.probeBootstrapRuntimeVersion = func(_ context.Context, path string) (string, error) {
+			if path != stalePath {
+				t.Fatalf("probed unexpected path %q", path)
+			}
+			return "0.2.15", nil
+		}
+		deps.spawnBootstrapRuntime = func(
+			_ context.Context, _ compozyconfig.HomePaths, binaryPath string,
+		) (daemonProcess, error) {
+			spawnedPath = binaryPath
+			spawned = true
+			return &stubDaemonProcess{pid: 77, done: make(chan struct{})}, nil
+		}
+		deps.newClient = func(ClientTarget) (DaemonClient, error) {
+			return &stubClient{daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+				if !spawned {
+					return DaemonStatus{}, errors.New("daemon not started")
+				}
+				return DaemonStatus{
+					Status: daemonRunningStatus, PID: 77, Version: "0.8.2",
+					Socket: homePaths.DaemonSocket, HTTPHost: "127.0.0.1", HTTPPort: 2123,
+				}, nil
+			}}, nil
+		}
+
+		stdout, _, err := executeRootCommand(
+			t,
+			deps,
+			"daemon",
+			"bootstrap",
+			"-o",
+			"jsonl",
+			"--bundle-path",
+			bundlePath,
+			"--minimum-runtime",
+			">=0.8.2",
+			"--app-version",
+			"0.8.2",
+			"--channel",
+			"stable",
+		)
+		if err != nil {
+			t.Fatalf("bootstrap error = %v; out=%s", err, stdout)
+		}
+		installedPath := bootstrapRuntimePath(homePaths)
+		if spawnedPath != installedPath {
+			t.Fatalf(
+				"spawnedPath = %q, want provisioned %q (never stale PATH %q)",
+				spawnedPath,
+				installedPath,
+				stalePath,
+			)
+		}
+	})
+
+	t.Run("Should reject an incompatible unowned runtime at the installed path before launch", func(t *testing.T) {
+		homePaths := mustTestHomePaths(t)
+		installedPath := bootstrapRuntimePath(homePaths)
+		writeFile(t, installedPath, "operator-0.2.15")
+		bundlePath := filepath.Join(t.TempDir(), "bundled-compozy")
+		writeFile(t, bundlePath, "bundled-0.8.2")
+
+		spawned := false
+		deps := newTestDeps(t, &stubClient{})
+		deps.resolveHome = func() (compozyconfig.HomePaths, error) { return homePaths, nil }
+		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+			return compozydaemon.Info{}, os.ErrNotExist
+		}
+		deps.probeBootstrapRuntimeVersion = func(_ context.Context, path string) (string, error) {
+			if path != installedPath {
+				t.Fatalf("probed unexpected path %q", path)
+			}
+			return "0.2.15", nil
+		}
+		deps.spawnBootstrapRuntime = func(
+			context.Context, compozyconfig.HomePaths, string,
+		) (daemonProcess, error) {
+			spawned = true
+			return nil, errors.New("should not spawn incompatible unowned runtime")
+		}
+
+		stdout, _, err := executeRootCommand(
+			t,
+			deps,
+			"daemon",
+			"bootstrap",
+			"-o",
+			"jsonl",
+			"--bundle-path",
+			bundlePath,
+			"--minimum-runtime",
+			">=0.8.2",
+			"--app-version",
+			"0.8.2",
+			"--channel",
+			"stable",
+		)
+		if err == nil {
+			t.Fatalf("expected compatibility error, got nil; out=%s", stdout)
+		}
+		if spawned {
+			t.Fatal("incompatible unowned runtime was spawned")
+		}
+		events := decodeBootstrapEvents(t, stdout)
+		last := events[len(events)-1]
+		if last.Phase != bootstrapPhaseResolve || last.Status != bootstrapStatusFailed ||
+			last.Compatibility == nil || last.Compatibility.Reason != "runtime_below_minimum" {
+			t.Fatalf("final event = %#v, want runtime_below_minimum failure", last)
+		}
+		contents, readErr := os.ReadFile(installedPath)
+		if readErr != nil || string(contents) != "operator-0.2.15" {
+			t.Fatalf("unowned runtime overwritten: %q, %v", contents, readErr)
+		}
+	})
+
+	t.Run("Should reject an unowned runtime at the installed path when version probing fails", func(t *testing.T) {
+		homePaths := mustTestHomePaths(t)
+		installedPath := bootstrapRuntimePath(homePaths)
+		writeFile(t, installedPath, "operator-unprobeable")
+		bundlePath := filepath.Join(t.TempDir(), "bundled-compozy")
+		writeFile(t, bundlePath, "bundled-0.8.2")
+
+		spawned := false
+		deps := newTestDeps(t, &stubClient{})
+		deps.resolveHome = func() (compozyconfig.HomePaths, error) { return homePaths, nil }
+		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+			return compozydaemon.Info{}, os.ErrNotExist
+		}
+		deps.probeBootstrapRuntimeVersion = func(_ context.Context, path string) (string, error) {
+			if path != installedPath {
+				t.Fatalf("probed unexpected path %q", path)
+			}
+			return "", errors.New("probe exited with status 1")
+		}
+		deps.spawnBootstrapRuntime = func(
+			context.Context, compozyconfig.HomePaths, string,
+		) (daemonProcess, error) {
+			spawned = true
+			return nil, errors.New("should not spawn unverified unowned runtime")
+		}
+
+		stdout, _, err := executeRootCommand(
+			t,
+			deps,
+			"daemon",
+			"bootstrap",
+			"-o",
+			"jsonl",
+			"--bundle-path",
+			bundlePath,
+			"--minimum-runtime",
+			">=0.8.2",
+			"--app-version",
+			"0.8.2",
+			"--channel",
+			"stable",
+		)
+		if err == nil {
+			t.Fatalf("expected version probe failure, got nil; out=%s", stdout)
+		}
+		if spawned {
+			t.Fatal("unverified unowned runtime was spawned")
+		}
+		events := decodeBootstrapEvents(t, stdout)
+		last := events[len(events)-1]
+		if last.Phase != bootstrapPhaseResolve || last.Status != bootstrapStatusFailed ||
+			!strings.Contains(last.Message, "probe exited with status 1") {
+			t.Fatalf("final event = %#v, want resolve probe failure", last)
+		}
+		contents, readErr := os.ReadFile(installedPath)
+		if readErr != nil || string(contents) != "operator-unprobeable" {
+			t.Fatalf("unowned runtime overwritten: %q, %v", contents, readErr)
+		}
+	})
+
+	t.Run("Should parse probed versions from JSON and legacy CLI output", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			input string
+			want  string
+		}{
+			{`{"version":"0.8.2"}`, "0.8.2"},
+			{`{"version":"v0.8.2"}`, "0.8.2"},
+			{"compozy version 0.2.15 (commit abc)\n", "0.2.15"},
+			{"0.8.1\n", "0.8.1"},
+			{"not a version", ""},
+		} {
+			if got := parseBootstrapProbedVersion([]byte(tc.input)); got != tc.want {
+				t.Fatalf("parseBootstrapProbedVersion(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		}
+	})
 }
 
 func TestProbeBootstrapDaemonUsesLocalIdentity(t *testing.T) {
@@ -1210,6 +1443,9 @@ func newBootstrapLockOwnerFixture(t *testing.T) *bootstrapLockOwnerFixture {
 	}
 	socketPath = homePaths.DaemonSocket
 	writeFile(t, bootstrapRuntimePath(homePaths), "operator runtime")
+	deps.probeBootstrapRuntimeVersion = func(context.Context, string) (string, error) {
+		return "1.2.0", nil
+	}
 	deps.executable = os.Executable
 	deps.pollInterval = time.Millisecond
 	deps.startTimeout = time.Second

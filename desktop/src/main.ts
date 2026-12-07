@@ -38,8 +38,9 @@ import {
 } from "./deep-links/deep-link";
 import { exportDiagnostics } from "./diagnostics/export-diagnostics";
 import { MINIMUM_RUNTIME } from "./generated/build-config";
-import { resolveDesktopPaths, runtimeExecutableName } from "./home";
+import { resolveDesktopPaths } from "./home";
 import { DesktopLogger } from "./logging/desktop-logger";
+import { resolveDesktopResourcePaths } from "./resources";
 import { AppStatePublisher } from "./state/app-state";
 import { publicSafeText } from "./state/public-safe-text";
 import { electronDirectoryDialog } from "./product/directory-dialog";
@@ -101,26 +102,13 @@ app.on("open-url", (event, url) => {
   product?.focus();
 });
 
-function resourcePaths(): {
-  bundle: string;
-  manifest: string;
-  page: string;
-  bootPreload: string;
-  productPreload: string;
-} {
-  const packagedRoot = process.resourcesPath;
-  const bundleRoot = process.env.COMPOZY_DESKTOP_BUNDLE_ROOT?.trim()
-    ? resolve(process.env.COMPOZY_DESKTOP_BUNDLE_ROOT)
-    : join(packagedRoot, "runtime");
-  return {
-    bundle: join(bundleRoot, runtimeExecutableName()),
-    manifest: join(bundleRoot, "runtime-manifest.json"),
-    page: app.isPackaged
-      ? join(packagedRoot, "pages", "boot.html")
-      : join(__dirname, "pages", "boot.html"),
-    bootPreload: join(__dirname, "boot-preload.cjs"),
-    productPreload: join(__dirname, "product-preload.cjs"),
-  };
+function resourcePaths() {
+  return resolveDesktopResourcePaths({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    moduleDir: __dirname,
+    bundleRootEnv: process.env.COMPOZY_DESKTOP_BUNDLE_ROOT,
+  });
 }
 
 /** Cancels and drains bootstrap before releasing shell resources for quit or installer handoff. */
@@ -238,6 +226,7 @@ async function start(): Promise<void> {
     boot = new BootWindow({
       pagePath: resources.page,
       preloadPath: resources.bootPreload,
+      iconPath: resources.icon,
       presentation: windowPresentation,
       theme: windowTheme,
       snapshot: statePublisher.snapshot(),
@@ -325,6 +314,7 @@ async function start(): Promise<void> {
         origin: runtime.origin,
         windowStatePath: paths.windowState,
         preloadPath: resources.productPreload,
+        iconPath: resources.icon,
         presentation: windowPresentation,
         links,
         theme: windowTheme,
@@ -479,7 +469,9 @@ if (!app.requestSingleInstanceLock()) {
           await registerLinuxDesktop(
             process.env.APPIMAGE || process.execPath,
             app.getVersion(),
-            process.env.XDG_DATA_HOME || join(homedir(), ".local", "share")
+            process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
+            resourcePaths().icon,
+            error => logger.error("install Linux desktop icon", error)
           );
         } catch (error) {
           logger.error("register Linux desktop URI handler", error);

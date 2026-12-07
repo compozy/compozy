@@ -268,7 +268,7 @@ func (h *BaseHandlers) GetSession(c *gin.Context) {
 // DeleteSession removes one session from the runtime catalog and persisted history.
 func (h *BaseHandlers) DeleteSession(c *gin.Context) {
 	_, sessionID, info, ok := h.routeScopedSessionInWorkspace(c)
-	if !ok {
+	if !ok || !h.authorizeSubagentChildMutation(c, info, "subagent.delete") {
 		return
 	}
 	policy := contract.SessionProcessPolicy(c.Query("processes"))
@@ -301,7 +301,7 @@ func (h *BaseHandlers) DeleteSession(c *gin.Context) {
 // StopSession stops a running session without deleting persisted history.
 func (h *BaseHandlers) StopSession(c *gin.Context) {
 	_, sessionID, info, ok := h.routeScopedSessionInWorkspace(c)
-	if !ok {
+	if !ok || !h.authorizeSubagentChildMutation(c, info, "subagent.stop") {
 		return
 	}
 	var req contract.StopSessionRequest

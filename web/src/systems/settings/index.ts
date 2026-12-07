@@ -354,6 +354,12 @@ export {
 } from "./lib/session-defaults";
 export { useSettingsSaveBarState } from "./hooks/use-settings-save-bar-state";
 export { useSettingsTopbar, type UseSettingsTopbarOptions } from "./hooks/use-settings-topbar";
+export {
+  SETTINGS_STALE_ERROR_CODE,
+  isSettingsStaleError,
+  staleErrorCurrentRevision,
+  withExpectedRevision,
+} from "./lib/revision";
 export type { SettingsSaveBarState } from "./lib/save-state";
 export { parsePositiveDurationMilliseconds } from "./lib/terminal-settings-duration";
 export {

@@ -34,7 +34,7 @@ func (h *BaseHandlers) writeSubagentsSnapshot(
 	}
 	// The snapshot replaces the client's whole roster, so it carries every row:
 	// a row missing from it would read as an unconfirmed (still running) card.
-	var all store.SubagentPage
+	all := []contract.SubagentPayload{}
 	query := store.SubagentListQuery{
 		WorkspaceID:     workspaceID,
 		ParentSessionID: sessionID,
@@ -45,14 +45,14 @@ func (h *BaseHandlers) writeSubagentsSnapshot(
 		if err != nil {
 			return err
 		}
-		all.Items = append(all.Items, page.Items...)
+		all = append(all, subagentPagePayloads(page)...)
 		if page.NextCursor == "" {
 			break
 		}
 		query.Cursor = page.NextCursor
 	}
 	return WriteSSE(writer, SSEMessage{Name: contract.SessionStreamEventSubagentsSnapshot,
-		Data: contract.SubagentsSnapshotEvent{SessionID: sessionID, Subagents: subagentPagePayloads(all)}})
+		Data: contract.SubagentsSnapshotEvent{SessionID: sessionID, Subagents: all}})
 }
 
 const subagentSnapshotPageSize = 200

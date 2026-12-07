@@ -56,7 +56,12 @@ func updateSettingsRolesOperationSpec() OperationSpec {
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		RequestBody: contract.UpdateSettingsRolesRequest{},
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "OK", Body: contract.SettingsApplyResponse{}},
+			{
+				Status:      200,
+				Description: "OK",
+				Body:        contract.SettingsApplyResponse{},
+				Headers:     settingsRevisionDeprecationHeaders(),
+			},
 			{Status: 400, Description: specInvalidSettingsPayloadDescription, Body: contract.ErrorPayload{}},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: specConflictingSettingsChangeDescription, Body: contract.ErrorPayload{}},
@@ -90,7 +95,12 @@ func updateSettingsObservabilityOperationSpec() OperationSpec {
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		RequestBody: contract.UpdateSettingsObservabilityRequest{},
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "OK", Body: contract.SettingsApplyResponse{}},
+			{
+				Status:      200,
+				Description: "OK",
+				Body:        contract.SettingsApplyResponse{},
+				Headers:     settingsRevisionDeprecationHeaders(),
+			},
 			{Status: 400, Description: specInvalidSettingsPayloadDescription, Body: contract.ErrorPayload{}},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: specConflictingSettingsChangeDescription, Body: contract.ErrorPayload{}},
@@ -235,7 +245,12 @@ func updateSettingsSkillsOperationSpec() OperationSpec {
 		},
 		RequestBody: contract.UpdateSettingsSkillsRequest{},
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "OK", Body: contract.SettingsSkillsMutationResponse{}},
+			{
+				Status:      200,
+				Description: "OK",
+				Body:        contract.SettingsSkillsMutationResponse{},
+				Headers:     settingsRevisionDeprecationHeaders(),
+			},
 			{
 				Status: 400, Description: specInvalidSettingsPayloadDescription,
 				Bodies: responseBodiesOf(

@@ -11,6 +11,11 @@ import (
 	"strings"
 )
 
+// StartBrowserSessionParams carries the path, query, and header parameters.
+type StartBrowserSessionParams struct {
+	DPoP string `url:"DPoP"`
+}
+
 // StartBrowserSession Redeem a hosted sign-in code
 func (c *Client) StartBrowserSession(ctx context.Context, params StartBrowserSessionParams, body BrowserSessionRequest) (*BrowserSessionResponse, error) {
 	path := "/remote/v1/browser/session"

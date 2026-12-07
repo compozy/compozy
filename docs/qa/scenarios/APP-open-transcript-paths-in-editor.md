@@ -29,6 +29,10 @@ project's Files app as a tab of the session's window frame, on the session root 
 line; the link is named "Open <name> in Files" and its tooltip reads "Open in Files". Command or
 Control click is unchanged. Steps 2 and 8 are rewritten again for this.
 
+QA impact (#2154): on native Windows hosts (browser tabs as well as Desktop), `daemon.os` from
+`/api/runtime/identity` and Windows drive paths in session/workspace metadata enable Windows path
+resolution in transcript links, so `C:\...` paths render as file links instead of `[blocked]`.
+
 Introduced for issue #1167 (spec `open-paths-in-editor`, US-001–US-007). Walk it once on the
 integrated branch with a real packaged desktop app and a real editor (for example VS Code with
 `code -g {path}:{line}:{col}`, or `zed {path}:{line}`).

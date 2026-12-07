@@ -28,6 +28,7 @@ const minSoulContextProjectionBytes int64 = 256
 // HeartbeatConfig controls optional HEARTBEAT.md wake-policy parsing and runtime bounds.
 type HeartbeatConfig struct {
 	Sources                      HeartbeatSourcesConfig `toml:"sources"`
+	TriageProvider               string                 `toml:"triage_provider"`
 	TriageModels                 map[string]string      `toml:"triage_models"`
 	MaxInterval                  time.Duration          `toml:"max_interval"`
 	MaxConcurrentTriage          int                    `toml:"max_concurrent_triage"`
@@ -251,7 +252,7 @@ type ObservabilityTranscriptConfig struct {
 }
 
 func (c HeartbeatConfig) IsZero() bool {
-	return c.Sources.IsZero() && len(c.TriageModels) == 0 &&
+	return c.Sources.IsZero() && strings.TrimSpace(c.TriageProvider) == "" && len(c.TriageModels) == 0 &&
 		c.MaxInterval == 0 &&
 		c.MaxConcurrentTriage == 0 &&
 		c.QuietBackoffCap == 0 &&

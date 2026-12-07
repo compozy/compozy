@@ -99,6 +99,7 @@ var (
 		"agents.heartbeat.quiet_backoff_cap":                       ConfigValueDuration,
 		"agents.heartbeat.max_interval":                            ConfigValueDuration,
 		"agents.heartbeat.max_concurrent_triage":                   ConfigValueInt,
+		"agents.heartbeat.triage_provider":                         ConfigValueString,
 		"agents.heartbeat.fatigue_limit":                           ConfigValueInt,
 		toolSurfaceAgentsHeartbeatSessionHealthStaleAfterPath:      ConfigValueDuration,
 		toolSurfaceAgentsHeartbeatSessionHealthHookMinIntervalPath: ConfigValueDuration,

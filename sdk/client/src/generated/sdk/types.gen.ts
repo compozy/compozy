@@ -2529,6 +2529,7 @@ export type CursorPagePayload = {
 export type DaemonIdentityPayload = {
   http_host: string;
   http_port: number;
+  os?: string;
   pid: number;
   readiness?: DaemonReadinessPayload | null;
   started_at: string;
@@ -2547,6 +2548,7 @@ export type DaemonStatusPayload = {
   http_host: string;
   http_port: number;
   min_app_version: string;
+  os?: string;
   pid: number;
   readiness?: DaemonReadinessPayload | null;
   runtime_restart?: RuntimeRestartPayload | null;
@@ -2788,6 +2790,7 @@ export type ErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;
@@ -8126,6 +8129,7 @@ export type SessionCatalogPagePayload = {
 };
 
 export type SessionCatalogResponse = {
+  ancestors?: Array<SessionPayload>;
   page: SessionCatalogPagePayload;
   sessions: Array<SessionPayload>;
 };
@@ -8355,6 +8359,7 @@ export type SessionDeriveErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;
@@ -9022,6 +9027,7 @@ export type SessionPullRequestErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;
@@ -9373,6 +9379,7 @@ export type SettingsApplyResponse = {
   profile?: string;
   restart_required?: boolean;
   restart_scope?: string;
+  revision?: string;
   scope?: "user" | "profile" | "workspace" | "agent";
   section?:
     | "general"
@@ -9417,6 +9424,7 @@ export type SettingsAttentionResponse = {
   available_scopes: Array<"user" | "profile" | "workspace">;
   config: SettingsAttentionPayload;
   profile?: string;
+  revision?: string;
   scope: "user" | "profile" | "workspace";
   section:
     | "general"
@@ -9447,6 +9455,7 @@ export type SettingsAutomationResponse = {
   available_scopes: Array<"user">;
   config: SettingsAutomationConfigPayload;
   links?: Array<SettingsOperationalLinkPayload>;
+  revision?: string;
   runtime: SettingsAutomationRuntimePayload;
   scope: "user";
   section:
@@ -9491,6 +9500,7 @@ export type SettingsCmdPaletteResponse = {
   fallback_agent_enabled: boolean;
   personalization: boolean;
   profile?: string;
+  revision?: string;
   scope: "user" | "profile" | "workspace";
   section:
     | "general"
@@ -9644,6 +9654,7 @@ export type SettingsGeneralResponse = {
   available_scopes: Array<"user">;
   config: SettingsGeneralConfigPayload;
   config_paths: SettingsConfigPathsPayload;
+  revision?: string;
   runtime: SettingsDaemonRuntimePayload;
   scope: "user";
   section:
@@ -9819,6 +9830,7 @@ export type SettingsHooksExtensionsResponse = {
   config: SettingsExtensionsConfigPayload;
   hooks?: Array<SettingsHookItemPayload>;
   installed?: Array<SettingsInstalledExtensionPayload>;
+  revision?: string;
   scope: "user";
   section:
     | "general"
@@ -10088,6 +10100,7 @@ export type SettingsMarketplaceCatalogPayload = {
 export type SettingsMarketplaceResponse = {
   available_scopes: Array<"user">;
   config: SettingsMarketplaceCatalogPayload;
+  revision?: string;
   scope: "user";
   section:
     | "general"
@@ -10116,6 +10129,7 @@ export type SettingsObservabilityResponse = {
   available_scopes: Array<"user">;
   config: SettingsObservabilityConfigPayload;
   log_tail: SettingsLogTailCapabilityPayload;
+  revision?: string;
   runtime: SettingsObservabilityRuntimePayload;
   scope: "user";
   section:
@@ -10163,6 +10177,7 @@ export type SettingsPersonaResponse = {
   available_scopes: Array<"user" | "profile" | "workspace">;
   config: SettingsDefaultsPayload;
   profile?: string;
+  revision?: string;
   scope: "user" | "profile" | "workspace";
   section:
     | "general"
@@ -10326,6 +10341,7 @@ export type SettingsProviderUsageResponse = {
   available_scopes: Array<"user">;
   config: SettingsProviderUsagePayload;
   keychain_supported: boolean;
+  revision?: string;
   scope: "user";
   section:
     | "general"
@@ -10345,6 +10361,7 @@ export type SettingsProviderUsageResponse = {
 
 export type SettingsProviderUsageUpdateRequest = {
   config: SettingsProviderUsagePayload;
+  expected_revision?: string;
 };
 
 export type SettingsProviderWritePayload = {
@@ -10412,6 +10429,7 @@ export type SettingsRolesConfigPayload = {
 export type SettingsRolesResponse = {
   available_scopes: Array<"user" | "workspace">;
   config: SettingsRolesConfigPayload;
+  revision?: string;
   scope: "user" | "workspace";
   section:
     | "general"
@@ -10457,6 +10475,7 @@ export type SettingsShellMutationResponse = {
   profile?: string;
   restart_required?: boolean;
   restart_scope?: string;
+  revision?: string;
   scope?: "user" | "profile" | "workspace" | "agent";
   section?:
     | "general"
@@ -10499,6 +10518,7 @@ export type SettingsShellResponse = {
   available_scopes: Array<"user">;
   config: SettingsShellPayload;
   legacy_scope: SettingsShellLegacyScopePayload;
+  revision?: string;
   scope: "user";
   section:
     | "general"
@@ -10600,6 +10620,7 @@ export type SettingsSkillsMutationResponse = {
   profile?: string;
   restart_required?: boolean;
   restart_scope?: string;
+  revision?: string;
   runtime_available: boolean;
   scope: "user" | "profile" | "workspace" | "agent";
   section:
@@ -10647,6 +10668,7 @@ export type SettingsSkillsResponse = {
   inherits?: SettingsSkillSourceInheritancePayload | null;
   links?: Array<SettingsOperationalLinkPayload>;
   profile?: string;
+  revision?: string;
   runtime_available: boolean;
   scope: "user" | "profile" | "workspace" | "agent";
   section:
@@ -10954,6 +10976,8 @@ export type SettingsWindowManagerGapsPayload = {
 export type SettingsWindowManagerMutationError = {
   alias?: string;
   chord?: string;
+  code?: string;
+  current_revision?: string;
   error: string;
   message?: string;
   owner?: string;
@@ -10976,6 +11000,7 @@ export type SettingsWindowManagerMutationResponse = {
   };
   extension_defaults: Array<SettingsWindowManagerDefaultPayload>;
   global_shortcuts: Array<SettingsGlobalShortcutPayload>;
+  revision?: string;
   scope: "user" | "workspace";
   section:
     | "general"
@@ -11010,6 +11035,7 @@ export type SettingsWindowManagerResponse = {
   };
   extension_defaults: Array<SettingsWindowManagerDefaultPayload>;
   global_shortcuts: Array<SettingsGlobalShortcutPayload>;
+  revision?: string;
   scope: "user" | "workspace";
   section:
     | "general"
@@ -11387,6 +11413,8 @@ export type SubagentListPayload = {
 };
 
 export type SubagentPayload = {
+  archived_at: string | null;
+  attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
   created_at: string;
@@ -11425,6 +11453,10 @@ export type SubagentPullRequestPayload = {
   number: number;
   state: string;
   url: string;
+};
+
+export type SubagentRenameRequest = {
+  title: string;
 };
 
 export type SubagentRuntimePayload = {
@@ -12129,6 +12161,7 @@ export type TaskQueryErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;
@@ -13906,50 +13939,61 @@ export type UpdateSettingsAttentionPayload = {
 
 export type UpdateSettingsAttentionRequest = {
   config: UpdateSettingsAttentionPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsAutomationRequest = {
   config: SettingsAutomationConfigPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsCmdPaletteRequest = {
   aliases?: {
     [key: string]: string;
   } | null;
+  expected_revision?: string;
   fallback_agent_enabled?: boolean | null;
   personalization?: boolean | null;
 };
 
 export type UpdateSettingsGeneralRequest = {
   config: SettingsGeneralConfigPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsHooksExtensionsRequest = {
   config: SettingsExtensionsConfigPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsMarketplaceRequest = {
   config: SettingsMarketplaceCatalogPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsObservabilityRequest = {
   config: SettingsObservabilityConfigPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsPersonaRequest = {
   config: SettingsDefaultsPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsRolesRequest = {
   config: SettingsRolesConfigPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsShellRequest = {
   config: SettingsShellPayload;
+  expected_revision?: string;
 };
 
 export type UpdateSettingsSkillsRequest = {
   config?: SettingsSkillsConfigPayload;
+  expected_revision?: string;
   override?: SettingsSkillsOverridePayload | null;
 };
 
@@ -13958,6 +14002,7 @@ export type UpdateSettingsWindowManagerRequest = {
     [key: string]: string;
   } | null;
   config?: SettingsWindowManagerConfigPayload | null;
+  expected_revision?: string;
   global_shortcuts?: {
     [key: string]: string;
   } | null;
@@ -29439,6 +29484,10 @@ export type ListSessionsData = {
      */
     include_health?: boolean;
     /**
+     * Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.
+     */
+    include_ancestors?: boolean;
+    /**
      * Omit the exact catalog count for a bounded cursor read
      */
     skip_total?: boolean;
@@ -30946,6 +30995,10 @@ export type UpdateSettingsCmdPaletteErrors = {
    * Workspace not found
    */
   404: ErrorPayload;
+  /**
+   * Conflicting settings change
+   */
+  409: ErrorPayload;
   /**
    * Invalid settings payload
    */
@@ -41652,6 +41705,10 @@ export type ListWorkspaceSessionsData = {
      */
     include_health?: boolean;
     /**
+     * Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.
+     */
+    include_ancestors?: boolean;
+    /**
      * Omit the exact catalog count for a bounded cursor read
      */
     skip_total?: boolean;
@@ -42047,7 +42104,7 @@ export type ArchiveSessionData = {
      */
     processes?: "keep" | "terminate";
     /**
-     * Stop a live session through the normal stop path before archiving it; a failed stop leaves it unarchived
+     * Stop a live session before archiving it. A subagent must settle before archive. Its child must have no turn in flight.
      */
     stop?: boolean;
     /**
@@ -46355,6 +46412,10 @@ export type ListSessionSubagentsData = {
      */
     origin?: "delegated" | "provider_native";
     /**
+     * Archive filter. Defaults to include for archived parents and exclude otherwise.
+     */
+    archived?: "exclude" | "include" | "only";
+    /**
      * Comma-separated subagent statuses
      */
     status?: string;
@@ -46799,6 +46860,10 @@ export type UnarchiveSessionErrors = {
    */
   404: ErrorPayload;
   /**
+   * A parent archive or a session lifecycle transition prevents the restore
+   */
+  409: ErrorPayload;
+  /**
    * Internal server error
    */
   500: ErrorPayload;
@@ -47175,6 +47240,14 @@ export type DeleteSubagentData = {
   };
   query?: {
     /**
+     * Keep (default) or terminate attributed session processes
+     */
+    processes?: "keep" | "terminate";
+    /**
+     * Also delete descendants of the subagent's child session
+     */
+    with_children?: boolean;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -47196,7 +47269,7 @@ export type DeleteSubagentErrors = {
    */
   404: ErrorPayload;
   /**
-   * Subagent is provider-native and follows its parent turn
+   * Subagent cannot be deleted or process termination could not be verified
    */
   409: ErrorPayload;
   /**
@@ -47270,6 +47343,127 @@ export type GetSubagentResponses = {
 
 export type GetSubagentResponse = GetSubagentResponses[keyof GetSubagentResponses];
 
+export type RenameSubagentData = {
+  /**
+   * JSON request body
+   */
+  body: SubagentRenameRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Subagent id
+     */
+    subagent_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}";
+};
+
+export type RenameSubagentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Capability denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session or subagent not found
+   */
+  404: ErrorPayload;
+  /**
+   * Subagent lifecycle conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Subagents unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RenameSubagentError = RenameSubagentErrors[keyof RenameSubagentErrors];
+
+export type RenameSubagentResponses = {
+  /**
+   * Success
+   */
+  200: SubagentPayload;
+};
+
+export type RenameSubagentResponse = RenameSubagentResponses[keyof RenameSubagentResponses];
+
+export type ArchiveSubagentData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Subagent id
+     */
+    subagent_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive";
+};
+
+export type ArchiveSubagentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Capability denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session or subagent not found
+   */
+  404: ErrorPayload;
+  /**
+   * Subagent lifecycle conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Subagents unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ArchiveSubagentError = ArchiveSubagentErrors[keyof ArchiveSubagentErrors];
+
+export type ArchiveSubagentResponses = {
+  /**
+   * Success
+   */
+  200: SubagentPayload;
+};
+
+export type ArchiveSubagentResponse = ArchiveSubagentResponses[keyof ArchiveSubagentResponses];
+
 export type CancelSubagentData = {
   /**
    * JSON request body
@@ -47331,6 +47525,66 @@ export type CancelSubagentResponses = {
 };
 
 export type CancelSubagentResponse = CancelSubagentResponses[keyof CancelSubagentResponses];
+
+export type UnarchiveSubagentData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Subagent id
+     */
+    subagent_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive";
+};
+
+export type UnarchiveSubagentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Capability denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session or subagent not found
+   */
+  404: ErrorPayload;
+  /**
+   * Subagent lifecycle conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Subagents unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type UnarchiveSubagentError = UnarchiveSubagentErrors[keyof UnarchiveSubagentErrors];
+
+export type UnarchiveSubagentResponses = {
+  /**
+   * Success
+   */
+  200: SubagentPayload;
+};
+
+export type UnarchiveSubagentResponse =
+  UnarchiveSubagentResponses[keyof UnarchiveSubagentResponses];
 
 export type ListTerminalsData = {
   body?: never;

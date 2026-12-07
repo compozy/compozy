@@ -1,3 +1,23 @@
+## Outside-collaborator bug batch (#2154, #2147, #2139, #2135, #2134, #2125, #2091, #2087, #2086, #1969; Refs #1813, #2012)
+
+- **HTTP / UDS & OpenAPI contracts (additive only):**
+  - `GET /api/status/identity` (`daemon.os`) and `GET /api/status` (`daemon.os`) expose the daemon OS (`runtime.GOOS`) so native Windows browser and desktop clients resolve `C:\...` transcript file links instead of rendering `[blocked]` (#2154).
+  - Settings section `GET` responses (`revision`) and apply responses (`revision`) expose deterministic `sha256:...` revisions; all section update bodies (`PATCH`/`PUT`) accept optional `expected_revision` and return `409 Conflict` (`code: "settings_stale"`, `current_revision`) on concurrent-write mismatch (#2135). Omitting `expected_revision` remains accepted for one release with an HTTP `Warning` deprecation header (SD-013; scheduled for removal in `v0.10.0`).
+  - OpenAPI and generated Go/TypeScript SDKs co-ship via `make codegen`.
+- **Configuration, CLI, and native tools:**
+  - `[agents.heartbeat].triage_provider` (additive, empty by default) lets operators route read-only proactive checks to a supported provider without changing the main session provider, while keeping `agy` and `muse` fail-closed for native read-only triage (#2086).
+  - `compozy__config_*` exposes `agents.heartbeat.triage_provider`.
+  - Hosted MCP proxy defers non-core `compozy__*` builtins for `agy` routes (`--defer-builtins`) without altering `tools.hosted_mcp.tool_list_threshold`, keeping `compozy__subagent_delegate`, `compozy__skill_view`, `compozy__tool_search`, and core tools inside Antigravity's tool-definition budget (#1969), and daemon MCP approval/enablement/catalog updates immediately wake background MCP discovery (#1813).
+  - Automatic session provider default resolves cleanly using scoped vault/env/cwd readiness inputs instead of failing with `500` (#2125); global always-on instances resolve workspace context cleanly without `workspace.resolve.error` (#2087); Windows desktop bootstrap rejects stale unowned runtimes and prefers bundled runtime over stale npm-global binaries (#2134); Antigravity usage collector reports Gemini quota windows (#2139); Codex ACP elicitation suppresses spurious extra note cards and delivers answers cleanly (#2147); Linux AppImage installs hicolor icon and sets `BrowserWindow` icon (#2091).
+- **Compatibility, user state, and isolation:** no SQLite schema changes or destructive migrations; all user state, profiles, workspaces, and existing config files upgrade losslessly (SD-013). No hooks or extension SDK breaking changes.
+- **Web, docs, official skill, and QA:** Web Settings editors capture the base section revision at first edit and surface `settings_stale` conflicts with **Reload latest** and **Reapply changes** actions (including Layouts and Shortcuts); `packages/site/content/docs/configuration/config-toml.mdx`, `skills/compozy/references/{configuration,agent-definitions}.md`, and `docs/qa/scenarios/{APP-open-transcript-paths-in-editor,MS-web-settings-takeover-redesign,RT-agy-acp-provider}.md` are updated.
+
+## Composer agent switch — 2026-12-05
+
+- **Web:** the session window composer row starts with an agent picker over on-demand agents. Choosing another agent arms a switch; the next send calls the existing `POST …/continue` with that `agent_name` and the typed `message`, and the child replaces the source in the same window. The source is never mutated (continue/fork ADR-001). `/side` keeps first claim on the composer submit. Remote computers, always-on mains, archived and non-user sessions get no picker.
+- **Native tools / CLI / HTTP / UDS / hooks / config / extension SDKs:** no change. The feature reuses the continue route, its DTO and its idempotency receipts; `compozy__session_continue` stays the agent surface.
+- **Workspace isolation and data:** no change. The agent catalog read uses the window's workspace and profile scope; the child is created by the daemon's continue path.
+- **Docs, QA and official skill:** `sessions/index.mdx` gains "Switch agents from the composer"; `COPY.md` §Session Continue & Fork Terms names the strings; `ET-web-session-continue` step 16 covers the journey. `skills/compozy/` is unchanged: agents already continue sessions through `compozy__session_continue`.
 ## Deep backend & frontend performance follow-up (GH-2142)
 
 - **SQLite and storage:** per-`driver.Conn` bounded LRU prepared-statement cache for `globaldb` and `sessiondb`, tuned SQLite `cache_size`/`mmap_size`, and additive lossless migration `00236_schema.sql` adding six read indexes (`sessions`, `session_input_admission`, `tasks`). No table columns or data shapes change; rollback/upgrade remains lossless (SD-013).

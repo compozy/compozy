@@ -123,6 +123,13 @@ func (c *mcpCatalogRefresh) signal() {
 	}
 }
 
+// SignalCatalogRefresh wakes the background catalog refresh worker immediately.
+func (p *MCPProvider) SignalCatalogRefresh() {
+	if p != nil && p.catalog != nil {
+		p.catalog.signal()
+	}
+}
+
 func (c *mcpCatalogRefresh) sourceChanged(ctx context.Context, source SourceRef, reason ReasonCode) {
 	if reason != "" && c.logger != nil {
 		c.logger.WarnContext(ctx, "mcp: catalog discovery failed",

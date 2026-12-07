@@ -211,12 +211,14 @@ describe("bootstrap event parser", () => {
       status: "started",
       message: "The CompozyOS runtime is starting.",
       attempt: 1,
+      runtime_path: "/home/user/.compozy/bin/compozy",
       readiness: { phase: "serving", step: "resumeBootInterruptedSessions" },
     };
     const event = parseBootstrapEvent(JSON.stringify(serving));
     if (!event) throw new Error("expected a lifecycle event");
     expect(bootstrapLogRecord(event, "boot-1", new Date("2026-11-12T12:00:00Z"))).toMatchObject({
       phase: "start",
+      runtime_path: "/home/user/.compozy/bin/compozy",
       readiness: { phase: "serving", step: "resumeBootInterruptedSessions" },
     });
     // A lifecycle phase this app does not know yet is still a valid event.

@@ -241,9 +241,25 @@ Apply the observation after deletion. Verify that child activity stays stopped, 
 counts no resumed work for that child, and its urgency rank reflects the settled outcome.
 `TestGlobalDBSubagentStateUpdates` owns this schedule with real SQLite.
 
-Roster-removal failure follow-up: if child deletion commits but removing the retained delegation
-fails or reaches its cleanup deadline, the row stays terminal and its ordinary result remains
-deliverable with its final retained-checkout facts. A later roster-delete retry removes it
-successfully. `TestSubagentDelete` owns this failure-boundary coverage; its context-checking store
-fake verifies reconciliation has a fresh cleanup lifetime even when observing checkout facts
-exhausts its separate deadline. Final-head CI remains the execution authority for this change.
+If deletion fails, confirm the roster row still names the child session.
+Retry through the same roster route. Confirm the child history and roster row disappear together.
+`TestSubagentDelete` covers retry after process cleanup fails.
+
+## Subagent lifecycle actions
+
+1. Rename a delegated subagent through the roster route. Confirm the child session name changes.
+2. Rename through the child session route. Confirm the roster title changes.
+3. Check that blank titles and titles longer than 64 characters fail. Confirm both titles stay the same.
+4. Mark a child as seen through its session route. Confirm its roster no longer reports `attention_dismissible`.
+5. Run CLI cancel, delete, archive, and unarchive with a missing ID between valid IDs. Use `-o json`.
+6. Confirm three receipts in argument order, exit status 1, and success for both valid IDs.
+7. Run native rename, archive, unarchive, and delete against your own delegated subagent.
+8. Attempt each native action from a different parent. Confirm the tools return `subagent_not_found`.
+9. Run the mutation routes on a provider-native row. Confirm each action returns its corresponding 409 refusal.
+10. Delete a delegated subagent with a descendant via HTTP and UDS. Pass `with_children=true&processes=terminate`.
+11. Confirm both sessions disappear and their session-owned processes terminate. Confirm the roster row disappears.
+12. Repeat with `--with-children --keep-processes` in the CLI. Confirm the processes remain available.
+13. Repeat with `with_children: true` and `processes: "keep"` in `compozy__subagent_delete`.
+
+See [Independent subagent archive](RT-session-archive-catalog.md#independent-subagent-archive)
+for archive eligibility, filters, and pending delivery. The manual walk is pending.

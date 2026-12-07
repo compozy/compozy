@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	burnttoml "github.com/BurntSushi/toml"
@@ -287,6 +288,9 @@ func (o soulOverlay) Apply(dst *SoulConfig) {
 
 func (o heartbeatOverlay) Apply(dst *HeartbeatConfig) {
 	o.Sources.Apply(&dst.Sources)
+	if o.TriageProvider != nil {
+		dst.TriageProvider = strings.TrimSpace(*o.TriageProvider)
+	}
 	if o.TriageModels != nil {
 		dst.TriageModels = maps.Clone(o.TriageModels)
 	}

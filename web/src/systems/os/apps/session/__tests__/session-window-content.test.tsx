@@ -76,6 +76,7 @@ vi.mock("../use-session-window-controller", async () => {
   return {
     useSessionWindowController: ({ sessionId }: { sessionId: string }) => ({
       alwaysOnMain: mocks.alwaysOnMain,
+      alwaysOnMainKnown: true,
       clearDialog: { open: false },
       commandCatalog: [],
       commandCatalogStatus: "ready",

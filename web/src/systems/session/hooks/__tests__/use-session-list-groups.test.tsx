@@ -303,6 +303,32 @@ describe("useSessionListGroups", () => {
     );
   });
 
+  // Invariant: the Archived shelf lists archived subagent sessions, since an active parent's
+  // subagent list hides them; the active shelf keeps them out. Owner: the list's population.
+  it("Should widen subagent sessions on the Archived shelf only", async () => {
+    vi.mocked(fetchSessionFacets).mockResolvedValue(facetsResponse());
+    const { rerender } = renderHook(
+      ({ shelf }: { shelf: SessionListGroupsInput["shelf"] }) =>
+        useSessionListGroups(groupsInput({ shelf })),
+      { wrapper, initialProps: { shelf: "active" } }
+    );
+    rerender({ shelf: "archive" });
+    await waitFor(() =>
+      expect(fetchSessionFacets).toHaveBeenCalledWith(
+        expect.objectContaining({ archive: "only", subagents: "include" }),
+        expect.any(AbortSignal)
+      )
+    );
+    expect(fetchSessionFacets).toHaveBeenCalledWith(
+      expect.not.objectContaining({ archive: "only" }),
+      expect.any(AbortSignal)
+    );
+    for (const [filters] of vi.mocked(fetchSessionFacets).mock.calls) {
+      expect(filters).toBeDefined();
+      expect(filters!.subagents).toBe(filters!.archive === "only" ? "include" : "exclude");
+    }
+  });
+
   it("Should count automation runs only while a search or the window's filter shows them", async () => {
     vi.mocked(fetchSessionFacets).mockResolvedValue(facetsResponse());
     const { rerender } = renderHook(

@@ -202,3 +202,7 @@ WHERE sessions.id = sqlc.arg(id)
       AND w.profile_id = sessions.profile_id
       AND (w.state = 'ready' OR sqlc.arg(recover_accepted) = 1)
   ));
+
+-- name: SetSubagentSessionName :execrows
+UPDATE sessions SET name = sqlc.arg(name), updated_at = MAX(updated_at, sqlc.arg(now))
+WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND spawn_role = 'subagent';

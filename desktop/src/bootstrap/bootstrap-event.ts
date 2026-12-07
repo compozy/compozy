@@ -55,6 +55,8 @@ export interface BootstrapEvent {
    * instead of spending a start attempt.
    */
   readonly wait?: { readonly reason: string; readonly owner_pid?: number };
+  /** Resolved binary path selected by bootstrap for start diagnostics. */
+  readonly runtime_path?: string;
   readonly daemon?: {
     readonly origin: string;
     readonly version: string;
@@ -215,6 +217,12 @@ export function parseBootstrapEvent(line: string): BootstrapEvent | null {
   if (record.classification !== undefined && typeof record.classification !== "string") return null;
   if (record.readiness !== undefined && !validReadiness(record.readiness)) return null;
   if (record.wait !== undefined && !validWait(record.wait)) return null;
+  if (
+    record.runtime_path !== undefined &&
+    (typeof record.runtime_path !== "string" || record.runtime_path.trim() === "")
+  ) {
+    return null;
+  }
   if (record.daemon !== undefined) {
     if (!record.daemon || typeof record.daemon !== "object") return null;
     const daemon = record.daemon as Record<string, unknown>;
@@ -250,6 +258,7 @@ export function bootstrapLogRecord(
     ...(event.pct === undefined ? {} : { pct: event.pct }),
     ...(event.readiness ? { readiness: event.readiness } : {}),
     ...(event.wait ? { wait: event.wait } : {}),
+    ...(event.runtime_path ? { runtime_path: event.runtime_path } : {}),
     ...(event.daemon ? { daemon: event.daemon } : {}),
   };
 }

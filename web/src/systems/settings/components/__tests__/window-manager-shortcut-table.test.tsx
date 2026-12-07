@@ -50,7 +50,7 @@ function ShortcutSurface({
   section?: ReturnType<typeof sectionFrom>;
   workspaceId?: string;
 }) {
-  const mutations = useWindowManagerBindingMutations(workspaceId);
+  const mutations = useWindowManagerBindingMutations(workspaceId, undefined, section.revision);
   const recorder = useWindowManagerShortcutRecorder(section, mutations);
   const globalRecorder = useGlobalShortcutRecorder(section, mutations);
   const aliases = useWindowManagerAliasEditor(
@@ -509,5 +509,48 @@ describe("WindowManagerShortcutTable", () => {
     );
     expect(client.getQueryData(windowManagerKeys.config("workspace:beta"))).toBeUndefined();
     expect(screen.queryByText("Settings saved and applied.")).not.toBeInTheDocument();
+  });
+
+  it("Should keep the conflict base revision when overwriting after another tab refreshed shortcuts", async () => {
+    const initial = sectionFrom(wire => {
+      wire.revision = "sha256:rev-1";
+    });
+    const refreshed = sectionFrom(wire => {
+      wire.revision = "sha256:rev-2";
+      wire.config.shortcuts = {
+        ...wire.config.shortcuts,
+        "window.close": ["meta+shift+KeyW"],
+      };
+    });
+    updateWindowManagerBindingsMock().mockRejectedValueOnce(
+      new WindowManagerSettingsError(
+        "Shortcut conflict",
+        409,
+        "shortcut_conflict",
+        "session.new",
+        "meta+KeyN"
+      )
+    );
+    const user = userEvent.setup();
+    const view = renderTable(initial);
+
+    await user.click(screen.getByTestId("shortcut-recorder-ext.notes.capture"));
+    await user.keyboard("{Meta>}n{/Meta}");
+
+    const conflict = await screen.findByTestId("shortcut-conflict-ext.notes.capture");
+    expect(updateWindowManagerBindingsMock()).toHaveBeenCalledTimes(1);
+    expect(updateWindowManagerBindingsMock().mock.calls[0]?.[0]).toMatchObject({
+      expectedRevision: "sha256:rev-1",
+    });
+
+    // Another tab changes an unrelated shortcut and this tab refreshes to rev-2 before Overwrite.
+    view.showSection(refreshed);
+    await user.click(within(conflict).getByRole("button", { name: "Overwrite" }));
+
+    await waitFor(() => expect(updateWindowManagerBindingsMock()).toHaveBeenCalledTimes(2));
+    expect(updateWindowManagerBindingsMock().mock.calls[1]?.[0]).toMatchObject({
+      overwrite: true,
+      expectedRevision: "sha256:rev-1",
+    });
   });
 });

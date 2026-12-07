@@ -989,4 +989,34 @@ describe("SubagentDeleteDialog", () => {
     );
     expect(screen.getByTestId("subagent-delete-dialog")).toBeVisible();
   });
+
+  // Invariant: a failed row past the five-row preview stays listed with its title and error, so
+  // the operator sees what failed before Retry; only rows not shown count as "and N more".
+  it("Should list a failed row past the preview with its error", () => {
+    const rows = Array.from({ length: 8 }, (_, index) => ({
+      key: `row-${index}`,
+      subagent: subagent({ id: `sub-${index}`, title: `Subagent ${index}` }),
+      result:
+        index === 6
+          ? { id: `row-${index}`, status: "failed" as const, error: "Subagent is busy" }
+          : { id: `row-${index}`, status: "done" as const },
+    }));
+    render(
+      <SubagentDeleteDialog
+        open
+        subagent={rows[0]!.subagent}
+        rows={rows}
+        isDeleting={false}
+        failure="1 couldn't be deleted. They stay selected."
+        onOpenChange={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    );
+
+    const list = screen.getByTestId("subagent-delete-dialog-rows");
+    expect(list).toHaveTextContent("Subagent 6");
+    expect(list).toHaveTextContent("Couldn't delete: Subagent is busy");
+    expect(list).not.toHaveTextContent("Subagent 5");
+    expect(list).toHaveTextContent("and 2 more");
+  });
 });

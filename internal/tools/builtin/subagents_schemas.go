@@ -232,3 +232,121 @@ const subagentCancelInputSchema = `{
   ],
   "additionalProperties": false
 }`
+
+const subagentDeleteInputSchema = `{
+  "type": "object",
+  "properties": {
+    "subagent_id": {"type": "string", "minLength": 1},
+    "workspace": {"type": "string"},
+    "with_children": {"type": "boolean", "description": "Also delete descendants of the child session."},
+    "processes": {
+      "type": "string",
+      "enum": ["keep", "terminate"],
+      "description": "Keep or terminate session-owned processes. Defaults to keep."
+    }
+  },
+  "required": ["subagent_id"],
+  "additionalProperties": false
+}`
+
+const subagentMutationInputSchema = `{
+  "type":"object",
+  "properties":{"subagent_id":{"type":"string","minLength":1},"workspace":{"type":"string"}},
+  "required":["subagent_id"],
+  "additionalProperties":false
+}`
+
+const subagentRenameInputSchema = `{
+  "type": "object",
+  "properties": {
+    "subagent_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspace": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "subagent_id",
+    "title"
+  ],
+  "additionalProperties": false
+}`
+
+const subagentMutationOutputSchema = `{
+  "type": "object",
+  "oneOf": [
+    {
+      "properties": {
+        "subagent_id": {
+          "type": "string"
+        },
+        "deleted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "subagent_id",
+        "deleted"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "subagent_id": {
+          "type": "string"
+        },
+        "child_session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "archived_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "subagent_id",
+        "child_session_id",
+        "title",
+        "archived_at"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ]
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}`

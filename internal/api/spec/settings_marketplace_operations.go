@@ -29,7 +29,12 @@ func updateSettingsMarketplaceOperation() OperationSpec {
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		RequestBody: contract.UpdateSettingsMarketplaceRequest{},
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "Applied settings", Body: contract.SettingsApplyResponse{}},
+			{
+				Status:      200,
+				Description: "Applied settings",
+				Body:        contract.SettingsApplyResponse{},
+				Headers:     settingsRevisionDeprecationHeaders(),
+			},
 			{Status: 400, Description: specInvalidSettingsPayloadDescription, Body: contract.ErrorPayload{}},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: specConflictingSettingsChangeDescription, Body: contract.ErrorPayload{}},

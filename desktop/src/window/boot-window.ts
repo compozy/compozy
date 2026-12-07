@@ -1,6 +1,7 @@
 import { BrowserWindow } from "electron";
 
 import type { ShellSnapshot } from "../state/app-state";
+import { linuxWindowIcon } from "./product-window-chrome";
 import { presentWindow, type WindowPresentation } from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
 
@@ -25,6 +26,7 @@ export class BootWindow {
     pagePath: string;
     snapshot?: ShellSnapshot;
     preloadPath: string;
+    iconPath?: string;
     presentation: WindowPresentation;
     theme: Pick<WindowTheme, "backgroundColor" | "track">;
     onError: (error: Error) => void;
@@ -37,6 +39,7 @@ export class BootWindow {
       minWidth: BOOT_WINDOW_MINIMUM.width,
       minHeight: BOOT_WINDOW_MINIMUM.height,
       ...bootWindowChrome(process.platform),
+      ...linuxWindowIcon(process.platform, options.iconPath),
       show: false,
       title: "CompozyOS",
       backgroundColor: options.theme.backgroundColor("canvas"),

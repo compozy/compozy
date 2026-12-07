@@ -270,6 +270,7 @@ export type ErrorPayload = {
   client_message_id?: string;
   code?: string;
   config_path?: string;
+  current_revision?: string;
   current_turn_id?: string;
   details?: {
     [key: string]: string;
@@ -792,6 +793,8 @@ export type SettingsLogTailEventPayload = {
 };
 
 export type SubagentPayload = {
+  archived_at: string | null;
+  attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
   created_at: string;

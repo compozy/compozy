@@ -326,6 +326,49 @@ func TestProviderAuthStatusDiagnostics(t *testing.T) {
 			t.Fatalf("auth status resolver calls = %d, want %d", got, want)
 		}
 	})
+
+	t.Run(
+		"Should report an invalid isolated provider directory on that row without hiding other providers",
+		func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			homePaths := testHomePaths(t)
+			writeFile(t, homePaths.ConfigFile, baseSettingsConfig()+
+				"\n[providers.broken-isolated]\n"+
+				"command = \"broken-agent acp\"\n"+
+				"auth_mode = \"native_cli\"\n"+
+				"home_policy = \"isolated\"\n")
+			providerHome := filepath.Join(homePaths.HomeDir, "providers", "broken-isolated")
+			if err := os.MkdirAll(providerHome, 0o700); err != nil {
+				t.Fatalf("os.MkdirAll(providerHome) error = %v", err)
+			}
+			outsideTarget := filepath.Join(t.TempDir(), "outside")
+			if err := os.Mkdir(outsideTarget, 0o755); err != nil {
+				t.Fatalf("os.Mkdir(outsideTarget) error = %v", err)
+			}
+			if err := os.Symlink(outsideTarget, filepath.Join(providerHome, ".cache")); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+
+			service := testService(t, homePaths, Dependencies{})
+			envelope, err := service.ListCollection(ctx, CollectionRequest{Collection: CollectionProviders})
+			if err != nil {
+				t.Fatalf("ListCollection(providers) error = %v, want per-row diagnostic", err)
+			}
+			_ = mustFindProviderItem(t, envelope.Providers, "claude")
+			broken := mustFindProviderItem(t, envelope.Providers, "broken-isolated")
+			if got, want := broken.AuthStatus.State, "unknown"; got != want {
+				t.Fatalf("broken.AuthStatus.State = %q, want %q", got, want)
+			}
+			if got, want := broken.AuthStatus.Code, diagcontract.CodeProviderClassificationUnknown; got != want {
+				t.Fatalf("broken.AuthStatus.Code = %q, want %q", got, want)
+			}
+			if !strings.Contains(broken.AuthStatus.Message, "symlink") {
+				t.Fatalf("broken.AuthStatus.Message = %q, want symlink diagnostic", broken.AuthStatus.Message)
+			}
+		},
+	)
 }
 
 func assertPathMissing(t *testing.T, path string) {

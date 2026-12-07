@@ -46,6 +46,7 @@ type DaemonStatusPayload struct {
 	HTTPHost       string               `json:"http_host"`
 	HTTPPort       int                  `json:"http_port"`
 	UserHomeDir    string               `json:"user_home_dir"`
+	OS             string               `json:"os,omitempty"`
 	ActiveSessions int                  `json:"active_sessions"`
 	TotalSessions  int                  `json:"total_sessions"`
 	Version        string               `json:"version,omitempty"`

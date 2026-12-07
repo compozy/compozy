@@ -9,6 +9,7 @@ type ErrorPayload struct {
 	Error           string                    `json:"error"`
 	Code            string                    `json:"code,omitempty"`
 	CurrentTurnID   string                    `json:"current_turn_id,omitempty"`
+	CurrentRevision string                    `json:"current_revision,omitempty"`
 	Details         map[string]string         `json:"details,omitempty"`
 	Diagnostic      *DiagnosticItem           `json:"diagnostic,omitzero"`
 	ConfigPath      string                    `json:"config_path,omitempty"`
