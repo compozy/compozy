@@ -19,6 +19,24 @@ import (
 func TestClassifyProviderAuth(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name, text string
+		limited    bool
+	}{
+		{"Should classify quota exhausted", "quota exhausted", true},
+		{"Should classify quota reached", "quota reached", true},
+		{"Should classify structured quota exhaustion", `{"reason":"QUOTA_EXHAUSTED"}`, true},
+		{"Should not classify generic resource exhaustion as quota", "RESOURCE_EXHAUSTED: memory allocation failed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := ClassifyProbeResult(nativeProvider(), ProbeOutcome{ExitCode: 1, Stderr: tc.text}, presentEnv())
+			if (got.State == ProviderAuthStateRateLimited) != tc.limited {
+				t.Fatalf("classification = %+v", got)
+			}
+		})
+	}
+
 	t.Run("Should return authenticated when status probe succeeds", func(t *testing.T) {
 		t.Parallel()
 

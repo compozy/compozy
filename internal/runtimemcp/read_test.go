@@ -90,6 +90,42 @@ func serverFor(t *testing.T, group Snapshot, name string) Server {
 
 func TestRuntimeDecoders(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct{ name, data string }{
+		{"Should accept an empty Antigravity config", ""},
+		{"Should accept a whitespace Antigravity config", " \n\t "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := fixtureContext(t)
+			putFile(t, filepath.Join(c.Home, ".gemini", "config", "mcp_config.json"), tc.data)
+			snapshot := groupFor(t, c, "agy")
+			if snapshot.ReadState != "ok" || len(snapshot.Servers) != 0 {
+				t.Fatalf("unexpected snapshot: %+v", snapshot)
+			}
+		})
+	}
+	t.Run("Should resolve and copy an Antigravity serverUrl", func(t *testing.T) {
+		t.Parallel()
+		c := fixtureContext(t)
+		putFile(t, filepath.Join(c.Home, ".gemini", "config", "mcp_config.json"), `{"mcpServers":{"remote":{"serverUrl":"https://example.test/mcp"}}}`)
+		snapshot := groupFor(t, c, "agy")
+		server := serverFor(t, snapshot, "remote")
+		if snapshot.ReadState != "ok" || server.Transport != "http" || server.Target != "example.test" || !server.Copyable {
+			t.Fatalf("unexpected snapshot: %+v", snapshot)
+		}
+		resolved, err := (Reader{}).Resolve(t.Context(), Request{Context: c, Runtime: "agy"}, "remote", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copied, err := resolved.CopyDefinition()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if copied.URL != "https://example.test/mcp" {
+			t.Fatalf("URL = %q", copied.URL)
+		}
+	})
+
 	// Invariant: native files produce effective, secret-free runtime rows. Owner: runtimemcp; canonical suite: read_test.go.
 	t.Run("Should read Claude user local approval and disabled scopes UT-040 UT-041 UT-042 UT-043", func(t *testing.T) {
 		t.Parallel()

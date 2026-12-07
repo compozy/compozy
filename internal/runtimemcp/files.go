@@ -1,6 +1,7 @@
 package runtimemcp
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json/v2"
 	"errors"
@@ -36,6 +37,9 @@ func (r *reader) load(path string) (any, bool) {
 	if err != nil {
 		r.failure = "Couldn't read " + r.label(path) + ": file unavailable or exceeds 8 MiB"
 		return nil, false
+	}
+	if path == filepath.Join(r.context.Home, ".gemini", "config", "mcp_config.json") && len(bytes.TrimSpace(data)) == 0 {
+		return object{}, true
 	}
 	var value any
 	if strings.HasSuffix(path, ".toml") {
