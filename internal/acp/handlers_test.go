@@ -290,7 +290,7 @@ func TestAgyEditLocationUpdates(t *testing.T) {
 		name  string
 		input string
 	}{
-		{"Should project the first edit location without earlier input", ""},
+		{"Should leave the input empty for a first location-only announcement", ""},
 		{"Should preserve earlier edit arguments during location-only progress",
 			`{"Path":"source.go","Target":"before","Replacement":"after"}`},
 	} {
@@ -320,21 +320,9 @@ func TestAgyEditLocationUpdates(t *testing.T) {
 				`{"sessionUpdate":%q,"toolCallId":"edit","kind":"edit","title":"File source.go","status":"in_progress","locations":[{"path":"source.go","line":7}]}`,
 				updateType,
 			))
-			if test.input != "" {
-				if len(event.ToolInput()) != 0 {
-					t.Fatalf("location update replaces retained arguments: %s", event.ToolInput())
-				}
-				return
-			}
-			var input struct {
-				Path string `json:"file_path"`
-				Line int    `json:"line"`
-			}
-			if err := json.Unmarshal(event.ToolInput(), &input); err != nil {
-				t.Fatal(err)
-			}
-			if input.Path != "source.go" || input.Line != 7 {
-				t.Fatalf("initial location input = %+v", input)
+			// Complete arguments populate an empty input later; a provisional one would block them.
+			if len(event.ToolInput()) != 0 {
+				t.Fatalf("location-only update carries presentation input: %s", event.ToolInput())
 			}
 		})
 	}
