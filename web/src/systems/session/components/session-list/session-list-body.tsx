@@ -132,7 +132,7 @@ function SessionListSectionsBody(props: SessionListSingleBodyProps) {
     <div
       className={singleBodyScrollClass(embedded)}
       data-session-list-scroll={embedded ? undefined : true}
-      aria-busy={view.catalog?.paging || undefined}
+      aria-busy={view.catalog?.placeholder || undefined}
     >
       {pinnedSection}
       <SessionListSections
@@ -150,7 +150,7 @@ function SessionListSectionsBody(props: SessionListSingleBodyProps) {
         onThreadBranchChange={props.onThreadBranchChange}
         onToggleFolder={folders.toggleFolder}
         onSelectSession={session => {
-          if (view.partitions || !view.catalog?.paging) props.onSelectSession(session);
+          if (view.partitions || !view.catalog?.placeholder) props.onSelectSession(session);
         }}
         onNewSessionInFolder={folderId => props.onNewSession({ folderId })}
         onFolderDialog={folders.setDialog}
@@ -175,7 +175,7 @@ function SessionListFlatBody(props: SessionListSingleBodyProps) {
     <div
       className={singleBodyScrollClass(embedded)}
       data-session-list-scroll={embedded ? undefined : true}
-      aria-busy={view.catalog?.paging || undefined}
+      aria-busy={view.catalog?.placeholder || undefined}
     >
       {pinnedSection}
       <SessionListBadgeContext value={view.badgeOf}>
@@ -187,7 +187,7 @@ function SessionListFlatBody(props: SessionListSingleBodyProps) {
           ownerOf={ownerOf}
           onThreadBranchChange={props.onThreadBranchChange}
           onSelectSession={session => {
-            if (!view.catalog?.paging) props.onSelectSession(session);
+            if (!view.catalog?.placeholder) props.onSelectSession(session);
           }}
           selection={readOnly ? undefined : rowSelection}
           readOnly={readOnly}

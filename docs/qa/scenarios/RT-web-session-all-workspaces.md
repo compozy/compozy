@@ -4,7 +4,7 @@ area: RT
 title: Browse sessions across every workspace without losing healthy groups
 persona: Théo
 journey: J-respond-to-agent-attention
-expected: The Sessions catalog offers one globe toggle — this workspace or every workspace. Both scopes expose bounded pages with explicit previous/next navigation and server search across history. Workspace groups show exact population counts, isolate one workspace's page failure, join and remove workspaces live, persist globally through `shell.sessions.scope`, and open a foreign session in its owner workspace.
+expected: The Sessions catalog offers one globe toggle — this workspace or every workspace. Both scopes expose bounded pages with accumulating Load more continuation and server search across history. Workspace groups show exact population counts, isolate one workspace's page failure, join and remove workspaces live, persist globally through `shell.sessions.scope`, and open a foreign session in its owner workspace.
 entry_points: web Sessions dock item; web session-window sidebar
 qa_status: skipped
 bug_ids:

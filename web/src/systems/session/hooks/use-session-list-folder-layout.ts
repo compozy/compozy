@@ -72,8 +72,7 @@ export function useSessionListFolderLayout(
     view.shelf === "active" &&
     !filtering &&
     !view.worktreeId &&
-    (view.partitions !== undefined ||
-      (!view.catalog?.previous && !view.catalog?.next && !view.catalog?.paging));
+    (view.partitions !== undefined || (!view.catalog?.hasMore && !view.catalog?.paging));
   const dnd = useSessionListDnd(layout, {
     manual: view.sort === "manual",
     reorderable: orderable,
