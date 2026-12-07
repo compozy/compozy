@@ -2,9 +2,17 @@
 package sshsetup
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
+	"maps"
 	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/cloudclient"
@@ -103,6 +111,161 @@ var (
 
 func failure(status int, code, message string) *Failure {
 	return &Failure{HTTPStatus: status, Code: code, Message: message}
+}
+
+const (
+	detailStep     = "step"
+	detailCause    = "cause"
+	detailExitCode = "exit_code"
+	detailLastLine = "last_line"
+)
+
+var ansiCSI = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
+
+func interruptedSSH(result commandResult, err error) *Failure {
+	lastLine := lastOutputLine(result.stderr)
+	details := make(map[string]string)
+	if result.code != 0 {
+		details[detailExitCode] = strconv.Itoa(result.code)
+	}
+	if lastLine != "" {
+		details[detailLastLine] = lastLine
+	}
+	cause := sshFailureCause(result.code, lastLine, err)
+	if cause != "" {
+		details[detailCause] = cause
+	}
+	return interruptedFailure(cause, details)
+}
+
+func interruptedCause(cause string) *Failure {
+	cause = sanitizeOutputLine(cause)
+	if cause == "" {
+		return errInterrupted
+	}
+	return interruptedFailure(cause, map[string]string{detailCause: cause})
+}
+
+func interruptedOutput(cause string, result commandResult) *Failure {
+	lastLine := cmp.Or(lastOutputLine(result.stderr), lastOutputLine(result.stdout))
+	details := map[string]string{detailCause: cause}
+	if lastLine != "" {
+		details[detailLastLine] = lastLine
+		cause = cause + ": " + lastLine
+		details[detailCause] = cause
+	}
+	return interruptedFailure(cause, details)
+}
+
+func interruptedFailure(cause string, details map[string]string) *Failure {
+	out := failure(http.StatusServiceUnavailable, errInterrupted.Code, errInterrupted.Message)
+	if trimmed := strings.TrimRight(cause, "."); trimmed != "" {
+		out.Message = fmt.Sprintf("SSH setup was interrupted: %s. Retry to resume.", trimmed)
+	}
+	if len(details) != 0 {
+		out.Details = details
+	}
+	return out
+}
+
+func withSetupStep(step string, fault *Failure) *Failure {
+	if fault == nil {
+		fault = errInterrupted
+	}
+	out := *fault
+	out.Step = cmp.Or(out.Step, step)
+	if len(fault.Details) != 0 {
+		out.Details = maps.Clone(fault.Details)
+	}
+	if out.Step != "" {
+		if out.Details == nil {
+			out.Details = make(map[string]string, 1)
+		}
+		out.Details[detailStep] = out.Step
+	}
+	if out.Code == errInterrupted.Code && out.Step != "" {
+		if cause := strings.TrimRight(out.Details[detailCause], "."); cause != "" {
+			out.Message = fmt.Sprintf("SSH setup failed during %s: %s. Retry to resume.", out.Step, cause)
+		} else {
+			out.Message = fmt.Sprintf("SSH setup was interrupted during %s. Retry to resume.", out.Step)
+		}
+	}
+	return &out
+}
+
+func sshFailureCause(code int, lastLine string, err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "SSH command timed out"
+	case code != 0 && lastLine != "":
+		return fmt.Sprintf("SSH command exited with status %d: %s", code, lastLine)
+	case lastLine != "":
+		return lastLine
+	case code != 0:
+		return fmt.Sprintf("SSH command exited with status %d", code)
+	case err != nil && !errors.Is(err, context.Canceled):
+		return sanitizeOutputLine(err.Error())
+	default:
+		return ""
+	}
+}
+
+func lastOutputLine(raw []byte) string {
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	var lines []string
+	for line := range strings.SplitSeq(text, "\n") {
+		if clean := sanitizeOutputLine(line); clean != "" {
+			lines = append(lines, clean)
+		}
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		if isCaretLine(lines[i]) {
+			if i >= 2 {
+				i-- // Skip the underlined source line above the caret marker.
+			}
+			continue
+		}
+		return lines[i]
+	}
+	return ""
+}
+
+func sanitizeOutputLine(line string) string {
+	line = ansiCSI.ReplaceAllString(line, "")
+	var b strings.Builder
+	b.Grow(len(line))
+	for _, r := range line {
+		switch {
+		case r == '\t':
+			b.WriteByte(' ')
+		case r < 0x20 || r == 0x7f:
+			continue
+		default:
+			b.WriteRune(r)
+		}
+	}
+	clean := strings.TrimSpace(b.String())
+	const maxRunes = 240
+	if utf8.RuneCountInString(clean) > maxRunes {
+		runes := []rune(clean)
+		return strings.TrimSpace(string(runes[:maxRunes-3])) + "..."
+	}
+	return clean
+}
+
+func isCaretLine(line string) bool {
+	hasCaret := false
+	for _, r := range line {
+		switch r {
+		case '^', '~':
+			hasCaret = true
+		case ' ', '\t':
+		default:
+			return false
+		}
+	}
+	return hasCaret
 }
 
 type Accounts interface {

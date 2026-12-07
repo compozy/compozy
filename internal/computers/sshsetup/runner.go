@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,7 +90,7 @@ func (m *Manager) runStep(job *setupRun, t target, manifest releaseManifest) err
 		}
 		return m.advance(job, StepDone)
 	default:
-		return errInterrupted
+		return interruptedCause("unknown setup step " + job.row.Step)
 	}
 }
 
@@ -213,13 +215,25 @@ func (m *Manager) installService(job *setupRun, t target, manifest releaseManife
 		case result.code == 0 || result.code == 255:
 			return sshFailure(t, result, err)
 		default:
-			return failure(http.StatusUnprocessableEntity, "service_install_failed",
+			out := failure(http.StatusUnprocessableEntity, "service_install_failed",
 				"The host could not install the user service. Run 'compozy service install' on the host for details.")
+			if lastLine := lastOutputLine(result.stderr); lastLine != "" {
+				out.Details = map[string]string{
+					detailLastLine: lastLine,
+					detailExitCode: strconv.Itoa(result.code),
+				}
+				out.Message = fmt.Sprintf(
+					"The host could not install the user service (%s). "+
+						"Run 'compozy service install' on the host for details.",
+					strings.TrimRight(lastLine, "."),
+				)
+			}
+			return out
 		}
 	}
 	var status service.Result
 	if err := json.Unmarshal(result.stdout, &status); err != nil {
-		return errInterrupted
+		return interruptedOutput("service install returned invalid output", result)
 	}
 	if status.Warning == service.NoManager {
 		return failure(http.StatusUnprocessableEntity, service.NoManager,
@@ -257,6 +271,14 @@ func describeFailure(err error) *Failure {
 	}
 	if fault, ok := errors.AsType[*cloudclient.Failure](err); ok {
 		return &Failure{HTTPStatus: fault.Status, Code: fault.Code, Message: fault.Message}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return interruptedCause("operation timed out")
+	}
+	if err != nil && !errors.Is(err, context.Canceled) {
+		if cause := interruptedCause(err.Error()); cause != errInterrupted {
+			return cause
+		}
 	}
 	return errInterrupted
 }

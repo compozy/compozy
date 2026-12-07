@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -158,6 +159,169 @@ func TestSSHSetupReleaseAndArguments(t *testing.T) {
 			t.Fatalf("missing digest returned %v", err)
 		}
 	})
+
+	t.Run("Should wrap remote SSH commands for login-shell independence", func(t *testing.T) {
+		t.Parallel()
+		pins := filepath.Join(t.TempDir(), "ssh", "known_hosts")
+		args := commandArgs(testTarget, pins, findCompozy)
+		got := args[len(args)-1]
+		want := remoteShellCommand(findCompozy)
+		if got != want || !strings.HasPrefix(got, "/bin/sh -c ") {
+			t.Fatalf("wrapped command = %q, want %q", got, want)
+		}
+
+		shells := availableTestShells()
+		printfPath, printfErr := exec.LookPath("printf")
+		quoteCases := []string{
+			"",
+			"uname -sm",
+			"a'b",
+			`a\b`,
+			`a\\b`,
+			`a\'b`,
+			`a'\b`,
+			"!bang",
+			`$HOME $(id) && true || false`,
+			findCompozy,
+		}
+		for _, shellPath := range shells {
+			home := t.TempDir()
+			env := []string{
+				"PATH=/usr/bin:/bin:/opt/homebrew/bin",
+				"HOME=" + home,
+				"XDG_CONFIG_HOME=" + home,
+				"XDG_DATA_HOME=" + home,
+			}
+			if printfErr == nil {
+				for _, input := range quoteCases {
+					cmd := exec.CommandContext(
+						t.Context(),
+						shellPath,
+						"-c",
+						printfPath+" '%s' "+remoteShellQuote(input),
+					)
+					cmd.Env = env
+					out, err := cmd.Output()
+					if err != nil || string(out) != input {
+						t.Fatalf("shell %s decoded %q as %q, err=%v", shellPath, input, out, err)
+					}
+				}
+			}
+
+			binDir := filepath.Join(home, ".compozy", "bin")
+			if err := os.MkdirAll(binDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			binPath := filepath.Join(binDir, "compozy")
+			if err := os.WriteFile(binPath, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			findCmd := exec.CommandContext(t.Context(), shellPath, "-c", remoteShellCommand(findCompozy))
+			findCmd.Env = env
+			out, err := findCmd.Output()
+			if err != nil || strings.TrimSpace(string(out)) != binPath {
+				t.Fatalf("shell %s running findCompozy = %q, err=%v (want %q)", shellPath, out, err, binPath)
+			}
+
+			stdinCmd := exec.CommandContext(
+				t.Context(),
+				shellPath,
+				"-c",
+				remoteShellCommand("/bin/sh -s -- 'https://example.com/a.tar.gz' '0.8.0'"),
+			)
+			stdinCmd.Env = env
+			stdinCmd.Stdin = strings.NewReader("printf '%s|%s' \"$1\" \"$2\"\n")
+			out, err = stdinCmd.Output()
+			if err != nil || string(out) != "https://example.com/a.tar.gz|0.8.0" {
+				t.Fatalf("shell %s stdin passthrough = %q, err=%v", shellPath, out, err)
+			}
+		}
+
+		f := newSetupFixture(t, true)
+		var captured string
+		f.ssh.runCommand = func(_ context.Context, args []string, _ io.Reader) (commandResult, error) {
+			captured = args[len(args)-1]
+			return commandResult{}, nil
+		}
+		if err := f.manager.Uninstall(t.Context(), testTarget.route()); err != nil {
+			t.Fatalf("Uninstall returned %v", err)
+		}
+		if !strings.HasPrefix(captured, "/bin/sh -c ") {
+			t.Fatalf("Uninstall command was not wrapped in /bin/sh -c: %q", captured)
+		}
+		for _, shellPath := range shells {
+			home := t.TempDir()
+			env := []string{
+				"PATH=/usr/bin:/bin:/opt/homebrew/bin",
+				"HOME=" + home,
+				"XDG_CONFIG_HOME=" + home,
+				"XDG_DATA_HOME=" + home,
+			}
+			binDir := filepath.Join(home, ".compozy", "bin")
+			runtimeDir := filepath.Join(home, ".compozy", "runtime")
+			if err := os.MkdirAll(binDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			binPath := filepath.Join(binDir, "compozy")
+			if err := os.WriteFile(binPath, []byte("#!/bin/sh\nprintf '{}'\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), shellPath, "-c", captured)
+			cmd.Env = env
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("shell %s failed running Uninstall command: %v\n%s", shellPath, err, out)
+			}
+			if _, err := os.Stat(binPath); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("shell %s did not remove %s: %v", shellPath, binPath, err)
+			}
+		}
+	})
+
+	t.Run("Should preserve failed step and cause for interrupted SSH commands", func(t *testing.T) {
+		t.Parallel()
+		fishStderr := "\x1b[31mfish: Missing end to balance this if statement\x1b[0m\n" +
+			"if test -x \"$HOME/.compozy/bin/compozy\"; then echo ok; fi\n^^\n"
+		fault := withSetupStep(StepInstall, describeFailure(sshFailure(
+			testTarget,
+			commandResult{code: 127, stderr: []byte(fishStderr)},
+			errors.New("exit status 127"),
+		)))
+		if fault.Code != errInterrupted.Code || fault.Step != StepInstall ||
+			fault.Details[detailStep] != StepInstall ||
+			fault.Details[detailExitCode] != "127" ||
+			fault.Details[detailLastLine] != "fish: Missing end to balance this if statement" ||
+			!strings.Contains(fault.Message, StepInstall) ||
+			!strings.Contains(fault.Message, "127") ||
+			!strings.Contains(fault.Message, "fish: Missing end to balance this if statement") {
+			t.Fatalf("unexpected fish failure diagnosis: %+v", fault)
+		}
+
+		timeout := withSetupStep(StepConnect, describeFailure(sshFailure(
+			testTarget,
+			commandResult{},
+			context.DeadlineExceeded,
+		)))
+		if timeout.Code != errInterrupted.Code || timeout.Step != StepConnect ||
+			!strings.Contains(timeout.Message, StepConnect) ||
+			!strings.Contains(timeout.Message, "timed out") {
+			t.Fatalf("unexpected timeout diagnosis: %+v", timeout)
+		}
+
+		dropped := withSetupStep(StepService, describeFailure(sshFailure(
+			testTarget,
+			commandResult{code: 255},
+			errors.New("exit status 255"),
+		)))
+		if dropped.Code != errInterrupted.Code || dropped.Step != StepService ||
+			dropped.Details[detailExitCode] != "255" ||
+			!strings.Contains(dropped.Message, StepService) ||
+			!strings.Contains(dropped.Message, "255") {
+			t.Fatalf("unexpected disconnect diagnosis: %+v", dropped)
+		}
+	})
 }
 
 func TestSSHSetupLifecycle(t *testing.T) {
@@ -233,7 +397,7 @@ func TestSSHSetupLifecycle(t *testing.T) {
 		f.seed(t, StepService, "")
 		f.ssh.runCommand = func(_ context.Context, args []string, _ io.Reader) (commandResult, error) {
 			command := args[len(args)-1]
-			if !strings.HasSuffix(command, " service install --json --"+service.InstallOwnerFlag) {
+			if command != remoteShellCommand(installedCompozy+" service install --json --"+service.InstallOwnerFlag) {
 				return commandResult{}, fmt.Errorf("unexpected command %s", command)
 			}
 			return commandResult{code: service.ConflictExitCode}, errors.New("service install failed")
@@ -284,7 +448,7 @@ func TestSSHSetupLifecycle(t *testing.T) {
 			}
 			f.ssh.runCommand = func(_ context.Context, args []string, _ io.Reader) (commandResult, error) {
 				command := args[len(args)-1]
-				if strings.HasPrefix(command, "'/old/compozy' service install") {
+				if command == remoteShellCommand("'/old/compozy' service install --json --"+service.InstallOwnerFlag) {
 					return commandResult{code: 1, stderr: []byte("error: unknown flag: --" + service.InstallOwnerFlag)},
 						errors.New("old CLI refused the command")
 				}
@@ -292,9 +456,17 @@ func TestSSHSetupLifecycle(t *testing.T) {
 			}
 			id := f.start(t)
 			awaitSetupState(t, f.manager, id, StepDone)
-			awaitCommand(t, f.ssh.commands, "'/old/compozy' service install")
-			awaitCommand(t, f.ssh.commands, "sh -s")
-			awaitCommand(t, f.ssh.commands, installedCompozy+" service install")
+			awaitCommand(
+				t,
+				f.ssh.commands,
+				remoteShellCommand("'/old/compozy' service install --json --"+service.InstallOwnerFlag),
+			)
+			awaitCommand(t, f.ssh.commands, "/bin/sh -c '/bin/sh -s -- ")
+			awaitCommand(
+				t,
+				f.ssh.commands,
+				remoteShellCommand(installedCompozy+" service install --json --"+service.InstallOwnerFlag),
+			)
 		},
 	)
 
@@ -336,7 +508,7 @@ func TestSSHSetupLifecycle(t *testing.T) {
 		stopped := make(chan struct{})
 		f.ssh.runCommand = func(ctx context.Context, args []string, _ io.Reader) (commandResult, error) {
 			command := args[len(args)-1]
-			if strings.HasPrefix(command, "sh -s") {
+			if strings.HasPrefix(command, "/bin/sh -c '/bin/sh -s -- ") {
 				<-ctx.Done()
 				close(stopped)
 				return commandResult{}, ctx.Err()
@@ -352,7 +524,7 @@ func TestSSHSetupLifecycle(t *testing.T) {
 			}
 		}
 		id := f.start(t)
-		awaitCommand(t, f.ssh.commands, "sh -s")
+		awaitCommand(t, f.ssh.commands, "/bin/sh -c '/bin/sh -s -- ")
 		if err := f.manager.Cancel(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
@@ -372,6 +544,43 @@ func TestSSHSetupLifecycle(t *testing.T) {
 		mustFailSetup(t, f.manager, f.start(t), "plan_limit_reached", StepAdmit)
 		if f.cloud.previous != "rsv_previous" || len(f.ssh.commands) != 0 {
 			t.Fatalf("resume previous = %s, SSH calls = %v", f.cloud.previous, f.ssh.commands)
+		}
+	})
+
+	t.Run("Should report the failed step and stderr cause when a remote step fails", func(t *testing.T) {
+		t.Parallel()
+		f := newSetupFixture(t, true)
+		f.ssh.runCommand = func(_ context.Context, args []string, _ io.Reader) (commandResult, error) {
+			command := args[len(args)-1]
+			if command == remoteShellCommand(findCompozy) {
+				return commandResult{
+					code:   127,
+					stderr: []byte("fish: Missing end to balance this if statement\nif test -x ...; then\n^^\n"),
+				}, errors.New("exit status 127")
+			}
+			return successCommand(command), nil
+		}
+		id := f.start(t)
+		status := awaitSetupState(t, f.manager, id, Failed)
+		if status.Step != StepInstall || status.Error == nil || status.Error.Code != errInterrupted.Code ||
+			status.Error.Step != StepInstall ||
+			status.Error.Details[detailStep] != StepInstall ||
+			status.Error.Details[detailExitCode] != "127" ||
+			status.Error.Details[detailLastLine] != "fish: Missing end to balance this if statement" ||
+			!strings.Contains(status.Error.Message, StepInstall) ||
+			!strings.Contains(status.Error.Message, "fish: Missing end to balance this if statement") {
+			t.Fatalf("unexpected failed setup status: %+v", status)
+		}
+		row, err := f.db.GetComputerSSHSetup(t.Context(), testAccountID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		persisted := storedStatus(row)
+		if persisted.Step != StepInstall || persisted.Error == nil ||
+			persisted.Error.Message != status.Error.Message ||
+			persisted.Error.Details[detailExitCode] != "127" ||
+			persisted.Error.Details[detailLastLine] != "fish: Missing end to balance this if statement" {
+			t.Fatalf("persisted status lost failure cause: %+v", persisted)
 		}
 	})
 }
@@ -594,9 +803,22 @@ func (f *fixtureSSH) run(ctx context.Context, args []string, stdin io.Reader, en
 	return successCommand(cmd), nil
 }
 
+func availableTestShells() []string {
+	var shells []string
+	if _, err := os.Stat("/bin/sh"); err == nil {
+		shells = append(shells, "/bin/sh")
+	}
+	for _, candidate := range []string{"fish", "zsh", "bash", "csh", "tcsh"} {
+		if path, err := exec.LookPath(candidate); err == nil {
+			shells = append(shells, path)
+		}
+	}
+	return shells
+}
+
 func successCommand(command string) commandResult {
 	switch {
-	case command == "uname -sm":
+	case command == remoteShellCommand("uname -sm"):
 		return commandResult{stdout: []byte("Linux x86_64")}
 	case strings.Contains(command, "service install"):
 		return commandResult{stdout: []byte("{\"manager\":\"systemd --user\",\"running\":true}")}

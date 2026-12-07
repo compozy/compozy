@@ -210,7 +210,38 @@ func commandArgs(t target, pins, command string) []string {
 	args := append(sshArgs(t, pins),
 		"-o", "ClearAllForwardings=yes", "-o", "NumberOfPasswordPrompts=3", "-o", "BatchMode=no",
 		"-o", "SessionType=default", "--", t.Alias)
-	return append(args, command)
+	return append(args, remoteShellCommand(command))
+}
+
+func remoteShellCommand(script string) string {
+	return "/bin/sh -c " + remoteShellQuote(script)
+}
+
+// remoteShellQuote quotes s so POSIX shells, fish, and csh/tcsh decode it identically.
+func remoteShellQuote(s string) string {
+	if s == "" {
+		return "''"
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case '\'', '\\', '!':
+			b.WriteByte('\\')
+			b.WriteByte(s[i])
+			i++
+		default:
+			j := i
+			for j < len(s) && s[j] != '\'' && s[j] != '\\' && s[j] != '!' {
+				j++
+			}
+			b.WriteByte('\'')
+			b.WriteString(s[i:j])
+			b.WriteByte('\'')
+			i = j
+		}
+	}
+	return b.String()
 }
 
 func sshConfigQuote(path string) string {
@@ -238,6 +269,6 @@ func sshFailure(t target, result commandResult, err error) error {
 		return failure(http.StatusUnprocessableEntity, "ssh_auth_failed",
 			fmt.Sprintf("SSH authentication failed for %s@%s.", t.User, t.Alias))
 	default:
-		return errInterrupted
+		return interruptedSSH(result, err)
 	}
 }
