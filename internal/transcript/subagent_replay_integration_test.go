@@ -175,6 +175,9 @@ func TestAgyFixtureReplay(t *testing.T) {
 			`{"sessionUpdate":"tool_call","toolCallId":"command","kind":"execute","title":"example --check","status":"in_progress","rawInput":{"CommandLine":"example --check"}}`,
 			`{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","title":"File source.go","status":"in_progress","rawInput":{"Path":"source.go"}}`,
 			`{"sessionUpdate":"tool_call_update","toolCallId":"edit","status":"completed","rawOutput":{},"content":[{"type":"diff","path":"source.go","oldText":"whole before","newText":"whole after"}]}`,
+			`{"sessionUpdate":"tool_call","toolCallId":"progress-edit","kind":"edit","title":"File progress.go","status":"in_progress","rawInput":{"Path":"progress.go","Target":"original","Replacement":"changed"}}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"progress-edit","status":"in_progress","locations":[{"path":"progress.go","line":7}]}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"progress-edit","status":"completed","rawOutput":{}}`,
 			`{"sessionUpdate":"tool_call","toolCallId":"hosted","kind":"other","title":"Running compozy__session_prompt","status":"in_progress","rawInput":{"ServerName":"compozy-hosted-tools","Arguments":{"session_id":"target-session","message":"example"},"toolSummary":"Send example"}}`,
 		}
 		var steps []acpmock.Step
@@ -252,7 +255,7 @@ func TestAgyFixtureReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		commandSeen, editSeen, hostedSeen := false, false, false
+		commandSeen, editSeen, hostedSeen, progressSeen := false, false, false, false
 		for _, message := range messages {
 			for _, part := range message.Parts {
 				if part.Type == "data-compozy-session-message" {
@@ -261,6 +264,19 @@ func TestAgyFixtureReplay(t *testing.T) {
 						t.Fatal(err)
 					}
 					hostedSeen = card.TargetSessionID == "target-session"
+				}
+				if part.ToolCallID == "progress-edit" {
+					var input struct {
+						Old string `json:"old_string"`
+						New string `json:"new_string"`
+					}
+					if err := json.Unmarshal(part.Input, &input); err != nil {
+						t.Fatal(err)
+					}
+					if input.Old != "original" || input.New != "changed" || part.State != "output-available" {
+						t.Fatalf("location-only update replaced edit arguments: %+v, state=%s", input, part.State)
+					}
+					progressSeen = true
 				}
 				if part.ToolCallID != "command" && part.ToolCallID != "edit" {
 					continue
@@ -308,6 +324,9 @@ func TestAgyFixtureReplay(t *testing.T) {
 					editSeen = true
 				}
 			}
+		}
+		if !progressSeen {
+			t.Fatal("missing edit card after location-only progress update")
 		}
 		if !commandSeen || !editSeen || !hostedSeen {
 			t.Fatalf("projected command/edit/hosted = %t/%t/%t", commandSeen, editSeen, hostedSeen)

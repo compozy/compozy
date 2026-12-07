@@ -11,6 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/toolmeta"
 )
 
+const agyEditToolName = "Edit"
+
 func (p *AgentProcess) normalizeAgyToolCall(event AgentEvent) (AgentEvent, error) {
 	return normalizeAgyToolCall(event, p.agyToolProjection(event.ToolCallID))
 }
@@ -39,10 +41,7 @@ func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentE
 		case "execute":
 			name, failed = agyExecute(event, title, input, output)
 		case "edit":
-			if input == nil {
-				input = make(map[string]any)
-			}
-			name = agyEditInput(input, raw, previous.name)
+			name, input = agyEditPresentation(input, raw, previous.name)
 		case "", "other":
 			if title == "Run update_steps" {
 				if todos, ok := agyTodos(input); ok {
@@ -220,6 +219,25 @@ func agyTodos(input map[string]any) ([]map[string]any, bool) {
 	return todos, true
 }
 
+func agyEditPresentation(input, raw map[string]any, previousName string) (string, map[string]any) {
+	if input != nil {
+		return agyEditInput(input, raw, previousName), input
+	}
+	if content, ok := raw["content"].([]any); ok {
+		for _, value := range content {
+			if diff, ok := value.(map[string]any); ok && diff["type"] == "diff" {
+				input = make(map[string]any)
+				return agyEditInput(input, raw, previousName), input
+			}
+		}
+	}
+	// Location-only updates must not replace the card's retained edit arguments.
+	if previousName == providerNativeToolIDWrite {
+		return previousName, nil
+	}
+	return agyEditToolName, nil
+}
+
 func agyEditInput(input, raw map[string]any, previousName string) string {
 	agyCopyString(input, "file_path", "Path", "TargetFile")
 	agyCopyString(input, "old_string", "Target", "TargetContent")
@@ -258,10 +276,10 @@ func agyEditInput(input, raw map[string]any, previousName string) string {
 		break
 	}
 	if _, exists := input["new_string"]; exists {
-		return "Edit"
+		return agyEditToolName
 	}
-	if _, exists := input["content"]; exists || previousName == "Write" {
-		return "Write"
+	if _, exists := input["content"]; exists || previousName == providerNativeToolIDWrite {
+		return providerNativeToolIDWrite
 	}
-	return "Edit"
+	return agyEditToolName
 }
