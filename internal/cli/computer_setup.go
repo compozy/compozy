@@ -115,6 +115,13 @@ func waitComputerSetup(cmd *cobra.Command, client computerSetupClient, id string
 	status, err := client.GetComputerSetup(cmd.Context(), id, 0)
 	previous := ""
 	for err == nil {
+		if status.State != sshsetup.StepDone && status.State != sshsetup.Canceled &&
+			status.Step != "" && status.Step != previous {
+			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), computerSetupStep(status.Step)); err != nil {
+				return err
+			}
+			previous = status.Step
+		}
 		switch status.State {
 		case sshsetup.StepDone:
 			if status.ComputerID == nil {
@@ -127,6 +134,9 @@ func waitComputerSetup(cmd *cobra.Command, client computerSetupClient, id string
 			return writeComputerStatus(cmd, item)
 		case sshsetup.Failed:
 			if status.Error == nil {
+				if status.Step != "" {
+					return fmt.Errorf("SSH setup failed during %s", status.Step)
+				}
 				return errors.New("SSH setup failed")
 			}
 			return &daemonAPIError{statusCode: http.StatusUnprocessableEntity, payload: *status.Error}
@@ -138,12 +148,6 @@ func waitComputerSetup(cmd *cobra.Command, client computerSetupClient, id string
 			if err := answerSetupPrompt(cmd, client, status); err != nil {
 				return err
 			}
-		}
-		if status.Step != previous {
-			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), computerSetupStep(status.Step)); err != nil {
-				return err
-			}
-			previous = status.Step
 		}
 		status, err = client.GetComputerSetup(cmd.Context(), id, sshsetup.MaxStatusWait)
 	}
