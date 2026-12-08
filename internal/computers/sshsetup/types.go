@@ -125,7 +125,9 @@ var ansiCSI = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
 func interruptedSSH(result commandResult, err error) *Failure {
 	lastLine := lastOutputLine(result.stderr)
 	details := make(map[string]string)
-	if result.code > 0 {
+	// A context kill makes OpenSSH exit 255 on some hosts. That status comes from the kill, not the remote command.
+	stopped := errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+	if result.code > 0 && !stopped {
 		details[detailExitCode] = strconv.Itoa(result.code)
 	}
 	if lastLine != "" {
