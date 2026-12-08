@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -19,6 +20,7 @@ import (
 
 // AgentProcess represents one running ACP-backed agent subprocess.
 type AgentProcess struct {
+	discardedProbe   *agyProbeFiles
 	modeProviderName string
 	executionPolicy  string
 	PID              int
@@ -99,6 +101,8 @@ type AgentProcess struct {
 	permissionTimeout      time.Duration
 	permissionWaitResolver PermissionWaitResolver
 	permissionEventHandler func(AgentEvent, bool)
+	sessionStateHandler    atomic.Pointer[func(*AgentProcess)]
+	idleUpdatesDropped     atomic.Uint64
 	elicitationAsker       ElicitationAsker
 	hostedApprovals        hostedApprovals
 	hostedAnnounced        hostedAnnouncements

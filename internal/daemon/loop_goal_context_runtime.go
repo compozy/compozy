@@ -126,6 +126,16 @@ func (r *loopGoalContextRuntime) CompactionCommand(
 	if r == nil || r.sessions == nil {
 		return "", false, errors.New("daemon: Goal command event reader is unavailable")
 	}
+	if live, ok := r.sessions.(interface {
+		Get(string) (*session.Session, bool)
+	}); ok {
+		if target, exists := live.Get(binding.SessionID); exists {
+			if info, active := target.LiveInfo(); active {
+				command, supported := session.ResolveCompactionCommand(info.AdvertisedCommands)
+				return command, supported, nil
+			}
+		}
+	}
 	events, err := r.sessions.Events(ctx, binding.SessionID, store.EventQuery{
 		Types: []string{acp.EventTypeAvailableCommands, acp.EventTypeSystem},
 	})

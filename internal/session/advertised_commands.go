@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,17 +32,14 @@ func (m *Manager) persistAdvertisedCommandsFromEvent(
 	if event.Type != acp.EventTypeAvailableCommands {
 		return nil
 	}
-	commands := normalizeAdvertisedCommands(event.AvailableCommandSet().Values())
-	for _, command := range commands {
-		if err := command.Validate(); err != nil {
-			return fmt.Errorf("session: validate advertised command %q: %w", command.Name, err)
-		}
+	proc := session.processHandle()
+	if proc == nil || (event.SessionID != "" && event.SessionID != proc.SessionID) {
+		return nil
 	}
-	session.replaceAdvertisedCommands(commands, event.Timestamp)
-	if err := m.persistSessionMetadataOnly(session); err != nil {
-		return fmt.Errorf("session: persist advertised command replacement set: %w", err)
+	if proc.commandsSnapshotFn == nil {
+		return m.applyAdvertisedCommands(session, proc, event.AvailableCommandSet().Values(), store.WriteSessionMeta)
 	}
-	return nil
+	return m.applyLatestAdvertisedCommands(session, proc)
 }
 
 func (m *Manager) restoreAdvertisedCommands(ctx context.Context, session *Session) error {
@@ -112,4 +110,111 @@ func ResolveCompactionCommand(commands []store.SessionAdvertisedCommand) (string
 		return "compress", true
 	}
 	return "", false
+}
+
+func (p *AgentProcess) LatestAdvertisedCommands() ([]store.SessionAdvertisedCommand, bool) {
+	if p == nil || p.commandsSnapshotFn == nil {
+		return nil, false
+	}
+	return p.commandsSnapshotFn()
+}
+
+func (m *Manager) sessionStateHandler(target *Session) func(*acp.AgentProcess) {
+	// Notifications request a fresh read of the current process, never authority for their source.
+	return func(_ *acp.AgentProcess) {
+		for {
+			state := target.commandsApplyState.Load()
+			if !target.commandsApplyState.CompareAndSwap(state, 3) {
+				continue
+			}
+			if state == 0 {
+				m.startTrackedPromptTask(func() { m.drainAdvertisedCommands(target) })
+			}
+			return
+		}
+	}
+}
+
+func (m *Manager) drainAdvertisedCommands(target *Session) {
+	for {
+		target.commandsApplyState.Store(1)
+		if proc := target.processHandle(); proc != nil {
+			if err := m.applyLatestAdvertisedCommands(target, proc); err != nil {
+				m.sessionLogger(target).Error("session: apply advertised commands failed", "error", err)
+			}
+		}
+		if target.commandsApplyState.CompareAndSwap(1, 0) {
+			return
+		}
+	}
+}
+
+func (m *Manager) applyLatestAdvertisedCommands(target *Session, proc *AgentProcess) error {
+	if proc == nil || proc.commandsSnapshotFn == nil {
+		return nil
+	}
+	return m.applyAdvertisedCommands(target, proc, nil, store.WriteSessionMeta)
+}
+
+func (m *Manager) applyAdvertisedCommands(
+	target *Session, proc *AgentProcess, commands []store.SessionAdvertisedCommand,
+	write func(string, *store.SessionMeta) error,
+) error {
+	target.persistMu.Lock()
+	defer target.persistMu.Unlock()
+	target.mu.Lock()
+	if target.process != proc {
+		target.mu.Unlock()
+		return nil
+	}
+	if proc.commandsSnapshotFn != nil {
+		var exists bool
+		commands, exists = proc.LatestAdvertisedCommands()
+		if !exists {
+			target.mu.Unlock()
+			return nil
+		}
+	}
+	commands = normalizeAdvertisedCommands(commands)
+	if !target.commandsWriteFailed &&
+		slices.EqualFunc(commands, target.AdvertisedCommands, store.SessionAdvertisedCommandsEqual) {
+		target.mu.Unlock()
+		return nil
+	}
+	for _, command := range commands {
+		if err := command.Validate(); err != nil {
+			target.mu.Unlock()
+			return err
+		}
+	}
+	previous := target.AdvertisedCommands
+	meta, path := target.metaLocked(), target.metaPath
+	meta.SetAdvertisedCommands(commands)
+	target.mu.Unlock()
+	err := write(path, &meta)
+	target.mu.Lock()
+	defer target.mu.Unlock()
+	// A list installed during the write is newer than the captured one, so it stays and the next
+	// apply writes again.
+	superseded := !slices.EqualFunc(target.AdvertisedCommands, previous, store.SessionAdvertisedCommandsEqual)
+	target.commandsWriteFailed = err != nil || superseded
+	if target.process == proc && !superseded &&
+		!slices.EqualFunc(previous, commands, store.SessionAdvertisedCommandsEqual) {
+		target.AdvertisedCommands = commands
+		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.infoLocked()))
+	}
+	if err != nil {
+		return fmt.Errorf("session: persist advertised commands: %w", err)
+	}
+	return nil
+}
+
+// attachCommandsHandlerLocked closes the gap between launch announcements and the bind snapshot.
+func (s *Session) attachCommandsHandlerLocked() {
+	if s.process == nil {
+		return
+	}
+	if native, ok := s.process.native.(*acp.AgentProcess); ok && native != nil {
+		native.SetSessionStateHandler(s.commandsHandler)
+	}
 }

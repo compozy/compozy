@@ -315,6 +315,8 @@ type PromptActivityReport struct {
 
 // Caps captures the usable capabilities exposed by an ACP agent.
 type Caps struct {
+	AgentName              string
+	AgentVersion           string
 	PermissionModeDegraded bool
 	SteerCapability        compozyconfig.SteerCapability
 	SupportsLoadSession    bool
@@ -332,6 +334,8 @@ type Caps struct {
 // CloneCaps returns a deep copy of ACP caps.
 func CloneCaps(caps Caps) Caps {
 	return Caps{
+		AgentName:              caps.AgentName,
+		AgentVersion:           caps.AgentVersion,
 		PermissionModeDegraded: caps.PermissionModeDegraded,
 		SteerCapability:        caps.SteerCapability,
 		SupportsLoadSession:    caps.SupportsLoadSession,

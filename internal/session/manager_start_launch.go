@@ -28,6 +28,9 @@ func (m *Manager) prepareSessionLaunch(
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session runtime adapter failed", err)
 	}
+	session.mu.Lock()
+	session.commandsHandler = m.sessionStateHandler(session)
+	session.mu.Unlock()
 	startOpts.StartupManifest = runtime.startupManifest
 	startOpts, err = m.prepareProviderForStart(ctx, session, runtime.agent, startOpts)
 	if err != nil {
@@ -72,7 +75,7 @@ func (m *Manager) prepareSessionLaunch(
 	startOpts.MCPServers = m.hostedMCPBudgetedServers(runtime.agent.Harness, startOpts)
 
 	if spec.resumeReplay || spec.resumeReplayBlock != "" {
-		if err := m.prepareSessionReplay(ctx, spec, session, runtime); err != nil {
+		if err := m.prepareSessionReplay(ctx, spec, session, runtime, startOpts.Command); err != nil {
 			return acp.StartOpts{}, err
 		}
 	}
@@ -202,6 +205,7 @@ func (m *Manager) prepareSessionReplay(
 	spec *sessionStartSpec,
 	session *Session,
 	runtime *sessionStartRuntime,
+	command string,
 ) error {
 	tools, err := concreteDelegationTools(runtime.agent, m.toolsetCatalog, m.toolUniverse)
 	if err != nil {
@@ -216,6 +220,7 @@ func (m *Manager) prepareSessionReplay(
 	}
 	options := rebuildReplayContext{
 		workspace: &spec.workspace, historyAvailable: historyAvailable, reason: spec.resumeReplayReason,
+		command: command,
 	}
 	if spec.resumeReplayBlock != "" {
 		spec.resumeReplayBlock, spec.resumeReplayMessageCount, err = m.reboundResumeReplay(
