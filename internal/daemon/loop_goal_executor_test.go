@@ -1096,3 +1096,48 @@ type daemonGoalWaitReaderFunc func(context.Context, looppkg.ActionSessionBinding
 func (f daemonGoalWaitReaderFunc) HasLiveWait(ctx context.Context, binding looppkg.ActionSessionBinding) (bool, error) {
 	return f(ctx, binding)
 }
+
+type liveGoalCommandReader struct {
+	staticLoopSessionEventReader
+	target *session.Session
+}
+
+func (r liveGoalCommandReader) Get(string) (*session.Session, bool) { return r.target, r.target != nil }
+
+func TestGoalStoredCompactionCommands(t *testing.T) {
+	t.Parallel()
+	reader := liveGoalCommandReader{
+		events: []store.SessionEvent{managedGoalContextEvent(t, 1,
+			acp.AgentEvent{Type: acp.EventTypeAvailableCommands, Title: acp.SystemEventTitleAvailableCommandsUpdate}.
+				WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "compress"}}))},
+	}
+	reader.target = &session.Session{State: session.StateStopped}
+	runtime := loopGoalContextRuntime{sessions: reader}
+	got, ok, err := runtime.CompactionCommand(t.Context(), looppkg.ActionSessionBinding{})
+	if err != nil || got != "compress" || !ok {
+		t.Fatalf("stopped fallback = %q/%v/%v", got, ok, err)
+	}
+	reader.target = nil
+	runtime = loopGoalContextRuntime{sessions: reader}
+	got, ok, err = runtime.CompactionCommand(t.Context(), looppkg.ActionSessionBinding{})
+	if err != nil || got != "compress" || !ok {
+		t.Fatalf("fallback = %q/%v/%v", got, ok, err)
+	}
+}
+
+func TestGoalIdleReleasedCompactionCommands(t *testing.T) {
+	t.Parallel()
+	// Idle release preserves the active session and its commands but removes the process.
+	reader := liveGoalCommandReader{
+		target: &session.Session{
+			State:              session.StateActive,
+			RuntimeStatus:      session.RuntimeStatusUnbound,
+			AdvertisedCommands: []store.SessionAdvertisedCommand{{Name: "compact"}},
+		},
+	}
+	runtime := loopGoalContextRuntime{sessions: reader}
+	command, supported, err := runtime.CompactionCommand(t.Context(), looppkg.ActionSessionBinding{})
+	if err != nil || !supported || command != "compact" {
+		t.Fatalf("idle-released command = %q/%v/%v", command, supported, err)
+	}
+}

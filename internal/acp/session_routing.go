@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // sessionUpdateRoute is the destination of one inbound ACP notification or
@@ -28,11 +29,14 @@ const maxLoggedForeignSessionIDs = 64
 // AgentProcess.SessionID under a lock because inbound traffic is handled on
 // the connection's goroutines while negotiation writes the field.
 type sessionRouter struct {
-	mu             sync.Mutex
-	bound          acpsdk.SessionId
-	fork           *forkCapture
-	foreignLogged  map[acpsdk.SessionId]struct{}
-	foreignDropped uint64
+	mu               sync.Mutex
+	bound            acpsdk.SessionId
+	fork             *forkCapture
+	foreignLogged    map[acpsdk.SessionId]struct{}
+	foreignDropped   uint64
+	commandsExpected acpsdk.SessionId
+	commandsRefused  uint64
+	commands         map[acpsdk.SessionId][]store.SessionAdvertisedCommand
 }
 
 // forkCapture collects notifications for non-bound ids while a session/fork
@@ -47,8 +51,19 @@ func (p *AgentProcess) bindSessionRoute(id acpsdk.SessionId) {
 		return
 	}
 	p.sessionRoutes.mu.Lock()
-	defer p.sessionRoutes.mu.Unlock()
 	p.sessionRoutes.bound = id
+	for key := range p.sessionRoutes.commands {
+		if key != id {
+			delete(p.sessionRoutes.commands, key)
+		}
+	}
+	_, exists := p.sessionRoutes.commands[id]
+	refused := p.sessionRoutes.commandsRefused
+	p.sessionRoutes.commandsRefused = 0
+	p.sessionRoutes.mu.Unlock()
+	if !exists && refused > 0 {
+		p.usageLogger().Warn("acp: confirmed session has no command snapshot", "refused_count", refused)
+	}
 }
 
 func (p *AgentProcess) boundSessionRoute() acpsdk.SessionId {

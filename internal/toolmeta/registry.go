@@ -29,6 +29,11 @@ func NativeEntry(toolID string) (Entry, bool) {
 // NormalizeHostedToolName removes provider wrappers for the Compozy hosted MCP server.
 func NormalizeHostedToolName(name string) string {
 	name = strings.TrimSpace(name)
+	for _, prefix := range []string{"Run mcp_" + HostedServerName + "_", "mcp_" + HostedServerName + "_"} {
+		if trimmed, ok := strings.CutPrefix(name, prefix); ok && strings.HasPrefix(trimmed, "compozy__") {
+			return strings.TrimSuffix(trimmed, "?")
+		}
+	}
 	prefixes := []string{"mcp__" + HostedServerName + "__", "mcp." + HostedServerName + ".", HostedServerName + "."}
 	for _, prefix := range prefixes {
 		if trimmed, ok := strings.CutPrefix(name, prefix); ok {

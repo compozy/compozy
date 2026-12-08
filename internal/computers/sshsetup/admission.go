@@ -45,7 +45,7 @@ func (m *Manager) reserve(job *setupRun) error {
 		return &fault
 	}
 	if result.ID == "" {
-		return errInterrupted
+		return interruptedCause("cloud returned an empty computer reservation")
 	}
 	prevRef := row.LinkTokenRef
 	if row.ReservationID != result.ID {
@@ -130,8 +130,10 @@ func (m *Manager) finishFailure(ctx context.Context, job *setupRun, runErr error
 	if userCanceled && releaseErr != nil {
 		fault = describeFailure(releaseErr)
 	}
+	fault = withSetupStep(row.Step, fault)
 	recordSetupFailure(row, fault)
-	m.logger.InfoContext(ctx, "computers.setup_step", "setup_id", row.ID, "step", row.Step, "result", fault.Code)
+	m.logger.InfoContext(ctx, "computers.setup_step",
+		"setup_id", row.ID, "step", fault.Step, "result", fault.Code, "cause", fault.Details[detailCause])
 	return errors.Join(fault, m.persist(ctx, row))
 }
 

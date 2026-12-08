@@ -2500,3 +2500,43 @@ func (s *recordingGoalCleanupStore) AcknowledgeLoopSessionCleanup(ctx context.Co
 	s.acknowledged <- id
 	return nil
 }
+
+func TestGoalActiveCompactionCommands(t *testing.T) {
+	driver := newHarnessIntegrationDriver()
+	var current []store.SessionAdvertisedCommand
+	driver.promptHook = func(_ context.Context, _ *session.AgentProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		events := make(chan acp.AgentEvent, 2)
+		events <- acp.AgentEvent{Type: acp.EventTypeAvailableCommands, TurnID: req.TurnID}.WithAvailableCommands(current)
+		events <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID}
+		close(events)
+		return events, nil
+	}
+	fixture := newLoopGoalManagedRuntimeFixture(t, "live-commands", driver)
+	target, exists := fixture.manager.Get(fixture.binding.SessionID)
+	if !exists {
+		t.Fatal("missing active session")
+	}
+	reader := liveGoalCommandReader{target: target,
+		events: []store.SessionEvent{managedGoalContextEvent(t, 1,
+			acp.AgentEvent{Type: acp.EventTypeAvailableCommands, Title: acp.SystemEventTitleAvailableCommandsUpdate}.
+				WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "compress"}}))},
+	}
+	for _, commands := range [][]store.SessionAdvertisedCommand{{{Name: "compact"}}, {}} {
+		current = commands
+		events, err := fixture.manager.Prompt(t.Context(), fixture.binding.SessionID, "Continue the task")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range events {
+		}
+		if err := fixture.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		runtime := loopGoalContextRuntime{sessions: reader}
+		got, ok, err := runtime.CompactionCommand(t.Context(), fixture.binding)
+		want, supported := session.ResolveCompactionCommand(commands)
+		if err != nil || got != want || ok != supported {
+			t.Fatalf("live command = %q/%v/%v, want %q/%v", got, ok, err, want, supported)
+		}
+	}
+}

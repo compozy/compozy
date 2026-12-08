@@ -96,7 +96,7 @@ func sessionMessagePartPayload(
 		return UISessionMessagePayload{}, false
 	}
 	payload := UISessionMessagePayload{ToolCallID: event.ToolCallID, State: "running"}
-	input := sessionPromptArguments(event.ToolInput())
+	input := sessionPromptArguments(hostedToolArguments(decoded.parsed.ToolName, event.ToolInput()))
 	payload.TargetSessionID, payload.TargetWorkspaceID = input.SessionID, input.WorkspaceID
 	payload.MessageID, payload.Mode = input.MessageID, input.Mode
 	payload.InReplyTo = input.InReplyTo

@@ -151,3 +151,14 @@ the response is pending. The row keeps its tool count and offers no **Sign in** 
 
 Release the response. Confirm the next status read reports `authenticated` and the fixture received
 one refresh grant. Repeat with an expired token that has no refresh token. The row shows **Sign in**.
+
+## Bare HTTP OAuth sign-in projection
+
+Configure a bare HTTP MCP server in `~/.compozy/mcp.json` (no `auth` block, no headers, and no row
+in `mcp_auth_tokens`) whose remote answers HTTP `401` requiring OAuth. Confirm `compozy__session_mcp_list`,
+`GET /api/workspaces/{ws}/sessions/{id}/mcp`, and the composer MCP popover project the row as
+`needs_sign_in` with the warning dot and **Sign in** action opening the sign-in panel (never a red
+dot, **Not working**, or `<server> isn't working` with `"Tool discovery failed"`).
+
+Repeat with a static-header HTTP server returning HTTP `401` (bad API key) and an unreachable or
+broken server: both remain `failed` (**Not working** opening `<server> isn't working`).

@@ -35,6 +35,12 @@ The controller needs the signed release assets for the version under test. Befor
    Check the controller log for a `computers.route_drop` event with a cause for each interruption.
 10. Repeat on a computer with SSH and an unavailable hosted route. Check that SSH reconnects within seconds.
     Enable the hosted route and repeat. Check that the controller selects the hosted route after the second interruption.
+11. Use a remote user whose login shell is `fish`. Run the SSH add command.
+    Check that every step completes and the SSH route connects. Run `compozy computer remove <name>`.
+    Check that the remote service and runtime are removed.
+12. Make one remote step fail, for example remove execute permission from the remote runtime during install.
+    Check that the error names the failed step, the exit status, and the last stderr line.
+    Check that `compozy computer setup status <setup_id> --json` returns the same `step` and `details`.
 
 ### Desktop daemon and user service
 

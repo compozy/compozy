@@ -48,7 +48,11 @@ func (s *Session) updateFromProcessLocked(proc *AgentProcess, now time.Time, ado
 		s.AdvertisedCommands = nil
 	}
 	s.process = proc
+	s.attachCommandsHandlerLocked()
 	if proc != nil {
+		if commands, exists := proc.LatestAdvertisedCommands(); exists {
+			s.AdvertisedCommands = normalizeAdvertisedCommands(commands)
+		}
 		caps := proc.CapsSnapshot()
 		s.ACPSessionID = strings.TrimSpace(proc.SessionID)
 		s.ACPCaps = cloneCaps(caps)
