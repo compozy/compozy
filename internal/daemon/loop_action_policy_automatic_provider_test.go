@@ -129,3 +129,45 @@ func TestVerdictGateKeepsEnvelopeWithoutResolvedProvider(t *testing.T) {
 		t.Fatalf("opts.Provider = %q, want empty for an unresolved provider", opts.Provider)
 	}
 }
+
+// UT-160: deferring the provider must not drop the requested runtime.
+//
+// An unresolved agent carries no runtime of its own. The gate used to
+// overwrite the requested model and effort with the empty ones, so the
+// session manager selected a provider without those choices and the judge
+// silently ran with different settings.
+func TestVerdictGateKeepsRequestedRuntimeWithoutResolvedProvider(t *testing.T) {
+	t.Parallel()
+
+	cfg := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{HomeDir: t.TempDir()})
+	resolved := workspacepkg.ResolvedWorkspace{
+		ID:          "ws-loop",
+		RootDir:     t.TempDir(),
+		WorkspaceID: "ws-loop",
+		Config:      cfg,
+		Agents: []compozyconfig.AgentDef{{
+			Name:   "judge",
+			Prompt: "Judge the evidence.",
+		}},
+	}
+	gate := &loopSessionPolicyGate{
+		workspaceResolver: loopActionBinderWorkspaceResolver{
+			byID: map[string]workspacepkg.ResolvedWorkspace{"ws-loop": resolved},
+		},
+	}
+	opts := session.CreateOpts{
+		Workspace:       "ws-loop",
+		Model:           "judge-model",
+		ReasoningEffort: "high",
+	}
+
+	if _, err := gate.applyResolved(t.Context(), &opts, "judge", nil); err != nil {
+		t.Fatalf("applyResolved() error = %v", err)
+	}
+	if opts.Model != "judge-model" {
+		t.Fatalf("opts.Model = %q, want the requested model to survive", opts.Model)
+	}
+	if opts.ReasoningEffort != "high" {
+		t.Fatalf("opts.ReasoningEffort = %q, want the requested effort to survive", opts.ReasoningEffort)
+	}
+}

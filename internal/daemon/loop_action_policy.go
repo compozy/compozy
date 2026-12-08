@@ -92,9 +92,20 @@ func (g *loopSessionPolicyGate) applyResolved(
 	if err := applyLoopSessionCWD(opts, &resolved); err != nil {
 		return loopSessionPolicyResolution{}, err
 	}
-	opts.Provider = strings.TrimSpace(resolvedAgent.Provider)
-	opts.Model = strings.TrimSpace(resolvedAgent.Model)
-	opts.ReasoningEffort = strings.TrimSpace(resolvedAgent.ReasoningEffort)
+	// An unresolved agent carries no runtime of its own. Overwriting the
+	// requested model and effort with empty strings would drop the caller's
+	// selection, and the session manager would then pick a provider without
+	// those choices. The requested values stay; the session manager resolves
+	// the provider and keeps them.
+	if resolvedAgent.Provider != "" {
+		opts.Provider = strings.TrimSpace(resolvedAgent.Provider)
+	}
+	if resolvedAgent.Model != "" {
+		opts.Model = strings.TrimSpace(resolvedAgent.Model)
+	}
+	if resolvedAgent.ReasoningEffort != "" {
+		opts.ReasoningEffort = strings.TrimSpace(resolvedAgent.ReasoningEffort)
+	}
 	if opts.Speed == "" {
 		opts.Speed = resolvedAgent.SpeedValue()
 	}
