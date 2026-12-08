@@ -83,8 +83,13 @@ function settingsFilter(
   return project ? { scope: "workspace", workspace_id: project } : { scope: "user" };
 }
 
+function normalizedOwner(owner?: string): string {
+  const trimmed = owner?.trim() ?? "";
+  return trimmed === "" ? "manual" : trimmed;
+}
+
 function sameDefinition(entry: SettingsMCPServerEntry, row: SessionMCPServerRow): boolean {
-  return entry.name === row.name && (entry.owner ?? "") === row.owner;
+  return entry.name === row.name && normalizedOwner(entry.owner) === normalizedOwner(row.owner);
 }
 
 /** The approval request a waiting row carries: its project, profile, and the digest it showed. */
@@ -231,6 +236,7 @@ export function useSessionMCPActions({
     if (definitions.isPending) return;
     const entry = definitions.data?.mcp_servers.find(item => sameDefinition(item, row));
     const filter = entry ? deriveMCPAuthFilter(entry) : null;
+    closePanel();
     if (!entry || !filter) {
       // Settings takes over from here, so a sign-in still running for another row ends with it.
       authorization.authorize.cancel();
@@ -245,6 +251,7 @@ export function useSessionMCPActions({
       signIn(row, trigger);
       return;
     }
+    if (authorization.authorize.phase !== "idle") authorization.authorize.cancel();
     const target = sessionMCPServerTarget(row);
     // A panel opens fresh: an earlier "still not working" does not carry over.
     checkStore.trigger.stillFailingCleared({ key: serverKey(target) });

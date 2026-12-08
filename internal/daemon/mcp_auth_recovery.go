@@ -52,6 +52,7 @@ func clearMCPAuthDeadEntity(ctx context.Context, service *deadentity.Service, ke
 func (s *settingsRuntimeSurface) recoverMCPAuthentication(
 	ctx context.Context, target mcpauth.Target, server compozyconfig.MCPServer,
 ) error {
+	defer s.state.signalMCPCatalogRefresh()
 	key, tracked, err := s.settingsMCPDeadEntityKey(ctx, target, server.EffectiveRuntimeName())
 	if err != nil || !tracked {
 		return err

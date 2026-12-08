@@ -283,29 +283,60 @@ func (p *MCPProvider) refreshCatalogSource(ctx context.Context, source SourceRef
 	}
 }
 
-// CatalogDiscoveryReason reports the last discovery failure for the effective scoped server.
-func (p *MCPProvider) CatalogDiscoveryReason(ctx context.Context, scope Scope, name string) string {
+// CatalogDiscoveryStatus reports the last discovery failure code and message for the effective scoped server.
+func (p *MCPProvider) CatalogDiscoveryStatus(ctx context.Context, scope Scope, name string) (ReasonCode, string) {
 	sources, err := p.sources.ListMCPSources(ctx)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	for _, source := range MCPSourcesForScope(sources, scope) {
 		if mcpSourceServerName(source) != name {
 			continue
 		}
-		if failure, found := p.discoveryFailures.Load(source); found {
-			switch failure {
-			case ReasonCallTimedOut:
-				return "Tool discovery timed out"
-			case ReasonMCPUnreachable:
-				return "Server unavailable during tool discovery"
-			default:
-				return "Tool discovery failed"
-			}
+		if reason, failed := p.sourceDiscoveryFailure(ctx, source); failed {
+			return reason, catalogDiscoveryFailureMessage(reason)
 		}
 		if _, found := p.discovered.Load(source); !found {
-			return "Waiting for tool discovery"
+			return "", "Waiting for tool discovery"
 		}
 	}
-	return ""
+	return "", ""
+}
+
+// CatalogDiscoveryReason reports the last discovery failure for the effective scoped server.
+func (p *MCPProvider) CatalogDiscoveryReason(ctx context.Context, scope Scope, name string) string {
+	_, reason := p.CatalogDiscoveryStatus(ctx, scope, name)
+	return reason
+}
+
+func (p *MCPProvider) sourceDiscoveryFailure(ctx context.Context, source SourceRef) (ReasonCode, bool) {
+	if failure, found := p.discoveryFailures.Load(source); found {
+		if reason, ok := failure.(ReasonCode); ok && reason != "" {
+			return reason, true
+		}
+	}
+	if p.reliability != nil {
+		if key, tracked := mcpDeadEntityKey(source, source.ProfileID); tracked {
+			if status, err := p.reliability.service.Status(ctx, key); err == nil && status.Dead &&
+				MCPAuthenticationFailure(status.Reason) && !p.canRecoverAuthFailure(ctx, source, status.Reason) {
+				return ReasonMCPAuthRequired, true
+			}
+		}
+	}
+	return "", false
+}
+
+func catalogDiscoveryFailureMessage(reason ReasonCode) string {
+	switch reason {
+	case ReasonCallTimedOut:
+		return "Tool discovery timed out"
+	case ReasonMCPUnreachable:
+		return "Server unavailable during tool discovery"
+	case ReasonMCPAuthRequired, ReasonMCPAuthExpired, ReasonMCPAuthInvalid, ReasonMCPAuthRefreshFailed:
+		return "Authentication required during tool discovery"
+	case ReasonMCPAuthUnconfigured:
+		return "Server rejected authentication"
+	default:
+		return "Tool discovery failed"
+	}
 }
