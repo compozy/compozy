@@ -68,6 +68,11 @@ type ConversationsDayResult struct {
 type conversationsDayReader interface {
 	ListAll(context.Context) ([]*Info, error)
 	Events(context.Context, string, store.EventQuery) ([]store.SessionEvent, error)
+	// ListCatalogRows reads the persisted session rows of the requested scope
+	// and window. The digest uses it to select before it hydrates: a full
+	// ListAll reads the whole session catalog and every session directory, so
+	// a small digest over an old day would pay for the whole installation.
+	ListCatalogRows(context.Context, store.SessionListQuery) ([]store.SessionInfo, error)
 }
 
 // ConversationsDay returns a bounded, redacted digest of sessions started in a time window.
@@ -76,6 +81,23 @@ func (m *Manager) ConversationsDay(
 	params ConversationsDayParams,
 ) (ConversationsDayResult, error) {
 	return conversationsDay(ctx, m, params)
+}
+
+// ListCatalogRows reads the persisted session rows of one scoped query. The
+// digest selects through it so the store filters the scope and the window
+// before any session detail is loaded.
+func (m *Manager) ListCatalogRows(
+	ctx context.Context,
+	query store.SessionListQuery,
+) ([]store.SessionInfo, error) {
+	if m == nil || m.sessionCatalog == nil {
+		return nil, errors.New("session: session catalog is required")
+	}
+	rows, err := m.sessionCatalog.ListSessions(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("session: list session catalog rows: %w", err)
+	}
+	return rows, nil
 }
 
 func conversationsDay(
@@ -115,15 +137,17 @@ func conversationsDaySelected(
 	reader conversationsDayReader,
 	params ConversationsDayParams,
 ) ([]*Info, error) {
-	infos, err := reader.ListAll(ctx)
+	rows, err := reader.ListCatalogRows(ctx, conversationsDayQuery(params))
 	if err != nil {
 		return nil, fmt.Errorf("session: list conversations day sessions: %w", err)
 	}
-	selected := make([]*Info, 0, len(infos))
-	for _, info := range infos {
-		if conversationsDayMatches(info, params) {
-			selected = append(selected, info)
+	selected := make([]*Info, 0, len(rows))
+	for index := range rows {
+		row := &rows[index]
+		if !conversationsDayRowMatches(row, params) {
+			continue
 		}
+		selected = append(selected, sessionInfoFromCatalog(row))
 	}
 	slices.SortFunc(selected, func(a, b *Info) int {
 		if createdAt := a.CreatedAt.Compare(b.CreatedAt); createdAt != 0 {
@@ -134,10 +158,40 @@ func conversationsDaySelected(
 	return selected, nil
 }
 
-func conversationsDayMatches(info *Info, params ConversationsDayParams) bool {
-	return info != nil && (params.ProfileID == "" || info.ProfileID == params.ProfileID) &&
-		(params.WorkspaceID == "" || info.WorkspaceID == params.WorkspaceID) &&
-		!info.CreatedAt.Before(params.From) && info.CreatedAt.Before(params.To)
+// conversationsDayQuery scopes the catalog read to the profile, workspace and
+// window the digest asked for, so the selection happens in the store instead
+// of after a full catalog hydration.
+func conversationsDayQuery(params ConversationsDayParams) store.SessionListQuery {
+	query := store.SessionListQuery{
+		ReadScope:   store.ReadScope{AllProfiles: true},
+		Archive:     store.SessionArchiveInclude,
+		CreatedFrom: params.From,
+		CreatedTo:   params.To,
+	}
+	if profileID := strings.TrimSpace(params.ProfileID); profileID != "" {
+		query.ReadScope = store.ReadScope{ProfileID: profileID}
+	}
+	if workspaceID := strings.TrimSpace(params.WorkspaceID); workspaceID != "" {
+		query.WorkspaceID = workspaceID
+	}
+	return query
+}
+
+// conversationsDayRowMatches keeps the digest's own scope rules, so a row the
+// store returns outside them never reaches the digest.
+func conversationsDayRowMatches(row *store.SessionInfo, params ConversationsDayParams) bool {
+	if row == nil {
+		return false
+	}
+	if profileID := strings.TrimSpace(params.ProfileID); profileID != "" &&
+		strings.TrimSpace(row.ProfileID) != profileID {
+		return false
+	}
+	if workspaceID := strings.TrimSpace(params.WorkspaceID); workspaceID != "" &&
+		strings.TrimSpace(row.WorkspaceID) != workspaceID {
+		return false
+	}
+	return !row.CreatedAt.Before(params.From) && row.CreatedAt.Before(params.To)
 }
 
 func buildConversationsDay(

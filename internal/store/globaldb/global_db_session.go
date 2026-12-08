@@ -132,6 +132,8 @@ func (g *SessionRepo) ListSessions(
 		store.StringClause("root_session_id", query.RootSessionID),
 		store.StringClause("spawn_role", query.SpawnRole),
 		store.StringClause("lineage_kind", string(query.LineageKind)),
+		store.TimeClause("created_at", ">=", query.CreatedFrom),
+		store.TimeClause("created_at", "<", query.CreatedTo),
 	)
 	if len(query.IDs) != 0 {
 		where = append(where, sqlInClause("id", len(query.IDs)))

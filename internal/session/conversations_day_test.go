@@ -205,6 +205,47 @@ func TestConversationsDay(t *testing.T) {
 		}
 	})
 
+	t.Run("Should scope the catalog read to the profile, workspace and window", func(t *testing.T) {
+		reader := &conversationsDayRecordingReader{}
+		reader.infos = []*Info{
+			{ID: "in-window", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from},
+			{ID: "before", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from.Add(-time.Hour)},
+			{ID: "after", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from.Add(2 * time.Hour)},
+			{ID: "other-profile", ProfileID: "other", WorkspaceID: "workspace", CreatedAt: from},
+			{ID: "other-workspace", ProfileID: "profile", WorkspaceID: "elsewhere", CreatedAt: from},
+		}
+		result, err := conversationsDay(t.Context(), reader, ConversationsDayParams{
+			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("conversationsDay() error = %v", err)
+		}
+		if reader.catalogNo != 1 {
+			t.Fatalf("catalog reads = %d, want 1", reader.catalogNo)
+		}
+		if reader.catalogQ.ReadScope.ProfileID != "profile" {
+			t.Fatalf("catalog query profile = %q, want %q", reader.catalogQ.ReadScope.ProfileID, "profile")
+		}
+		if reader.catalogQ.WorkspaceID != "workspace" {
+			t.Fatalf("catalog query workspace = %q, want %q", reader.catalogQ.WorkspaceID, "workspace")
+		}
+		if !reader.catalogQ.CreatedFrom.Equal(from) || !reader.catalogQ.CreatedTo.Equal(from.Add(time.Hour)) {
+			t.Fatalf(
+				"catalog query window = [%s, %s), want [%s, %s)",
+				reader.catalogQ.CreatedFrom,
+				reader.catalogQ.CreatedTo,
+				from,
+				from.Add(time.Hour),
+			)
+		}
+		if len(result.Sessions) != 1 || result.Sessions[0].SessionID != "in-window" {
+			t.Fatalf("digest sessions = %#v, want only the in-window session", result.Sessions)
+		}
+		if result.Total != 1 {
+			t.Fatalf("result.Total = %d, want 1", result.Total)
+		}
+	})
+
 	t.Run("Should encode empty digest lists as arrays", func(t *testing.T) {
 		emptyReader := conversationsDayReaderStub{
 			infos: []*Info{{ID: "empty", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from}},
@@ -404,6 +445,46 @@ func (s conversationsDayReaderStub) ListAll(context.Context) ([]*Info, error) {
 	return s.infos, nil
 }
 
+// ListCatalogRows answers the scoped catalog read with the stub's sessions,
+// filtered by the query's window, so a test can prove which rows the digest
+// asked the store for.
+func (s conversationsDayReaderStub) ListCatalogRows(
+	_ context.Context,
+	query store.SessionListQuery,
+) ([]store.SessionInfo, error) {
+	rows := make([]store.SessionInfo, 0, len(s.infos))
+	for _, info := range s.infos {
+		if info == nil {
+			continue
+		}
+		if !query.CreatedFrom.IsZero() && info.CreatedAt.Before(query.CreatedFrom) {
+			continue
+		}
+		if !query.CreatedTo.IsZero() && !info.CreatedAt.Before(query.CreatedTo) {
+			continue
+		}
+		if profileID := strings.TrimSpace(query.ReadScope.ProfileID); profileID != "" &&
+			strings.TrimSpace(info.ProfileID) != profileID {
+			continue
+		}
+		if workspaceID := strings.TrimSpace(query.WorkspaceID); workspaceID != "" &&
+			strings.TrimSpace(info.WorkspaceID) != workspaceID {
+			continue
+		}
+		rows = append(rows, store.SessionInfo{
+			ID:          info.ID,
+			ProfileID:   info.ProfileID,
+			WorkspaceID: info.WorkspaceID,
+			Name:        info.Name,
+			AgentName:   info.AgentName,
+			State:       string(info.State),
+			CreatedAt:   info.CreatedAt,
+			UpdatedAt:   info.UpdatedAt,
+		})
+	}
+	return rows, nil
+}
+
 func (s conversationsDayReaderStub) Events(
 	_ context.Context,
 	sessionID string,
@@ -414,7 +495,9 @@ func (s conversationsDayReaderStub) Events(
 
 type conversationsDayRecordingReader struct {
 	conversationsDayReaderStub
-	query store.EventQuery
+	query     store.EventQuery
+	catalogQ  store.SessionListQuery
+	catalogNo int
 }
 
 func (s *conversationsDayRecordingReader) Events(
@@ -424,6 +507,16 @@ func (s *conversationsDayRecordingReader) Events(
 ) ([]store.SessionEvent, error) {
 	s.query = query
 	return s.conversationsDayReaderStub.Events(ctx, sessionID, query)
+}
+
+// ListCatalogRows records the scoped query the digest asked the store for.
+func (s *conversationsDayRecordingReader) ListCatalogRows(
+	ctx context.Context,
+	query store.SessionListQuery,
+) ([]store.SessionInfo, error) {
+	s.catalogQ = query
+	s.catalogNo++
+	return s.conversationsDayReaderStub.ListCatalogRows(ctx, query)
 }
 
 func conversationDayStoredEvent(

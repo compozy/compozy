@@ -228,6 +228,10 @@ type SessionListQuery struct {
 	Archive         SessionArchiveFilter
 	Sort            string
 	Limit           int
+	// CreatedFrom and CreatedTo bound the rows by creation time. A zero value
+	// leaves that side unbounded, so a window of one side still filters.
+	CreatedFrom time.Time
+	CreatedTo   time.Time
 }
 
 // SessionTranscriptEpochUpdate advances a session transcript epoch after destructive transcript resets.
@@ -259,6 +263,9 @@ func (q SessionListQuery) Validate() error {
 	}
 	if err := requirePositiveLimit(q.Limit, "session limit"); err != nil {
 		return err
+	}
+	if !q.CreatedFrom.IsZero() && !q.CreatedTo.IsZero() && !q.CreatedFrom.Before(q.CreatedTo) {
+		return errors.New("store: session created_from must be before created_to")
 	}
 	if !q.LineageKind.Valid() {
 		return fmt.Errorf("store: unsupported session lineage kind filter %q", q.LineageKind)
