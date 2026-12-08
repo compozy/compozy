@@ -1467,12 +1467,12 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 			t.Fatalf("failed retry = %+v, %v", failed, err)
 		}
 		scope := toolspkg.Scope{ProfileID: store.DefaultProfileID, WorkspaceID: target.WorkspaceID}
-		if reason := provider.CatalogDiscoveryReason(
+		if code, reason := provider.CatalogDiscoveryStatus(
 			ctx,
 			scope,
 			definition.Name,
-		); reason != "Server unavailable during tool discovery" {
-			t.Fatalf("failed retry catalog reason = %q", reason)
+		); code != toolspkg.ReasonMCPUnreachable || reason != "Server unavailable during tool discovery" {
+			t.Fatalf("failed retry catalog status = (%q, %q)", code, reason)
 		}
 		recovered.Store(true)
 		status, err := surface.CheckMCPServerRuntime(ctx, target, definition)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/runtimemcp"
@@ -104,8 +105,14 @@ func (r *sessionMCPReadModel) listSessionMCP(
 			if index < 0 {
 				continue
 			}
-			name := cmp.Or(collection.MCPServers[index].RuntimeName, row.Name)
-			if reason := provider.CatalogDiscoveryReason(ctx, scope, name); reason != "" {
+			item := &collection.MCPServers[index]
+			name := cmp.Or(item.RuntimeName, row.Name)
+			code, reason := provider.CatalogDiscoveryStatus(ctx, scope, name)
+			if isSessionMCPOAuthCapable(item) && isMCPDiscoveryAuthRequired(code) {
+				row.State, row.Reason = mcpNeedsSignIn, "Sign in to "+item.Name+" in CompozyOS"
+				continue
+			}
+			if reason != "" {
 				row.Reason = reason
 			}
 		}
@@ -261,6 +268,25 @@ func sessionMCPRow(
 		row.State = "applies_next_message"
 	}
 	return row
+}
+
+func isSessionMCPOAuthCapable(item *settingspkg.MCPServerItem) bool {
+	if item == nil || item.AuthStatus == nil {
+		return false
+	}
+	return item.Transport == "" || item.Transport == compozyconfig.MCPServerTransportHTTP
+}
+
+func isMCPDiscoveryAuthRequired(reason toolspkg.ReasonCode) bool {
+	switch reason {
+	case toolspkg.ReasonMCPAuthRequired,
+		toolspkg.ReasonMCPAuthExpired,
+		toolspkg.ReasonMCPAuthInvalid,
+		toolspkg.ReasonMCPAuthRefreshFailed:
+		return true
+	default:
+		return false
+	}
 }
 
 func setSessionMCPPreview(row *session.MCPServerRow, item *settingspkg.MCPServerItem) {
