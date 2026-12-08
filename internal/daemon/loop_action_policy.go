@@ -260,12 +260,22 @@ func resolveLoopSessionAgent(
 		Reasoning: opts.ReasoningEffort,
 	})
 	if err != nil {
-		return compozyconfig.ResolvedAgent{}, fmt.Errorf(
-			"%w: resolve loop session policy for %q: %w",
-			looppkg.ErrValidation,
-			strings.TrimSpace(agentName),
-			err,
-		)
+		// An agent without a provider and without a project default is not a
+		// broken setup: the session manager resolves the automatic provider when
+		// the session starts. The gate must not refuse the request before that
+		// path runs, or a valid automatic-provider setup never reaches a verdict.
+		if !errors.Is(err, compozyconfig.ErrAgentProviderRequired) {
+			return compozyconfig.ResolvedAgent{}, fmt.Errorf(
+				"%w: resolve loop session policy for %q: %w",
+				looppkg.ErrValidation,
+				strings.TrimSpace(agentName),
+				err,
+			)
+		}
+		// The provider is unresolved for now. Everything the gate narrows is
+		// derived from the resolved agent, so the policy stays at its defaults
+		// and the session manager resolves the runtime it can actually start.
+		return compozyconfig.ResolvedAgent{}, nil
 	}
 	if err := requireLoopRuntimeProviderEnabled(cfg, resolvedAgent.Provider, "loop_validate"); err != nil {
 		return compozyconfig.ResolvedAgent{}, err
