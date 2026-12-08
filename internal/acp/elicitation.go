@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -84,7 +85,10 @@ func (p *AgentProcess) handleCreateElicitation(
 	if strings.TrimSpace(request.Mode) != elicitationModeForm {
 		return p.declineElicitation(ctx, "unsupported_mode", nil), nil
 	}
-	questions, err := elicitationQuestions(request.Message, request.RequestedSchema, request.Meta)
+	questions, err := elicitationQuestions(
+		request.Message, request.RequestedSchema, request.Meta,
+		compozyconfig.IsNativeAgyACPLaunch(p.Command, p.Args),
+	)
 	if err != nil {
 		return p.declineElicitation(ctx, "unsupported_form", err), nil
 	}

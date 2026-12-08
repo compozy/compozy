@@ -225,6 +225,11 @@ func (c *AgyCollector) Collect(
 		snapshot.Status, snapshot.Error, snapshot.MeasuredAt = usage.Status(), usage, nil
 		return snapshot, usage
 	}
+	for index := range windows {
+		if windows[index].UsedPercent != nil && *windows[index].UsedPercent == 0 {
+			windows[index].ResetsAt = nil
+		}
+	}
 	snapshot.Windows = windows
 	snapshot.Confidence = ConfidencePercentOnly
 	return snapshot, nil
@@ -326,7 +331,7 @@ func (resp agyAvailableModelsResponse) geminiWindows() ([]Window, error) {
 	for _, w := range windows {
 		result = append(result, w)
 	}
-	slices.SortFunc(result, func(a, b Window) int { return cmp.Compare(a.ID, b.ID) })
+	sortAgyWindows(result)
 	return result, nil
 }
 
@@ -396,7 +401,7 @@ func mergeAgyWindows(summaryWindows, geminiWindows []Window) []Window {
 			merged = append(merged, w)
 		}
 	}
-	slices.SortFunc(merged, func(a, b Window) int { return cmp.Compare(a.ID, b.ID) })
+	sortAgyWindows(merged)
 	return merged
 }
 
@@ -451,7 +456,7 @@ func (summary agyQuotaSummary) windows() ([]Window, error) {
 	if len(result) == 0 {
 		return nil, NewUsageError(ErrorCodeParseError, agyLabel)
 	}
-	slices.SortFunc(result, func(a, b Window) int { return cmp.Compare(a.ID, b.ID) })
+	sortAgyWindows(result)
 	return result, nil
 }
 

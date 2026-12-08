@@ -235,6 +235,26 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 				first,
 			)
 		}
+		provider.recordDiscoveryReason(t.Context(), source, ReasonMCPUnreachable)
+		unreachable, known := provider.ProjectionGeneration(t.Context(), Scope{})
+		if !known || unreachable == second {
+			t.Fatalf(
+				"ProjectionGeneration(unreachable) = %q, %t, want token different from %q",
+				unreachable,
+				known,
+				second,
+			)
+		}
+		provider.recordDiscoveryReason(t.Context(), source, ReasonMCPAuthRequired)
+		authRequired, known := provider.ProjectionGeneration(t.Context(), Scope{})
+		if !known || authRequired == unreachable {
+			t.Fatalf(
+				"ProjectionGeneration(auth_required) = %q, %t, want token different from %q",
+				authRequired,
+				known,
+				unreachable,
+			)
+		}
 	})
 }
 
@@ -590,8 +610,130 @@ func TestShouldRetainDeadMCPDescriptorsUntilOpportunisticRecovery(t *testing.T) 
 		if got.Executable || !slices.Contains(got.ReasonCodes, ReasonBackendUnhealthy) {
 			t.Fatalf("availability after failed check = %+v", got)
 		}
-		if reason := provider.CatalogDiscoveryReason(ctx, Scope{}, source.Owner); reason != "Tool discovery timed out" {
-			t.Fatalf("catalog diagnostic = %q, want discovery timeout", reason)
+		if code, reason := provider.CatalogDiscoveryStatus(
+			ctx, Scope{}, source.Owner,
+		); code != ReasonCallTimedOut || reason != "Tool discovery timed out" {
+			t.Fatalf("catalog diagnostic = (%q, %q), want (%q, discovery timeout)", code, reason, ReasonCallTimedOut)
+		}
+	})
+
+	// Invariant: CatalogDiscoveryStatus keeps structured auth failure codes and survives restart via dead-entity state.
+	// Owner: MCP provider catalog status; canonical suite: retained discovery and recovery.
+	t.Run("Should preserve auth discovery failure codes over generic failure", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name        string
+			err         error
+			wantCode    ReasonCode
+			wantMessage string
+		}{
+			{
+				name: "Should preserve auth required discovery failure",
+				err: NewToolError(
+					ErrorCodeUnavailable, "", "mcp: remote server requires authorization",
+					ErrToolUnavailable, ReasonMCPAuthRequired,
+				),
+				wantCode:    ReasonMCPAuthRequired,
+				wantMessage: "Authentication required during tool discovery",
+			},
+			{
+				name: "Should preserve auth refresh failed discovery failure",
+				err: NewToolError(
+					ErrorCodeUnavailable, "", "mcp auth refresh failed",
+					ErrToolUnavailable, ReasonMCPAuthRefreshFailed,
+				),
+				wantCode:    ReasonMCPAuthRefreshFailed,
+				wantMessage: "Authentication required during tool discovery",
+			},
+			{
+				name: "Should preserve auth unconfigured rejection without treating as sign-in",
+				err: NewToolError(
+					ErrorCodeUnavailable,
+					"",
+					"mcp: remote server rejected authentication without offering OAuth sign-in",
+					ErrToolUnavailable,
+					ReasonMCPAuthUnconfigured,
+				),
+				wantCode:    ReasonMCPAuthUnconfigured,
+				wantMessage: "Server rejected authentication",
+			},
+			{
+				name: "Should keep unreachable discovery failures distinct",
+				err: NewToolError(
+					ErrorCodeUnavailable, "", "connection refused",
+					ErrToolUnavailable, ReasonMCPUnreachable,
+				),
+				wantCode:    ReasonMCPUnreachable,
+				wantMessage: "Server unavailable during tool discovery",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				source := SourceRef{Kind: SourceMCP, Owner: "notion", RawServerName: "notion"}
+				executor := newFakeMCPExecutor(nil)
+				executor.setListError(tc.err)
+				provider, err := NewMCPProvider(
+					MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) {
+						return []SourceRef{source}, nil
+					}),
+					executor, nil, WithMCPBackgroundDiscovery(nil, nil),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := provider.CheckMCPServer(t.Context(), Scope{}, source.Owner); err != nil {
+					t.Fatal(err)
+				}
+				code, message := provider.CatalogDiscoveryStatus(t.Context(), Scope{}, source.Owner)
+				if code != tc.wantCode || message != tc.wantMessage {
+					t.Fatalf(
+						"CatalogDiscoveryStatus() = (%q, %q), want (%q, %q)",
+						code, message, tc.wantCode, tc.wantMessage,
+					)
+				}
+			})
+		}
+	})
+
+	t.Run("Should report auth required from persisted dead-entity auth failure after restart", func(t *testing.T) {
+		t.Parallel()
+		deadService := deadentity.New(newMCPReliabilityStore())
+		source := SourceRef{
+			Kind: SourceMCP, Scope: mcpSourceScopeWorkspace, WorkspaceID: "ws-auth",
+			Owner: "notion", RawServerName: "notion",
+		}
+		scope := Scope{ProfileID: "prof-auth", WorkspaceID: "ws-auth"}
+		key, tracked := mcpDeadEntityKey(source, scope.ProfileID)
+		if !tracked {
+			t.Fatal("expected workspace MCP source to be tracked")
+		}
+		for range deadentity.DefaultPermanentFailureThreshold {
+			if err := deadService.RecordFailure(
+				t.Context(), key, deadentity.FailurePermanent, "mcp: remote server requires authorization",
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		executor := newFakeMCPExecutor(nil)
+		executor.setStatus(MCPAuthStatus{Status: mcpAuthStatusUnconfigured, TokenPresent: false})
+		provider, err := NewMCPProvider(
+			MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) { return []SourceRef{source}, nil }),
+			executor, executor, WithMCPDeadEntityService(deadService),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, message := provider.CatalogDiscoveryStatus(t.Context(), scope, source.Owner)
+		if code != ReasonMCPAuthRequired || message != "Authentication required during tool discovery" {
+			t.Fatalf(
+				"CatalogDiscoveryStatus(persisted dead auth) = (%q, %q), want (%q, %q)",
+				code, message, ReasonMCPAuthRequired, "Authentication required during tool discovery",
+			)
+		}
+		if !MCPAuthenticationFailure("mcp: remote server requires authorization") ||
+			!MCPAuthenticationFailure("linear's sign-in was ended by the provider (HTTP 400 invalid_grant)") ||
+			MCPAuthenticationFailure("mcp: remote server rejected authentication without offering OAuth sign-in") {
+			t.Fatal("MCPAuthenticationFailure classification mismatch")
 		}
 	})
 

@@ -225,7 +225,7 @@ func storedStatus(row store.ComputerSSHSetup) Status {
 			out.Step = cmp.Or(detail.Step, out.Step)
 		}
 	default:
-		out.State, out.Error = Failed, errInterrupted
+		out.State, out.Error = Failed, withSetupStep(row.Step, errInterrupted)
 	}
 	return out
 }

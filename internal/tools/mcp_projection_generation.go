@@ -72,7 +72,10 @@ func (p *MCPProvider) mcpSourceAvailabilityGeneration(
 	if p.reliability != nil && p.reliability.dead(ctx, source, profileID) {
 		return string(ReasonBackendDead), true
 	}
-	if _, failed := p.discoveryFailures.Load(source); failed {
+	if failure, failed := p.discoveryFailures.Load(source); failed {
+		if reason, ok := failure.(ReasonCode); ok && reason != "" {
+			return fmt.Sprintf("failed:%s", reason), true
+		}
 		return string(ReasonBackendUnhealthy), true
 	}
 	if isNilInterface(p.auth) {

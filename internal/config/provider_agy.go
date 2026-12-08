@@ -15,11 +15,19 @@ var agyNativeExecutableNames = map[string]struct{}{
 // agyValueFlags lists Antigravity CLI global flags that take their value as the next argument,
 // so that value is never mistaken for the subcommand.
 var agyValueFlags = map[string]struct{}{
-	"--gemini-dir":   {},
-	"--app-data-dir": {},
-	"--agent":        {},
-	"--ide-mcp-port": {},
-	"--log-file":     {},
+	"--add-dir":                  {},
+	"--agent":                    {},
+	"--app-data-dir":             {},
+	"--app_data_dir":             {},
+	"--cli_dir_name":             {},
+	"--cli_log_file":             {},
+	"--cloud_code_endpoint":      {},
+	"--gemini-dir":               {},
+	"--gemini_dir":               {},
+	"--ide-mcp-port":             {},
+	"--ide_mcp_port":             {},
+	"--log-file":                 {},
+	"--override_user_agent_name": {},
 }
 
 // RequiresAdvertisedACPMode keeps authored AGY modes from being skipped as derived defaults.

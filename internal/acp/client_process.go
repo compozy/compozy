@@ -76,6 +76,7 @@ func (p *AgentProcess) waitForExit(ctx context.Context, processRecordTimeout tim
 		slog.Default().Warn("acp: close session MCP bridges", "pid", p.PID, "error", err)
 	}
 	close(p.done)
+	p.cleanupDiscardedProbe()
 }
 
 func (p *AgentProcess) drainConnectionOutput() error {
