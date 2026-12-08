@@ -205,6 +205,36 @@ func TestConversationsDay(t *testing.T) {
 		}
 	})
 
+	t.Run("Should exclude an orphaned session and skip a vanished one", func(t *testing.T) {
+		reader := &conversationsDayRecordingReader{}
+		reader.infos = []*Info{
+			{ID: "readable", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from},
+			{ID: "orphaned", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from, State: State("orphaned")},
+			{ID: "vanished", ProfileID: "profile", WorkspaceID: "workspace", CreatedAt: from},
+		}
+		reader.events = map[string][]store.SessionEvent{
+			"readable": {
+				conversationDayStoredEvent(t, "readable", 1, acp.AgentEvent{
+					Type: acp.EventTypeUserMessage, Text: "hello",
+				}),
+			},
+		}
+		reader.vanished = map[string]bool{"vanished": true}
+
+		result, err := conversationsDay(t.Context(), reader, ConversationsDayParams{
+			ProfileID: "profile", WorkspaceID: "workspace", From: from, To: from.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("conversationsDay() error = %v, want a vanished session to be skipped", err)
+		}
+		if len(result.Sessions) != 1 || result.Sessions[0].SessionID != "readable" {
+			t.Fatalf("digest sessions = %#v, want only the readable session", result.Sessions)
+		}
+		if result.Truncated {
+			t.Fatal("result.Truncated = true, want a skipped session to leave the digest whole")
+		}
+	})
+
 	t.Run("Should scope the catalog read to the profile, workspace and window", func(t *testing.T) {
 		reader := &conversationsDayRecordingReader{}
 		reader.infos = []*Info{
@@ -498,6 +528,9 @@ type conversationsDayRecordingReader struct {
 	query     store.EventQuery
 	catalogQ  store.SessionListQuery
 	catalogNo int
+	// vanished marks the sessions whose transcript is gone, so the digest sees
+	// the error a missing session produces.
+	vanished map[string]bool
 }
 
 func (s *conversationsDayRecordingReader) Events(
@@ -506,6 +539,9 @@ func (s *conversationsDayRecordingReader) Events(
 	query store.EventQuery,
 ) ([]store.SessionEvent, error) {
 	s.query = query
+	if s.vanished[sessionID] {
+		return nil, ErrSessionNotFound
+	}
 	return s.conversationsDayReaderStub.Events(ctx, sessionID, query)
 }
 

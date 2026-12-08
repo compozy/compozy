@@ -28,6 +28,9 @@ const (
 	conversationDayExcerptBytes     = 1024
 	conversationDayExcerptCount     = 3
 	conversationDayEventLimit       = 200
+	// conversationsDayOrphanedState is the reconciled state of a session whose
+	// file is gone. Such a row has no readable transcript.
+	conversationsDayOrphanedState = "orphaned"
 )
 
 // ConversationsDayParams scopes and bounds one daily session digest.
@@ -179,8 +182,15 @@ func conversationsDayQuery(params ConversationsDayParams) store.SessionListQuery
 
 // conversationsDayRowMatches keeps the digest's own scope rules, so a row the
 // store returns outside them never reaches the digest.
+//
+// A row whose session file is gone is reconciled as orphaned. It has no
+// readable transcript, and counting it would fail the whole digest when its
+// events are read, so it is excluded before the selection is counted.
 func conversationsDayRowMatches(row *store.SessionInfo, params ConversationsDayParams) bool {
 	if row == nil {
+		return false
+	}
+	if conversationsDayRowOrphaned(row) {
 		return false
 	}
 	if profileID := strings.TrimSpace(params.ProfileID); profileID != "" &&
@@ -192,6 +202,12 @@ func conversationsDayRowMatches(row *store.SessionInfo, params ConversationsDayP
 		return false
 	}
 	return !row.CreatedAt.Before(params.From) && row.CreatedAt.Before(params.To)
+}
+
+// conversationsDayRowOrphaned reports whether the row's session file is gone.
+// Reconciliation keeps such a row with the orphaned state.
+func conversationsDayRowOrphaned(row *store.SessionInfo) bool {
+	return strings.EqualFold(strings.TrimSpace(row.State), conversationsDayOrphanedState)
 }
 
 func buildConversationsDay(
@@ -211,9 +227,12 @@ func buildConversationsDay(
 			result.Truncated = true
 			break
 		}
-		appended, err := appendConversationsDaySession(ctx, reader, params.MaxBytes, &result, info)
+		appended, skipped, err := appendConversationsDaySession(ctx, reader, params.MaxBytes, &result, info)
 		if err != nil {
 			return ConversationsDayResult{}, err
+		}
+		if skipped {
+			continue
 		}
 		if !appended {
 			result.Truncated = true
@@ -226,25 +245,34 @@ func buildConversationsDay(
 	return result, nil
 }
 
+// appendConversationsDaySession adds one session to the digest. It reports
+// whether the entry was appended and whether the session was skipped because
+// its transcript is gone.
 func appendConversationsDaySession(
 	ctx context.Context,
 	reader conversationsDayReader,
 	maxBytes int,
 	result *ConversationsDayResult,
 	info *Info,
-) (bool, error) {
+) (bool, bool, error) {
 	entry, redactions, err := conversationsDaySession(ctx, reader, info)
 	if err != nil {
-		return false, err
+		// A session that disappeared between the selection and its events has
+		// no readable transcript. It is skipped, so one vanished session does
+		// not fail the whole digest.
+		if errors.Is(err, ErrSessionNotFound) {
+			return false, true, nil
+		}
+		return false, false, err
 	}
 	candidate := *result
 	candidate.Sessions = append(append([]ConversationsDaySession(nil), result.Sessions...), entry)
 	candidate.Redactions += redactions
 	if !conversationsDayFits(candidate, maxBytes) {
-		return false, nil
+		return false, false, nil
 	}
 	*result = candidate
-	return true, nil
+	return true, false, nil
 }
 
 func normalizedConversationsDayLimit(value int) int {
