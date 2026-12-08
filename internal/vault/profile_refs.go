@@ -126,7 +126,7 @@ func validProfileSecretOwnerKind(value string) bool {
 }
 
 func validateProfileSecretRefPrefix(prefix string) error {
-	path := strings.TrimPrefix(strings.TrimSuffix(prefix, "/"), ProfileSecretRefPrefix)
+	path := strings.TrimSuffix(strings.TrimPrefix(prefix, ProfileSecretRefPrefix), "/")
 	if path == "" {
 		return nil
 	}
@@ -136,6 +136,9 @@ func validateProfileSecretRefPrefix(prefix string) error {
 	}
 	if len(segments) >= 2 && !validProfileSecretOwnerKind(segments[1]) {
 		return fmt.Errorf("%w: invalid profile secret prefix %s", ErrUnsupportedSecretRef, prefix)
+	}
+	if len(segments) <= 2 {
+		return nil
 	}
 	for _, segment := range segments[2:] {
 		if !vaultSafeSegmentPattern.MatchString(segment) {
