@@ -1949,3 +1949,33 @@ func TestSupervisionHeldPermission(t *testing.T) {
 		}
 	})
 }
+
+func TestIdleReleaseRollbackCommands(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	target := createSession(t, h)
+	proc := target.processHandle()
+	latest := []store.SessionAdvertisedCommand{{Name: "compact"}}
+	proc.commandsSnapshotFn = func() ([]store.SessionAdvertisedCommand, bool) { return latest, true }
+	target.replaceAdvertisedCommands(latest, h.manager.now())
+	release := &runtimeRelease{process: proc, done: make(chan struct{})}
+	target.mu.Lock()
+	target.process = nil
+	target.runtimeRelease = release
+	target.mu.Unlock()
+	latest = []store.SessionAdvertisedCommand{{Name: "compress"}}
+	if !target.reattachIdleRuntime(release) {
+		t.Fatal("rollback did not reattach")
+	}
+	if err := h.manager.persistSessionMetadataOnly(target); err != nil {
+		t.Fatal(err)
+	}
+	persisted := readMeta(t, target.MetaPath())
+	got := persisted.AdvertisedCommandsValue()
+	if len(got) != 1 || got[0].Name != "compress" {
+		t.Fatalf("rollback commands = %#v", got)
+	}
+	if commands := target.Info().AdvertisedCommands; len(commands) != 1 || commands[0].Name != "compress" {
+		t.Fatalf("rollback memory = %#v", commands)
+	}
+}

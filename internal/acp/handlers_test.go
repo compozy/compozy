@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,322 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"go.opentelemetry.io/otel/trace"
 )
+
+func TestTranslateAgyHostedToolCalls(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, title, input, want string
+	}{
+		{"Should normalize the stored hosted title", "Run mcp_compozy-hosted-tools_compozy__notify", `{"title":"Notice","toolSummary":"Notify"}`, "mcp__compozy-hosted-tools__compozy__notify"},
+		{"Should normalize the running hosted title", "Running mcp_compozy-hosted-tools_compozy__notify?", `{"title":"Notice"}`, "mcp__compozy-hosted-tools__compozy__notify"},
+		{"Should resolve a server-qualified running tool", "Running compozy__notify", `{"ServerName":"compozy-hosted-tools","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
+		{"Should preserve a deferred hosted call", "MCP Tool compozy__notify", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
+		{"Should preserve the named MCP proxy", "Run call_mcp_tool", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
+		{"Should leave another server unchanged", "Run mcp_other_server_compozy__notify", `{}`, "Run mcp_other_server_compozy__notify"},
+		{"Should reject a hosted server prefix collision", "Run mcp_compozy-hosted-tools_extra_compozy__notify", `{}`, "Run mcp_compozy-hosted-tools_extra_compozy__notify"},
+		{"Should require a server for a bare running tool", "Running compozy__notify", `{}`, "Running compozy__notify"},
+		{"Should not infer identity from ordinary arguments", "Run manage_task", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "Run manage_task"},
+		{"Should reject a different declared server", "MCP Tool compozy__notify", `{"ServerName":"other","ToolName":"compozy__notify"}`, "MCP Tool compozy__notify"},
+		{"Should reject conflicting tool metadata", "MCP Tool compozy__notify", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__session_prompt"}`, "MCP Tool compozy__notify"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			proc := &AgentProcess{Command: "agy", Args: []string{"acp"}}
+			raw := fmt.Sprintf(
+				`{"sessionUpdate":"tool_call","toolCallId":"hosted","title":%q,"kind":"other","status":"in_progress","rawInput":%s}`,
+				test.title,
+				test.input,
+			)
+			event := translateAgyTestUpdate(t, proc, raw)
+			if event.ToolName() != test.want || event.Title != test.title {
+				t.Fatalf("identity = %q, title = %q", event.ToolName(), event.Title)
+			}
+			if strings.HasPrefix(test.want, "mcp__") {
+				if event.ProviderToolName() != test.want {
+					t.Fatalf("provider identity = %q", event.ProviderToolName())
+				}
+				var input map[string]any
+				if err := json.Unmarshal(event.ToolInput(), &input); err != nil {
+					t.Fatal(err)
+				}
+				var original map[string]any
+				if err := json.Unmarshal([]byte(test.input), &original); err != nil {
+					t.Fatal(err)
+				}
+				if string(event.ToolInput()) != test.input || !reflect.DeepEqual(input, original) {
+					t.Fatalf("hosted input changed: got %#v, want %#v", input, original)
+				}
+			}
+		})
+	}
+}
+
+func TestTranslateAgyExecuteResults(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, output, status string
+		failed               bool
+	}{
+		{"Should fail a numeric nonzero snake-case exit", `{"exit_code":2,"output":"failed command"}`, "completed", true},
+		{"Should fail a numeric nonzero camel-case exit", `{"exitCode":-1,"combinedOutput":"failed command"}`, "completed", true},
+		{"Should preserve successful commands", `{"exit_code":0,"output":"success"}`, "completed", false},
+		{"Should preserve commands without an exit code", `{"output":"running"}`, "completed", false},
+		{"Should ignore a string exit code", `{"exit_code":"2","output":"text"}`, "completed", false},
+		{"Should ignore a boolean exit code", `{"exit_code":true}`, "completed", false},
+		{"Should ignore a null exit code", `{"exit_code":null}`, "completed", false},
+		{"Should preserve explicit failures with zero exit", `{"exit_code":0}`, "failed", true},
+		{"Should not complete a running command", `{"exit_code":2}`, "in_progress", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			proc := &AgentProcess{Command: "agy", Args: []string{"acp"}}
+			raw := fmt.Sprintf(
+				`{"sessionUpdate":"tool_call_update","toolCallId":"command","title":"run command","kind":"execute","status":%q,"rawInput":{"CommandLine":"example --check","Cwd":"/workspace"},"rawOutput":%s}`,
+				test.status,
+				test.output,
+			)
+			event := translateAgyTestUpdate(t, proc, raw)
+			if event.ToolName() != "Bash" || event.ToolError() != test.failed {
+				t.Fatalf("name = %q, failed = %t", event.ToolName(), event.ToolError())
+			}
+			if test.failed && event.ToolStatus() != "failed" {
+				t.Fatalf("status = %q", event.ToolStatus())
+			}
+			var input map[string]any
+			if err := json.Unmarshal(event.ToolInput(), &input); err != nil {
+				t.Fatal(err)
+			}
+			if input["command"] != "example --check" || input["cwd"] != "/workspace" {
+				t.Fatalf("command input = %#v", input)
+			}
+			var wire struct {
+				RawOutput map[string]any `json:"rawOutput"`
+			}
+			var original map[string]any
+			if err := json.Unmarshal(event.Raw, &wire); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(test.output), &original); err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range original {
+				if wire.RawOutput[key] != want {
+					t.Fatalf("raw output %s = %#v, want %#v", key, wire.RawOutput[key], want)
+				}
+			}
+			if string(event.Raw) != raw {
+				t.Fatal("normalization changed the provider frame")
+			}
+		})
+	}
+}
+
+func TestTranslateAgyProviderIsolation(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"claude-agent-acp", "codex-acp", "node", "agy-wrapper"} {
+		t.Run("Should preserve wire behavior for "+command, func(t *testing.T) {
+			t.Parallel()
+			proc := &AgentProcess{Command: command, Args: []string{"acp"}}
+			raw := `{"sessionUpdate":"tool_call_update","toolCallId":"command","title":"example","kind":"execute","status":"completed","rawInput":{"CommandLine":"example"},"rawOutput":{"exit_code":2,"output":"failure"}}`
+			event := translateAgyTestUpdate(t, proc, raw)
+			if event.ToolName() != "example" || event.ToolError() || string(event.Raw) != raw ||
+				event.ProviderToolName() != "" {
+				t.Fatalf("non-agy event changed: %#v", event)
+			}
+		})
+	}
+}
+
+func TestTranslateAgyTodoSteps(t *testing.T) {
+	t.Parallel()
+	t.Run("Should project steps through the existing TodoWrite card", func(t *testing.T) {
+		t.Parallel()
+		proc := &AgentProcess{Command: "agy", Args: []string{"acp"}}
+		event := translateAgyTestUpdate(
+			t,
+			proc,
+			`{"sessionUpdate":"tool_call","toolCallId":"plan","title":"Run update_steps","kind":"other","status":"completed","rawInput":{"steps":[{"title":"First","status":"done"},{"title":"Second","status":"in_progress"},{"title":"Third","status":"pending"}]}}`,
+		)
+		var input struct {
+			Todos []struct{ Content, Status string } `json:"todos"`
+		}
+		if err := json.Unmarshal(event.ToolInput(), &input); err != nil {
+			t.Fatal(err)
+		}
+		if event.Type != EventTypeToolCall || event.ToolName() != "TodoWrite" || len(input.Todos) != 3 {
+			t.Fatalf("plan card = %#v, input = %#v", event, input)
+		}
+		for index, status := range []string{"completed", "in_progress", "pending"} {
+			if input.Todos[index].Status != status || input.Todos[index].Content == "" {
+				t.Fatalf("todo %d = %#v", index, input.Todos[index])
+			}
+		}
+	})
+	t.Run("Should retain malformed steps without a false checklist", func(t *testing.T) {
+		t.Parallel()
+		proc := &AgentProcess{Command: "agy", Args: []string{"acp"}}
+		event := translateAgyTestUpdate(
+			t,
+			proc,
+			`{"sessionUpdate":"tool_call","toolCallId":"plan","title":"Run update_steps","kind":"other","status":"completed","rawInput":{"steps":[{"title":"First","status":"unknown"}]}}`,
+		)
+		if event.ToolName() != "Run update_steps" || strings.Contains(string(event.ToolInput()), "todos") {
+			t.Fatalf("malformed plan = %#v", event)
+		}
+	})
+}
+
+func TestTranslateAgyEditInput(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, input, extra, tool, path, old, next, content string
+	}{
+		{"Should project a replacement snippet", `{"Path":"source.go","Target":"before","Replacement":"after"}`, ``, "Edit", "source.go", "before", "after", ""},
+		{"Should retain an empty replacement", `{"Path":"source.go","Target":"before","Replacement":""}`, ``, "Edit", "source.go", "before", "", ""},
+		{"Should project a whole-file write", `{"Path":"source.go","Content":"new file","Overwrite":true}`, ``, "Write", "source.go", "", "", "new file"},
+		{"Should prefer ACP diff and location evidence", `{"Path":"fallback.go","Target":"fallback","Replacement":"fallback"}`, `,"locations":[{"path":"located.go","line":7}],"content":[{"type":"diff","path":"located.go","oldText":"wire before","newText":"wire after"}]`, "Edit", "located.go", "wire before", "wire after", ""},
+		{"Should project a diff without raw input", `null`, `,"content":[{"type":"diff","path":"created.go","oldText":null,"newText":"new file"}]`, "Edit", "created.go", "", "new file", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			proc := &AgentProcess{Command: "agy", Args: []string{"acp"}}
+			raw := fmt.Sprintf(
+				`{"sessionUpdate":"tool_call_update","toolCallId":"edit","title":"File source.go","kind":"edit","status":"completed","rawInput":%s,"rawOutput":{}%s}`,
+				test.input,
+				test.extra,
+			)
+			event := translateAgyTestUpdate(t, proc, raw)
+			var input map[string]any
+			if err := json.Unmarshal(event.ToolInput(), &input); err != nil {
+				t.Fatal(err)
+			}
+			if event.ToolName() != test.tool || input["file_path"] != test.path {
+				t.Fatalf("edit identity = %q, input = %#v", event.ToolName(), input)
+			}
+			if test.tool == "Edit" && (input["old_string"] != test.old || input["new_string"] != test.next) {
+				t.Fatalf("snippet = %#v", input)
+			}
+			if test.tool == "Write" && input["content"] != test.content {
+				t.Fatalf("write = %#v", input)
+			}
+			var wire struct {
+				RawOutput map[string]any `json:"rawOutput"`
+			}
+			if err := json.Unmarshal(event.Raw, &wire); err != nil {
+				t.Fatal(err)
+			}
+			if len(wire.RawOutput) != 0 || string(event.Raw) != raw {
+				t.Fatal("edit normalization duplicated input or diff into raw output")
+			}
+		})
+	}
+}
+
+func TestTranslateAgySparseToolUpdates(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, title, kind, input, output, want string
+		failed                                 bool
+	}{
+		{"Should retain command kind for a sparse failure", "example", "execute", `{"CommandLine":"example"}`, `{"exit_code":1,"output":"failure"}`, "Bash", true},
+		{"Should retain the hosted identity for a sparse result", "Run mcp_compozy-hosted-tools_compozy__notify", "other", `{"title":"Notice"}`, `{}`, "mcp__compozy-hosted-tools__compozy__notify", false},
+		{"Should retain the write identity for a sparse result", "File source.go", "edit", `{"Path":"source.go","Content":"new file"}`, `{}`, "Write", false},
+		{"Should retain the checklist identity for a sparse result", "Run update_steps", "other", `{"steps":[{"title":"First","status":"done"}]}`, `{}`, "TodoWrite", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+			proc.Command, proc.Args = "agy", []string{"acp"}
+			active, err := proc.beginPrompt(t.Context(), "turn-agy", 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer proc.endPrompt(active)
+			initial := translateAgyTestUpdate(
+				t,
+				proc,
+				fmt.Sprintf(
+					`{"sessionUpdate":"tool_call","toolCallId":"tool","title":%q,"kind":%q,"status":"in_progress","rawInput":%s}`,
+					test.title,
+					test.kind,
+					test.input,
+				),
+			)
+			if !proc.emitPromptEvent(initial) {
+				t.Fatal("initial event was not emitted")
+			}
+			result := translateAgyTestUpdate(
+				t,
+				proc,
+				fmt.Sprintf(
+					`{"sessionUpdate":"tool_call_update","toolCallId":"tool","status":"completed","rawOutput":%s}`,
+					test.output,
+				),
+			)
+			if result.ToolName() != test.want || result.ToolError() != test.failed ||
+				result.Type != EventTypeToolResult {
+				t.Fatalf("sparse result = %#v", result)
+			}
+		})
+	}
+}
+
+func TestAgyEditLocationUpdates(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name  string
+		input string
+	}{
+		{"Should leave the input empty for a first location-only announcement", ""},
+		{"Should preserve earlier edit arguments during location-only progress",
+			`{"Path":"source.go","Target":"before","Replacement":"after"}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+			proc.Command, proc.Args = "agy", []string{"acp"}
+			active, err := proc.beginPrompt(t.Context(), "turn-edit", 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer proc.endPrompt(active)
+			if test.input != "" {
+				initial := translateAgyTestUpdate(t, proc, fmt.Sprintf(
+					`{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","title":"File source.go","status":"in_progress","rawInput":%s}`,
+					test.input,
+				))
+				if !proc.emitPromptEvent(initial) {
+					t.Fatal("initial edit was not emitted")
+				}
+			}
+			updateType := "tool_call"
+			if test.input != "" {
+				updateType = "tool_call_update"
+			}
+			event := translateAgyTestUpdate(t, proc, fmt.Sprintf(
+				`{"sessionUpdate":%q,"toolCallId":"edit","kind":"edit","title":"File source.go","status":"in_progress","locations":[{"path":"source.go","line":7}]}`,
+				updateType,
+			))
+			// Complete arguments populate an empty input later; a provisional one would block them.
+			if len(event.ToolInput()) != 0 {
+				t.Fatalf("location-only update carries presentation input: %s", event.ToolInput())
+			}
+		})
+	}
+}
+
+func translateAgyTestUpdate(t *testing.T, proc *AgentProcess, update string) AgentEvent {
+	t.Helper()
+	var notification acpsdk.SessionNotification
+	if err := json.Unmarshal([]byte(`{"sessionId":"sess-direct","update":`+update+`}`), &notification); err != nil {
+		t.Fatal(err)
+	}
+	event, err := proc.translateSessionUpdate(notification, json.RawMessage(update), "turn-agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return event
+}
 
 func TestDriverOptionsAndNormalization(t *testing.T) {
 	t.Parallel()
@@ -3461,4 +3778,185 @@ func (p *AgentProcess) beginPrompt(
 		cancel = cancelFns[0]
 	}
 	return p.beginPromptState(ctx, turnID, "", 0, trace.SpanContext{}, bufferSize, cancel)
+}
+
+func TestAgyToolResultAdmission(t *testing.T) {
+	t.Parallel()
+	t.Run("Should classify a sparse result after its execute call arrives", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		proc.Command, proc.Args = "agy", []string{"acp"}
+		active, err := proc.beginPrompt(t.Context(), "turn-reordered", 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.endPrompt(active)
+		for _, update := range []string{
+			`{"sessionUpdate":"tool_call_update","toolCallId":"command","status":"completed","rawOutput":{"exit_code":2,"output":"failed"}}`,
+			`{"sessionUpdate":"tool_call","toolCallId":"command","title":"example","kind":"execute","status":"in_progress","rawInput":{"CommandLine":"example"}}`,
+		} {
+			if err := proc.handleSessionUpdate(
+				json.RawMessage(`{"sessionId":"sess-direct","update":` + update + `}`),
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		events := collectEventsUntilCount(t, active.events, 2)
+		if events[0].Type != EventTypeToolCall || events[1].Type != EventTypeToolResult ||
+			events[1].ToolName() != "Bash" || !events[1].ToolError() || events[1].ToolStatus() != "failed" {
+			t.Fatalf("reordered events = %#v", events)
+		}
+	})
+	for _, kind := range []string{"execute", "edit"} {
+		t.Run("Should admit a large "+kind+" frame without duplicate raw content", func(t *testing.T) {
+			t.Parallel()
+			proc := &AgentProcess{Command: "agy", Args: []string{"acp"}}
+			text := strings.Repeat("x", 5<<20)
+			update := map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "large",
+				"title": "example", "kind": kind, "status": "completed"}
+			if kind == "execute" {
+				update["rawOutput"] = map[string]any{"exit_code": 2, "output": text}
+			} else {
+				update["rawInput"] = map[string]any{"Path": "example.txt", "Content": text}
+				update["rawOutput"] = map[string]any{}
+			}
+			raw, err := json.Marshal(update)
+			if err != nil {
+				t.Fatal(err)
+			}
+			event := translateAgyTestUpdate(t, proc, string(raw))
+			if string(event.Raw) != string(raw) {
+				t.Fatal("provider frame was amplified")
+			}
+			gate := NewIngestGate(1, defaultIngestMaxBytes)
+			if err := gate.Admit(event); err != nil {
+				t.Fatalf("large frame admission: %v", err)
+			}
+			got, err := gate.Next(t.Context())
+			if err != nil || string(got.Raw) != string(raw) {
+				t.Fatalf("admitted frame changed: %v", err)
+			}
+		})
+	}
+}
+
+func TestAdvertisedCommandSnapshots(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain only the confirmed latest list and preserve the turn stream", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		triggers := 0
+		send := func(id, name string) {
+			t.Helper()
+			if err := proc.handleSessionUpdate(mustMarshalJSON(wireSessionNotification{
+				SessionID: acpsdk.SessionId(id), Update: mustMarshalJSON(map[string]any{
+					"sessionUpdate":     "available_commands_update",
+					"availableCommands": []map[string]any{{"name": name, "description": name}},
+				}),
+			})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 140 {
+			send("confirmed", "old")
+		}
+		send("confirmed", "latest")
+		send("foreign", "wrong")
+		if _, exists := proc.LatestAdvertisedCommands(); exists || triggers != 0 {
+			t.Fatal("unbound list escaped")
+		}
+		proc.bindSessionRoute("confirmed")
+		proc.SetSessionStateHandler(func(*AgentProcess) { triggers++ })
+		commands, exists := proc.LatestAdvertisedCommands()
+		if !exists || len(commands) != 1 || commands[0].Name != "latest" {
+			t.Fatalf("confirmed snapshot = %v", commands)
+		}
+		send("foreign", "wrong-after-bind")
+		active, err := proc.beginPrompt(t.Context(), "turn-commands", 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.endPrompt(active)
+		send("confirmed", "during")
+		events := collectEventsUntilCount(t, active.events, 1)
+		if events[0].TurnID != "turn-commands" || events[0].AvailableCommandSet().Values()[0].Name != "during" {
+			t.Fatalf("turn announcement = %#v", events[0])
+		}
+		proc.endPrompt(active)
+		send("confirmed", "idle")
+		commands, _ = proc.LatestAdvertisedCommands()
+		if triggers != 1 || commands[0].Name != "idle" {
+			t.Fatalf("idle snapshot = %v, triggers %d", commands, triggers)
+		}
+	})
+	t.Run("Should drop other idle state events while retaining process side effects", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		proc.bindSessionRoute("sess-direct")
+		proc.SetSessionStateHandler(func(*AgentProcess) { t.Error("non-command update triggered persistence") })
+		for _, update := range []string{
+			`{"sessionUpdate":"config_option_update","configOptions":[{"id":"mode","name":"Mode","type":"select","currentValue":"plan","options":[{"value":"plan","name":"Plan"},{"value":"code","name":"Code"}]}]}`,
+			`{"sessionUpdate":"current_mode_update","currentModeId":"code"}`,
+			`{"sessionUpdate":"session_info_update","title":"Example"}`,
+			`{"sessionUpdate":"usage_update","used":0,"size":1048576}`,
+		} {
+			if err := proc.handleSessionUpdate(
+				json.RawMessage(`{"sessionId":"sess-direct","update":` + update + `}`),
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if proc.idleUpdatesDropped.Load() != 4 {
+			t.Fatal("idle state drops were not counted")
+		}
+		options := proc.CapsSnapshot().ConfigOptions
+		if len(options) != 1 || options[0].CurrentValueID != "code" {
+			t.Fatalf("process options = %#v", options)
+		}
+	})
+}
+
+func TestPrebindCommandAdmission(t *testing.T) {
+	t.Parallel()
+	for _, accepted := range []acpsdk.SessionId{"a", "e"} {
+		t.Run("Should retain admitted IDs and count refused IDs "+string(accepted), func(t *testing.T) {
+			t.Parallel()
+			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+			for _, id := range []acpsdk.SessionId{"a", "b", "c", "d", "e"} {
+				proc.storeAdvertisedCommands(id, []store.SessionAdvertisedCommand{{Name: string(id)}})
+			}
+			if proc.sessionRoutes.commandsRefused != 1 {
+				t.Fatal("missing refusal count")
+			}
+			proc.bindSessionRoute(accepted)
+			commands, exists := proc.LatestAdvertisedCommands()
+			if accepted == "a" {
+				if !exists || len(commands) != 1 || commands[0].Name != "a" {
+					t.Fatal("accepted list evicted")
+				}
+			} else if exists {
+				t.Fatal("refused ID has a snapshot")
+			}
+			proc.storeAdvertisedCommands(accepted, []store.SessionAdvertisedCommand{{Name: "compact"}})
+			commands, exists = proc.LatestAdvertisedCommands()
+			if !exists || commands[0].Name != "compact" {
+				t.Fatal("bound announcement lost")
+			}
+		})
+	}
+	t.Run("Should retain only the requested load or resume ID", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		proc.expectAdvertisedCommands("expected")
+		for _, id := range []acpsdk.SessionId{"a", "b", "c", "d", "e", "expected"} {
+			proc.storeAdvertisedCommands(id, []store.SessionAdvertisedCommand{{Name: "compact"}})
+		}
+		if len(proc.sessionRoutes.commands) != 1 || proc.sessionRoutes.commandsRefused != 0 {
+			t.Fatal("foreign IDs consumed snapshot capacity")
+		}
+		proc.bindSessionRoute("expected")
+		if commands, exists := proc.LatestAdvertisedCommands(); !exists || commands[0].Name != "compact" {
+			t.Fatal("load snapshot lost")
+		}
+	})
 }

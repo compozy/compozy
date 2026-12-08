@@ -116,13 +116,68 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 		}
 	}`
 
+	agySchema := `{"sessionId":"sess-direct","mode":"form","message":"The agent has questions.","requestedSchema":{"type":"object","properties":{
+ "q1":{"type":"string","title":"Which target?","oneOf":[{"const":"1","title":"Staging"},{"const":"2","title":"Production"}]},
+ "q1_other":{"type":"string","title":"Other","description":"Optional free-form answer"},
+ "q10":{"type":"string","title":"Ship it?","oneOf":[{"const":"1","title":"Yes"}]},
+ "q10_other":{"type":"string","title":"Other"},
+ "q2":{"type":"string","title":"Which checks?","oneOf":[{"const":"1","title":"Unit"}]},
+ "q2_other":{"type":"string","title":"Other"}
+ }}}`
+	agySingleSchema := `{"sessionId":"sess-direct","mode":"form","message":"The agent has 1 question.","requestedSchema":{"type":"object","properties":{
+ "q1":{"type":"string","title":"Which target?","description":"Deployment target","oneOf":[{"const":"1","title":"Staging"}]},
+ "q1_other":{"type":"string","title":"Other","description":"Optional free-form answer"}
+ }}}`
+
 	tests := []struct {
 		name      string
+		nativeAgy bool
 		schema    string
 		answers   []toolspkg.ClarifyAnswer
 		wantAsked []toolspkg.ClarifyQuestion
 		want      map[string]any
 	}{
+		{
+			name:      "Should fold native agy companions and preserve numeric question order",
+			nativeAgy: true,
+			schema:    agySchema,
+			answers:   []toolspkg.ClarifyAnswer{{Choice: new(1)}, {Text: "Integration"}, {Choice: new(0)}},
+			wantAsked: []toolspkg.ClarifyQuestion{
+				{Question: "Which target?", Choices: []string{"Staging", "Production"}},
+				{Question: "Which checks?", Choices: []string{"Unit"}},
+				{Question: "Ship it?", Choices: []string{"Yes"}},
+			},
+			want: map[string]any{"q1": "2", "q2_other": "Integration", "q10": "1"},
+		},
+		{
+			name:      "Should use native agy title and encode custom text without a choice",
+			nativeAgy: true,
+			schema:    agySingleSchema,
+			answers:   []toolspkg.ClarifyAnswer{{Text: "Canary"}},
+			wantAsked: []toolspkg.ClarifyQuestion{{Question: "Which target?", Choices: []string{"Staging"}}},
+			want:      map[string]any{"q1_other": "Canary"},
+		},
+		{
+			name:      "Should preserve lexical order for mixed agy question keys",
+			nativeAgy: true,
+			schema: `{"sessionId":"sess-direct","mode":"form","message":"Questions","requestedSchema":{"type":"object","properties":{
+ "q2":{"type":"string","title":"Second"},"q10":{"type":"string","title":"Tenth"},"a":{"type":"string","title":"Name"}
+ }}}`,
+			answers:   []toolspkg.ClarifyAnswer{{Text: "One"}, {Text: "Two"}, {Text: "Three"}},
+			wantAsked: []toolspkg.ClarifyQuestion{{Question: "Name"}, {Question: "Tenth"}, {Question: "Second"}},
+			want:      map[string]any{"a": "One", "q10": "Two", "q2": "Three"},
+		},
+		{
+			name:    "Should preserve non agy companion fields",
+			schema:  agySingleSchema,
+			answers: []toolspkg.ClarifyAnswer{{Choice: new(0)}, {Text: "A note"}},
+			wantAsked: []toolspkg.ClarifyQuestion{
+				{Question: "Deployment target", Choices: []string{"Staging"}, ChoicesOnly: true},
+				{Question: "Optional free-form answer"},
+			},
+			want: map[string]any{"q1": "1", "q1_other": "A note"},
+		},
+
 		{
 			name:   "Should map an operator choice to the provider option value",
 			schema: choiceSchema,
@@ -215,6 +270,10 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 			t.Parallel()
 
 			proc := newElicitationTestProcess(t)
+			if tt.nativeAgy {
+				proc.Command = "agy"
+				proc.Args = []string{"acp"}
+			}
 			asked := make([]toolspkg.ClarifyQuestion, 0, len(tt.answers))
 			proc.elicitationAsker = func(
 				_ context.Context,

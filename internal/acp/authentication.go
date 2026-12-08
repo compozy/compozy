@@ -127,6 +127,7 @@ type wireAuthMethodDescriptor struct {
 // methods. Agent capabilities reuse the SDK truth; auth descriptors stay out
 // of durable Caps snapshots.
 type wireInitializeAuthResponse struct {
+	AgentInfo         *acpsdk.Implementation     `json:"agentInfo,omitempty"`
 	Meta              map[string]any             `json:"_meta,omitempty"`
 	AgentCapabilities acpsdk.AgentCapabilities   `json:"agentCapabilities"`
 	AuthMethods       []wireAuthMethodDescriptor `json:"authMethods"`
@@ -205,10 +206,7 @@ func initializeAuthSession(
 	initRequest := acpsdk.InitializeRequest{
 		ProtocolVersion:    acpsdk.ProtocolVersionNumber,
 		ClientCapabilities: acpsdk.ClientCapabilities{},
-		ClientInfo: &acpsdk.Implementation{
-			Name:    defaultClientName,
-			Version: defaultClientVersion,
-		},
+		ClientInfo:         clientImplementation(),
 	}
 	response, err := proc.sendControlRequest[wireInitializeAuthResponse](
 		ctx,
@@ -232,6 +230,7 @@ func initializeAuthSession(
 		PromptAudio:           response.AgentCapabilities.PromptCapabilities.Audio,
 		PromptEmbeddedContext: response.AgentCapabilities.PromptCapabilities.EmbeddedContext,
 	}, nil, nil))
+	proc.captureRuntimeIdentity(response.AgentInfo)
 	return response.AuthMethods, nil
 }
 
@@ -256,6 +255,7 @@ func createAuthProbeSession(
 			fmt.Errorf("acp: create authentication session for %q: %w", agentName, err),
 		)
 	}
+	proc.discardedProbe.recordCreatedSession(string(response.SessionID))
 	proc.SessionID = string(response.SessionID)
 	proc.bindSessionRoute(response.SessionID)
 	return nil

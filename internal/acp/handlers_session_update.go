@@ -6,8 +6,21 @@ import (
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
+
+func (p *AgentProcess) translateSessionUpdate(
+	notification acpsdk.SessionNotification,
+	rawUpdate json.RawMessage,
+	turnID string,
+) (AgentEvent, error) {
+	event, err := translateSessionUpdate(notification, rawUpdate, turnID)
+	if err != nil || !config.IsNativeAgyACPLaunch(p.Command, p.Args) {
+		return event, err
+	}
+	return p.normalizeAgyToolCall(event)
+}
 
 func translateSessionUpdate(
 	notification acpsdk.SessionNotification,
@@ -65,7 +78,7 @@ func translateSessionUpdate(
 		))
 	case notification.Update.CurrentModeUpdate != nil:
 		event.Type = EventTypeSystem
-		event.Title = "current_mode_update"
+		event.Title = sessionUpdateCurrentMode
 	case notification.Update.ConfigOptionUpdate != nil:
 		event.Type = EventTypeSystem
 		event.Title = sessionUpdateConfigOption
