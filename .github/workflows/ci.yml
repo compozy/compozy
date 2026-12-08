@@ -445,13 +445,14 @@ jobs:
           install-playwright: "false"
 
       - &install-terminal-scenario-shell
-        name: Install zsh for terminal contracts
+        name: Install zsh and fish for shell contracts
         run: |
           test -f /etc/apt/sources.list.d/ubuntu.sources
           apt_sources=(-o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           bash .github/scripts/apt-mirror-fallback.sh
           sudo apt-get "${apt_sources[@]}" update
-          sudo apt-get "${apt_sources[@]}" install --no-install-recommends --yes zsh
+          # fish covers the SSH setup login-shell regression test.
+          sudo apt-get "${apt_sources[@]}" install --no-install-recommends --yes zsh fish
           # Runner-provided completion directories can be group/world writable.
           # Repair their permissions so global compinit can pass its security audit.
           mapfile -t insecure_paths < <(zsh -fc 'autoload -Uz compaudit; compaudit' 2>/dev/null)
@@ -460,6 +461,7 @@ jobs:
           fi
           zsh -fc 'autoload -Uz compaudit; compaudit'
           zsh --version
+          fish --version
 
       - name: Run Go runtime verification
         run: make test

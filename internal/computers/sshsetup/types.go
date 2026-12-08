@@ -125,7 +125,7 @@ var ansiCSI = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
 func interruptedSSH(result commandResult, err error) *Failure {
 	lastLine := lastOutputLine(result.stderr)
 	details := make(map[string]string)
-	if result.code != 0 {
+	if result.code > 0 {
 		details[detailExitCode] = strconv.Itoa(result.code)
 	}
 	if lastLine != "" {
@@ -197,11 +197,11 @@ func sshFailureCause(code int, lastLine string, err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "SSH command timed out"
-	case code != 0 && lastLine != "":
+	case code > 0 && lastLine != "":
 		return fmt.Sprintf("SSH command exited with status %d: %s", code, lastLine)
 	case lastLine != "":
 		return lastLine
-	case code != 0:
+	case code > 0:
 		return fmt.Sprintf("SSH command exited with status %d", code)
 	case err != nil && !errors.Is(err, context.Canceled):
 		return sanitizeOutputLine(err.Error())

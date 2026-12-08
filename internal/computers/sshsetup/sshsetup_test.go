@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -171,6 +172,7 @@ func TestSSHSetupReleaseAndArguments(t *testing.T) {
 		}
 
 		shells := availableTestShells()
+		requireFishInCI(t, shells)
 		printfPath, printfErr := exec.LookPath("printf")
 		quoteCases := []string{
 			"",
@@ -308,6 +310,23 @@ func TestSSHSetupReleaseAndArguments(t *testing.T) {
 			!strings.Contains(timeout.Message, StepConnect) ||
 			!strings.Contains(timeout.Message, "timed out") {
 			t.Fatalf("unexpected timeout diagnosis: %+v", timeout)
+		}
+		if _, err := exec.LookPath("ssh"); err == nil {
+			// OpenSSH waits on ProxyCommand. The deadline kills it, so the exit error alone hides the cause.
+			config := filepath.Join(t.TempDir(), "ssh_config")
+			if err := os.WriteFile(config, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			defer cancel()
+			result, runErr := openSSH{configPath: config}.run(ctx, []string{
+				"-o", "ProxyCommand=sleep 30", "-o", "BatchMode=yes", "--", "compozy-timeout-probe",
+			}, nil, nil)
+			killed := withSetupStep(StepInstall, describeFailure(sshFailure(testTarget, result, runErr)))
+			if !errors.Is(runErr, context.DeadlineExceeded) || killed.Step != StepInstall ||
+				!strings.Contains(killed.Message, "timed out") || killed.Details[detailExitCode] != "" {
+				t.Fatalf("killed SSH command = %v, diagnosis %+v", runErr, killed)
+			}
 		}
 
 		dropped := withSetupStep(StepService, describeFailure(sshFailure(
@@ -801,6 +820,17 @@ func (f *fixtureSSH) run(ctx context.Context, args []string, stdin io.Reader, en
 		return f.runCommand(ctx, args, stdin)
 	}
 	return successCommand(cmd), nil
+}
+
+// requireFishInCI fails when CI omits fish, the login shell that exposed the POSIX-only remote commands.
+func requireFishInCI(t *testing.T, shells []string) {
+	t.Helper()
+	if runtime.GOOS != "linux" || os.Getenv("CI") != "true" {
+		return
+	}
+	if !slices.ContainsFunc(shells, func(path string) bool { return filepath.Base(path) == "fish" }) {
+		t.Fatal("CI must install fish for the login-shell regression test")
+	}
 }
 
 func availableTestShells() []string {

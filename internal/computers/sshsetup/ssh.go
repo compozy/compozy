@@ -142,7 +142,12 @@ func (s openSSH) command(ctx context.Context, args []string, stdin io.Reader, en
 }
 
 func (s openSSH) run(ctx context.Context, args []string, stdin io.Reader, env []string) (commandResult, error) {
-	return runSSHCommand(s.command(ctx, args, stdin, env), &sshOutput{})
+	result, err := runSSHCommand(s.command(ctx, args, stdin, env), &sshOutput{})
+	if err != nil && ctx.Err() != nil {
+		// A context kill surfaces only as an exit error. Keep the deadline or cancel cause.
+		err = errors.Join(err, ctx.Err())
+	}
+	return result, err
 }
 
 func runSSHCommand(cmd *exec.Cmd, stdout *sshOutput) (commandResult, error) {
