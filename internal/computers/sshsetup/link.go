@@ -61,9 +61,14 @@ func (m *Manager) link(job *setupRun, t target) error {
 	if err != nil {
 		return sshFailure(t, result, err)
 	}
-	if err := json.Unmarshal(result.stdout, &status); err != nil || status.ComputerID == "" ||
-		(expected != "" && expected != status.ComputerID) {
-		return errInterrupted
+	if err := json.Unmarshal(result.stdout, &status); err != nil {
+		return interruptedOutput("remote link returned invalid output", result)
+	}
+	if status.ComputerID == "" {
+		return interruptedCause("remote link returned an empty computer ID")
+	}
+	if expected != "" && expected != status.ComputerID {
+		return interruptedCause("remote link returned an unexpected computer ID")
 	}
 	if err := m.checkLinkedComputer(job, status.ComputerID); err != nil {
 		return err
@@ -133,7 +138,7 @@ func (m *Manager) linkToken(job *setupRun) (string, error) {
 		return "", err
 	}
 	if issued.Token == "" {
-		return "", errInterrupted
+		return "", interruptedCause("cloud returned an empty link token")
 	}
 	if ref == "" {
 		ref = "ssh-setup:" + row.ID
@@ -156,7 +161,7 @@ func (m *Manager) remoteStatus(job *setupRun, t target) (remoteStatus, error) {
 	}
 	var status remoteStatus
 	if err := json.Unmarshal(result.stdout, &status); err != nil {
-		return remoteStatus{}, errInterrupted
+		return remoteStatus{}, interruptedOutput("remote status returned invalid output", result)
 	}
 	return status, nil
 }
@@ -171,7 +176,7 @@ func (m *Manager) connectComputer(job *setupRun, t target) error {
 	}
 	listener, err := netip.ParseAddrPort(status.Listener)
 	if err != nil || !listener.Addr().Unmap().IsLoopback() || listener.Port() == 0 {
-		return errInterrupted
+		return interruptedCause("remote host reported an invalid loopback listener")
 	}
 	route := t.route()
 	route.SSH.TunnelAddress = listener.String()

@@ -188,6 +188,9 @@ type Session struct {
 	steerBoundaryTimeout    time.Duration
 	mu                      sync.RWMutex
 	persistMu               sync.Mutex
+	commandsWriteFailed     bool                    // Protected by mu. Retries command persistence after any write error.
+	commandsHandler         func(*acp.AgentProcess) // Protected by mu.
+	commandsApplyState      atomic.Uint32           // Bit 0 owns the task; bit 1 requests another snapshot.
 	// runtimeApplySlot serializes live runtime reconfiguration with prompt runtime admission;
 	// a channel so a canceled waiter can leave. Order: slot before persistMu and mu. Protected by mu.
 	runtimeApplySlot           chan struct{}

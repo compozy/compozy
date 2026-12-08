@@ -144,6 +144,7 @@ func applyLegacyRawPayload(
 			extractLegacyContentText(rawPayload[legacyEventContentKey]),
 			rawPayload["rawOutput"],
 		)
+		projectEditToolResult(payload, rawPayload)
 		payload.ToolError = effectiveToolError
 	}
 }

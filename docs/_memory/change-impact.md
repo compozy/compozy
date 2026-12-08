@@ -7313,3 +7313,39 @@ Owner: `run-usage`.
   update the protocol constants, method aliases and registry, and generated Go/TypeScript SDK maps.
   Extension permissions and Loop running docs describe the method. Handler coverage owns self,
   nested, missing-child, foreign-workspace, and no-children cases.
+
+## Antigravity ACP parity with T3 Code — 2026-12-07
+
+Owner: `agy-t3code-parity` (no issue, operator request).
+
+- **Native tools and CLI/HTTP/UDS.** No tool ID, CLI flag, route, or DTO changes. On a native `agy`
+  session, a hosted `compozy__*` call now carries the same provider tool name as on other providers,
+  so `compozy__subagent_delegate` and `compozy__session_prompt` project their cards. A hosted call
+  keeps the tool input that `agy` sent. Native `agy` command, edit, and step-list events carry the
+  tool names `Bash`, `Edit`, `Write`, and `TodoWrite`. The adapter adds the input keys those cards
+  read and removes no key that `agy` sent. A command with a non-zero exit code is a failed tool
+  call. Events stored before this change keep their title-shaped tool name and still render.
+- **Extensibility, hooks and config.** Tool hooks and tool metrics receive the normalized tool name
+  for native `agy`. A native `agy` command with a non-zero exit code now dispatches
+  `tool.post_error`, not `tool.post_call`, the same as other providers. The agent-event hook path
+  now recognizes a hosted `compozy__*` call on native `agy` as a native tool, so it no longer
+  dispatches a second set of tool hooks for that call. No config key changes.
+  `ParseLaunchCommand` semantics stay the same. Native launch detection accepts every value flag
+  that `agy acp --help` lists.
+- **State and isolation.** No SQLite change. A command list that an agent advertises with no active
+  prompt reaches the session state. It records no event and creates no turn. Only the current
+  process of a session can change the list, and only for its confirmed ACP session id. A process
+  change still clears the list, as before. Other updates with no active prompt stay dropped, and
+  are now counted and logged at debug level. A probe that opens a discarded
+  native `agy` session deletes the files of that session under the effective launch home
+  (`.gemini/antigravity-cli`). It deletes only ids that the probe created, after the process exits,
+  and never when a data-location flag is set. A successful native `session/new` clears a stored
+  `needs_login` verdict of the same identity. Replayed history sent to native `agy` gets a word
+  joiner after the slash of a command-shaped token. Stored events stay unchanged. Goal resolves
+  its compaction command from the command list of the live session, the same source that manual
+  compaction uses. It reads the stored events for a stopped or absent session.
+- **Web, official skill, docs and QA.** No Web change: the transcript reuses the existing command,
+  edit, and checklist cards. The provider guide describes the question form, early slash commands,
+  and probe cleanup. `RT-agy-acp-provider` lists the steps. The live walk is pending.
+  `skills/compozy/` needs no change.
+

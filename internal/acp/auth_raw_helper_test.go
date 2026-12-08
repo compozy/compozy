@@ -78,6 +78,11 @@ func serveRawAuthHelperProcess(scenario, recordPath, capturePath string) error {
 	fmt.Fprintln(os.Stderr, "auth peer starting "+helper.scenario+" tok-fake-secret-0")
 	helper.note(fmt.Sprintf("pid %d", os.Getpid()))
 	helper.serve(captureFile)
+	if helper.scenario == "probe_files" {
+		if err := writeAuthProbeFiles(os.Getenv("HOME")); err != nil {
+			return err
+		}
+	}
 	helper.note("exit")
 	return nil
 }
@@ -163,6 +168,7 @@ func (h *rawAuthHelper) initializeResult() map[string]any {
 	return map[string]any{
 		"protocolVersion":   1,
 		"agentCapabilities": caps,
+		"agentInfo":         map[string]any{"name": "Synthetic ACP", "version": "1.5.18"},
 		"authMethods":       h.authMethods(),
 		"_meta":             map[string]any{"steering": map[string]any{"supported": true}},
 	}
@@ -208,6 +214,18 @@ func (h *rawAuthHelper) authMethods() []map[string]any {
 
 func (h *rawAuthHelper) handleSessionNew(frame rawAuthEnvelope) {
 	switch h.scenario {
+	case "probe_files":
+		if err := writeAuthProbeFiles(os.Getenv("HOME")); err != nil {
+			h.respondError(frame.ID, -32603, err.Error())
+			return
+		}
+		h.respond(frame.ID, map[string]any{
+			"sessionId": authProbeSessionID,
+			"models": map[string]any{
+				"currentModelId":  "synthetic",
+				"availableModels": []map[string]any{{"modelId": "synthetic", "name": "Synthetic"}},
+			},
+		})
 	case "login_ready":
 		h.respond(frame.ID, map[string]any{"sessionId": "sess-auth"})
 	case "login_clean", "login_no_close", "login_refuse", "method_agent_type":
@@ -316,5 +334,29 @@ func (h *rawAuthHelper) ask(method string, params map[string]any) {
 		}
 		h.note("inbound " + method + " result=" + string(compact))
 		return
+	}
+}
+
+const authProbeSessionID = "12345678-1234-4234-8234-123456789abc"
+
+func writeAuthProbeFiles(home string) error {
+	base := filepath.Join(home, ".gemini", "antigravity-cli")
+	for _, relative := range authProbeFilePaths(authProbeSessionID) {
+		path := filepath.Join(base, relative)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte("synthetic"), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func authProbeFilePaths(id string) []string {
+	return []string{
+		"conversations/" + id + ".db", "conversations/" + id + ".db-wal",
+		"conversations/" + id + ".db-shm", "conversations/" + id + ".db-journal",
+		"conversations/" + id + ".meta", "annotations/" + id + ".pbtxt", "brain/" + id + "/note",
 	}
 }

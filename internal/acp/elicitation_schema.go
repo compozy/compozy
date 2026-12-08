@@ -17,6 +17,7 @@ func elicitationQuestions(
 	message string,
 	schema acpsdk.UnstableElicitationSchema,
 	requestMeta map[string]any,
+	nativeAgy bool,
 ) ([]elicitationQuestion, error) {
 	if len(schema.Properties) == 0 {
 		return nil, fmt.Errorf("%w: form has no properties", ErrElicitationUnsupported)
@@ -70,6 +71,9 @@ func elicitationQuestions(
 			},
 		}
 		if len(labels) > 0 {
+			if nativeAgy {
+				pairAgyElicitationCompanion(&rendered, schema.Properties, required, consumed)
+			}
 			pairElicitationCompanion(&rendered, schema.Properties, required, noteCompanions, consumed, codexForm)
 			_, parentRequired := required[key]
 			rendered.question.ChoicesOnly = rendered.customKey == "" ||
@@ -80,9 +84,12 @@ func elicitationQuestions(
 	if len(questions) == 0 {
 		return nil, fmt.Errorf("%w: form has no renderable properties", ErrElicitationUnsupported)
 	}
+	if nativeAgy {
+		sortAgyElicitationQuestions(questions)
+	}
 	single := len(questions) == 1
 	for index := range questions {
-		questions[index].question.Question = elicitationQuestionText(questions[index], single)
+		questions[index].question.Question = elicitationQuestionText(questions[index], single, nativeAgy)
 	}
 	return questions, nil
 }
@@ -160,6 +167,9 @@ func pairElicitationCompanion(
 	consumed map[string]struct{},
 	codexForm bool,
 ) {
+	if rendered.customKey != "" {
+		return
+	}
 	custom := rendered.key + elicitationCustomSuffix
 	if companion, ok := properties[custom].(map[string]any); ok && isPlainStringProperty(companion) {
 		rendered.customKey = custom
@@ -297,11 +307,11 @@ func elicitationContent(
 	return content, nil
 }
 
-// elicitationQuestionText picks the wording an operator sees. Per-field
-// description wins; a lone question uses the form message (which is the
-// question itself for single-field forms), while a multi-field form keeps each
-// field's title so the operator can tell the questions apart.
-func elicitationQuestionText(question elicitationQuestion, single bool) string {
+// Native agy titles contain the question, while other providers can use titles as short labels.
+func elicitationQuestionText(question elicitationQuestion, single, nativeAgy bool) string {
+	if nativeAgy && question.title != "" {
+		return question.title
+	}
 	candidates := []string{question.description, question.title, question.message, question.key}
 	if single {
 		candidates = []string{question.description, question.message, question.title, question.key}
