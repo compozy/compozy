@@ -43,6 +43,8 @@ type configOverlay struct {
 	Computers     computersOverlay           `toml:"computers"`
 	Autonomy      autonomyOverlay            `toml:"autonomy"`
 	Worktrees     worktreesOverlay           `toml:"worktrees"`
+
+	legacyMaxActiveRunsPerWorkspace *int
 }
 
 func (o *configOverlay) Apply(dst *Config) error {
@@ -96,7 +98,13 @@ func (o *configOverlay) Apply(dst *Config) error {
 	if err := o.Automation.Apply(&dst.Automation); err != nil {
 		return err
 	}
-	o.Loops.Apply(&dst.Loops)
+	loops := o.Loops
+	if loops.MaxActiveExecutionsPerWorkspace == nil {
+		if legacyCap := o.effectiveLegacyMaxActiveRuns(); legacyCap != nil {
+			loops.MaxActiveExecutionsPerWorkspace = new(*legacyCap)
+		}
+	}
+	loops.Apply(&dst.Loops)
 	o.Goals.Apply(&dst.Goals)
 	o.Task.Apply(&dst.Task)
 	o.Remote.Apply(&dst.Remote)
@@ -104,4 +112,11 @@ func (o *configOverlay) Apply(dst *Config) error {
 	o.Autonomy.Apply(&dst.Autonomy)
 	o.Worktrees.Apply(&dst.Worktrees)
 	return o.Hooks.Apply(&dst.Hooks)
+}
+
+func (o *configOverlay) effectiveLegacyMaxActiveRuns() *int {
+	if o.Task.Orchestration.MaxActiveRunsPerWorkspace != nil {
+		return o.Task.Orchestration.MaxActiveRunsPerWorkspace
+	}
+	return o.legacyMaxActiveRunsPerWorkspace
 }

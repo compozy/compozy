@@ -2,7 +2,7 @@ package hooks
 
 import "testing"
 
-const expectedHookEventCount = 109
+const expectedHookEventCount = 118
 
 func TestAllHookEvents(t *testing.T) {
 	t.Run("Should expose a complete unique event taxonomy", func(t *testing.T) {
@@ -188,13 +188,22 @@ func TestLoopHookEventsHaveExpectedFamiliesAndSyncEligibility(t *testing.T) {
 	t.Parallel()
 
 	expected := map[HookEvent]bool{
-		HookLoopStarted:        false,
-		HookLoopGenerationPre:  true,
-		HookLoopGenerationPost: false,
-		HookLoopGatePre:        true,
-		HookLoopGatePost:       false,
-		HookLoopNodeTerminal:   false,
-		HookLoopTerminal:       false,
+		HookLoopExecutionEnqueued:       true,
+		HookLoopExecutionPreClaim:       true,
+		HookLoopExecutionClaimed:        true,
+		HookLoopExecutionLeaseExtended:  true,
+		HookLoopExecutionLeaseExpired:   true,
+		HookLoopExecutionLeaseRecovered: true,
+		HookLoopExecutionReleased:       true,
+		HookLoopExecutionCompleted:      true,
+		HookLoopExecutionFailed:         true,
+		HookLoopStarted:                 false,
+		HookLoopGenerationPre:           true,
+		HookLoopGenerationPost:          false,
+		HookLoopGatePre:                 true,
+		HookLoopGatePost:                false,
+		HookLoopNodeTerminal:            false,
+		HookLoopTerminal:                false,
 	}
 	seen := make(map[HookEvent]struct{}, len(AllHookEvents()))
 	for _, event := range AllHookEvents() {

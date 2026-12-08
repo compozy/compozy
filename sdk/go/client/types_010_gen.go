@@ -7,29 +7,6 @@ import (
 	"time"
 )
 
-// HarvestSpec is a daemon API value.
-type HarvestSpec struct {
-	Kind string `json:"kind,omitempty"`
-}
-
-// HeartbeatActorKind is a daemon API value.
-type HeartbeatActorKind string
-
-// HeartbeatActorPayload is a daemon API value.
-type HeartbeatActorPayload struct {
-	Kind HeartbeatActorKind `json:"kind"`
-	Ref  string             `json:"ref,omitempty"`
-}
-
-// HeartbeatAuthorityPayload is a daemon API value.
-type HeartbeatAuthorityPayload struct {
-	ReadOnlyTools map[string][]string `json:"read_only_tools,omitempty"`
-	Actions       []ActionDecl        `json:"actions"`
-	Digest        string              `json:"digest"`
-	Status        string              `json:"status"`
-	CheckIns      CheckInsPolicy      `json:"check_ins"`
-}
-
 // HeartbeatConfigProvenancePayload is a daemon API value.
 type HeartbeatConfigProvenancePayload struct {
 	Digest string                       `json:"digest"`
@@ -442,9 +419,28 @@ type HostedStatus struct {
 	Diagnosis string  `json:"diagnosis,omitempty"`
 }
 
+// Identity is a daemon API value.
+type Identity struct {
+	Kind Kind   `json:"kind"`
+	Ref  string `json:"ref"`
+}
+
 // Image is a daemon API value.
 type Image struct {
 	URL   string `json:"url,omitempty"`
 	Token string `json:"token,omitempty"`
 	Emoji string `json:"emoji,omitempty"`
+}
+
+// IngressBindRequest is a daemon API value.
+type IngressBindRequest struct {
+	SubjectKind string `json:"subject_kind"`
+	SubjectID   string `json:"subject_id"`
+	Confirmed   bool   `json:"confirmed"`
+}
+
+// IngressBindingResponse is a daemon API value.
+type IngressBindingResponse struct {
+	Binding IngressPayload `json:"binding"`
+	Changed bool           `json:"changed"`
 }

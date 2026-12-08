@@ -25,6 +25,9 @@ export interface PublicShellError {
   readonly code: string;
   readonly safe_message: string;
   readonly log_path: string;
+  readonly required_bytes?: number;
+  readonly path?: string;
+  readonly step?: string;
 }
 
 /** What a boot is waiting on right now. The boot window shows it; app.json never records it. */
@@ -37,6 +40,8 @@ export interface BootProgress {
   readonly wait?: "runtime_mutation";
   /** The process holding that lock, when it recorded itself. */
   readonly owner_pid?: number;
+  /** Set when a bounded retry is waiting on another CompozyOS process holding the database. */
+  readonly retry_reason?: "database_in_use";
 }
 
 export interface ShellSnapshot {
@@ -76,7 +81,11 @@ export interface DiagnosticReport {
   readonly app_version: string;
   readonly runtime_version: string | null;
   readonly runtime_owned: boolean | null;
-  readonly current_error: { readonly code: string; readonly safe_message: string } | null;
+  readonly current_error: {
+    readonly code: string;
+    readonly safe_message: string;
+    readonly step?: string;
+  } | null;
   readonly previous_crash: StartupMarker | null;
 }
 
@@ -219,7 +228,13 @@ export class AppStatePublisher {
       app_version: this.#appVersion,
       runtime_version: this.#runtimeVersion,
       runtime_owned: this.#runtimeOwned,
-      current_error: error ? { code: error.code, safe_message: error.safe_message } : null,
+      current_error: error
+        ? {
+            code: error.code,
+            safe_message: error.safe_message,
+            ...(error.step ? { step: error.step } : {}),
+          }
+        : null,
       previous_crash: this.#previousCrash,
     };
   }

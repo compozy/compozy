@@ -7,26 +7,6 @@ import (
 	"time"
 )
 
-// ExecutionProfile is a daemon API value.
-type ExecutionProfile struct {
-	TaskID       string             `json:"task_id"`
-	Coordinator  CoordinatorProfile `json:"coordinator"`
-	Worker       WorkerProfile      `json:"worker"`
-	Review       ReviewProfile      `json:"review"`
-	Participants ParticipantPolicy  `json:"participants"`
-	Worktree     WorktreePolicy     `json:"worktree"`
-	Runtime      RuntimePolicy      `json:"runtime"`
-	CreatedAt    time.Time          `json:"created_at"`
-	UpdatedAt    time.Time          `json:"updated_at"`
-}
-
-// ExtensionCommandGroupPayload is a daemon API value.
-type ExtensionCommandGroupPayload struct {
-	Extension string `json:"extension"`
-	Path      string `json:"path"`
-	Summary   string `json:"summary"`
-}
-
 // ExtensionCommandPayload is a daemon API value.
 type ExtensionCommandPayload struct {
 	Extension        string        `json:"extension"`
@@ -434,4 +414,28 @@ type FileChangePayload struct {
 	Generated   bool   `json:"generated,omitzero"`
 	Sensitive   bool   `json:"sensitive,omitzero"`
 	Fingerprint string `json:"fingerprint"`
+}
+
+// FileContentResponse is a daemon API value.
+type FileContentResponse struct {
+	Root        FileRootPayload `json:"root"`
+	Path        string          `json:"path"`
+	Kind        string          `json:"kind"`
+	Size        int64           `json:"size"`
+	Language    string          `json:"language,omitempty"`
+	Text        *string         `json:"text,omitempty"`
+	ImageMIME   string          `json:"image_mime,omitempty"`
+	ImageBase64 string          `json:"image_base64,omitempty"`
+	Sensitive   bool            `json:"sensitive,omitzero"`
+	Truncated   bool            `json:"truncated"`
+	Revision    string          `json:"revision,omitempty"`
+}
+
+// FileEntriesResponse is a daemon API value.
+type FileEntriesResponse struct {
+	Root              FileRootPayload    `json:"root"`
+	Path              string             `json:"path"`
+	Entries           []FileEntryPayload `json:"entries"`
+	Truncated         bool               `json:"truncated"`
+	StatusUnavailable bool               `json:"status_unavailable,omitzero"`
 }

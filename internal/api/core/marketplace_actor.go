@@ -5,22 +5,21 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	settingspkg "github.com/compozy/compozy/internal/settings"
-	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
 func (h *BaseHandlers) marketplaceReadActorForScope(
 	c *gin.Context, action string, scope marketplaceReadScope,
-) (*taskpkg.ActorContext, bool) {
+) (*actorpkg.Context, bool) {
 	if scope.scope == settingspkg.ScopeUser {
 		return nil, true
 	}
 	var err error
 
 	action = "marketplace." + strings.TrimSpace(action)
-	var actor taskpkg.ActorContext
+	var actor actorpkg.Context
 	if h.TaskActorContextResolver != nil {
 		actor, err = h.TaskActorContextResolver(c, action)
 	} else if credentials := agentCallerCredentialsFromRequest(c); hasAgentCallerIdentityCredentials(credentials) {
@@ -33,7 +32,7 @@ func (h *BaseHandlers) marketplaceReadActorForScope(
 		err = resolveErr
 		actor = caller.Actor
 	} else {
-		actor, err = taskpkg.DeriveHumanActorContextForWorkspace(
+		actor, err = actorpkg.DeriveHumanContextForWorkspace(
 			defaultTaskActorRef,
 			scope.workspaceID,
 			taskOriginKindForTransport(h.transportName()),
@@ -50,7 +49,7 @@ func (h *BaseHandlers) marketplaceReadActorForScope(
 			h.respondProfileReadScopeError(c, resolveErr)
 			return nil, false
 		}
-		actor.ReadScope = store.ReadScope{ProfileID: readScope.ProfileID}
+		actor.ReadScope = actorpkg.ReadScope{ProfileID: readScope.ProfileID}
 	}
 	if err = validateMarketplaceReadActor(scope, &actor); err != nil {
 		h.respondMarketplaceError(c, err)
@@ -61,7 +60,7 @@ func (h *BaseHandlers) marketplaceReadActorForScope(
 
 func validateMarketplaceReadActor(
 	scope marketplaceReadScope,
-	actor *taskpkg.ActorContext,
+	actor *actorpkg.Context,
 ) error {
 	if scope.scope == settingspkg.ScopeUser {
 		return nil
@@ -76,18 +75,18 @@ func validateMarketplaceReadActor(
 		return fmt.Errorf("validate workspace marketplace actor: %w", err)
 	}
 	if !actor.Authority.Read {
-		return errors.Join(taskpkg.ErrPermissionDenied, errors.New("marketplace actor cannot read"))
+		return errors.Join(actorpkg.ErrPermissionDenied, errors.New("marketplace actor cannot read"))
 	}
 	if scope.scope == settingspkg.ScopeProfile &&
 		(strings.TrimSpace(actor.ReadScope.ProfileID) == "" || actor.ReadScope.AllProfiles) {
 		return errors.Join(
-			taskpkg.ErrPermissionDenied,
+			actorpkg.ErrPermissionDenied,
 			errors.New("profile marketplace actor does not match the requested profile"),
 		)
 	}
 	if scope.scope == settingspkg.ScopeWorkspace && strings.TrimSpace(actor.Scope.WorkspaceID) != scope.workspaceID {
 		return errors.Join(
-			taskpkg.ErrPermissionDenied,
+			actorpkg.ErrPermissionDenied,
 			errors.New("workspace marketplace actor does not match the requested workspace"),
 		)
 	}

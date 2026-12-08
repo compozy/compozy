@@ -312,6 +312,27 @@ body {
   }
 }
 
+/* Saved-report confirmation sits in flow above the action controls, never overlapping them. */
+.boot__result {
+  position: static;
+  max-inline-size: 38ch;
+  margin: 14px 0 0;
+  overflow-wrap: anywhere;
+  flex: none;
+}
+.boot[data-layout="center"] .boot__result {
+  inset: auto;
+  text-align: center;
+}
+.boot__result:not([hidden]) + .boot__actions {
+  margin-block-start: 12px;
+}
+.boot__btn--link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 /* Reduced motion is a full version: final frame, nothing drifts, the clock still counts. */
 @media (prefers-reduced-motion: reduce) {
   *,

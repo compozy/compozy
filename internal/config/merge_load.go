@@ -109,8 +109,21 @@ func loadConfigOverlayBytes(contents []byte, source string) (configOverlay, erro
 		undecoded = slices.DeleteFunc(undecoded, func(key burnttoml.Key) bool {
 			return len(key) > 0 && key[0] == retiredGatewayKey
 		})
+		var sawLegacyCap bool
+		undecoded, sawLegacyCap = withoutRetiredTaskConfigKeys(undecoded, source)
+		if sawLegacyCap && overlay.Loops.MaxActiveExecutionsPerWorkspace == nil &&
+			overlay.Task.Orchestration.MaxActiveRunsPerWorkspace == nil {
+			legacyCap, capErr := extractLegacyMaxActiveRunsFromTOML(contents)
+			if capErr != nil {
+				return overlay, FileError{Op: "decode", Path: source, Err: capErr}
+			}
+			overlay.legacyMaxActiveRunsPerWorkspace = legacyCap
+		}
 		undecoded = withoutRetiredProviderFullAccessKeys(withoutDynamicLoopInputKeys(undecoded))
 		if len(undecoded) == 0 {
+			if overlay.Shell != nil && overlay.Shell.Sessions.Scope != nil {
+				warnShellScopeDeprecation()
+			}
 			return overlay, nil
 		}
 		unknown := &UnknownKeysError{Path: source, Keys: uniqueTOMLKeys(undecoded)}

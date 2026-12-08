@@ -11,7 +11,7 @@ func (m *Service) RunDetail(
 	runID string,
 	actor ActorContext,
 ) (*RunDetailView, error) {
-	actor.readOnly = true
+	actor = actor.WithReadOnly()
 	if err := requireReadAuthority(actor); err != nil {
 		return nil, err
 	}

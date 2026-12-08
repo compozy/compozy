@@ -232,11 +232,6 @@ export type ActivityHour = {
   weekday: number;
 };
 
-export type ActorIdentity = {
-  kind: "human" | "agent_session" | "automation" | "extension" | "daemon";
-  ref: string;
-};
-
 export type AddComputerRequest = {
   computer_id?: string;
   host?: string;
@@ -4564,6 +4559,11 @@ export type HostedStatus = {
   state: string;
 };
 
+export type Identity = {
+  kind: "human" | "agent_session" | "automation" | "extension" | "daemon";
+  ref: string;
+};
+
 export type Image = {
   emoji?: string;
   token?: string;
@@ -7655,7 +7655,7 @@ export type RunSummary = {
   attempt: number;
   claim_token_hash?: string;
   claimed_at: string;
-  claimed_by?: ActorIdentity | null;
+  claimed_by?: Identity | null;
   designation?: RunDesignationSummary | null;
   designation_group_id?: string;
   ended_at: string;
@@ -9803,7 +9803,16 @@ export type SettingsHookDeclarationPayload = {
     | "terminal.recording_stopped"
     | "terminal.subscriber_evicted"
     | "terminal.limit_rejected"
-    | "agent.instance.proposal.picked";
+    | "agent.instance.proposal.picked"
+    | "loop.execution.enqueued"
+    | "loop.execution.pre_claim"
+    | "loop.execution.claimed"
+    | "loop.execution.lease_extended"
+    | "loop.execution.lease_expired"
+    | "loop.execution.lease_recovered"
+    | "loop.execution.released"
+    | "loop.execution.completed"
+    | "loop.execution.failed";
   executor_kind?: "native" | "subprocess" | "wasm";
   matcher: HookMatcher;
   metadata?: {
@@ -11562,9 +11571,9 @@ export type SupportBundleOperationResponse = {
 export type TaskBlockPayload = {
   clear_note?: string;
   cleared_at?: string | null;
-  cleared_by?: ActorIdentity | null;
+  cleared_by?: Identity | null;
   created_at: string;
-  created_by: ActorIdentity;
+  created_by: Identity;
   details?: unknown;
   expires_at?: string | null;
   id: string;
@@ -11595,7 +11604,7 @@ export type TaskCatalogItemPayload = {
   child_count?: number;
   closed_at?: string | null;
   created_at: string;
-  created_by: ActorIdentity;
+  created_by: Identity;
   current_run_id?: string;
   dependency_count?: number;
   draft?: boolean;
@@ -11607,7 +11616,7 @@ export type TaskCatalogItemPayload = {
   max_attempts?: number;
   needs_attention?: boolean;
   needs_attention_at?: string | null;
-  needs_attention_by?: ActorIdentity | null;
+  needs_attention_by?: Identity | null;
   needs_attention_reason?: string;
   origin: Origin;
   owner?: Ownership | null;
@@ -11642,7 +11651,7 @@ export type TaskCatalogOwnerFacetPayload = {
 export type TaskCatalogRunPayload = {
   attempt: number;
   claimed_at?: string | null;
-  claimed_by?: ActorIdentity | null;
+  claimed_by?: Identity | null;
   ended_at?: string | null;
   error?: string;
   failure_kind?: string;
@@ -11891,7 +11900,7 @@ export type TaskDetailResponse = {
 };
 
 export type TaskEventPayload = {
-  actor: ActorIdentity;
+  actor: Identity;
   event_type: string;
   id: string;
   origin: Origin;
@@ -12108,7 +12117,7 @@ export type TaskPayload = {
   blocked_reasons?: Array<BlockedReason>;
   closed_at?: string | null;
   created_at: string;
-  created_by: ActorIdentity;
+  created_by: Identity;
   current_run_id?: string;
   description?: string;
   draft?: boolean;
@@ -12121,7 +12130,7 @@ export type TaskPayload = {
   metadata?: unknown;
   needs_attention?: boolean;
   needs_attention_at?: string | null;
-  needs_attention_by?: ActorIdentity | null;
+  needs_attention_by?: Identity | null;
   needs_attention_reason?: string;
   origin: Origin;
   owner?: Ownership | null;
@@ -12224,7 +12233,7 @@ export type TaskRunDetailResponse = {
 
 export type TaskRunLeaseSummaryPayload = {
   claim_token_hash?: string;
-  claimed_by?: ActorIdentity | null;
+  claimed_by?: Identity | null;
   heartbeat_at?: string | null;
   lease_until?: string | null;
   run_id: string;
@@ -12259,7 +12268,7 @@ export type TaskRunPayload = {
   attempt: number;
   claim_token_hash?: string;
   claimed_at?: string | null;
-  claimed_by?: ActorIdentity | null;
+  claimed_by?: Identity | null;
   designation?: RunDesignationSummary | null;
   designation_group_id?: string;
   ended_at?: string | null;
@@ -12336,7 +12345,7 @@ export type TaskRunReviewPayload = {
   review_round: number;
   review_text?: string;
   reviewed_at: string;
-  reviewed_by?: ActorIdentity | null;
+  reviewed_by?: Identity | null;
   reviewer_agent_name?: string;
   reviewer_session_id?: string;
   routed_at: string;
@@ -12380,7 +12389,7 @@ export type TaskRunSummaryPayload = {
   attempt: number;
   claim_token_hash?: string;
   claimed_at?: string | null;
-  claimed_by?: ActorIdentity | null;
+  claimed_by?: Identity | null;
   designation?: RunDesignationSummary | null;
   designation_group_id?: string;
   ended_at?: string | null;
@@ -12438,7 +12447,7 @@ export type TaskSummaryPayload = {
   child_count?: number;
   closed_at?: string | null;
   created_at: string;
-  created_by: ActorIdentity;
+  created_by: Identity;
   current_run_id?: string;
   dependencies?: Array<TaskDependencyReferencePayload>;
   dependency_count?: number;
@@ -12451,7 +12460,7 @@ export type TaskSummaryPayload = {
   max_attempts?: number;
   needs_attention?: boolean;
   needs_attention_at?: string | null;
-  needs_attention_by?: ActorIdentity | null;
+  needs_attention_by?: Identity | null;
   needs_attention_reason?: string;
   origin: Origin;
   owner?: Ownership | null;
@@ -12484,7 +12493,7 @@ export type TaskSummaryPayload = {
 };
 
 export type TaskTimelineItemPayload = {
-  actor: ActorIdentity;
+  actor: Identity;
   event_id: string;
   event_type: string;
   origin: Origin;
@@ -12519,7 +12528,7 @@ export type TaskTreeResponse = {
 };
 
 export type TaskTriageStatePayload = {
-  actor: ActorIdentity;
+  actor: Identity;
   archived: boolean;
   dismissed: boolean;
   last_seen_activity_at?: string | null;
@@ -12871,7 +12880,7 @@ export type TimelineEntry = {
 };
 
 export type TimelineItem = {
-  actor: ActorIdentity;
+  actor: Identity;
   event_id: string;
   event_type: string;
   origin: Origin;
@@ -24791,7 +24800,16 @@ export type GetHookCatalogData = {
       | "terminal.recording_stopped"
       | "terminal.subscriber_evicted"
       | "terminal.limit_rejected"
-      | "agent.instance.proposal.picked";
+      | "agent.instance.proposal.picked"
+      | "loop.execution.enqueued"
+      | "loop.execution.pre_claim"
+      | "loop.execution.claimed"
+      | "loop.execution.lease_extended"
+      | "loop.execution.lease_expired"
+      | "loop.execution.lease_recovered"
+      | "loop.execution.released"
+      | "loop.execution.completed"
+      | "loop.execution.failed";
     /**
      * Hook source
      */
@@ -38861,7 +38879,16 @@ export type GetHookRunsData = {
       | "terminal.recording_stopped"
       | "terminal.subscriber_evicted"
       | "terminal.limit_rejected"
-      | "agent.instance.proposal.picked";
+      | "agent.instance.proposal.picked"
+      | "loop.execution.enqueued"
+      | "loop.execution.pre_claim"
+      | "loop.execution.claimed"
+      | "loop.execution.lease_extended"
+      | "loop.execution.lease_expired"
+      | "loop.execution.lease_recovered"
+      | "loop.execution.released"
+      | "loop.execution.completed"
+      | "loop.execution.failed";
     /**
      * Hook execution outcome
      */

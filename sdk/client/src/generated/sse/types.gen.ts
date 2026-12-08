@@ -28,11 +28,6 @@ export type Action = {
   view?: string;
 };
 
-export type ActorIdentity = {
-  kind: "human" | "agent_session" | "automation" | "extension" | "daemon";
-  ref: string;
-};
-
 export type AgentInstanceDailyBudgetLimits = {
   tokens?: number | null;
   usd?: number | null;
@@ -368,6 +363,11 @@ export type HeartbeatSourceStatus = {
   script_path?: string;
   script_sha256?: string;
   status: string;
+};
+
+export type Identity = {
+  kind: "human" | "agent_session" | "automation" | "extension" | "daemon";
+  ref: string;
 };
 
 export type Image = {
@@ -903,7 +903,7 @@ export type TaskRunSummaryPayload = {
   attempt: number;
   claim_token_hash?: string;
   claimed_at?: string | null;
-  claimed_by?: ActorIdentity | null;
+  claimed_by?: Identity | null;
   designation?: RunDesignationSummary | null;
   designation_group_id?: string;
   ended_at?: string | null;
@@ -940,7 +940,7 @@ export type TaskStreamEventPayload = {
 };
 
 export type TaskTimelineItemPayload = {
-  actor: ActorIdentity;
+  actor: Identity;
   event_id: string;
   event_type: string;
   origin: Origin;

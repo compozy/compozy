@@ -7,6 +7,80 @@ import (
 	"time"
 )
 
+type Priority string
+
+type ProbeResult struct {
+	AgentName  string    `json:"agent_name,omitempty"`
+	Provider   string    `json:"provider,omitempty"`
+	Command    string    `json:"command,omitempty"`
+	Executable string    `json:"executable,omitempty"`
+	Status     string    `json:"status"`
+	Error      string    `json:"error,omitempty"`
+	CheckedAt  time.Time `json:"checked_at"`
+	DurationMS int64     `json:"duration_ms"`
+}
+
+type ProfileLens struct {
+	ID   ProfileLensID `json:"profile_lens_id"`
+	Name string        `json:"profile_name"`
+}
+
+type ProfileLensID string
+
+type PromptDelivery string
+
+type PromptMode string
+
+type PromptPatch struct {
+	Deny          bool           `json:"deny,omitempty"`
+	DenyReason    string         `json:"deny_reason,omitempty"`
+	Prompt        *string        `json:"prompt,omitempty"`
+	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
+}
+
+type PromptPayload struct {
+	Event           HookEvent      `json:"event"`
+	Timestamp       time.Time      `json:"timestamp"`
+	LineageKind     string         `json:"lineage_kind,omitempty"`
+	ParentSessionID string         `json:"parent_session_id,omitempty"`
+	ProfileID       string         `json:"profile_id,omitempty"`
+	SessionID       string         `json:"session_id,omitempty"`
+	SessionName     string         `json:"session_name,omitempty"`
+	SessionType     string         `json:"session_type,omitempty"`
+	AgentName       string         `json:"agent_name,omitempty"`
+	WorkspaceID     string         `json:"workspace_id,omitempty"`
+	Workspace       string         `json:"workspace,omitempty"`
+	WorktreeID      string         `json:"worktree_id,omitempty"`
+	ACPSessionID    string         `json:"acp_session_id,omitempty"`
+	State           string         `json:"state,omitempty"`
+	SoulSnapshotID  string         `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string         `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time      `json:"created_at"`
+	UpdatedAt       time.Time      `json:"updated_at"`
+	TurnID          string         `json:"turn_id,omitempty"`
+	InputClass      string         `json:"input_class,omitempty"`
+	Prompt          string         `json:"prompt,omitempty"`
+	ContextBlocks   []ContextBlock `json:"context_blocks,omitempty"`
+}
+
+type PromptRuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+type ProviderModelConfigurationPayload struct {
+	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
+	Fast            *bool   `json:"fast,omitempty"`
+	Thinking        *bool   `json:"thinking,omitempty"`
+}
+
+type ProviderModelListResponse struct {
+	Models []ProviderModelPayload `json:"models"`
+}
+
 type ProviderModelPayload struct {
 	ProviderID             string                              `json:"provider_id"`
 	ModelID                string                              `json:"model_id"`
@@ -84,56 +158,3 @@ type ResolutionReason string
 type ResolutionStatus string
 
 type ResolvedWorktreeMode string
-
-type ResourceGetParams struct {
-	Kind ResourceKind `json:"kind"`
-	ID   string       `json:"id"`
-}
-
-type ResourceKind string
-
-type ResourceOwner struct {
-	Kind ResourceOwnerKind `json:"kind"`
-	ID   string            `json:"id"`
-}
-
-type ResourceOwnerKind string
-
-type ResourceRecord struct {
-	Kind      ResourceKind    `json:"kind"`
-	ID        string          `json:"id"`
-	Version   int64           `json:"version"`
-	Scope     ResourceScope   `json:"scope"`
-	Owner     ResourceOwner   `json:"owner"`
-	Source    ResourceSource  `json:"source"`
-	Spec      json.RawMessage `json:"spec"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
-}
-
-type ResourceScope struct {
-	Kind ResourceScopeKind `json:"kind"`
-	ID   string            `json:"id,omitempty"`
-}
-
-type ResourceScopeKind string
-
-type ResourceSnapshotRecord struct {
-	Kind  ResourceKind    `json:"kind"`
-	ID    string          `json:"id"`
-	Scope ResourceScope   `json:"scope"`
-	Spec  json.RawMessage `json:"spec"`
-}
-
-type ResourceSource struct {
-	Kind ResourceSourceKind `json:"kind"`
-	ID   string             `json:"id"`
-}
-
-type ResourceSourceKind string
-
-type ResourcesListParams struct {
-	Kind  ResourceKind   `json:"kind,omitempty"`
-	Scope *ResourceScope `json:"scope,omitempty"`
-	Limit int            `json:"limit,omitempty"`
-}

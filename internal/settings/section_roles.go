@@ -5,11 +5,23 @@ import (
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/retired"
 )
+
+// Phase 4 flip: set to true (and remove coordinator role diff/apply branches) when
+// RolesConfig.Coordinator and settings coordinator tests are removed.
+const retireCoordinatorRoleSettings = false
+
+func coordinatorRoleSettingsRetired() bool {
+	return retireCoordinatorRoleSettings &&
+		retired.IsRetired(retired.ConfigKey, "roles."+string(compozyconfig.RoleCoordinator))
+}
 
 func diffRolesSettings(current *compozyconfig.RolesConfig, desired *compozyconfig.RolesConfig) []string {
 	var changed []string
-	changed = append(changed, diffCoordinatorRoleSettings(current.Coordinator, desired.Coordinator)...)
+	if !coordinatorRoleSettingsRetired() {
+		changed = append(changed, diffCoordinatorRoleSettings(current.Coordinator, desired.Coordinator)...)
+	}
 	return append(changed, diffRoleSettings(compozyconfig.RoleAutoTitle, current.AutoTitle, desired.AutoTitle)...)
 }
 
@@ -66,13 +78,20 @@ func diffRoleSettings(
 }
 
 func applyRolesSettings(editor *compozyconfig.OverlayEditor, roles *compozyconfig.RolesConfig) error {
-	tables := []struct {
+	tables := make([]struct {
 		role   compozyconfig.RoleName
 		values map[string]any
-	}{
-		{role: compozyconfig.RoleCoordinator, values: coordinatorRoleTable(roles.Coordinator)},
-		{role: compozyconfig.RoleAutoTitle, values: roleTable(roles.AutoTitle)},
+	}, 0, 2)
+	if !coordinatorRoleSettingsRetired() {
+		tables = append(tables, struct {
+			role   compozyconfig.RoleName
+			values map[string]any
+		}{role: compozyconfig.RoleCoordinator, values: coordinatorRoleTable(roles.Coordinator)})
 	}
+	tables = append(tables, struct {
+		role   compozyconfig.RoleName
+		values map[string]any
+	}{role: compozyconfig.RoleAutoTitle, values: roleTable(roles.AutoTitle)})
 	for _, table := range tables {
 		if err := editor.SetTable([]string{"roles", string(table.role)}, table.values); err != nil {
 			return err

@@ -336,6 +336,35 @@ describe("app state publisher", () => {
     }
   });
 
+  it("Should surface upgrade failure step in diagnosticReport", async () => {
+    const home = await mkdtemp(join(tmpdir(), "compozy-app-state-"));
+    const path = join(home, "app.json");
+    try {
+      const publisher = new AppStatePublisher({
+        path,
+        appVersion: "0.9.0",
+        channel: "development",
+        startedAt: new Date("2026-12-08T00:00:00Z"),
+      });
+      await publisher.publish({
+        state: "error",
+        error: {
+          code: "database_upgrade_failed",
+          safe_message: "Your data is safe and unchanged.",
+          log_path: "desktop-bootstrap.jsonl",
+          step: "step_4_convert",
+        },
+      });
+      expect(publisher.diagnosticReport().current_error).toEqual({
+        code: "database_upgrade_failed",
+        safe_message: "Your data is safe and unchanged.",
+        step: "step_4_convert",
+      });
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
   it("Should recover an unclean prior launch and clear the marker on clean shutdown", async () => {
     const home = await mkdtemp(join(tmpdir(), "compozy-startup-marker-"));
     const path = join(home, "app.json");

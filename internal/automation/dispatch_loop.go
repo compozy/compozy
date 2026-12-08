@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -49,7 +49,7 @@ type LoopStartRequest struct {
 	Inputs          map[string]any
 	InputMapping    map[string]string
 	TriggerPayload  map[string]any
-	Actor           taskpkg.ActorContext
+	Actor           actorpkg.Context
 	AutomationRunID string
 	ScheduledAt     *time.Time
 	CatchUp         bool
@@ -245,12 +245,12 @@ func (d *Dispatcher) delegateRunToLoop(ctx context.Context, current *Run, loopRu
 	return updatedRun, nil
 }
 
-func loopTargetActorContext(req DispatchRequest, runID string) (taskpkg.ActorContext, error) {
+func loopTargetActorContext(req DispatchRequest, runID string) (actorpkg.Context, error) {
 	actorRef := req.definitionID()
 	if actorRef == "" {
-		return taskpkg.ActorContext{}, errors.New("automation: loop target automation id is required")
+		return actorpkg.Context{}, errors.New("automation: loop target automation id is required")
 	}
-	return taskpkg.DeriveAutomationActorContext(actorRef, automationTaskOriginRef(runID))
+	return actorpkg.DeriveAutomationContext(actorRef, automationTaskOriginRef(runID))
 }
 
 func (r DispatchRequest) loopTarget() *LoopTarget {

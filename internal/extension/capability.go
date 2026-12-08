@@ -1,6 +1,7 @@
 package extensionpkg
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,8 +9,8 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
-
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/retired"
 )
 
 const (
@@ -86,7 +87,36 @@ const (
 	// CapabilityDeniedCode is the protocol-equivalent code for denied extension
 	// capabilities and Host API actions.
 	CapabilityDeniedCode = -32001
+	// ErrCodeHostAPIRetired is the public error code for calls to retired Host API methods.
+	ErrCodeHostAPIRetired = "host_api_retired"
 )
+
+// ErrHostAPIRetired is the sentinel wrapped by ErrHostAPIRetiredError.
+var ErrHostAPIRetired = errors.New(ErrCodeHostAPIRetired)
+
+// ErrHostAPIRetiredError reports that an extension called a permanently retired Host API method.
+type ErrHostAPIRetiredError struct {
+	Method      string
+	Replacement string
+}
+
+// Error returns the operator-facing retirement message naming the removal version.
+func (e *ErrHostAPIRetiredError) Error() string {
+	if e == nil {
+		return ErrCodeHostAPIRetired
+	}
+	return fmt.Sprintf("%s was removed in %s.", e.Method, retired.RemovalVersion)
+}
+
+// Unwrap allows errors.Is(err, ErrHostAPIRetired).
+func (e *ErrHostAPIRetiredError) Unwrap() error {
+	return ErrHostAPIRetired
+}
+
+// ErrorCode returns the structured error code for Host API error envelopes.
+func (e *ErrHostAPIRetiredError) ErrorCode() string {
+	return ErrCodeHostAPIRetired
+}
 
 var (
 	marketplaceConsentCeiling = []string{
@@ -214,7 +244,7 @@ func (c *CapabilityChecker) RegisterForSession(
 		return EffectiveGrant{}, nil
 	}
 
-	grant, err := c.resolve(source, manifest, sessionMaxScope)
+	grant, err := c.resolve(source, sanitizeRetiredManifestPermissions(name, manifest), sessionMaxScope)
 	if err != nil {
 		return EffectiveGrant{}, err
 	}
@@ -238,7 +268,11 @@ func (c *CapabilityChecker) Resolve(
 		return EffectiveGrant{}, nil
 	}
 
-	grant, err := c.resolve(source, manifest, sessionMaxScope)
+	extName := ""
+	if manifest != nil {
+		extName = manifest.Name
+	}
+	grant, err := c.resolve(source, sanitizeRetiredManifestPermissions(extName, manifest), sessionMaxScope)
 	if err != nil {
 		return EffectiveGrant{}, err
 	}
@@ -303,6 +337,9 @@ func (c *CapabilityChecker) CheckHostAPI(extName, method string) error {
 
 	_, ok := extensioncontract.PermissionContractForMethod(method)
 	if !ok {
+		if replacement, isRetired := retired.Lookup(retired.HostMethod, method); isRetired {
+			return &ErrHostAPIRetiredError{Method: method, Replacement: replacement}
+		}
 		return fmt.Errorf("extension: unknown host api method %q", method)
 	}
 
@@ -311,4 +348,17 @@ func (c *CapabilityChecker) CheckHostAPI(extName, method string) error {
 		return newCapabilityDeniedError(method, []string{method}, grant.permissions)
 	}
 	return nil
+}
+
+func sanitizeRetiredManifestPermissions(extName string, manifest *Manifest) *Manifest {
+	if manifest == nil || len(manifest.Permissions.Requires) == 0 {
+		return manifest
+	}
+	active, dropped := FilterRetiredManifestPermissions(extName, manifest.Permissions.Requires)
+	if len(dropped) == 0 {
+		return manifest
+	}
+	sanitized := *manifest
+	sanitized.Permissions.Requires = active
+	return &sanitized
 }

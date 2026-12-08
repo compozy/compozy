@@ -197,7 +197,16 @@ export type HookEvent =
   | "terminal.recording_stopped"
   | "terminal.subscriber_evicted"
   | "terminal.limit_rejected"
-  | "agent.instance.proposal.picked";
+  | "agent.instance.proposal.picked"
+  | "loop.execution.enqueued"
+  | "loop.execution.pre_claim"
+  | "loop.execution.claimed"
+  | "loop.execution.lease_extended"
+  | "loop.execution.lease_expired"
+  | "loop.execution.lease_recovered"
+  | "loop.execution.released"
+  | "loop.execution.completed"
+  | "loop.execution.failed";
 
 export interface AgentCrashedPayload {
   event: HookEvent;
@@ -932,6 +941,7 @@ export interface Job {
   prompt: string;
   schedule?: ScheduleSpec;
   task?: JobTaskConfig;
+  retired_target?: boolean;
   loop_target?: LoopTarget;
   enabled: boolean;
   retry: RetryConfig;
@@ -2500,6 +2510,7 @@ export interface ListLogsParams {
 }
 
 export interface LoopContext {
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2524,9 +2535,220 @@ export interface LoopControlPatch {
   deny_reason?: string;
 }
 
+export interface LoopExecutionClaimContext {
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+}
+
+export interface LoopExecutionClaimCriteria {
+  required_capabilities?: string[];
+  priority_min?: number;
+}
+
+export interface LoopExecutionClaimedPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  claimed_at: ISODateTime;
+  lease_until: ISODateTime;
+}
+
+export interface LoopExecutionEnqueuedPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  queued_at: ISODateTime;
+  idempotency_key?: string;
+}
+
+export interface LoopExecutionLeaseExpiredPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  status: string;
+  previous_status: string;
+  previous_session_id?: string;
+  previous_lease_until: ISODateTime;
+  expired_at: ISODateTime;
+  recovery_count: number;
+  reason?: string;
+}
+
+export interface LoopExecutionLeaseExtendedPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id: string;
+  agent_name?: string;
+  status: string;
+  lease_until: ISODateTime;
+  tokens_used: number;
+}
+
+export interface LoopExecutionLeaseRecoveredPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  status: string;
+  previous_status: string;
+  previous_session_id?: string;
+  previous_lease_until: ISODateTime;
+  recovered_at: ISODateTime;
+  recovery_action?: string;
+  recovery_reason?: string;
+  recovery_count: number;
+}
+
+export interface LoopExecutionPreClaimPatch {
+  deny?: boolean;
+  deny_reason?: string;
+  add_required_capabilities?: string[];
+  priority_min?: number;
+}
+
+export interface LoopExecutionPreClaimPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  criteria: LoopExecutionClaimCriteria;
+  denied?: boolean;
+  deny_reason?: string;
+}
+
+export interface LoopExecutionReleasedPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  status: string;
+  previous_status: string;
+  previous_lease_until: ISODateTime;
+  reason?: string;
+}
+
+export interface LoopExecutionTerminalPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id: string;
+  agent_name?: string;
+  status: string;
+  tokens_used: number;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  error?: string;
+  failure_metadata?: JSONValue;
+}
+
 export interface LoopGatePostPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2563,6 +2785,7 @@ export interface LoopGatePrePatch {
 export interface LoopGatePrePayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2603,6 +2826,7 @@ export type LoopGenerationOrigin =
 export interface LoopGenerationPostPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2637,6 +2861,7 @@ export interface LoopGenerationPrePatch {
 export interface LoopGenerationPrePayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2666,6 +2891,7 @@ export interface LoopGenerationPrePayload {
 export interface LoopLifecyclePayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2692,6 +2918,7 @@ export interface LoopLifecyclePayload {
 export interface LoopNodeTerminalPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2726,6 +2953,7 @@ export interface LoopObservationPatch {
 export interface LoopStartedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2752,6 +2980,7 @@ export interface LoopStartedPayload {
 export interface LoopTerminalPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -4687,10 +4916,10 @@ export interface BlockedReason {
   depends_on_task_ids?: string[];
 }
 
-export type ActorKind = string;
+export type Kind = string;
 
-export interface ActorIdentity {
-  kind: ActorKind;
+export interface Identity {
+  kind: Kind;
   ref: string;
 }
 
@@ -4742,9 +4971,9 @@ export interface Task {
   needs_attention?: boolean;
   needs_attention_reason?: string;
   needs_attention_at?: ISODateTime;
-  needs_attention_by?: ActorIdentity;
+  needs_attention_by?: Identity;
   wake_creator: boolean;
-  created_by: ActorIdentity;
+  created_by: Identity;
   origin: Origin;
   created_at: ISODateTime;
   updated_at: ISODateTime;
@@ -5019,7 +5248,7 @@ export interface TaskRunSummaryPayload {
   worktree_id?: string;
   resolved_worktree_mode: ResolvedWorktreeMode;
   resolved_worktree_ref?: string;
-  claimed_by?: ActorIdentity;
+  claimed_by?: Identity;
   claim_token_hash?: string;
   lease_until?: ISODateTime;
   heartbeat_at?: ISODateTime;
@@ -5063,9 +5292,9 @@ export interface TaskSummaryPayload {
   needs_attention?: boolean;
   needs_attention_reason?: string;
   needs_attention_at?: ISODateTime;
-  needs_attention_by?: ActorIdentity;
+  needs_attention_by?: Identity;
   wake_creator: boolean;
-  created_by: ActorIdentity;
+  created_by: Identity;
   origin: Origin;
   created_at: ISODateTime;
   updated_at: ISODateTime;
@@ -5096,7 +5325,7 @@ export interface TaskRun {
   recovery_count: number;
   previous_run_id?: string;
   failure_kind?: string;
-  claimed_by?: ActorIdentity;
+  claimed_by?: Identity;
   session_id?: string;
   worktree_id?: string;
   resolved_worktree_mode: ResolvedWorktreeMode;
@@ -5131,7 +5360,7 @@ export interface TaskEventPayload {
   task_id: string;
   run_id?: string;
   event_type: string;
-  actor: ActorIdentity;
+  actor: Identity;
   origin: Origin;
   payload?: JSONValue;
   timestamp: ISODateTime;
@@ -5175,7 +5404,7 @@ export interface TaskCatalogRunPayload {
   worktree_id?: string;
   resolved_worktree_mode: ResolvedWorktreeMode;
   resolved_worktree_ref?: string;
-  claimed_by?: ActorIdentity;
+  claimed_by?: Identity;
   lease_until?: ISODateTime;
   heartbeat_at?: ISODateTime;
   queued_at: ISODateTime;
@@ -5187,7 +5416,7 @@ export interface TaskCatalogRunPayload {
 
 export interface TaskTriageStatePayload {
   task_id: string;
-  actor: ActorIdentity;
+  actor: Identity;
   read: boolean;
   archived: boolean;
   dismissed: boolean;
@@ -5803,7 +6032,7 @@ export interface TaskTimelineItem {
   run?: TaskRunSummaryPayload;
   event_type: string;
   reason?: string;
-  actor: ActorIdentity;
+  actor: Identity;
   origin: Origin;
   payload?: JSONValue;
   timestamp: ISODateTime;
@@ -5918,9 +6147,9 @@ export interface TaskCatalogItemPayload {
   needs_attention?: boolean;
   needs_attention_reason?: string;
   needs_attention_at?: ISODateTime;
-  needs_attention_by?: ActorIdentity;
+  needs_attention_by?: Identity;
   wake_creator: boolean;
-  created_by: ActorIdentity;
+  created_by: Identity;
   origin: Origin;
   created_at: ISODateTime;
   updated_at: ISODateTime;
@@ -7018,6 +7247,15 @@ export interface HookPayloadByEvent {
   "terminal.subscriber_evicted": TerminalSubscriberEvictedPayload;
   "terminal.limit_rejected": TerminalLimitRejectedPayload;
   "agent.instance.proposal.picked": AgentInstancePayload;
+  "loop.execution.enqueued": LoopExecutionEnqueuedPayload;
+  "loop.execution.pre_claim": LoopExecutionPreClaimPayload;
+  "loop.execution.claimed": LoopExecutionClaimedPayload;
+  "loop.execution.lease_extended": LoopExecutionLeaseExtendedPayload;
+  "loop.execution.lease_expired": LoopExecutionLeaseExpiredPayload;
+  "loop.execution.lease_recovered": LoopExecutionLeaseRecoveredPayload;
+  "loop.execution.released": LoopExecutionReleasedPayload;
+  "loop.execution.completed": LoopExecutionTerminalPayload;
+  "loop.execution.failed": LoopExecutionTerminalPayload;
 }
 
 export interface HookPatchByEvent {
@@ -7130,6 +7368,15 @@ export interface HookPatchByEvent {
   "terminal.subscriber_evicted": TerminalObservationPatch;
   "terminal.limit_rejected": TerminalObservationPatch;
   "agent.instance.proposal.picked": AgentInstanceObservationPatch;
+  "loop.execution.enqueued": LoopObservationPatch;
+  "loop.execution.pre_claim": LoopExecutionPreClaimPatch;
+  "loop.execution.claimed": LoopObservationPatch;
+  "loop.execution.lease_extended": LoopObservationPatch;
+  "loop.execution.lease_expired": LoopObservationPatch;
+  "loop.execution.lease_recovered": LoopObservationPatch;
+  "loop.execution.released": LoopObservationPatch;
+  "loop.execution.completed": LoopObservationPatch;
+  "loop.execution.failed": LoopObservationPatch;
 }
 
 export interface HostAPIMethodMap {

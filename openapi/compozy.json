@@ -837,28 +837,6 @@
         ],
         "type": "object"
       },
-      "ActorIdentity": {
-        "properties": {
-          "kind": {
-            "enum": [
-              "human",
-              "agent_session",
-              "automation",
-              "extension",
-              "daemon"
-            ],
-            "type": "string"
-          },
-          "ref": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "ref"
-        ],
-        "type": "object"
-      },
       "AddComputerRequest": {
         "properties": {
           "computer_id": {
@@ -16250,6 +16228,28 @@
         ],
         "type": "object"
       },
+      "Identity": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "human",
+              "agent_session",
+              "automation",
+              "extension",
+              "daemon"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref"
+        ],
+        "type": "object"
+      },
       "Image": {
         "properties": {
           "emoji": {
@@ -27435,7 +27435,7 @@
           "claimed_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ActorIdentity"
+                "$ref": "#/components/schemas/Identity"
               },
               {
                 "enum": [
@@ -35349,7 +35349,16 @@
               "terminal.recording_stopped",
               "terminal.subscriber_evicted",
               "terminal.limit_rejected",
-              "agent.instance.proposal.picked"
+              "agent.instance.proposal.picked",
+              "loop.execution.enqueued",
+              "loop.execution.pre_claim",
+              "loop.execution.claimed",
+              "loop.execution.lease_extended",
+              "loop.execution.lease_expired",
+              "loop.execution.lease_recovered",
+              "loop.execution.released",
+              "loop.execution.completed",
+              "loop.execution.failed"
             ],
             "type": "string"
           },
@@ -41477,7 +41486,7 @@
           "cleared_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ActorIdentity"
+                "$ref": "#/components/schemas/Identity"
               },
               {
                 "enum": [
@@ -41492,7 +41501,7 @@
             "type": "string"
           },
           "created_by": {
-            "$ref": "#/components/schemas/ActorIdentity"
+            "$ref": "#/components/schemas/Identity"
           },
           "details": {},
           "expires_at": {
@@ -41624,7 +41633,7 @@
             "type": "string"
           },
           "created_by": {
-            "$ref": "#/components/schemas/ActorIdentity"
+            "$ref": "#/components/schemas/Identity"
           },
           "current_run_id": {
             "type": "string"
@@ -41677,7 +41686,7 @@
           "needs_attention_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ActorIdentity"
+                "$ref": "#/components/schemas/Identity"
               },
               {
                 "enum": [
@@ -41809,7 +41818,7 @@
           "claimed_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ActorIdentity"
+                "$ref": "#/components/schemas/Identity"
               },
               {
                 "enum": [
@@ -42639,7 +42648,7 @@
       "TaskEventPayload": {
         "properties": {
           "actor": {
-            "$ref": "#/components/schemas/ActorIdentity"
+            "$ref": "#/components/schemas/Identity"
           },
           "event_type": {
             "type": "string"
@@ -43407,7 +43416,7 @@
             "type": "string"
           },
           "created_by": {
-            "$ref": "#/components/schemas/ActorIdentity"
+            "$ref": "#/components/schemas/Identity"
           },
           "current_run_id": {
             "type": "string"
@@ -43459,7 +43468,7 @@
           "needs_attention_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ActorIdentity"
+                "$ref": "#/components/schemas/Identity"
               },
               {
                 "enum": [
@@ -43838,7 +43847,7 @@
           "claimed_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ActorIdentity"
+                "$ref": "#/components/schemas/Identity"
               },
               {
                 "enum": [
@@ -43972,7 +43981,7 @@
           "claimed_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ActorIdentity"
+                "$ref": "#/components/schemas/Identity"
               },
               {
                 "enum": [
@@ -44252,7 +44261,7 @@
           "reviewed_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ActorIdentity"
+                "$ref": "#/components/schemas/Identity"
               },
               {
                 "enum": [
@@ -44434,7 +44443,7 @@
           "claimed_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ActorIdentity"
+                "$ref": "#/components/schemas/Identity"
               },
               {
                 "enum": [
@@ -44674,7 +44683,7 @@
             "type": "string"
           },
           "created_by": {
-            "$ref": "#/components/schemas/ActorIdentity"
+            "$ref": "#/components/schemas/Identity"
           },
           "current_run_id": {
             "type": "string"
@@ -44723,7 +44732,7 @@
           "needs_attention_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ActorIdentity"
+                "$ref": "#/components/schemas/Identity"
               },
               {
                 "enum": [
@@ -44847,7 +44856,7 @@
       "TaskTimelineItemPayload": {
         "properties": {
           "actor": {
-            "$ref": "#/components/schemas/ActorIdentity"
+            "$ref": "#/components/schemas/Identity"
           },
           "event_id": {
             "type": "string"
@@ -44982,7 +44991,7 @@
       "TaskTriageStatePayload": {
         "properties": {
           "actor": {
-            "$ref": "#/components/schemas/ActorIdentity"
+            "$ref": "#/components/schemas/Identity"
           },
           "archived": {
             "type": "boolean"
@@ -46236,7 +46245,7 @@
       "TimelineItem": {
         "properties": {
           "actor": {
-            "$ref": "#/components/schemas/ActorIdentity"
+            "$ref": "#/components/schemas/Identity"
           },
           "event_id": {
             "type": "string"
@@ -73765,7 +73774,16 @@
                 "terminal.recording_stopped",
                 "terminal.subscriber_evicted",
                 "terminal.limit_rejected",
-                "agent.instance.proposal.picked"
+                "agent.instance.proposal.picked",
+                "loop.execution.enqueued",
+                "loop.execution.pre_claim",
+                "loop.execution.claimed",
+                "loop.execution.lease_extended",
+                "loop.execution.lease_expired",
+                "loop.execution.lease_recovered",
+                "loop.execution.released",
+                "loop.execution.completed",
+                "loop.execution.failed"
               ],
               "type": "string"
             }
@@ -101308,7 +101326,16 @@
                 "terminal.recording_stopped",
                 "terminal.subscriber_evicted",
                 "terminal.limit_rejected",
-                "agent.instance.proposal.picked"
+                "agent.instance.proposal.picked",
+                "loop.execution.enqueued",
+                "loop.execution.pre_claim",
+                "loop.execution.claimed",
+                "loop.execution.lease_extended",
+                "loop.execution.lease_expired",
+                "loop.execution.lease_recovered",
+                "loop.execution.released",
+                "loop.execution.completed",
+                "loop.execution.failed"
               ],
               "type": "string"
             }

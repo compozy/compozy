@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
@@ -16,7 +17,6 @@ import (
 	registrypkg "github.com/compozy/compozy/internal/registry"
 	registrygit "github.com/compozy/compozy/internal/registry/gitsrc"
 	"github.com/compozy/compozy/internal/resources"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -145,7 +145,7 @@ func classifyExtensionError(err error) extensionErrorKind {
 		return extensionErrorBadRequest
 	case errors.Is(err, extensionpkg.ErrExtensionWorkspaceDenied),
 		errors.Is(err, registrygit.ErrRepositoryDestinationBlocked),
-		errors.Is(err, taskpkg.ErrPermissionDenied):
+		errors.Is(err, actorpkg.ErrPermissionDenied):
 		return extensionErrorForbidden
 	case errors.Is(err, extensionpkg.ErrMarketplaceSourceUnavailable),
 		errors.Is(err, registrygit.ErrGitUnavailable),
@@ -233,13 +233,13 @@ func ExtensionValidationErrorPayload(
 	status int, err error, maskInternalErrors bool,
 ) contract.ExtensionValidationErrorPayload {
 	payload := ErrorPayloadForStatus(status, err, maskInternalErrors)
-	message := diagnosticspkg.Redact(taskpkg.RedactClaimTokens(payload.Error))
+	message := diagnosticspkg.Redact(actorpkg.RedactClaimTokens(payload.Error))
 	issue := contract.ValidationIssue{Message: message, Severity: contract.IssueSeverityError}
 	if decodeErr, ok := errors.AsType[*extensionpkg.ManifestDecodeError](
 		err,
 	); ok &&
 		status < http.StatusInternalServerError {
-		payload.Error = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(decodeErr.PackageMessage(err.Error())))
+		payload.Error = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(decodeErr.PackageMessage(err.Error())))
 		issue = decodeErr.Issue(payload.Error)
 	} else if validationErr, ok := errors.AsType[*extensionpkg.ManifestValidationError](
 		err,

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/retired"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -14,7 +15,29 @@ import (
 // ErrCreateScopeConflict rejects project selectors supplied with explicit User scope.
 var ErrCreateScopeConflict = errors.New("session_create_scope_conflict")
 
-const sessionDefaultProfileName = "default"
+// ErrCoordinatorSessionRetired reports that a historical coordinator session cannot be resumed.
+var ErrCoordinatorSessionRetired = errors.New("coordinator_session_retired")
+
+// Phase 4 flip: set to true when internal/coordinator and coordinator_fallback_test.go /
+// manager_resume_test.go coordinator cases are removed.
+const retireCoordinatorSessions = false
+
+const (
+	sessionDefaultProfileName = "default"
+	coordinatorReadFallback   = "general"
+)
+
+// ValidateSessionResumable reports whether a persisted session type remains resumable.
+func ValidateSessionResumable(sessionType Type) error {
+	if retireCoordinatorSessions && normalizeSessionType(sessionType) == SessionTypeCoordinator {
+		return fmt.Errorf(
+			"%w: historical coordinator sessions are read-only after %s",
+			ErrCoordinatorSessionRetired,
+			retired.RemovalVersion,
+		)
+	}
+	return nil
+}
 
 func resolveStoredSessionWorkspace(
 	ctx context.Context,
@@ -130,6 +153,11 @@ func (m *Manager) resolveResumeWorkspace(
 	ctx context.Context,
 	meta *store.SessionMeta,
 ) (workspacepkg.ResolvedWorkspace, error) {
+	if meta != nil {
+		if err := ValidateSessionResumable(Type(meta.SessionType)); err != nil {
+			return workspacepkg.ResolvedWorkspace{}, err
+		}
+	}
 	resolver, err := m.requireWorkspaceResolver()
 	if err != nil {
 		return workspacepkg.ResolvedWorkspace{}, err
@@ -327,18 +355,24 @@ func resolveWorkspaceSessionAgentDefinition(
 }
 
 func builtinSessionAgentDef(agentName string, sessionType Type) (compozyconfig.AgentDef, bool) {
-	expectedName := ""
-	switch normalizeSessionType(sessionType) {
-	case SessionTypeCoordinator:
-		expectedName = compozyconfig.BuiltinCoordinatorAgentName
-	default:
+	if normalizeSessionType(sessionType) != SessionTypeCoordinator {
 		return compozyconfig.AgentDef{}, false
 	}
-	def, ok := compozyconfig.BuiltinAgentDef(agentName)
-	if !ok || def.Name != expectedName {
+	if !retireCoordinatorSessions {
+		def, ok := compozyconfig.BuiltinAgentDef(agentName)
+		if ok && def.Name == compozyconfig.BuiltinCoordinatorAgentName {
+			return def, true
+		}
 		return compozyconfig.AgentDef{}, false
 	}
-	return def, true
+	return builtinCoordinatorReadFallback()
+}
+
+func builtinCoordinatorReadFallback() (compozyconfig.AgentDef, bool) {
+	if def, ok := compozyconfig.BuiltinAgentDef(coordinatorReadFallback); ok {
+		return def, true
+	}
+	return compozyconfig.AgentDef{Name: coordinatorReadFallback}, true
 }
 
 func resolveUserWorkspace(

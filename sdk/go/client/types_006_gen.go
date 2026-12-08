@@ -7,26 +7,6 @@ import (
 	"time"
 )
 
-// Computer is a daemon API value.
-type Computer struct {
-	ID                  ComputerID          `json:"id"`
-	AccountID           string              `json:"account_id"`
-	Name                string              `json:"name"`
-	Enabled             bool                `json:"enabled"`
-	Status              string              `json:"status"`
-	PlanState           string              `json:"plan_state"`
-	Version             string              `json:"version"`
-	Platform            string              `json:"platform"`
-	RouteInUse          *ComputerRouteInUse `json:"route_in_use"`
-	Routes              []ComputerRoute     `json:"routes"`
-	Scopes              []Scope             `json:"scopes"`
-	Diagnosis           *ComputerDiagnosis  `json:"diagnosis"`
-	Protocol            *ProtocolRange      `json:"protocol"`
-	LoadBalancingWeight int                 `json:"load_balancing_weight"`
-	AddedAt             time.Time           `json:"added_at"`
-	LastConnectedAt     *time.Time          `json:"last_connected_at"`
-}
-
 // ComputerChange is a daemon API value.
 type ComputerChange struct {
 	ComputerID ComputerID           `json:"computer_id,omitempty"`
@@ -441,5 +421,23 @@ type CreateTaskChildRequest struct {
 	ApprovalPolicy     ApprovalPolicy  `json:"approval_policy,omitempty"`
 	Owner              *Ownership      `json:"owner,omitempty"`
 	WakeCreator        *bool           `json:"wake_creator,omitzero"`
+	Metadata           json.RawMessage `json:"metadata,omitempty"`
+}
+
+// CreateTaskRequest is a daemon API value.
+type CreateTaskRequest struct {
+	ID                 string          `json:"id,omitempty"`
+	Identifier         string          `json:"identifier,omitempty"`
+	Scope              TaskScope       `json:"scope"`
+	Workspace          string          `json:"workspace,omitempty"`
+	Title              string          `json:"title"`
+	Description        string          `json:"description,omitempty"`
+	Priority           Priority        `json:"priority,omitempty"`
+	MaxAttempts        *int            `json:"max_attempts,omitempty"`
+	AutoEnqueueOnReady bool            `json:"auto_enqueue_on_ready,omitempty"`
+	Draft              bool            `json:"draft,omitempty"`
+	ApprovalPolicy     ApprovalPolicy  `json:"approval_policy,omitempty"`
+	Owner              *Ownership      `json:"owner,omitempty"`
+	WakeCreator        *bool           `json:"wake_creator,omitempty"`
 	Metadata           json.RawMessage `json:"metadata,omitempty"`
 }

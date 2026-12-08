@@ -1,0 +1,429 @@
+package globaldb
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/telemetrydb"
+	"github.com/gofrs/flock"
+)
+
+func testUpgradeHomePaths(t *testing.T) compozyconfig.HomePaths {
+	t.Helper()
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := compozyconfig.ResolveHomePathsFrom(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return paths
+}
+
+func seedGlobalPrefixAt(t *testing.T, path, excludedMigration string) {
+	t.Helper()
+	db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, excludedMigration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seedGlobalTelemetryAt(t *testing.T, dbPath string, version int64) {
+	t.Helper()
+	ctx := globalMigrationTestContext(t)
+	db, err := store.OpenSQLiteDatabase(ctx, dbPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Errorf("close seeded global db: %v", closeErr)
+		}
+	}()
+	targetPath := telemetrydb.Path(dbPath)
+	target, err := telemetrydb.Open(ctx, targetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := target.Close(ctx); closeErr != nil {
+			t.Errorf("close seeded telemetry db: %v", closeErr)
+		}
+	}()
+	if err := bindTelemetryDestination(ctx, db, target.DB()); err != nil {
+		t.Fatal(err)
+	}
+	if version >= telemetryMovedVersion {
+		return
+	}
+	if err := applyGlobalMigrationPrefix(t, db, globalMigrationPrefixThrough(t, "00190_freeze_telemetry_export.sql")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCopyThenSwapUpgradeGate(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep the gate inactive on 00236 databases until migration 00237 exists", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
+
+		pending, plan, err := UpgradeGatePending(globalMigrationTestContext(t), paths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan.HeadVersion < loopSubstrateMigrationVersion && pending {
+			t.Fatalf("UpgradeGatePending() = true with HeadVersion=%d < %d", plan.HeadVersion, loopSubstrateMigrationVersion)
+		}
+	})
+
+	t.Run("Should refuse non-daemon openers without mutating live schema", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
+
+		_, err := OpenGlobalDB(
+			globalMigrationTestContext(t),
+			paths.DatabaseFile,
+			withUpgradeTargetVersion(236),
+		)
+		upgradeErr, ok := errors.AsType[*store.SQLiteUpgradeError](err)
+		if !ok || upgradeErr.Code != store.SQLiteUpgradePending {
+			t.Fatalf("non-daemon error = %#v, %v; want %s", upgradeErr, err, store.SQLiteUpgradePending)
+		}
+
+		daemonLock := flock.New(paths.DaemonLock)
+		locked, err := daemonLock.TryLock()
+		if err != nil || !locked {
+			t.Fatalf("lock daemon.lock = %t, %v", locked, err)
+		}
+		t.Cleanup(func() {
+			_ = errors.Join(daemonLock.Unlock(), daemonLock.Close())
+		})
+
+		_, err = OpenGlobalDB(
+			globalMigrationTestContext(t),
+			paths.DatabaseFile,
+			withUpgradeTargetVersion(236),
+		)
+		upgradeErr, ok = errors.AsType[*store.SQLiteUpgradeError](err)
+		if !ok || upgradeErr.Code != store.SQLiteUpgradeInProgress {
+			t.Fatalf("locked non-daemon error = %#v, %v; want %s", upgradeErr, err, store.SQLiteUpgradeInProgress)
+		}
+
+		plan, err := store.PlanMigrationsAtPath(globalMigrationTestContext(t), paths.DatabaseFile, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan.Version != 235 {
+			t.Fatalf("live schema version = %d, want unchanged 235", plan.Version)
+		}
+	})
+
+	t.Run("Should preserve live data and status.json on pre-commit Step 5 failure", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
+
+		injected := errors.New("verification mismatch")
+		_, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+			withUpgradeHooks(UpgradeGateHooks{
+				Step3PreMigration: func(_ context.Context, _ *sql.DB, homeDir, _ string) (*UpgradeStep3Baseline, error) {
+					if homeDir != paths.HomeDir {
+						return nil, errors.New("Step 3 did not receive explicit original homeDir")
+					}
+					return &UpgradeStep3Baseline{Data: "baseline"}, nil
+				},
+				Step5PostMigration: func(_ context.Context, _ *sql.DB, baseline *UpgradeStep3Baseline) error {
+					if baseline == nil || baseline.Data != "baseline" {
+						return errors.New("missing baseline")
+					}
+					return injected
+				},
+			}),
+		)
+		upgradeErr, ok := errors.AsType[*store.SQLiteUpgradeError](err)
+		if !ok || !errors.Is(err, injected) || upgradeErr.Code != store.SQLiteUpgradeFailed ||
+			upgradeErr.Step != upgradeStepVerify || upgradeErr.Committed {
+			t.Fatalf("failed upgrade = %#v, %v; want pre-commit step_5_verify failure", upgradeErr, err)
+		}
+
+		plan, err := store.PlanMigrationsAtPath(globalMigrationTestContext(t), paths.DatabaseFile, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan.Version != 235 {
+			t.Fatalf("live version after failed upgrade = %d, want 235", plan.Version)
+		}
+		statusFile := resolveUpgradePaths(paths.DatabaseFile, openConfig{upgradeHomePaths: paths}).statusFile
+		status, found, err := ReadUpgradeStatus(statusFile)
+		if err != nil || !found || status.State != UpgradeStatusStateFailed ||
+			status.Code != store.SQLiteUpgradeFailed || status.Step != upgradeStepVerify {
+			t.Fatalf("persisted status = %#v, found=%t, err=%v", status, found, err)
+		}
+		upgradeDir := filepath.Dir(statusFile)
+		entries, err := os.ReadDir(upgradeDir)
+		if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(statusFile) {
+			t.Fatalf("upgrade directory entries after failure = %v, %v; want only status.json", entries, err)
+		}
+	})
+
+	t.Run("Should upgrade Bucket 3 (235->236), publish backup with .ok, and clean upgrade dir", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
+
+		step3Ran := false
+		step5Ran := false
+		db, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+			withUpgradeHooks(UpgradeGateHooks{
+				Step3PreMigration: func(_ context.Context, _ *sql.DB, homeDir, _ string) (*UpgradeStep3Baseline, error) {
+					step3Ran = homeDir == paths.HomeDir
+					return &UpgradeStep3Baseline{Data: 42}, nil
+				},
+				Step5PostMigration: func(_ context.Context, _ *sql.DB, baseline *UpgradeStep3Baseline) error {
+					step5Ran = baseline != nil && baseline.Data == 42
+					return nil
+				},
+			}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if closeErr := db.Close(context.Background()); closeErr != nil {
+				t.Errorf("close upgraded db: %v", closeErr)
+			}
+		})
+		if !step3Ran || !step5Ran {
+			t.Fatalf("hooks ran: step3=%t step5=%t, want both true", step3Ran, step5Ran)
+		}
+		layout := resolveUpgradePaths(paths.DatabaseFile, openConfig{upgradeHomePaths: paths})
+		if _, err := os.Stat(layout.upgradeDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("upgrade dir still exists after commit: %v", err)
+		}
+		matches, err := filepath.Glob(filepath.Join(layout.backupsDir, "compozy-00235-*.db.ok"))
+		if err != nil || len(matches) != 1 {
+			t.Fatalf("committed backup markers = %v, %v; want 1", matches, err)
+		}
+	})
+
+	t.Run("Should defer repairUsageCosts until post-Step-6 live open for Bucket 2 (198->236)", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00199_schema.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 198)
+
+		seedDB, err := store.OpenSQLiteDatabase(globalMigrationTestContext(t), paths.DatabaseFile, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := seedDB.ExecContext(
+			globalMigrationTestContext(t),
+			`INSERT INTO token_stats(session_id, workspace_id, profile_id, agent_name, input_tokens, output_tokens, total_tokens, turn_count, cost_amount, cost_currency, cost_source, updated_at)
+			 VALUES ('sess-repair-1', '', 'prf_default', 'general', 10, 20, 30, 1, 0.5, 'USD', 'agent_reported', '2026-11-01T00:00:00Z')`,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := seedDB.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		pendingInStep5 := int64(-1)
+		db, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+			withUpgradeHooks(UpgradeGateHooks{
+				Step5PostMigration: func(ctx context.Context, readOnlyCopyDB *sql.DB, _ *UpgradeStep3Baseline) error {
+					return readOnlyCopyDB.QueryRowContext(
+						ctx,
+						"SELECT pending FROM usage_cost_repair_state WHERE singleton = 1",
+					).Scan(&pendingInStep5)
+				},
+			}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if closeErr := db.Close(context.Background()); closeErr != nil {
+				t.Errorf("close Bucket 2 db: %v", closeErr)
+			}
+		})
+		if pendingInStep5 != 1 {
+			t.Fatalf("usage_cost_repair_state.pending in Step 5 = %d, want 1 (deferred past commit)", pendingInStep5)
+		}
+		var pendingAfterOpen int64
+		if err := db.DB().QueryRowContext(
+			globalMigrationTestContext(t),
+			"SELECT pending FROM usage_cost_repair_state WHERE singleton = 1",
+		).Scan(&pendingAfterOpen); err != nil {
+			t.Fatal(err)
+		}
+		if pendingAfterOpen != 0 {
+			t.Fatalf("usage_cost_repair_state.pending after live open = %d, want 0 (completed post-commit)", pendingAfterOpen)
+		}
+	})
+
+	t.Run("Should stage and publish telemetry.db atomically for Subcase 1A (<190) without touching live pre-commit", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00190_freeze_telemetry_export.sql")
+		liveTelemetry := telemetrydb.Path(paths.DatabaseFile)
+
+		// First inject a Step 5 failure and verify live telemetry.db was NEVER created pre-commit.
+		_, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+			withUpgradeHooks(UpgradeGateHooks{
+				Step5PostMigration: func(context.Context, *sql.DB, *UpgradeStep3Baseline) error {
+					return errors.New("abort before publish")
+				},
+			}),
+		)
+		if err == nil {
+			t.Fatal("expected Step 5 failure")
+		}
+		if _, statErr := os.Stat(liveTelemetry); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("live telemetry.db created pre-commit: %v", statErr)
+		}
+
+		// Now succeed and verify both core and telemetry.db are published and bound.
+		db, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if closeErr := db.Close(context.Background()); closeErr != nil {
+				t.Errorf("close Subcase 1A db: %v", closeErr)
+			}
+		})
+		if _, statErr := os.Stat(liveTelemetry); statErr != nil {
+			t.Fatalf("live telemetry.db missing after Subcase 1A publish: %v", statErr)
+		}
+	})
+
+	t.Run("Should copy, complete, and back up preexisting telemetry.db for Subcase 1B (==190)", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00190_freeze_telemetry_export.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 190)
+
+		db, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if closeErr := db.Close(context.Background()); closeErr != nil {
+				t.Errorf("close Subcase 1B db: %v", closeErr)
+			}
+		})
+		layout := resolveUpgradePaths(paths.DatabaseFile, openConfig{upgradeHomePaths: paths})
+		telBackups, err := filepath.Glob(filepath.Join(layout.backupsDir, "compozy-00190-*.db.telemetry.db"))
+		if err != nil || len(telBackups) != 1 {
+			t.Fatalf("telemetry backups = %v, %v; want 1", telBackups, err)
+		}
+	})
+
+	t.Run("Should recover uncommitted Subcase 1A live telemetry after crash before core rename", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00190_freeze_telemetry_export.sql")
+		layout := resolveUpgradePaths(paths.DatabaseFile, openConfig{upgradeHomePaths: paths})
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.upgradeDir); err != nil {
+			t.Fatal(err)
+		}
+		ctx := globalMigrationTestContext(t)
+		tel, err := telemetrydb.Open(ctx, layout.liveTelemetry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tel.DB().ExecContext(
+			ctx,
+			"INSERT INTO telemetry_identity(singleton, identity) VALUES (1, 'telemetry-uncommitted')",
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := tel.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeTelemetryPublishRecord(layout.telemetryPublishFile, telemetryPublishRecord{
+			Identity:          "telemetry-uncommitted",
+			LiveTelemetryPath: layout.liveTelemetry,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := recoverUncommittedTelemetryPublish(
+			ctx, layout.telemetryPublishFile, layout.livePath, layout.liveTelemetry, 189,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(layout.liveTelemetry); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("uncommitted telemetry file was not recovered: %v", err)
+		}
+	})
+
+	t.Run("Should skip dropped and archived tables cleanly in logUserScopeMigrationRows", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		db, err := openGlobalMigrationUpgradeWithOptions(t, paths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if closeErr := db.Close(context.Background()); closeErr != nil {
+				t.Errorf("close db: %v", closeErr)
+			}
+		})
+		ctx := globalMigrationTestContext(t)
+		if _, err := db.DB().ExecContext(
+			ctx,
+			`INSERT INTO user_scope_migrations(source_workspace_id, source_root, disposition, migrated_at)
+			 VALUES ('ws-legacy', '/tmp/home', 'merged', ?)`,
+			store.FormatTimestamp(time.Now().UTC()),
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := logUserScopeMigrationRows(ctx, db.DB()); err != nil {
+			t.Fatalf("logUserScopeMigrationRows() with dropped/future inventory tables = %v", err)
+		}
+	})
+}

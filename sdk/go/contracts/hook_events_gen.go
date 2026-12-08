@@ -114,4 +114,13 @@ const (
 	HookEventTerminalSubscriberEvicted       HookEvent = "terminal.subscriber_evicted"
 	HookEventTerminalLimitRejected           HookEvent = "terminal.limit_rejected"
 	HookEventAgentInstanceProposalPicked     HookEvent = "agent.instance.proposal.picked"
+	HookEventLoopExecutionEnqueued           HookEvent = "loop.execution.enqueued"
+	HookEventLoopExecutionPreClaim           HookEvent = "loop.execution.pre_claim"
+	HookEventLoopExecutionClaimed            HookEvent = "loop.execution.claimed"
+	HookEventLoopExecutionLeaseExtended      HookEvent = "loop.execution.lease_extended"
+	HookEventLoopExecutionLeaseExpired       HookEvent = "loop.execution.lease_expired"
+	HookEventLoopExecutionLeaseRecovered     HookEvent = "loop.execution.lease_recovered"
+	HookEventLoopExecutionReleased           HookEvent = "loop.execution.released"
+	HookEventLoopExecutionCompleted          HookEvent = "loop.execution.completed"
+	HookEventLoopExecutionFailed             HookEvent = "loop.execution.failed"
 )

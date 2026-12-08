@@ -279,11 +279,15 @@ func TestLoadRejectsInvalidAutonomyBlockRecurrenceLimit(t *testing.T) {
 func TestLoadRejectsUnknownAutonomyConfigKeys(t *testing.T) {
 	// not parallel: mutates COMPOZY_HOME through the config test harness.
 	workspaceRoot, homePaths := prepareAutonomyConfigTestEnv(t)
-	writeFile(t, homePaths.ConfigFile, "[autonomy]\nunknown = true\n")
+	raw := "[autonomy]\nunknown = true\n"
+	writeFile(t, homePaths.ConfigFile, raw)
 
-	_, err := Load(WithWorkspaceRoot(workspaceRoot))
-	if err == nil || !strings.Contains(err.Error(), "autonomy.unknown") {
-		t.Fatalf("Load() error = %v, want autonomy.unknown", err)
+	if _, err := Load(WithWorkspaceRoot(workspaceRoot)); err != nil {
+		t.Fatalf("Load() error = %v, want retired autonomy keys ignored", err)
+	}
+	got, err := os.ReadFile(homePaths.ConfigFile)
+	if err != nil || string(got) != raw {
+		t.Fatalf("config file rewritten: got %q, err = %v", got, err)
 	}
 }
 

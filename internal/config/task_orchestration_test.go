@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -435,7 +436,7 @@ timeout = "10m"
 		}
 	})
 
-	t.Run("Should reject unknown task orchestration keys", func(t *testing.T) {
+	t.Run("Should ignore retired task orchestration keys without rewriting", func(t *testing.T) {
 		t.Parallel()
 
 		workspaceRoot := t.TempDir()
@@ -446,21 +447,19 @@ timeout = "10m"
 		if err := EnsureHomeLayout(homePaths); err != nil {
 			t.Fatalf("EnsureHomeLayout() error = %v", err)
 		}
-		writeFile(t, homePaths.ConfigFile, `
-[task.orchestration]
-unknown = true
-`)
+		raw := "\n[task.orchestration]\nunknown = true\n"
+		writeFile(t, homePaths.ConfigFile, raw)
 
-		_, err = LoadForHome(homePaths, WithWorkspaceRoot(workspaceRoot))
-		if err == nil {
-			t.Fatal("LoadForHome() error = nil, want unknown-key failure")
+		if _, err = LoadForHome(homePaths, WithWorkspaceRoot(workspaceRoot)); err != nil {
+			t.Fatalf("LoadForHome() error = %v, want retired task key ignored", err)
 		}
-		if !strings.Contains(err.Error(), "task.orchestration.unknown") {
-			t.Fatalf("LoadForHome() error = %v, want task.orchestration.unknown", err)
+		got, readErr := os.ReadFile(homePaths.ConfigFile)
+		if readErr != nil || string(got) != raw {
+			t.Fatalf("config file rewritten: got %q, err = %v", got, readErr)
 		}
 	})
 
-	t.Run("Should reject unknown task recovery keys", func(t *testing.T) {
+	t.Run("Should ignore retired task recovery keys without rewriting", func(t *testing.T) {
 		t.Parallel()
 
 		workspaceRoot := t.TempDir()
@@ -471,17 +470,15 @@ unknown = true
 		if err := EnsureHomeLayout(homePaths); err != nil {
 			t.Fatalf("EnsureHomeLayout() error = %v", err)
 		}
-		writeFile(t, homePaths.ConfigFile, `
-[task.recovery]
-unknown = true
-`)
+		raw := "\n[task.recovery]\nunknown = true\n"
+		writeFile(t, homePaths.ConfigFile, raw)
 
-		_, err = LoadForHome(homePaths, WithWorkspaceRoot(workspaceRoot))
-		if err == nil {
-			t.Fatal("LoadForHome() error = nil, want unknown-key failure")
+		if _, err = LoadForHome(homePaths, WithWorkspaceRoot(workspaceRoot)); err != nil {
+			t.Fatalf("LoadForHome() error = %v, want retired task recovery key ignored", err)
 		}
-		if !strings.Contains(err.Error(), "task.recovery.unknown") {
-			t.Fatalf("LoadForHome() error = %v, want task.recovery.unknown", err)
+		got, readErr := os.ReadFile(homePaths.ConfigFile)
+		if readErr != nil || string(got) != raw {
+			t.Fatalf("config file rewritten: got %q, err = %v", got, readErr)
 		}
 	})
 }

@@ -4,20 +4,16 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/compozy/compozy/internal/store"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 )
 
 // ActorIdentity is the immutable server-derived actor identity attached to task and run writes.
-type ActorIdentity struct {
-	Kind ActorKind `json:"kind"`
-	Ref  string    `json:"ref"`
-}
+// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+type ActorIdentity = actorpkg.Identity
 
 // ActorRef is the neutral actor reference used by read-side filters.
-type ActorRef struct {
-	Kind ActorKind `json:"kind"`
-	Ref  string    `json:"ref"`
-}
+// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+type ActorRef = actorpkg.Ref
 
 // TaskBlock is a durable runtime-declared block row for one task.
 //
@@ -81,37 +77,21 @@ func OwnerKindForActor(kind ActorKind) OwnerKind {
 }
 
 // Origin is the immutable technical ingress context attached to task and run writes.
-type Origin struct {
-	Kind OriginKind `json:"kind"`
-	Ref  string     `json:"ref"`
-}
+// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+type Origin = actorpkg.Origin
 
 // Authority captures the task-domain permissions resolved for one authenticated principal.
-type Authority struct {
-	Read            bool `json:"read"`
-	Write           bool `json:"write"`
-	CreateGlobal    bool `json:"create_global"`
-	CreateWorkspace bool `json:"create_workspace"`
-}
+// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+type Authority = actorpkg.Authority
 
 // CallerScope carries daemon-derived caller ownership for scoped operations.
-type CallerScope struct {
-	UserProfileID string `json:"user_profile_id,omitempty"`
-	SessionID     string `json:"session_id,omitempty"`
-	WorkspaceID   string `json:"workspace_id,omitempty"`
-	Operator      bool   `json:"operator,omitzero"`
-}
+// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+type CallerScope = actorpkg.CallerScope
 
 // ActorContext carries the authenticated principal, ingress origin, resolved task authority, caller scope,
 // and the explicit profile read lens used by task reads.
-type ActorContext struct {
-	readOnly  bool
-	Actor     ActorIdentity   `json:"actor"`
-	Origin    Origin          `json:"origin"`
-	Authority Authority       `json:"authority"`
-	Scope     CallerScope     `json:"scope"`
-	ReadScope store.ReadScope `json:"read_scope,omitzero"`
-}
+// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+type ActorContext = actorpkg.Context
 
 // Task is the durable coordination record owned by the task domain.
 type Task struct {

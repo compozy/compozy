@@ -2,21 +2,6 @@
 
 package contracts
 
-import "time"
-
-type AutomationJobsResult struct {
-	Jobs []Job                    `json:"jobs"`
-	Page CountedCursorPagePayload `json:"page"`
-}
-
-type AutomationLastRunPayload struct {
-	ID         string              `json:"id"`
-	Status     RunStatus           `json:"status"`
-	StartedAt  *time.Time          `json:"started_at,omitzero"`
-	EndedAt    *time.Time          `json:"ended_at,omitzero"`
-	SkipReason SchedulerSkipReason `json:"skip_reason,omitempty"`
-}
-
 type AutomationObservationPatch struct{}
 
 type AutomationRunCompletedPayload struct {
@@ -192,3 +177,7 @@ type BlockedReason struct {
 }
 
 type BlockedSource string
+
+type CatalogScope string
+
+type CatalogSort string

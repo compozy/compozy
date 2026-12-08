@@ -309,6 +309,50 @@ var namedHookTypes = mergeNamedHookTypes(map[string]NamedType{
 	sdkTaskRunPreClaimPatchValue: {Name: sdkTaskRunPreClaimPatchValue, Value: hooks.TaskRunPreClaimPatch{}},
 	"TaskRunObservationPatch":    {Name: "TaskRunObservationPatch", Value: hooks.TaskRunObservationPatch{}},
 	sdkLoopContextValue:          {Name: sdkLoopContextValue, Value: hooks.LoopContext{}},
+	sdkLoopExecutionClaimContextValue: {
+		Name:  sdkLoopExecutionClaimContextValue,
+		Value: hooks.LoopExecutionClaimContext{},
+	},
+	sdkLoopExecutionClaimCriteriaValue: {
+		Name:  sdkLoopExecutionClaimCriteriaValue,
+		Value: hooks.LoopExecutionClaimCriteria{},
+	},
+	sdkLoopExecutionEnqueuedPayloadValue: {
+		Name:  sdkLoopExecutionEnqueuedPayloadValue,
+		Value: hooks.LoopExecutionEnqueuedPayload{},
+	},
+	sdkLoopExecutionPreClaimPayloadValue: {
+		Name:  sdkLoopExecutionPreClaimPayloadValue,
+		Value: hooks.LoopExecutionPreClaimPayload{},
+	},
+	sdkLoopExecutionPreClaimPatchValue: {
+		Name:  sdkLoopExecutionPreClaimPatchValue,
+		Value: hooks.LoopExecutionPreClaimPatch{},
+	},
+	sdkLoopExecutionClaimedPayloadValue: {
+		Name:  sdkLoopExecutionClaimedPayloadValue,
+		Value: hooks.LoopExecutionClaimedPayload{},
+	},
+	sdkLoopExecutionLeaseExtendedPayloadValue: {
+		Name:  sdkLoopExecutionLeaseExtendedPayloadValue,
+		Value: hooks.LoopExecutionLeaseExtendedPayload{},
+	},
+	sdkLoopExecutionLeaseExpiredPayloadValue: {
+		Name:  sdkLoopExecutionLeaseExpiredPayloadValue,
+		Value: hooks.LoopExecutionLeaseExpiredPayload{},
+	},
+	sdkLoopExecutionLeaseRecoveredPayloadValue: {
+		Name:  sdkLoopExecutionLeaseRecoveredPayloadValue,
+		Value: hooks.LoopExecutionLeaseRecoveredPayload{},
+	},
+	sdkLoopExecutionReleasedPayloadValue: {
+		Name:  sdkLoopExecutionReleasedPayloadValue,
+		Value: hooks.LoopExecutionReleasedPayload{},
+	},
+	sdkLoopExecutionTerminalPayloadValue: {
+		Name:  sdkLoopExecutionTerminalPayloadValue,
+		Value: hooks.LoopExecutionTerminalPayload{},
+	},
 	sdkLoopLifecyclePayloadValue: {Name: sdkLoopLifecyclePayloadValue, Value: hooks.LoopLifecyclePayload{}},
 	sdkLoopStartedPayloadValue:   {Name: sdkLoopStartedPayloadValue, Value: hooks.LoopStartedPayload{}},
 	sdkLoopTerminalPayloadValue:  {Name: sdkLoopTerminalPayloadValue, Value: hooks.LoopTerminalPayload{}},

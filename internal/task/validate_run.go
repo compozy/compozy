@@ -3,6 +3,8 @@ package task
 import (
 	"fmt"
 	"strings"
+
+	actorpkg "github.com/compozy/compozy/internal/actor"
 )
 
 // Validate reports whether the task-run record contains the canonical persisted shape.
@@ -248,17 +250,7 @@ func validateRunLeaseMetadata(r Run) error {
 	return nil
 }
 
+// Phase 1-2 bridge: deleted with internal/task in Phase 3.
 func isCanonicalClaimTokenHash(value string) bool {
-	hash := strings.TrimSpace(value)
-	hash = strings.TrimPrefix(hash, "sha256:")
-	if len(hash) != 64 {
-		return false
-	}
-	for _, r := range hash {
-		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') {
-			continue
-		}
-		return false
-	}
-	return true
+	return actorpkg.IsCanonicalClaimTokenHash(value)
 }

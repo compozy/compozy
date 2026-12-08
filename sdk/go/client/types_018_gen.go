@@ -7,25 +7,6 @@ import (
 	"time"
 )
 
-// RestartActionStatus is a daemon API value.
-type RestartActionStatus struct {
-	OperationID        string                 `json:"operation_id"`
-	Status             RestartOperationStatus `json:"status"`
-	OldPID             int                    `json:"old_pid"`
-	OldStartedAt       time.Time              `json:"old_started_at"`
-	OldSocketPath      string                 `json:"old_socket_path"`
-	NewPID             int                    `json:"new_pid,omitzero"`
-	ActiveSessionCount int                    `json:"active_session_count"`
-	FailureReason      string                 `json:"failure_reason,omitempty"`
-	StartedAt          time.Time              `json:"started_at"`
-	UpdatedAt          time.Time              `json:"updated_at"`
-	CompletedAt        *time.Time             `json:"completed_at,omitempty"`
-	Progress           *RestartProgress       `json:"progress,omitempty"`
-}
-
-// RestartOperationStatus is a daemon API value.
-type RestartOperationStatus string
-
 // RestartProgress is a daemon API value.
 type RestartProgress struct {
 	Phase     RestartProgressPhase `json:"phase"`
@@ -408,7 +389,7 @@ type RunSummary struct {
 	WorktreeID           string                 `json:"worktree_id,omitempty"`
 	ResolvedWorktreeMode WorktreeMode           `json:"resolved_worktree_mode,omitempty"`
 	ResolvedWorktreeRef  string                 `json:"resolved_worktree_ref,omitempty"`
-	ClaimedBy            *ActorIdentity         `json:"claimed_by,omitempty"`
+	ClaimedBy            *Identity              `json:"claimed_by,omitempty"`
 	ClaimTokenHash       string                 `json:"claim_token_hash,omitempty"`
 	LeaseUntil           time.Time              `json:"lease_until"`
 	HeartbeatAt          time.Time              `json:"heartbeat_at"`
@@ -442,4 +423,10 @@ type RunWorktreeExitActionRequest struct {
 	Body          string             `json:"body,omitempty"`
 	Draft         bool               `json:"draft,omitzero"`
 	Base          string             `json:"base,omitempty"`
+}
+
+// RunsResponse is a daemon API value.
+type RunsResponse struct {
+	Page *CursorPagePayload `json:"page,omitempty"`
+	Runs []RunPayload       `json:"runs"`
 }

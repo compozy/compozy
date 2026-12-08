@@ -1,17 +1,12 @@
 package task
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
 
-	redactpkg "github.com/compozy/compozy/internal/redact"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 )
 
 const (
@@ -29,8 +24,6 @@ const (
 	// MaxRunLeaseDuration is the MVP guardrail for a single task-run lease extension.
 	MaxRunLeaseDuration = 24 * time.Hour
 
-	claimTokenRandomBytes = 32
-	claimTokenHashPrefix  = "sha256:"
 	// LeaseRecoveryExhaustedReason identifies a run whose shared attempt budget cannot grant another claim.
 	LeaseRecoveryExhaustedReason = "lease_recovery_exhausted"
 )
@@ -158,43 +151,26 @@ type SessionLeaseReleaseResult struct {
 	Reason                 string    `json:"reason,omitempty"`
 }
 
+// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+
 // NewClaimToken generates one raw bearer token for a successful claim response.
 func NewClaimToken() (string, error) {
-	random := make([]byte, claimTokenRandomBytes)
-	if _, err := rand.Read(random); err != nil {
-		return "", fmt.Errorf("task: generate claim token: %w", err)
-	}
-	return "compozy_claim_" + base64.RawURLEncoding.EncodeToString(random), nil
+	return actorpkg.NewClaimToken()
 }
 
 // RedactClaimTokens replaces raw claim bearer tokens in free-form strings.
 func RedactClaimTokens(value string) string {
-	if value == "" {
-		return ""
-	}
-	return redactpkg.ClaimTokens(value)
+	return actorpkg.RedactClaimTokens(value)
 }
 
 // ClaimTokenHash returns the canonical hash persisted for one raw claim token.
 func ClaimTokenHash(rawToken string) (string, error) {
-	token := strings.TrimSpace(rawToken)
-	if token == "" {
-		return "", fmt.Errorf("%w: claim_token is required", ErrValidation)
-	}
-	sum := sha256.Sum256([]byte(token))
-	return claimTokenHashPrefix + hex.EncodeToString(sum[:]), nil
+	return actorpkg.ClaimTokenHash(rawToken)
 }
 
 // VerifyClaimToken reports whether rawToken hashes to the persisted canonical hash.
 func VerifyClaimToken(rawToken string, persistedHash string) bool {
-	token := strings.TrimSpace(rawToken)
-	hash := canonicalClaimTokenHash(persistedHash)
-	if token == "" || hash == "" {
-		return false
-	}
-	sum := sha256.Sum256([]byte(token))
-	computed := hex.EncodeToString(sum[:])
-	return subtle.ConstantTimeCompare([]byte(computed), []byte(hash)) == 1
+	return actorpkg.VerifyClaimToken(rawToken, persistedHash)
 }
 
 // Validate reports whether Soul provenance is internally consistent.

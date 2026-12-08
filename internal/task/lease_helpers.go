@@ -92,15 +92,6 @@ func normalizeLeaseNow(value time.Time, defaultNow time.Time) time.Time {
 	return value.UTC()
 }
 
-func canonicalClaimTokenHash(value string) string {
-	hash := strings.TrimSpace(value)
-	hash = strings.TrimPrefix(hash, claimTokenHashPrefix)
-	if !isCanonicalClaimTokenHash(hash) {
-		return ""
-	}
-	return hash
-}
-
 func claimResultWithoutRawTokenInMetadata(result *ClaimResult) {
 	if result == nil {
 		return

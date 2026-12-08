@@ -73,13 +73,77 @@ func taskRunFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 		}}
 }
 func loopFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
-	return map[HookEvent]EventDescriptor{HookLoopStarted: {
-		Event:         HookLoopStarted,
-		Family:        HookEventFamilyLoop,
-		SyncEligible:  false,
-		PayloadSchema: "LoopStartedPayload",
-		PatchSchema:   introspectionLoopObservationPatchValue,
-	},
+	return map[HookEvent]EventDescriptor{
+		HookLoopExecutionEnqueued: {
+			Event:         HookLoopExecutionEnqueued,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionEnqueuedPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionPreClaim: {
+			Event:         HookLoopExecutionPreClaim,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionPreClaimPayload",
+			PatchSchema:   "LoopExecutionPreClaimPatch",
+		},
+		HookLoopExecutionClaimed: {
+			Event:         HookLoopExecutionClaimed,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionClaimedPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionLeaseExtended: {
+			Event:         HookLoopExecutionLeaseExtended,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionLeaseExtendedPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionLeaseExpired: {
+			Event:         HookLoopExecutionLeaseExpired,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionLeaseExpiredPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionLeaseRecovered: {
+			Event:         HookLoopExecutionLeaseRecovered,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionLeaseRecoveredPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionReleased: {
+			Event:         HookLoopExecutionReleased,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionReleasedPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionCompleted: {
+			Event:         HookLoopExecutionCompleted,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionTerminalPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopExecutionFailed: {
+			Event:         HookLoopExecutionFailed,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  true,
+			PayloadSchema: "LoopExecutionTerminalPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
+		HookLoopStarted: {
+			Event:         HookLoopStarted,
+			Family:        HookEventFamilyLoop,
+			SyncEligible:  false,
+			PayloadSchema: "LoopStartedPayload",
+			PatchSchema:   introspectionLoopObservationPatchValue,
+		},
 		HookLoopGenerationPre: {
 			Event:         HookLoopGenerationPre,
 			Family:        HookEventFamilyLoop,

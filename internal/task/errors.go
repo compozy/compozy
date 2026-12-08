@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	actorpkg "github.com/compozy/compozy/internal/actor"
 )
 
 var (
@@ -27,7 +29,8 @@ var (
 	// ErrRunReviewNotFound reports that no persisted task-run review matched the lookup.
 	ErrRunReviewNotFound = errors.New("task: task run review not found")
 	// ErrValidation reports that a task-domain payload or state failed validation.
-	ErrValidation = errors.New("task: validation failed")
+	// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+	ErrValidation = actorpkg.ErrValidation
 	// ErrImmutableField reports that a caller attempted to change an immutable task field.
 	ErrImmutableField = errors.New("task: immutable field")
 	// ErrInvalidScopeBinding reports that a scope and workspace binding combination is invalid.
@@ -49,7 +52,8 @@ var (
 	// ErrSessionAttachNotAllowed reports that a run cannot attach an existing session in its current state.
 	ErrSessionAttachNotAllowed = errors.New("task: session attach not allowed")
 	// ErrPermissionDenied reports that the resolved actor context lacks authority for the requested task action.
-	ErrPermissionDenied = errors.New("task: permission denied")
+	// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+	ErrPermissionDenied = actorpkg.ErrPermissionDenied
 	// ErrNoClaimableRun reports that no task run matched claim criteria.
 	ErrNoClaimableRun = errors.New("task: no claimable run")
 	// ErrInvalidClaimToken reports that a lease mutation did not prove ownership with the current token.

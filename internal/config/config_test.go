@@ -1905,24 +1905,28 @@ allow_unverified = true
 func TestLoadRejectsTimeoutOnSessionBackedRoles(t *testing.T) {
 	t.Parallel()
 
-	for _, role := range []RoleName{
-		RoleCoordinator,
-		RoleAutoTitle,
-	} {
-		t.Run("Should reject timeout on "+string(role), func(t *testing.T) {
-			t.Parallel()
+	t.Run("Should reject timeout on "+string(RoleAutoTitle), func(t *testing.T) {
+		t.Parallel()
 
-			contents := []byte("[roles." + string(role) + "]\ntimeout = \"1s\"\n")
-			_, err := loadConfigOverlayBytes(contents, "roles.toml")
-			if err == nil {
-				t.Fatal("loadConfigOverlayBytes() error = nil, want unknown-key rejection")
-			}
-			path := "roles." + string(role) + ".timeout"
-			if !strings.Contains(err.Error(), path) {
-				t.Fatalf("loadConfigOverlayBytes() error = %v, want %s", err, path)
-			}
-		})
-	}
+		contents := []byte("[roles." + string(RoleAutoTitle) + "]\ntimeout = \"1s\"\n")
+		_, err := loadConfigOverlayBytes(contents, "roles.toml")
+		if err == nil {
+			t.Fatal("loadConfigOverlayBytes() error = nil, want unknown-key rejection")
+		}
+		path := "roles." + string(RoleAutoTitle) + ".timeout"
+		if !strings.Contains(err.Error(), path) {
+			t.Fatalf("loadConfigOverlayBytes() error = %v, want %s", err, path)
+		}
+	})
+
+	t.Run("Should ignore retired coordinator role keys", func(t *testing.T) {
+		t.Parallel()
+
+		contents := []byte("[roles." + string(RoleCoordinator) + "]\ntimeout = \"1s\"\n")
+		if _, err := loadConfigOverlayBytes(contents, "roles.toml"); err != nil {
+			t.Fatalf("loadConfigOverlayBytes() error = %v, want retired coordinator key ignored", err)
+		}
+	})
 }
 
 func TestLoadRejectsRemovedConfigKeys(t *testing.T) {

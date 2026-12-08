@@ -1,6 +1,8 @@
 import { isForwardedBootMethod, type ForwardedBootMethod } from "./boot-contract";
 
 const RELEASES_URL = "https://github.com/compozy/compozy/releases/tag/v";
+/** Hardcoded issue tracker target; the renderer never supplies a URL. */
+const ISSUES_URL = "https://github.com/compozy/compozy/issues";
 /** A plain release version, so a snapshot can never steer the opened URL elsewhere. */
 const RELEASE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/u;
 
@@ -41,6 +43,10 @@ export function createBootControl(dependencies: BootControlDependencies) {
       const url = releaseNotesURL(dependencies.targetVersion());
       if (!url) throw new Error("There are no release notes for this version.");
       await dependencies.openExternal(url);
+      return { opened: true };
+    }
+    if (method === "open_issues") {
+      await dependencies.openExternal(ISSUES_URL);
       return { opened: true };
     }
     if (method === "quit") {

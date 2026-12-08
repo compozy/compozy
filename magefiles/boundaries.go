@@ -243,7 +243,11 @@ func Boundaries(ctx context.Context) error {
 			"github.com/kballard/go-shellquote":                    {},
 			"github.com/pelletier/go-toml/v2":                      {},
 		}},
-		{importer: "internal/redact", allowed: map[string]struct{}{}},
+		{importer: "internal/actor", allowed: map[string]struct{}{}},
+		{importer: "internal/retired", allowed: map[string]struct{}{}},
+		{importer: "internal/redact", allowed: map[string]struct{}{
+			"github.com/compozy/compozy/internal/actor": {},
+		}},
 		{importer: "internal/extensionprotocol", allowed: map[string]struct{}{}},
 		{importer: "internal/mcppolicy", allowed: map[string]struct{}{}},
 		{

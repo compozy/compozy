@@ -7,6 +7,191 @@ import (
 	"time"
 )
 
+type TaskRunLeaseRecoveredPayload struct {
+	Event             HookEvent `json:"event"`
+	Timestamp         time.Time `json:"timestamp"`
+	ProfileID         string    `json:"profile_id,omitempty"`
+	TaskID            string    `json:"task_id,omitempty"`
+	RunID             string    `json:"run_id,omitempty"`
+	RunKind           *string   `json:"run_kind,omitempty"`
+	WakeID            string    `json:"wake_id,omitempty"`
+	OwnerKey          string    `json:"owner_key,omitempty"`
+	TargetSessionID   string    `json:"target_session_id,omitempty"`
+	LoopRunID         string    `json:"loop_run_id,omitempty"`
+	WorkspaceID       string    `json:"workspace_id,omitempty"`
+	WorkflowID        string    `json:"workflow_id,omitempty"`
+	AgentName         string    `json:"agent_name,omitempty"`
+	SessionID         string    `json:"session_id,omitempty"`
+	ActorKind         string    `json:"actor_kind,omitempty"`
+	ActorID           string    `json:"actor_id,omitempty"`
+	OriginKind        string    `json:"origin_kind,omitempty"`
+	OriginRef         string    `json:"origin_ref,omitempty"`
+	TaskStatus        string    `json:"task_status,omitempty"`
+	RunStatus         string    `json:"run_status,omitempty"`
+	SoulSnapshotID    string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest        string    `json:"soul_digest,omitempty"`
+	Attempt           int       `json:"attempt,omitempty"`
+	LeaseUntil        time.Time `json:"lease_until"`
+	ReleaseReason     string    `json:"release_reason,omitempty"`
+	Error             string    `json:"error,omitempty"`
+	PreviousRunStatus string    `json:"previous_run_status,omitempty"`
+	PreviousSessionID string    `json:"previous_session_id,omitempty"`
+	RecoveryAction    string    `json:"recovery_action,omitempty"`
+	RecoveryReason    string    `json:"recovery_reason,omitempty"`
+}
+
+type TaskRunObservationPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+type TaskRunOperationalSummaryPayload struct {
+	LastActivityAt time.Time  `json:"last_activity_at"`
+	LastEventType  string     `json:"last_event_type,omitempty"`
+	ToolCallCount  *int64     `json:"tool_call_count,omitempty"`
+	TurnCount      *int64     `json:"turn_count,omitempty"`
+	InputTokens    *int64     `json:"input_tokens,omitempty"`
+	OutputTokens   *int64     `json:"output_tokens,omitempty"`
+	TotalTokens    *int64     `json:"total_tokens,omitempty"`
+	TotalCost      *float64   `json:"total_cost,omitempty"`
+	CostCurrency   *string    `json:"cost_currency,omitempty"`
+	CostStatus     CostStatus `json:"cost_status,omitempty"`
+	CostSource     CostSource `json:"cost_source,omitempty"`
+}
+
+type TaskRunPostClaimPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	TaskID          string    `json:"task_id,omitempty"`
+	RunID           string    `json:"run_id,omitempty"`
+	RunKind         *string   `json:"run_kind,omitempty"`
+	WakeID          string    `json:"wake_id,omitempty"`
+	OwnerKey        string    `json:"owner_key,omitempty"`
+	TargetSessionID string    `json:"target_session_id,omitempty"`
+	LoopRunID       string    `json:"loop_run_id,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	WorkflowID      string    `json:"workflow_id,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	ActorKind       string    `json:"actor_kind,omitempty"`
+	ActorID         string    `json:"actor_id,omitempty"`
+	OriginKind      string    `json:"origin_kind,omitempty"`
+	OriginRef       string    `json:"origin_ref,omitempty"`
+	TaskStatus      string    `json:"task_status,omitempty"`
+	RunStatus       string    `json:"run_status,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	Attempt         int       `json:"attempt,omitempty"`
+	LeaseUntil      time.Time `json:"lease_until"`
+	ReleaseReason   string    `json:"release_reason,omitempty"`
+	Error           string    `json:"error,omitempty"`
+	ClaimedAt       time.Time `json:"claimed_at"`
+}
+
+type TaskRunPreClaimPatch struct {
+	Deny                    bool     `json:"deny,omitempty"`
+	DenyReason              string   `json:"deny_reason,omitempty"`
+	AddRequiredCapabilities []string `json:"add_required_capabilities,omitempty"`
+	PriorityMin             *int     `json:"priority_min,omitempty"`
+}
+
+type TaskRunPreClaimPayload struct {
+	Event           HookEvent            `json:"event"`
+	Timestamp       time.Time            `json:"timestamp"`
+	ProfileID       string               `json:"profile_id,omitempty"`
+	TaskID          string               `json:"task_id,omitempty"`
+	RunID           string               `json:"run_id,omitempty"`
+	RunKind         *string              `json:"run_kind,omitempty"`
+	WakeID          string               `json:"wake_id,omitempty"`
+	OwnerKey        string               `json:"owner_key,omitempty"`
+	TargetSessionID string               `json:"target_session_id,omitempty"`
+	LoopRunID       string               `json:"loop_run_id,omitempty"`
+	WorkspaceID     string               `json:"workspace_id,omitempty"`
+	WorkflowID      string               `json:"workflow_id,omitempty"`
+	AgentName       string               `json:"agent_name,omitempty"`
+	SessionID       string               `json:"session_id,omitempty"`
+	ActorKind       string               `json:"actor_kind,omitempty"`
+	ActorID         string               `json:"actor_id,omitempty"`
+	OriginKind      string               `json:"origin_kind,omitempty"`
+	OriginRef       string               `json:"origin_ref,omitempty"`
+	TaskStatus      string               `json:"task_status,omitempty"`
+	RunStatus       string               `json:"run_status,omitempty"`
+	SoulSnapshotID  string               `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string               `json:"soul_digest,omitempty"`
+	Attempt         int                  `json:"attempt,omitempty"`
+	LeaseUntil      time.Time            `json:"lease_until"`
+	ReleaseReason   string               `json:"release_reason,omitempty"`
+	Error           string               `json:"error,omitempty"`
+	Criteria        TaskRunClaimCriteria `json:"criteria"`
+	Denied          bool                 `json:"denied,omitempty"`
+	DenyReason      string               `json:"deny_reason,omitempty"`
+}
+
+type TaskRunReleasedPayload struct {
+	Event             HookEvent `json:"event"`
+	Timestamp         time.Time `json:"timestamp"`
+	ProfileID         string    `json:"profile_id,omitempty"`
+	TaskID            string    `json:"task_id,omitempty"`
+	RunID             string    `json:"run_id,omitempty"`
+	RunKind           *string   `json:"run_kind,omitempty"`
+	WakeID            string    `json:"wake_id,omitempty"`
+	OwnerKey          string    `json:"owner_key,omitempty"`
+	TargetSessionID   string    `json:"target_session_id,omitempty"`
+	LoopRunID         string    `json:"loop_run_id,omitempty"`
+	WorkspaceID       string    `json:"workspace_id,omitempty"`
+	WorkflowID        string    `json:"workflow_id,omitempty"`
+	AgentName         string    `json:"agent_name,omitempty"`
+	SessionID         string    `json:"session_id,omitempty"`
+	ActorKind         string    `json:"actor_kind,omitempty"`
+	ActorID           string    `json:"actor_id,omitempty"`
+	OriginKind        string    `json:"origin_kind,omitempty"`
+	OriginRef         string    `json:"origin_ref,omitempty"`
+	TaskStatus        string    `json:"task_status,omitempty"`
+	RunStatus         string    `json:"run_status,omitempty"`
+	SoulSnapshotID    string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest        string    `json:"soul_digest,omitempty"`
+	Attempt           int       `json:"attempt,omitempty"`
+	LeaseUntil        time.Time `json:"lease_until"`
+	ReleaseReason     string    `json:"release_reason,omitempty"`
+	Error             string    `json:"error,omitempty"`
+	PreviousRunStatus string    `json:"previous_run_status,omitempty"`
+	PreviousSessionID string    `json:"previous_session_id,omitempty"`
+	RecoveryAction    string    `json:"recovery_action,omitempty"`
+	RecoveryReason    string    `json:"recovery_reason,omitempty"`
+}
+
+type TaskRunResultPage struct {
+	RunID      string `json:"run_id"`
+	ResultRef  string `json:"result_ref,omitempty"`
+	Offset     int64  `json:"offset"`
+	Bytes      int64  `json:"bytes"`
+	TotalBytes int64  `json:"total_bytes"`
+	DataBase64 string `json:"data_base64"`
+	NextOffset *int64 `json:"next_offset,omitempty"`
+	EOF        bool   `json:"eof"`
+}
+
+type TaskRunResultParams struct {
+	ID     string `json:"id"`
+	Offset int64  `json:"offset,omitempty"`
+	Limit  int64  `json:"limit,omitempty"`
+}
+
+type TaskRunSessionPayload struct {
+	SessionID   string    `json:"session_id"`
+	WorkspaceID string    `json:"workspace_id,omitempty"`
+	AgentName   string    `json:"agent_name,omitempty"`
+	Name        string    `json:"name,omitempty"`
+	State       string    `json:"state,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type TaskRunStartParams struct {
+	ID             string `json:"id"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
 type TaskRunStatus uint8
 
 type TaskRunSummaryPayload struct {
@@ -22,7 +207,7 @@ type TaskRunSummaryPayload struct {
 	WorktreeID           string                 `json:"worktree_id,omitempty"`
 	ResolvedWorktreeMode ResolvedWorktreeMode   `json:"resolved_worktree_mode"`
 	ResolvedWorktreeRef  string                 `json:"resolved_worktree_ref,omitempty"`
-	ClaimedBy            *ActorIdentity         `json:"claimed_by,omitempty"`
+	ClaimedBy            *Identity              `json:"claimed_by,omitempty"`
 	ClaimTokenHash       string                 `json:"claim_token_hash,omitempty"`
 	LeaseUntil           *time.Time             `json:"lease_until,omitempty"`
 	HeartbeatAt          *time.Time             `json:"heartbeat_at,omitempty"`
@@ -108,9 +293,9 @@ type TaskSummaryPayload struct {
 	NeedsAttention       bool                             `json:"needs_attention,omitempty"`
 	NeedsAttentionReason string                           `json:"needs_attention_reason,omitempty"`
 	NeedsAttentionAt     *time.Time                       `json:"needs_attention_at,omitempty"`
-	NeedsAttentionBy     *ActorIdentity                   `json:"needs_attention_by,omitempty"`
+	NeedsAttentionBy     *Identity                        `json:"needs_attention_by,omitempty"`
 	WakeCreator          bool                             `json:"wake_creator"`
-	CreatedBy            ActorIdentity                    `json:"created_by"`
+	CreatedBy            Identity                         `json:"created_by"`
 	Origin               Origin                           `json:"origin"`
 	CreatedAt            time.Time                        `json:"created_at"`
 	UpdatedAt            time.Time                        `json:"updated_at"`
@@ -133,7 +318,7 @@ type TaskTimelineItem struct {
 	Run       *TaskRunSummaryPayload `json:"run,omitempty"`
 	EventType string                 `json:"event_type"`
 	Reason    string                 `json:"reason,omitempty"`
-	Actor     ActorIdentity          `json:"actor"`
+	Actor     Identity               `json:"actor"`
 	Origin    Origin                 `json:"origin"`
 	Payload   json.RawMessage        `json:"payload,omitempty"`
 	Timestamp time.Time              `json:"timestamp"`
@@ -157,162 +342,4 @@ type TaskTreeNodePayload struct {
 	ChildCount     int                    `json:"child_count,omitempty"`
 	ActiveRun      *TaskRunSummaryPayload `json:"active_run,omitempty"`
 	LastActivityAt time.Time              `json:"last_activity_at"`
-}
-
-type TaskTreeParams struct {
-	ID string `json:"id"`
-}
-
-type TaskTriageStatePayload struct {
-	TaskID             string        `json:"task_id"`
-	Actor              ActorIdentity `json:"actor"`
-	Read               bool          `json:"read"`
-	Archived           bool          `json:"archived"`
-	Dismissed          bool          `json:"dismissed"`
-	LastSeenActivityAt *time.Time    `json:"last_seen_activity_at,omitempty"`
-	UpdatedAt          time.Time     `json:"updated_at"`
-}
-
-type TaskUnblockedPayload struct {
-	Event          HookEvent       `json:"event"`
-	Timestamp      time.Time       `json:"timestamp"`
-	ProfileID      string          `json:"profile_id,omitempty"`
-	TaskID         string          `json:"task_id,omitempty"`
-	ParentTaskID   string          `json:"parent_task_id,omitempty"`
-	WorkspaceID    string          `json:"workspace_id,omitempty"`
-	WorkflowID     string          `json:"workflow_id,omitempty"`
-	AgentName      string          `json:"agent_name,omitempty"`
-	ActorKind      string          `json:"actor_kind,omitempty"`
-	ActorID        string          `json:"actor_id,omitempty"`
-	OriginKind     string          `json:"origin_kind,omitempty"`
-	OriginRef      string          `json:"origin_ref,omitempty"`
-	TaskStatus     string          `json:"task_status,omitempty"`
-	RunID          string          `json:"run_id,omitempty"`
-	ReleaseReason  string          `json:"release_reason,omitempty"`
-	ClaimTokenHash string          `json:"claim_token_hash,omitempty"`
-	BlockID        string          `json:"block_id,omitempty"`
-	Kind           string          `json:"kind,omitempty"`
-	Reason         string          `json:"reason,omitempty"`
-	Details        json.RawMessage `json:"details,omitempty"`
-	ClearedAt      time.Time       `json:"cleared_at,omitzero"`
-	ClearNote      string          `json:"clear_note,omitempty"`
-}
-
-type TaskUpdateParams struct {
-	ID                 string           `json:"id"`
-	Title              *string          `json:"title,omitempty"`
-	Description        *string          `json:"description,omitempty"`
-	Priority           *Priority        `json:"priority,omitempty"`
-	MaxAttempts        *int             `json:"max_attempts,omitempty"`
-	AutoEnqueueOnReady *bool            `json:"auto_enqueue_on_ready,omitempty"`
-	ApprovalPolicy     *ApprovalPolicy  `json:"approval_policy,omitempty"`
-	Metadata           *json.RawMessage `json:"metadata,omitempty"`
-	Owner              *Ownership       `json:"owner,omitempty"`
-	ClearOwner         bool             `json:"clear_owner,omitempty"`
-}
-
-type TasksParams struct {
-	AllWorkspaces bool          `json:"all_workspaces,omitzero"`
-	WorkspaceIDs  []string      `json:"workspace_ids,omitempty"`
-	Scope         CatalogScope  `json:"scope,omitempty"`
-	Workspace     string        `json:"workspace,omitempty"`
-	Status        Status        `json:"status,omitempty"`
-	Priority      Priority      `json:"priority,omitempty"`
-	IncludeDrafts bool          `json:"include_drafts,omitempty"`
-	IncludeLoop   bool          `json:"include_loop,omitempty"`
-	LoopRunID     string        `json:"loop_run_id,omitempty"`
-	ApprovalState ApprovalState `json:"approval_state,omitempty"`
-	OwnerKind     OwnerKind     `json:"owner_kind,omitempty"`
-	OwnerRef      string        `json:"owner_ref,omitempty"`
-	ParentTaskID  string        `json:"parent_task_id,omitempty"`
-	Worktree      string        `json:"worktree,omitempty"`
-	Query         string        `json:"query,omitempty"`
-	Sort          CatalogSort   `json:"sort,omitempty"`
-	Cursor        string        `json:"cursor,omitempty"`
-	Limit         int           `json:"limit,omitempty"`
-}
-
-type TasksResponse struct {
-	Tasks  []TaskCatalogItemPayload `json:"tasks"`
-	Page   CountedCursorPagePayload `json:"page"`
-	Facets TaskCatalogFacetsPayload `json:"facets"`
-}
-
-type TerminalClosedPayload struct {
-	Event       HookEvent    `json:"event"`
-	Timestamp   time.Time    `json:"timestamp"`
-	WorkspaceID string       `json:"workspace_id"`
-	ProfileID   string       `json:"profile_id"`
-	TerminalID  string       `json:"terminal_id,omitempty"`
-	ActorKind   string       `json:"actor_kind"`
-	ActorID     string       `json:"actor_id"`
-	SessionID   string       `json:"session_id,omitempty"`
-	RunID       string       `json:"run_id,omitempty"`
-	Generation  int64        `json:"generation,omitempty"`
-	At          time.Time    `json:"at"`
-	Exit        TerminalExit `json:"exit"`
-	Reason      string       `json:"reason"`
-}
-
-type TerminalCommandFinishedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	CommandID   string    `json:"command_id"`
-	ExitCode    *int      `json:"exit_code,omitempty"`
-	Signal      *string   `json:"signal,omitempty"`
-	ExitCause   string    `json:"exit_cause"`
-	DurationMS  int64     `json:"duration_ms"`
-	DetectedBy  string    `json:"detected_by"`
-	Approval    string    `json:"approval"`
-}
-
-type TerminalCommandStartedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	CommandID   string    `json:"command_id"`
-	Command     string    `json:"command"`
-	Cwd         string    `json:"cwd"`
-	DetectedBy  string    `json:"detected_by"`
-}
-
-type TerminalExit struct {
-	Cause  string  `json:"cause"`
-	Code   *int    `json:"code,omitempty"`
-	Signal *string `json:"signal,omitempty"`
-}
-
-type TerminalInputProvidedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	RequestID   string    `json:"request_id"`
-	Redacted    bool      `json:"redacted"`
-	Length      int       `json:"length"`
-	Outcome     string    `json:"outcome"`
 }

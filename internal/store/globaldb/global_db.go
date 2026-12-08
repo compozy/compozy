@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,7 +27,7 @@ func OpenGlobalDB(ctx context.Context, path string, options ...OpenOption) (*Glo
 	}
 
 	config := newOpenConfig(options)
-	db, err := openGlobalSQLite(ctx, path, config.operatorHomeDir, config.migrationProgress)
+	db, err := openGlobalSQLite(ctx, path, config)
 	if err != nil {
 		return nil, err
 	}
@@ -160,11 +161,37 @@ func (g *GlobalDB) Close(ctx context.Context) error {
 func openGlobalSQLite(
 	ctx context.Context,
 	path string,
-	operatorHomeDir string,
-	progress MigrationProgressFunc,
+	config openConfig,
 ) (*sql.DB, error) {
 	if err := store.RefuseLegacyDatabaseAtPath(ctx, path, MigrationStream()); err != nil {
 		return nil, err
+	}
+	homeDir := filepath.Dir(strings.TrimSpace(path))
+	plan, planErr := store.PlanMigrationsAtPath(ctx, path, MigrationStream())
+	if planErr != nil && shouldFailGlobalMigrationPlan(ctx, planErr) {
+		return nil, planErr
+	}
+	targetVersion := config.effectiveUpgradeTargetVersion()
+	gatePending := planErr == nil && upgradeGateEnabled(plan.HeadVersion, targetVersion) &&
+		plan.DatabaseExists && plan.Version > 0 && plan.Version < targetVersion
+	upgradedViaCopy := false
+	if gatePending {
+		layout := resolveUpgradePaths(path, config)
+		if !config.allowCopyUpgrade {
+			return nil, checkNonDaemonUpgradeRefusal(path, layout)
+		}
+		if err := rejectSessionMetadataWithoutRuntime(ctx, path); err != nil {
+			return nil, err
+		}
+		if err := runCopyThenSwapUpgrade(ctx, path, plan, config); err != nil {
+			return nil, err
+		}
+		upgradedViaCopy = true
+	} else if config.allowCopyUpgrade {
+		layout := resolveUpgradePaths(path, config)
+		if err := RemoveUpgradeStatus(layout.statusFile); err != nil {
+			slog.WarnContext(ctx, "globaldb: remove stale upgrade status", "path", layout.statusFile, "error", err)
+		}
 	}
 	return store.OpenSQLiteDatabaseWithPragmas(
 		ctx,
@@ -174,23 +201,32 @@ func openGlobalSQLite(
 			if err := rejectSessionMetadataWithoutRuntime(ctx, path); err != nil {
 				return err
 			}
-			if err := prepareOperatorHomeMigrationContext(ctx, db, operatorHomeDir); err != nil {
+			if err := prepareOperatorHomeMigrationContext(ctx, db, config.operatorHomeDir); err != nil {
 				return err
 			}
-			if err := prepareUserScopeMigrationContext(ctx, db, filepath.Dir(path), operatorHomeDir); err != nil {
+			if err := prepareUserScopeMigrationContext(ctx, db, homeDir, config.operatorHomeDir); err != nil {
 				return err
 			}
 			before, err := store.Status(ctx, db, MigrationStream())
 			if err != nil {
 				return err
 			}
-			if err := applyGlobalMigrations(ctx, db, path, progress); err != nil {
+			if err := applyGlobalMigrations(ctx, db, path, homeDir, config.migrationProgress); err != nil {
 				return err
 			}
-			if before.Version < userScopeMigrationVersion {
+			if before.Version < userScopeMigrationVersion ||
+				(upgradedViaCopy && plan.Version > 0 && plan.Version < userScopeMigrationVersion) {
 				return logUserScopeMigration(ctx, path)
 			}
 			return nil
 		},
 	)
+}
+
+func shouldFailGlobalMigrationPlan(ctx context.Context, err error) bool {
+	return ctx.Err() != nil ||
+		errors.Is(err, store.ErrLegacyDatabase) ||
+		errors.Is(err, store.ErrSchemaAhead) ||
+		errors.Is(err, store.ErrMigrationPlanInvalid) ||
+		errors.Is(err, store.ErrSQLiteCorrupt)
 }

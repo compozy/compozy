@@ -1,8 +1,11 @@
 package task
 
+import actorpkg "github.com/compozy/compozy/internal/actor"
+
 const (
 	// MaxReferenceBytes caps persisted identifiers and external references at 256 bytes.
-	MaxReferenceBytes = 256
+	// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+	MaxReferenceBytes = actorpkg.MaxReferenceBytes
 	// MaxReasonBytes caps operator-authored audit reasons at 4 KiB.
 	MaxReasonBytes = 4 * 1024
 	// MaxDiagnosticBytes caps persisted diagnostic text at 16 KiB.

@@ -156,27 +156,6 @@ func (s ApprovalState) Validate(path string) error {
 	}
 }
 
-// Normalize returns the normalized representation of the actor kind.
-func (k ActorKind) Normalize() ActorKind {
-	return ActorKind(strings.ToLower(strings.TrimSpace(string(k))))
-}
-
-// Validate reports whether the actor kind is supported.
-func (k ActorKind) Validate(path string) error {
-	switch k.Normalize() {
-	case ActorKindHuman,
-		ActorKindAgentSession,
-		ActorKindAutomation,
-		ActorKindExtension,
-		ActorKindDaemon:
-		return nil
-	case "":
-		return fmt.Errorf("%w: %s is required", ErrValidation, path)
-	default:
-		return fmt.Errorf("%w: %s has unsupported value %q", ErrValidation, path, k)
-	}
-}
-
 // Normalize returns the normalized representation of the owner kind.
 func (k OwnerKind) Normalize() OwnerKind {
 	return OwnerKind(strings.ToLower(strings.TrimSpace(string(k))))
@@ -190,30 +169,6 @@ func (k OwnerKind) Validate(path string) error {
 		OwnerKindAutomation,
 		OwnerKindExtension,
 		OwnerKindPool:
-		return nil
-	case "":
-		return fmt.Errorf("%w: %s is required", ErrValidation, path)
-	default:
-		return fmt.Errorf("%w: %s has unsupported value %q", ErrValidation, path, k)
-	}
-}
-
-// Normalize returns the normalized representation of the origin kind.
-func (k OriginKind) Normalize() OriginKind {
-	return OriginKind(strings.ToLower(strings.TrimSpace(string(k))))
-}
-
-// Validate reports whether the origin kind is supported.
-func (k OriginKind) Validate(path string) error {
-	switch k.Normalize() {
-	case OriginKindCLI,
-		OriginKindWeb,
-		OriginKindUDS,
-		OriginKindHTTP,
-		OriginKindAutomation,
-		OriginKindExtension,
-		OriginKindAgentSession,
-		OriginKindDaemon:
 		return nil
 	case "":
 		return fmt.Errorf("%w: %s is required", ErrValidation, path)

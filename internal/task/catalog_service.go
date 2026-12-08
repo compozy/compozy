@@ -17,7 +17,7 @@ func (m *Service) ListTaskCatalog(
 	query CatalogQuery,
 	actor ActorContext,
 ) (CatalogPage, error) {
-	actor.readOnly = true
+	actor = actor.WithReadOnly()
 	if err := requireReadAuthority(actor); err != nil {
 		return CatalogPage{}, err
 	}

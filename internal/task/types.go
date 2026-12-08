@@ -1,6 +1,10 @@
 package task
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	actorpkg "github.com/compozy/compozy/internal/actor"
+)
 
 // Scope identifies whether a task is daemon-global or workspace-scoped.
 type Scope string
@@ -209,19 +213,20 @@ const (
 )
 
 // ActorKind identifies the authenticated principal class behind task writes.
-type ActorKind string
+// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+type ActorKind = actorpkg.Kind
 
 const (
 	// ActorKindHuman identifies a human principal writing through CLI, web, HTTP, or UDS surfaces.
-	ActorKindHuman ActorKind = "human"
-	// ActorKindAgentSession identifies an Compozy agent session principal.
-	ActorKindAgentSession ActorKind = "agent_session"
+	ActorKindHuman = actorpkg.KindHuman
+	// ActorKindAgentSession identifies a CompozyOS agent session principal.
+	ActorKindAgentSession = actorpkg.KindAgentSession
 	// ActorKindAutomation identifies daemon-owned automation flows.
-	ActorKindAutomation ActorKind = "automation"
+	ActorKindAutomation = actorpkg.KindAutomation
 	// ActorKindExtension identifies an authenticated extension runtime principal.
-	ActorKindExtension ActorKind = "extension"
+	ActorKindExtension = actorpkg.KindExtension
 	// ActorKindDaemon identifies daemon-owned system work.
-	ActorKindDaemon ActorKind = "daemon"
+	ActorKindDaemon = actorpkg.KindDaemon
 )
 
 // OwnerKind identifies who currently owns a task operationally.
@@ -241,25 +246,26 @@ const (
 )
 
 // OriginKind identifies the technical ingress surface that produced a task-domain write.
-type OriginKind string
+// Phase 1-2 bridge: deleted with internal/task in Phase 3.
+type OriginKind = actorpkg.OriginKind
 
 const (
 	// OriginKindCLI identifies CLI ingress.
-	OriginKindCLI OriginKind = "cli"
+	OriginKindCLI = actorpkg.OriginKindCLI
 	// OriginKindWeb identifies web UI ingress.
-	OriginKindWeb OriginKind = "web"
+	OriginKindWeb = actorpkg.OriginKindWeb
 	// OriginKindUDS identifies local UDS ingress.
-	OriginKindUDS OriginKind = "uds"
+	OriginKindUDS = actorpkg.OriginKindUDS
 	// OriginKindHTTP identifies HTTP ingress.
-	OriginKindHTTP OriginKind = "http"
+	OriginKindHTTP = actorpkg.OriginKindHTTP
 	// OriginKindAutomation identifies automation ingress.
-	OriginKindAutomation OriginKind = "automation"
+	OriginKindAutomation = actorpkg.OriginKindAutomation
 	// OriginKindExtension identifies extension ingress.
-	OriginKindExtension OriginKind = "extension"
+	OriginKindExtension = actorpkg.OriginKindExtension
 	// OriginKindAgentSession identifies session tool-call ingress.
-	OriginKindAgentSession OriginKind = "agent_session"
+	OriginKindAgentSession = actorpkg.OriginKindAgentSession
 	// OriginKindDaemon identifies daemon-owned internal ingress.
-	OriginKindDaemon OriginKind = "daemon"
+	OriginKindDaemon = actorpkg.OriginKindDaemon
 )
 
 // DependencyKind identifies the semantic meaning of one dependency edge.

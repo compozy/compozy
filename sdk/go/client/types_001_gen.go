@@ -282,15 +282,6 @@ type ActivityHour struct {
 	Events  int `json:"events"`
 }
 
-// ActorIdentity is a daemon API value.
-type ActorIdentity struct {
-	Kind ActorKind `json:"kind"`
-	Ref  string    `json:"ref"`
-}
-
-// ActorKind is a daemon API value.
-type ActorKind string
-
 // AddComputerRequest is a daemon API value.
 type AddComputerRequest struct {
 	Kind                 string     `json:"kind"`
@@ -446,4 +437,11 @@ type AgentDiagnosticPayload struct {
 	Path      string `json:"path"`
 	ErrorKind string `json:"error_kind"`
 	Message   string `json:"message"`
+}
+
+// AgentDraftRuntime is a daemon API value.
+type AgentDraftRuntime struct {
+	Provider        string `json:"provider"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }

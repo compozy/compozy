@@ -9257,11 +9257,6 @@ export interface components {
       hour: number;
       weekday: number;
     };
-    ActorIdentity: {
-      /** @enum {string} */
-      kind: "human" | "agent_session" | "automation" | "extension" | "daemon";
-      ref: string;
-    };
     AddComputerRequest: {
       computer_id?: string;
       host?: string;
@@ -13558,6 +13553,11 @@ export interface components {
       hostname: string | null;
       state: string;
     };
+    Identity: {
+      /** @enum {string} */
+      kind: "human" | "agent_session" | "automation" | "extension" | "daemon";
+      ref: string;
+    };
     Image: {
       emoji?: string;
       token?: string;
@@ -16731,7 +16731,7 @@ export interface components {
       claim_token_hash?: string;
       /** Format: date-time */
       claimed_at: string;
-      claimed_by?: components["schemas"]["ActorIdentity"] | null;
+      claimed_by?: components["schemas"]["Identity"] | null;
       designation?: components["schemas"]["RunDesignationSummary"] | null;
       designation_group_id?: string;
       /** Format: date-time */
@@ -18961,7 +18961,16 @@ export interface components {
         | "terminal.recording_stopped"
         | "terminal.subscriber_evicted"
         | "terminal.limit_rejected"
-        | "agent.instance.proposal.picked";
+        | "agent.instance.proposal.picked"
+        | "loop.execution.enqueued"
+        | "loop.execution.pre_claim"
+        | "loop.execution.claimed"
+        | "loop.execution.lease_extended"
+        | "loop.execution.lease_expired"
+        | "loop.execution.lease_recovered"
+        | "loop.execution.released"
+        | "loop.execution.completed"
+        | "loop.execution.failed";
       /** @enum {string} */
       executor_kind?: "native" | "subprocess" | "wasm";
       matcher: components["schemas"]["HookMatcher"];
@@ -20717,10 +20726,10 @@ export interface components {
       clear_note?: string;
       /** Format: date-time */
       cleared_at?: string | null;
-      cleared_by?: components["schemas"]["ActorIdentity"] | null;
+      cleared_by?: components["schemas"]["Identity"] | null;
       /** Format: date-time */
       created_at: string;
-      created_by: components["schemas"]["ActorIdentity"];
+      created_by: components["schemas"]["Identity"];
       details?: unknown;
       /** Format: date-time */
       expires_at?: string | null;
@@ -20753,7 +20762,7 @@ export interface components {
       closed_at?: string | null;
       /** Format: date-time */
       created_at: string;
-      created_by: components["schemas"]["ActorIdentity"];
+      created_by: components["schemas"]["Identity"];
       current_run_id?: string;
       dependency_count?: number;
       draft?: boolean;
@@ -20768,7 +20777,7 @@ export interface components {
       needs_attention?: boolean;
       /** Format: date-time */
       needs_attention_at?: string | null;
-      needs_attention_by?: components["schemas"]["ActorIdentity"] | null;
+      needs_attention_by?: components["schemas"]["Identity"] | null;
       needs_attention_reason?: string;
       origin: components["schemas"]["Origin"];
       owner?: components["schemas"]["Ownership"] | null;
@@ -20806,7 +20815,7 @@ export interface components {
       attempt: number;
       /** Format: date-time */
       claimed_at?: string | null;
-      claimed_by?: components["schemas"]["ActorIdentity"] | null;
+      claimed_by?: components["schemas"]["Identity"] | null;
       /** Format: date-time */
       ended_at?: string | null;
       error?: string;
@@ -21063,7 +21072,7 @@ export interface components {
       task: components["schemas"]["TaskDetailPayload"];
     };
     TaskEventPayload: {
-      actor: components["schemas"]["ActorIdentity"];
+      actor: components["schemas"]["Identity"];
       event_type: string;
       id: string;
       origin: components["schemas"]["Origin"];
@@ -21289,7 +21298,7 @@ export interface components {
       closed_at?: string | null;
       /** Format: date-time */
       created_at: string;
-      created_by: components["schemas"]["ActorIdentity"];
+      created_by: components["schemas"]["Identity"];
       current_run_id?: string;
       description?: string;
       draft?: boolean;
@@ -21304,7 +21313,7 @@ export interface components {
       needs_attention?: boolean;
       /** Format: date-time */
       needs_attention_at?: string | null;
-      needs_attention_by?: components["schemas"]["ActorIdentity"] | null;
+      needs_attention_by?: components["schemas"]["Identity"] | null;
       needs_attention_reason?: string;
       origin: components["schemas"]["Origin"];
       owner?: components["schemas"]["Ownership"] | null;
@@ -21410,7 +21419,7 @@ export interface components {
     };
     TaskRunLeaseSummaryPayload: {
       claim_token_hash?: string;
-      claimed_by?: components["schemas"]["ActorIdentity"] | null;
+      claimed_by?: components["schemas"]["Identity"] | null;
       /** Format: date-time */
       heartbeat_at?: string | null;
       /** Format: date-time */
@@ -21456,7 +21465,7 @@ export interface components {
       claim_token_hash?: string;
       /** Format: date-time */
       claimed_at?: string | null;
-      claimed_by?: components["schemas"]["ActorIdentity"] | null;
+      claimed_by?: components["schemas"]["Identity"] | null;
       designation?: components["schemas"]["RunDesignationSummary"] | null;
       designation_group_id?: string;
       /** Format: date-time */
@@ -21549,7 +21558,7 @@ export interface components {
       review_text?: string;
       /** Format: date-time */
       reviewed_at: string;
-      reviewed_by?: components["schemas"]["ActorIdentity"] | null;
+      reviewed_by?: components["schemas"]["Identity"] | null;
       reviewer_agent_name?: string;
       reviewer_session_id?: string;
       /** Format: date-time */
@@ -21594,7 +21603,7 @@ export interface components {
       claim_token_hash?: string;
       /** Format: date-time */
       claimed_at?: string | null;
-      claimed_by?: components["schemas"]["ActorIdentity"] | null;
+      claimed_by?: components["schemas"]["Identity"] | null;
       designation?: components["schemas"]["RunDesignationSummary"] | null;
       designation_group_id?: string;
       /** Format: date-time */
@@ -21663,7 +21672,7 @@ export interface components {
       closed_at?: string | null;
       /** Format: date-time */
       created_at: string;
-      created_by: components["schemas"]["ActorIdentity"];
+      created_by: components["schemas"]["Identity"];
       current_run_id?: string;
       dependencies?: components["schemas"]["TaskDependencyReferencePayload"][];
       dependency_count?: number;
@@ -21679,7 +21688,7 @@ export interface components {
       needs_attention?: boolean;
       /** Format: date-time */
       needs_attention_at?: string | null;
-      needs_attention_by?: components["schemas"]["ActorIdentity"] | null;
+      needs_attention_by?: components["schemas"]["Identity"] | null;
       needs_attention_reason?: string;
       origin: components["schemas"]["Origin"];
       owner?: components["schemas"]["Ownership"] | null;
@@ -21716,7 +21725,7 @@ export interface components {
       workspace_id?: string;
     };
     TaskTimelineItemPayload: {
-      actor: components["schemas"]["ActorIdentity"];
+      actor: components["schemas"]["Identity"];
       event_id: string;
       event_type: string;
       origin: components["schemas"]["Origin"];
@@ -21749,7 +21758,7 @@ export interface components {
       tree: components["schemas"]["TaskTreePayload"];
     };
     TaskTriageStatePayload: {
-      actor: components["schemas"]["ActorIdentity"];
+      actor: components["schemas"]["Identity"];
       archived: boolean;
       dismissed: boolean;
       /** Format: date-time */
@@ -22101,7 +22110,7 @@ export interface components {
       title: string;
     };
     TimelineItem: {
-      actor: components["schemas"]["ActorIdentity"];
+      actor: components["schemas"]["Identity"];
       event_id: string;
       event_type: string;
       origin: components["schemas"]["Origin"];
@@ -38677,7 +38686,16 @@ export interface operations {
           | "terminal.recording_stopped"
           | "terminal.subscriber_evicted"
           | "terminal.limit_rejected"
-          | "agent.instance.proposal.picked";
+          | "agent.instance.proposal.picked"
+          | "loop.execution.enqueued"
+          | "loop.execution.pre_claim"
+          | "loop.execution.claimed"
+          | "loop.execution.lease_extended"
+          | "loop.execution.lease_expired"
+          | "loop.execution.lease_recovered"
+          | "loop.execution.released"
+          | "loop.execution.completed"
+          | "loop.execution.failed";
         /** @description Hook source */
         source?: "native" | "config" | "agent_definition" | "skill";
         /** @description Hook mode */
@@ -57342,7 +57360,16 @@ export interface operations {
           | "terminal.recording_stopped"
           | "terminal.subscriber_evicted"
           | "terminal.limit_rejected"
-          | "agent.instance.proposal.picked";
+          | "agent.instance.proposal.picked"
+          | "loop.execution.enqueued"
+          | "loop.execution.pre_claim"
+          | "loop.execution.claimed"
+          | "loop.execution.lease_extended"
+          | "loop.execution.lease_expired"
+          | "loop.execution.lease_recovered"
+          | "loop.execution.released"
+          | "loop.execution.completed"
+          | "loop.execution.failed";
         /** @description Hook execution outcome */
         outcome?: "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
         /** @description Only runs recorded since this timestamp */

@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
@@ -91,10 +91,10 @@ func testExtensionSecretTransportAbsence(t *testing.T) {
 	if !ok {
 		t.Fatal("newDaemonExtensionService() did not return daemonExtensionService")
 	}
-	actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
+	actor, err := actorpkg.DeriveHumanContextForWorkspace(
 		"operator",
 		workspaceID,
-		taskpkg.OriginKindHTTP,
+		actorpkg.OriginKindHTTP,
 		"extension secret hygiene",
 	)
 	if err != nil {
@@ -261,13 +261,13 @@ func testExtensionSecretTransportAbsence(t *testing.T) {
 
 func newExtensionTransportEngine(
 	service core.ExtensionService,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	transport string,
 ) *gin.Engine {
 	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
 		TransportName: transport,
 		Extensions:    service,
-		TaskActorContextResolver: func(*gin.Context, string) (taskpkg.ActorContext, error) {
+		TaskActorContextResolver: func(*gin.Context, string) (actorpkg.Context, error) {
 			return actor, nil
 		},
 	})
@@ -378,7 +378,7 @@ func waitForSecretExtensionLogs(
 	t *testing.T,
 	service *daemonExtensionService,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	marker string,
 ) []contract.ExtensionLogPayload {
 	t.Helper()
@@ -389,7 +389,7 @@ func waitForSecretExtensionLogsAfter(
 	t *testing.T,
 	service *daemonExtensionService,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	after int64,
 	streamEpoch string,
 	marker string,

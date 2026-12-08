@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentinstance"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -27,7 +27,7 @@ func reconcileInstanceState(
 			failures = append(failures, err)
 		}
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext("agent_instance:"+instance.ID, "")
+	actor, err := actorpkg.DeriveDaemonContext("agent_instance:"+instance.ID, "")
 	if err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ func reconcileInstanceState(
 }
 
 func reconcileInstanceRun(ctx context.Context, state *bootState, instance agentinstance.Instance,
-	run globaldb.InstanceManagedRun, actor taskpkg.ActorContext) error {
+	run globaldb.InstanceManagedRun, actor actorpkg.Context) error {
 	pause := instance.State == string(looppkg.StatusPaused) && run.Status == string(looppkg.StatusRunning) &&
 		!run.PauseRequested
 	resume := instance.State == nativeFilterActiveValue && run.Recorded &&

@@ -29,18 +29,20 @@ type CatalogFilter struct {
 
 // CatalogEntry describes one resolved hook in pipeline order.
 type CatalogEntry struct {
-	Order        int
-	Name         string
-	Event        HookEvent
-	Source       HookSource
-	SkillSource  HookSkillSource
-	Mode         HookMode
-	Required     bool
-	Priority     int32
-	Timeout      time.Duration
-	ExecutorKind HookExecutorKind
-	Matcher      HookMatcher
-	Metadata     map[string]string
+	Order                 int
+	Name                  string
+	Event                 HookEvent
+	Source                HookSource
+	SkillSource           HookSkillSource
+	Mode                  HookMode
+	Required              bool
+	Priority              int32
+	Timeout               time.Duration
+	ExecutorKind          HookExecutorKind
+	Matcher               HookMatcher
+	Metadata              map[string]string
+	Retired               bool
+	RetirementReplacement string
 }
 
 // EventFilter narrows the supported hook taxonomy for introspection APIs.
@@ -96,6 +98,7 @@ func (h *Hooks) Catalog(filter CatalogFilter) ([]CatalogEntry, error) {
 		}
 	}
 
+	entries = appendRetiredCatalogEntries(entries, h.retiredHooks, filter)
 	return entries, nil
 }
 

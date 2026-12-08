@@ -118,7 +118,7 @@ func taskWorkspaceAccessAllowed(
 			Operator:    actor.Scope.Operator,
 		},
 		Target:   workspaceaccess.ScopeTarget(strings.TrimSpace(targetWorkspaceID), actor.ReadScope.ProfileID),
-		ReadOnly: actor.readOnly,
+		ReadOnly: actor.IsReadOnly(),
 		Seam:     workspaceaccess.SeamTask,
 	})
 	if err != nil {
