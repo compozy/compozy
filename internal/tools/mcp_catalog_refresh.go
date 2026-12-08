@@ -293,7 +293,9 @@ func (p *MCPProvider) CatalogDiscoveryStatus(ctx context.Context, scope Scope, n
 		if mcpSourceServerName(source) != name {
 			continue
 		}
-		if reason, failed := p.sourceDiscoveryFailure(ctx, source); failed {
+		if reason, failed := p.sourceDiscoveryFailure(
+			ctx, source, firstNonEmpty(scope.ProfileID, source.ProfileID),
+		); failed {
 			return reason, catalogDiscoveryFailureMessage(reason)
 		}
 		if _, found := p.discovered.Load(source); !found {
@@ -303,20 +305,18 @@ func (p *MCPProvider) CatalogDiscoveryStatus(ctx context.Context, scope Scope, n
 	return "", ""
 }
 
-// CatalogDiscoveryReason reports the last discovery failure for the effective scoped server.
-func (p *MCPProvider) CatalogDiscoveryReason(ctx context.Context, scope Scope, name string) string {
-	_, reason := p.CatalogDiscoveryStatus(ctx, scope, name)
-	return reason
-}
-
-func (p *MCPProvider) sourceDiscoveryFailure(ctx context.Context, source SourceRef) (ReasonCode, bool) {
+func (p *MCPProvider) sourceDiscoveryFailure(
+	ctx context.Context,
+	source SourceRef,
+	profileID string,
+) (ReasonCode, bool) {
 	if failure, found := p.discoveryFailures.Load(source); found {
 		if reason, ok := failure.(ReasonCode); ok && reason != "" {
 			return reason, true
 		}
 	}
 	if p.reliability != nil {
-		if key, tracked := mcpDeadEntityKey(source, source.ProfileID); tracked {
+		if key, tracked := mcpDeadEntityKey(source, profileID); tracked {
 			if status, err := p.reliability.service.Status(ctx, key); err == nil && status.Dead &&
 				MCPAuthenticationFailure(status.Reason) && !p.canRecoverAuthFailure(ctx, source, status.Reason) {
 				return ReasonMCPAuthRequired, true

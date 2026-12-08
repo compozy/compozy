@@ -2560,7 +2560,10 @@ func TestSessionMCPReadModel(t *testing.T) {
 		var hits atomic.Int32
 		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			hits.Add(1)
-			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource"`)
+			w.Header().Set(
+				"WWW-Authenticate",
+				`Bearer resource_metadata="https://example.test/.well-known/oauth-protected-resource"`,
+			)
 			w.WriteHeader(http.StatusUnauthorized)
 		}))
 		t.Cleanup(remote.Close)
@@ -2571,13 +2574,16 @@ func TestSessionMCPReadModel(t *testing.T) {
 			Transport: compozyconfig.MCPServerTransportHTTP,
 			URL:       remote.URL,
 		}
-		executor, err := mcppkg.NewMCPCallExecutor(
-			mcppkg.ServerResolverFunc(func(context.Context, toolspkg.SourceRef, string) (mcppkg.ResolvedServer, error) {
+		resolver := mcppkg.ServerResolverFunc(
+			func(context.Context, toolspkg.SourceRef, string) (mcppkg.ResolvedServer, error) {
 				return mcppkg.ResolvedServer{
 					Server: server,
 					Target: mcpauth.Target{Scope: mcpauth.ScopeUser, ServerName: "notion", Owner: "manual"},
 				}, nil
-			}),
+			},
+		)
+		executor, err := mcppkg.NewMCPCallExecutor(
+			resolver,
 			mcppkg.WithDefinitionDigestKey([]byte("test installation key")),
 			mcppkg.WithHTTPClient(remote.Client()),
 		)
@@ -2659,7 +2665,12 @@ func TestSessionMCPReadModel(t *testing.T) {
 			t.Fatal(err)
 		}
 		if checked.CompozyServers[0].State != "needs_sign_in" || hits.Load() != hitsAfterDiscovery {
-			t.Fatalf("CheckSessionMCP(needs_sign_in) = %+v, hits=%d (want %d)", checked.CompozyServers[0], hits.Load(), hitsAfterDiscovery)
+			t.Fatalf(
+				"CheckSessionMCP(needs_sign_in) = %+v, hits=%d (want %d)",
+				checked.CompozyServers[0],
+				hits.Load(),
+				hitsAfterDiscovery,
+			)
 		}
 	})
 	t.Run("Should check only the requested owner and preserve next-message activation", func(t *testing.T) {

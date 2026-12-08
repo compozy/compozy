@@ -238,12 +238,22 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 		provider.recordDiscoveryReason(t.Context(), source, ReasonMCPUnreachable)
 		unreachable, known := provider.ProjectionGeneration(t.Context(), Scope{})
 		if !known || unreachable == second {
-			t.Fatalf("ProjectionGeneration(unreachable) = %q, %t, want token different from %q", unreachable, known, second)
+			t.Fatalf(
+				"ProjectionGeneration(unreachable) = %q, %t, want token different from %q",
+				unreachable,
+				known,
+				second,
+			)
 		}
 		provider.recordDiscoveryReason(t.Context(), source, ReasonMCPAuthRequired)
 		authRequired, known := provider.ProjectionGeneration(t.Context(), Scope{})
 		if !known || authRequired == unreachable {
-			t.Fatalf("ProjectionGeneration(auth_required) = %q, %t, want token different from %q", authRequired, known, unreachable)
+			t.Fatalf(
+				"ProjectionGeneration(auth_required) = %q, %t, want token different from %q",
+				authRequired,
+				known,
+				unreachable,
+			)
 		}
 	})
 }
@@ -600,14 +610,16 @@ func TestShouldRetainDeadMCPDescriptorsUntilOpportunisticRecovery(t *testing.T) 
 		if got.Executable || !slices.Contains(got.ReasonCodes, ReasonBackendUnhealthy) {
 			t.Fatalf("availability after failed check = %+v", got)
 		}
-		if reason := provider.CatalogDiscoveryReason(ctx, Scope{}, source.Owner); reason != "Tool discovery timed out" {
-			t.Fatalf("catalog diagnostic = %q, want discovery timeout", reason)
+		if code, reason := provider.CatalogDiscoveryStatus(
+			ctx, Scope{}, source.Owner,
+		); code != ReasonCallTimedOut || reason != "Tool discovery timed out" {
+			t.Fatalf("catalog diagnostic = (%q, %q), want (%q, discovery timeout)", code, reason, ReasonCallTimedOut)
 		}
 	})
 
-	// Invariant: CatalogDiscoveryStatus preserves structured auth failure reason codes and survives restart via dead-entity state.
+	// Invariant: CatalogDiscoveryStatus keeps structured auth failure codes and survives restart via dead-entity state.
 	// Owner: MCP provider catalog status; canonical suite: retained discovery and recovery.
-	t.Run("Should preserve auth discovery failure codes instead of collapsing to generic discovery failure", func(t *testing.T) {
+	t.Run("Should preserve auth discovery failure codes over generic failure", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
 			name        string
@@ -636,8 +648,11 @@ func TestShouldRetainDeadMCPDescriptorsUntilOpportunisticRecovery(t *testing.T) 
 			{
 				name: "Should preserve auth unconfigured rejection without treating as sign-in",
 				err: NewToolError(
-					ErrorCodeUnavailable, "", "mcp: remote server rejected authentication without offering OAuth sign-in",
-					ErrToolUnavailable, ReasonMCPAuthUnconfigured,
+					ErrorCodeUnavailable,
+					"",
+					"mcp: remote server rejected authentication without offering OAuth sign-in",
+					ErrToolUnavailable,
+					ReasonMCPAuthUnconfigured,
 				),
 				wantCode:    ReasonMCPAuthUnconfigured,
 				wantMessage: "Server rejected authentication",
@@ -658,7 +673,9 @@ func TestShouldRetainDeadMCPDescriptorsUntilOpportunisticRecovery(t *testing.T) 
 				executor := newFakeMCPExecutor(nil)
 				executor.setListError(tc.err)
 				provider, err := NewMCPProvider(
-					MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) { return []SourceRef{source}, nil }),
+					MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) {
+						return []SourceRef{source}, nil
+					}),
 					executor, nil, WithMCPBackgroundDiscovery(nil, nil),
 				)
 				if err != nil {
@@ -685,14 +702,17 @@ func TestShouldRetainDeadMCPDescriptorsUntilOpportunisticRecovery(t *testing.T) 
 			Kind: SourceMCP, Scope: mcpSourceScopeWorkspace, WorkspaceID: "ws-auth",
 			Owner: "notion", RawServerName: "notion",
 		}
-		key, tracked := mcpDeadEntityKey(source, store.DefaultProfileID)
+		scope := Scope{ProfileID: "prof-auth", WorkspaceID: "ws-auth"}
+		key, tracked := mcpDeadEntityKey(source, scope.ProfileID)
 		if !tracked {
 			t.Fatal("expected workspace MCP source to be tracked")
 		}
-		if err := deadService.RecordFailure(
-			t.Context(), key, deadentity.FailurePermanent, "mcp: remote server requires authorization",
-		); err != nil {
-			t.Fatal(err)
+		for range deadentity.DefaultPermanentFailureThreshold {
+			if err := deadService.RecordFailure(
+				t.Context(), key, deadentity.FailurePermanent, "mcp: remote server requires authorization",
+			); err != nil {
+				t.Fatal(err)
+			}
 		}
 		executor := newFakeMCPExecutor(nil)
 		executor.setStatus(MCPAuthStatus{Status: mcpAuthStatusUnconfigured, TokenPresent: false})
@@ -703,7 +723,6 @@ func TestShouldRetainDeadMCPDescriptorsUntilOpportunisticRecovery(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		scope := Scope{ProfileID: store.DefaultProfileID, WorkspaceID: "ws-auth"}
 		code, message := provider.CatalogDiscoveryStatus(t.Context(), scope, source.Owner)
 		if code != ReasonMCPAuthRequired || message != "Authentication required during tool discovery" {
 			t.Fatalf(
