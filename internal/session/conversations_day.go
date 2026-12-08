@@ -232,6 +232,10 @@ func buildConversationsDay(
 			return ConversationsDayResult{}, err
 		}
 		if skipped {
+			// A session with no readable transcript is not a session of the
+			// window: leaving it in the count would make the total differ from
+			// the returned list for a reason the caller cannot see.
+			result.Total--
 			continue
 		}
 		if !appended {

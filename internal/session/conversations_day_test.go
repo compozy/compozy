@@ -233,6 +233,9 @@ func TestConversationsDay(t *testing.T) {
 		if result.Truncated {
 			t.Fatal("result.Truncated = true, want a skipped session to leave the digest whole")
 		}
+		if result.Total != 1 {
+			t.Fatalf("result.Total = %d, want the skipped session left out of the count", result.Total)
+		}
 	})
 
 	t.Run("Should scope the catalog read to the profile, workspace and window", func(t *testing.T) {
