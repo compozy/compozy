@@ -217,11 +217,14 @@ func (m *Manager) installService(job *setupRun, t target, manifest releaseManife
 		default:
 			out := failure(http.StatusUnprocessableEntity, "service_install_failed",
 				"The host could not install the user service. Run 'compozy service install' on the host for details.")
+			if result.code > 0 {
+				out.Details = map[string]string{detailExitCode: strconv.Itoa(result.code)}
+			}
 			if lastLine := lastOutputLine(result.stderr); lastLine != "" {
-				out.Details = map[string]string{
-					detailLastLine: lastLine,
-					detailExitCode: strconv.Itoa(result.code),
+				if out.Details == nil {
+					out.Details = make(map[string]string, 1)
 				}
+				out.Details[detailLastLine] = lastLine
 				out.Message = fmt.Sprintf(
 					"The host could not install the user service (%s). "+
 						"Run 'compozy service install' on the host for details.",

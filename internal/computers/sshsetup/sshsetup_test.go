@@ -195,18 +195,21 @@ func TestSSHSetupReleaseAndArguments(t *testing.T) {
 				"XDG_DATA_HOME=" + home,
 			}
 			if printfErr == nil {
-				for _, input := range quoteCases {
-					cmd := exec.CommandContext(
-						t.Context(),
-						shellPath,
-						"-c",
-						printfPath+" '%s' "+remoteShellQuote(input),
-					)
-					cmd.Env = env
-					out, err := cmd.Output()
-					if err != nil || string(out) != input {
-						t.Fatalf("shell %s decoded %q as %q, err=%v", shellPath, input, out, err)
-					}
+				for i, input := range quoteCases {
+					name := fmt.Sprintf("Should decode quote case %d under %s", i, filepath.Base(shellPath))
+					t.Run(name, func(t *testing.T) {
+						cmd := exec.CommandContext(
+							t.Context(),
+							shellPath,
+							"-c",
+							printfPath+" '%s' "+remoteShellQuote(input),
+						)
+						cmd.Env = env
+						out, err := cmd.Output()
+						if err != nil || string(out) != input {
+							t.Fatalf("shell %s decoded %q as %q, err=%v", shellPath, input, out, err)
+						}
+					})
 				}
 			}
 
@@ -432,11 +435,12 @@ func TestSSHSetupLifecycle(t *testing.T) {
 	t.Run("Should distinguish service installation errors from readiness failures", func(t *testing.T) {
 		t.Parallel()
 		for _, test := range []struct {
-			name string
-			code int
-			want string
+			name     string
+			code     int
+			want     string
+			exitCode string
 		}{
-			{name: "Should report a manager error", code: 1, want: "service_install_failed"},
+			{name: "Should report a manager error", code: 1, want: "service_install_failed", exitCode: "1"},
 			{name: "Should report a daemon readiness timeout", code: service.NotReadyExitCode, want: "service_not_ready"},
 		} {
 			t.Run(test.name, func(t *testing.T) {
@@ -446,7 +450,14 @@ func TestSSHSetupLifecycle(t *testing.T) {
 				f.ssh.runCommand = func(_ context.Context, _ []string, _ io.Reader) (commandResult, error) {
 					return commandResult{code: test.code}, errors.New("service install failed")
 				}
-				mustFailSetup(t, f.manager, f.start(t), test.want, StepService)
+				id := f.start(t)
+				mustFailSetup(t, f.manager, id, test.want, StepService)
+				if test.exitCode != "" {
+					status := awaitSetupState(t, f.manager, id, Failed)
+					if status.Error.Details[detailExitCode] != test.exitCode {
+						t.Fatalf("service failure details = %v, want exit code %s", status.Error.Details, test.exitCode)
+					}
+				}
 			})
 		}
 	})
