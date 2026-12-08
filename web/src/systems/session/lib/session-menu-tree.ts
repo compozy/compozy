@@ -94,6 +94,11 @@ export interface SessionMenuInput {
   /** Other active profiles; Move to profile opens its dialog. */
   profileTargets?: readonly SessionMenuProfileTarget[];
   onMoveToProfile?: (session: SessionPayload, target: SessionMenuProfileTarget) => void;
+  /**
+   * Opens the Continue on another computer dialog. The dialog owns Pro, linking and preflight,
+   * so the item shows for every live top-level user session the host can move.
+   */
+  onMoveToComputer?: (session: SessionPayload) => void;
   /** Opens the Move under… parent picker; absent where the host cannot move lineage. */
   onMoveUnder?: (session: SessionPayload) => void;
   /** Clear conversation, offered by the window that has this session open. */
@@ -290,7 +295,7 @@ function moveNode(input: SessionMenuInput): MenuTreeNode {
   const { onMoveUnder } = input;
   const live = isUserControllableSession(session) && session.archived_at === null;
   const targets = (input.profileTargets ?? []).filter(target => target.id !== session.profile_id);
-  const { onMoveToProfile } = input;
+  const { onMoveToProfile, onMoveToComputer } = input;
   const profile = sessionRowAction("move-to-profile", session);
   return {
     kind: "sub",
@@ -333,6 +338,9 @@ function moveNode(input: SessionMenuInput): MenuTreeNode {
               })),
             } as const,
           ]
+        : []),
+      ...(onMoveToComputer && live && isTopLevel(session)
+        ? [verbNode(input, "move-to-computer", () => onMoveToComputer(session))]
         : []),
       separator("move-order"),
       ...(layout ? orderNodes(input, layout) : []),

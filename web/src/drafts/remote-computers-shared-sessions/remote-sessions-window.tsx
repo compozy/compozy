@@ -81,6 +81,21 @@ export interface RemoteSessionsWindowProps {
   scope?: string;
   /** Root sizing override, e.g. `h-full` inside a browser frame. */
   className?: string;
+  /** Replaces the plain turns with a richer transcript (tool rows, dividers, markers). */
+  transcriptSlot?: ReactNode;
+  /** Composer overrides: a dock above it, its placeholder, a locked input, the processes control. */
+  composer?: RemoteSessionComposerOverrides;
+  /** The window head's status zone (the session status line). */
+  topbarStatus?: ReactNode;
+  /** Trailing content of a sidebar row, e.g. the row's `…` menu. */
+  renderRowEnd?: (entry: RemoteSessionRowEntry) => ReactNode;
+}
+
+export interface RemoteSessionComposerOverrides {
+  above?: ReactNode;
+  placeholder?: string;
+  disabled?: boolean;
+  processControl?: ReactNode;
 }
 
 function RemoteSessionToolButton({
@@ -305,6 +320,7 @@ function RemoteSessionComposer({
   reconnecting,
   onReconnect,
   provider,
+  overrides,
 }: {
   computerName: string;
   isOffline: boolean;
@@ -312,17 +328,23 @@ function RemoteSessionComposer({
   reconnecting: boolean;
   onReconnect: () => void;
   provider: RemoteSessionRowEntry["provider"];
+  overrides?: RemoteSessionComposerOverrides;
 }) {
-  const disabled = isOffline || entitlementPaused;
-  const placeholder = isOffline
-    ? `${computerName} is offline`
-    : entitlementPaused
-      ? `${computerName} needs Pro to send messages`
-      : `Message Claude on ${computerName}`;
+  const locked = isOffline || entitlementPaused;
+  const disabled = overrides?.disabled ?? locked;
+  const placeholder =
+    overrides?.placeholder ??
+    (isOffline
+      ? `${computerName} is offline`
+      : entitlementPaused
+        ? `${computerName} needs Pro to send messages`
+        : `Message Claude on ${computerName}`);
   return (
     <DraftComposer
+      processControl={overrides?.processControl}
       above={
-        disabled ? (
+        overrides?.above ??
+        (locked ? (
           <RemoteSessionComposerBanner
             computerName={computerName}
             entitlementPaused={entitlementPaused}
@@ -330,7 +352,7 @@ function RemoteSessionComposer({
             onReconnect={onReconnect}
             reconnecting={reconnecting}
           />
-        ) : undefined
+        ) : undefined)
       }
       disabled={disabled}
       placeholder={placeholder}
@@ -367,6 +389,10 @@ export function RemoteSessionsWindow({
   topbarContext,
   scope = "All projects",
   className,
+  transcriptSlot,
+  composer,
+  topbarStatus,
+  renderRowEnd,
 }: RemoteSessionsWindowProps) {
   const [railOpen, setRailOpen] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -382,6 +408,7 @@ export function RemoteSessionsWindow({
     glyph: <StateGlyph size="sm" state={isOffline ? "idle" : TOPBAR_STATES[activeSession.state]} />,
     glyphPresentation: "state",
     crumb: activeSession.title,
+    status: topbarStatus,
     context:
       topbarContext ??
       (activeComputer ? (
@@ -429,6 +456,8 @@ export function RemoteSessionsWindow({
             activeSessionId={selectedId ?? activeSession.id}
             failedComputers={failedComputers}
             initialGroupBy={initialGroupBy}
+            localName={hostName}
+            renderRowEnd={renderRowEnd}
             loadingComputers={loadingComputers}
             onNewSession={onNewSession}
             onSelectSession={item => setSelectedId(item.id)}
@@ -438,16 +467,19 @@ export function RemoteSessionsWindow({
         ) : null}
 
         <div className="flex min-w-0 flex-1 flex-col border-l border-line bg-canvas">
-          <RemoteSessionTranscript
-            transcript={transcript}
-            workingLabel={isWorking && !composerDisabled ? `Claude on ${computerName}` : null}
-          />
+          {transcriptSlot ?? (
+            <RemoteSessionTranscript
+              transcript={transcript}
+              workingLabel={isWorking && !composerDisabled ? `Claude on ${computerName}` : null}
+            />
+          )}
 
           <RemoteSessionComposer
             computerName={computerName}
             entitlementPaused={entitlementPaused}
             isOffline={isOffline}
             onReconnect={reconnect}
+            overrides={composer}
             provider={activeSession.provider}
             reconnecting={reconnecting}
           />

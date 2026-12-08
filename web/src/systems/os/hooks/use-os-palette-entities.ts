@@ -87,6 +87,8 @@ export interface OsPaletteEntities {
   readonly moveSessionId?: string | null;
   /** The focused session, when the query reaches its New session with same setup command. */
   readonly sameSetupSessionId?: string | null;
+  /** The focused session, when the query reaches its Continue on another computer command. */
+  readonly moveToComputerSessionId?: string | null;
 }
 
 export interface OsPaletteWorktreeResult extends WorktreeNestEntry {

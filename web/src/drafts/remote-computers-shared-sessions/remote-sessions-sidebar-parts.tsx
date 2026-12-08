@@ -1,4 +1,5 @@
 import { RefreshCw, TriangleAlert } from "@compozy/ui/icons";
+import type { ReactNode } from "react";
 
 import {
   Button,
@@ -60,12 +61,15 @@ export function RemoteSessionRow({
   hideProject = false,
   hideComputer = false,
   onSelect,
+  end,
 }: {
   entry: RemoteSessionRowEntry;
   current: boolean;
   hideProject?: boolean;
   hideComputer?: boolean;
   onSelect: () => void;
+  /** Replaces the age in the row's end slot (e.g. its `…` menu). */
+  end?: ReactNode;
 }) {
   const isOffline = Boolean(entry.computerOffline);
   const isAttention = entry.state === "attention" && !isOffline;
@@ -106,7 +110,9 @@ export function RemoteSessionRow({
       </button>
 
       <span className={SESSION_ROW_END_SLOT_FRAME}>
-        <span className="font-mono text-micro text-subtle tabular-nums">{entry.updatedLabel}</span>
+        {end ?? (
+          <span className="font-mono text-micro text-subtle tabular-nums">{entry.updatedLabel}</span>
+        )}
       </span>
 
       <RemoteSessionRowMeta entry={entry} hideComputer={hideComputer} hideProject={hideProject} />

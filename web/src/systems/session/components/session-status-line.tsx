@@ -1,9 +1,9 @@
 import type * as React from "react";
 
-import { cn } from "@compozy/ui";
+import { Button, cn } from "@compozy/ui";
 
 import { sessionBadgeOf, sessionBadgeSignal } from "../lib/session-badge";
-import { sessionBadgeWordClass } from "../lib/session-badge-classes";
+import { SESSION_TONE_WORD_CLASS, sessionBadgeWordClass } from "../lib/session-badge-classes";
 import type { SessionOriginView } from "../lib/session-origin";
 import { sessionWaitingOn } from "../lib/session-pull-request";
 import { SessionBadgeGlyph } from "./session-badge-mark";
@@ -17,14 +17,66 @@ export interface SessionStatusLineProps extends Omit<React.ComponentProps<"span"
   /** A continued or forked session's origin, rendered as a pill after the state. */
   origin?: SessionOriginView | null;
   onOpenOriginSource?: (sessionId: string) => void;
+  /** A move to another computer that has not finished yet (`_uiux.md` S3). */
+  move?: SessionStatusMove | null;
+}
+
+/**
+ * `after-turn` waits for the running turn; `review` asks again because the writers changed (Q21);
+ * `moving` runs; `waiting` is committed and waits for the target to start the session.
+ */
+export interface SessionStatusMove {
+  phase: "after-turn" | "review" | "moving" | "waiting";
+  targetName: string;
+  /** Cancel (`after-turn`) or Review (`review`). */
+  onAction?: () => void;
+}
+
+const MOVE_WORDS: Record<SessionStatusMove["phase"], (target: string) => string> = {
+  "after-turn": target => `Moves to ${target} after this turn`,
+  review: target => `Move to ${target} needs your review`,
+  moving: target => `Moving to ${target}…`,
+  waiting: target => `Waiting for ${target} to start the session`,
+};
+
+const MOVE_ACTION: Partial<Record<SessionStatusMove["phase"], string>> = {
+  "after-turn": "Cancel",
+  review: "Review",
+};
+
+function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
+  const action = MOVE_ACTION[move.phase];
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="session-status-move">
+      <span
+        className={cn(
+          "truncate text-eyebrow",
+          move.phase === "review" ? SESSION_TONE_WORD_CLASS.attn : SESSION_TONE_WORD_CLASS.info
+        )}
+      >
+        {MOVE_WORDS[move.phase](move.targetName)}
+      </span>
+      {action && move.onAction ? (
+        <>
+          <span aria-hidden="true" className="text-faint">
+            ·
+          </span>
+          <Button className="h-auto px-0 text-eyebrow" onClick={move.onAction} size="xs" variant="link">
+            {action}
+          </Button>
+        </>
+      ) : null}
+    </span>
+  );
 }
 
 /**
  * Session lineage and lifecycle for window chrome: the state word (document
  * windows move it to the leading mark, `showState={false}`, keeping it for
- * assistive tech), the Continue/Fork origin pill and the archived word. Agent,
- * provider and time live in the session list; the topbar status zone spends its
- * width on the PR chip instead (`_uiux.md` S1).
+ * assistive tech), the Continue/Fork origin pill, a move to another computer that
+ * has not finished, and the archived word. Agent, provider and time live in the
+ * session list; the topbar status zone spends its width on the PR chip instead
+ * (`_uiux.md` S1).
  */
 export function SessionStatusLine({
   className,
@@ -32,6 +84,7 @@ export function SessionStatusLine({
   showState = true,
   origin = null,
   onOpenOriginSource,
+  move = null,
   ...props
 }: SessionStatusLineProps) {
   const badge = sessionBadgeOf(session);
@@ -63,6 +116,7 @@ export function SessionStatusLine({
         <span className="sr-only">Session status: {signal.displayLabel}</span>
       )}
       {origin ? <SessionOriginPill onOpenSource={onOpenOriginSource} origin={origin} /> : null}
+      {move ? <SessionStatusMoveWord move={move} /> : null}
       {archived ? (
         <span data-testid="session-status-archived" className="text-eyebrow text-subtle">
           Archived

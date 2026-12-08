@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { Button, cn, Eyebrow, SearchInput } from "@compozy/ui";
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
@@ -34,6 +36,10 @@ export interface RemoteSessionsSidebarProps {
   perComputerMore?: readonly PerComputerPaginationBlock[];
   onNewSession?: () => void;
   onOpenSearch?: () => void;
+  /** Names this computer's group (a hosted tab's computer, or the Mac a screen shows). */
+  localName?: string;
+  /** Trailing content of a row, e.g. its `…` menu. */
+  renderRowEnd?: (entry: RemoteSessionRowEntry) => ReactNode;
 }
 
 /**
@@ -51,8 +57,10 @@ export function RemoteSessionsSidebar({
   failedComputers = [],
   perComputerMore = [],
   onNewSession,
+  localName,
+  renderRowEnd,
 }: RemoteSessionsSidebarProps) {
-  const sidebar = useRemoteSessionsSidebar(sessions, initialGroupBy);
+  const sidebar = useRemoteSessionsSidebar(sessions, initialGroupBy, localName);
 
   return (
     <aside
@@ -103,6 +111,7 @@ export function RemoteSessionsSidebar({
                 entry={entry}
                 key={entry.id}
                 onSelect={() => onSelectSession?.(entry)}
+                end={renderRowEnd?.(entry)}
               />
             ))}
           </div>
@@ -161,6 +170,7 @@ export function RemoteSessionsSidebar({
                           hideProject
                           key={entry.id}
                           onSelect={() => onSelectSession?.(entry)}
+                          end={renderRowEnd?.(entry)}
                         />
                       ))}
                     </div>

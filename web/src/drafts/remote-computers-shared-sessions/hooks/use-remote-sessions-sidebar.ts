@@ -19,7 +19,8 @@ export interface ProjectComputerGroup {
 
 export function useRemoteSessionsSidebar(
   sessions: readonly RemoteSessionRowEntry[],
-  initialGroupBy: "none" | "project"
+  initialGroupBy: "none" | "project",
+  localName = "This computer"
 ) {
   const [groupBy, setGroupBy] = useState<"none" | "project">(initialGroupBy);
   const [query, setQuery] = useState("");
@@ -46,7 +47,7 @@ export function useRemoteSessionsSidebar(
         map.set(key, {
           key,
           project: item.project,
-          computerName: item.isLocal ? "This computer" : item.computerName,
+          computerName: item.isLocal ? localName : item.computerName,
           isLocal: item.isLocal,
           offline: Boolean(item.computerOffline),
           iconKind: item.iconKind,
@@ -61,7 +62,7 @@ export function useRemoteSessionsSidebar(
       if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;
       return a.computerName.localeCompare(b.computerName);
     });
-  }, [filtered]);
+  }, [filtered, localName]);
 
   const totals = useMemo(() => {
     let working = 0;

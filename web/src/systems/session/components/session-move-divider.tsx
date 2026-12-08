@@ -1,0 +1,109 @@
+import { ArrowRight, ArrowRightLeft } from "@compozy/ui/icons";
+
+import { Button, cn, Separator } from "@compozy/ui";
+
+import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
+
+import type { SessionMoveComputer } from "../lib/session-move-view";
+
+export type SessionMoveDividerSide = "from" | "to";
+
+/** `moved` after activation; `waiting` while committed but not active; `failed` when it aborted. */
+export type SessionMoveDividerState = "moved" | "waiting" | "failed";
+
+export interface SessionMoveDividerProps {
+  from: SessionMoveComputer;
+  to: SessionMoveComputer;
+  state?: SessionMoveDividerState;
+  /** Opens the other copy. A side that is not reachable reads as plain text. */
+  onOpen?: (side: SessionMoveDividerSide) => void;
+  reachable?: { from: boolean; to: boolean };
+}
+
+const LEAD: Record<SessionMoveDividerState, string> = {
+  moved: "Session moved",
+  waiting: "Moving",
+  failed: "Move failed",
+};
+
+function Side({
+  computer,
+  side,
+  onOpen,
+  reachable,
+}: {
+  computer: SessionMoveComputer;
+  side: SessionMoveDividerSide;
+  onOpen?: (side: SessionMoveDividerSide) => void;
+  reachable: boolean;
+}) {
+  const words = (
+    <>
+      <ComputerPlatformIcon
+        className="size-3 shrink-0"
+        iconKind={computer.iconKind}
+        platform={computer.platform}
+        size="sm"
+        tone="muted"
+      />
+      <span className="max-w-[18ch] truncate">{computer.name}</span>
+    </>
+  );
+  if (onOpen && reachable) {
+    return (
+      <Button
+        className="h-auto gap-1 px-0 text-fg-2"
+        data-testid={`session-move-divider-${side}`}
+        onClick={() => onOpen(side)}
+        size="xs"
+        type="button"
+        variant="link"
+      >
+        {words}
+      </Button>
+    );
+  }
+  return <span className="inline-flex min-w-0 items-center gap-1">{words}</span>;
+}
+
+/**
+ * The transcript boundary of a move: "Session moved · MacBook → devbox" on a hairline. On the
+ * target it sits between the copied history and the first turn there; on the source it is the
+ * last row. It joins the continue and fork divider family, with computer marks for the two ends.
+ */
+export function SessionMoveDivider({
+  from,
+  to,
+  state = "moved",
+  onOpen,
+  reachable = { from: true, to: true },
+}: SessionMoveDividerProps) {
+  const label = `${LEAD[state]} · ${from.name} → ${to.name}`;
+  return (
+    <Separator
+      aria-label={label}
+      className="pt-2 pb-3.5"
+      data-state={state}
+      data-testid="session-move-divider"
+      label={
+        <span
+          className={cn(
+            "inline-flex min-w-0 items-center gap-1.5 text-muted-foreground",
+            state === "failed" && "text-destructive"
+          )}
+        >
+          <ArrowRightLeft aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+          <span className="shrink-0">{LEAD[state]}</span>
+          <span aria-hidden="true" className="text-faint">
+            ·
+          </span>
+          <Side computer={from} onOpen={onOpen} reachable={reachable.from} side="from" />
+          <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-faint" />
+          <Side computer={to} onOpen={onOpen} reachable={reachable.to} side="to" />
+        </span>
+      }
+      labelClassName="flex min-w-0 normal-case tracking-normal"
+      lineClassName={state === "waiting" ? "bg-line-soft opacity-60" : "bg-line-soft"}
+    />
+  );
+}
