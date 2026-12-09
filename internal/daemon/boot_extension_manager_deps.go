@@ -26,12 +26,15 @@ func (d *Daemon) extensionManagerDeps(
 	if reader, ok := any(state.registry).(extensionLoopRunReader); ok {
 		loopRuns = reader
 	}
+	annotations, _ := state.registry.(hostAPISessionAnnotationStore)
 	return extensionManagerDeps{
-		Registry:   extRegistry,
-		HomePaths:  d.homePaths,
-		Extensions: state.cfg.Extensions,
-		Sessions:   state.sessions,
-		Clarify:    state.clarify,
+		Registry:    extRegistry,
+		HomePaths:   d.homePaths,
+		Extensions:  state.cfg.Extensions,
+		Sessions:    state.sessions,
+		Annotations: annotations,
+		Worktrees:   state.worktrees,
+		Clarify:     state.clarify,
 		Automation: func() extensionpkg.HostAPIAutomationManager {
 			return state.automation
 		},

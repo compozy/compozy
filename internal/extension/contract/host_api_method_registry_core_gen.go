@@ -8,15 +8,26 @@ import (
 
 var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 	{
-		Method:         HostAPIMethod("sessions/list"),
-		Params:         NamedType{Name: "SessionsListParams", Value: SessionsListParams{}},
-		Result:         NamedType{Name: "SessionSummary", Value: []SessionSummary{}},
-		OptionalParams: true,
+		Method:          HostAPIMethod("sessions/list"),
+		Params:          NamedType{Name: "SessionsListParams", Value: SessionsListParams{}},
+		Result:          NamedType{Name: "SessionSummary", Value: []SessionSummary{}},
+		AlternateResult: NamedType{Name: "SessionsAnnotatedListResult", Value: SessionsAnnotatedListResult{}},
+		OptionalParams:  true,
 	},
 	{
 		Method: HostAPIMethod("sessions/create"),
 		Params: NamedType{Name: "SessionsCreateParams", Value: SessionsCreateParams{}},
 		Result: NamedType{Name: "SessionCreateResult", Value: SessionCreateResult{}},
+	},
+	{
+		Method: HostAPIMethod("sessions/children/create"),
+		Params: NamedType{Name: "SessionsChildCreateParams", Value: SessionsChildCreateParams{}},
+		Result: NamedType{Name: "SessionsChildCreateResult", Value: SessionsChildCreateResult{}},
+	},
+	{
+		Method: HostAPIMethod("sessions/annotate"),
+		Params: NamedType{Name: "SessionsAnnotateParams", Value: SessionsAnnotateParams{}},
+		Result: NamedType{Name: "SessionsAnnotateResult", Value: SessionsAnnotateResult{}},
 	},
 	{
 		Method: HostAPIMethod("sessions/prompt"),

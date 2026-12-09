@@ -7,6 +7,55 @@ import (
 	"time"
 )
 
+type SessionInput struct {
+	SteerDelivery   SteerDeliveryMode              `json:"steer_delivery,omitempty"`
+	ID              string                         `json:"id"`
+	SessionID       string                         `json:"session_id"`
+	MessageID       string                         `json:"message_id,omitempty"`
+	IdempotencyKey  string                         `json:"idempotency_key,omitempty"`
+	TargetTurnID    string                         `json:"target_turn_id,omitempty"`
+	Status          string                         `json:"status"`
+	Mode            PromptMode                     `json:"mode"`
+	Delivery        PromptDelivery                 `json:"delivery"`
+	Text            string                         `json:"text"`
+	QueueGeneration int64                          `json:"queue_generation"`
+	EnqueuedAt      time.Time                      `json:"enqueued_at"`
+	Runtime         *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+}
+
+type SessionInputListResult struct {
+	Inputs []SessionInput `json:"inputs"`
+}
+
+type SessionInputPromoteParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	QueueEntryID   string `json:"queue_entry_id"`
+	Text           string `json:"text"`
+	MessageID      string `json:"message_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+	ExpectedTurnID string `json:"expected_turn_id"`
+}
+
+type SessionInputReplaceParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	QueueEntryID   string `json:"queue_entry_id"`
+	Text           string `json:"text"`
+	MessageID      string `json:"message_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+type SessionInputResult struct {
+	Input SessionInput `json:"input"`
+}
+
+type SessionInputTargetParams struct {
+	WorkspaceID  string `json:"workspace_id"`
+	SessionID    string `json:"session_id"`
+	QueueEntryID string `json:"queue_entry_id"`
+}
+
 type SessionInputsListParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
@@ -288,41 +337,4 @@ type SessionPromptStatusParams struct {
 	WorkspaceID    string `json:"workspace_id"`
 	SessionID      string `json:"session_id"`
 	IdempotencyKey string `json:"idempotency_key"`
-}
-
-type SessionPromptStatusResult struct {
-	State        PromptAdmissionState `json:"state"`
-	TurnID       string               `json:"turn_id,omitempty"`
-	QueueEntryID string               `json:"queue_entry_id,omitempty"`
-}
-
-type SessionQueueSummaryPayload struct {
-	Entries int `json:"entries"`
-	Cap     int `json:"cap"`
-}
-
-type SessionReadMessage struct {
-	Role string `json:"role"`
-	Text string `json:"text"`
-}
-
-type SessionReadParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	SessionID   string `json:"session_id"`
-}
-
-type SessionReadResult struct {
-	SessionID    string               `json:"session_id"`
-	Title        string               `json:"title"`
-	StartedAt    time.Time            `json:"started_at"`
-	UpdatedAt    time.Time            `json:"updated_at"`
-	MessageCount int                  `json:"message_count"`
-	Messages     []SessionReadMessage `json:"messages"`
-	HasOlder     bool                 `json:"has_older"`
-}
-
-type SessionRuntimeClearParams struct {
-	WorkspaceID      string `json:"workspace_id"`
-	SessionID        string `json:"session_id"`
-	ExpectedRevision *int64 `json:"expected_revision"`
 }

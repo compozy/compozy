@@ -443,6 +443,44 @@ CompozyOS derives the operator-facing consent areas from that list and enforces 
 closed catalog, the derived areas, and the ceiling applied per install source are in
 [Extension Permissions](/docs/extensions/permissions).
 
+### Create and track child sessions
+
+Declare `sessions/children/create` to accept a child during an active extension tool invocation.
+Pass the daemon-issued `invocation_id`, the child's `agent`, and an `annotation` with your
+extension name as its namespace. Optional fields include `name` and a `runtime` selection. The
+host validates explicit runtime selections before preparing a checkout. The child is a user
+session linked to the invocation's session by provenance.
+
+Omit `worktree` to share the parent's checkout. To create a separate checkout, supply
+`worktree: { id, name, branch, base }` with an ID you can reuse on retry. Set `base` to
+`"caller_head"` to start at the parent's current commit, including a detached HEAD, or pass
+a Git ref. The response contains the worktree ID, path, branch, base commit, and the count of
+uncommitted files in the caller's checkout. Child creation skips the worktree bootstrap copy list
+and leaves the caller's changes in place.
+A failed session accept rolls back a checkout created by that call. A checkout left by a
+previous interrupted call can be adopted when its ID, name, branch, and base match.
+
+Retry with the same annotation namespace, key, and name and the same parent, agent, worktree ID,
+and worktree name. The host returns the original receipt with `created: false`. A different
+intent for the same tuple returns `annotation_conflict`. The host returns `invocation_not_found`
+for an unknown, finished, or foreign invocation, `parent_required` for a sessionless invocation,
+and `parent_policy_restricted` if the parent has an enforced session policy, spawn budget, or
+instance ceiling. An invalid explicit runtime returns `runtime_unavailable`.
+
+Declare `sessions/annotate` to update the invocation's own session. Supply `expect_key: null` for
+an unannotated session, or pass the current key from your namespace. Send `annotation` to set the
+value, or `clear: true` to remove it. A key or ownership mismatch returns `annotation_conflict`.
+
+Call `sessions/list` with `annotation: { namespace, key? }` to page through your extension's
+annotations within a workspace and profile. Pass `workspace` unless the host binds your
+extension instance to one. Use `archive: "include"` to include archived sessions. Continue with
+`next_cursor` and the same filters until the result reports `complete: true`. Calls without
+`annotation` return the session array.
+
+The Go SDK exposes `CreateChildSession`, `AnnotateSession`, and `ListAnnotatedSessions` on
+`HostAPI`. The TypeScript equivalents are `host.sessions.createChild`,
+`host.sessions.annotate`, and `host.sessions.listAnnotated`.
+
 ### Paged collection results
 
 These methods return bounded envelopes, not bare arrays. Continue with the cursor from the envelope

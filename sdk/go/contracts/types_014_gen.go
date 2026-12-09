@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+type PayloadBase struct {
+	Event     HookEvent `json:"event"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
 type PendingInteractionPayload struct {
 	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
 	SessionID         string     `json:"session_id"`
@@ -250,5 +255,3 @@ type PromptRuntimeSelectionPayload struct {
 	Speed           Speed                     `json:"speed,omitempty"`
 	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
 }
-
-type PromptWait string

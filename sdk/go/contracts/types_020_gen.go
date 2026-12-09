@@ -4,6 +4,98 @@ package contracts
 
 import "time"
 
+type SessionsAnnotateParams struct {
+	InvocationID string                    `json:"invocation_id"`
+	Annotation   *SessionAnnotationPayload `json:"annotation,omitempty"`
+	Clear        bool                      `json:"clear,omitempty"`
+	ExpectKey    *string                   `json:"expect_key"`
+}
+
+type SessionsAnnotateResult struct {
+	SessionID  string                    `json:"session_id"`
+	Annotation *SessionAnnotationPayload `json:"annotation"`
+}
+
+type SessionsAnnotatedListResult struct {
+	Sessions   []AnnotatedSessionSummary `json:"sessions"`
+	Complete   bool                      `json:"complete"`
+	NextCursor string                    `json:"next_cursor,omitempty"`
+}
+
+type SessionsChildCreateParams struct {
+	InvocationID  string                         `json:"invocation_id"`
+	Agent         string                         `json:"agent"`
+	Name          string                         `json:"name,omitempty"`
+	Runtime       *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	Worktree      *SessionChildWorktree          `json:"worktree,omitempty"`
+	Annotation    SessionAnnotationPayload       `json:"annotation"`
+	GrantOwnTools bool                           `json:"grant_own_tools,omitempty"`
+}
+
+type SessionsChildCreateResult struct {
+	SessionID           string                    `json:"session_id"`
+	Created             bool                      `json:"created"`
+	ParentSessionID     string                    `json:"parent_session_id"`
+	Worktree            *SessionChildWorktreeInfo `json:"worktree,omitempty"`
+	UncommittedInCaller int                       `json:"uncommitted_in_caller"`
+	Grant               string                    `json:"grant,omitempty"`
+}
+
+type SessionsCreateParams struct {
+	Agent     string `json:"agent"`
+	Workspace string `json:"workspace,omitempty"`
+}
+
+type SessionsListParams struct {
+	Workspace  string                   `json:"workspace,omitempty"`
+	Archive    string                   `json:"archive,omitempty"`
+	Annotation *SessionAnnotationFilter `json:"annotation,omitempty"`
+	Cursor     string                   `json:"cursor,omitempty"`
+	Limit      int                      `json:"limit,omitempty"`
+}
+
+type SessionsPromptParams struct {
+	WorkspaceID    string                         `json:"workspace_id"`
+	SessionID      string                         `json:"session_id"`
+	Message        string                         `json:"message"`
+	MessageID      string                         `json:"message_id"`
+	IdempotencyKey string                         `json:"idempotency_key"`
+	Mode           PromptMode                     `json:"mode,omitempty"`
+	ExpectedTurnID string                         `json:"expected_turn_id,omitempty"`
+	Runtime        *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	InvocationID   string                         `json:"invocation_id,omitempty"`
+	Wait           PromptWait                     `json:"wait,omitempty"`
+	WhenBusy       PromptWhenBusy                 `json:"when_busy,omitempty"`
+}
+
+type SessionsVerdictParams struct {
+	Workspace    string                         `json:"workspace,omitempty"`
+	Agent        string                         `json:"agent"`
+	Prompt       string                         `json:"prompt"`
+	Contract     string                         `json:"contract,omitempty"`
+	Runtime      *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	TimeoutMS    int64                          `json:"timeout_ms,omitempty"`
+	MaxTokens    int64                          `json:"max_tokens,omitempty"`
+	InvocationID string                         `json:"invocation_id,omitempty"`
+}
+
+type SessionsVerdictResult struct {
+	SessionID      string `json:"session_id"`
+	Text           string `json:"text"`
+	Tokens         *int64 `json:"tokens,omitempty"`
+	TokensReported bool   `json:"tokens_reported"`
+	Status         string `json:"status"`
+	StopReason     string `json:"stop_reason"`
+	StopError      string `json:"stop_error,omitempty"`
+	ArchiveError   string `json:"archive_error,omitempty"`
+	DurationMS     int64  `json:"duration_ms"`
+}
+
+type ShutdownRequest struct {
+	Reason     string `json:"reason"`
+	DeadlineMS int64  `json:"deadline_ms"`
+}
+
 type ShutdownResponse struct {
 	Acknowledged bool `json:"acknowledged"`
 }
@@ -139,140 +231,3 @@ type SpawnLifecyclePayload struct {
 	ReapReason        string         `json:"reap_reason,omitempty"`
 	Error             string         `json:"error,omitempty"`
 }
-
-type SpawnObservationPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type SpawnParentStoppedPayload struct {
-	Event             HookEvent      `json:"event"`
-	Timestamp         time.Time      `json:"timestamp"`
-	ProfileID         string         `json:"profile_id,omitempty"`
-	ParentSessionID   string         `json:"parent_session_id,omitempty"`
-	RootSessionID     string         `json:"root_session_id,omitempty"`
-	ChildSessionID    string         `json:"child_session_id,omitempty"`
-	WorkspaceID       string         `json:"workspace_id,omitempty"`
-	Workspace         string         `json:"workspace,omitempty"`
-	AgentName         string         `json:"agent_name,omitempty"`
-	SpawnRole         string         `json:"spawn_role,omitempty"`
-	SpawnDepth        int            `json:"spawn_depth,omitempty"`
-	TTLSeconds        int64          `json:"ttl_seconds,omitempty"`
-	AutoStopOnParent  bool           `json:"auto_stop_on_parent,omitempty"`
-	TaskID            string         `json:"task_id,omitempty"`
-	RunID             string         `json:"run_id,omitempty"`
-	WorkflowID        string         `json:"workflow_id,omitempty"`
-	SoulSnapshotID    string         `json:"soul_snapshot_id,omitempty"`
-	SoulDigest        string         `json:"soul_digest,omitempty"`
-	ParentSoulDigest  string         `json:"parent_soul_digest,omitempty"`
-	ParentPermissions *PermissionSet `json:"parent_permissions,omitempty"`
-	ChildPermissions  *PermissionSet `json:"child_permissions,omitempty"`
-	StopReason        string         `json:"stop_reason,omitempty"`
-	ReapReason        string         `json:"reap_reason,omitempty"`
-	Error             string         `json:"error,omitempty"`
-}
-
-type SpawnPermissionPolicyPayload struct {
-	Tools          []string `json:"tools"`
-	Skills         []string `json:"skills"`
-	MCPServers     []string `json:"mcp_servers"`
-	WorkspacePaths []string `json:"workspace_paths"`
-}
-
-type SpawnPreCreatePayload struct {
-	Subagent          *SubagentSpawnPayload `json:"subagent,omitempty"`
-	Event             HookEvent             `json:"event"`
-	Timestamp         time.Time             `json:"timestamp"`
-	ProfileID         string                `json:"profile_id,omitempty"`
-	ParentSessionID   string                `json:"parent_session_id,omitempty"`
-	RootSessionID     string                `json:"root_session_id,omitempty"`
-	ChildSessionID    string                `json:"child_session_id,omitempty"`
-	WorkspaceID       string                `json:"workspace_id,omitempty"`
-	Workspace         string                `json:"workspace,omitempty"`
-	AgentName         string                `json:"agent_name,omitempty"`
-	SpawnRole         string                `json:"spawn_role,omitempty"`
-	SpawnDepth        int                   `json:"spawn_depth,omitempty"`
-	TTLSeconds        int64                 `json:"ttl_seconds,omitempty"`
-	AutoStopOnParent  bool                  `json:"auto_stop_on_parent,omitempty"`
-	TaskID            string                `json:"task_id,omitempty"`
-	RunID             string                `json:"run_id,omitempty"`
-	WorkflowID        string                `json:"workflow_id,omitempty"`
-	SoulSnapshotID    string                `json:"soul_snapshot_id,omitempty"`
-	SoulDigest        string                `json:"soul_digest,omitempty"`
-	ParentSoulDigest  string                `json:"parent_soul_digest,omitempty"`
-	ParentPermissions *PermissionSet        `json:"parent_permissions"`
-	ChildPermissions  *PermissionSet        `json:"child_permissions"`
-	Denied            bool                  `json:"denied,omitempty"`
-	DenyReason        string                `json:"deny_reason,omitempty"`
-}
-
-type SpawnReapedPayload struct {
-	Event             HookEvent      `json:"event"`
-	Timestamp         time.Time      `json:"timestamp"`
-	ProfileID         string         `json:"profile_id,omitempty"`
-	ParentSessionID   string         `json:"parent_session_id,omitempty"`
-	RootSessionID     string         `json:"root_session_id,omitempty"`
-	ChildSessionID    string         `json:"child_session_id,omitempty"`
-	WorkspaceID       string         `json:"workspace_id,omitempty"`
-	Workspace         string         `json:"workspace,omitempty"`
-	AgentName         string         `json:"agent_name,omitempty"`
-	SpawnRole         string         `json:"spawn_role,omitempty"`
-	SpawnDepth        int            `json:"spawn_depth,omitempty"`
-	TTLSeconds        int64          `json:"ttl_seconds,omitempty"`
-	AutoStopOnParent  bool           `json:"auto_stop_on_parent,omitempty"`
-	TaskID            string         `json:"task_id,omitempty"`
-	RunID             string         `json:"run_id,omitempty"`
-	WorkflowID        string         `json:"workflow_id,omitempty"`
-	SoulSnapshotID    string         `json:"soul_snapshot_id,omitempty"`
-	SoulDigest        string         `json:"soul_digest,omitempty"`
-	ParentSoulDigest  string         `json:"parent_soul_digest,omitempty"`
-	ParentPermissions *PermissionSet `json:"parent_permissions,omitempty"`
-	ChildPermissions  *PermissionSet `json:"child_permissions,omitempty"`
-	StopReason        string         `json:"stop_reason,omitempty"`
-	ReapReason        string         `json:"reap_reason,omitempty"`
-	Error             string         `json:"error,omitempty"`
-}
-
-type SpawnTTLExpiredPayload struct {
-	Event             HookEvent      `json:"event"`
-	Timestamp         time.Time      `json:"timestamp"`
-	ProfileID         string         `json:"profile_id,omitempty"`
-	ParentSessionID   string         `json:"parent_session_id,omitempty"`
-	RootSessionID     string         `json:"root_session_id,omitempty"`
-	ChildSessionID    string         `json:"child_session_id,omitempty"`
-	WorkspaceID       string         `json:"workspace_id,omitempty"`
-	Workspace         string         `json:"workspace,omitempty"`
-	AgentName         string         `json:"agent_name,omitempty"`
-	SpawnRole         string         `json:"spawn_role,omitempty"`
-	SpawnDepth        int            `json:"spawn_depth,omitempty"`
-	TTLSeconds        int64          `json:"ttl_seconds,omitempty"`
-	AutoStopOnParent  bool           `json:"auto_stop_on_parent,omitempty"`
-	TaskID            string         `json:"task_id,omitempty"`
-	RunID             string         `json:"run_id,omitempty"`
-	WorkflowID        string         `json:"workflow_id,omitempty"`
-	SoulSnapshotID    string         `json:"soul_snapshot_id,omitempty"`
-	SoulDigest        string         `json:"soul_digest,omitempty"`
-	ParentSoulDigest  string         `json:"parent_soul_digest,omitempty"`
-	ParentPermissions *PermissionSet `json:"parent_permissions,omitempty"`
-	ChildPermissions  *PermissionSet `json:"child_permissions,omitempty"`
-	StopReason        string         `json:"stop_reason,omitempty"`
-	ReapReason        string         `json:"reap_reason,omitempty"`
-	Error             string         `json:"error,omitempty"`
-}
-
-type Speed string
-
-type State string
-
-type Status string
-
-type SteerDeliveryMode string
-
-const (
-	SteerDeliveryModeInjected          SteerDeliveryMode = "injected"
-	SteerDeliveryModePendingInjection  SteerDeliveryMode = "pending_injection"
-	SteerDeliveryModePendingBoundary   SteerDeliveryMode = "pending_boundary"
-	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
-	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
-)
-
-type StopReason string

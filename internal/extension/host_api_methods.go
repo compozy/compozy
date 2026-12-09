@@ -73,6 +73,8 @@ func registerHostAPISessionMethodHandlers(
 	handlers map[string]hostAPIMethodFunc,
 ) {
 	handlers[hostAPISessionsCreatePath] = handler.handleSessionsCreate
+	handlers[string(extensioncontract.HostAPIMethodSessionsChildCreate)] = handler.handleSessionsChildCreate
+	handlers[string(extensioncontract.HostAPIMethodSessionsAnnotate)] = handler.handleSessionsAnnotate
 	handlers[hostAPISessionsEventsPath] = handler.handleSessionsEvents
 	handlers[string(extensioncontract.HostAPIMethodSessionsRead)] = handler.handleSessionsRead
 	handlers[string(extensioncontract.HostAPIMethodSessionsVerdict)] = handler.handleSessionsVerdict

@@ -4,6 +4,43 @@ package contracts
 
 import "time"
 
+type SessionPromptStatusResult struct {
+	State        PromptAdmissionState `json:"state"`
+	TurnID       string               `json:"turn_id,omitempty"`
+	QueueEntryID string               `json:"queue_entry_id,omitempty"`
+}
+
+type SessionQueueSummaryPayload struct {
+	Entries int `json:"entries"`
+	Cap     int `json:"cap"`
+}
+
+type SessionReadMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
+type SessionReadResult struct {
+	SessionID    string               `json:"session_id"`
+	Title        string               `json:"title"`
+	StartedAt    time.Time            `json:"started_at"`
+	UpdatedAt    time.Time            `json:"updated_at"`
+	MessageCount int                  `json:"message_count"`
+	Messages     []SessionReadMessage `json:"messages"`
+	HasOlder     bool                 `json:"has_older"`
+}
+
+type SessionRuntimeClearParams struct {
+	WorkspaceID      string `json:"workspace_id"`
+	SessionID        string `json:"session_id"`
+	ExpectedRevision *int64 `json:"expected_revision"`
+}
+
 type SessionRuntimePayload struct {
 	Status            SessionRuntimeStatus           `json:"status"`
 	Transition        SessionRuntimeTransition       `json:"transition,omitempty"`
@@ -219,56 +256,4 @@ type SessionUsage struct {
 	CostStatus       string   `json:"cost_status,omitempty"`
 	CostSource       string   `json:"cost_source,omitempty"`
 	TurnCount        int64    `json:"turn_count"`
-}
-
-type SessionsCreateParams struct {
-	Agent     string `json:"agent"`
-	Workspace string `json:"workspace,omitempty"`
-}
-
-type SessionsListParams struct {
-	Workspace string `json:"workspace,omitempty"`
-	Archive   string `json:"archive,omitempty"`
-}
-
-type SessionsPromptParams struct {
-	WorkspaceID    string                         `json:"workspace_id"`
-	SessionID      string                         `json:"session_id"`
-	Message        string                         `json:"message"`
-	MessageID      string                         `json:"message_id"`
-	IdempotencyKey string                         `json:"idempotency_key"`
-	Mode           PromptMode                     `json:"mode,omitempty"`
-	ExpectedTurnID string                         `json:"expected_turn_id,omitempty"`
-	Runtime        *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	InvocationID   string                         `json:"invocation_id,omitempty"`
-	Wait           PromptWait                     `json:"wait,omitempty"`
-	WhenBusy       PromptWhenBusy                 `json:"when_busy,omitempty"`
-}
-
-type SessionsVerdictParams struct {
-	Workspace    string                         `json:"workspace,omitempty"`
-	Agent        string                         `json:"agent"`
-	Prompt       string                         `json:"prompt"`
-	Contract     string                         `json:"contract,omitempty"`
-	Runtime      *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	TimeoutMS    int64                          `json:"timeout_ms,omitempty"`
-	MaxTokens    int64                          `json:"max_tokens,omitempty"`
-	InvocationID string                         `json:"invocation_id,omitempty"`
-}
-
-type SessionsVerdictResult struct {
-	SessionID      string `json:"session_id"`
-	Text           string `json:"text"`
-	Tokens         *int64 `json:"tokens,omitempty"`
-	TokensReported bool   `json:"tokens_reported"`
-	Status         string `json:"status"`
-	StopReason     string `json:"stop_reason"`
-	StopError      string `json:"stop_error,omitempty"`
-	ArchiveError   string `json:"archive_error,omitempty"`
-	DurationMS     int64  `json:"duration_ms"`
-}
-
-type ShutdownRequest struct {
-	Reason     string `json:"reason"`
-	DeadlineMS int64  `json:"deadline_ms"`
 }

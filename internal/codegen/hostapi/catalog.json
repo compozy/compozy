@@ -11,6 +11,10 @@
             "name": "SessionSummary",
             "value": "[]SessionSummary{}"
         },
+        "alternate_result": {
+            "name": "SessionsAnnotatedListResult",
+            "value": "SessionsAnnotatedListResult{}"
+        },
         "optional_params": true
     },
     {
@@ -24,6 +28,32 @@
         "result": {
             "name": "SessionCreateResult",
             "value": "SessionCreateResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodSessionsChildCreate",
+        "wire": "sessions/children/create",
+        "family": "core",
+        "params": {
+            "name": "SessionsChildCreateParams",
+            "value": "SessionsChildCreateParams{}"
+        },
+        "result": {
+            "name": "SessionsChildCreateResult",
+            "value": "SessionsChildCreateResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodSessionsAnnotate",
+        "wire": "sessions/annotate",
+        "family": "core",
+        "params": {
+            "name": "SessionsAnnotateParams",
+            "value": "SessionsAnnotateParams{}"
+        },
+        "result": {
+            "name": "SessionsAnnotateResult",
+            "value": "SessionsAnnotateResult{}"
         }
     },
     {

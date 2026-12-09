@@ -15,16 +15,17 @@ import (
 type CreateOptions struct {
 	// ID assigns the new row's id; empty generates one. A caller that must find the
 	// worktree after a daemon restart, such as a session move, records it first.
-	ID             string
-	ProfileID      string
-	Name           string
-	Branch         string
-	BaseRef        string
-	ExistingBranch string
-	Path           string
-	Origin         Origin
-	RunID          string
-	RunNamespace   string
+	ID                string
+	ProfileID         string
+	Name              string
+	Branch            string
+	BaseRef           string
+	ExistingBranch    string
+	Path              string
+	Origin            Origin
+	RunID             string
+	RunNamespace      string
+	skipBootstrapCopy bool
 }
 
 type RunWorktreeRequest struct {
@@ -139,6 +140,12 @@ func (s *Service) create(ctx context.Context, workspaceID string, options Create
 	}
 	defer release()
 
+	return s.createUnderLock(ctx, workspace, commonDir, item, options)
+}
+
+func (s *Service) createUnderLock(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
+) (*Worktree, error) {
 	if err := s.insertPendingUnderLock(ctx, workspace, commonDir, &item, options); err != nil {
 		return nil, err
 	}
@@ -158,7 +165,7 @@ func (s *Service) create(ctx context.Context, workspaceID string, options Create
 		}
 		return nil, errors.Join(err, deleteErr)
 	}
-	s.invalidateDiscovery(workspaceID)
+	s.invalidateDiscovery(item.WorkspaceID)
 	s.emit(ctx, EventCreated, item)
 	return &item, nil
 }
@@ -384,8 +391,10 @@ func (s *Service) materializePending(
 	if err := s.setPending(ctx, item, PhaseCopy); err != nil {
 		return err
 	}
-	if err := s.copyBootstrapFiles(ctx, workspace, *item, explicitPath); err != nil {
-		return err
+	if !options.skipBootstrapCopy {
+		if err := s.copyBootstrapFiles(ctx, workspace, *item, explicitPath); err != nil {
+			return err
+		}
 	}
 	if err := s.setPending(ctx, item, PhaseSetup); err != nil {
 		return err

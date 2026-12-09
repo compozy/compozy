@@ -86,7 +86,9 @@ type CreateOpts struct {
 
 // CreateAcceptedOpts carries one logical user-session creation request.
 type CreateAcceptedOpts struct {
-	Session CreateOpts
+	Session          CreateOpts
+	Annotation       *store.SessionAnnotation
+	AnnotationIntent string
 }
 
 // StoreOpener opens the per-session events store for the exact immutable owner.

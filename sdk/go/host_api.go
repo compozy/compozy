@@ -18,6 +18,10 @@ const (
 	HostAPIMethodSessionsUsage HostAPIMethod = "sessions/usage"
 	// HostAPIMethodSessionsCreate creates a session.
 	HostAPIMethodSessionsCreate HostAPIMethod = "sessions/create"
+	// HostAPIMethodSessionsChildrenCreate accepts a provenance child.
+	HostAPIMethodSessionsChildrenCreate HostAPIMethod = "sessions/children/create"
+	// HostAPIMethodSessionsAnnotate updates the session of an active invocation.
+	HostAPIMethodSessionsAnnotate HostAPIMethod = "sessions/annotate"
 	// HostAPIMethodSessionsPrompt prompts a session.
 	HostAPIMethodSessionsPrompt HostAPIMethod = "sessions/prompt"
 	// HostAPIMethodSessionsPromptStatus reads a prompt's durable admission state.

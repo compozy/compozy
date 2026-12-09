@@ -77,6 +77,8 @@ type sessionStartSpec struct {
 	creationIdentityPinned   bool
 	creationIdentityEnabled  bool
 	deferRuntimeValidation   bool
+	annotation               *store.SessionAnnotation
+	annotationIntent         string
 	discardStartFailure      bool
 	discardStartFailureWhen  func(error) bool
 	advertisedCommands       []store.SessionAdvertisedCommand

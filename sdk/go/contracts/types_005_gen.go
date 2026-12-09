@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+type BlockedSource string
+
 type CatalogScope string
 
 type CatalogSort string
@@ -172,8 +174,4 @@ type ContextCompactionPayload struct {
 	Status          string    `json:"status,omitempty"`
 	Summary         string    `json:"summary,omitempty"`
 	Error           string    `json:"error,omitempty"`
-}
-
-type ContextPostCompactPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
 }

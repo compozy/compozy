@@ -7,6 +7,8 @@ type HostAPIMethod string
 const (
 	HostAPIMethodSessionsList             HostAPIMethod = "sessions/list"
 	HostAPIMethodSessionsCreate           HostAPIMethod = "sessions/create"
+	HostAPIMethodSessionsChildrenCreate   HostAPIMethod = "sessions/children/create"
+	HostAPIMethodSessionsAnnotate         HostAPIMethod = "sessions/annotate"
 	HostAPIMethodSessionsPrompt           HostAPIMethod = "sessions/prompt"
 	HostAPIMethodSessionsPromptStatus     HostAPIMethod = "sessions/prompt/status"
 	HostAPIMethodSessionsRuntimeSet       HostAPIMethod = "sessions/runtime/set"

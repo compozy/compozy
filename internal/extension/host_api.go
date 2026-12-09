@@ -105,6 +105,8 @@ type HostAPITaskCatalogFilterMapper func(
 // HostAPIHandler handles extension -> Compozy Host API JSON-RPC requests.
 type HostAPIHandler struct {
 	sessions         hostAPISessionManager
+	children         hostAPISessionChildren
+	childCreateMu    [32]sync.Mutex
 	automation       HostAPIAutomationManager
 	tasks            hostAPITaskManager
 	taskFilters      HostAPITaskCatalogFilterMapper

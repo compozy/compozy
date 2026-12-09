@@ -76,6 +76,22 @@ type AgentStoppedPayload struct {
 	Error           string    `json:"error,omitempty"`
 }
 
+type AnnotatedSessionSummary struct {
+	ID         string                   `json:"id"`
+	Name       string                   `json:"name,omitempty"`
+	Agent      string                   `json:"agent"`
+	Runtime    SessionRuntimePayload    `json:"runtime"`
+	Workspace  string                   `json:"workspace,omitempty"`
+	State      State                    `json:"state"`
+	ArchivedAt *time.Time               `json:"archived_at"`
+	CreatedAt  time.Time                `json:"created_at"`
+	Annotation SessionAnnotationPayload `json:"annotation"`
+	Activity   string                   `json:"activity"`
+	Archived   bool                     `json:"archived"`
+	Released   bool                     `json:"released"`
+	Pending    SessionAnnotationPending `json:"pending"`
+}
+
 type ApprovalPolicy string
 
 type ApprovalState string
@@ -203,13 +219,4 @@ type AutomationJobUpdateParams struct {
 	Enabled          *bool            `json:"enabled,omitempty"`
 	Retry            *RetryConfig     `json:"retry,omitempty"`
 	FireLimit        *FireLimitConfig `json:"fire_limit,omitempty"`
-}
-
-type AutomationJobsParams struct {
-	Scope       Scope  `json:"scope,omitempty"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	Enabled     *bool  `json:"enabled,omitempty"`
-	Query       string `json:"q,omitempty"`
-	Cursor      string `json:"cursor,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
 }

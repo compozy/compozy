@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+type DescribeProfileCredential struct {
+	Provider string `json:"provider"`
+	Slot     string `json:"slot"`
+}
+
 type DescribeProfileDefaults struct {
 	Agent    string `json:"agent,omitempty"`
 	Provider string `json:"provider,omitempty"`
@@ -202,8 +207,4 @@ type ExtensionManifestSummary struct {
 	MinCompozyVersion string   `json:"min_compozy_version"`
 	Provides          []string `json:"provides"`
 	Permissions       []string `json:"permissions"`
-}
-
-type ExtensionProvideToolsResponse struct {
-	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
 }

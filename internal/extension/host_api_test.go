@@ -5442,6 +5442,7 @@ Review the workspace changes carefully.
 
 	sessionOptions := []session.Option{
 		session.WithHomePaths(homePaths),
+		session.WithProfileNameResolver(profileManager),
 		session.WithRuntimeMCPReader(runtimemcp.Reader{DigestKey: []byte("session-runtime-mcp-test-key")}),
 		session.WithDriver(driver),
 		session.WithHostedMCPLauncher(cfg.hostedMCP),

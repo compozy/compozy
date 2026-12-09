@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+type PromptWait string
+
 type PromptWhenBusy string
 
 type ProviderModelConfigurationPayload struct {
@@ -129,10 +131,3 @@ type ResourceScope struct {
 }
 
 type ResourceScopeKind string
-
-type ResourceSnapshotRecord struct {
-	Kind  ResourceKind    `json:"kind"`
-	ID    string          `json:"id"`
-	Scope ResourceScope   `json:"scope"`
-	Spec  json.RawMessage `json:"spec"`
-}

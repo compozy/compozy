@@ -7,7 +7,20 @@ import (
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
+
+type hostAPISessionAnnotationStore interface {
+	ListSessions(context.Context, store.SessionListQuery) ([]store.SessionInfo, error)
+	CompareAndSetSessionAnnotation(context.Context, store.SessionAnnotationUpdate) error
+}
+
+type hostAPIChildSessionManager interface {
+	ListPage(context.Context, session.ListQuery) (session.ListPage, error)
+	ValidateChildRuntime(context.Context, *session.CreateOpts) error
+	HasInstanceCeiling(context.Context, string, string) (bool, error)
+	PublishSessionCatalogChanged(context.Context, string)
+}
 
 func buildHostAPIOptions(
 	deps *extensionManagerDeps,
@@ -34,6 +47,13 @@ func buildHostAPIOptions(
 		extensionpkg.WithHostAPIHeartbeatWakeEvents(deps.WakeEvents),
 		extensionpkg.WithHostAPIClarify(deps.Clarify),
 		extensionpkg.WithHostAPIViewService(deps.CmdPalette),
+	}
+	if manager, ok := deps.Sessions.(hostAPIChildSessionManager); ok && deps.Annotations != nil {
+		if deps.Worktrees != nil {
+			opts = append(opts, extensionpkg.WithHostAPISessionChildren(deps.Annotations, manager, deps.Worktrees))
+		} else {
+			opts = append(opts, extensionpkg.WithHostAPISessionChildren(deps.Annotations, manager, nil))
+		}
 	}
 	if deps.ViewPatches != nil {
 		opts = append(opts, extensionpkg.WithHostAPIViewPatchPublisher(deps.ViewPatches))

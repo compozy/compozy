@@ -87,6 +87,8 @@ var consentByHostAPIMethod = map[string]string{
 	"observe/health":             "observe.read",
 	"sessions/verdict":           permissionSessionVerdict,
 	"sessions/usage":             permissionSessionRead,
+	"sessions/children/create":   permissionSessionWrite,
+	"sessions/annotate":          permissionSessionWrite,
 	"sessions/create":            permissionSessionWrite,
 	"sessions/events":            permissionSessionRead,
 	"sessions/health/get":        permissionSessionRead,

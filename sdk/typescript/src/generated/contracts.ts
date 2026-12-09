@@ -41,7 +41,9 @@ export type HostAPIMethod =
   | "resources/get"
   | "resources/list"
   | "resources/snapshot"
+  | "sessions/annotate"
   | "sessions/archive"
+  | "sessions/children/create"
   | "sessions/create"
   | "sessions/events"
   | "sessions/health/get"
@@ -4426,14 +4428,102 @@ export interface SessionUsage {
   turn_count: number;
 }
 
+export interface SessionAnnotationPayload {
+  namespace: string;
+  key: string;
+  kind: string;
+  name: string;
+  fold: boolean;
+}
+
+export interface SessionsAnnotateParams {
+  invocation_id: string;
+  annotation?: SessionAnnotationPayload;
+  clear?: boolean;
+  expect_key: string | null;
+}
+
+export interface SessionsAnnotateResult {
+  session_id: string;
+  annotation: SessionAnnotationPayload | null;
+}
+
+export interface SessionAnnotationPending {
+  questions: number;
+  approvals: number;
+}
+
+export interface AnnotatedSessionSummary {
+  id: string;
+  name?: string;
+  agent: string;
+  runtime: SessionRuntimePayload;
+  workspace?: string;
+  state: State;
+  archived_at?: ISODateTime;
+  created_at: ISODateTime;
+  annotation: SessionAnnotationPayload;
+  activity: string;
+  archived: boolean;
+  released: boolean;
+  pending: SessionAnnotationPending;
+}
+
+export interface SessionsAnnotatedListResult {
+  sessions: AnnotatedSessionSummary[];
+  complete: boolean;
+  next_cursor?: string;
+}
+
+export interface SessionChildWorktree {
+  id: string;
+  name: string;
+  branch: string;
+  base: string;
+}
+
+export interface SessionsChildCreateParams {
+  invocation_id: string;
+  agent: string;
+  name?: string;
+  runtime?: PromptRuntimeSelectionPayload;
+  worktree?: SessionChildWorktree;
+  annotation: SessionAnnotationPayload;
+  grant_own_tools?: boolean;
+}
+
+export interface SessionChildWorktreeInfo {
+  id: string;
+  path: string;
+  branch: string;
+  base_commit: string;
+}
+
+export interface SessionsChildCreateResult {
+  session_id: string;
+  created: boolean;
+  parent_session_id: string;
+  worktree?: SessionChildWorktreeInfo;
+  uncommitted_in_caller: number;
+  grant?: string;
+}
+
 export interface SessionsCreateParams {
   agent: string;
   workspace?: string;
 }
 
+export interface SessionAnnotationFilter {
+  namespace: string;
+  key?: string;
+}
+
 export interface SessionsListParams {
   workspace?: string;
   archive?: string;
+  annotation?: SessionAnnotationFilter;
+  cursor?: string;
+  limit?: number;
 }
 
 export type PromptWait = "turn" | "admission";
@@ -7243,11 +7333,19 @@ export interface HookPatchByEvent {
 export interface HostAPIMethodMap {
   "sessions/list": {
     params: SessionsListParams | undefined;
-    result: SessionSummary[];
+    result: SessionSummary[] | SessionsAnnotatedListResult;
   };
   "sessions/create": {
     params: SessionsCreateParams;
     result: SessionCreateResult;
+  };
+  "sessions/children/create": {
+    params: SessionsChildCreateParams;
+    result: SessionsChildCreateResult;
+  };
+  "sessions/annotate": {
+    params: SessionsAnnotateParams;
+    result: SessionsAnnotateResult;
   };
   "sessions/prompt": {
     params: SessionsPromptParams;

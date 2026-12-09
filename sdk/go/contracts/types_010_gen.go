@@ -2,7 +2,17 @@
 
 package contracts
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+type HeartbeatSourceKind struct {
+	Kind         string          `json:"kind"`
+	Title        string          `json:"title"`
+	Description  string          `json:"description,omitempty"`
+	ParamsSchema json.RawMessage `json:"params_schema,omitempty"`
+}
 
 type HeartbeatStatusRequest struct {
 	WorkspaceID             string `json:"workspace_id,omitempty"`
@@ -177,10 +187,4 @@ type InitializeCapabilities struct {
 	GrantedPermissions    []HostAPIMethod `json:"granted_permissions"`
 	GrantedResourceKinds  []string        `json:"granted_resource_kinds"`
 	GrantedResourceScopes []string        `json:"granted_resource_scopes"`
-}
-
-type InitializeExtension struct {
-	Name       string `json:"name"`
-	Version    string `json:"version"`
-	SourceTier string `json:"source_tier"`
 }

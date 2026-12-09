@@ -178,6 +178,19 @@ without deleting history. Only stopped sessions can be archived. `sessions/list`
 rows by default and accepts `archive` as `exclude`, `only`, or `include`. Archived sessions remain
 available through direct read methods, but must be unarchived before a prompt or resume operation.
 
+### Extension-owned child sessions
+
+Declare `sessions/children/create` and call it with the active tool invocation ID. The host uses
+the invocation's session as the child parent. Supply your extension name as the annotation
+namespace and reuse the same annotation tuple and creation intent on retries. A parent with an
+enforced session policy, spawn budget, or instance ceiling cannot use this method. For a separate
+checkout, reuse the same worktree ID and pass `base: "caller_head"` to pin the caller's commit.
+
+Use `sessions/annotate` with the invocation ID and `expect_key` to update the caller's annotation.
+Read your extension's annotations through `sessions/list` with `annotation: { namespace, key? }`
+in the matching workspace. Follow `next_cursor` until `complete` is true. Pass `archive: "include"`
+if the reader needs archived sessions.
+
 ### Session conversation excerpt
 
 Declare `sessions/read` and pass one explicit `session_id` with `workspace_id`. An extension

@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+type ExtensionProvideToolsResponse struct {
+	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
+}
+
 type ExtensionToolCallRequest struct {
 	ToolID           ToolID                       `json:"tool_id"`
 	Handler          string                       `json:"handler"`
@@ -200,10 +204,4 @@ type ForgeStatusResponse struct {
 	Merged             *bool         `json:"merged,omitempty"`
 	FetchedAt          time.Time     `json:"fetched_at"`
 	Cause              string        `json:"cause,omitempty"`
-}
-
-type FormBody struct {
-	Fields   []FormField `json:"fields"`
-	Submit   *RowAction  `json:"submit,omitempty"`
-	OnSubmit string      `json:"on_submit,omitempty"`
 }

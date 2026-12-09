@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+type ContextPostCompactPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
 type ContextPostCompactPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -271,9 +275,4 @@ type DescribeProfile struct {
 	Emoji       string                      `json:"emoji,omitempty"`
 	Defaults    DescribeProfileDefaults     `json:"defaults,omitzero"`
 	Credentials []DescribeProfileCredential `json:"credentials,omitempty"`
-}
-
-type DescribeProfileCredential struct {
-	Provider string `json:"provider"`
-	Slot     string `json:"slot"`
 }

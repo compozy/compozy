@@ -5,6 +5,8 @@ package protocol
 const (
 	HostAPIMethodSessionsList             HostAPIMethod = "sessions/list"
 	HostAPIMethodSessionsCreate           HostAPIMethod = "sessions/create"
+	HostAPIMethodSessionsChildCreate      HostAPIMethod = "sessions/children/create"
+	HostAPIMethodSessionsAnnotate         HostAPIMethod = "sessions/annotate"
 	HostAPIMethodSessionsPrompt           HostAPIMethod = "sessions/prompt"
 	HostAPIMethodSessionsPromptStatus     HostAPIMethod = "sessions/prompt/status"
 	HostAPIMethodSessionsRuntimeSet       HostAPIMethod = "sessions/runtime/set"
@@ -88,6 +90,8 @@ const (
 var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodSessionsList,
 	HostAPIMethodSessionsCreate,
+	HostAPIMethodSessionsChildCreate,
+	HostAPIMethodSessionsAnnotate,
 	HostAPIMethodSessionsPrompt,
 	HostAPIMethodSessionsPromptStatus,
 	HostAPIMethodSessionsRuntimeSet,

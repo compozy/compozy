@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+type MetaField struct {
+	Label    string            `json:"label"`
+	Value    string            `json:"value"`
+	Requires map[string]string `json:"requires,omitempty"`
+	Fallback string            `json:"fallback,omitempty"`
+}
+
 type ModelCatalogCostPayload struct {
 	InputPerMillion      *float64 `json:"input_per_million,omitempty"`
 	OutputPerMillion     *float64 `json:"output_per_million,omitempty"`
@@ -183,9 +190,4 @@ type PatchOp struct {
 	Op    string          `json:"op"`
 	Path  string          `json:"path"`
 	Value json.RawMessage `json:"value,omitempty"`
-}
-
-type PayloadBase struct {
-	Event     HookEvent `json:"event"`
-	Timestamp time.Time `json:"timestamp"`
 }

@@ -4,6 +4,15 @@ package contracts
 
 import "time"
 
+type AutomationJobsParams struct {
+	Scope       Scope  `json:"scope,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Enabled     *bool  `json:"enabled,omitempty"`
+	Query       string `json:"q,omitempty"`
+	Cursor      string `json:"cursor,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
+}
+
 type AutomationJobsResult struct {
 	Jobs []Job                    `json:"jobs"`
 	Page CountedCursorPagePayload `json:"page"`
@@ -190,5 +199,3 @@ type BlockedReason struct {
 	BlockID          string        `json:"block_id,omitempty"`
 	DependsOnTaskIDs []string      `json:"depends_on_task_ids,omitempty"`
 }
-
-type BlockedSource string

@@ -11,6 +11,8 @@ func TestAllHostAPIMethodsReturnsCanonicalWireOrder(t *testing.T) {
 		want := []HostAPIMethod{
 			HostAPIMethodSessionsList,
 			HostAPIMethodSessionsCreate,
+			HostAPIMethodSessionsChildCreate,
+			HostAPIMethodSessionsAnnotate,
 			HostAPIMethodSessionsPrompt,
 			HostAPIMethodSessionsPromptStatus,
 			HostAPIMethodSessionsRuntimeSet,

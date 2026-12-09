@@ -1,0 +1,255 @@
+package extensionpkg
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/maphash"
+	"math"
+	"strings"
+	"time"
+
+	apicontract "github.com/compozy/compozy/internal/api/contract"
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+const childCheckoutUndoTimeout = 30 * time.Second
+
+var childWorkspaceHashSeed = maphash.MakeSeed()
+
+type childCreationIntent struct {
+	ParentID     string `json:"parent_session_id"`
+	Agent        string `json:"agent"`
+	WorktreeID   string `json:"worktree_id,omitempty"`
+	WorktreeName string `json:"worktree_name,omitempty"`
+}
+
+type childCreationReceipt struct {
+	Intent childCreationIntent                         `json:"intent"`
+	Result extensioncontract.SessionsChildCreateResult `json:"result"`
+}
+
+func (h *HostAPIHandler) handleSessionsChildCreate(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params extensioncontract.SessionsChildCreateParams
+	if err := decodeHostAPIParams(raw, &params); err != nil {
+		return nil, err
+	}
+	if err := normalizeChildCreateParams(&params); err != nil {
+		return nil, invalidParamsRPCError(err)
+	}
+	parent, err := h.invocationSession(ctx, params.InvocationID)
+	if err != nil {
+		return nil, err
+	}
+	if parent.WorkspaceID == "" {
+		return nil, invalidParamsRPCError(errors.New("the parent must belong to a workspace"))
+	}
+	if h.children.manager == nil || h.children.store == nil {
+		return nil, unavailableRPCError(errors.New("child session service is not configured"))
+	}
+	if err := h.checkChildParent(ctx, parent); err != nil {
+		return nil, err
+	}
+	annotation, err := ownedSessionAnnotation(ctx, &params.Annotation)
+	if err != nil {
+		return nil, err
+	}
+	hash := maphash.String(childWorkspaceHashSeed, parent.WorkspaceID)
+	lock := &h.childCreateMu[hash%uint64(len(h.childCreateMu))]
+	lock.Lock()
+	defer lock.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return h.createOrReplayChild(ctx, &params, parent, annotation)
+}
+
+func normalizeChildCreateParams(params *extensioncontract.SessionsChildCreateParams) error {
+	params.Agent = strings.TrimSpace(params.Agent)
+	params.Name = strings.TrimSpace(params.Name)
+	if params.Agent == "" {
+		return errors.New("agent is required")
+	}
+	if params.Worktree == nil {
+		return nil
+	}
+	wt := params.Worktree
+	wt.ID, wt.Name = strings.TrimSpace(wt.ID), strings.TrimSpace(wt.Name)
+	wt.Branch, wt.Base = strings.TrimSpace(wt.Branch), strings.TrimSpace(wt.Base)
+	if wt.Name == "" || wt.Branch == "" || wt.Base == "" {
+		return errors.New("worktree name, branch, and base are required")
+	}
+	return worktree.ValidateChildWorktreeID(wt.ID)
+}
+
+func (h *HostAPIHandler) createOrReplayChild(
+	ctx context.Context, params *extensioncontract.SessionsChildCreateParams,
+	parent *session.Info, annotation *store.SessionAnnotation,
+) (any, error) {
+	intent := childCreationIntent{ParentID: parent.ID, Agent: params.Agent}
+	if params.Worktree != nil {
+		intent.WorktreeID, intent.WorktreeName = params.Worktree.ID, params.Worktree.Name
+	}
+	existing, err := h.replayChildCreation(ctx, parent.WorkspaceID, annotation, intent)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return *existing, nil
+	}
+
+	manager, ok := h.sessions.(hostAPISessionAcceptanceManager)
+	if !ok {
+		return nil, unavailableRPCError(errors.New("session manager does not support durable acceptance"))
+	}
+	opts := session.CreateOpts{
+		Origin: workspaceaccess.Origin{Kind: workspaceaccess.ActorExtension, ID: annotation.Namespace},
+		Name:   params.Name, AgentName: params.Agent, ProfileID: hostAPIProfileID(ctx),
+		Workspace: parent.WorkspaceID, Worktree: parent.WorktreeID, Type: session.SessionTypeUser,
+		Lineage: &store.SessionLineage{ParentSessionID: parent.ID, Kind: store.LineageKindProvenance},
+	}
+	if runtime := apicontract.PromptRuntimeSelectionFromPayload(params.Runtime); runtime != nil {
+		opts.Provider, opts.Model, opts.ReasoningEffort = runtime.Provider, runtime.Model, runtime.ReasoningEffort
+		opts.Speed, opts.ACPOptions = runtime.Speed, runtime.ACPOptions
+		if err := h.children.manager.ValidateChildRuntime(ctx, &opts); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, childSessionRPCError(HostAPIUnavailableCode, "runtime_unavailable",
+				"The requested child runtime is unavailable")
+		}
+	}
+	return h.acceptChild(ctx, params, parent, annotation, intent, &opts, manager)
+}
+
+func (h *HostAPIHandler) replayChildCreation(
+	ctx context.Context, workspaceID string, annotation *store.SessionAnnotation, intent childCreationIntent,
+) (*extensioncontract.SessionsChildCreateResult, error) {
+	rows, err := h.children.store.ListSessions(ctx, store.SessionListQuery{
+		WorkspaceID: workspaceID, ReadScope: store.ReadScope{ProfileID: hostAPIProfileID(ctx)},
+		Archive: store.SessionArchiveInclude, Limit: math.MaxInt,
+		AnnotationFilter: &store.SessionAnnotationFilter{Namespace: annotation.Namespace, Key: annotation.Key},
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.Annotation == nil || row.Annotation.Name != annotation.Name || row.WorkspaceID != workspaceID {
+			continue
+		}
+		var receipt childCreationReceipt
+		if row.AnnotationIntent == "" {
+			return nil, annotationConflictRPCError()
+		}
+		if err := json.Unmarshal([]byte(row.AnnotationIntent), &receipt); err != nil {
+			return nil, fmt.Errorf("extension: decode child creation receipt: %w", err)
+		}
+		if receipt.Intent != intent {
+			return nil, annotationConflictRPCError()
+		}
+		receipt.Result.SessionID = row.ID
+		return &receipt.Result, nil
+	}
+	return nil, nil
+}
+
+func (h *HostAPIHandler) acceptChild(
+	ctx context.Context, params *extensioncontract.SessionsChildCreateParams, parent *session.Info,
+	annotation *store.SessionAnnotation, intent childCreationIntent, opts *session.CreateOpts,
+	manager hostAPISessionAcceptanceManager,
+) (_ any, err error) {
+	result, checkout, undo, err := h.prepareChildCheckout(ctx, parent, params.Worktree)
+	if err != nil {
+		return nil, err
+	}
+	if undo {
+		defer func() {
+			if err != nil {
+				err = h.undoFailedChildCheckout(ctx, checkout, err)
+			}
+		}()
+	}
+	if checkout != nil {
+		opts.Worktree = checkout.ID
+	}
+	if params.GrantOwnTools {
+		// The session tool grant slice owns delegated consent.
+		result.Grant = "skipped"
+	}
+	raw, err := json.Marshal(childCreationReceipt{Intent: intent, Result: result})
+	if err != nil {
+		return nil, fmt.Errorf("extension: encode child creation receipt: %w", err)
+	}
+	info, err := manager.CreateAccepted(ctx, &session.CreateAcceptedOpts{
+		Session: *opts, Annotation: annotation, AnnotationIntent: string(raw),
+	})
+	if errors.Is(err, store.ErrSessionAnnotationConflict) {
+		return nil, annotationConflictRPCError()
+	}
+	if err != nil {
+		return nil, err
+	}
+	result.SessionID, result.Created = info.ID, true
+	return result, nil
+}
+
+func (h *HostAPIHandler) prepareChildCheckout(
+	ctx context.Context, parent *session.Info, request *extensioncontract.SessionChildWorktree,
+) (result extensioncontract.SessionsChildCreateResult, checkout *worktree.Worktree, created bool, err error) {
+	result.ParentSessionID = parent.ID
+	path := parent.Workspace
+	if request == nil && parent.WorktreeID == "" {
+		return result, nil, false, nil
+	}
+	if h.children.worktrees == nil {
+		return result, nil, false, unavailableRPCError(errors.New("worktree service is not configured"))
+	}
+	if parent.WorktreeID != "" {
+		checkout, err = h.children.worktrees.Get(ctx, parent.WorkspaceID, parent.WorktreeID)
+		if err != nil {
+			return result, nil, false, err
+		}
+		path = checkout.Path
+	}
+	if request != nil {
+		checkout, created, result.UncommittedInCaller, err = h.provisionChildCheckout(ctx, parent.WorkspaceID, path, request)
+		if err != nil {
+			return result, nil, false, err
+		}
+	}
+	result.Worktree = &extensioncontract.SessionChildWorktreeInfo{
+		ID: checkout.ID, Path: checkout.Path, Branch: checkout.Branch, BaseCommit: checkout.CreatedHead,
+	}
+	return result, checkout, created, nil
+}
+
+func (h *HostAPIHandler) provisionChildCheckout(
+	ctx context.Context, workspaceID, path string, request *extensioncontract.SessionChildWorktree,
+) (*worktree.Worktree, bool, int, error) {
+	base, changed, err := h.children.worktrees.ChildCheckoutBase(ctx, path, request.Base)
+	if errors.Is(err, worktree.ErrWorkspaceNotGitBacked) {
+		err = childSessionRPCError(HostAPIInvalidParamsCode, "workspace_not_git_backed",
+			"Use a shared checkout in a workspace without Git")
+	}
+	if err != nil {
+		return nil, false, 0, err
+	}
+	checkout, created, err := h.children.worktrees.CreateOrAdoptChild(ctx, workspaceID, worktree.CreateOptions{
+		ID: request.ID, Name: request.Name, Branch: request.Branch, BaseRef: base, ProfileID: hostAPIProfileID(ctx),
+	})
+	return checkout, created, changed, err
+}
+
+func (h *HostAPIHandler) undoFailedChildCheckout(ctx context.Context, checkout *worktree.Worktree, cause error) error {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), childCheckoutUndoTimeout)
+	defer cancel()
+	if err := h.children.worktrees.UndoChildCreation(cleanupCtx, checkout); err != nil {
+		return errors.Join(cause, fmt.Errorf("extension: undo child checkout %q: %w", checkout.ID, err))
+	}
+	return cause
+}

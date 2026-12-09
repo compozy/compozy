@@ -46,6 +46,11 @@ import type {
   SessionSummary,
   SkillSummary,
   SkillsListParams,
+  SessionsAnnotatedListResult,
+  SessionsAnnotateParams,
+  SessionsAnnotateResult,
+  SessionsChildCreateParams,
+  SessionsChildCreateResult,
   SessionsCreateParams,
   SessionsListParams,
   SessionsPromptParams,
@@ -80,7 +85,14 @@ export class HostAPI {
   private readonly isReady: () => boolean;
 
   public readonly sessions: {
-    list: (params?: SessionsListParams) => Promise<SessionSummary[]>;
+    list: (
+      params?: Omit<SessionsListParams, "annotation" | "cursor" | "limit">
+    ) => Promise<SessionSummary[]>;
+    listAnnotated: (
+      params: SessionsListParams & Required<Pick<SessionsListParams, "annotation">>
+    ) => Promise<SessionsAnnotatedListResult>;
+    createChild: (params: SessionsChildCreateParams) => Promise<SessionsChildCreateResult>;
+    annotate: (params: SessionsAnnotateParams) => Promise<SessionsAnnotateResult>;
     create: (params: SessionsCreateParams) => Promise<SessionCreateResult>;
     prompt: (params: SessionsPromptParams) => Promise<SessionPromptResult>;
     promptStatus: (params: SessionPromptStatusParams) => Promise<SessionPromptStatusResult>;
@@ -140,7 +152,22 @@ export class HostAPI {
     this.isReady = options.isReady ?? (() => true);
 
     this.sessions = {
-      list: async params => await this.request("sessions/list", params),
+      list: async params => {
+        const result = await this.request("sessions/list", params);
+        if (!Array.isArray(result)) {
+          throw new InvalidParamsError("Expected an unfiltered session list");
+        }
+        return result;
+      },
+      listAnnotated: async params => {
+        const result = await this.request("sessions/list", params);
+        if (Array.isArray(result)) {
+          throw new InvalidParamsError("Expected an annotated session page");
+        }
+        return result;
+      },
+      createChild: async params => await this.request("sessions/children/create", params),
+      annotate: async params => await this.request("sessions/annotate", params),
       create: async params => await this.request("sessions/create", params),
       prompt: async params => await this.request("sessions/prompt", params),
       promptStatus: async params => await this.request("sessions/prompt/status", params),

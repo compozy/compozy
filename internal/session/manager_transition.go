@@ -33,6 +33,12 @@ func (m *Manager) persistSessionLifecycleState(ctx context.Context, session *Ses
 }
 
 func (m *Manager) persistSessionLifecycleStateLocked(ctx context.Context, session *Session, register bool) error {
+	return m.persistSessionLifecycleStateWithAnnotation(ctx, session, register, nil, "")
+}
+
+func (m *Manager) persistSessionLifecycleStateWithAnnotation(
+	ctx context.Context, session *Session, register bool, annotation *store.SessionAnnotation, intent string,
+) error {
 	if err := m.writeMeta(session); err != nil {
 		return err
 	}
@@ -47,13 +53,21 @@ func (m *Manager) persistSessionLifecycleStateLocked(ctx context.Context, sessio
 		}
 		meta := session.Meta()
 		if identity := creationIdentityFromMeta(&meta); identity != nil && m.creationStore != nil {
-			if err := m.registerSessionCreation(ctx, info, &meta, *identity); err != nil {
+			if err := m.registerAnnotatedSessionCreation(ctx, info, &meta, *identity, annotation, intent); err != nil {
 				return err
 			}
-			return m.finishSessionCatalogPersistence(ctx, session)
+		} else {
+			row := sessionCatalogInfoFromRuntime(info)
+			row.Annotation, row.AnnotationIntent = annotation, intent
+			if err := m.sessionCatalog.RegisterSession(ctx, &row); err != nil {
+				return fmt.Errorf("session: register catalog state for %q: %w", session.ID, err)
+			}
 		}
-		if err := m.sessionCatalog.RegisterSession(ctx, new(sessionCatalogInfoFromRuntime(info))); err != nil {
-			return fmt.Errorf("session: register catalog state for %q: %w", session.ID, err)
+		if annotation != nil {
+			// Initial registration is the durable creation receipt. The normal
+			// activation path hydrates attention after this row is committed.
+			m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
+			return nil
 		}
 		return m.finishSessionCatalogPersistence(ctx, session)
 	}
@@ -149,6 +163,13 @@ func (m *Manager) registerSessionCreation(
 	meta *store.SessionMeta,
 	identity store.SessionCreationIdentity,
 ) error {
+	return m.registerAnnotatedSessionCreation(ctx, info, meta, identity, nil, "")
+}
+
+func (m *Manager) registerAnnotatedSessionCreation(
+	ctx context.Context, info *Info, meta *store.SessionMeta, identity store.SessionCreationIdentity,
+	annotation *store.SessionAnnotation, intent string,
+) error {
 	if meta == nil {
 		return errors.New("session: creation metadata is required")
 	}
@@ -162,11 +183,9 @@ func (m *Manager) registerSessionCreation(
 	if profileRef != identity.CreationProfileRef {
 		return fmt.Errorf("session: creation profile ref changed for %q", meta.ID)
 	}
-	if _, err := m.creationStore.RegisterSessionWithCreationIdentity(
-		ctx,
-		new(sessionCatalogInfoFromRuntime(info)),
-		identity,
-	); err != nil {
+	row := sessionCatalogInfoFromRuntime(info)
+	row.Annotation, row.AnnotationIntent = annotation, intent
+	if _, err := m.creationStore.RegisterSessionWithCreationIdentity(ctx, &row, identity); err != nil {
 		return fmt.Errorf("session: register creation identity for %q: %w", meta.ID, err)
 	}
 	return nil

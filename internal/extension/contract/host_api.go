@@ -22,10 +22,11 @@ type NamedType struct {
 
 // HostAPIMethodSpec describes one Host API request/response contract.
 type HostAPIMethodSpec struct {
-	Method         HostAPIMethod
-	Params         NamedType
-	Result         NamedType
-	OptionalParams bool
+	Method          HostAPIMethod
+	Params          NamedType
+	Result          NamedType
+	AlternateResult NamedType
+	OptionalParams  bool
 }
 
 // EmptyResult is the empty JSON-RPC result for methods without payloads.
@@ -59,8 +60,11 @@ type LoopsUsageResult struct {
 
 // SessionsListParams filters visible sessions.
 type SessionsListParams struct {
-	Workspace string `json:"workspace,omitempty"`
-	Archive   string `json:"archive,omitempty"`
+	Workspace  string                   `json:"workspace,omitempty"`
+	Archive    string                   `json:"archive,omitempty"`
+	Annotation *SessionAnnotationFilter `json:"annotation,omitempty"`
+	Cursor     string                   `json:"cursor,omitempty"`
+	Limit      int                      `json:"limit,omitempty"`
 }
 
 // SessionsCreateParams starts a new session.
