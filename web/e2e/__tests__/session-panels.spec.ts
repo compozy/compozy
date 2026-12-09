@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +11,7 @@ import type { Locator, Page } from "@playwright/test";
 import { reloadDaemonServedPage } from "../fixtures/navigation";
 import type { BrowserRuntime, RuntimePaths, WorkspacePayload } from "../fixtures/runtime";
 import { runBrowserRuntimeCLIJSON } from "../fixtures/scenario-contracts";
+import { sessionClarifySelectors } from "../fixtures/selectors";
 import { seedSessionsBoard } from "../fixtures/sessions-board";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
@@ -199,10 +201,15 @@ async function seedBranchRepository(root: string) {
 }
 
 /** A live session: seeded catalog rows have no by-id read, so a window cannot show them. */
-async function createLiveSession(runtime: BrowserRuntime, workspaceId: string): Promise<string> {
+async function createLiveSession(
+  runtime: BrowserRuntime,
+  workspaceId: string,
+  agent = agentName,
+  name = "Panel lead"
+): Promise<string> {
   const { session } = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
     method: "POST",
-    body: JSON.stringify({ agent_name: agentName, name: "Panel lead", workspace: workspaceId }),
+    body: JSON.stringify({ agent_name: agent, name, workspace: workspaceId }),
   });
   await expect
     .poll(async () => {
@@ -264,7 +271,8 @@ async function openSessionWindow(
   runtime: BrowserRuntime,
   workspaceId: string,
   sessionId: string,
-  windowId: string
+  windowId: string,
+  agent = agentName
 ): Promise<Locator> {
   const base = `/api/workspaces/${encodeURIComponent(workspaceId)}/window-manager`;
   const snapshot = await runtime.requestJSON<{ revision: number }>(base);
@@ -282,7 +290,7 @@ async function openSessionWindow(
           app: "session",
           instance_key: sessionId,
           route: {
-            pathname: `/agents/${encodeURIComponent(agentName)}/sessions/${encodeURIComponent(sessionId)}`,
+            pathname: `/agents/${encodeURIComponent(agent)}/sessions/${encodeURIComponent(sessionId)}`,
             search: {},
           },
           desktop_id: "desktop-default",
@@ -505,4 +513,226 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+// Invariant: the bundled Swarm panel walks a scripted swarm end to end in the lead's window
+// (E2E-002). The panel opens once on Overview. A member question shows as "needs you" on the
+// toggle, the header and the List row, and the operator answers it in Overview. An operator
+// message wakes the mentioned member. Pause, Resume, Stop turn and Retire run from the panel.
+// A closed panel stays closed when later swarm events arrive.
+// Owner: session window right region + the bundled swarm extension against a real daemon and
+// scripted acpmock agents. Block rendering is owned by the Vitest suites, swarm rules by the Go
+// suites, and the native question path by the clarify suites.
+test.describe("swarm panel journey", () => {
+  const swarmFixturePath = path.join(
+    repoRoot,
+    "internal/testutil/acpmock/testdata/browser_swarm_panel_fixture.json"
+  );
+  const leadAgent = "swarm-e2e-lead";
+  const memberAgent = "swarm-e2e-member";
+  const objective = "Ship the API v2 endpoints";
+  const swarmPanelId = "ext.swarm.swarm";
+  const swarmTitle = "Swarm";
+
+  test.use({
+    runtimeOptions: {
+      seed: {
+        mockAgents: [
+          { fixturePath: swarmFixturePath, fixtureAgent: leadAgent },
+          { fixturePath: swarmFixturePath, fixtureAgent: memberAgent },
+        ],
+      },
+    },
+  });
+
+  /** One prompt through the public session API. The response streams until the turn ends. */
+  async function promptSession(
+    runtime: BrowserRuntime,
+    workspaceId: string,
+    sessionId: string,
+    message: string
+  ) {
+    const response = await fetch(
+      runtime.url(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}/prompt`
+      ),
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ idempotency_key: randomUUID(), message, message_id: randomUUID() }),
+      }
+    );
+    if (!response.ok) {
+      throw new Error(`prompt failed with ${response.status}: ${await response.text()}`);
+    }
+    await response.text();
+  }
+
+  /** The panel tree as the daemon reads it for one tab, as text. */
+  async function readPanelTab(
+    runtime: BrowserRuntime,
+    workspaceId: string,
+    sessionId: string,
+    tab: string
+  ): Promise<string> {
+    const read = await runtime.requestJSON<unknown>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}/panels/${swarmPanelId}?tab=${tab}`
+    );
+    return JSON.stringify(read);
+  }
+
+  function panelTab(slot: Locator, name: string): Locator {
+    return slot
+      .getByRole("tablist", { name: `${swarmTitle} views` })
+      .getByRole("tab", { name: new RegExp(`^${name}`) });
+  }
+
+  function headerMetric(slot: Locator, label: string): Locator {
+    return slot
+      .locator('[data-slot="panel-header-block"] dl > div', { hasText: label })
+      .locator("dd");
+  }
+
+  /** A Members group by its heading. Open groups show a static heading, folded groups a button. */
+  function memberGroup(slot: Locator, title: string): Locator {
+    return slot.locator('[data-slot="panel-list-group"]', { hasText: new RegExp(`^${title}`) });
+  }
+
+  test("E2E-002: a scripted swarm runs from the Swarm panel: needs-you answer, operator message, pause, stop turn and retire", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(600_000);
+    const workspace = await resolveWorkspace(runtime);
+    const leadId = await createLiveSession(runtime, workspace.id, leadAgent, "Swarm lead");
+    await expect
+      .poll(
+        async () =>
+          (await runtime.requestJSON<{ extension: { state: string } }>("/api/extensions/swarm"))
+            .extension.state,
+        { timeout: 60_000 }
+      )
+      .toBe("active");
+
+    await reloadDaemonServedPage(page, runtime, "/", { readyTestId: "os-desktop" });
+    await ensureProjectWorkspace(page, runtime);
+    const lead = await openSessionWindow(
+      page,
+      runtime,
+      workspace.id,
+      leadId,
+      "e2e-swarm-lead",
+      leadAgent
+    );
+    const toggle = lead.getByTestId(`session-panel-toggle-${swarmPanelId}`);
+    const slot = lead.getByTestId("session-extension-panel-slot");
+    const leadThread = lead
+      .getByTestId("session-sidebar")
+      .getByTestId(`session-sidebar-thread-${leadId}`);
+
+    await test.step("/swarm opens the Swarm panel once on Overview", async () => {
+      await promptSession(runtime, workspace.id, leadId, `/swarm ${objective}`);
+      await expect(slot).toHaveAttribute("data-panel", swarmPanelId, { timeout: 60_000 });
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      await expect(panelTab(slot, "Overview")).toHaveAttribute("aria-selected", "true");
+      await expect(slot.locator('[data-slot="panel-header-block"]')).toContainText(objective);
+    });
+
+    const ask = slot.locator('[data-testid^="panel-attention-ask-"]');
+    await test.step("a member question shows as 1 needs you on the toggle, header and List row", async () => {
+      await expect(ask).toHaveCount(1, { timeout: 60_000 });
+      await expect(ask).toContainText("Which API version should api target?");
+      await expect(toggle).toHaveAccessibleName(`${swarmTitle}, 1, needs you`, {
+        timeout: 30_000,
+      });
+      await expect(headerMetric(slot, "Needs you")).toHaveText("1");
+      await expect(leadThread).toContainText("1 needs you");
+      await browserArtifacts.captureScreenshot("swarm-panel-needs-you", page);
+    });
+
+    await test.step("answering in Overview clears the count", async () => {
+      await sessionClarifySelectors(ask).choice(1).click();
+      await expect(ask).toHaveCount(0);
+      await expect(slot.getByText("Nothing needs your input right now.")).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(headerMetric(slot, "Needs you")).toHaveText("0");
+      await expect(toggle).toHaveAccessibleName(swarmTitle, { timeout: 30_000 });
+      await expect(leadThread).not.toContainText("needs you");
+    });
+
+    await test.step("an operator message wakes api", async () => {
+      await panelTab(slot, "Messages").click();
+      const composer = slot.getByRole("textbox", { name: "Write a message" });
+      await composer.fill("@api use v2");
+      await slot.getByRole("button", { name: "Send", exact: true }).click();
+      const message = slot.locator('[data-slot="panel-feed-item"]', { hasText: "use v2" });
+      await expect(message).toBeVisible({ timeout: 30_000 });
+      await expect(message.getByRole("button", { name: "operator", exact: true })).toBeVisible();
+      await panelTab(slot, "Members").click();
+      await expect(memberGroup(slot, "Working").getByTestId("panel-list-row-api")).toBeVisible({
+        timeout: 60_000,
+      });
+      await browserArtifacts.captureScreenshot("swarm-panel-member-woken", page);
+    });
+
+    await test.step("Pause, then Resume from the header", async () => {
+      await panelTab(slot, "Overview").click();
+      // The header always lists a Working metric, so the check reads the state word itself.
+      const paused = slot
+        .locator('[data-slot="panel-header-block"]')
+        .getByText("Paused", { exact: true });
+      await slot.getByRole("button", { name: "Pause swarm" }).click();
+      await expect(paused).toBeVisible({ timeout: 30_000 });
+      await slot.getByRole("button", { name: "Resume swarm" }).click();
+      await expect(slot.getByRole("button", { name: "Pause swarm" })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(paused).toHaveCount(0);
+    });
+
+    await test.step("Members: Stop turn on api, then Retire api", async () => {
+      await panelTab(slot, "Members").click();
+      const row = slot.getByTestId("panel-list-row-api");
+      await row.getByRole("button", { name: "More actions for api" }).click();
+      await page.getByRole("menuitem", { name: "Stop turn" }).click();
+      const stop = page.getByRole("dialog", { name: "Stop api's turn?" });
+      await stop.getByRole("button", { name: "Stop turn" }).click();
+      await expect(stop).toHaveCount(0);
+      await expect(memberGroup(slot, "Standing by").getByTestId("panel-list-row-api")).toBeVisible({
+        timeout: 60_000,
+      });
+
+      await row.getByRole("button", { name: "More actions for api" }).click();
+      await page.getByRole("menuitem", { name: "Retire" }).click();
+      const retire = page.getByRole("dialog", { name: "Retire api?" });
+      await retire.getByRole("button", { name: "Retire", exact: true }).click();
+      await expect(retire).toHaveCount(0);
+      const previous = memberGroup(slot, "Previous members");
+      await expect(previous).toBeVisible({ timeout: 60_000 });
+      await previous.getByRole("button", { name: /^Previous members/ }).click();
+      await expect(previous.getByTestId("panel-list-row-api")).toBeVisible();
+      await browserArtifacts.captureScreenshot("swarm-panel-previous-members", page);
+    });
+
+    await test.step("a closed panel stays closed when later events arrive", async () => {
+      await toggle.click();
+      await expect(slot).toHaveCount(0);
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
+      await promptSession(runtime, workspace.id, leadId, "Post the lead check-in");
+      await expect
+        .poll(() => readPanelTab(runtime, workspace.id, leadId, "messages"), { timeout: 60_000 })
+        .toContain("Lead check-in after api retired");
+      // The window reads the panel list again on an interval; let one read land after the event.
+      await page.waitForResponse(
+        response =>
+          response.request().method() === "GET" &&
+          response.url().includes(`/sessions/${encodeURIComponent(leadId)}/panels`),
+        { timeout: 30_000 }
+      );
+      await expect(slot).toHaveCount(0);
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    });
+  });
 });

@@ -40,8 +40,8 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    the command disappears. Re-enable the extension, verify the same swarm
    and feed, and send a fresh mention. Repeat the preservation check after
    a daemon restart.
-7. With the default stall interval lowered to one minute before creating a
-   new swarm, leave the lead and members standing by. Verify one lead notice
+7. Set `stall_minutes` to 1 with `ext__swarm__settings` before you create a
+   new swarm. Leave the lead and members standing by. Verify one lead notice
    after one quiet interval, then verify `stalled: true` after another. Start a
    member turn and verify the flag clears.
 
@@ -87,4 +87,7 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     Verify the single capture has no Compare control. Open **Full size**,
     step to the earlier image, and follow its message number into **Messages**.
 
-S26 owns the integrated walk and evidence.
+S26 owns the integrated walk and evidence. E2E-002 in
+`web/e2e/__tests__/session-panels.spec.ts` automates step 8 and the Pause,
+Resume, operator message, Stop turn and Retire parts of steps 9 to 11. It does
+not replace the live walk.
