@@ -280,6 +280,62 @@ type RejectPolicy struct {
 	Route NodeID `json:"route"`
 }
 
+// ReleaseCheckoutDifference is a daemon API value.
+type ReleaseCheckoutDifference struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
+}
+
+// ReleaseCheckoutIgnored is a daemon API value.
+type ReleaseCheckoutIgnored struct {
+	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
+	Count              int                           `json:"count"`
+	Bytes              int64                         `json:"bytes"`
+	BytesPartial       bool                          `json:"bytes_partial,omitzero"`
+	RegenerablePresent []string                      `json:"regenerable_present"`
+}
+
+// ReleaseCheckoutIgnoredEntry is a daemon API value.
+type ReleaseCheckoutIgnoredEntry struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+}
+
+// ReleaseCheckoutPreview is a daemon API value.
+type ReleaseCheckoutPreview struct {
+	WorktreeID     string                      `json:"worktree_id"`
+	Path           string                      `json:"path"`
+	Bytes          int64                       `json:"bytes"`
+	BytesPartial   bool                        `json:"bytes_partial,omitzero"`
+	DifferingFiles []ReleaseCheckoutDifference `json:"differing_files"`
+	DifferingCount int                         `json:"differing_count"`
+	Ignored        ReleaseCheckoutIgnored      `json:"ignored"`
+	PreviewDigest  string                      `json:"preview_digest"`
+}
+
+// ReleaseCheckoutRequest is a daemon API value.
+type ReleaseCheckoutRequest struct {
+	PreviewDigest string `json:"preview_digest"`
+}
+
+// ReleaseCheckoutResponse is a daemon API value.
+type ReleaseCheckoutResponse struct {
+	Removed        bool     `json:"removed"`
+	Path           string   `json:"path"`
+	DifferingFiles []string `json:"differing_files"`
+}
+
+// ReleasePreview is a daemon API value.
+type ReleasePreview struct {
+	WorktreeID     string
+	Path           string
+	Bytes          int64
+	BytesPartial   bool
+	DifferingFiles []MoveDifferingFile
+	Ignored        IgnoredMoveInventory
+	PreviewDigest  string
+}
+
 // ReloadExtensionRequest is a daemon API value.
 type ReloadExtensionRequest struct {
 	GenerationHash string `json:"generation_hash"`
@@ -388,56 +444,4 @@ type RenameProfileRequest struct {
 	NewName      string   `json:"new_name"`
 	Repos        []string `json:"repos,omitempty"`
 	PlanRevision string   `json:"plan_revision"`
-}
-
-// RenameProfileResponse is a daemon API value.
-type RenameProfileResponse struct {
-	Renamed           bool                       `json:"renamed"`
-	RepoResults       []ProfileRepoRenameOutcome `json:"repo_results"`
-	DormantPlacements []ProfilePlacement         `json:"dormant_placements"`
-}
-
-// RenameSessionFolderRequest is a daemon API value.
-type RenameSessionFolderRequest struct {
-	Name string `json:"name"`
-}
-
-// RenameSessionRequest is a daemon API value.
-type RenameSessionRequest struct {
-	Name string `json:"name"`
-}
-
-// RenameWorkspaceFolderRequest is a daemon API value.
-type RenameWorkspaceFolderRequest struct {
-	Name string `json:"name"`
-}
-
-// ReorderSessionFoldersRequest is a daemon API value.
-type ReorderSessionFoldersRequest struct {
-	FolderIDs []string `json:"folder_ids"`
-}
-
-// ReorderSessionsRequest is a daemon API value.
-type ReorderSessionsRequest struct {
-	FolderID   string   `json:"folder_id,omitempty"`
-	Pinned     bool     `json:"pinned,omitempty"`
-	SessionIDs []string `json:"session_ids"`
-}
-
-// ReorderWorkspaceFoldersRequest is a daemon API value.
-type ReorderWorkspaceFoldersRequest struct {
-	FolderIDs []string `json:"folder_ids"`
-}
-
-// ReorderWorkspacesRequest is a daemon API value.
-type ReorderWorkspacesRequest struct {
-	FolderID     string   `json:"folder_id,omitempty"`
-	WorkspaceIDs []string `json:"workspace_ids"`
-}
-
-// ReplaceSessionInputRequest is a daemon API value.
-type ReplaceSessionInputRequest struct {
-	Text           string `json:"text"`
-	MessageID      string `json:"message_id"`
-	IdempotencyKey string `json:"idempotency_key"`
 }

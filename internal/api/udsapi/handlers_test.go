@@ -3680,7 +3680,7 @@ func (testRouteRemoteHost) Link(_ context.Context, _ string) (remotehost.LinkRes
 	return remotehost.LinkResult{ComputerID: remoteproto.ComputerID("cmp_fixture")}, nil
 }
 
-// UT-091. The local socket mounts the same controller operations as HTTP.
+// UT-091 and UT-097. The local socket mounts the same controller operations as HTTP.
 func TestComputerMoveUDSRouteParity(t *testing.T) {
 	t.Run("Should mount every public computer move operation on UDS", func(t *testing.T) {
 		t.Parallel()
@@ -3688,7 +3688,10 @@ func TestComputerMoveUDSRouteParity(t *testing.T) {
 		moves := map[string]bool{
 			"POST /api/session-moves": false, "POST /api/session-moves/preflight": false,
 			"GET /api/session-moves": false, "GET /api/session-moves/:move_id": false,
-			"POST /api/session-moves/:move_id/cancel": false,
+			"POST /api/session-moves/:move_id/cancel":                false,
+			"GET /api/session-moves/resolve":                         false,
+			"GET /api/sessions/:session_id/release-checkout/preview": false,
+			"POST /api/sessions/:session_id/release-checkout":        false,
 		}
 		for _, route := range router.Routes() {
 			key := route.Method + " " + route.Path

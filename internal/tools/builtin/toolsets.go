@@ -68,6 +68,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionMoveToProfile.String(),
 			toolspkg.ToolIDSessionComputerMoveStart.String(),
 			toolspkg.ToolIDSessionComputerMoveStatus.String(),
+			toolspkg.ToolIDSessionComputerMoveReleaseCheckout.String(),
 			toolspkg.ToolIDSessionComputerMoveCancel.String(),
 
 			toolspkg.ToolIDSessionFolderList.String(),

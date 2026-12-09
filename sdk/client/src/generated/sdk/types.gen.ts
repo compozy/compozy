@@ -1611,6 +1611,10 @@ export type CatalogMeta = {
   use_when?: string;
 };
 
+export type ChainLocation = {
+  next?: ComputerMoveParty | null;
+};
+
 export type ChangeBasePayload = {
   merge_base_sha: string;
   ref: string;
@@ -1713,6 +1717,7 @@ export type CheckInsPolicy = {
 export type CheckTargetRequest = {
   account_id: string;
   branch: string;
+  chain_root?: MoveIdentity;
   controller_computer_id: string;
   head?: string;
   known_candidates: Array<string>;
@@ -1990,6 +1995,12 @@ export type ComputerMoveListResponse = {
   moves: Array<ComputerMoveStatusResponse>;
 };
 
+export type ComputerMoveLocation = {
+  hops: number;
+  last_seen: boolean;
+  location: ComputerMoveParty;
+};
+
 export type ComputerMoveLocationPayload = {
   computer_id: string;
   computer_name: string;
@@ -2058,6 +2069,7 @@ export type ComputerMovePreflightTarget = {
   profile?: ComputerMoveProfile | null;
   project?: ComputerMoveProject | null;
   refusal?: ComputerMoveRefusal | null;
+  release_preview?: ReleaseCheckoutPreview | null;
   runtime?: ComputerMoveRuntime | null;
   setup_timeout?: string;
   status: string;
@@ -2827,6 +2839,7 @@ export type DecideRequest = {
   controller_computer_id: string;
   decision: string;
   error_code?: string;
+  error_message?: string;
   prepared_receipt?: MovePreparedReceipt;
   protocol: string;
 };
@@ -3091,6 +3104,7 @@ export type ErrorResponse = {
     [key: string]: string;
   };
   error: string;
+  preview?: ReleaseCheckoutPreview | null;
   scope?: string;
   writers?: Array<ComputerMoveWriterPayload>;
 };
@@ -6552,6 +6566,7 @@ export type MoveTarget = {
 
 export type MoveTargetInspection = {
   missing_project?: boolean;
+  release_preview?: ReleasePreview | null;
 };
 
 export type MoveWorkspaceRequest = {
@@ -7584,6 +7599,47 @@ export type Reference = {
   title: string;
   workspace_id?: string;
 };
+
+export type ReleaseCheckoutDifference = {
+  change: string;
+  path: string;
+};
+
+export type ReleaseCheckoutIgnored = {
+  bytes: number;
+  bytes_partial?: boolean;
+  count: number;
+  entries: Array<ReleaseCheckoutIgnoredEntry>;
+  regenerable_present: Array<string>;
+};
+
+export type ReleaseCheckoutIgnoredEntry = {
+  bytes: number;
+  path: string;
+};
+
+export type ReleaseCheckoutPreview = {
+  bytes: number;
+  bytes_partial?: boolean;
+  differing_count: number;
+  differing_files: Array<ReleaseCheckoutDifference>;
+  ignored: ReleaseCheckoutIgnored;
+  path: string;
+  preview_digest: string;
+  worktree_id: string;
+};
+
+export type ReleaseCheckoutRequest = {
+  preview_digest: string;
+};
+
+export type ReleaseCheckoutResponse = {
+  differing_files: Array<string>;
+  path: string;
+  removed: boolean;
+};
+
+export type ReleasePreview = unknown;
 
 export type ReloadExtensionRequest = {
   generation_hash: string;
@@ -30643,6 +30699,74 @@ export type AdmitPeerComputerMoveResponses = {
 export type AdmitPeerComputerMoveResponse =
   AdmitPeerComputerMoveResponses[keyof AdmitPeerComputerMoveResponses];
 
+export type GetPeerComputerMoveChainLocationData = {
+  body?: never;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/chain-location";
+};
+
+export type GetPeerComputerMoveChainLocationErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type GetPeerComputerMoveChainLocationError =
+  GetPeerComputerMoveChainLocationErrors[keyof GetPeerComputerMoveChainLocationErrors];
+
+export type GetPeerComputerMoveChainLocationResponses = {
+  /**
+   * OK
+   */
+  200: ChainLocation;
+};
+
+export type GetPeerComputerMoveChainLocationResponse =
+  GetPeerComputerMoveChainLocationResponses[keyof GetPeerComputerMoveChainLocationResponses];
+
 export type CompletePeerComputerMoveData = {
   /**
    * JSON request body
@@ -31136,6 +31260,78 @@ export type PreflightComputerMoveResponses = {
 
 export type PreflightComputerMoveResponse =
   PreflightComputerMoveResponses[keyof PreflightComputerMoveResponses];
+
+export type ResolveComputerMoveChainData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Holding computer name or id
+     */
+    computer?: string;
+    /**
+     * Session id at the start of the chain
+     */
+    session_id: string;
+  };
+  url: "/api/session-moves/resolve";
+};
+
+export type ResolveComputerMoveChainErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ResolveComputerMoveChainError =
+  ResolveComputerMoveChainErrors[keyof ResolveComputerMoveChainErrors];
+
+export type ResolveComputerMoveChainResponses = {
+  /**
+   * OK
+   */
+  200: ComputerMoveLocation;
+};
+
+export type ResolveComputerMoveChainResponse =
+  ResolveComputerMoveChainResponses[keyof ResolveComputerMoveChainResponses];
 
 export type GetComputerMoveData = {
   body?: never;
@@ -32145,6 +32341,143 @@ export type RefreshSessionPullRequestResponses = {
 
 export type RefreshSessionPullRequestResponse =
   RefreshSessionPullRequestResponses[keyof RefreshSessionPullRequestResponses];
+
+export type ReleaseCheckoutData = {
+  /**
+   * JSON request body
+   */
+  body: ReleaseCheckoutRequest;
+  path: {
+    /**
+     * Moved session id on the holding computer
+     */
+    session_id: string;
+  };
+  query?: never;
+  url: "/api/sessions/{session_id}/release-checkout";
+};
+
+export type ReleaseCheckoutErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ReleaseCheckoutError = ReleaseCheckoutErrors[keyof ReleaseCheckoutErrors];
+
+export type ReleaseCheckoutResponses = {
+  /**
+   * OK
+   */
+  200: ReleaseCheckoutResponse;
+};
+
+export type ReleaseCheckoutResponse2 = ReleaseCheckoutResponses[keyof ReleaseCheckoutResponses];
+
+export type PreviewReleaseCheckoutData = {
+  body?: never;
+  path: {
+    /**
+     * Moved session id on the holding computer
+     */
+    session_id: string;
+  };
+  query?: never;
+  url: "/api/sessions/{session_id}/release-checkout/preview";
+};
+
+export type PreviewReleaseCheckoutErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type PreviewReleaseCheckoutError =
+  PreviewReleaseCheckoutErrors[keyof PreviewReleaseCheckoutErrors];
+
+export type PreviewReleaseCheckoutResponses = {
+  /**
+   * OK
+   */
+  200: ReleaseCheckoutPreview;
+};
+
+export type PreviewReleaseCheckoutResponse =
+  PreviewReleaseCheckoutResponses[keyof PreviewReleaseCheckoutResponses];
 
 export type GetGlobalSessionStatusData = {
   body?: never;

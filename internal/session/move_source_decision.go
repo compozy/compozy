@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
@@ -36,8 +37,8 @@ type MoveActivationReceipt struct {
 }
 
 type MoveDecisionInput struct {
-	Decision, ControllerID, ErrorCode string
-	PreparedReceipt                   MovePreparedReceipt
+	Decision, ControllerID, ErrorCode, ErrorMessage string
+	PreparedReceipt                                 MovePreparedReceipt
 }
 
 func (s *MoveService) Progress(ctx context.Context, id, controller, step string, attempt int64) error {
@@ -161,9 +162,13 @@ func (s *MoveService) decideSource(ctx context.Context, row *store.SessionMove, 
 		next.BundlePath, next.RetainedUntil = s.bundlePath(row, decision.Attempt), now.Add(s.options.Retention)
 		next.WorktreeDisposition = "none"
 		if snapshot.Checkout.ID != "" {
-			next.WorktreeDisposition = "retained"
+			next.WorktreeDisposition = "pending"
 		}
 	} else {
+		next.BundlePath = ""
+		if input.ErrorCode == "move_branch_diverged" || input.ErrorCode == "move_branch_held" {
+			next.ErrorMessage = diagnostics.RedactAndBound(input.ErrorMessage, 512)
+		}
 		next.Phase, next.ErrorCode, next.RuntimeResume = store.MoveAborted, cmp.Or(input.ErrorCode, "move_aborted"), "not_needed"
 		if snapshot.ProviderStopRequested {
 			next.RuntimeResume = "pending"
@@ -255,7 +260,8 @@ func (s *MoveService) finishSourceAbort(ctx context.Context, row *store.SessionM
 
 func (s *MoveService) cleanupSourceCapture(ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot) {
 	var err error
-	if snapshot.Capture.MoveID != "" {
+	// A managed checkout needs its captured objects through cleanup and any later release preview.
+	if snapshot.Capture.MoveID != "" && (row.Phase != store.MoveCommitted || snapshot.Checkout.ID == "") {
 		err = s.worktrees.DropMoveSnapshot(ctx, snapshot.Checkout, snapshot.Capture)
 	}
 	// A bundle may have been written before its attempt was journaled.
@@ -282,7 +288,7 @@ func (s *MoveService) Complete(ctx context.Context, receipt MoveActivationReceip
 		return remoteproto.ErrMoveDecisionInvalid
 	}
 	if row.Phase == store.MoveMoved {
-		return s.touchMoveController(ctx, &row, controller)
+		return errors.Join(s.touchMoveController(ctx, &row, controller), s.settleMovedCheckout(ctx, &row, s.options.Retention == 0))
 	}
 	if err := s.manager.recordMoveMarker(ctx, &row, row.SessionID, transcript.MarkerSessionMoved,
 		fmt.Sprintf("Session moved · %s → %s", cmp.Or(row.SourceComputerName, row.SourceComputerID), cmp.Or(row.TargetComputerName, row.TargetComputerID))); err != nil {
@@ -294,12 +300,14 @@ func (s *MoveService) Complete(ctx context.Context, receipt MoveActivationReceip
 	}
 	now := s.manager.now()
 	row.Phase, row.PhaseEnteredAt = store.MoveMoved, now
+	row.RetainedUntil = now.Add(s.options.Retention)
 	setMoveController(&row, controller, now)
 	if err := s.update(ctx, &row, false); err != nil {
 		return err
 	}
+	err = s.settleMovedCheckout(ctx, &row, s.options.Retention == 0)
 	s.manager.publishMoveTransition(ctx, row, events.SessionMoved)
-	return nil
+	return err
 }
 
 func preparedMoveDigest(row *store.SessionMove) string {

@@ -48,6 +48,11 @@ func (e *MoveError) Unwrap() error { return e.Cause }
 func moveError(code string) error { return &MoveError{Code: code} }
 
 type MoveJournal interface {
+	HasPreparedRetainedCheckout(context.Context, string, string) (bool, error)
+	LatestSessionMove(context.Context, string) (store.SessionMove, bool, error)
+	ListMovedCheckoutMaintenance(context.Context, time.Time) ([]store.SessionMove, error)
+	ListRetainedMoveCheckouts(context.Context, string, string, string) ([]store.SessionMove, error)
+	HasOtherMoveCheckoutBinding(context.Context, string, string, string) (bool, error)
 	SessionMove(context.Context, string) (store.SessionMove, bool, error)
 	InsertSessionMove(context.Context, store.SessionMove) error
 	UpdateSessionMove(context.Context, store.SessionMove, time.Time, bool) error
@@ -57,6 +62,12 @@ type MoveJournal interface {
 }
 
 type MoveWorktrees interface {
+	RemoveIfMatchesSnapshot(context.Context, worktree.Worktree, worktree.SnapshotExpectation) (worktree.RemoveOutcome, error)
+	PreviewRelease(context.Context, worktree.Worktree, worktree.SnapshotExpectation) (worktree.ReleasePreview, error)
+	ReleaseMoveCheckout(context.Context, worktree.Worktree, worktree.SnapshotExpectation, string) (worktree.ReleasePreview, error)
+	DetachRetainedIfPreviewMatches(context.Context, worktree.Worktree, worktree.SnapshotExpectation, string) error
+	ReattachRetained(context.Context, worktree.Worktree, string) error
+	DropManagedMoveSnapshot(context.Context, worktree.Worktree, worktree.MoveCapture) error
 	Get(context.Context, string, string) (*worktree.Worktree, error)
 	MoveOrigin(context.Context, string) (string, error)
 	ValidateMoveOrigin(string) error

@@ -82,6 +82,9 @@ func (s *MoveService) Activate(ctx context.Context, id, token, controller string
 	} else if err := s.touchMoveController(ctx, &row, controller); err != nil {
 		return MoveActivationReceipt{}, err
 	}
+	if err := s.finishRetainedCheckout(ctx, &row, &resources); err != nil {
+		return MoveActivationReceipt{}, err
+	}
 	if !resources.ArrivalSettled {
 		handedOff = true
 		s.manager.startTrackedPromptTask(func() {

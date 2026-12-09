@@ -57,7 +57,7 @@ func (c *Coordinator) addProject(ctx context.Context, id string, flight *preflig
 	if err != nil {
 		return err
 	}
-	*view, flight.target = c.inspectTarget(ctx, id, flight, target, profile)
+	*view, flight.target = c.inspectTarget(ctx, id, flight, target, profile, request.ReleaseRetained)
 	flight.response.Eligible = view.Eligible
 	return nil
 }

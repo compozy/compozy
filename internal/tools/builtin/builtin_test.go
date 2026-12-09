@@ -4466,9 +4466,9 @@ func TestNativeResultCatalog(t *testing.T) {
 	}
 }
 
-// UT-093. Only the status tool can be used on another computer.
+// UT-093 and UT-097. Status and checkout release can be forwarded.
 func TestComputerMoveToolScopes(t *testing.T) {
-	t.Run("Should forward computer move status only", func(t *testing.T) {
+	t.Run("Should forward computer move status and release", func(t *testing.T) {
 		t.Parallel()
 		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionComputerMoveStart, toolspkg.ToolIDSessionComputerMoveCancel} {
 			if _, ok := RemoteToolScope(id.String()); ok {
@@ -4478,7 +4478,13 @@ func TestComputerMoveToolScopes(t *testing.T) {
 		if scope, ok := RemoteToolScope(toolspkg.ToolIDSessionComputerMoveStatus.String()); !ok || string(scope) != "sessions:operate" {
 			t.Fatalf("status tool scope = %q, %t", scope, ok)
 		}
+		if scope, ok := RemoteToolScope(toolspkg.ToolIDSessionComputerMoveReleaseCheckout.String()); !ok || string(scope) != "sessions:operate" {
+			t.Fatalf("release tool scope = %q, %t", scope, ok)
+		}
 		for _, d := range NativeDescriptors() {
+			if d.ID == toolspkg.ToolIDSessionComputerMoveReleaseCheckout && (d.Risk != toolspkg.RiskDestructive || !d.Destructive) {
+				t.Fatalf("release tool must require destructive approval: %+v", d)
+			}
 			if d.ID == toolspkg.ToolIDSessionComputerMoveStatus && d.Risk != toolspkg.RiskRead {
 				t.Fatalf("status tool risk = %q", d.Risk)
 			}

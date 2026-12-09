@@ -123,6 +123,14 @@ func runMoveToComputer(cmd *cobra.Command, deps commandDeps, sessionID string, f
 	if err != nil {
 		return withCommandExitCode(2, err)
 	}
+	if len(preflight.Targets) > 0 {
+		target := preflight.Targets[0]
+		if target.Refusal != nil && target.Refusal.Code == "move_branch_held_by_retained_worktree" && target.ReleasePreview != nil {
+			preview := target.ReleasePreview
+			request.ReleaseRetained = &contract.ComputerMoveReleaseInput{WorktreeID: preview.WorktreeID, PreviewDigest: preview.PreviewDigest}
+			preflight.Eligible = true
+		}
+	}
 	if !preflight.Eligible {
 		refusal := preflight.Refusal
 		if refusal == nil && len(preflight.Targets) > 0 {
@@ -176,10 +184,14 @@ func confirmComputerMove(cmd *cobra.Command, result contract.ComputerMovePreflig
 		fmt.Fprintf(out, "Warning   %d ignored items (%d bytes) on %s are excluded from the move.\n",
 			capture.IgnoredEntries, capture.IgnoredBytes, result.SourceName)
 	}
+	action := "Move"
+	if target.ReleasePreview != nil {
+		printReleaseCheckoutPreview(out, *target.ReleasePreview)
+		action = "Release worktree and move"
+	}
 	if yes {
 		return nil
 	}
-	action := "Move"
 	if target.Refusal != nil && target.Refusal.CanAddProject {
 		action = "Add project and move"
 	}
@@ -205,7 +217,9 @@ func waitForComputerMove(cmd *cobra.Command, client computerMoveClient, id strin
 		}
 		switch result.Phase {
 		case "moved":
-			return writeCommandOutput(cmd, computerMoveStatusBundle(result))
+			if result.SourceWorktree == nil || result.SourceWorktree.Disposition != "pending" {
+				return writeCommandOutput(cmd, computerMoveStatusBundle(result))
+			}
 		case "aborted":
 			if err := writeCommandOutput(cmd, computerMoveStatusBundle(result)); err != nil {
 				return err

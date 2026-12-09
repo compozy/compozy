@@ -3,6 +3,7 @@ package worktree
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 )
 
@@ -174,15 +175,25 @@ func (s *Service) withRetainedCheckout(
 		filepath.Clean(item.Path) == filepath.Clean(ws.Root) {
 		return ErrSafetyCheckFailed
 	}
-	if item.State != StateReady && (!exclusive || item.State != StateRemoved) {
+	if item.State != StateReady && (!exclusive || item.State != StateRemoved && item.State != StateMissing) {
 		return ErrNotReady
 	}
-	if item.State == StateReady {
+	if item.State == StateReady || item.State == StateMissing {
 		presence, _, err := s.validateRemovalIdentity(ctx, *item, commonDir)
 		if err != nil {
 			return err
 		}
-		if presence != checkoutLive {
+		if presence == checkoutAbsent && exclusive && item.GitDir != "" {
+			// Git may finish deleting the checkout before the daemon can persist
+			// its tombstone. Only settle an already absent checkout and admin dir.
+			if _, err := os.Lstat(item.GitDir); errors.Is(err, os.ErrNotExist) {
+				if err := s.finishRemoval(ctx, ws, *item, removalMode{keepBranch: true}); err != nil {
+					return err
+				}
+				item.State = StateRemoved
+			}
+		}
+		if presence != checkoutLive && item.State != StateRemoved {
 			return ErrMissing
 		}
 	}

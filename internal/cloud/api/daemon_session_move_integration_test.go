@@ -426,13 +426,14 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		}) {
 			t.Fatalf("source dev server did not exit: %+v, stopped = %+v", writer.Info(), move.Stopped)
 		}
-		if move.SourceWorktree == nil || move.SourceWorktree.Disposition != "retained" ||
+		if move.SourceWorktree == nil || move.SourceWorktree.Disposition != "removed" ||
 			!move.RetainedUntil.Equal(lab.cloud.clock.Now().Add(config.DefaultSessionMoveConfig().Retention)) {
 			t.Fatalf("source worktree disposition or bundle retention = %+v, %v", move.SourceWorktree, move.RetainedUntil)
 		}
-		if got := runMoveGit(t, sourcePath, "show", ":notes.txt"); got != wantIndex {
-			t.Fatalf("retained source index = %q, want %q", got, wantIndex)
+		if _, err := os.Stat(sourcePath); !os.IsNotExist(err) {
+			t.Fatalf("snapshot-matching source still exists: %v", err)
 		}
+		runMoveGit(t, lab.sourceProject, "show-ref", "--verify", "refs/heads/"+branch)
 		if data := readMoveBundle(t, lab, id, move.MoveID, 1); len(data) == 0 {
 			t.Fatal("retained bundle is empty")
 		}

@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// DeleteLoopInputDefaultResponse is a daemon API value.
+type DeleteLoopInputDefaultResponse struct {
+	LoopName string                 `json:"loop_name"`
+	Key      string                 `json:"key"`
+	Scope    LoopInputDefaultsScope `json:"scope"`
+	Deleted  bool                   `json:"deleted"`
+}
+
 // DeleteProfilePlan is a daemon API value.
 type DeleteProfilePlan struct {
 	Revision          string                `json:"revision"`
@@ -430,16 +438,4 @@ type ExtensionInputStatePayload struct {
 	Set    bool   `json:"set"`
 	Active bool   `json:"active"`
 	State  string `json:"state,omitempty"`
-}
-
-// ExtensionInputStatusPayload is a daemon API value.
-type ExtensionInputStatusPayload struct {
-	ID       string                         `json:"id"`
-	Prompt   string                         `json:"prompt"`
-	Type     string                         `json:"type"`
-	Required bool                           `json:"required"`
-	Binding  MarketplaceInputBindingPayload `json:"binding"`
-	Default  json.RawMessage                `json:"default,omitempty"`
-	Targets  []string                       `json:"targets"`
-	State    string                         `json:"state"`
 }

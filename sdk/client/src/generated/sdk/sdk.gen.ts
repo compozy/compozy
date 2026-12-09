@@ -681,6 +681,9 @@ import type {
   GetOpenAPIDocumentData,
   GetOpenAPIDocumentErrors,
   GetOpenAPIDocumentResponses,
+  GetPeerComputerMoveChainLocationData,
+  GetPeerComputerMoveChainLocationErrors,
+  GetPeerComputerMoveChainLocationResponses,
   GetPeerComputerMoveData,
   GetPeerComputerMoveErrors,
   GetPeerComputerMovePayloadData,
@@ -1379,6 +1382,9 @@ import type {
   PreviewExtensionInstallData,
   PreviewExtensionInstallErrors,
   PreviewExtensionInstallResponses,
+  PreviewReleaseCheckoutData,
+  PreviewReleaseCheckoutErrors,
+  PreviewReleaseCheckoutResponses,
   PreviewSessionDeriveData,
   PreviewSessionDeriveErrors,
   PreviewSessionDeriveResponses,
@@ -1517,6 +1523,9 @@ import type {
   ReleaseAgentTaskRunData,
   ReleaseAgentTaskRunErrors,
   ReleaseAgentTaskRunResponses,
+  ReleaseCheckoutData,
+  ReleaseCheckoutErrors,
+  ReleaseCheckoutResponses,
   ReloadDevExtensionData,
   ReloadDevExtensionErrors,
   ReloadDevExtensionResponses,
@@ -1613,6 +1622,9 @@ import type {
   ResolveAgentSkillInstallConflictData,
   ResolveAgentSkillInstallConflictErrors,
   ResolveAgentSkillInstallConflictResponses,
+  ResolveComputerMoveChainData,
+  ResolveComputerMoveChainErrors,
+  ResolveComputerMoveChainResponses,
   ResolvePendingToolApprovalData,
   ResolvePendingToolApprovalErrors,
   ResolvePendingToolApprovalResponses,
@@ -9356,6 +9368,31 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
+  public getPeerComputerMoveChainLocation<ThrowOnError extends boolean = true>(
+    options: Options<GetPeerComputerMoveChainLocationData, ThrowOnError>
+  ): RequestResult<
+    GetPeerComputerMoveChainLocationResponses,
+    GetPeerComputerMoveChainLocationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetPeerComputerMoveChainLocationResponses,
+      GetPeerComputerMoveChainLocationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/chain-location",
+      ...options,
+    });
+  }
+
+  /**
    * Computer move peer operation. Required scopes: sessions:operate, files:write
    *
    * @stability experimental
@@ -9550,6 +9587,29 @@ export class sessions extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Resolve the current location of a moved session
+   */
+  public resolveComputerMoveChain<ThrowOnError extends boolean = true>(
+    options: Options<ResolveComputerMoveChainData, ThrowOnError>
+  ): RequestResult<
+    ResolveComputerMoveChainResponses,
+    ResolveComputerMoveChainErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ResolveComputerMoveChainResponses,
+      ResolveComputerMoveChainErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/resolve",
+      ...options,
     });
   }
 
@@ -9871,6 +9931,51 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/pull-request/refresh",
+      ...options,
+    });
+  }
+
+  /**
+   * Release a retained worktree after review
+   */
+  public releaseCheckout<ThrowOnError extends boolean = true>(
+    options: Options<ReleaseCheckoutData, ThrowOnError>
+  ): RequestResult<ReleaseCheckoutResponses, ReleaseCheckoutErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ReleaseCheckoutResponses,
+      ReleaseCheckoutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/release-checkout",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Preview release of a retained worktree
+   */
+  public previewReleaseCheckout<ThrowOnError extends boolean = true>(
+    options: Options<PreviewReleaseCheckoutData, ThrowOnError>
+  ): RequestResult<
+    PreviewReleaseCheckoutResponses,
+    PreviewReleaseCheckoutErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      PreviewReleaseCheckoutResponses,
+      PreviewReleaseCheckoutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/release-checkout/preview",
       ...options,
     });
   }

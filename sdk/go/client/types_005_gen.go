@@ -114,6 +114,11 @@ type CatalogMeta struct {
 	Category string   `json:"category,omitempty"`
 }
 
+// ChainLocation is a daemon API value.
+type ChainLocation struct {
+	Next *ComputerMoveParty `json:"next,omitempty"`
+}
+
 // Change is a daemon API value.
 type Change struct {
 	Kind          string          `json:"kind,omitempty"`
@@ -226,6 +231,7 @@ type CheckInsPolicy struct {
 type CheckTargetRequest struct {
 	Protocol         string             `json:"protocol"`
 	ControllerID     string             `json:"controller_computer_id"`
+	ChainRoot        MoveIdentity       `json:"chain_root,omitzero"`
 	MoveID           string             `json:"move_id"`
 	AccountID        string             `json:"account_id"`
 	Source           MoveIdentity       `json:"source"`
@@ -437,12 +443,4 @@ type CmdPaletteViewSessionEventRequest struct {
 type CmdPaletteViewSessionOpenRequest struct {
 	Workspace string         `json:"workspace"`
 	Args      map[string]any `json:"args,omitempty"`
-}
-
-// CmdPaletteViewSessionOpenResponse is a daemon API value.
-type CmdPaletteViewSessionOpenResponse struct {
-	ProfileLens ProfileLens `json:"profile_lens"`
-	ViewSession string      `json:"view_session"`
-	StreamToken string      `json:"stream_token"`
-	FirstFrame  ViewFrame   `json:"first_frame"`
 }

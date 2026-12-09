@@ -7,6 +7,52 @@ import (
 	"time"
 )
 
+// RowAction is a daemon API value.
+type RowAction struct {
+	Title        string            `json:"title"`
+	Icon         string            `json:"icon,omitempty"`
+	Section      string            `json:"section,omitempty"`
+	Primary      bool              `json:"primary,omitempty"`
+	Destructive  bool              `json:"destructive,omitempty"`
+	Confirmation *Confirmation     `json:"confirmation,omitempty"`
+	Shortcut     string            `json:"shortcut,omitempty"`
+	Action       *Action           `json:"action,omitempty"`
+	Handler      string            `json:"handler,omitempty"`
+	SubmitForm   bool              `json:"submit_form,omitempty"`
+	Requires     map[string]string `json:"requires,omitempty"`
+	Fallback     string            `json:"fallback,omitempty"`
+}
+
+// RunArtifact is a daemon API value.
+type RunArtifact struct {
+	Name         string               `json:"name"`
+	Output       string               `json:"output,omitempty"`
+	Ref          string               `json:"ref,omitempty"`
+	Availability ArtifactAvailability `json:"availability"`
+}
+
+// RunDesignationSummary is a daemon API value.
+type RunDesignationSummary struct {
+	Index int    `json:"index"`
+	Brief string `json:"brief,omitempty"`
+}
+
+// RunEventKind is a daemon API value.
+type RunEventKind string
+
+// RunID is a daemon API value.
+type RunID string
+
+// RunKind is a daemon API value.
+type RunKind string
+
+// RunLoopRequest is a daemon API value.
+type RunLoopRequest struct {
+	Inputs          map[string]any `json:"inputs,omitempty"`
+	ParentLoopRunID string         `json:"parent_loop_run_id,omitempty"`
+	ConfigOverrides *LoopConfig    `json:"config_overrides,omitzero"`
+}
+
 // RunLoopResponse is a daemon API value.
 type RunLoopResponse struct {
 	Run    *LoopRunPayload  `json:"run,omitzero"`
@@ -397,51 +443,4 @@ type SearchMatch struct {
 	Snippet   string `json:"snippet"`
 	PartIndex *int   `json:"part_index,omitzero"`
 	Field     string `json:"field,omitempty"`
-}
-
-// SearchResult is a daemon API value.
-type SearchResult struct {
-	Matches   []SearchMatch `json:"matches"`
-	Truncated bool          `json:"truncated"`
-}
-
-// Section is a daemon API value.
-type Section struct {
-	Title string `json:"title,omitempty"`
-	Rows  []Row  `json:"rows"`
-}
-
-// Selection is a daemon API value.
-type Selection struct {
-	ID        string `json:"id"`
-	ValueID   string `json:"value_id,omitempty"`
-	BoolValue *bool  `json:"bool_value,omitzero"`
-}
-
-// SendPromptResultPayload is a daemon API value.
-type SendPromptResultPayload struct {
-	HeldReason            string                    `json:"held_reason,omitempty"`
-	HeldInstanceID        string                    `json:"held_instance_id,omitempty"`
-	TargetSessionID       string                    `json:"target_session_id,omitempty"`
-	ReplyWatch            *ReplyWatchRefPayload     `json:"reply_watch,omitempty"`
-	TargetWorkspaceID     string                    `json:"target_workspace_id,omitempty"`
-	Disposition           Disposition               `json:"disposition,omitempty"`
-	SteerDelivery         SteerDeliveryMode         `json:"steer_delivery,omitempty"`
-	TurnID                string                    `json:"turn_id,omitempty"`
-	EntryID               string                    `json:"entry_id,omitempty"`
-	Status                string                    `json:"status"`
-	Mode                  PromptMode                `json:"mode,omitempty"`
-	Delivery              PromptDelivery            `json:"delivery"`
-	MessageID             string                    `json:"message_id"`
-	IdempotencyKey        string                    `json:"idempotency_key"`
-	Replayed              bool                      `json:"replayed"`
-	QueueEntryID          string                    `json:"queue_entry_id,omitempty"`
-	QueuePosition         int                       `json:"queue_position"`
-	QueueGeneration       int64                     `json:"queue_generation,omitzero"`
-	EstimatedSendAt       *time.Time                `json:"estimated_send_at,omitempty"`
-	PreviousTurnID        string                    `json:"previous_turn_id,omitempty"`
-	NewTurnID             string                    `json:"new_turn_id,omitempty"`
-	CanceledQueuedEntries int                       `json:"canceled_queued_entries,omitzero"`
-	Side                  *SessionSideCommandResult `json:"side,omitzero"`
-	Goal                  *GoalCommandResult        `json:"goal,omitzero"`
 }

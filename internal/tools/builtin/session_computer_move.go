@@ -9,6 +9,10 @@ func sessionComputerMoveDescriptors() []toolspkg.Descriptor {
 			[]string{"session", "computer", "move"}, nil)
 	}
 	return []toolspkg.Descriptor{
+		descriptor(toolspkg.ToolIDSessionComputerMoveReleaseCheckout, "session_computer_move_release_checkout", "Release Moved Session Worktree",
+			"Preview the worktree retained by a moved session. Provide the preview digest to remove it after review. Only an operator can use this tool.",
+			`{"type":"object","required":["session_id"],"properties":{"session_id":{"type":"string","minLength":1},"preview_digest":{"type":"string","minLength":1}},"additionalProperties":false}`,
+			toolspkg.RiskDestructive),
 		descriptor(toolspkg.ToolIDSessionComputerMoveStart, "session_computer_move_start", "Move Session To Computer",
 			"Start moving an idle session to another computer. The local operator must confirm the writers listed in preflight. Set wait to return after the move settles.",
 			moveComputerStartSchema, toolspkg.RiskDestructive),

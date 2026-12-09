@@ -2880,6 +2880,19 @@
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
+    "tool_id": "compozy__session_computer_move_release_checkout",
+    "native_name": "session_computer_move_release_checkout",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "destructive",
+    "read_only": false,
+    "destructive": true,
+    "open_world": false,
+    "input_schema_digest": "3e5a94f19cb4532780a4f036e7d7179f835bf1f324d7a63e73949ca76eff8562",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
+  },
+  {
     "tool_id": "compozy__session_computer_move_start",
     "native_name": "session_computer_move_start",
     "toolsets": [

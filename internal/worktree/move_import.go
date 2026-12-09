@@ -73,7 +73,7 @@ func (s *Service) planMoveBranch(
 	}
 	for _, entry := range entries {
 		if entry.Branch == target {
-			return "", refusal(ErrBranchHeld, entry.Path)
+			return "", &ErrMoveBranchHeld{Path: entry.Path, Local: entry.HeadSHA}
 		}
 	}
 	return target, nil

@@ -230,6 +230,12 @@ type MoveComputer struct {
 	Name       string `json:"computer_name,omitempty"`
 }
 
+// MoveDifferingFile is a daemon API value.
+type MoveDifferingFile struct {
+	Path   string
+	Change string
+}
+
 // MoveEstimate is a daemon API value.
 type MoveEstimate struct {
 	Branch          string
@@ -387,6 +393,7 @@ type MoveTarget struct {
 
 // MoveTargetInspection is a daemon API value.
 type MoveTargetInspection struct {
+	ReleasePreview   *ReleasePreview `json:"release_preview,omitempty"`
 	Target           MoveTarget
 	TargetBranch     string
 	BranchState      string

@@ -41,9 +41,6 @@ func (s *MoveService) materializeMoveTarget(
 	if copied.Generation != row.Generation || copied.ChainRoot != manifest.ChainRoot {
 		return MovePreparedReceipt{}, ErrMoveConflict
 	}
-	if manifest.ReleaseRetained != nil {
-		return MovePreparedReceipt{}, moveError("move_branch_held_by_retained_worktree")
-	}
 	// All payload bytes are verified. The target owns import and setup from here.
 	// A disconnected controller cannot activate the resulting prepared session.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx),
@@ -53,6 +50,9 @@ func (s *MoveService) materializeMoveTarget(
 	defer stop()
 	resources := moveTargetResources{
 		WorktreeID: "wt_" + row.MoveID[3:] + "_" + row.SessionID,
+	}
+	if err := s.prepareRetainedCheckout(ctx, row, &resources, ws, manifest); err != nil {
+		return MovePreparedReceipt{}, err
 	}
 	item, err := s.worktrees.ImportMove(ctx, ws, worktree.ImportInput{
 		Capture: worktree.MoveCapture{
@@ -226,6 +226,9 @@ func (s *MoveService) rollbackMoveTarget(ctx context.Context, row *store.Session
 	}
 	if resources.BranchUpdate != nil {
 		err = s.worktrees.RollbackMoveImport(ctx, ws, *resources.BranchUpdate)
+	}
+	if err == nil && resources.RetainedCheckout != nil {
+		err = s.restoreRetainedCheckout(ctx, resources.RetainedCheckout)
 	}
 	if s.env.Attachments != nil {
 		for _, id := range resources.AttachmentIDs {

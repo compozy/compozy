@@ -301,6 +301,49 @@ func (q *Queries) GetSessionMoveRouteByKey(ctx context.Context, idempotencyKey s
 	return i, err
 }
 
+const hasOtherMoveCheckoutBinding = `-- name: HasOtherMoveCheckoutBinding :one
+SELECT CAST(EXISTS (
+    SELECT 1 FROM sessions
+    WHERE workspace_id = ?1 AND worktree_id = ?2
+      AND id <> ?3
+) AS INTEGER) AS bound
+`
+
+type HasOtherMoveCheckoutBindingParams struct {
+	WorkspaceID    string         `json:"workspace_id"`
+	WorktreeID     sql.NullString `json:"worktree_id"`
+	OwnerSessionID string         `json:"owner_session_id"`
+}
+
+func (q *Queries) HasOtherMoveCheckoutBinding(ctx context.Context, arg HasOtherMoveCheckoutBindingParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasOtherMoveCheckoutBinding, arg.WorkspaceID, arg.WorktreeID, arg.OwnerSessionID)
+	var bound int64
+	err := row.Scan(&bound)
+	return bound, err
+}
+
+const hasPreparedRetainedCheckout = `-- name: HasPreparedRetainedCheckout :one
+SELECT CAST(EXISTS (
+    SELECT 1 FROM session_moves
+    WHERE role = 'target' AND phase IN ('preparing', 'prepared', 'active')
+      AND workspace_id = ?1
+      AND owned_resources_json <> ''
+      AND json_extract(owned_resources_json, '$.RetainedCheckout.MoveID') = ?2
+) AS INTEGER) AS reserved
+`
+
+type HasPreparedRetainedCheckoutParams struct {
+	WorkspaceID  string `json:"workspace_id"`
+	SourceMoveID string `json:"source_move_id"`
+}
+
+func (q *Queries) HasPreparedRetainedCheckout(ctx context.Context, arg HasPreparedRetainedCheckoutParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasPreparedRetainedCheckout, arg.WorkspaceID, arg.SourceMoveID)
+	var reserved int64
+	err := row.Scan(&reserved)
+	return reserved, err
+}
+
 const insertSessionMove = `-- name: InsertSessionMove :execrows
 INSERT INTO session_moves (
     move_id, role, session_id, workspace_id, profile_id,
@@ -663,6 +706,89 @@ func (q *Queries) ListLatestSessionMovesForSessions(ctx context.Context, session
 	return items, nil
 }
 
+const listMovedCheckoutMaintenance = `-- name: ListMovedCheckoutMaintenance :many
+SELECT move_id, role, session_id, workspace_id, profile_id, protocol, phase, pending_reason, phase_entered_at, deadline_at, setup_allowance_ms, setup_started_at, attempt, prepare_step, writers_revision, admitted_json, grant_json, runtime_resume, controller_computer_id, controller_seen_at, generation, chain_root_computer_id, chain_root_session_id, source_computer_id, source_computer_name, source_session_id, target_computer_id, target_computer_name, target_session_id, request_fingerprint, payload_digest, source_signing_kid, source_signing_jwk, decision_token, snapshot_json, writers_json, monitors_json, owned_resources_json, prepared_receipt_json, activation_receipt_json, worktree_disposition, worktree_reason, bundle_path, retained_until, error_code, error_message, created_at, updated_at FROM session_moves
+WHERE role = 'source' AND phase = 'moved'
+  AND (worktree_disposition = 'pending'
+    OR (bundle_path <> '' AND retained_until < ?1)
+    OR (worktree_disposition = 'removed' AND snapshot_json <> ''
+      AND json_extract(snapshot_json, '$.Capture.MoveID') <> ''
+      AND COALESCE(json_extract(snapshot_json, '$.snapshot_refs_dropped'), 0) = 0))
+ORDER BY created_at, move_id
+`
+
+func (q *Queries) ListMovedCheckoutMaintenance(ctx context.Context, expiredBefore sql.NullString) ([]SessionMove, error) {
+	rows, err := q.db.QueryContext(ctx, listMovedCheckoutMaintenance, expiredBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionMove{}
+	for rows.Next() {
+		var i SessionMove
+		if err := rows.Scan(
+			&i.MoveID,
+			&i.Role,
+			&i.SessionID,
+			&i.WorkspaceID,
+			&i.ProfileID,
+			&i.Protocol,
+			&i.Phase,
+			&i.PendingReason,
+			&i.PhaseEnteredAt,
+			&i.DeadlineAt,
+			&i.SetupAllowanceMs,
+			&i.SetupStartedAt,
+			&i.Attempt,
+			&i.PrepareStep,
+			&i.WritersRevision,
+			&i.AdmittedJson,
+			&i.GrantJson,
+			&i.RuntimeResume,
+			&i.ControllerComputerID,
+			&i.ControllerSeenAt,
+			&i.Generation,
+			&i.ChainRootComputerID,
+			&i.ChainRootSessionID,
+			&i.SourceComputerID,
+			&i.SourceComputerName,
+			&i.SourceSessionID,
+			&i.TargetComputerID,
+			&i.TargetComputerName,
+			&i.TargetSessionID,
+			&i.RequestFingerprint,
+			&i.PayloadDigest,
+			&i.SourceSigningKid,
+			&i.SourceSigningJwk,
+			&i.DecisionToken,
+			&i.SnapshotJson,
+			&i.WritersJson,
+			&i.MonitorsJson,
+			&i.OwnedResourcesJson,
+			&i.PreparedReceiptJson,
+			&i.ActivationReceiptJson,
+			&i.WorktreeDisposition,
+			&i.WorktreeReason,
+			&i.BundlePath,
+			&i.RetainedUntil,
+			&i.ErrorCode,
+			&i.ErrorMessage,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenSessionMoveRequestsForSessions = `-- name: ListOpenSessionMoveRequestsForSessions :many
 SELECT request_id, session_id, computer_id, continuation_prompt, reason, status, superseded_by, move_id, error_code, created_at, resolved_at FROM session_move_requests
 WHERE session_id IN (SELECT value FROM json_each(?1))
@@ -791,6 +917,93 @@ ORDER BY created_at, move_id
 
 func (q *Queries) ListPeerSessionMoves(ctx context.Context, tombstoneSince string) ([]SessionMove, error) {
 	rows, err := q.db.QueryContext(ctx, listPeerSessionMoves, tombstoneSince)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionMove{}
+	for rows.Next() {
+		var i SessionMove
+		if err := rows.Scan(
+			&i.MoveID,
+			&i.Role,
+			&i.SessionID,
+			&i.WorkspaceID,
+			&i.ProfileID,
+			&i.Protocol,
+			&i.Phase,
+			&i.PendingReason,
+			&i.PhaseEnteredAt,
+			&i.DeadlineAt,
+			&i.SetupAllowanceMs,
+			&i.SetupStartedAt,
+			&i.Attempt,
+			&i.PrepareStep,
+			&i.WritersRevision,
+			&i.AdmittedJson,
+			&i.GrantJson,
+			&i.RuntimeResume,
+			&i.ControllerComputerID,
+			&i.ControllerSeenAt,
+			&i.Generation,
+			&i.ChainRootComputerID,
+			&i.ChainRootSessionID,
+			&i.SourceComputerID,
+			&i.SourceComputerName,
+			&i.SourceSessionID,
+			&i.TargetComputerID,
+			&i.TargetComputerName,
+			&i.TargetSessionID,
+			&i.RequestFingerprint,
+			&i.PayloadDigest,
+			&i.SourceSigningKid,
+			&i.SourceSigningJwk,
+			&i.DecisionToken,
+			&i.SnapshotJson,
+			&i.WritersJson,
+			&i.MonitorsJson,
+			&i.OwnedResourcesJson,
+			&i.PreparedReceiptJson,
+			&i.ActivationReceiptJson,
+			&i.WorktreeDisposition,
+			&i.WorktreeReason,
+			&i.BundlePath,
+			&i.RetainedUntil,
+			&i.ErrorCode,
+			&i.ErrorMessage,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRetainedMoveCheckouts = `-- name: ListRetainedMoveCheckouts :many
+SELECT move_id, role, session_id, workspace_id, profile_id, protocol, phase, pending_reason, phase_entered_at, deadline_at, setup_allowance_ms, setup_started_at, attempt, prepare_step, writers_revision, admitted_json, grant_json, runtime_resume, controller_computer_id, controller_seen_at, generation, chain_root_computer_id, chain_root_session_id, source_computer_id, source_computer_name, source_session_id, target_computer_id, target_computer_name, target_session_id, request_fingerprint, payload_digest, source_signing_kid, source_signing_jwk, decision_token, snapshot_json, writers_json, monitors_json, owned_resources_json, prepared_receipt_json, activation_receipt_json, worktree_disposition, worktree_reason, bundle_path, retained_until, error_code, error_message, created_at, updated_at FROM session_moves
+WHERE role = 'source' AND phase = 'moved' AND worktree_disposition = 'retained'
+  AND workspace_id = ?1
+  AND chain_root_computer_id = ?2
+  AND chain_root_session_id = ?3
+ORDER BY generation DESC, move_id
+`
+
+type ListRetainedMoveCheckoutsParams struct {
+	WorkspaceID         string `json:"workspace_id"`
+	ChainRootComputerID string `json:"chain_root_computer_id"`
+	ChainRootSessionID  string `json:"chain_root_session_id"`
+}
+
+func (q *Queries) ListRetainedMoveCheckouts(ctx context.Context, arg ListRetainedMoveCheckoutsParams) ([]SessionMove, error) {
+	rows, err := q.db.QueryContext(ctx, listRetainedMoveCheckouts, arg.WorkspaceID, arg.ChainRootComputerID, arg.ChainRootSessionID)
 	if err != nil {
 		return nil, err
 	}

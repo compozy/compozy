@@ -28,6 +28,7 @@
         "prompt",
         "prompt-cancel",
         "recap",
+        "release-checkout",
         "remove",
         "rename",
         "reorder",

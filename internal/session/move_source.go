@@ -27,6 +27,7 @@ type MoveSessionSummary struct {
 }
 
 type MoveSourceInspection struct {
+	ChainRoot                MoveIdentity
 	Session                  MoveSessionSummary
 	RepositoryKey, OriginURL string
 	Checkout                 worktree.Worktree
@@ -44,6 +45,7 @@ type moveSourceSnapshot struct {
 	WasActive                bool
 	ProviderStopRequested    bool
 	AbortSettled             bool `json:"abort_settled,omitempty"`
+	SnapshotRefsDropped      bool `json:"snapshot_refs_dropped,omitempty"`
 	Capture                  worktree.MoveCapture
 	Attempts                 []moveExport
 }
@@ -121,6 +123,7 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 	}
 	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
 	return MoveSourceInspection{
+		ChainRoot: moveInspectionChainRoot(info),
 		Session: MoveSessionSummary{
 			Title: info.Name, AgentName: info.AgentName, Folder: folder, PermissionPolicy: policy, PermissionMode: config.PermissionMode(info.EffectivePermissions),
 			Runtime: MoveRuntime{Provider: info.Provider, Model: info.Model, ReasoningEffort: info.ReasoningEffort, Speed: info.Speed},
@@ -360,4 +363,11 @@ func (m *Manager) moveFolderName(ctx context.Context, info *Info) (string, error
 		}
 	}
 	return "", nil
+}
+
+func moveInspectionChainRoot(info *Info) MoveIdentity {
+	if previous := info.ComputerMove; previous != nil {
+		return MoveIdentity{MoveComputer: MoveComputer{ComputerID: previous.ChainRootComputerID}, SessionID: previous.ChainRootSessionID}
+	}
+	return MoveIdentity{}
 }

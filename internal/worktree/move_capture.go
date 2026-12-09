@@ -29,8 +29,9 @@ type MoveCapture struct {
 	UnpushedCommits, Staged, Unstaged int
 	SelfContained                     bool
 
-	MoveID         string
-	MaxBundleBytes int64
+	MoveID           string
+	RepositoryGitDir string
+	MaxBundleBytes   int64
 }
 
 type MoveEstimate struct {
@@ -124,6 +125,7 @@ func (s *Service) CaptureForMove(ctx context.Context, wt Worktree, opts CaptureO
 		return MoveCapture{}, err
 	}
 	capture.MoveID, capture.BundlePath, capture.MaxBundleBytes = opts.MoveID, opts.BundlePath, opts.MaxBundleBytes
+	capture.RepositoryGitDir = commonDir
 	if opts.BeforeSnapshotRefs != nil {
 		if err := opts.BeforeSnapshotRefs(ctx, capture); err != nil {
 			return MoveCapture{}, err
@@ -256,7 +258,7 @@ func isMoveLFSPointer(blob string) bool {
 func (s *Service) RebundleForMove(
 	ctx context.Context, wt Worktree, c MoveCapture, known []string,
 ) (MoveCapture, error) {
-	git, err := s.moveGit(wt.Path)
+	git, err := s.moveSnapshotGit(wt, c)
 	if err != nil {
 		return MoveCapture{}, err
 	}
@@ -274,7 +276,7 @@ func (s *Service) RebundleForMove(
 }
 
 func (s *Service) DropMoveSnapshot(ctx context.Context, wt Worktree, capture MoveCapture) error {
-	git, err := s.moveGit(wt.Path)
+	git, err := s.moveSnapshotGit(wt, capture)
 	if err != nil {
 		return err
 	}
@@ -283,6 +285,15 @@ func (s *Service) DropMoveSnapshot(ctx context.Context, wt Worktree, capture Mov
 		return err
 	}
 	return git.deleteMoveRefs(ctx, refs, capture)
+}
+
+// After capture only the private refs and objects are needed. Operate from Git's
+// admin directory so export and ref cleanup never visit the workspace checkout.
+func (s *Service) moveSnapshotGit(wt Worktree, capture MoveCapture) (moveGit, error) {
+	if capture.RepositoryGitDir != "" {
+		return s.moveGit(capture.RepositoryGitDir)
+	}
+	return s.moveGit(wt.Path)
 }
 
 func (g moveGit) moveRefs(ctx context.Context, moveID string) ([3]string, error) {
@@ -332,4 +343,26 @@ func checkMoveBundleSize(size, limit int64, estimated bool) error {
 		return &ErrMoveBundleTooLarge{Size: size, Limit: limit, Estimated: estimated}
 	}
 	return nil
+}
+
+// DropManagedMoveSnapshot locates the private refs even after their checkout has been removed.
+func (s *Service) DropManagedMoveSnapshot(ctx context.Context, wt Worktree, capture MoveCapture) error {
+	ws, err := s.resolveProfileWorkspace(ctx, wt.WorkspaceID, wt.ProfileID)
+	if err != nil {
+		return err
+	}
+	common, err := s.commonDir(ctx, ws.Root)
+	if err != nil {
+		return err
+	}
+	unlock, err := s.locks.Acquire(ctx, common)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if capture.RepositoryGitDir != "" && capture.RepositoryGitDir != common {
+		return ErrSafetyCheckFailed
+	}
+	capture.RepositoryGitDir = common
+	return s.DropMoveSnapshot(ctx, Worktree{}, capture)
 }

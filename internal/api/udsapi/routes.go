@@ -42,6 +42,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerCmdPaletteRoutes(api, handlers)
 		registerSessionRoutes(api, handlers)
 		core.RegisterSessionMoveRoutes(api.Group(core.SessionMovesPath), handlers.BaseHandlers)
+		core.RegisterSessionReleaseRoutes(api, handlers.BaseHandlers)
 		registerAgentRoutes(api, handlers)
 		registerRoleRoutes(api, handlers)
 		registerLogsRoutes(api, handlers)

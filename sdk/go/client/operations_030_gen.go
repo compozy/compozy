@@ -231,6 +231,22 @@ func (c *Client) PreviewExtensionInstall(ctx context.Context, params PreviewExte
 	return &out, nil
 }
 
+// PreviewReleaseCheckoutParams carries the path, query, and header parameters.
+type PreviewReleaseCheckoutParams struct {
+	SessionID string `url:"session_id"`
+}
+
+// PreviewReleaseCheckout Preview release of a retained worktree
+func (c *Client) PreviewReleaseCheckout(ctx context.Context, params PreviewReleaseCheckoutParams) (*ReleaseCheckoutPreview, error) {
+	path := "/api/sessions/{session_id}/release-checkout/preview"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	var out ReleaseCheckoutPreview
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PreviewSessionDeriveParams carries the path, query, and header parameters.
 type PreviewSessionDeriveParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -431,11 +447,4 @@ func (c *Client) PutAgentSoul(ctx context.Context, params PutAgentSoulParams, bo
 		return nil, err
 	}
 	return &out, nil
-}
-
-// PutLoopAnnotationsParams carries the path, query, and header parameters.
-type PutLoopAnnotationsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Name        string  `url:"name"`
-	Profile     *string `url:"profile"`
 }

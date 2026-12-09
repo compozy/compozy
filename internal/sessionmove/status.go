@@ -271,7 +271,8 @@ func (c *Coordinator) Wait(ctx context.Context, id string) (contract.ComputerMov
 	defer tick.Stop()
 	for {
 		result, err := c.Status(ctx, id, false)
-		if err != nil || terminalPhase(result.Phase) {
+		cleanupPending := result.SourceWorktree != nil && result.SourceWorktree.Disposition == "pending" && result.Phase == store.MoveMoved
+		if err != nil || terminalPhase(result.Phase) && !cleanupPending {
 			return result, err
 		}
 		select {

@@ -179,3 +179,37 @@ UPDATE session_moves SET controller_computer_id = sqlc.arg(controller_computer_i
     controller_seen_at = sqlc.narg(controller_seen_at)
 WHERE move_id = sqlc.arg(move_id) AND role = 'source'
   AND (controller_seen_at IS NULL OR controller_seen_at <= sqlc.narg(controller_seen_at));
+
+-- name: ListMovedCheckoutMaintenance :many
+SELECT * FROM session_moves
+WHERE role = 'source' AND phase = 'moved'
+  AND (worktree_disposition = 'pending'
+    OR (bundle_path <> '' AND retained_until < sqlc.arg(expired_before))
+    OR (worktree_disposition = 'removed' AND snapshot_json <> ''
+      AND json_extract(snapshot_json, '$.Capture.MoveID') <> ''
+      AND COALESCE(json_extract(snapshot_json, '$.snapshot_refs_dropped'), 0) = 0))
+ORDER BY created_at, move_id;
+
+-- name: ListRetainedMoveCheckouts :many
+SELECT * FROM session_moves
+WHERE role = 'source' AND phase = 'moved' AND worktree_disposition = 'retained'
+  AND workspace_id = sqlc.arg(workspace_id)
+  AND chain_root_computer_id = sqlc.arg(chain_root_computer_id)
+  AND chain_root_session_id = sqlc.arg(chain_root_session_id)
+ORDER BY generation DESC, move_id;
+
+-- name: HasOtherMoveCheckoutBinding :one
+SELECT CAST(EXISTS (
+    SELECT 1 FROM sessions
+    WHERE workspace_id = sqlc.arg(workspace_id) AND worktree_id = sqlc.arg(worktree_id)
+      AND id <> sqlc.arg(owner_session_id)
+) AS INTEGER) AS bound;
+
+-- name: HasPreparedRetainedCheckout :one
+SELECT CAST(EXISTS (
+    SELECT 1 FROM session_moves
+    WHERE role = 'target' AND phase IN ('preparing', 'prepared', 'active')
+      AND workspace_id = sqlc.arg(workspace_id)
+      AND owned_resources_json <> ''
+      AND json_extract(owned_resources_json, '$.RetainedCheckout.MoveID') = sqlc.arg(source_move_id)
+) AS INTEGER) AS reserved;

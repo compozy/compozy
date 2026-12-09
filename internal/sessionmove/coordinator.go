@@ -128,7 +128,7 @@ func (c *Coordinator) Start(parent context.Context, request contract.StartComput
 	if request.Target.Computer == "" {
 		return contract.StartComputerMoveResponse{}, refusal("invalid_request", "A target computer is required.")
 	}
-	if request.RequestID != "" || request.ReleaseRetained != nil {
+	if request.RequestID != "" {
 		return contract.StartComputerMoveResponse{}, refusal("move_not_eligible", "This move requires a feature unavailable on this computer.")
 	}
 	c.commands.Lock()
@@ -182,7 +182,11 @@ func (c *Coordinator) Start(parent context.Context, request contract.StartComput
 		if failure == nil {
 			failure = flight.response.Targets[0].Refusal
 		}
-		return contract.StartComputerMoveResponse{}, &Error{Status: errorStatus(failure.Code), ComputerMoveRefusal: *failure}
+		reply := &Error{Status: errorStatus(failure.Code), ComputerMoveRefusal: *failure}
+		if len(flight.response.Targets) == 1 {
+			reply.Preview = flight.response.Targets[0].ReleasePreview
+		}
+		return contract.StartComputerMoveResponse{}, reply
 	}
 	admission, err := makeAdmission(flight, request)
 	if err != nil {
@@ -256,11 +260,17 @@ func makeAdmission(flight preflight, request contract.StartComputerMoveRequest) 
 	}
 	prompt, origin := session.ResolveMoveContinuation(request.Message, "", flight.source.Name)
 	target := flight.target
+	var release *session.MoveReleaseRetained
+	if request.ReleaseRetained != nil {
+		release = &session.MoveReleaseRetained{
+			WorktreeID: request.ReleaseRetained.WorktreeID, PreviewDigest: request.ReleaseRetained.PreviewDigest,
+		}
+	}
 	return session.MoveAdmission{
 		Protocol: remoteproto.SessionMoveProtocol, ContinuationPrompt: prompt, PromptOrigin: origin,
 		Target: target.Target, AddProject: request.AddProject, ConfirmedWriters: writers, KnownCommits: target.Prerequisites.KnownCommits,
 		TargetBranch: target.TargetBranch, Runtime: target.Runtime, PolicyDigest: target.PolicyDigest,
-		SetupAllowanceMS: target.SetupAllowanceMS,
+		SetupAllowanceMS: target.SetupAllowanceMS, ReleaseRetained: release,
 	}, nil
 }
 

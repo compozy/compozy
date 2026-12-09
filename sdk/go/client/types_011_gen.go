@@ -400,6 +400,7 @@ type InspectRequest struct {
 
 // Inspection is a daemon API value.
 type Inspection struct {
+	ChainRoot     MoveIdentity
 	Session       MoveSessionSummary
 	RepositoryKey string
 	OriginURL     string

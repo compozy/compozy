@@ -21,6 +21,7 @@ func RegisterSessionMoveRoutes(routes gin.IRouter, h *BaseHandlers) {
 	routes.POST("", h.StartComputerMove)
 	routes.POST("/preflight", h.PreflightComputerMove)
 	routes.GET("", h.ListComputerMoves)
+	routes.GET("/resolve", h.ResolveComputerMoveChain)
 	routes.GET("/:move_id", h.GetComputerMove)
 	routes.POST("/:move_id/cancel", h.CancelComputerMove)
 }
@@ -145,7 +146,11 @@ func (h *BaseHandlers) moveOperator(c *gin.Context) bool {
 		RespondRemoteError(c, remotehost.OperatorRouteRejection("/c/local"+c.Request.URL.Path, p.Browser))
 		return false
 	}
-	_, app := AppTokenFromContext(ctx)
+	return h.moveOperatorIdentity(c)
+}
+
+func (h *BaseHandlers) moveOperatorIdentity(c *gin.Context) bool {
+	_, app := AppTokenFromContext(c.Request.Context())
 	auth := strings.Fields(c.Request.Header.Get("Authorization"))
 	appBearer := len(auth) == 2 && strings.EqualFold(auth[0], "Bearer") && apptoken.HasPrefix(auth[1])
 	if app || appBearer || hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
@@ -179,6 +184,6 @@ func respondMove(c *gin.Context, status int, value any, err error) {
 func respondMoveError(c *gin.Context, err error) {
 	failure := sessionmove.Failure(err)
 	c.AbortWithStatusJSON(failure.Status, sessionmove.ErrorResponse{
-		Code: failure.Code, Error: failure.Message, Computer: failure.Computer, Scope: failure.Scope, Writers: failure.Writers,
+		Code: failure.Code, Error: failure.Message, Computer: failure.Computer, Scope: failure.Scope, Writers: failure.Writers, Preview: failure.Preview,
 	})
 }

@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// CmdPaletteViewSessionOpenResponse is a daemon API value.
+type CmdPaletteViewSessionOpenResponse struct {
+	ProfileLens ProfileLens `json:"profile_lens"`
+	ViewSession string      `json:"view_session"`
+	StreamToken string      `json:"stream_token"`
+	FirstFrame  ViewFrame   `json:"first_frame"`
+}
+
 // CommandFlag is a daemon API value.
 type CommandFlag struct {
 	Name       string          `json:"name"`
@@ -141,6 +149,13 @@ type ComputerMoveListResponse struct {
 	Moves []ComputerMoveStatusResponse `json:"moves"`
 }
 
+// ComputerMoveLocation is a daemon API value.
+type ComputerMoveLocation struct {
+	Location ComputerMoveParty `json:"location"`
+	Hops     int               `json:"hops"`
+	LastSeen bool              `json:"last_seen"`
+}
+
 // ComputerMoveLocationPayload is a daemon API value.
 type ComputerMoveLocationPayload struct {
 	ComputerID   string `json:"computer_id"`
@@ -209,17 +224,18 @@ type ComputerMovePreflightResponse struct {
 
 // ComputerMovePreflightTarget is a daemon API value.
 type ComputerMovePreflightTarget struct {
-	ComputerID   string               `json:"computer_id"`
-	ComputerName string               `json:"computer_name"`
-	Status       string               `json:"status"`
-	Eligible     bool                 `json:"eligible"`
-	Project      *ComputerMoveProject `json:"project,omitempty"`
-	Profile      *ComputerMoveProfile `json:"profile,omitempty"`
-	Branch       *ComputerMoveBranch  `json:"branch,omitempty"`
-	Runtime      *ComputerMoveRuntime `json:"runtime,omitempty"`
-	Fetch        string               `json:"fetch,omitempty"`
-	SetupTimeout string               `json:"setup_timeout,omitempty"`
-	Refusal      *ComputerMoveRefusal `json:"refusal,omitempty"`
+	ComputerID     string                  `json:"computer_id"`
+	ComputerName   string                  `json:"computer_name"`
+	Status         string                  `json:"status"`
+	ReleasePreview *ReleaseCheckoutPreview `json:"release_preview,omitempty"`
+	Eligible       bool                    `json:"eligible"`
+	Project        *ComputerMoveProject    `json:"project,omitempty"`
+	Profile        *ComputerMoveProfile    `json:"profile,omitempty"`
+	Branch         *ComputerMoveBranch     `json:"branch,omitempty"`
+	Runtime        *ComputerMoveRuntime    `json:"runtime,omitempty"`
+	Fetch          string                  `json:"fetch,omitempty"`
+	SetupTimeout   string                  `json:"setup_timeout,omitempty"`
+	Refusal        *ComputerMoveRefusal    `json:"refusal,omitempty"`
 }
 
 // ComputerMoveProfile is a daemon API value.
@@ -431,11 +447,3 @@ type ComputerSetupStatus struct {
 	Error      *ErrorPayload        `json:"error"`
 	ComputerID *ComputerID          `json:"computer_id"`
 }
-
-// ComputerUpdateStarted is a daemon API value.
-type ComputerUpdateStarted struct {
-	SetupID string `json:"setup_id"`
-}
-
-// ConcurrencyPolicy is a daemon API value.
-type ConcurrencyPolicy string

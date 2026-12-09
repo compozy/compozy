@@ -19,6 +19,7 @@ import (
 )
 
 type MoveTargetCheck struct {
+	ChainRoot        MoveIdentity       `json:"chain_root,omitzero"`
 	MoveID           string             `json:"move_id"`
 	AccountID        string             `json:"account_id"`
 	Source           MoveIdentity       `json:"source"`
@@ -34,6 +35,7 @@ type MoveTargetCheck struct {
 }
 
 type MoveTargetInspection struct {
+	ReleasePreview   *worktree.ReleasePreview `json:"release_preview,omitempty"`
 	Target           MoveTarget
 	TargetBranch     string
 	BranchState      string
@@ -65,8 +67,21 @@ func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (Move
 		return MoveTargetInspection{}, err
 	}
 	branch, err := s.worktrees.PlanMoveBranch(ctx, ws, in.Branch, in.MoveID)
+	var preview *worktree.ReleasePreview
 	if err != nil {
-		return MoveTargetInspection{}, err
+		prior, snapshot, err := s.findRetainedCheckout(ctx, ws, in.ChainRoot, in.Branch, err)
+		if err != nil {
+			if held, ok := errors.AsType[*worktree.ErrMoveBranchHeld](err); ok {
+				return MoveTargetInspection{}, &MoveError{Code: "move_branch_held",
+					Cause: fmt.Errorf("local %s, incoming %s", held.Local, in.Head)}
+			}
+			return MoveTargetInspection{}, err
+		}
+		value, err := s.worktrees.PreviewRelease(ctx, snapshot.Checkout, s.checkoutExpectation(&prior, &snapshot))
+		if err != nil {
+			return MoveTargetInspection{}, err
+		}
+		branch, preview = in.Branch, &value
 	}
 	prerequisites, err := s.worktrees.CheckMovePrerequisites(ctx, ws, in.KnownCandidates)
 	if err != nil {
@@ -83,13 +98,16 @@ func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (Move
 			return MoveTargetInspection{}, err
 		}
 	}
+	if preview != nil {
+		state = "held_by_retained_worktree"
+	}
 	profileName := profile
 	if s.env.ProfileName != nil {
 		profileName = s.env.ProfileName(ctx, profile)
 	}
 	policyDigest, err := MovePolicyDigest(in.Session)
 	return MoveTargetInspection{
-		Target: target, TargetBranch: branch, Prerequisites: prerequisites, SetupAllowanceMS: ws.Worktrees.SetupTimeout.Milliseconds(),
+		Target: target, TargetBranch: branch, ReleasePreview: preview, Prerequisites: prerequisites, SetupAllowanceMS: ws.Worktrees.SetupTimeout.Milliseconds(),
 		Runtime: runtime, PolicyDigest: policyDigest, BranchState: state, ProfileName: profileName,
 	}, err
 }
@@ -124,6 +142,7 @@ func (s *MoveService) readMoveKey(ctx context.Context, source, account, expected
 type MovePartReader func(context.Context, MovePart) (io.ReadCloser, error)
 
 type moveTargetResources struct {
+	RetainedCheckout  *moveRetainedCheckout `json:",omitempty"`
 	WorktreeID        string
 	BranchUpdate      *worktree.MoveBranchUpdate
 	AttachmentIDs     []string
@@ -189,7 +208,11 @@ func (s *MoveService) Prepare(
 				return receipt, s.touchMoveController(ctx, &prior, controller)
 			}
 			if prior.ErrorCode != "" {
-				return MovePreparedReceipt{}, moveError(prior.ErrorCode)
+				failure := &MoveError{Code: prior.ErrorCode}
+				if prior.ErrorMessage != "" {
+					failure.Cause = errors.New(prior.ErrorMessage)
+				}
+				return MovePreparedReceipt{}, failure
 			}
 			return MovePreparedReceipt{}, ErrMovePrepareInterrupted
 		}
@@ -233,6 +256,9 @@ func (s *MoveService) Prepare(
 	receipt, err := s.materializeMoveTarget(ctx, &row, ws, manifest, open)
 	if err == nil {
 		return receipt, nil
+	}
+	if diverged, ok := errors.AsType[*worktree.ErrMoveBranchDiverged](err); ok {
+		row.ErrorMessage = fmt.Sprintf("local %s, incoming %s", diverged.Local, diverged.Incoming)
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
@@ -348,10 +374,19 @@ func verifyMovePart(ctx context.Context, open MovePartReader, part MovePart, dst
 
 func targetPrepareFailure(err error) string {
 	switch {
+	case errors.Is(err, worktree.ErrMoveReleasePreviewStale):
+		return "release_preview_stale"
+	case errors.Is(err, worktree.ErrBranchHeld):
+		return "move_branch_held"
+	case errors.Is(err, worktree.ErrMoveCheckoutInUse):
+		return "move_checkout_in_use"
 	case errors.Is(err, worktree.ErrMoveBundlePrerequisiteMissing):
 		return "move_bundle_prerequisite_missing"
 	case errors.Is(err, ErrMoveConflict):
 		return "move_conflict"
+	}
+	if code := MoveErrorCode(err); code != "" {
+		return code
 	}
 	return moveFailureCode(err)
 }

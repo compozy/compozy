@@ -42,6 +42,14 @@ func (e *ErrMoveNestedRepoDirty) Error() string {
 	return refusal(errors.New("move_nested_repo_dirty"), e.Path).Error()
 }
 
+type ErrMoveBranchHeld struct{ Path, Local string }
+
+func (e *ErrMoveBranchHeld) Error() string {
+	return fmt.Sprintf("%s: %s (local %s)", ErrBranchHeld, e.Path, e.Local)
+}
+
+func (*ErrMoveBranchHeld) Unwrap() error { return ErrBranchHeld }
+
 type ErrMoveBranchDiverged struct{ Local, Incoming string }
 
 func (e *ErrMoveBranchDiverged) Error() string {

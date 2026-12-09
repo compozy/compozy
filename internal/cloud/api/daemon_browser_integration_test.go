@@ -62,6 +62,12 @@ func TestDaemonHostedBrowser(t *testing.T) {
 			expect(t, http.StatusForbidden, "remote_bridge_browser_denied")
 		browser.request(t, hostname, http.MethodGet, fixtureMovePath+"/peer/list-open", nil, "", "").receipt().
 			expect(t, http.StatusForbidden, "remote_bridge_browser_denied")
+		// UT-097. Hosted browser sessions cannot review or release a checkout.
+		release := controllerSessions + "/" + sessionID + "/release-checkout"
+		browser.request(t, hostname, http.MethodGet, release+"/preview", nil, "", "").receipt().
+			expect(t, http.StatusForbidden, "remote_bridge_browser_denied")
+		browser.request(t, hostname, http.MethodPost, release, nil, "", "").receipt().
+			expect(t, http.StatusForbidden, "remote_bridge_browser_denied")
 		openHostedBrowserTranscript(t, browser, hostname, host, sessionID)
 		workspace := registerOperatorWorkspace(t, host, project)
 		terminal := openHostedBrowserTerminal(t, browser, hostname, workspace)

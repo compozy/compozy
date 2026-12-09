@@ -324,6 +324,22 @@ func (c *Client) GetPeerComputerMove(ctx context.Context, params GetPeerComputer
 	return &out, nil
 }
 
+// GetPeerComputerMoveChainLocationParams carries the path, query, and header parameters.
+type GetPeerComputerMoveChainLocationParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// GetPeerComputerMoveChainLocation Computer move peer operation. Required scopes: sessions:operate Experimental: pin the exact SDK version.
+func (c *Client) GetPeerComputerMoveChainLocation(ctx context.Context, params GetPeerComputerMoveChainLocationParams) (*ChainLocation, error) {
+	path := "/api/session-moves/peer/{move_id}/chain-location"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out ChainLocation
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetPeerComputerMovePayloadParams carries the path, query, and header parameters.
 type GetPeerComputerMovePayloadParams struct {
 	MoveID  string `url:"move_id"`
@@ -428,19 +444,4 @@ func (c *Client) GetProfile(ctx context.Context, params GetProfileParams) (*Prof
 type GetProfileSelectionsParams struct {
 	Scope       *string `url:"scope"`
 	WorkspaceID *string `url:"workspace_id"`
-}
-
-// GetProfileSelectionsFrame preserves each response payload; select its variant using the event name or HTTP status.
-type GetProfileSelectionsFrame struct {
-	Raw        json.RawMessage
-	StatusCode int `json:"-"`
-}
-
-var _ json.Unmarshaler = (*GetProfileSelectionsFrame)(nil)
-
-var _ json.Marshaler = GetProfileSelectionsFrame{}
-
-// UnmarshalJSON retains the complete event payload.
-func (f *GetProfileSelectionsFrame) UnmarshalJSON(data []byte) error {
-	return json.Unmarshal(data, &f.Raw)
 }

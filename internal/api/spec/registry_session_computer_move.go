@@ -26,6 +26,22 @@ func sessionComputerMoveOperations() []OperationSpec {
 		{Method: httpMethodPost, Path: path + "/{move_id}/cancel", OperationID: "cancelComputerMove", Summary: "Cancel a session move before commitment",
 			Parameters: []ParameterSpec{moveID}, Responses: moveResponses(http.StatusOK, contract.CancelComputerMoveResponse{})},
 	}
+	public = append(public, OperationSpec{
+		Method: httpMethodGet, Path: path + "/resolve", OperationID: "resolveComputerMoveChain",
+		Summary:    "Resolve the current location of a moved session",
+		Parameters: []ParameterSpec{queryParam("computer", "Holding computer name or id", false), queryParam("session_id", "Session id at the start of the chain", true)},
+		Responses:  moveResponses(http.StatusOK, contract.ComputerMoveLocation{}),
+	})
+	const releasePath = "/api/sessions/{session_id}/release-checkout"
+	sessionID := pathParam("session_id", "Moved session id on the holding computer")
+	public = append(public,
+		OperationSpec{Method: httpMethodGet, Path: releasePath + "/preview", OperationID: "previewReleaseCheckout",
+			Summary: "Preview release of a retained worktree", Parameters: []ParameterSpec{sessionID},
+			Responses: moveResponses(http.StatusOK, contract.ReleaseCheckoutPreview{})},
+		OperationSpec{Method: httpMethodPost, Path: releasePath, OperationID: "releaseCheckout",
+			Summary: "Release a retained worktree after review", Parameters: []ParameterSpec{sessionID},
+			RequestBody: contract.ReleaseCheckoutRequest{}, Responses: moveResponses(http.StatusOK, contract.ReleaseCheckoutResponse{})},
+	)
 	for i := range public {
 		public[i].Tags = []string{specSessionsKey}
 		public[i].Transports = transports
@@ -50,20 +66,21 @@ func peerComputerMoveOperations(moveID ParameterSpec) []OperationSpec {
 		request, response any
 	}
 	shapes := map[string]shape{
-		"inspect":      {"inspectComputerMoveSource", sessionmove.InspectRequest{}, sessionmove.Inspection{}},
-		"check-target": {"checkComputerMoveTarget", sessionmove.CheckTargetRequest{}, session.MoveTargetInspection{}},
-		"add-project":  {"addPeerComputerMoveProject", sessionmove.AddProjectRequest{}, contract.ComputerMoveProject{}},
-		"list-open":    {"listPeerComputerMoves", nil, []sessionmove.Journal{}},
-		"journal":      {"getPeerComputerMove", nil, sessionmove.Journal{}},
-		"admit":        {"admitPeerComputerMove", sessionmove.AdmitRequest{}, sessionmove.Journal{}},
-		"progress":     {"reportPeerComputerMoveProgress", sessionmove.ProgressRequest{}, struct{}{}},
-		"export":       {"exportPeerComputerMove", sessionmove.ExportRequest{}, session.MoveManifest{}},
-		"payload":      {"getPeerComputerMovePayload", nil, binaryResponse{}},
-		"prepare":      {"preparePeerComputerMove", binaryResponse{}, session.MovePreparedReceipt{}},
-		"decide":       {"decidePeerComputerMove", sessionmove.DecideRequest{}, sessionmove.DecisionResponse{}},
-		"activate":     {"activatePeerComputerMove", sessionmove.DecisionDelivery{}, session.MoveActivationReceipt{}},
-		"abort":        {"abortPeerComputerMove", sessionmove.DecisionDelivery{}, struct{}{}},
-		"complete":     {"completePeerComputerMove", sessionmove.CompleteRequest{}, struct{}{}},
+		"inspect":        {"inspectComputerMoveSource", sessionmove.InspectRequest{}, sessionmove.Inspection{}},
+		"check-target":   {"checkComputerMoveTarget", sessionmove.CheckTargetRequest{}, session.MoveTargetInspection{}},
+		"add-project":    {"addPeerComputerMoveProject", sessionmove.AddProjectRequest{}, contract.ComputerMoveProject{}},
+		"list-open":      {"listPeerComputerMoves", nil, []sessionmove.Journal{}},
+		"chain-location": {"getPeerComputerMoveChainLocation", nil, sessionmove.ChainLocation{}},
+		"journal":        {"getPeerComputerMove", nil, sessionmove.Journal{}},
+		"admit":          {"admitPeerComputerMove", sessionmove.AdmitRequest{}, sessionmove.Journal{}},
+		"progress":       {"reportPeerComputerMoveProgress", sessionmove.ProgressRequest{}, struct{}{}},
+		"export":         {"exportPeerComputerMove", sessionmove.ExportRequest{}, session.MoveManifest{}},
+		"payload":        {"getPeerComputerMovePayload", nil, binaryResponse{}},
+		"prepare":        {"preparePeerComputerMove", binaryResponse{}, session.MovePreparedReceipt{}},
+		"decide":         {"decidePeerComputerMove", sessionmove.DecideRequest{}, sessionmove.DecisionResponse{}},
+		"activate":       {"activatePeerComputerMove", sessionmove.DecisionDelivery{}, session.MoveActivationReceipt{}},
+		"abort":          {"abortPeerComputerMove", sessionmove.DecisionDelivery{}, struct{}{}},
+		"complete":       {"completePeerComputerMove", sessionmove.CompleteRequest{}, struct{}{}},
 	}
 	var ops []OperationSpec
 	for _, route := range sessionmove.PeerRoutes() {

@@ -101,7 +101,7 @@ func (c client) request(ctx context.Context, computer, method, path, contentType
 	defer resp.Body.Close()
 	var reply ErrorResponse
 	_ = json.UnmarshalRead(io.LimitReader(resp.Body, manifestLimit), &reply)
-	failure := &Error{Status: resp.StatusCode, ComputerMoveRefusal: contract.ComputerMoveRefusal{
+	failure := &Error{Status: resp.StatusCode, Preview: reply.Preview, ComputerMoveRefusal: contract.ComputerMoveRefusal{
 		Code: reply.Code, Message: reply.Error, Writers: reply.Writers, Computer: reply.Computer, Scope: reply.Scope,
 	}}
 	if failure.Code == "remote_scope_denied" {
@@ -114,6 +114,7 @@ func (c client) request(ctx context.Context, computer, method, path, contentType
 }
 
 type ErrorResponse struct {
+	Preview  *contract.ReleaseCheckoutPreview     `json:"preview,omitempty"`
 	Error    string                               `json:"error"`
 	Code     string                               `json:"code"`
 	Computer string                               `json:"computer,omitempty"`

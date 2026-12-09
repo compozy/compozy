@@ -15,7 +15,8 @@ import (
 )
 
 type Error struct {
-	Status int
+	Status  int
+	Preview *contract.ReleaseCheckoutPreview
 	contract.ComputerMoveRefusal
 }
 
@@ -57,7 +58,17 @@ func Failure(err error) *Error {
 	if failure, ok := errors.AsType[*Error](err); ok {
 		return failure
 	}
+	if stale, ok := errors.AsType[*worktree.MoveReleaseStaleError](err); ok {
+		failure := refusal("release_preview_stale", "The worktree changed after review.")
+		preview := releasePreview(stale.Preview)
+		failure.Preview = &preview
+		return failure
+	}
 	switch {
+	case errors.Is(err, worktree.ErrMoveReleasePreviewStale):
+		return refusal("release_preview_stale", "The worktree changed after review.")
+	case errors.Is(err, worktree.ErrMoveCheckoutInUse):
+		return refusal("move_checkout_in_use", "Another session is using the worktree.")
 	case errors.Is(err, context.DeadlineExceeded):
 		return refusal("move_timeout", "A computer did not answer in time.")
 	case errors.Is(err, remoteproto.ErrMoveProtocolUnsupported):

@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// ComputerUpdateStarted is a daemon API value.
+type ComputerUpdateStarted struct {
+	SetupID string `json:"setup_id"`
+}
+
+// ConcurrencyPolicy is a daemon API value.
+type ConcurrencyPolicy string
+
 // ConfigApplyRecordPayload is a daemon API value.
 type ConfigApplyRecordPayload struct {
 	ID                string                  `json:"id"`
@@ -416,6 +424,7 @@ type DecideRequest struct {
 	Decision        string              `json:"decision"`
 	PreparedReceipt MovePreparedReceipt `json:"prepared_receipt,omitzero"`
 	ErrorCode       string              `json:"error_code,omitempty"`
+	ErrorMessage    string              `json:"error_message,omitempty"`
 }
 
 // DecisionDelivery is a daemon API value.
@@ -437,12 +446,4 @@ type DeleteAgentResponse struct {
 	Name             string      `json:"name"`
 	Origin           AgentOrigin `json:"origin"`
 	UnshadowedOrigin AgentOrigin `json:"unshadowed_origin,omitempty"`
-}
-
-// DeleteLoopInputDefaultResponse is a daemon API value.
-type DeleteLoopInputDefaultResponse struct {
-	LoopName string                 `json:"loop_name"`
-	Key      string                 `json:"key"`
-	Scope    LoopInputDefaultsScope `json:"scope"`
-	Deleted  bool                   `json:"deleted"`
 }

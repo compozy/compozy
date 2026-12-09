@@ -86,17 +86,18 @@ type ComputerMoveRuntime struct {
 }
 
 type ComputerMovePreflightTarget struct {
-	ComputerID   string               `json:"computer_id"`
-	ComputerName string               `json:"computer_name"`
-	Status       string               `json:"status"`
-	Eligible     bool                 `json:"eligible"`
-	Project      *ComputerMoveProject `json:"project,omitempty"`
-	Profile      *ComputerMoveProfile `json:"profile,omitempty"`
-	Branch       *ComputerMoveBranch  `json:"branch,omitempty"`
-	Runtime      *ComputerMoveRuntime `json:"runtime,omitempty"`
-	Fetch        string               `json:"fetch,omitempty"`
-	SetupTimeout string               `json:"setup_timeout,omitempty"`
-	Refusal      *ComputerMoveRefusal `json:"refusal,omitempty"`
+	ComputerID     string                  `json:"computer_id"`
+	ComputerName   string                  `json:"computer_name"`
+	Status         string                  `json:"status"`
+	ReleasePreview *ReleaseCheckoutPreview `json:"release_preview,omitempty"`
+	Eligible       bool                    `json:"eligible"`
+	Project        *ComputerMoveProject    `json:"project,omitempty"`
+	Profile        *ComputerMoveProfile    `json:"profile,omitempty"`
+	Branch         *ComputerMoveBranch     `json:"branch,omitempty"`
+	Runtime        *ComputerMoveRuntime    `json:"runtime,omitempty"`
+	Fetch          string                  `json:"fetch,omitempty"`
+	SetupTimeout   string                  `json:"setup_timeout,omitempty"`
+	Refusal        *ComputerMoveRefusal    `json:"refusal,omitempty"`
 }
 
 type ComputerMovePreflightResponse struct {
@@ -174,4 +175,11 @@ type ComputerMoveListResponse struct {
 
 type CancelComputerMoveResponse struct {
 	Phase string `json:"phase"`
+}
+
+// ComputerMoveLocation is the verified destination for the moved-session banner.
+type ComputerMoveLocation struct {
+	Location ComputerMoveParty `json:"location"`
+	Hops     int               `json:"hops"`
+	LastSeen bool              `json:"last_seen"`
 }

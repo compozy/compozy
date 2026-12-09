@@ -58,6 +58,7 @@ type DecideRequest struct {
 	Decision        string                      `json:"decision"`
 	PreparedReceipt session.MovePreparedReceipt `json:"prepared_receipt,omitzero"`
 	ErrorCode       string                      `json:"error_code,omitempty"`
+	ErrorMessage    string                      `json:"error_message,omitempty"`
 }
 
 type DecisionResponse struct {
@@ -99,6 +100,8 @@ func (p *Peer) Dispatch(
 	}
 	local := p.Identity()
 	switch operation {
+	case "chain-location":
+		return p.chainLocation(ctx, id)
 	case "journal":
 		row, err := p.Service.Journal(ctx, id)
 		if err != nil {
@@ -174,7 +177,7 @@ func (p *Peer) Dispatch(
 			return nil, err
 		}
 		token, err := p.Service.Decide(ctx, id, session.MoveDecisionInput{Decision: in.Decision,
-			ControllerID: in.ControllerID, ErrorCode: in.ErrorCode, PreparedReceipt: in.PreparedReceipt})
+			ControllerID: in.ControllerID, ErrorCode: in.ErrorCode, ErrorMessage: in.ErrorMessage, PreparedReceipt: in.PreparedReceipt})
 		if err != nil {
 			return nil, err
 		}
@@ -231,6 +234,7 @@ func PeerRoutes() []PeerRoute {
 		{http.MethodPost, "/add-project", "add-project", addProjectScopes},
 		{http.MethodGet, "/list-open", "list-open", nil},
 		{http.MethodGet, "/:move_id", "journal", nil},
+		{http.MethodGet, "/:move_id/chain-location", "chain-location", nil},
 		{http.MethodPost, "/:move_id/admit", "admit", []remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW}},
 		{http.MethodPost, "/:move_id/progress", "progress", nil},
 		{http.MethodPost, "/:move_id/export", "export", []remoteproto.Scope{remoteproto.ScopeFilesW}},

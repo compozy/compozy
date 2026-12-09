@@ -86,7 +86,7 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 		result.response.Capture.IgnoredRegenerablePresent = append([]string{}, ignored.RegenerablePresent...)
 	}
 	if request.Target.Computer != "" {
-		view, checked := c.inspectTarget(ctx, id, &result, target, request.Target.Profile)
+		view, checked := c.inspectTarget(ctx, id, &result, target, request.Target.Profile, request.ReleaseRetained)
 		result.target = checked
 		result.response.Targets = append(result.response.Targets, view)
 		result.response.Eligible = view.Eligible
@@ -97,7 +97,7 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 	var requests sync.WaitGroup
 	for i, target := range targets {
 		requests.Go(func() {
-			views[i], _ = c.inspectTarget(ctx, id, &result, target, request.Target.Profile)
+			views[i], _ = c.inspectTarget(ctx, id, &result, target, request.Target.Profile, nil)
 		})
 	}
 	requests.Wait()
@@ -119,7 +119,7 @@ var (
 	targetScopes = []remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeFilesW}
 )
 
-func (c *Coordinator) inspectTarget(ctx context.Context, id string, flight *preflight, target session.MoveComputer, profile string) (
+func (c *Coordinator) inspectTarget(ctx context.Context, id string, flight *preflight, target session.MoveComputer, profile string, release *contract.ComputerMoveReleaseInput) (
 	contract.ComputerMovePreflightTarget, session.MoveTargetInspection,
 ) {
 	view := contract.ComputerMovePreflightTarget{ComputerID: target.ComputerID, ComputerName: target.Name, Status: "connected"}
@@ -137,7 +137,7 @@ func (c *Coordinator) inspectTarget(ctx context.Context, id string, flight *pref
 			PeerRequest: c.envelope(),
 			MoveTargetCheck: session.MoveTargetCheck{MoveID: id, AccountID: c.peer.Identity().AccountID, Source: flight.source,
 				SourceSigningKID: in.SigningKID, Target: target, RepositoryKey: in.RepositoryKey, OriginURL: in.OriginURL, ProfileID: profile, Branch: in.Git.Branch,
-				Head: in.Git.Head, KnownCandidates: in.Git.Candidates, Session: in.Session},
+				Head: in.Git.Head, KnownCandidates: in.Git.Candidates, Session: in.Session, ChainRoot: in.ChainRoot},
 		})
 	}
 	if err != nil {
@@ -153,7 +153,19 @@ func (c *Coordinator) inspectTarget(ctx context.Context, id string, flight *pref
 		c.missingProject(ctx, &view, target, flight.inspection.OriginURL)
 		return view, check
 	}
-	view.Eligible = true
+	switch {
+	case check.ReleasePreview != nil:
+		preview := releasePreview(*check.ReleasePreview)
+		view.ReleasePreview = &preview
+		if release == nil {
+			view.Refusal = &refusal("move_branch_held_by_retained_worktree", "Review the retained worktree to continue.").ComputerMoveRefusal
+		} else if release.WorktreeID != preview.WorktreeID || release.PreviewDigest != preview.PreviewDigest {
+			view.Refusal = &refusal("release_preview_stale", "The worktree changed after review.").ComputerMoveRefusal
+		}
+	case release != nil:
+		view.Refusal = &refusal("release_preview_stale", "The retained worktree no longer holds this branch.").ComputerMoveRefusal
+	}
+	view.Eligible = view.Refusal == nil
 	view.Project = &contract.ComputerMoveProject{WorkspaceID: check.Target.WorkspaceID, Path: check.Target.WorkspacePath}
 	view.Branch = &contract.ComputerMoveBranch{Name: flight.inspection.Git.Branch, TargetName: check.TargetBranch, State: check.BranchState}
 	view.Runtime = moveRuntime(check.Runtime)

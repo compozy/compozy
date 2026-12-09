@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/remoteproto"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/gin-gonic/gin"
 )
@@ -143,6 +144,10 @@ func (h *BaseHandlers) InvokeTool(c *gin.Context) {
 	switch toolspkg.ToolID(strings.TrimSpace(c.Param("id"))) {
 	case toolspkg.ToolIDSessionComputerMoveStart, toolspkg.ToolIDSessionComputerMoveCancel:
 		if !h.moveOperator(c) {
+			return
+		}
+	case toolspkg.ToolIDSessionComputerMoveReleaseCheckout:
+		if !h.releaseCheckoutPrincipal(c, remoteproto.ScopeFilesW) {
 			return
 		}
 	}

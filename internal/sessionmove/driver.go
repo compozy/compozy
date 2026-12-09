@@ -314,7 +314,8 @@ func (c *Coordinator) finishBeforeCommit(ctx context.Context, route *store.Sessi
 	if err == nil && source.Row.DecisionToken != "" {
 		return c.recordAndDeliver(ctx, route, point, source.Row.DecisionToken)
 	}
-	decision, err := c.decide(ctx, *route, DecideRequest{Decision: "abort", ErrorCode: Failure(cause).Code})
+	failure := Failure(cause)
+	decision, err := c.decide(ctx, *route, DecideRequest{Decision: "abort", ErrorCode: failure.Code, ErrorMessage: failure.Message})
 	if err != nil {
 		if source, readErr := c.readSource(ctx, *route); readErr == nil && source.Row.DecisionToken != "" {
 			return c.recordAndDeliver(ctx, route, point, source.Row.DecisionToken)
