@@ -15933,6 +15933,14 @@ func TestNativeSubagentBindings(t *testing.T) {
 		if !strings.Contains(string(encoded), `"labels":{"team":"runtime"}`) {
 			t.Fatalf("status = %s", encoded)
 		}
+		// The labeled payload must satisfy the declared output contract too: the
+		// schema is closed, so a payload that emits labels the schema does not
+		// declare would violate it.
+		for _, descriptor := range builtintools.NativeDescriptors() {
+			if descriptor.ID == toolspkg.ToolIDSubagentDelegate || descriptor.ID == toolspkg.ToolIDSubagentStatus {
+				requireNativeOutputSchemaAccepts(t, descriptor, encoded)
+			}
+		}
 		row.Labels = nil
 		if encoded, err = json.Marshal(
 			subagentPayload(&row),
