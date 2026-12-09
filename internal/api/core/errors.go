@@ -138,6 +138,9 @@ func ErrorPayloadForStatus(status int, err error, maskInternalErrors bool) contr
 }
 
 func normalizeErrorStatus(status int, err error, maskInternalErrors bool) normalizedErrorStatus {
+	if session.MoveErrorCode(err) != "" {
+		return normalizedErrorStatus{status: http.StatusConflict, err: err}
+	}
 	if errors.Is(err, context.Canceled) {
 		return normalizedErrorStatus{status: statusClientClosedRequest, err: err}
 	}
@@ -205,6 +208,9 @@ func errorPayloadForNormalizedStatus(
 
 // StatusForSessionError maps session and workspace-domain errors to transport statuses.
 func StatusForSessionError(err error) int {
+	if session.MoveErrorCode(err) != "" {
+		return http.StatusConflict
+	}
 	return statusForSessionError(err)
 }
 

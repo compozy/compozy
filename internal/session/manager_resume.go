@@ -54,14 +54,25 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 	if err != nil {
 		return nil, err
 	}
+	admissionCtx := ctx
+	operation := moveWrite
+	if mode != resumeAndDispatch {
+		operation = moveRestart
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, target, operation)
+	if err != nil {
+		return nil, err
+	}
 	ctx, unlockConversation, err := m.lockConversationOperation(ctx, target)
 	if err != nil {
+		releaseMove()
 		return nil, err
 	}
 	defer func() {
 		unlockConversation()
+		releaseMove()
 		if err == nil && resumed != nil && mode == resumeAndDispatch {
-			m.afterSessionResumed(ctx, target)
+			m.afterSessionResumed(admissionCtx, target)
 		}
 	}()
 	if m.hasPendingStopSettlement(target) {

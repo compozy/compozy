@@ -52,6 +52,11 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 			m.logger.Error("session: deletion failed", "session_id", target, "error", err)
 		}
 	}()
+	ctx, releaseMove, err := m.guardMove(ctx, target, moveDelete)
+	if err != nil {
+		return err
+	}
+	defer releaseMove()
 	ctx, unlock, err := m.lockSessionDelete(ctx, target)
 	if err != nil {
 		return err

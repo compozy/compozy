@@ -99,6 +99,15 @@ func (m *Manager) PromptWithOpts(ctx context.Context, id string, opts PromptOpts
 	if err != nil {
 		return nil, err
 	}
+	operation := moveWrite
+	if opts.TurnSource == TurnSourceUser {
+		operation = moveHumanPrompt
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, req.target, operation)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return nil, err
 	}

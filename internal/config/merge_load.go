@@ -45,6 +45,7 @@ func applyConfigOverlay(dst *Config, overlay *configOverlay, roleSource string) 
 		// Listener and device policy belong to the installation's operator.
 		overlay.Remote = remoteOverlay{}
 		overlay.Computers = computersOverlay{}
+		overlay.Session.Move = sessionMoveOverlay{}
 	}
 	if roleSource == RoleFieldSourceWorkspace || roleSource == RoleFieldSourceWorkspaceProfile {
 		overlay.Tools.Policy.restrictTo(dst.Tools.Policy)

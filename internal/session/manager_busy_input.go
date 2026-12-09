@@ -26,6 +26,20 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: prompt context is required")
 	}
+	operation := moveWrite
+	if humanPromptCaller(opts.Caller) && !opts.Caller.AppIngress {
+		operation = moveHumanPrompt
+	}
+	if opts.AllowCommands {
+		if _, matched, _ := ParseGoalCommand(opts.Message); matched {
+			operation = moveWrite
+		}
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, operation)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	defer releaseMove()
 	defer func() {
 		if err == nil {
 			m.refreshReplyWatchResult(ctx, &result)
@@ -278,6 +292,11 @@ func (m *Manager) CancelQueuedPrompt(ctx context.Context, id string, queueEntryI
 	if m.inputQueue == nil {
 		return SendPromptResult{}, errors.New("session: input queue is not configured")
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveWrite)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	defer releaseMove()
 	session, err := m.lookupPromptSession(ctx, id)
 	if err != nil {
 		return SendPromptResult{}, err

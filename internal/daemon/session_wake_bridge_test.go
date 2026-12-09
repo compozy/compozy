@@ -1049,6 +1049,18 @@ func TestMonitorSessionWaker(t *testing.T) {
 		}
 	})
 
+	t.Run("Should permanently drop a moved session wake with the move id", func(t *testing.T) {
+		t.Parallel()
+		manager := &movedMonitorWakeManager{monitorWakeManagerStub: &monitorWakeManagerStub{
+			status: &session.Info{ID: "sess-1", State: session.StateStopped},
+		}}
+		waker := &monitorSessionWaker{sessions: func() monitorSessionManager { return manager }}
+		err := waker.WakeSession(t.Context(), fired)
+		if !errors.Is(err, monitorpkg.ErrSessionGone) || !strings.Contains(err.Error(), "mv_fixture") || manager.calls != 0 {
+			t.Fatalf("moved wake error = %v, calls = %d", err, manager.calls)
+		}
+	})
+
 	t.Run("Should not enqueue when the wake ledger cannot be read", func(t *testing.T) {
 		t.Parallel()
 
@@ -1177,3 +1189,9 @@ func (m *monitorStoreStub) LoadMonitors(context.Context) ([]monitorpkg.Record, e
 }
 
 func (m *monitorStoreStub) PruneFinishedMonitors(context.Context, time.Time) error { return nil }
+
+type movedMonitorWakeManager struct{ *monitorWakeManagerStub }
+
+func (*movedMonitorWakeManager) GuardMonitorMoveWake(ctx context.Context, _ string) (context.Context, func(), error) {
+	return ctx, nil, &session.ErrSessionMoved{MoveID: "mv_fixture", Computer: "devbox"}
+}

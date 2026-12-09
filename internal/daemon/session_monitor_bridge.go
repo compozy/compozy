@@ -45,6 +45,15 @@ func (w *monitorSessionWaker) WakeSession(ctx context.Context, notification moni
 		return errors.New("daemon: session manager is unavailable")
 	}
 	sessionID := notification.Monitor.SessionID
+	if guard, ok := sessions.(interface {
+		GuardMonitorMoveWake(context.Context, string) (context.Context, func(), error)
+	}); ok {
+		_, releaseMove, err := guard.GuardMonitorMoveWake(ctx, sessionID)
+		if err != nil {
+			return monitorMoveWakeError(sessionID, err)
+		}
+		releaseMove()
+	}
 	info, err := sessions.Status(ctx, sessionID)
 	switch {
 	case errors.Is(err, session.ErrSessionNotFound),
@@ -106,9 +115,16 @@ func (w *monitorSessionWaker) WakeSession(ctx context.Context, notification moni
 			MaxMembers:   monitorpkg.MaxCoalescedWakes,
 		},
 	}); err != nil {
-		return fmt.Errorf("daemon: deliver monitor wake to %q: %w", sessionID, err)
+		return monitorMoveWakeError(sessionID, err)
 	}
 	return nil
+}
+
+func monitorMoveWakeError(sessionID string, err error) error {
+	if moved, ok := errors.AsType[*session.ErrSessionMoved](err); ok {
+		return fmt.Errorf("%w: %s moved (%s)", monitorpkg.ErrSessionGone, sessionID, moved.MoveID)
+	}
+	return fmt.Errorf("daemon: deliver monitor wake to %q: %w", sessionID, err)
 }
 
 // monitorLifecycleObserver cancels a session's monitors when it stops, so a
@@ -186,6 +202,8 @@ func (o monitorSessionOwners) Resume(ctx context.Context, sessionID, binding str
 		return nil
 	case errors.Is(err, session.ErrMonitorOwnerStopped):
 		return monitorpkg.ErrOwnerStopped
+	case session.MoveErrorCode(err) == "session_moved":
+		return monitorMoveWakeError(sessionID, err)
 	case errors.Is(err, session.ErrSessionNotFound),
 		errors.Is(err, store.ErrSessionNotFound),
 		errors.Is(err, store.ErrSessionSuperseded):

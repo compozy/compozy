@@ -133,6 +133,11 @@ func (m *Manager) MoveToProfile(ctx context.Context, opts MoveToProfileOpts) (Mo
 	if opts.SessionID == "" || opts.TargetProfileID == "" {
 		return MoveToProfileResult{}, fmt.Errorf("%w: session id and target profile are required", ErrValidation)
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, opts.SessionID, moveWrite)
+	if err != nil {
+		return MoveToProfileResult{}, err
+	}
+	defer releaseMove()
 	if err := m.refuseSideOperation(ctx, opts.SessionID, ErrSideFixedParent); err != nil {
 		return MoveToProfileResult{}, err
 	}

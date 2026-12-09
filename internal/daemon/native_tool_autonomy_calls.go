@@ -35,6 +35,11 @@ func (n *daemonNativeTools) autonomyClaimNext(
 			toolspkg.ReasonAutonomyLeaseAlreadyHeld,
 		)
 	}
+	ctx, releaseMove, err := session.GuardMoveWrite(ctx, n.deps.Sessions, sessionID)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	defer releaseMove()
 	criteria, err := input.criteria(scope, sessionID)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeAutonomyToolError(req.ToolID, err)

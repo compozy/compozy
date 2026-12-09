@@ -15,6 +15,11 @@ func (m *Manager) SteerPrompt(ctx context.Context, id string, opts SteerPromptOp
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: steer prompt context is required")
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveWrite)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	defer releaseMove()
 	if err := validateCommandIngress(opts.AllowCommands, opts.Caller); err != nil {
 		return SendPromptResult{}, err
 	}

@@ -180,6 +180,7 @@ func stopReasonValues() []string {
 		string(store.StopAgentCrashed),
 		string(store.StopHookStopped),
 		string(store.StopShutdown),
+		string(store.StopSessionMove),
 	}
 }
 

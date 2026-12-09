@@ -54,6 +54,8 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	ComputerMove             *store.SessionMove        `json:"-"`
+	ComputerMoveRequest      *store.SessionMoveRequest `json:"-"`
 	InstanceID               string
 	InitiatorKind            string
 	InitiatorID              string

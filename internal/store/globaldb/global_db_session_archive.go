@@ -106,12 +106,8 @@ func (g *SessionRepo) SetSessionArchived(
 			return e
 		}
 		now := store.FormatTimestamp(g.now())
-		at := sessionArchivedAt(archived, now)
-		if e = q.SetSubagentFamilyArchived(
-			ctx,
-			sqlcgen.SetSubagentFamilyArchivedParams{WorkspaceID: workspaceID, Ids: encoded, ArchivedAt: at, Now: now},
-		); e != nil {
-			return mapSessionArchivedConstraint(sessionID, e)
+		if e = setSessionFamilyArchive(ctx, q, workspaceID, sessionID, encoded, now, archived); e != nil {
+			return e
 		}
 		result, e = scanSessionInfo(
 			exec.QueryRowContext(
@@ -124,6 +120,33 @@ func (g *SessionRepo) SetSessionArchived(
 		return e
 	})
 	return result, err
+}
+
+func setSessionFamilyArchive(
+	ctx context.Context, q *sqlcgen.Queries, workspaceID, sessionID, ids, now string, archived bool,
+) error {
+	move, err := q.GetSessionArchiveMoveBlock(ctx, ids)
+	if err == nil {
+		return &store.SessionArchiveMoveBlock{
+			MoveID: move.MoveID, Role: move.Role, Phase: move.Phase,
+			TargetComputerID: move.TargetComputerID, TargetComputerName: move.TargetComputerName,
+		}
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("store: check session archive move gate: %w", err)
+	}
+	at := sessionArchivedAt(archived, now)
+	if err := q.SetSubagentFamilyArchived(ctx, sqlcgen.SetSubagentFamilyArchivedParams{
+		WorkspaceID: workspaceID, Ids: ids, ArchivedAt: at, Now: now,
+	}); err != nil {
+		return mapSessionArchivedConstraint(sessionID, err)
+	}
+	if archived {
+		return q.ExpirePendingSessionMoveRequests(ctx, sqlcgen.ExpirePendingSessionMoveRequestsParams{
+			SessionIds: ids, ResolvedAt: at,
+		})
+	}
+	return nil
 }
 
 func guardIndependentSubagentArchive(

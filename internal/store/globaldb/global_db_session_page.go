@@ -23,6 +23,11 @@ const (
 	sessionCatalogSortAttention     = "attention"
 )
 
+const sessionCatalogVisibleMove = `NOT EXISTS (
+ SELECT 1 FROM session_moves AS hidden_move
+ WHERE hidden_move.session_id = sessions.id AND hidden_move.session_id <> ''
+   AND hidden_move.role = 'target' AND hidden_move.phase IN ('preparing','prepared'))`
+
 const sessionCatalogVerdictOnlyExpression = `(session_type = 'system' AND EXISTS (
  SELECT 1 FROM session_creation_profiles AS policy
  WHERE policy.profile_ref = sessions.creation_profile_ref
@@ -301,6 +306,7 @@ func sessionCatalogPageFilters(
 		store.StringClause("root_session_id", query.RootSessionID),
 		store.StringClause("lineage_kind", string(query.LineageKind)),
 	)
+	where = append(where, sessionCatalogVisibleMove)
 	where, args = appendSessionExcludeRootFilter(where, args, query.ExcludeRootSessionID)
 	where, args = appendSessionCatalogFolderFilter(where, args, query)
 	where, args, err := appendSessionWorkspaceIDsFilter(where, args, query.WorkspaceIDs)

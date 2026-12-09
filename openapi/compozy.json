@@ -7041,6 +7041,263 @@
         ],
         "type": "object"
       },
+      "ComputerMoveErrorPayload": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "stopped_writers": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveWriterPayload"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveLocationPayload": {
+        "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "computer_id",
+          "computer_name",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "ComputerMovePayload": {
+        "properties": {
+          "deadline_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveErrorPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "generation": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "move_id": {
+            "type": "string"
+          },
+          "pending_reason": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "prepare_step": {
+            "type": "string"
+          },
+          "retained_until": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ComputerMoveLocationPayload"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ComputerMoveLocationPayload"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "worktree": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveWorktreePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "writers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveWritersPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "generation",
+          "move_id",
+          "phase",
+          "role",
+          "source",
+          "target",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveRequestComputerPayload": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveRequestPayload": {
+        "properties": {
+          "computer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveRequestComputerPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "continuation_prompt": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "move_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "continuation_prompt",
+          "created_at",
+          "reason",
+          "request_id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveWorktreePayload": {
+        "properties": {
+          "disposition": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "disposition"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveWriterPayload": {
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveWritersPayload": {
+        "properties": {
+          "confirmed": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveWriterPayload"
+            },
+            "type": "array"
+          },
+          "current": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveWriterPayload"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirmed",
+          "current",
+          "revision"
+        ],
+        "type": "object"
+      },
       "ComputerPlacementRequest": {
         "properties": {
           "project_computer_id": {
@@ -27734,6 +27991,12 @@
       },
       "RuntimeIdentityPayload": {
         "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "daemon": {
             "$ref": "#/components/schemas/DaemonIdentityPayload"
           },
@@ -30126,7 +30389,8 @@
               "continue",
               "fork",
               "recovery",
-              "side"
+              "side",
+              "move"
             ],
             "type": "string"
           },
@@ -30540,7 +30804,8 @@
               "error",
               "agent_crashed",
               "hook_stopped",
-              "shutdown"
+              "shutdown",
+              "session_move"
             ],
             "type": "string"
           },
@@ -31579,7 +31844,8 @@
               "continue",
               "fork",
               "recovery",
-              "side"
+              "side",
+              "move"
             ],
             "type": "string"
           },
@@ -32067,6 +32333,32 @@
               }
             ]
           },
+          "computer_move": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMovePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "computer_move_request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveRequestPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -32334,7 +32626,8 @@
               "error",
               "agent_crashed",
               "hook_stopped",
-              "shutdown"
+              "shutdown",
+              "session_move"
             ],
             "type": "string"
           },

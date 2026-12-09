@@ -2,10 +2,49 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// Graph is a daemon API value.
+type Graph struct {
+	Nodes []Node `json:"nodes"`
+	Edges []Edge `json:"edges"`
+}
+
+// GridBody is a daemon API value.
+type GridBody struct {
+	Sections []GridSection `json:"sections"`
+}
+
+// GridSection is a daemon API value.
+type GridSection struct {
+	Title string     `json:"title,omitempty"`
+	Tiles []GridTile `json:"tiles"`
+}
+
+// GridTile is a daemon API value.
+type GridTile struct {
+	ID       string            `json:"id"`
+	Title    string            `json:"title"`
+	Image    Image             `json:"image"`
+	Badge    *ViewBadge        `json:"badge,omitempty"`
+	Actions  []RowAction       `json:"actions,omitempty"`
+	Requires map[string]string `json:"requires,omitempty"`
+	Fallback string            `json:"fallback,omitempty"`
+}
+
+// GroupID is a daemon API value.
+type GroupID string
+
+// GroupedAgentCatalogItemPayload is a daemon API value.
+type GroupedAgentCatalogItemPayload struct {
+	Name             string       `json:"name"`
+	Label            string       `json:"label"`
+	Kind             string       `json:"kind"`
+	DefinitionDigest string       `json:"definition_digest"`
+	Scopes           []string     `json:"scopes"`
+	Active           int          `json:"active"`
+	Agent            AgentPayload `json:"agent"`
+}
 
 // HarvestSpec is a daemon API value.
 type HarvestSpec struct {
@@ -397,54 +436,3 @@ type HookMatcher struct {
 
 // HookMode is a daemon API value.
 type HookMode string
-
-// HookRunPayload is a daemon API value.
-type HookRunPayload struct {
-	HookName      string          `json:"hook_name"`
-	Event         string          `json:"event"`
-	Source        string          `json:"source"`
-	Mode          string          `json:"mode"`
-	DurationMS    int64           `json:"duration_ms"`
-	Outcome       string          `json:"outcome"`
-	DispatchDepth int             `json:"dispatch_depth"`
-	PatchApplied  json.RawMessage `json:"patch_applied,omitempty"`
-	Error         string          `json:"error,omitempty"`
-	Required      bool            `json:"required,omitzero"`
-	RecordedAt    time.Time       `json:"recorded_at"`
-}
-
-// HookRunsResponse is a daemon API value.
-type HookRunsResponse struct {
-	Runs []HookRunPayload `json:"runs"`
-}
-
-// HostResourcesResponse is a daemon API value.
-type HostResourcesResponse struct {
-	CPUCount     int       `json:"cpu_count"`
-	CPUUtil      *float64  `json:"cpu_util"`
-	MemTotal     *uint64   `json:"mem_total"`
-	MemAvailable *uint64   `json:"mem_available"`
-	SampledAt    time.Time `json:"sampled_at"`
-}
-
-// HostedPeer is a daemon API value.
-type HostedPeer struct {
-	ComputerID ComputerID `json:"computer_id"`
-	Name       string     `json:"name"`
-	HostedURL  string     `json:"hosted_url"`
-}
-
-// HostedStatus is a daemon API value.
-type HostedStatus struct {
-	Enabled   bool    `json:"enabled"`
-	State     string  `json:"state"`
-	Hostname  *string `json:"hostname"`
-	Diagnosis string  `json:"diagnosis,omitempty"`
-}
-
-// Image is a daemon API value.
-type Image struct {
-	URL   string `json:"url,omitempty"`
-	Token string `json:"token,omitempty"`
-	Emoji string `json:"emoji,omitempty"`
-}

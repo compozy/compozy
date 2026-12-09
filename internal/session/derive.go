@@ -120,6 +120,15 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 	if err := validateDeriveSpec(spec); err != nil {
 		return DeriveResult{}, err
 	}
+	operation := moveWrite
+	if spec.kind == store.LineageKindFork {
+		operation = moveFork
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, spec.sourceID, operation)
+	if err != nil {
+		return DeriveResult{}, err
+	}
+	defer releaseMove()
 	if err := m.checkSessionCreationAdmission(ctx); err != nil {
 		return DeriveResult{}, err
 	}

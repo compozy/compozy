@@ -307,6 +307,27 @@ func (r *Registry) Get(ctx context.Context, id remoteproto.ComputerID) (View, er
 	return entry.view, nil
 }
 
+// AccountComputer reads the current, unfiltered directory for the signed-in account.
+func (r *Registry) AccountComputer(ctx context.Context, id remoteproto.ComputerID) (remoteproto.AccountComputer, error) {
+	s, err := r.current()
+	if err != nil {
+		return remoteproto.AccountComputer{}, err
+	}
+	items, err := s.cloudComputers(ctx)
+	if err != nil {
+		return remoteproto.AccountComputer{}, err
+	}
+	if err := cmp.Or(ctx.Err(), s.ctx.Err()); err != nil {
+		return remoteproto.AccountComputer{}, err
+	}
+	for _, item := range items {
+		if item.ID == id && item.AccountID == s.accountID {
+			return item, nil
+		}
+	}
+	return remoteproto.AccountComputer{}, ErrNotFound
+}
+
 func (r *Registry) Available(ctx context.Context) ([]remoteproto.AccountComputer, error) {
 	s, err := r.current()
 	if err != nil {

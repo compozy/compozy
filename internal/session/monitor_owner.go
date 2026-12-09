@@ -79,6 +79,15 @@ func (m *Manager) ResumeMonitorOwner(ctx context.Context, id, binding string) er
 func (m *Manager) resumeMonitorOwnerBinding(
 	ctx context.Context, id string, checkpoint store.SessionRestartCheckpoint, purpose restartOwnerResume,
 ) error {
+	operation := moveRestart
+	if purpose == resumeForMonitor {
+		operation = moveMonitorWake
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, operation)
+	if err != nil {
+		return err
+	}
+	defer releaseMove()
 	if active, ok := m.Get(id); ok && active.Info().State == StateActive {
 		// A restart continuation or an operator may already have resumed the owner under a new route
 		// or policy; an old monitor must not be delivered under it.

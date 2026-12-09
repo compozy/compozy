@@ -10893,6 +10893,67 @@ export interface components {
       computers: components["schemas"]["Computer"][];
       local: components["schemas"]["LocalComputer"];
     };
+    ComputerMoveErrorPayload: {
+      code: string;
+      message: string;
+      stopped_writers?: components["schemas"]["ComputerMoveWriterPayload"][];
+    };
+    ComputerMoveLocationPayload: {
+      computer_id: string;
+      computer_name: string;
+      session_id: string;
+    };
+    ComputerMovePayload: {
+      /** Format: date-time */
+      deadline_at?: string | null;
+      error?: components["schemas"]["ComputerMoveErrorPayload"] | null;
+      /** Format: int64 */
+      generation: number;
+      move_id: string;
+      pending_reason?: string;
+      phase: string;
+      prepare_step?: string;
+      /** Format: date-time */
+      retained_until?: string | null;
+      role: string;
+      source: components["schemas"]["ComputerMoveLocationPayload"];
+      target: components["schemas"]["ComputerMoveLocationPayload"];
+      /** Format: date-time */
+      updated_at: string;
+      worktree?: components["schemas"]["ComputerMoveWorktreePayload"] | null;
+      writers?: components["schemas"]["ComputerMoveWritersPayload"] | null;
+    };
+    ComputerMoveRequestComputerPayload: {
+      id: string;
+      name: string;
+      status: string;
+    };
+    ComputerMoveRequestPayload: {
+      computer?: components["schemas"]["ComputerMoveRequestComputerPayload"] | null;
+      continuation_prompt: string;
+      /** Format: date-time */
+      created_at: string;
+      move_id?: string;
+      reason: string;
+      request_id: string;
+      status: string;
+    };
+    ComputerMoveWorktreePayload: {
+      disposition: string;
+      reason?: string;
+    };
+    ComputerMoveWriterPayload: {
+      command?: string;
+      id: string;
+      kind: string;
+      name: string;
+    };
+    ComputerMoveWritersPayload: {
+      confirmed: components["schemas"]["ComputerMoveWriterPayload"][];
+      current: components["schemas"]["ComputerMoveWriterPayload"][];
+      /** Format: int64 */
+      revision: number;
+    };
     ComputerPlacementRequest: {
       project_computer_id?: string;
       workspace: string;
@@ -16825,6 +16886,7 @@ export interface components {
       worker?: components["schemas"]["RuntimeSpec"];
     };
     RuntimeIdentityPayload: {
+      capabilities?: string[];
       daemon: components["schemas"]["DaemonIdentityPayload"];
       schema_version: string;
     };
@@ -17484,7 +17546,7 @@ export interface components {
       first_prompt: string;
       inherited_message_count?: number | null;
       /** @enum {string} */
-      kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
+      kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
       native_fork_error?: string;
       native_state?: string;
       replay_message_count?: number | null;
@@ -17594,7 +17656,8 @@ export interface components {
         | "error"
         | "agent_crashed"
         | "hook_stopped"
-        | "shutdown";
+        | "shutdown"
+        | "session_move";
       task_id?: string;
       /** Format: date-time */
       timestamp: string;
@@ -17864,7 +17927,7 @@ export interface components {
     SessionLineagePayload: {
       auto_stop_on_parent: boolean;
       /** @enum {string} */
-      kind?: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
+      kind?: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
       notify_creator: boolean;
       origin_agent_name?: string;
       origin_message_id?: string;
@@ -17989,6 +18052,8 @@ export interface components {
       branch?: string;
       busy_input?: components["schemas"]["BusyInputState"] | null;
       children?: components["schemas"]["SessionChildrenPayload"] | null;
+      computer_move?: components["schemas"]["ComputerMovePayload"] | null;
+      computer_move_request?: components["schemas"]["ComputerMoveRequestPayload"] | null;
       /** Format: date-time */
       created_at: string;
       derivation?: components["schemas"]["SessionDerivationPayload"] | null;
@@ -18043,7 +18108,8 @@ export interface components {
         | "error"
         | "agent_crashed"
         | "hook_stopped"
-        | "shutdown";
+        | "shutdown"
+        | "session_move";
       subagent_summary?: components["schemas"]["SubagentSummaryPayload"] | null;
       supervision: components["schemas"]["SupervisionState"] | null;
       /** Format: int64 */

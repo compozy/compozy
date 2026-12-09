@@ -22,6 +22,11 @@ func (m *Manager) ChangeWorktreeBinding(ctx context.Context, id, ref string, exp
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: worktree binding context is required", ErrValidation)
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	if err := m.validateWorktreeBindingAdmission(ctx, id); err != nil {
 		return nil, err
 	}

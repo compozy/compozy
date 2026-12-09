@@ -88,6 +88,11 @@ func (m *Manager) ArchiveWithChildren(
 	opts ArchiveTreeOptions,
 ) (*Tree, error) {
 	sessionID = strings.TrimSpace(sessionID)
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	treeStore, err := m.sessionTreeStore()
 	if err != nil {
 		return nil, err
@@ -222,6 +227,11 @@ func (m *Manager) deleteWithChildren(
 	ctx context.Context, workspaceID, sessionID string, deleteOne func(context.Context, string) error,
 ) (_ []string, err error) {
 	sessionID = strings.TrimSpace(sessionID)
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveDelete)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	treeStore, err := m.sessionTreeStore()
 	if err != nil {
 		return nil, err
@@ -281,7 +291,12 @@ func (m *Manager) stopDeleteTree(
 			if _, active := m.Get(id); !active {
 				continue
 			}
-			err := m.stopWithDeleteReceipt(ctx, id, CauseUserRequested, "session deleted")
+			stopCtx, unlock, err := m.guardMove(ctx, id, moveDelete)
+			if err != nil {
+				return stopAccepted, err
+			}
+			err = m.stopWithDeleteReceipt(stopCtx, id, CauseUserRequested, "session deleted")
+			unlock()
 			if errors.Is(err, ErrSessionNotFound) {
 				continue
 			}

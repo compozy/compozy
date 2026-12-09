@@ -86,6 +86,11 @@ func (h *BaseHandlers) claimNextRunForAgent(
 	req contract.AgentTaskClaimNextRequest,
 	caller agentidentity.Caller,
 ) (*taskpkg.ClaimResult, error) {
+	ctx, releaseMove, gateErr := session.GuardMoveWrite(ctx, h.Sessions, caller.Session.ID)
+	if gateErr != nil {
+		return nil, gateErr
+	}
+	defer releaseMove()
 	if locker, ok := h.Sessions.(agentSoulClaimLocker); ok {
 		var result *taskpkg.ClaimResult
 		err := locker.WithSoulClaimLock(ctx, caller.Session.ID, func() error {

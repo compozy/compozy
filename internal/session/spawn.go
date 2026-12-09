@@ -97,6 +97,15 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 		return nil, errors.New("session: spawn context is required")
 	}
 
+	if opts != nil {
+		moveCtx, releaseMove, err := m.guardMove(ctx, opts.ParentSessionID, moveWrite)
+		if err != nil {
+			return nil, err
+		}
+		defer releaseMove()
+		ctx = moveCtx
+	}
+
 	m.spawnMu.Lock()
 	defer m.spawnMu.Unlock()
 

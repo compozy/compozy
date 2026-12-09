@@ -139,6 +139,7 @@ func (g *SessionRepo) ListSessions(
 			args = append(args, id)
 		}
 	}
+	where = append(where, sessionCatalogVisibleMove)
 	where = appendSubagentSessionFilter(where, query.Subagents)
 	if query.Resumable {
 		where = append(

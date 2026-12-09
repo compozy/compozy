@@ -26,7 +26,7 @@ func (m *Manager) ListAll(ctx context.Context) ([]*Info, error) {
 	}
 
 	ctx = m.MCPAuthorityReadContext(ctx)
-	active := m.List()
+	active := m.activeSessionInfos()
 	activeByID := make(map[string]*Info, len(active))
 	for _, info := range active {
 		if info == nil {
@@ -41,7 +41,7 @@ func (m *Manager) ListAll(ctx context.Context) ([]*Info, error) {
 	case errors.Is(err, os.ErrNotExist):
 		m.pruneMetadataCache(nil)
 		m.decorateMCPAuthorities(ctx, active, nil)
-		return sortSessionInfos(active), nil
+		return m.projectSessionMoves(ctx, active, true)
 	default:
 		return nil, fmt.Errorf("session: read sessions directory %q: %w", m.homePaths.SessionsDir, err)
 	}
@@ -57,7 +57,11 @@ func (m *Manager) ListAll(ctx context.Context) ([]*Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
+	infos, err := m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
+	if err != nil {
+		return nil, err
+	}
+	return m.projectSessionMoves(ctx, infos, true)
 }
 
 func (m *Manager) mergePersistedSessionInfos(
@@ -134,6 +138,9 @@ func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
 		return nil, err
 	}
 	if err := m.overlayPinnedAt(ctx, []*Info{info}); err != nil {
+		return nil, err
+	}
+	if _, err := m.projectSessionMoves(ctx, []*Info{info}, false); err != nil {
 		return nil, err
 	}
 	m.decorateMCPAuthority(m.MCPAuthorityReadContext(ctx), info)

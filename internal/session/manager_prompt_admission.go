@@ -349,7 +349,7 @@ func (m *Manager) enqueueAdmittedBusyPrompt(
 	}
 	// Pair the durable enqueue with the turn-end selector kick. Whichever side
 	// observes the session idle after the enqueue owns dispatch.
-	m.startNextQueuedInputPrompt(session.ID)
+	m.startNextQueuedInputPromptWithContext(ctx, session.ID)
 	if created && entry.OriginClass == store.SessionInputOriginClassAgent {
 		m.schedulePromoteLongTurnQueuedInputs(session)
 	}

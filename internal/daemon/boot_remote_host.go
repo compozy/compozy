@@ -12,6 +12,8 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/jonboulle/clockwork"
 )
@@ -88,6 +90,9 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 	)
 	if err != nil {
 		return fmt.Errorf("daemon: start remote host: %w", err)
+	}
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		manager.SetMoveDecisionCrypto(host.SignMoveDecision, remoteproto.VerifyMoveDecision)
 	}
 	workers.remote = host
 	state.deps.Remote = host

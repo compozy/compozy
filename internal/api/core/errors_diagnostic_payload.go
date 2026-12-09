@@ -24,6 +24,10 @@ import (
 func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	message = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(message))
 	payload := contract.ErrorPayload{Error: message}
+	if code := session.MoveErrorCode(err); code != "" {
+		payload.Code = code
+		return payload
+	}
 	if refusal := workAdmissionErrorPayload(err); refusal != nil {
 		return *refusal
 	}

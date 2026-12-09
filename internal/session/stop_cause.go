@@ -22,6 +22,7 @@ const (
 	// CauseOwnerReleased ends a managed session's ownership without asserting
 	// that its task succeeded or that an operator canceled it.
 	CauseOwnerReleased
+	CauseMove
 )
 
 const stopDetailInactivity = "inactivity"
@@ -37,6 +38,8 @@ func (cause StopCause) String() string {
 		return string(BadgeFailed)
 	case CauseUserRequested:
 		return "user_requested"
+	case CauseMove:
+		return "session_move"
 	case CauseShutdown:
 		return "shutdown"
 	case CauseHookDenied:

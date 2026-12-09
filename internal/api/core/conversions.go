@@ -35,6 +35,8 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 
 	ref := workref.NewPath(info.WorkspaceID, info.Workspace)
 	payload = contract.SessionPayload{
+		ComputerMove:             computerMovePayload(info.ComputerMove),
+		ComputerMoveRequest:      computerMoveRequestPayload(info.ComputerMoveRequest),
 		EffectiveWorkspaceAccess: info.EffectiveWorkspaceAccess,
 		EffectivePermissions:     info.EffectivePermissions,
 		PermissionModeDegraded:   info.PermissionModeDegraded,

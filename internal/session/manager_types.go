@@ -260,6 +260,9 @@ type Manager struct {
 	localExecution             func() error
 	transportsListening        chan struct{}
 	transportsListeningOnce    sync.Once
+	moveDecisionSigner         MoveDecisionSigner
+	moveDecisionVerifier       MoveDecisionVerifier
+	pendingMoveStop            func(context.Context, store.SessionMove) error
 	goalCommandHandler         GoalCommandHandler
 	startupOverlay             StartupPromptOverlay
 	hooks                      HookSet

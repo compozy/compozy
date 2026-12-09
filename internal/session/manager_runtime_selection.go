@@ -57,6 +57,11 @@ func (m *Manager) updateRuntimeSelection(
 	if target == "" {
 		return nil, errors.New("session: session id is required")
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, target, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	if active, ok := m.Get(target); ok {
 		if selection != nil {
 			meta := active.Meta()

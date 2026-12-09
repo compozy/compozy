@@ -4200,7 +4200,8 @@ export type StopReason =
   | "error"
   | "agent_crashed"
   | "hook_stopped"
-  | "shutdown";
+  | "shutdown"
+  | "session_move";
 
 export interface SessionStatus {
   session_id: string;

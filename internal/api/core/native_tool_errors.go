@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -16,6 +17,12 @@ import (
 func NativeToolError(id toolspkg.ToolID, err error) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
+	}
+	if code := session.MoveErrorCode(err); code != "" {
+		message := sanitizeNativeToolMessage(err.Error())
+		refusal := toolspkg.NewToolError(toolspkg.ErrorCode(code), id, message, err)
+		refusal.HTTPStatus, refusal.PublicMessage = http.StatusConflict, message
+		return refusal
 	}
 	cause := err
 	mapped := toolspkg.NewToolError(toolspkg.ErrorCodeBackendFailed, id, "",

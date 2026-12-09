@@ -230,7 +230,10 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		page.Working = new(durable.Working + working)
 		page.NeedsYou = new(durable.NeedsYou + needsYou)
 	}
-	page.Sessions = projectSessionCatalogPage(candidates, activeByID)
+	page.Sessions, err = m.projectSessionMoves(ctx, projectSessionCatalogPage(candidates, activeByID), false)
+	if err != nil {
+		return ListPage{}, err
+	}
 	if !normalized.SkipDecorations {
 		page.Placements = pageSessionPlacements(candidates, placements)
 		if err := m.decorateCatalogPage(ctx, normalized, durableQuery, activeByID, activeMatches, &page); err != nil {

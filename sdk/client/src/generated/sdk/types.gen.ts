@@ -1915,6 +1915,69 @@ export type ComputerListResponse = {
   local: LocalComputer;
 };
 
+export type ComputerMoveErrorPayload = {
+  code: string;
+  message: string;
+  stopped_writers?: Array<ComputerMoveWriterPayload>;
+};
+
+export type ComputerMoveLocationPayload = {
+  computer_id: string;
+  computer_name: string;
+  session_id: string;
+};
+
+export type ComputerMovePayload = {
+  deadline_at?: string | null;
+  error?: ComputerMoveErrorPayload | null;
+  generation: number;
+  move_id: string;
+  pending_reason?: string;
+  phase: string;
+  prepare_step?: string;
+  retained_until?: string | null;
+  role: string;
+  source: ComputerMoveLocationPayload;
+  target: ComputerMoveLocationPayload;
+  updated_at: string;
+  worktree?: ComputerMoveWorktreePayload | null;
+  writers?: ComputerMoveWritersPayload | null;
+};
+
+export type ComputerMoveRequestComputerPayload = {
+  id: string;
+  name: string;
+  status: string;
+};
+
+export type ComputerMoveRequestPayload = {
+  computer?: ComputerMoveRequestComputerPayload | null;
+  continuation_prompt: string;
+  created_at: string;
+  move_id?: string;
+  reason: string;
+  request_id: string;
+  status: string;
+};
+
+export type ComputerMoveWorktreePayload = {
+  disposition: string;
+  reason?: string;
+};
+
+export type ComputerMoveWriterPayload = {
+  command?: string;
+  id: string;
+  kind: string;
+  name: string;
+};
+
+export type ComputerMoveWritersPayload = {
+  confirmed: Array<ComputerMoveWriterPayload>;
+  current: Array<ComputerMoveWriterPayload>;
+  revision: number;
+};
+
 export type ComputerPlacementRequest = {
   project_computer_id?: string;
   workspace: string;
@@ -7737,6 +7800,7 @@ export type RuntimeDefaults = {
 };
 
 export type RuntimeIdentityPayload = {
+  capabilities?: Array<string>;
   daemon: DaemonIdentityPayload;
   schema_version: string;
 };
@@ -8338,7 +8402,7 @@ export type SessionConversationRewindResponse = {
 export type SessionDerivationPayload = {
   first_prompt: string;
   inherited_message_count?: number | null;
-  kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
+  kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
   native_fork_error?: string;
   native_state?: string;
   replay_message_count?: number | null;
@@ -8451,7 +8515,8 @@ export type SessionEventPayload = {
     | "error"
     | "agent_crashed"
     | "hook_stopped"
-    | "shutdown";
+    | "shutdown"
+    | "session_move";
   task_id?: string;
   timestamp: string;
   turn_id: string;
@@ -8724,7 +8789,7 @@ export type SessionLaterPayload = {
 
 export type SessionLineagePayload = {
   auto_stop_on_parent: boolean;
-  kind?: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
+  kind?: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
   notify_creator: boolean;
   origin_agent_name?: string;
   origin_message_id?: string;
@@ -8850,6 +8915,8 @@ export type SessionPayload = {
   branch?: string;
   busy_input?: BusyInputState | null;
   children?: SessionChildrenPayload | null;
+  computer_move?: ComputerMovePayload | null;
+  computer_move_request?: ComputerMoveRequestPayload | null;
   created_at: string;
   derivation?: SessionDerivationPayload | null;
   diagnostics?: Array<DiagnosticItem>;
@@ -8899,7 +8966,8 @@ export type SessionPayload = {
     | "error"
     | "agent_crashed"
     | "hook_stopped"
-    | "shutdown";
+    | "shutdown"
+    | "session_move";
   subagent_summary?: SubagentSummaryPayload | null;
   supervision: SupervisionState | null;
   transcript_epoch?: number;
