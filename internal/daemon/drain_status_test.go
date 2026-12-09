@@ -15,7 +15,6 @@ func TestDaemonDrainStatusRequiresClosedAdmissionAndSettledWork(t *testing.T) {
 
 		d := &Daemon{}
 		finish := admission.Track(&d.admission)
-		defer func() { finish() }()
 		if err := d.admission.Check(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -28,7 +27,6 @@ func TestDaemonDrainStatusRequiresClosedAdmissionAndSettledWork(t *testing.T) {
 			t.Fatalf("drain with work in admission = %#v, %v, want closed and unsafe", pending, err)
 		}
 		finish()
-		finish = func() {}
 		settled, err := d.DrainStatus(t.Context())
 		if err != nil || !settled.SafeToStop {
 			t.Fatalf("drain after admitted work settles = %#v, %v, want safe to stop", settled, err)
