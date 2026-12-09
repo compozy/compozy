@@ -2663,9 +2663,11 @@ func TestLiveProviderSourceRegistration(t *testing.T) {
 		})
 		cfg := &compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{
 			"ollama": {
-				Enabled: new(false),
+				Command:  "ollama-acp",
+				AuthMode: compozyconfig.ProviderAuthModeNone,
+				Enabled:  new(false),
 				Models: compozyconfig.ProviderModelsConfig{
-					Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Endpoint: server.URL},
+					Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Enabled: new(true), Endpoint: server.URL},
 				},
 			},
 		}}
