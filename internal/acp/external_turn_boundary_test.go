@@ -241,6 +241,43 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 	})
 }
 
+// TestExternalTurnIdleRestartsSettleClock guards the Major race where an idle
+// report arriving after a long quiet gap set idleSeen without renewing the
+// activity timestamp, so the next tick could emit Done before the settle window
+// protected trailing results. The idle arrival itself must start the clock.
+func TestExternalTurnIdleRestartsSettleClock(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   time.Second,
+		fallback: time.Minute,
+		tick:     time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	active := &activePromptState{}
+	b := newExternalTurnBoundary(nil, active, cfg)
+
+	// Arm with real progress at base, then let a long gap pass with no events.
+	b.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+	clock = base.Add(5 * time.Second)
+
+	// Idle arrives at the late time. Under the old code the settle check still
+	// measured from base and completed immediately at this same timestamp.
+	b.signalIdle()
+	if b.evaluate(clock) {
+		t.Fatal("evaluate() = true immediately after idle, want false (settle must restart at idle)")
+	}
+	if b.evaluate(clock.Add(900 * time.Millisecond)) {
+		t.Fatal("evaluate() = true before the full settle window after idle, want false")
+	}
+	clock = clock.Add(1100 * time.Millisecond)
+	if !b.evaluate(clock) {
+		t.Fatal("evaluate() = false after the settle window following idle, want true")
+	}
+}
+
 // TestExternalTurnBoundaryRenewsQuietWindow verifies new activity pushes the
 // quiet deadline forward.
 func TestExternalTurnBoundaryRenewsQuietWindow(t *testing.T) {
@@ -290,6 +327,14 @@ func TestExternalTurnBoundaryIdleCompletesWithStaleToolProjection(t *testing.T) 
 	}
 	if !proc.emitPromptEvent(AgentEvent{Type: EventTypeToolCall, ToolCallID: "tool-open", TurnID: "resume-tool"}) {
 		t.Fatal("open tool call not routed")
+	}
+	// Prove the owning pairing invariant before idle: exactly one projection is
+	// still open, so the later completion is driven by authoritative idle rather
+	// than an accidentally paired call.
+	if active := proc.currentPrompt(); active == nil {
+		t.Fatal("active prompt missing before idle")
+	} else if open := active.openToolCallCount(); open != 1 {
+		t.Fatalf("open tool projections before idle = %d, want 1", open)
 	}
 	if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "idle")); err != nil {
 		t.Fatalf("handleSessionUpdate(idle) error = %v", err)
@@ -498,6 +543,69 @@ func TestExternalTurnCompleteFencesTerminalEventToOwnSink(t *testing.T) {
 			t.Fatalf("A received a late Done after detach: %+v", ev)
 		}
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// TestExternalTurnCompleteFencesToOwnSinkDeterministic is the race-free version
+// of the sink-fence invariant. It uses a manual boundary (no autonomous run loop)
+// and reproduces the endPrompt window where ownership is cleared but the closed
+// flag is not yet set, so B attaches before A's explicit commit. A's Done must
+// reach A's stream and never B's (#2220, CodeRabbit test finding).
+func TestExternalTurnCompleteFencesToOwnSinkDeterministic(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   time.Second,
+		fallback: time.Minute,
+		tick:     time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	proc, _, boundaryA, sourceA := newManualBoundary(t, "turn-A", 1, cfg)
+
+	boundaryA.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+	boundaryA.signalIdle()
+	clock = base.Add(2 * time.Second)
+
+	// Clear ownership (the promptMu phase of endPrompt) without setting closed
+	// yet, opening the window in which B attaches.
+	proc.promptMu.Lock()
+	proc.activePrompt = nil
+	proc.promptMu.Unlock()
+
+	activeB, err := proc.beginPromptForRun(
+		t.Context(), "turn-B", "run-B", 2, trace.SpanContext{}, externalTurnEventBuffer, func() {},
+	)
+	if err != nil {
+		t.Fatalf("beginPromptForRun(B) error = %v", err)
+	}
+	t.Cleanup(func() { proc.endPrompt(activeB) })
+	sourceB := activeB.events
+
+	if !boundaryA.complete() {
+		t.Fatal("boundaryA.complete() = false, want a committed terminal event")
+	}
+
+	select {
+	case ev, ok := <-sourceB:
+		t.Fatalf("B received event %+v (ok=%v) from A's stale commit; terminal event must be fenced to A", ev, ok)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	gotDone := false
+	for time.Now().Before(deadline) && !gotDone {
+		select {
+		case ev := <-sourceA:
+			if ev.Type == EventTypeDone && ev.TurnID == "turn-A" {
+				gotDone = true
+			}
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if !gotDone {
+		t.Fatal("A did not receive its own fenced terminal Done")
 	}
 }
 

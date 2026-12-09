@@ -189,6 +189,14 @@ func (m *Manager) bindAndPublishAsyncResume(
 		}
 		boundRun = true
 	}
+	// Revalidate the generation at publication: a runtime transition can bump
+	// RuntimeGeneration (and replace the process) after the owner fence but
+	// before the run is published. Publishing the stale generation would make
+	// terminal tool calls fail the generation identity check (#2220).
+	if !sess.runtimeGenerationMatches(turnState.generation) {
+		rollback(boundRun)
+		return boundRun, errors.New("session: async clarify resume runtime generation changed before publication")
+	}
 	if err := m.publishOrReplaceActivePromptRun(sess, turnState); err != nil {
 		rollback(boundRun)
 		return boundRun, err
@@ -231,9 +239,15 @@ func (m *Manager) startAsyncResumePump(
 	// the slot to the next async answer; the post-pump finishSink below stays as
 	// an idempotent backstop for paths that bypass the finalizer hook.
 	turnState.detachExternalSink = finishSink
+	// Persistence must not be aborted by turn-execution cancellation: mirror the
+	// ordinary prompt path, which pumps with a manager-owned lifecycle context
+	// independent of cancelPromptExecution. lifeCtx/cancelExecution still bound
+	// the external sink and boundary; the source closes through ingest EOF so the
+	// detached pump drains buffered output and then finishes (#2220 Major).
+	persistCtx := m.fallbackLifecycleContext()
 	m.startTrackedPromptTask(func() {
 		m.pumpPrompt(
-			lifeCtx,
+			persistCtx,
 			nil,
 			sess,
 			turnState,
@@ -289,6 +303,19 @@ func (s *Session) nativeACPProcess() *acp.AgentProcess {
 		return nil
 	}
 	return native
+}
+
+// runtimeGenerationMatches reports whether the session's committed runtime
+// generation still equals the sampled resume generation. Runtime transitions
+// commit the increment under s.mu (completeRuntimeTransitionLocked), so reading
+// under the same lock fences a transition that lands after the owner check.
+func (s *Session) runtimeGenerationMatches(want int64) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.RuntimeGeneration == want
 }
 
 // waitForAsyncResumeSlot waits for the originating prompt turn to clear the

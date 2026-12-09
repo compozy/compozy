@@ -249,9 +249,14 @@ func TestHandleAsyncClarifyResumeSinkFailureReleasesRun(t *testing.T) {
 	}
 	hosted.mu.Lock()
 	releaseCount := len(hosted.releases)
+	releases := append([]resumeBindCall(nil), hosted.releases...)
+	binds := append([]resumeBindCall(nil), hosted.binds...)
 	hosted.mu.Unlock()
 	if releaseCount != 1 {
 		t.Fatalf("ReleaseRun calls after sink failure = %d, want 1", releaseCount)
+	}
+	if len(binds) != 1 || releases[0] != binds[0] {
+		t.Fatalf("rollback release %+v does not match acquired bind %+v", releases, binds)
 	}
 	if got := sess.CurrentTurnID(); got != "" {
 		t.Fatalf("currentTurnID = %q after sink failure, want cleared", got)
@@ -433,5 +438,44 @@ func TestHandleAsyncClarifyResumeRejectsStaleProcess(t *testing.T) {
 	hosted.mu.Unlock()
 	if binds != 0 {
 		t.Fatalf("BindRun calls after stale-process rejection = %d, want 0", binds)
+	}
+}
+
+// TestBindAndPublishAsyncResumeRejectsGenerationBump proves a runtime generation
+// change that lands after the owner check but before publication is rejected and
+// rolls the acquired hosted binding back, rather than publishing a stale run
+// identity (#2220 Major).
+func TestBindAndPublishAsyncResumeRejectsGenerationBump(t *testing.T) {
+	t.Parallel()
+
+	hosted := &resumeFakeHostedMCP{}
+	h := newHarness(t, WithHostedMCPLauncher(hosted))
+	sess := resumeTestSession(t, h)
+
+	turnState := &promptTurnDispatchState{
+		session:    sess,
+		turnID:     "turn-gen-stale",
+		runID:      "run-gen-stale",
+		generation: 1,
+	}
+	// A runtime transition committed a newer generation before publication.
+	sess.mu.Lock()
+	sess.RuntimeGeneration = 42
+	sess.mu.Unlock()
+
+	rollback := h.manager.asyncResumeRollback(sess, turnState, func() {})
+	_, err := h.manager.bindAndPublishAsyncResume(t.Context(), sess, turnState, rollback)
+	if err == nil || !strings.Contains(err.Error(), "generation changed") {
+		t.Fatalf("bindAndPublishAsyncResume() error = %v, want generation-changed rejection", err)
+	}
+	hosted.mu.Lock()
+	binds := append([]resumeBindCall(nil), hosted.binds...)
+	releases := append([]resumeBindCall(nil), hosted.releases...)
+	hosted.mu.Unlock()
+	if len(binds) != 1 {
+		t.Fatalf("BindRun calls = %d, want 1 before the publication fence", len(binds))
+	}
+	if len(releases) != 1 || releases[0] != binds[0] {
+		t.Fatalf("releases %+v do not roll back the acquired bind %+v", releases, binds)
 	}
 }

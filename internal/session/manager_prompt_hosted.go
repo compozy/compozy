@@ -53,6 +53,14 @@ func (m *Manager) startHostedPromptRun(
 		m.releaseHostedPromptRun(session, state)
 		return nil, err
 	}
+	// Bind the ingest-forwarder release to this turn's concrete ACP sink so the
+	// pump finalizer can free a blocked forwarder if the consumer stops early.
+	// The closure captures the active state and survives endPrompt detaching it.
+	if process != nil {
+		if native, ok := process.native.(*acp.AgentProcess); ok {
+			state.abandonEventSink = native.AbandonForwarderFunc()
+		}
+	}
 	return source, nil
 }
 

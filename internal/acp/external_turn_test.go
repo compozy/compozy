@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -210,18 +211,50 @@ func TestForwardIngestDrainsTerminalAfterDetachWithSlowConsumer(t *testing.T) {
 	got := make(chan AgentEvent, 64)
 	readFirst := make(chan struct{})
 	resume := make(chan struct{})
+	var closeResume sync.Once
+	releaseReader := func() { closeResume.Do(func() { close(resume) }) }
+	readerDone := make(chan struct{})
 	go func() {
+		defer close(readerDone)
 		first, ok := <-active.events
 		if !ok {
 			return
 		}
 		got <- first
 		close(readFirst)
-		<-resume
-		for ev := range active.events {
-			got <- ev
+		select {
+		case <-resume:
+		case <-t.Context().Done():
+			return
+		}
+		for {
+			select {
+			case ev, ok := <-active.events:
+				if !ok {
+					return
+				}
+				got <- ev
+			case <-t.Context().Done():
+				return
+			}
 		}
 	}()
+
+	// Every exit path releases the reader and the forwarder and joins both,
+	// including a readFirst timeout (t.Fatal runs cleanup).
+	t.Cleanup(func() {
+		releaseReader()
+		active.abandonForwarder()
+		proc.endPrompt(active)
+		select {
+		case <-readerDone:
+		case <-time.After(2 * time.Second):
+		}
+		select {
+		case <-active.forwardDone:
+		case <-time.After(2 * time.Second):
+		}
+	})
 
 	select {
 	case <-readFirst:
@@ -240,7 +273,7 @@ func TestForwardIngestDrainsTerminalAfterDetachWithSlowConsumer(t *testing.T) {
 	// Mirror boundary.complete(): Done is already admitted, then endPrompt
 	// closes detached and the ingest gate while the pump is still alive.
 	proc.endPrompt(active)
-	close(resume)
+	releaseReader()
 
 	sawDone := false
 	deadline = time.Now().Add(5 * time.Second)

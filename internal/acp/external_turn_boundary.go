@@ -161,11 +161,23 @@ func isExternalTurnProgressEvent(t string) bool {
 // signalIdle records a deterministic provider idle report from the inbound
 // handler before the event is admitted. It honors the same armed gate as
 // noteEvent so a stale idle cannot arm the terminal state early.
+//
+// Recording idleSeen and restarting the quiet clock happen together under
+// active.sendMu, the same lock complete() rechecks under. Otherwise an idle
+// report arriving after a long quiet gap could set idleSeen and let the next
+// tick emit Done before the idle update's own admission renewed activity,
+// cutting the settle window short and dropping trailing tool results (#2220).
 func (b *externalTurnBoundary) signalIdle() {
-	if b == nil || !b.armed.Load() {
+	if b == nil || b.active == nil {
+		return
+	}
+	b.active.sendMu.Lock()
+	defer b.active.sendMu.Unlock()
+	if !b.armed.Load() {
 		return
 	}
 	b.idleSeen.Store(true)
+	b.lastActivityNano.Store(b.cfg.now().UnixNano())
 }
 
 func (b *externalTurnBoundary) run(ctx context.Context) {

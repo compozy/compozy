@@ -61,3 +61,20 @@ func (p *AgentProcess) cancelCurrentPrompt() bool {
 	active.cancel()
 	return true
 }
+
+// AbandonForwarderFunc returns a closure that releases the current prompt's
+// ingest forwarder when its event consumer has permanently stopped reading.
+// The closure captures the active state, so it stays valid after endPrompt
+// detaches p.activePrompt. It is nil-safe and idempotent.
+func (p *AgentProcess) AbandonForwarderFunc() func() {
+	if p == nil {
+		return func() {}
+	}
+	p.promptMu.RLock()
+	active := p.activePrompt
+	p.promptMu.RUnlock()
+	if active == nil {
+		return func() {}
+	}
+	return active.abandonForwarder
+}
