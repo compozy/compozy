@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 )
 
 // asyncResumeSlotWait bounds how long the async-clarify hook waits for the
@@ -99,13 +100,16 @@ func (m *Manager) handleAsyncClarifyResume(
 		return fmt.Errorf("session: bind async resume run: %w", err)
 	}
 
-	// Pair the turn.start hook with the turn.end the pump always dispatches at
-	// finalization, so extensions observing the new resume turn see a complete
-	// start/end pair for its turn ID. Dispatch before opening the sink so a hook
-	// failure rolls the run identity back without a producer to close.
+	// Pair turn.start with the turn.end the pump dispatches at finalization, so
+	// extensions see a complete start/end pair for the resume turn id. Unlike a
+	// synchronous prompt, the async answer is already accepted and the provider
+	// steers the resumed turn regardless of this hook's outcome: the elicitation
+	// hook logs attachment errors but still returns Accept. A failing start hook
+	// must therefore be warned about, not tear down the run/sink, or the resumed
+	// turn would lose its events and hosted-run identity (#2220 P1). The matching
+	// turn.end dispatch is best-effort too.
 	if err := m.dispatchTurnStart(ctx, turnState); err != nil {
-		rollback(boundRun)
-		return fmt.Errorf("session: dispatch async resume turn start: %w", err)
+		m.warnHookDispatch(ctx, sess, hookspkg.HookTurnStart, err)
 	}
 
 	source, finishSink, err := starter.BeginExternalTurn(

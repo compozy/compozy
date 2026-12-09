@@ -471,43 +471,73 @@ func TestHandleAsyncClarifyResumeDispatchesTurnStartAndEndPair(t *testing.T) {
 	}
 }
 
-// TestHandleAsyncClarifyResumeTurnStartFailureRollsBack locks the error
-// ordering: a failing turn.start hook runs after the run/bind publication but
-// before the external sink opens, so rollback releases the bind and clears the
-// slot without ever calling BeginExternalTurn.
-func TestHandleAsyncClarifyResumeTurnStartFailureRollsBack(t *testing.T) {
+// TestHandleAsyncClarifyResumeTurnStartFailureKeepsTurnAttached locks the P1
+// contract: an async answer is already accepted and the provider steers the
+// resumed turn regardless of the turn.start hook outcome, so a failing start
+// hook must be warned about but must NOT detach the run/sink. The turn stays
+// attached, opens its external stream, and still completes and releases via the
+// normal finalization path.
+func TestHandleAsyncClarifyResumeTurnStartFailureKeepsTurnAttached(t *testing.T) {
 	t.Parallel()
 
 	hosted := &resumeFakeHostedMCP{}
 	starter := &resumeFakeStarter{}
+	var startCalls int
 	dispatcher := &spyHookDispatcher{}
 	dispatcher.dispatchTurnStartFn = func(_ context.Context, payload hookspkg.TurnStartPayload) (hookspkg.TurnStartPayload, error) {
+		startCalls++
 		return payload, errors.New("start hook blocked")
 	}
 	h := newHarness(t, WithHostedMCPLauncher(hosted), WithHookSet(fullHookSet(dispatcher)))
 	sess := resumeTestSession(t, h)
 
-	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err == nil {
-		t.Fatal("handleAsyncClarifyResume() with turn.start failure error = nil, want error")
-	} else if !strings.Contains(err.Error(), "start hook blocked") {
-		t.Fatalf("turn.start-failure error = %q, want the injected hook cause", err.Error())
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
+		t.Fatalf(
+			"handleAsyncClarifyResume() with a failing turn.start hook error = %v, want nil (attachment must survive)",
+			err,
+		)
 	}
-	if starter.beginCount() != 0 {
-		t.Fatalf("BeginExternalTurn after turn.start failure = %d calls, want 0", starter.beginCount())
+	if startCalls != 1 {
+		t.Fatalf("turn.start hook calls = %d, want 1", startCalls)
 	}
-	if got := sess.CurrentTurnID(); got != "" {
-		t.Fatalf("currentTurnID = %q after turn.start failure, want cleared", got)
+	if starter.beginCount() != 1 {
+		t.Fatalf(
+			"BeginExternalTurn after turn.start failure = %d calls, want 1 (turn must stay attached)",
+			starter.beginCount(),
+		)
 	}
-	hosted.mu.Lock()
-	releaseCount := len(hosted.releases)
-	releases := append([]resumeBindCall(nil), hosted.releases...)
-	binds := append([]resumeBindCall(nil), hosted.binds...)
-	hosted.mu.Unlock()
-	if releaseCount != 1 {
-		t.Fatalf("ReleaseRun calls after turn.start failure = %d, want 1", releaseCount)
+
+	starter.mu.Lock()
+	turnID := starter.begun[0].turnID
+	events := starter.events
+	starter.mu.Unlock()
+	events <- acp.AgentEvent{
+		Type:             acp.EventTypeDone,
+		SessionID:        sess.ID,
+		TurnID:           turnID,
+		Timestamp:        time.Now().UTC(),
+		StopReason:       string(acp.PromptStopReasonEndTurn),
+		PromptStopReason: acp.PromptStopReasonEndTurn,
 	}
-	if len(binds) != 1 || releases[0] != binds[0] {
-		t.Fatalf("rollback release %+v does not match acquired bind %+v", releases, binds)
+
+	deadline := time.Now().Add(5 * time.Second)
+	settled := false
+	for time.Now().Before(deadline) {
+		hosted.mu.Lock()
+		releases := len(hosted.releases)
+		hosted.mu.Unlock()
+		if releases == 1 && sess.CurrentTurnID() == "" {
+			settled = true
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !settled {
+		hosted.mu.Lock()
+		releaseCount := len(hosted.releases)
+		hosted.mu.Unlock()
+		t.Fatalf("resume turn did not complete after a start-hook failure: releases=%d turnID=%q",
+			releaseCount, sess.CurrentTurnID())
 	}
 }
 
