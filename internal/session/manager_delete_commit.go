@@ -118,6 +118,7 @@ func (m *Manager) publishCommittedSessionDelete(ctx context.Context, entry *stag
 	delete(m.stopRuns, entry.info.ID)
 	delete(m.turnStopRuns, entry.info.ID)
 	m.mu.Unlock()
+	m.restoreReplacementAfterDelete(ctx, entry)
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventDeleted, entry.info))
 	entry.logicalRemovalPublished = true
 }

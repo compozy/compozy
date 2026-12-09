@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -36,7 +37,40 @@ func (m *Manager) lockConversationOperation(
 	ctx context.Context,
 	sessionID string,
 ) (context.Context, func(), error) {
-	return m.acquireConversationOperation(ctx, sessionID, false)
+	target := strings.TrimSpace(sessionID)
+	if owners, ok := ctx.Value(conversationOperationOwnersContextKey{}).(conversationOperationOwners); ok {
+		for owned := range owners {
+			if target < owned {
+				// A newly discovered member can join immediately, but cannot invert a lock wait.
+				return m.tryLockConversationOperation(ctx, target)
+			}
+		}
+	}
+	return m.acquireConversationOperation(ctx, target, false)
+}
+
+func (m *Manager) lockConversationOperations(ctx context.Context, ids []string) (context.Context, func(), error) {
+	ordered := slices.Clone(ids)
+	slices.Sort(ordered)
+	unlocks := make([]func(), 0, len(ordered))
+	release := func() {
+		for _, unlock := range slices.Backward(unlocks) {
+			unlock()
+		}
+	}
+	for _, id := range slices.Compact(ordered) {
+		if ownsConversationOperation(ctx, id) {
+			continue
+		}
+		lockedCtx, unlock, err := m.lockConversationOperation(ctx, id)
+		if err != nil {
+			release()
+			return nil, nil, err
+		}
+		ctx = lockedCtx
+		unlocks = append(unlocks, unlock)
+	}
+	return ctx, release, nil
 }
 
 func (m *Manager) tryLockConversationOperation(ctx context.Context, sessionID string) (context.Context, func(), error) {

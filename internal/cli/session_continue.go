@@ -91,8 +91,8 @@ func newSessionContinueCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&flags.name, "name", "", "Name of the new session (defaults to the source title)")
 	cmd.Flags().StringVar(&flags.message, "message", "", "First message for the new session")
 	addDeriveFenceFlags(cmd, &flags.epoch, &flags.generation, &flags.maxSequence)
-	cmd.Flags().
-		BoolVar(&flags.replaceSource, "replace-source", false, "Stop and hide the source after the new session takes its place")
+	const replaceSourceHelp = "Stop and hide the source after the new session takes its place"
+	cmd.Flags().BoolVar(&flags.replaceSource, "replace-source", false, replaceSourceHelp)
 	cmd.Flags().StringVar(&flags.idempotencyKey, "idempotency-key", "", "Stable retry key (generated when omitted)")
 	return cmd
 }

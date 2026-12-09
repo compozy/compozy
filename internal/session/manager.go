@@ -129,18 +129,26 @@ func NewManager(opts ...Option) (*Manager, error) {
 	if err := manager.applyRuntimeDefaults(); err != nil {
 		return nil, err
 	}
-	manager.windowReconciliationCtx, manager.windowReconciliationCancel = context.WithCancel(manager.lifecycleCtx)
-	manager.attentionReconciliation.ctx, manager.attentionReconciliation.cancel = context.WithCancel(
-		manager.lifecycleCtx,
-	)
-	if err := manager.initializeRuntime(); err != nil {
-		manager.stopAttentionReconciliation()
-		manager.stopDeletedSessionWindowReconciliation()
-		manager.waitForDeletedSessionWindowReconciliation()
+	if err := manager.startRuntime(); err != nil {
 		return nil, err
 	}
 
 	return manager, nil
+}
+
+func (m *Manager) startRuntime() error {
+	m.windowReconciliationCtx, m.windowReconciliationCancel = context.WithCancel(m.lifecycleCtx)
+	m.attentionReconciliation.ctx, m.attentionReconciliation.cancel = context.WithCancel(
+		m.lifecycleCtx,
+	)
+	if err := m.initializeRuntime(); err != nil {
+		m.stopAttentionReconciliation()
+		m.stopDeletedSessionWindowReconciliation()
+		m.waitForDeletedSessionWindowReconciliation()
+		return err
+	}
+
+	return nil
 }
 
 func (m *Manager) initializeRuntime() error {

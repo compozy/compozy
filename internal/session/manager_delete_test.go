@@ -20,7 +20,9 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -171,6 +173,95 @@ func (f sessionWindowReconcilerFunc) ReconcileDeletedSession(
 
 func TestManagerDelete(t *testing.T) {
 	t.Parallel()
+	// Invariant: Later and recursive delete finish when a child's lock sorts before its parent's.
+	// Owner: daemon session-family operations. Suite: TestManagerDelete.
+	t.Run("Should serialize Later and recursive delete when the child sorts first", func(t *testing.T) {
+		t.Parallel()
+		entered, release := make(chan struct{}, 1), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		hooks := &spyHookDispatcher{}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		child := createSession(t, h.harness)
+		parent := createSession(t, h.harness)
+		if child.ID >= parent.ID {
+			t.Fatalf("expected child %s before parent %s in lock order", child.ID, parent.ID)
+		}
+		if _, err := h.manager.AdoptSession(t.Context(), h.workspaceID, child.ID, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		hooks.dispatchSessionPreStopFn = func(
+			ctx context.Context, payload hookspkg.SessionPreStopPayload,
+		) (hookspkg.SessionPreStopPayload, error) {
+			if payload.SessionID == parent.ID {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return payload, ctx.Err()
+				}
+			}
+			return payload, nil
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		var workers sync.WaitGroup
+		defer func() {
+			unblock()
+			cancel()
+			workers.Wait()
+		}()
+		type outcome struct {
+			deleted []string
+			err     error
+		}
+		deletion, later := make(chan outcome, 1), make(chan error, 1)
+		workers.Go(func() {
+			ids, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, parent.ID)
+			deletion <- outcome{deleted: ids, err: err}
+		})
+		select {
+		case <-entered:
+		case result := <-deletion:
+			t.Fatalf("DeleteWithChildren ended before parent stop: %v", result.err)
+		case <-ctx.Done():
+			t.Fatal("DeleteWithChildren did not reach the parent stop")
+		}
+		workers.Go(func() {
+			_, err := h.manager.MoveToLater(ctx, h.workspaceID, parent.ID, LaterRequest{})
+			later <- err
+		})
+		waitForCondition(t, "Later waiting for a family lock", func() bool {
+			h.manager.conversationOperationMu.Lock()
+			defer h.manager.conversationOperationMu.Unlock()
+			for _, id := range []string{child.ID, parent.ID} {
+				if lock := h.manager.conversationOperationLocks[id]; lock != nil && lock.refs > 1 {
+					return true
+				}
+			}
+			return false
+		})
+		unblock()
+		select {
+		case result := <-deletion:
+			if result.err != nil || !slices.Equal(result.deleted, []string{child.ID, parent.ID}) {
+				t.Fatalf("DeleteWithChildren() = %v, %v, want child then parent", result.deleted, result.err)
+			}
+		case <-ctx.Done():
+			t.Fatal("DeleteWithChildren did not finish while Later waited")
+		}
+		select {
+		case err := <-later:
+			if !errors.Is(err, ErrSessionNotFound) {
+				t.Fatalf("MoveToLater() error = %v, want session not found after delete", err)
+			}
+		case <-ctx.Done():
+			t.Fatal("MoveToLater did not finish after deletion")
+		}
+	})
+
 	// Invariant: restoring a predecessor during recursive delete is not tree growth.
 	// Owner: recursive deletion. Suite: TestManagerDelete.
 	t.Run("Should delete a descendant chain longer than the tree growth limit", func(t *testing.T) {

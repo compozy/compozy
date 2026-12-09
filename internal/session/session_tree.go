@@ -92,11 +92,18 @@ func (m *Manager) ArchiveWithChildren(
 	if err != nil {
 		return nil, err
 	}
-	ctx, unlock, err := m.lockUnreplacedSession(ctx, sessionID)
+	ids, err := sessionTreeLockIDs(ctx, treeStore, workspaceID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, unlock, err := m.lockConversationOperations(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
+	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
+		return nil, err
+	}
 	archiveTree := treeStore.ArchiveSessionTree
 	if opts.StoppedOnly {
 		stoppedStore, ok := m.sessionCatalog.(store.SessionArchiveStoppedStore)
@@ -237,7 +244,7 @@ func (m *Manager) deleteWithChildren(
 	if err != nil {
 		return nil, err
 	}
-	ctx, unlock, err := m.lockSessionDelete(ctx, sessionID)
+	ctx, unlock, predecessors, err := m.lockDeleteTree(ctx, treeStore, workspaceID, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -250,6 +257,9 @@ func (m *Manager) deleteWithChildren(
 		return nil, ErrSessionNotFound
 	}
 	if err := m.refuseReplacedSession(ctx, sessionID, true); err != nil {
+		return nil, err
+	}
+	if err := m.refuseOpenProfileMove(ctx, sessionID); err != nil {
 		return nil, err
 	}
 	if err := m.guardInstanceMain(ctx, sessionID); err != nil {
@@ -265,22 +275,13 @@ func (m *Manager) deleteWithChildren(
 	if err != nil {
 		return nil, err
 	}
-	return m.deleteSessionTreeMembers(ctx, treeStore, workspaceID, sessionID, deleteOne)
+	return deleteSessionTreeMembers(ctx, treeStore, workspaceID, sessionID, predecessors, deleteOne)
 }
 
-func (m *Manager) deleteSessionTreeMembers(
+func deleteSessionTreeMembers(
 	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, sessionID string,
-	deleteOne func(context.Context, string) error,
+	predecessors map[string]string, deleteOne func(context.Context, string) error,
 ) ([]string, error) {
-	replacements, err := m.sessionReplacements(ctx)
-	if err != nil {
-		return nil, err
-	}
-	predecessors := make(map[string]string, len(replacements))
-	for source, successor := range replacements {
-		predecessors[successor] = source
-	}
-
 	deleted := make([]string, 0)
 	restored := make(map[string]bool)
 	growthPasses := 0
@@ -412,6 +413,24 @@ func sessionInfosFromCatalog(rows []store.SessionInfo) []*Info {
 		infos = append(infos, sessionInfoFromCatalog(&rows[i]))
 	}
 	return infos
+}
+
+func sessionTreeLockIDs(
+	ctx context.Context, tree store.SessionTreeStore, workspaceID, rootID string,
+) ([]string, error) {
+	if ctx == nil {
+		return nil, errors.New("session: mutation context is required")
+	}
+	descendants, err := projectedSessionDescendants(ctx, tree, workspaceID, rootID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 1, len(descendants)+1)
+	ids[0] = rootID
+	for i := range descendants {
+		ids = append(ids, descendants[i].ID)
+	}
+	return ids, nil
 }
 
 func projectedSessionDescendants(

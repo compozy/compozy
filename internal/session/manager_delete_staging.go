@@ -38,7 +38,7 @@ type workspaceUnregisterPreparation struct {
 	manager                      *Manager
 	staged                       []stagedSessionDelete
 	attachments                  *stagedAttachmentDelete
-	conversationOperationUnlocks []func()
+	unlockConversationOperations func()
 	mu                           sync.Mutex
 	release                      sync.Once
 }
@@ -76,7 +76,7 @@ func (m *Manager) PrepareWorkspaceRemoval(
 		return nil, err
 	}
 
-	ctx, lockedSessionIDs, operationUnlocks, err := m.lockWorkspaceConversationOperations(ctx, targetWorkspace)
+	ctx, unlock, err := m.lockWorkspaceConversationOperations(ctx, targetWorkspace)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +84,7 @@ func (m *Manager) PrepareWorkspaceRemoval(
 	m.lifecycleMu.Lock()
 	if sessionID, pending := m.pendingSessionForWorkspace(targetWorkspace); pending {
 		m.lifecycleMu.Unlock()
-		releaseConversationOperations(operationUnlocks)
+		unlock()
 		return nil, fmt.Errorf(
 			"session: remove workspace %q: %w: %s",
 			targetWorkspace,
@@ -92,16 +92,16 @@ func (m *Manager) PrepareWorkspaceRemoval(
 			sessionID,
 		)
 	}
-	infos, err := m.workspaceRemovalInfos(ctx, targetWorkspace, lockedSessionIDs)
+	infos, err := m.workspaceRemovalInfos(ctx, targetWorkspace)
 	if err != nil {
 		m.lifecycleMu.Unlock()
-		releaseConversationOperations(operationUnlocks)
+		unlock()
 		return nil, err
 	}
 	stage, err := m.stageWorkspaceRemoval(ctx, targetWorkspace, infos)
 	if err != nil {
 		m.lifecycleMu.Unlock()
-		releaseConversationOperations(operationUnlocks)
+		unlock()
 		return nil, err
 	}
 
@@ -109,7 +109,7 @@ func (m *Manager) PrepareWorkspaceRemoval(
 		manager:                      m,
 		staged:                       stage.sessions,
 		attachments:                  stage.attachments,
-		conversationOperationUnlocks: operationUnlocks,
+		unlockConversationOperations: unlock,
 	}, nil
 }
 
@@ -162,36 +162,22 @@ func (m *Manager) stageWorkspaceRemoval(
 }
 
 func (m *Manager) lockWorkspaceConversationOperations(
-	ctx context.Context,
-	workspaceID string,
-) (context.Context, map[string]struct{}, []func(), error) {
+	ctx context.Context, workspaceID string,
+) (context.Context, func(), error) {
 	infos, err := m.sortedWorkspaceSessions(ctx, workspaceID)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	lockedSessionIDs := make(map[string]struct{})
-	operationUnlocks := make([]func(), 0)
+	ids := make([]string, 0, len(infos))
 	for _, info := range infos {
-		if info == nil || strings.TrimSpace(info.WorkspaceID) != workspaceID {
-			continue
+		if info != nil && strings.TrimSpace(info.WorkspaceID) == workspaceID {
+			ids = append(ids, info.ID)
 		}
-		operationCtx, unlock, lockErr := m.lockConversationOperation(ctx, info.ID)
-		if lockErr != nil {
-			releaseConversationOperations(operationUnlocks)
-			return nil, nil, nil, lockErr
-		}
-		ctx = operationCtx
-		operationUnlocks = append(operationUnlocks, unlock)
-		lockedSessionIDs[info.ID] = struct{}{}
 	}
-	return ctx, lockedSessionIDs, operationUnlocks, nil
+	return m.lockConversationOperations(ctx, ids)
 }
 
-func (m *Manager) workspaceRemovalInfos(
-	ctx context.Context,
-	workspaceID string,
-	lockedSessionIDs map[string]struct{},
-) ([]*Info, error) {
+func (m *Manager) workspaceRemovalInfos(ctx context.Context, workspaceID string) ([]*Info, error) {
 	infos, err := m.sortedWorkspaceSessions(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -200,7 +186,7 @@ func (m *Manager) workspaceRemovalInfos(
 		if info == nil || strings.TrimSpace(info.WorkspaceID) != workspaceID {
 			continue
 		}
-		if _, locked := lockedSessionIDs[info.ID]; !locked {
+		if !ownsConversationOperation(ctx, info.ID) {
 			return nil, fmt.Errorf(
 				"session: remove workspace %q: session catalog changed during preparation: %w",
 				workspaceID,
@@ -260,14 +246,8 @@ func (p *workspaceUnregisterPreparation) Rollback(ctx context.Context) error {
 func (p *workspaceUnregisterPreparation) releaseResources() {
 	p.release.Do(func() {
 		p.manager.lifecycleMu.Unlock()
-		releaseConversationOperations(p.conversationOperationUnlocks)
+		p.unlockConversationOperations()
 	})
-}
-
-func releaseConversationOperations(unlocks []func()) {
-	for _, unlock := range slices.Backward(unlocks) {
-		unlock()
-	}
 }
 
 func (m *Manager) stageWorkspaceSessionDelete(

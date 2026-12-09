@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -40,31 +39,15 @@ func (m *Manager) stopAndParkLaterFamily(
 	return nil, fmt.Errorf("%w: %s: the session tree kept growing", ErrSessionLaterStopFailed, rootID)
 }
 
-// Acquire the family in the same ID order as workspace removal.
-func (m *Manager) lockLaterFamily(ctx context.Context, members []*Info) (context.Context, func(), error) {
-	ids := make([]string, 0, len(members))
-	for _, member := range members {
-		ids = append(ids, member.ID)
-	}
-	slices.Sort(ids)
-	unlocks := make([]func(), 0, len(ids))
-	for _, id := range slices.Compact(ids) {
-		operationCtx, unlock, err := m.lockConversationOperation(ctx, id)
-		if err != nil {
-			releaseConversationOperations(unlocks)
-			return nil, nil, err
-		}
-		ctx = operationCtx
-		unlocks = append(unlocks, unlock)
-	}
-	return ctx, func() { releaseConversationOperations(unlocks) }, nil
-}
-
 func (m *Manager) releaseAndParkLaterFamily(
 	ctx context.Context, laterStore store.SessionLaterStore, workspaceID, rootID string,
 	members []*Info, released map[string]struct{}, req LaterRequest,
 ) (*Info, bool, error) {
-	ctx, unlock, err := m.lockLaterFamily(ctx, members)
+	ids := make([]string, 0, len(members))
+	for _, member := range members {
+		ids = append(ids, member.ID)
+	}
+	ctx, unlock, err := m.lockConversationOperations(ctx, ids)
 	if err != nil {
 		return nil, false, err
 	}
