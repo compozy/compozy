@@ -64,7 +64,7 @@ func isWindowsBatchFile(path string) bool {
 // cmd's batch variable expansion (%VAR%) is a separate mechanism that quoting
 // does not suppress and is intentionally left to cmd.
 //
-// validateWindowsBatchArgs checks the quote state across argument boundaries.
+// The launcher checks the quote state across argument boundaries before it encodes the command line.
 func quoteWindowsCommandToken(s string) string {
 	if s == "" {
 		return `""`

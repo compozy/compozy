@@ -33,6 +33,7 @@ The live provider refresh still requires a Windows machine with Claude credentia
 
 QA impact for [issue #2188](https://github.com/compozy/compozy/issues/2188).
 The Windows CI job checks that an unsupported argument list returns `ErrUnsafeWindowsBatchArgs` before a custom batch file starts.
+For a recognized npm shim, the job checks that Node.js receives each original argument and the process record keeps the configured command.
 It also checks that the `npx` warm-up arguments still work with a batch path that contains spaces.
 
 QA 2026-08-27: an isolated Cursor discovery source advertised the synthetic logical model

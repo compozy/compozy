@@ -5,6 +5,8 @@ package subprocess
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"github.com/compozy/compozy/internal/procutil"
 )
@@ -15,6 +17,13 @@ func applyWindowsBatchShaping(cmd *exec.Cmd) error {
 	}
 
 	args := cmd.Args[1:]
+	if strings.EqualFold(filepath.Ext(cmd.Path), ".cmd") {
+		if node, script, ok := resolveWindowsNPMNodeShim(cmd.Path, cmd.Dir, cmd.Env); ok {
+			cmd.Path = node
+			cmd.Args = append([]string{node, script}, args...)
+			return nil
+		}
+	}
 	if err := validateWindowsBatchArgs(args); err != nil {
 		return err
 	}
