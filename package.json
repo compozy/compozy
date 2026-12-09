@@ -67,10 +67,10 @@
         "vitest": "5.1.2"
     },
     "overrides": {
-        "@assistant-ui/core": "0.3.31",
-        "@assistant-ui/store": "0.3.22",
-        "@assistant-ui/tap": "0.9.24",
-        "assistant-stream": "0.3.54"
+        "@assistant-ui/core": "0.3.38",
+        "@assistant-ui/store": "0.3.25",
+        "@assistant-ui/tap": "0.9.27",
+        "assistant-stream": "0.3.59"
     },
     "lint-staged": {
         "*.go": "sh -c 'make fmt'",
@@ -84,7 +84,7 @@
     },
     "packageManager": "bun@1.4.0",
     "patchedDependencies": {
-        "@assistant-ui/core@0.3.31": "patches/@assistant-ui%2Fcore@0.3.31.patch",
+        "@assistant-ui/core@0.3.38": "patches/@assistant-ui%2Fcore@0.3.38.patch",
         "@hey-api/openapi-ts@0.99.0": "patches/@hey-api%2Fopenapi-ts@0.99.0.patch",
         "swr@2.5.1": "patches/swr@2.5.1.patch"
     }
