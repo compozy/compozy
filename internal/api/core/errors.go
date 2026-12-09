@@ -138,6 +138,9 @@ func ErrorPayloadForStatus(status int, err error, maskInternalErrors bool) contr
 }
 
 func normalizeErrorStatus(status int, err error, maskInternalErrors bool) normalizedErrorStatus {
+	if detail, ok := errors.AsType[*workspaceDetailResolutionError](err); ok {
+		err = detail.cause
+	}
 	if errors.Is(err, context.Canceled) {
 		return normalizedErrorStatus{status: statusClientClosedRequest, err: err}
 	}

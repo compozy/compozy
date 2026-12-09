@@ -186,10 +186,18 @@ func (h *BaseHandlers) resolveWorkspaceDetail(
 		}
 	}
 	if err != nil {
-		return workspacepkg.ResolvedWorkspace{}, fmt.Errorf("api: resolve workspace detail: %w", err)
+		return workspacepkg.ResolvedWorkspace{}, &workspaceDetailResolutionError{cause: err}
 	}
 	return resolved, nil
 }
+
+type workspaceDetailResolutionError struct{ cause error }
+
+func (e *workspaceDetailResolutionError) Error() string {
+	return "api: resolve workspace detail: " + e.cause.Error()
+}
+
+func (e *workspaceDetailResolutionError) Unwrap() error { return e.cause }
 
 func (h *BaseHandlers) workspaceDetailProfileProviders(
 	ctx context.Context,
