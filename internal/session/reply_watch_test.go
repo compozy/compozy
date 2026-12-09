@@ -1932,6 +1932,9 @@ func TestReplyWatchWakesStoppedSender(t *testing.T) {
 		if err := h.manager.Stop(t.Context(), sender.ID); err != nil {
 			t.Fatal(err)
 		}
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 		meta := readMeta(t, sender.MetaPath())
 		crashed := store.StopAgentCrashed
 		meta.StopReason = &crashed
@@ -2026,6 +2029,10 @@ func TestReplyWatchWakesStoppedSender(t *testing.T) {
 			}
 			if outcome, err := h.manager.AwaitStopped(t.Context(), sender.ID); err != nil || !outcome.Verified {
 				t.Fatalf("sender stop = %#v, %v", outcome, err)
+			}
+			// The process watcher can notify reply watches after the stop receipt is ready.
+			if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+				t.Fatal(err)
 			}
 			if got, err := db.GetReplyWatch(t.Context(), w.ID); err != nil || got.State != store.ReplyWatchArmed {
 				t.Fatalf("watch before the reply = %+v, %v; want armed", got, err)

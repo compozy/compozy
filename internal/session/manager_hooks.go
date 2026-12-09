@@ -169,10 +169,10 @@ func (m *Manager) dispatchSessionPreStop(ctx context.Context, session *Session, 
 	if m == nil || session == nil {
 		return nil
 	}
-	var guard *stopGuard
+	var checkPatch func(context.Context, *Info) error
 	if run != nil && run.guard != nil && run.guard.guardHookPatch {
-		guard = run.guard
-		if err := guard.check(ctx, session.Info()); err != nil {
+		checkPatch = run.guard.check
+		if err := checkPatch(ctx, session.Info()); err != nil {
 			return err
 		}
 	}
@@ -190,30 +190,7 @@ func (m *Manager) dispatchSessionPreStop(ctx context.Context, session *Session, 
 		return fmt.Errorf("session: validate session.pre_stop patch: %w", err)
 	}
 
-	if guard != nil {
-		return m.applyGuardedStopHookPatch(ctx, session, payload.SessionContext, guard)
-	}
-	session.applyHookSessionContext(payload.SessionContext, m.now())
-	return nil
-}
-
-func (m *Manager) applyGuardedStopHookPatch(
-	ctx context.Context, session *Session, patch hookspkg.SessionContext, guard *stopGuard,
-) error {
-	if !ownsConversationOperation(ctx, session.ID) {
-		// Hooks can reenter the manager. Probe only after the hook returns and never wait under a launch gate.
-		lockedCtx, unlock, err := m.tryLockConversationOperation(ctx, session.ID)
-		if err != nil {
-			return err
-		}
-		defer unlock()
-		ctx = lockedCtx
-	}
-	if err := guard.check(ctx, session.Info()); err != nil {
-		return err
-	}
-	session.applyHookSessionContext(patch, m.now())
-	return nil
+	return session.applyHookSessionContext(ctx, payload.SessionContext, m.now(), checkPatch)
 }
 
 func (m *Manager) dispatchSessionPostStop(ctx context.Context, session *Session) {
