@@ -68,6 +68,43 @@ func TestPromptChunkCoalescing(t *testing.T) {
 		}
 	})
 
+	t.Run("Should deliver a held reply suffix before an incomplete stream error", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		const reply = "The answer ends in kiwi"
+		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			events := make(chan acp.AgentEvent, 1)
+			events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: reply}
+			close(events)
+			return events, nil
+		}
+		target := createSession(t, h)
+		unregister := redact.RegisterDynamicSecret("kiwi-fixture-continued")
+		target.addProviderSecretRedactions([]func(){unregister})
+		t.Cleanup(unregister)
+		stream, err := h.manager.Prompt(t.Context(), target.ID, "Check the ending")
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := collectEvents(t, stream)
+		errorIndex := slices.IndexFunc(events, func(event acp.AgentEvent) bool {
+			return event.Type == acp.EventTypeError
+		})
+		if errorIndex < 0 {
+			t.Fatal("expected the missing terminal event to report an error")
+		}
+		if got := strings.Join(agentEventTexts(events[:errorIndex], acp.EventTypeAgentMessage), ""); got != reply {
+			t.Fatalf("streamed reply = %q, want %q", got, reply)
+		}
+		page, err := h.manager.TranscriptPage(t.Context(), target.ID, transcript.PageQuery{ConversationTail: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Entries) != 2 || transcript.UIMessageText(page.Entries[1].Message) != reply {
+			t.Fatal("transcript did not retain the complete reply before the error")
+		}
+	})
+
 	t.Run("Should persist a buffered tool call before its delivered permission event", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
