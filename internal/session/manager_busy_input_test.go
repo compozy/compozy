@@ -1272,9 +1272,9 @@ func TestManagerBusyInputActivationCleanup(t *testing.T) {
 func TestManagerPromptAdmissionReplay(t *testing.T) {
 	t.Parallel()
 
-	// Invariant: an exact retry uses the original runtime defaults after replacement.
+	// Invariant: an exact retry uses the original runtime defaults and canonical provider after replacement.
 	// Owner: daemon prompt admission. Suite: TestManagerPromptAdmissionReplay.
-	t.Run("Should replay a frozen prompt with its original model default", func(t *testing.T) {
+	t.Run("Should replay a frozen prompt with its original model default and provider alias", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		var sourceID string
@@ -1291,7 +1291,7 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 		sourceID = source.ID
 		input := SendPromptOpts{
 			Message: "Final note", MessageID: "last-prompt", IdempotencyKey: "last-prompt",
-			Runtime: &RuntimeSelection{Provider: source.Info().Provider},
+			Runtime: &RuntimeSelection{Provider: "claude-code"},
 		}
 		first, err := h.manager.SendPrompt(ctx, sourceID, input)
 		if err != nil {
@@ -1308,9 +1308,12 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 		if err != nil || active.State != StateActive || active.ReplacedBySessionID != replacement.Child.ID {
 			t.Fatalf("predecessor before replay = %+v, %v, want frozen active session", active, err)
 		}
-		retry, err := h.manager.SendPrompt(ctx, sourceID, input)
-		if err != nil || !retry.Replayed || retry.NewTurnID != first.NewTurnID {
-			t.Fatalf("SendPrompt(retry) = %+v, %v, want the original turn", retry, err)
+		for _, provider := range []string{input.Runtime.Provider, source.Info().Provider} {
+			input.Runtime.Provider = provider
+			retry, err := h.manager.SendPrompt(ctx, sourceID, input)
+			if err != nil || !retry.Replayed || retry.NewTurnID != first.NewTurnID {
+				t.Fatalf("SendPrompt(retry with %q) = %+v, %v, want the original turn", provider, retry, err)
+			}
 		}
 		input.Runtime.Model = "different-model"
 		if _, err := h.manager.SendPrompt(

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -107,11 +108,12 @@ func (m *Manager) replacementReplayRuntime(
 	if req.runtime == nil {
 		return defaults, nil
 	}
-	if selection.Provider != "" && selection.Provider != defaults.Provider {
+	if provider := compozyconfig.CanonicalProviderName(selection.Provider); provider != "" &&
+		provider != compozyconfig.CanonicalProviderName(defaults.Provider) {
 		return selection, nil
 	}
 	resolved := *selection
-	resolved.Provider = cmp.Or(resolved.Provider, defaults.Provider)
+	resolved.Provider = defaults.Provider
 	resolved.Model = cmp.Or(resolved.Model, defaults.Model)
 	resolved.ReasoningEffort = cmp.Or(resolved.ReasoningEffort, defaults.ReasoningEffort)
 	resolved.Speed = cmp.Or(resolved.Speed, defaults.Speed)

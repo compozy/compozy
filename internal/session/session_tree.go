@@ -299,7 +299,7 @@ func deleteSessionTreeMembers(
 	predecessors map[string]string, deleteOne func(context.Context, string) error,
 ) ([]string, error) {
 	deleted := make([]string, 0)
-	restored := make(map[string]bool)
+	expected := make(map[string]bool)
 	growthPasses := 0
 	for {
 		descendants, err := readDeleteTreeDescendants(ctx, treeStore, workspaceID, sessionID)
@@ -312,13 +312,13 @@ func deleteSessionTreeMembers(
 			}
 			return append(deleted, sessionID), nil
 		}
-		if hasNewDeleteTreeMembers(descendants, restored) {
+		if hasNewDeleteTreeMembers(descendants, expected) {
 			if growthPasses == maxDeleteTreePasses {
 				return deleted, fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
 			}
 			growthPasses++
 		}
-		clear(restored)
+		clear(expected)
 		for i := range slices.Backward(descendants) {
 			if err := ctx.Err(); err != nil {
 				return deleted, err
@@ -333,15 +333,20 @@ func deleteSessionTreeMembers(
 			}
 			deleted = append(deleted, id)
 			if source := predecessors[id]; source != "" {
-				restored[source] = true
+				// A restored predecessor can still belong to an ancestor in this pass.
+				expected[source] = true
+				for j := range i {
+					expected[descendants[j].ID] = true
+				}
+				break
 			}
 		}
 	}
 }
 
-func hasNewDeleteTreeMembers(descendants []store.SessionInfo, restored map[string]bool) bool {
+func hasNewDeleteTreeMembers(descendants []store.SessionInfo, expected map[string]bool) bool {
 	for i := range descendants {
-		if !restored[descendants[i].ID] {
+		if !expected[descendants[i].ID] {
 			return true
 		}
 	}

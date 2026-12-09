@@ -446,6 +446,44 @@ func TestManagerDelete(t *testing.T) {
 		}
 	})
 
+	// Invariant: recursive delete removes a restored nested predecessor before its parent.
+	// Owner: daemon session-family operations. Suite: TestManagerDelete.
+	t.Run("Should delete a restored grandchild before its parent", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		root := createSession(t, h.harness)
+		parent := createSession(t, h.harness)
+		predecessor := h.newDeriveSource(t)
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, parent.ID, root.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, predecessor.ID, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		opts := h.continueOpts(predecessor, "replace-grandchild")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.ChildSessionID == "" {
+			t.Fatalf("ContinueSession(grandchild) = %+v, %v", replacement, err)
+		}
+
+		deleted, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, root.ID)
+		want := []string{replacement.ChildSessionID, predecessor.ID, parent.ID, root.ID}
+		if err != nil || !slices.Equal(deleted, want) {
+			t.Fatalf("DeleteWithChildren() = %v, %v, want %v", deleted, err, want)
+		}
+		rows, err := h.db.ListSessions(ctx, store.SessionListQuery{
+			WorkspaceID: h.workspaceID, ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+		})
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("catalog after recursive delete = %+v, %v, want empty workspace", rows, err)
+		}
+		if _, err := os.Stat(predecessor.SessionDir()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("restored grandchild history after delete: %v, want missing directory", err)
+		}
+	})
+
 	// Invariant: contention respects the caller deadline without staging or losing history.
 	// Owner: Manager deletion admission; canonical suite: TestManagerDelete.
 	t.Run("Should cancel lifecycle admission and allow deletion after contention", func(t *testing.T) {
