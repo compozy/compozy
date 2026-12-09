@@ -1,15 +1,24 @@
 ## Transcript components
 
-- **Extension contracts:** The experimental manifest adds `resources.transcript.components` and
-  `resources.tools.<tool>.result_component`. `transcript.component_provider` negotiates
-  `component/render`. The v1 wire contracts and compatibility floor ship in both SDKs. Hooks
-  and config retain their existing contracts in S1.
-- **CLI and native tools:** The two embedded templates are selectable through `compozy extension init`
-  and `compozy__extensions_init`. Component list and preview APIs belong to S4.
-- **Workspace and user data:** Static rendering uses the selected extension instance and its
-  per-instance call gate. S2 owns persistence and transcript projection.
-- **Web, docs, and official skill:** S3 owns the renderer and transcript wiring. The site reference,
-  extension manifest reference, glossary, and extension-authoring skill document the S1 contracts.
+- **Extension contracts (experimental):** The manifest adds `resources.transcript.components`
+  and `resources.tools.<tool>.result_component`. `transcript.component_provider` negotiates
+  `component/render`. Live components use `view/open` with `surface: "transcript"`. The v1 block
+  contract and its compatibility floor ship in the Go, TypeScript and React SDKs.
+- **HTTP / UDS and OpenAPI (additive):** Extension component list and preview routes, the session
+  component library, resolve, action availability and execution, and the session-scoped live
+  routes (`…/components/{block_id}/live`). Live frames carry `available_action_ids`. Remote
+  sessions use `/c/{computer_id}`. The served web app CSP allows `https:` images.
+- **CLI and native tools:** `compozy extension components` lists and previews components.
+  `compozy extension init` and `compozy__extensions_init` offer the two component templates.
+  `compozy__session_prompt` results accept the `component` sender origin. `compozy__observe_metrics`
+  adds render and action counters.
+- **Config:** `[session] component_catalog` controls the agent-facing component catalog section.
+- **Workspace and user data:** SQLite migration `00013` adds the `component_blocks` side table.
+  Blocks are scoped to one session. Reads, resolves and actions authorize the session's workspace,
+  including the User scope.
+- **Web, docs and official skill:** The transcript renders component blocks, agent `openui` fences,
+  actions, send-to-session and live cards. The site reference, the extension manifest reference,
+  the glossary and `skills/compozy/references/extensions.md` document the contracts.
   `ET-transcript-components` records the integrated verification journey.
 
 ## Outside-collaborator bug batch (#2154, #2147, #2139, #2135, #2134, #2125, #2091, #2087, #2086, #1969; Refs #1813, #2012)
