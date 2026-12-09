@@ -5,8 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/compozy/compozy/internal/remoteproto"
 	"time"
+
+	"github.com/compozy/compozy/internal/remoteproto"
 
 	"github.com/oklog/ulid/v2"
 
@@ -16,7 +17,7 @@ import (
 )
 
 type moveRequestJournal interface {
-	AdmitSessionMove(context.Context, store.SessionMove, string) error
+	AdmitSessionMove(context.Context, *store.SessionMove, string) error
 	SessionMoveRequest(context.Context, string) (store.SessionMoveRequest, bool, error)
 	OpenSessionMoveRequest(context.Context, string) (store.SessionMoveRequest, bool, error)
 	ExpiredSessionMoveRequest(context.Context, string, time.Time) (store.SessionMoveRequest, bool, error)
@@ -52,14 +53,14 @@ func (s *MoveService) pendingMoveRequest(
 		switch {
 		case !found || (sessionID != "" && row.SessionID != sessionID):
 			err = moveError("move_request_not_found")
-		case row.Status != ChecksPending:
+		case row.Status != store.MovePending:
 			err = &ErrMoveRequestClosed{Status: row.Status, SupersededBy: row.SupersededBy}
 		}
 	}
 	return row, err
 }
 
-func (s *MoveService) insertAdmittedMove(ctx context.Context, row store.SessionMove, requestID string) error {
+func (s *MoveService) insertAdmittedMove(ctx context.Context, row *store.SessionMove, requestID string) error {
 	if requestID == "" {
 		return s.journal.InsertSessionMove(ctx, row)
 	}
@@ -181,7 +182,14 @@ func (s *MoveService) recordConfirmedMoveRequest(ctx context.Context, move *stor
 
 func (m *Manager) recordMoveRequestReceiptBestEffort(ctx context.Context, request store.SessionMoveRequest) {
 	if err := m.recordMoveRequestReceipt(ctx, request, ""); err != nil {
-		m.logger.WarnContext(ctx, "could not record session move receipt", "request_id", request.RequestID, "error", err)
+		m.logger.WarnContext(
+			ctx,
+			"could not record session move receipt",
+			"request_id",
+			request.RequestID,
+			"error",
+			err,
+		)
 	}
 }
 

@@ -19,7 +19,7 @@ func (s *MoveService) MoveForwardPointer(ctx context.Context, id string) (MoveId
 		}
 	}
 	if found && row.Role == store.MoveRoleSource && (row.Phase == store.MoveCommitted || row.Phase == store.MoveMoved) {
-		return MoveIdentity{MoveComputer: MoveComputer{ComputerID: row.TargetComputerID, Name: row.TargetComputerName},
+		return MoveIdentity{ComputerID: row.TargetComputerID, Name: row.TargetComputerName,
 			SessionID: row.TargetSessionID}, nil
 	}
 	if found && row.Role == store.MoveRoleTarget && row.Phase != store.MoveActive {

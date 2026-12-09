@@ -94,28 +94,8 @@ func (s *MoveService) decideSource(
 	default:
 		return "", remoteproto.ErrMoveDecisionInvalid
 	}
-	switch row.Phase {
-	case store.MoveCommitted, store.MoveMoved:
-		if input.Decision == "abort" {
-			return "", ErrMoveCommitted
-		}
-		_, digest, err := moveJSON(input.PreparedReceipt)
-		if err != nil {
-			return "", err
-		}
-		if digest != preparedMoveDigest(row) {
-			return "", ErrMoveConflict
-		}
-		return row.DecisionToken, s.touchMoveController(ctx, row, input.ControllerID)
-	case store.MoveAborted:
-		if input.Decision == "commit" {
-			return "", ErrMoveAborted
-		}
-		err := s.touchMoveController(ctx, row, input.ControllerID)
-		if settle && err == nil {
-			err = s.finishSourceAbort(ctx, row)
-		}
-		return row.DecisionToken, err
+	if token, done, err := s.replaySourceDecision(ctx, row, &input, settle); done {
+		return token, err
 	}
 	snapshot, admission, err := decodeMoveSource(row)
 	if err != nil {
@@ -143,21 +123,8 @@ func (s *MoveService) decideSource(
 		},
 		IssuedAt: now.Unix(),
 	}
-	if input.Decision == "commit" {
-		if err := bindSourceCommit(row, &snapshot, admission, input.PreparedReceipt, &decision); err != nil {
-			return "", err
-		}
-		kid, err := s.env.SourceKeyID(ctx, MoveIdentity{
-			MoveComputer: MoveComputer{ComputerID: row.SourceComputerID, Name: row.SourceComputerName},
-			SessionID:    row.SourceSessionID,
-		}, snapshot.AccountID)
-		if err != nil {
-			return "", err
-		}
-		if kid != decision.Kid {
-			input.Decision, input.ErrorCode = "abort", "move_source_key_invalid"
-			decision.Decision, decision.Kid, decision.PreparedReceiptDigest = "abort", "", ""
-		}
+	if err := s.bindAndCheckMoveCommit(ctx, row, &snapshot, &admission, &input, &decision); err != nil {
+		return "", err
 	}
 	token, err := s.manager.SignMoveDecision(ctx, decision)
 	if err != nil {
@@ -178,7 +145,7 @@ func (s *MoveService) decideSource(
 		next.BundlePath, next.RetainedUntil = s.bundlePath(row, decision.Attempt), now.Add(s.options.Retention)
 		next.WorktreeDisposition = "none"
 		if snapshot.Checkout.ID != "" {
-			next.WorktreeDisposition = ChecksPending
+			next.WorktreeDisposition = store.MovePending
 		}
 	} else {
 		next.BundlePath = ""
@@ -208,11 +175,11 @@ func (s *MoveService) decideSource(
 				err,
 			)
 		}
-		s.manager.publishMoveTransition(ctx, *row, events.SessionMoveCommitted)
+		s.manager.publishMoveTransition(ctx, row, events.SessionMoveCommitted)
 		s.env.CancelMonitors(row.SessionID)
 		s.cleanupSourceCapture(ctx, row, &snapshot)
 	} else {
-		s.manager.publishMoveTransition(ctx, *row, events.SessionMoveFailed)
+		s.manager.publishMoveTransition(ctx, row, events.SessionMoveFailed)
 		if settle {
 			err = s.finishSourceAbort(ctx, row)
 		}
@@ -221,6 +188,58 @@ func (s *MoveService) decideSource(
 		err = errors.Join(ErrMoveAborted, err)
 	}
 	return token, err
+}
+
+func (s *MoveService) replaySourceDecision(
+	ctx context.Context, row *store.SessionMove, input *MoveDecisionInput, settle bool,
+) (string, bool, error) {
+	switch row.Phase {
+	case store.MoveCommitted, store.MoveMoved:
+		if input.Decision == "abort" {
+			return "", true, ErrMoveCommitted
+		}
+		_, digest, err := moveJSON(input.PreparedReceipt)
+		if err != nil {
+			return "", true, err
+		}
+		if digest != preparedMoveDigest(row) {
+			return "", true, ErrMoveConflict
+		}
+		return row.DecisionToken, true, s.touchMoveController(ctx, row, input.ControllerID)
+	case store.MoveAborted:
+		if input.Decision == "commit" {
+			return "", true, ErrMoveAborted
+		}
+		err := s.touchMoveController(ctx, row, input.ControllerID)
+		if settle && err == nil {
+			err = s.finishSourceAbort(ctx, row)
+		}
+		return row.DecisionToken, true, err
+	}
+	return "", false, nil
+}
+
+func (s *MoveService) bindAndCheckMoveCommit(
+	ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot, admission *MoveAdmission,
+	input *MoveDecisionInput, decision *remoteproto.SignedDecision,
+) error {
+	if input.Decision == "commit" {
+		if err := bindSourceCommit(row, snapshot, *admission, input.PreparedReceipt, decision); err != nil {
+			return err
+		}
+		kid, err := s.env.SourceKeyID(ctx, MoveIdentity{
+			ComputerID: row.SourceComputerID, Name: row.SourceComputerName,
+			SessionID: row.SourceSessionID,
+		}, snapshot.AccountID)
+		if err != nil {
+			return err
+		}
+		if kid != decision.Kid {
+			input.Decision, input.ErrorCode = "abort", "move_source_key_invalid"
+			decision.Decision, decision.Kid, decision.PreparedReceiptDigest = "abort", "", ""
+		}
+	}
+	return nil
 }
 
 func bindSourceCommit(
@@ -232,8 +251,9 @@ func bindSourceCommit(
 ) error {
 	if row.Phase != store.MoveExporting || receipt.Attempt < 1 || receipt.Attempt > int64(len(snapshot.Attempts)) ||
 		receipt.Attempt != row.Attempt || receipt.MoveID != row.MoveID || receipt.ComputerID != row.TargetComputerID ||
-		receipt.SessionID == "" || receipt.SourceSigningKID != row.SourceSigningKID || receipt.ProfileID != admission.Target.ProfileID ||
-		receipt.PolicyDigest != admission.PolicyDigest || receipt.ManifestDigest != snapshot.Attempts[receipt.Attempt-1].Digest {
+		receipt.SessionID == "" || receipt.SourceSigningKID != row.SourceSigningKID ||
+		receipt.ProfileID != admission.Target.ProfileID || receipt.PolicyDigest != admission.PolicyDigest ||
+		receipt.ManifestDigest != snapshot.Attempts[receipt.Attempt-1].Digest {
 		return remoteproto.ErrMoveDecisionInvalid
 	}
 	_, digest, err := moveJSON(receipt)
@@ -355,7 +375,7 @@ func (s *MoveService) Complete(ctx context.Context, receipt MoveActivationReceip
 		return err
 	}
 	err = s.settleMovedCheckout(ctx, &row, s.options.Retention == 0)
-	s.manager.publishMoveTransition(ctx, row, events.SessionMoved)
+	s.manager.publishMoveTransition(ctx, &row, events.SessionMoved)
 	return err
 }
 
@@ -396,7 +416,8 @@ func (m *Manager) recordSessionMoveMarker(ctx context.Context, id, kind, key, su
 	if err != nil {
 		return err
 	}
-	event, err := marker.AgentEvent("", "")
+	eventID := kind + ":" + key
+	event, err := marker.AgentEvent(id, eventID)
 	if err != nil {
 		return err
 	}
@@ -405,7 +426,7 @@ func (m *Manager) recordSessionMoveMarker(ctx context.Context, id, kind, key, su
 		return err
 	}
 	persisted, inserted, err := m.appendDurableSessionEvent(ctx, id, store.SessionEvent{
-		ID: kind + ":" + key, SessionID: id, Type: event.Type, Content: content, Timestamp: event.Timestamp,
+		ID: eventID, SessionID: id, TurnID: eventID, Type: event.Type, Content: content, Timestamp: event.Timestamp,
 	})
 	if err == nil && inserted {
 		m.publishSessionEventByID(ctx, id, persisted)

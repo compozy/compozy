@@ -115,7 +115,7 @@ func readCheckpoint(row store.SessionMoveRoute) (checkpoint, error) {
 	return result, err
 }
 
-func encodeCheckpoint(row *store.SessionMoveRoute, point checkpoint) error {
+func encodeCheckpoint(row *store.SessionMoveRoute, point *checkpoint) error {
 	data, err := json.Marshal(point)
 	if err == nil {
 		row.CheckpointJSON = string(data)
@@ -123,7 +123,7 @@ func encodeCheckpoint(row *store.SessionMoveRoute, point checkpoint) error {
 	return err
 }
 
-func (c *Coordinator) save(ctx context.Context, row *store.SessionMoveRoute, point checkpoint) error {
+func (c *Coordinator) save(ctx context.Context, row *store.SessionMoveRoute, point *checkpoint) error {
 	if err := encodeCheckpoint(row, point); err != nil {
 		return err
 	}
@@ -163,36 +163,9 @@ func (c *Coordinator) Start(
 		return contract.StartComputerMoveResponse{}, err
 	}
 	if found {
-		if _, err := remoteproto.MoveProtocol(row.Protocol); err != nil {
-			return contract.StartComputerMoveResponse{}, err
-		}
-		if row.Phase == moveRefused {
-			point, err := readCheckpoint(row)
-			if err != nil {
-				return contract.StartComputerMoveResponse{}, err
-			}
-			failure := point.Facts.Error
-			if failure != nil {
-				return contract.StartComputerMoveResponse{}, &Error{
-					Status:              errorStatus(failure.Code),
-					ComputerMoveRefusal: *failure,
-				}
-			}
-		}
-		if row.Phase != "admitting" {
-			return accepted(row.MoveID, row.Phase), nil
-		}
-		// An uncertain reply may have recorded admission. Never rerun preflight against a frozen source.
-		source, err := callPeer[Journal](ctx, c.client, row.SourceComputerID, "journal", row.MoveID, nil)
-		if err == nil {
-			if source.Row.RequestFingerprint != row.RequestFingerprint {
-				return contract.StartComputerMoveResponse{}, session.ErrMoveConflict
-			}
-			c.startDriver(row)
-			return accepted(row.MoveID, source.Row.Phase), nil
-		}
-		if Failure(err).Code != moveNotFoundCode {
-			return contract.StartComputerMoveResponse{}, err
+		reply, accepted, err := c.resumeKnownMove(ctx, &row)
+		if accepted || err != nil {
+			return reply, err
 		}
 	}
 
@@ -212,7 +185,7 @@ func (c *Coordinator) Start(
 		}
 		return contract.StartComputerMoveResponse{}, reply
 	}
-	admission, err := makeAdmission(flight, request)
+	admission, err := makeAdmission(&flight, request)
 	if err != nil {
 		return contract.StartComputerMoveResponse{}, err
 	}
@@ -238,7 +211,7 @@ func (c *Coordinator) Start(
 			Target: party(admission.Target.MoveComputer, ""),
 		}
 		point.Facts.Target.Profile = flight.target.ProfileName
-		if err := encodeCheckpoint(&row, point); err != nil {
+		if err := encodeCheckpoint(&row, &point); err != nil {
 			return contract.StartComputerMoveResponse{}, err
 		}
 		if err := c.routes.InsertSessionMoveRoute(ctx, row); err != nil {
@@ -254,12 +227,50 @@ func (c *Coordinator) Start(
 			failure := Failure(err)
 			row.Phase, row.LastError = "refused", failure.Code
 			point.Facts.Error = &failure.ComputerMoveRefusal
-			err = errors.Join(err, c.save(ctx, &row, point))
+			err = errors.Join(err, c.save(ctx, &row, &point))
 		}
 		return contract.StartComputerMoveResponse{}, err
 	}
 	c.startDriver(row)
 	return accepted(id, source.Row.Phase), nil
+}
+
+// resumeKnownMove checks the journal before repeating any preflight for a prior admission.
+func (c *Coordinator) resumeKnownMove(
+	ctx context.Context, row *store.SessionMoveRoute,
+) (contract.StartComputerMoveResponse, bool, error) {
+	if _, err := remoteproto.MoveProtocol(row.Protocol); err != nil {
+		return contract.StartComputerMoveResponse{}, true, err
+	}
+	if row.Phase == moveRefused {
+		point, err := readCheckpoint(*row)
+		if err != nil {
+			return contract.StartComputerMoveResponse{}, true, err
+		}
+		failure := point.Facts.Error
+		if failure != nil {
+			return contract.StartComputerMoveResponse{}, true, &Error{
+				Status:              errorStatus(failure.Code),
+				ComputerMoveRefusal: *failure,
+			}
+		}
+	}
+	if row.Phase != "admitting" {
+		return accepted(row.MoveID, row.Phase), true, nil
+	}
+	// An uncertain reply may have recorded admission. Never rerun preflight against a frozen source.
+	source, err := callPeer[Journal](ctx, c.client, row.SourceComputerID, "journal", row.MoveID, nil)
+	if err == nil {
+		if source.Row.RequestFingerprint != row.RequestFingerprint {
+			return contract.StartComputerMoveResponse{}, true, session.ErrMoveConflict
+		}
+		c.startDriver(*row)
+		return accepted(row.MoveID, source.Row.Phase), true, nil
+	}
+	if Failure(err).Code != moveNotFoundCode {
+		return contract.StartComputerMoveResponse{}, true, err
+	}
+	return contract.StartComputerMoveResponse{}, false, nil
 }
 
 func (c *Coordinator) findStart(ctx context.Context, key, digest string) (store.SessionMoveRoute, bool, error) {
@@ -277,7 +288,7 @@ func (c *Coordinator) findStart(ctx context.Context, key, digest string) (store.
 	return row, found, err
 }
 
-func makeAdmission(flight preflight, request contract.StartComputerMoveRequest) (session.MoveAdmission, error) {
+func makeAdmission(flight *preflight, request contract.StartComputerMoveRequest) (session.MoveAdmission, error) {
 	writers := flight.inspection.Writers
 	if err := checkConfirmedMoveWriters(writers, request.ConfirmedWriters); err != nil {
 		return session.MoveAdmission{}, err

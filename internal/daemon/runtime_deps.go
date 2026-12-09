@@ -32,7 +32,6 @@ type RuntimeDeps struct {
 	AgentInstances      *core.AgentInstanceAPI
 	Subagents           session.SubagentService
 	SessionMonitors     core.SessionMonitorService
-	SessionMoves        *session.MoveService
 	MoveCoordinator     *sessionmove.Coordinator
 	SessionProcesses    core.SessionProcessService
 	Config              compozyconfig.Config

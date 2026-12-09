@@ -3800,7 +3800,7 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ResolveComputerMoveChain(ctx, client.ResolveComputerMoveChainParams{SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
-            "app_access": "denied"
+            "app_access": "allowed"
         },
         "resolvePendingToolApproval": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.tools.resolvePendingToolApproval({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",

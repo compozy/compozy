@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/compozy/compozy/internal/config"
@@ -100,12 +101,12 @@ func TestForkMovedSession(t *testing.T) {
 		requireMoveEqual(t, "prior-hop-message", page.Entries[0].Message.ID)
 		requireMovedForkHistory(t, page, "Local work")
 		before := int64(0)
-		for i := len(page.Entries) - 1; i >= 0; i-- {
+		for i, entry := range slices.Backward(page.Entries) {
 			single, _, err := f.h.manager.InheritedTranscript(t.Context(), result.Child, transcript.PageQuery{
 				Limit: 1, BeforeSequence: before,
 			})
 			requireMoveOK(t, err)
-			requireMoveEqual(t, []transcript.Entry{page.Entries[i]}, single.Entries)
+			requireMoveEqual(t, []transcript.Entry{entry}, single.Entries)
 			requireMoveEqual(t, i > 0, single.HasOlder)
 			before = single.NextBeforeSequence
 		}
@@ -201,7 +202,7 @@ func newMovedForkFixture(t *testing.T, priorHop bool, target *moveTargetFixture)
 	return f
 }
 
-func (f movedForkFixture) write(t *testing.T, dir, name, content string) {
+func (f *movedForkFixture) write(t *testing.T, dir, name, content string) {
 	t.Helper()
 	requireMoveOK(t, os.WriteFile(filepath.Join(dir, name), []byte(content+"\n"), 0o600))
 }
@@ -245,7 +246,7 @@ func (f *movedForkFixture) commitSource(t *testing.T, target *moveTargetFixture)
 	if target != nil {
 		f.receipt, err = target.s.Prepare(
 			ctx,
-			manifest,
+			&manifest,
 			"controller",
 			func(_ context.Context, part MovePart) (io.ReadCloser, error) {
 				for i, candidate := range manifest.Parts {
@@ -262,7 +263,7 @@ func (f *movedForkFixture) commitSource(t *testing.T, target *moveTargetFixture)
 	requireMoveOK(t, err)
 }
 
-func (f movedForkFixture) complete(t *testing.T) {
+func (f *movedForkFixture) complete(t *testing.T) {
 	t.Helper()
 	digest, err := MoveContentDigest(f.receipt)
 	requireMoveOK(t, err)
@@ -272,7 +273,7 @@ func (f movedForkFixture) complete(t *testing.T) {
 	}, "controller"))
 }
 
-func (f movedForkFixture) expire(t *testing.T) store.SessionMove {
+func (f *movedForkFixture) expire(t *testing.T) store.SessionMove {
 	t.Helper()
 	row, err := f.s.Journal(t.Context(), moveTestID)
 	requireMoveOK(t, err)
@@ -281,7 +282,7 @@ func (f movedForkFixture) expire(t *testing.T) store.SessionMove {
 	return row
 }
 
-func (f movedForkFixture) fork(t *testing.T, key, code string) (DeriveResult, *worktree.Worktree) {
+func (f *movedForkFixture) fork(t *testing.T, key, code string) (DeriveResult, *worktree.Worktree) {
 	t.Helper()
 	result, err := f.h.manager.ForkSession(t.Context(), ForkSessionOpts{
 		SourceSessionID: f.source.ID, WorkspaceID: f.h.workspaceID, IdempotencyKey: key,
@@ -299,7 +300,7 @@ func (f movedForkFixture) fork(t *testing.T, key, code string) (DeriveResult, *w
 	return result, checkout
 }
 
-func (f movedForkFixture) requireSealed(t *testing.T, phase string) store.SessionMove {
+func (f *movedForkFixture) requireSealed(t *testing.T, phase string) store.SessionMove {
 	t.Helper()
 	ctx, m := t.Context(), f.h.manager
 	info, err := m.Status(ctx, f.source.ID)

@@ -22,7 +22,10 @@ func (h *BaseHandlers) ListMarketplaceSections(c *gin.Context) {
 		if err != nil || parsed < 1 || parsed > 12 {
 			c.JSON(
 				http.StatusBadRequest,
-				contract.ErrorPayload{Error: "per_section must be between 1 and 12", Code: cmdPaletteInvalidRequestError},
+				contract.ErrorPayload{
+					Error: "per_section must be between 1 and 12",
+					Code:  cmdPaletteInvalidRequestError,
+				},
 			)
 			return
 		}

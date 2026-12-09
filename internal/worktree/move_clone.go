@@ -65,20 +65,9 @@ func (s *Service) CloneOrigin(ctx context.Context, root, origin string) (_ strin
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", moveCloneFailure(err)
 	}
-	// Resolve insteadOf before Git opens a connection, including in loopback fixtures.
-	effective, err := git.value(ctx, "ls-remote", "--get-url", "--", origin)
-	if err != nil {
-		return "", moveCloneFailure(err)
-	}
-	git.options.protocols, err = moveOriginProtocols(
-		effective,
-		s.allowMoveLoopbackHTTP && protocols == "https:ssh:http",
-	)
+	effective, err := s.resolveMoveCloneURL(ctx, &git, origin, key, protocols)
 	if err != nil {
 		return "", err
-	}
-	if effectiveKey, err := NormalizeRepoKey(effective); err != nil || effectiveKey != key {
-		return "", moveCloneFailure(errors.New("the target Git URL rewrite changes the project identity"))
 	}
 	path, err := reserveMoveClonePath(ctx, root, name)
 	if err != nil {
@@ -103,6 +92,27 @@ func (s *Service) CloneOrigin(ctx context.Context, root, origin string) (_ strin
 		return "", err
 	}
 	return path, nil
+}
+
+func (s *Service) resolveMoveCloneURL(
+	ctx context.Context, git *moveGit, origin, key, protocols string,
+) (string, error) {
+	// Resolve insteadOf before Git opens a connection, including in loopback fixtures.
+	effective, err := git.value(ctx, "ls-remote", "--get-url", "--", origin)
+	if err != nil {
+		return "", moveCloneFailure(err)
+	}
+	git.options.protocols, err = moveOriginProtocols(
+		effective,
+		s.allowMoveLoopbackHTTP && protocols == "https:ssh:http",
+	)
+	if err != nil {
+		return "", err
+	}
+	if effectiveKey, err := NormalizeRepoKey(effective); err != nil || effectiveKey != key {
+		return "", moveCloneFailure(errors.New("the target Git URL rewrite changes the project identity"))
+	}
+	return effective, nil
 }
 
 func (s *Service) ValidateMoveOrigin(origin string) error {

@@ -317,31 +317,7 @@ func sessionCatalogPageFilters(
 	if err != nil {
 		return nil, nil, err
 	}
-	if query.AttentionOnly {
-		where = append(
-			where,
-			sessionCatalogBadgeExpression+" IN ('needs-attention', 'waiting-for-auth', 'waiting-for-input', 'failed')",
-		)
-	}
-	if len(query.Badges) > 0 {
-		placeholders := make([]string, len(query.Badges))
-		for index, badge := range query.Badges {
-			placeholders[index] = "?"
-			args = append(args, badge)
-		}
-		where = append(where, sessionCatalogBadgeExpression+" IN ("+strings.Join(placeholders, ",")+")")
-	}
-	if query.HideChildren {
-		where = append(where, "NOT "+sessionCatalogHierarchyChildExpression)
-	}
-	if len(query.Columns) > 0 {
-		placeholders := make([]string, len(query.Columns))
-		for index, column := range query.Columns {
-			placeholders[index] = "?"
-			args = append(args, column)
-		}
-		where = append(where, sessionCatalogBoardColumnExpression+" IN ("+strings.Join(placeholders, ",")+")")
-	}
+	where, args = appendSessionCatalogBadgeAndColumnFilters(where, args, query)
 	where = appendSessionCatalogVisibilityFilters(where, query)
 	if query.Resumable {
 		where = append(where, sessionListResumableWhere)
@@ -373,6 +349,37 @@ func sessionCatalogPageFilters(
 		return nil, nil, err
 	}
 	return where, args, nil
+}
+
+func appendSessionCatalogBadgeAndColumnFilters(
+	where []string, args []any, query store.SessionCatalogPageQuery,
+) ([]string, []any) {
+	if query.AttentionOnly {
+		where = append(
+			where,
+			sessionCatalogBadgeExpression+" IN ('needs-attention', 'waiting-for-auth', 'waiting-for-input', 'failed')",
+		)
+	}
+	if len(query.Badges) > 0 {
+		placeholders := make([]string, len(query.Badges))
+		for index, badge := range query.Badges {
+			placeholders[index] = "?"
+			args = append(args, badge)
+		}
+		where = append(where, sessionCatalogBadgeExpression+" IN ("+strings.Join(placeholders, ",")+")")
+	}
+	if query.HideChildren {
+		where = append(where, "NOT "+sessionCatalogHierarchyChildExpression)
+	}
+	if len(query.Columns) > 0 {
+		placeholders := make([]string, len(query.Columns))
+		for index, column := range query.Columns {
+			placeholders[index] = "?"
+			args = append(args, column)
+		}
+		where = append(where, sessionCatalogBoardColumnExpression+" IN ("+strings.Join(placeholders, ",")+")")
+	}
+	return where, args
 }
 
 func appendSessionArchiveFilter(

@@ -18,15 +18,15 @@ type MoveJournalFacts struct {
 	ConfirmedWriters  []MoveWriter
 	SetupState        string
 	MonitorsRecreated []string
-	MonitorsCancelled []string
+	MonitorsCanceled  []string
 	Bytes             int64
 }
 
-func ReadMoveJournalFacts(row store.SessionMove) MoveJournalFacts {
+func ReadMoveJournalFacts(row *store.SessionMove) MoveJournalFacts {
 	var facts MoveJournalFacts
 	var manifest MoveManifest
 	if row.Role == store.MoveRoleTarget {
-		if saved, err := moveTargetManifest(&row); err == nil {
+		if saved, err := moveTargetManifest(row); err == nil {
 			manifest = saved
 		}
 	} else {
@@ -45,9 +45,9 @@ func ReadMoveJournalFacts(row store.SessionMove) MoveJournalFacts {
 	facts.Git, facts.Runtime = manifest.Git, manifest.Session.Runtime
 	if row.Role == store.MoveRoleTarget {
 		facts.StoppedWriters = manifest.StoppedWriters
-		if resources, err := readMoveTargetResources(&row); err == nil {
+		if resources, err := readMoveTargetResources(row); err == nil {
 			facts.SetupState = string(resources.SetupState)
-			facts.MonitorsRecreated, facts.MonitorsCancelled = resources.MonitorsRecreated, resources.MonitorsCancelled
+			facts.MonitorsRecreated, facts.MonitorsCanceled = resources.MonitorsRecreated, resources.MonitorsCanceled
 		}
 	}
 	for _, part := range manifest.Parts {

@@ -25,6 +25,8 @@ const sessionCompactRecordSchema = `{
   "updated_at": {"type":"string"},
   "permission_mode_degraded": {"type":"boolean"},
   "attention_dismissible": {"type":"boolean"},
+  "computer_move": ` + sessionComputerMoveResultSchema + `,
+  "computer_move_request": ` + sessionComputerMoveRequestSchema + `,
   "runtime": {
    "type": "object",
    "properties": {

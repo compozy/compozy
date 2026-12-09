@@ -81,7 +81,7 @@ func (c *Coordinator) awaitExport(
 	for delay := time.Second; ; delay = min(2*delay, 30*time.Second) {
 		source, err := c.readSource(ctx, *route)
 		if err == nil {
-			if err := c.saveSource(ctx, route, point, source); err != nil {
+			if err := c.saveSource(ctx, route, point, &source); err != nil {
 				return source, err
 			}
 			if source.Row.DecisionToken != "" || source.Row.Phase == store.MoveExporting {
@@ -113,7 +113,7 @@ func (c *Coordinator) readSource(ctx context.Context, route store.SessionMoveRou
 	defer cancel()
 	local, err := c.peer.Service.Journal(readCtx, route.MoveID)
 	if err == nil && local.Role == store.MoveRoleSource && local.SourceComputerID == route.SourceComputerID {
-		return journalView(local), nil
+		return journalView(&local), nil
 	}
 	return callPeer[Journal](readCtx, c.client, route.SourceComputerID, "journal", route.MoveID, nil)
 }
@@ -122,11 +122,12 @@ func (c *Coordinator) saveSource(
 	ctx context.Context,
 	route *store.SessionMoveRoute,
 	point *checkpoint,
-	source Journal,
+	source *Journal,
 ) error {
 	if source.Row.Phase == route.Phase && source.Row.Attempt == route.Attempt &&
 		source.Row.PendingReason == point.Facts.PendingReason &&
-		(source.Facts.Writers == nil || point.Facts.Writers != nil && source.Facts.Writers.Revision == point.Facts.Writers.Revision) {
+		(source.Facts.Writers == nil ||
+			point.Facts.Writers != nil && source.Facts.Writers.Revision == point.Facts.Writers.Revision) {
 		return nil
 	}
 	history, profile := point.Facts.PhaseHistory, point.Facts.Target.Profile
@@ -136,7 +137,7 @@ func (c *Coordinator) saveSource(
 	point.Facts.PhaseHistory = history
 	appendHistory(&point.Facts, entry)
 	route.Phase, route.Attempt = source.Row.Phase, source.Row.Attempt
-	return c.save(ctx, route, *point)
+	return c.save(ctx, route, point)
 }
 
 func (c *Coordinator) transfer(
@@ -172,7 +173,7 @@ func (c *Coordinator) transfer(
 			cancel()
 			if err == nil {
 				route.Attempt = attempt
-				receipt, err = c.prepare(ctx, route, point, manifest, &setupSeen)
+				receipt, err = c.prepare(ctx, route, point, &manifest, &setupSeen)
 			}
 		}
 		if err == nil || !transient(err) || Failure(err).Code == "move_prepare_interrupted" {
@@ -215,7 +216,7 @@ func (c *Coordinator) prepare(
 	ctx context.Context,
 	route *store.SessionMoveRoute,
 	point *checkpoint,
-	manifest session.MoveManifest,
+	manifest *session.MoveManifest,
 	setupSeen *bool,
 ) (session.MovePreparedReceipt, error) {
 	var total int64
@@ -285,7 +286,7 @@ func (c *Coordinator) prepare(
 				}
 			}
 			point.Facts.Progress = progress
-			if err := c.save(ctx, route, *point); err != nil {
+			if err := c.save(ctx, route, point); err != nil {
 				cancel()
 				<-done
 				return session.MovePreparedReceipt{}, err
@@ -399,7 +400,7 @@ func (c *Coordinator) retry(
 	route.Attempts++
 	route.LastError = Failure(cause).Code
 	route.NextAttemptAt = c.now().Add(delay)
-	if err := c.save(ctx, route, *point); err != nil {
+	if err := c.save(ctx, route, point); err != nil {
 		return err
 	}
 	return pause(ctx, delay)

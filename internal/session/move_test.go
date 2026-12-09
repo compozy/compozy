@@ -365,7 +365,7 @@ func TestSessionMoveConversation(t *testing.T) {
 		t.Parallel()
 		manager := &Manager{now: time.Now}
 		copied := movedTranscript{Items: []transcript.Entry{moveTestText("one", "user", strings.Repeat("x", 140000))}}
-		ic, err := manager.importMoveReplay(copied, MoveManifest{Source: MoveIdentity{
+		ic, err := manager.importMoveReplay(copied, &MoveManifest{Source: MoveIdentity{
 			MoveComputer: MoveComputer{Name: "MacBook"}, SessionID: "foreign-session",
 		}}, replayBudget{MaxBytes: 131072, MaxMessageBytes: 32768, PinFirstUser: true})
 		requireMoveOK(t, err)
@@ -490,7 +490,7 @@ func TestSessionMoveNotice(t *testing.T) {
 		monitors := service.recreateMoveMonitors(t.Context(), row, manifest, resources)
 		requireMoveEqual(t, int64(1), recreated.Load())
 		requireMoveContains(t, monitors[0], "Watching PR #123")
-		prompt := formatMoveArrival(manifest, resources, monitors)
+		prompt := formatMoveArrival(&manifest, resources, monitors)
 		for _, fragment := range []string{"MacBook to devbox", "/project", "topic-moved-1234", "2 unpushed commits", "1 staged", "3 unstaged",
 			"Ignored files such as .env were not copied", "Setup failed on devbox", "Model old", "Lunch", "Continue."} {
 			requireMoveContains(t, prompt, fragment)
@@ -556,7 +556,7 @@ func TestSessionMoveDeadline(t *testing.T) {
 			CreatedAt: start, UpdatedAt: start, PhaseEnteredAt: start, DeadlineAt: start.Add(10 * time.Minute),
 			SetupAllowanceMS: input.Admission.SetupAllowanceMS, SnapshotJSON: snapshot, AdmittedJSON: admitted,
 		}
-		requireMoveOK(t, service.journal.InsertSessionMove(t.Context(), row))
+		requireMoveOK(t, service.journal.InsertSessionMove(t.Context(), &row))
 		elapsed.Store(int64(5 * time.Minute))
 		requireMoveOK(t, service.Progress(t.Context(), moveTestID, "controller", "heartbeat", 2))
 		heartbeat, err := service.Journal(t.Context(), moveTestID)
@@ -603,7 +603,7 @@ func TestSessionMoveBootOwner(t *testing.T) {
 			row.RuntimeResume = tc.resume
 			prior := row.UpdatedAt
 			row.UpdatedAt = prior.Add(time.Nanosecond)
-			requireMoveOK(t, db.UpdateSessionMove(t.Context(), row, prior, false))
+			requireMoveOK(t, db.UpdateSessionMove(t.Context(), &row, prior, false))
 			err = h.manager.resumeMonitorOwnerBinding(
 				t.Context(),
 				target.ID,
@@ -644,7 +644,7 @@ func TestSessionMoveKeyRetirement(t *testing.T) {
 				}
 				return open(ctx, part)
 			}
-			receipt, err := target.s.Prepare(ctx, target.manifest, "controller", target.open)
+			receipt, err := target.s.Prepare(ctx, &target.manifest, "controller", target.open)
 			requireMoveOK(t, err)
 			prepared, err := target.h.manager.Status(ctx, receipt.SessionID)
 			requireMoveOK(t, err)
@@ -679,7 +679,7 @@ func TestSessionMoveKeyRetirement(t *testing.T) {
 				row.Role, row.Protocol, row.Generation = store.MoveRoleSource, remoteproto.SessionMoveProtocol, 1
 				row.SourceComputerID, row.SourceSessionID, row.TargetComputerID = "source", row.SessionID, "target"
 				row.SnapshotJSON, row.AdmittedJSON = snapshot, admitted
-				requireMoveOK(t, service.journal.InsertSessionMove(ctx, row))
+				requireMoveOK(t, service.journal.InsertSessionMove(ctx, &row))
 			}
 			var abortToken string
 			requireMoveOK(t, service.RetireSourceKey(ctx, "source", func() error {
@@ -811,7 +811,7 @@ func TestSessionMoveDurableHistory(t *testing.T) {
 		meta.Lineage = store.NormalizeSessionLineage(meta.ID, meta.Lineage)
 		meta.Lineage.Kind = store.LineageKindMove
 		requireMoveOK(t, store.WriteSessionMeta(metaPath, &meta))
-		chain := MoveIdentity{MoveComputer: MoveComputer{ComputerID: "first"}, SessionID: "first-session"}
+		chain := MoveIdentity{ComputerID: "first", SessionID: "first-session"}
 		frozen := movedTranscript{
 			Items:      []transcript.Entry{moveTestText("old", "user", "First hop")},
 			ChainRoot:  chain,
@@ -1072,7 +1072,7 @@ func TestSessionMoveExportDeadlineReset(t *testing.T) {
 			requireMoveOK(t, err)
 			admitted, err := moveJSONText(input.Admission)
 			requireMoveOK(t, err)
-			requireMoveOK(t, service.journal.InsertSessionMove(t.Context(), store.SessionMove{
+			requireMoveOK(t, service.journal.InsertSessionMove(t.Context(), &store.SessionMove{
 				MoveID:         moveTestID,
 				Role:           store.MoveRoleSource,
 				SessionID:      source.ID,

@@ -120,7 +120,7 @@ func TestSessionMoveJournalProtocol(t *testing.T) {
 			for _, fixture := range []struct{ id, protocol string }{
 				{"mv_supported", remoteproto.SessionMoveProtocol}, {"mv_future", "session_move/2"},
 			} {
-				if err := db.InsertSessionMove(ctx, store.SessionMove{
+				if err := db.InsertSessionMove(ctx, &store.SessionMove{
 					MoveID:       fixture.id,
 					Protocol:     fixture.protocol,
 					Role:         store.MoveRoleSource,

@@ -177,26 +177,16 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 
 func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) error {
 	if info.Type != SessionTypeUser || info.ArchivedAt != nil || info.InstanceID != "" || info.StopVerificationFailed ||
-		(info.InitiatorKind != "" && info.InitiatorKind != string(workspaceaccess.ActorHuman)) || store.HierarchyParentSessionID(info.Lineage) != "" ||
+		(info.InitiatorKind != "" && info.InitiatorKind != string(workspaceaccess.ActorHuman)) ||
+		store.HierarchyParentSessionID(info.Lineage) != "" ||
 		(info.State != StateActive && info.State != StateStopped) {
 		return moveError("move_not_eligible")
 	}
 	if info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 || info.PendingPermission {
 		return moveError("move_session_busy_interaction")
 	}
-	tree, ok := s.manager.sessionCatalog.(store.SessionTreeStore)
-	if !ok {
-		return errors.New("session: move requires session hierarchy")
-	}
-	descendants, err := tree.ListSessionDescendants(ctx, info.WorkspaceID, info.ID)
-	if err != nil {
+	if err := s.checkMoveDescendants(ctx, info); err != nil {
 		return err
-	}
-	for _, child := range descendants {
-		if child.ArchivedAt == nil && (child.State != string(StateStopped) ||
-			(child.Lineage != nil && child.Lineage.Kind == store.LineageKindSide)) {
-			return moveError("move_live_descendants")
-		}
 	}
 	claimed, err := s.env.HasTaskClaim(ctx, info.ID)
 	if err != nil {
@@ -220,10 +210,29 @@ func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) er
 		if err != nil {
 			return err
 		}
-		for _, item := range bound {
-			if item.ID != info.ID {
+		for i := range bound {
+			if bound[i].ID != info.ID {
 				return moveError("move_worktree_shared")
 			}
+		}
+	}
+	return nil
+}
+
+func (s *MoveService) checkMoveDescendants(ctx context.Context, info *Info) error {
+	tree, ok := s.manager.sessionCatalog.(store.SessionTreeStore)
+	if !ok {
+		return errors.New("session: move requires session hierarchy")
+	}
+	descendants, err := tree.ListSessionDescendants(ctx, info.WorkspaceID, info.ID)
+	if err != nil {
+		return err
+	}
+	for i := range descendants {
+		child := &descendants[i]
+		if child.ArchivedAt == nil && (child.State != string(StateStopped) ||
+			(child.Lineage != nil && child.Lineage.Kind == store.LineageKindSide)) {
+			return moveError("move_live_descendants")
 		}
 	}
 	return nil
@@ -257,6 +266,28 @@ func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.Sessi
 		err := s.touchMoveController(ctx, &row, in.ControllerID)
 		return row, err
 	}
+	row, err = s.newSourceMove(ctx, &in, admitted, fingerprint)
+	if err != nil {
+		return store.SessionMove{}, err
+	}
+	if err := s.insertAdmittedMove(ctx, &row, in.Admission.RequestID); err != nil {
+		return store.SessionMove{}, err
+	}
+	s.manager.publishMoveTransition(ctx, &row, events.SessionMoveRequested)
+	if in.Admission.RequestID != "" {
+		if updated, err := s.manager.Status(ctx, row.SessionID); err == nil {
+			s.manager.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, updated))
+		}
+	}
+	if row.Phase == store.MoveFreezing {
+		s.scheduleFreeze(row.MoveID)
+	}
+	return row, nil
+}
+
+func (s *MoveService) newSourceMove(
+	ctx context.Context, in *MoveAdmitInput, admitted []byte, fingerprint string,
+) (store.SessionMove, error) {
 	if in.Admission.RequestID != "" {
 		if _, err := s.pendingMoveRequest(ctx, in.Source.SessionID, in.Admission.RequestID); err != nil {
 			return store.SessionMove{}, err
@@ -282,7 +313,7 @@ func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.Sessi
 		return store.SessionMove{}, err
 	}
 	now := s.manager.now()
-	row = store.SessionMove{
+	row := store.SessionMove{
 		MoveID:              in.MoveID,
 		Role:                store.MoveRoleSource,
 		SessionID:           info.ID,
@@ -342,24 +373,13 @@ func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.Sessi
 	if err != nil {
 		return store.SessionMove{}, err
 	}
-	if err := s.insertAdmittedMove(ctx, row, in.Admission.RequestID); err != nil {
-		return store.SessionMove{}, err
-	}
-	s.manager.publishMoveTransition(ctx, row, events.SessionMoveRequested)
-	if in.Admission.RequestID != "" {
-		if updated, err := s.manager.Status(ctx, info.ID); err == nil {
-			s.manager.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, updated))
-		}
-	}
-	if row.Phase == store.MoveFreezing {
-		s.scheduleFreeze(row.MoveID)
-	}
 	return row, nil
 }
 
 func validateMoveAdmission(in MoveAdmitInput) error {
 	if !validMoveID(in.MoveID) || in.AccountID == "" || in.Source.ComputerID == "" || in.Source.SessionID == "" ||
-		in.Admission.Target.ComputerID == "" || in.Admission.Target.ProfileID == "" || in.Admission.Target.WorkspaceID == "" ||
+		in.Admission.Target.ComputerID == "" || in.Admission.Target.ProfileID == "" ||
+		in.Admission.Target.WorkspaceID == "" ||
 		in.Admission.TargetBranch == "" || in.Admission.SetupAllowanceMS < 0 ||
 		in.Admission.SetupAllowanceMS > (1<<63-1)/1_000_000/2 {
 		return moveError("move_not_eligible")

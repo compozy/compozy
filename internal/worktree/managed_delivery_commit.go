@@ -184,7 +184,7 @@ func (s *Service) createManagedDeliveryCommit(
 				return err
 			}
 			args := append(
-				[]string{gitLiteralPathspecs, ExitPhaseCommit, "--only", "-m", message, "--"},
+				[]string{gitLiteralPathspecs, gitCommit, "--only", "-m", message, "--"},
 				j.Request.IncludePaths...)
 			if _, _, err := s.runExitCommitArgs(
 				ctx,

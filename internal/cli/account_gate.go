@@ -46,11 +46,6 @@ func installAccountGate(cmd *cobra.Command, deps commandDeps) {
 
 func checkAccountGate(cmd *cobra.Command, deps commandDeps) error {
 	class := accountCommandClass(cmd, deps)
-	switch strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ") {
-	case "session move-to-computer", "session move-to-computer confirm",
-		"session move-to-computer cancel", "session move-to-computer dismiss":
-		deps = localComputerMoveDeps(deps)
-	}
 	client, err := accountClientFromDeps(deps)
 	if err != nil {
 		return cliAccountStatusUnavailable(class, err)

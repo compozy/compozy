@@ -26,16 +26,18 @@ func (m *Manager) PublishMoveEvent(ctx context.Context, id, kind, key string, da
 	if key == "" {
 		key = ulid.Make().String()
 	}
-	event := acp.AgentEvent{Type: kind, SessionID: id, Timestamp: now, Raw: raw,
+	eventID := kind + ":" + key
+	event := acp.AgentEvent{Type: kind, SessionID: id, TurnID: eventID, Timestamp: now, Raw: raw,
 		ActorKind: sessionSystemActorKind, ActorID: sessionDaemonActorID,
-	}.WithEventID(kind + ":" + key)
+	}.WithEventID(eventID)
 	content, err := marshalAgentEvent(event)
 	if err == nil {
 		var persisted store.SessionEvent
 		var inserted bool
 		persisted, inserted, err = m.appendDurableSessionEvent(ctx, id, store.SessionEvent{
-			ID:        kind + ":" + key,
+			ID:        eventID,
 			SessionID: id,
+			TurnID:    eventID,
 			Type:      kind,
 			AgentName: info.AgentName,
 			Content:   content,
@@ -52,7 +54,7 @@ func (m *Manager) PublishMoveEvent(ctx context.Context, id, kind, key string, da
 	return err == nil
 }
 
-func (m *Manager) publishMoveTransition(ctx context.Context, row store.SessionMove, kind string) {
+func (m *Manager) publishMoveTransition(ctx context.Context, row *store.SessionMove, kind string) {
 	data := map[string]any{
 		"move_id":              row.MoveID,
 		sessionIDFieldKey:      row.SessionID,

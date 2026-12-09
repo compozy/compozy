@@ -281,7 +281,7 @@ func describeMovePart(name string, data []byte) MovePart {
 
 func (m *Manager) importMoveReplay(
 	copied movedTranscript,
-	manifest MoveManifest,
+	manifest *MoveManifest,
 	budget replayBudget,
 ) (*store.SessionImportedContext, error) {
 	messages := make([]transcript.Message, 0, len(copied.Items))

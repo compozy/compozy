@@ -41,11 +41,11 @@ func (m *Manager) movedForkSource(
 }
 
 type moveForkWorktrees interface {
-	PreviewMoveFork(context.Context, string, worktree.MoveForkInput) (worktree.MoveForkPlan, error)
+	PreviewMoveFork(context.Context, string, *worktree.MoveForkInput) (worktree.MoveForkPlan, error)
 	ForkMove(
 		context.Context,
 		string,
-		worktree.MoveForkInput,
+		*worktree.MoveForkInput,
 	) (worktree.Worktree, worktree.MoveForkPlan, func(context.Context) error, error)
 }
 
@@ -70,7 +70,7 @@ func (m *Manager) movedForkWorktreeInput(row *store.SessionMove) (worktree.MoveF
 		Departure: snapshot.Capture,
 		Create:    worktree.CreateOptions{ProfileID: normalizeCreateProfileID(row.ProfileID)},
 	}
-	if row.WorktreeDisposition == "retained" || row.WorktreeDisposition == ChecksPending {
+	if row.WorktreeDisposition == "retained" || row.WorktreeDisposition == store.MovePending {
 		input.Retained = snapshot.Checkout
 	}
 	input.Departure.BundlePath = ""
@@ -79,7 +79,7 @@ func (m *Manager) movedForkWorktreeInput(row *store.SessionMove) (worktree.MoveF
 			return worktree.MoveForkInput{}, ErrMoveConflict
 		}
 		manifest := snapshot.Attempts[row.Attempt-1].Manifest
-		if len(manifest.Parts) == 0 || manifest.Parts[0].Name != moveBundlePart {
+		if len(manifest.Parts) == 0 || manifest.Parts[0].Name != moveBundlePartName {
 			return worktree.MoveForkInput{}, ErrMoveConflict
 		}
 		part := manifest.Parts[0]
@@ -100,7 +100,7 @@ func (m *Manager) prepareMovedForkCheckout(
 	if err != nil {
 		return nil, err
 	}
-	checkout, plan, rollback, err := git.ForkMove(ctx, row.WorkspaceID, input)
+	checkout, plan, rollback, err := git.ForkMove(ctx, row.WorkspaceID, &input)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (m *Manager) previewMovedFork(ctx context.Context, row *store.SessionMove, 
 	if err != nil {
 		return err
 	}
-	plan, err := git.PreviewMoveFork(ctx, row.WorkspaceID, input)
+	plan, err := git.PreviewMoveFork(ctx, row.WorkspaceID, &input)
 	if err != nil {
 		return err
 	}

@@ -173,7 +173,7 @@ type ComputerMoveMonitor struct {
 // ComputerMoveMonitorResult is a daemon API value.
 type ComputerMoveMonitorResult struct {
 	Recreated []string `json:"recreated"`
-	Cancelled []string `json:"cancelled"`
+	Canceled  []string `json:"cancelled"`
 }
 
 // ComputerMoveParty is a daemon API value.

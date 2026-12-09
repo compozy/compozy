@@ -1313,7 +1313,8 @@ func TestDaemonSessionMoveActivatesWithSourceOffline(t *testing.T) {
 				t.Fatalf("activation called Cloud's computer directory %d times", got-before)
 			}
 			active := readMovePeer(t, controller, lab.targetID, move.MoveID).Row
-			if active.TargetSessionID != prepared.TargetSessionID || active.PreparedReceiptJSON != prepared.PreparedReceiptJSON ||
+			if active.TargetSessionID != prepared.TargetSessionID ||
+				active.PreparedReceiptJSON != prepared.PreparedReceiptJSON ||
 				active.DecisionToken != source.DecisionToken ||
 				active.Phase != "active" {
 				t.Fatalf("active journal = %+v", active)

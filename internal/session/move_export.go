@@ -86,7 +86,12 @@ func (s *MoveService) freeze(ctx context.Context, id string) error {
 			code = moveTimeoutCode
 		}
 		row.ErrorMessage = diagnostics.RedactAndBound(err.Error(), 2048)
-		_, abortErr := s.decideSource(cleanup, &row, MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: code}, true)
+		_, abortErr := s.decideSource(
+			cleanup,
+			&row,
+			MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: code},
+			true,
+		)
 		return errors.Join(err, abortErr)
 	}
 	return nil
@@ -134,20 +139,8 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 			return err
 		}
 	}
-	stopCtx, cancelStop := context.WithTimeout(ctx, s.options.WriterStopTimeout)
-	defer cancelStop()
-	for _, writer := range current {
-		if err := s.env.StopWriter(stopCtx, info, writer); err != nil {
-			return &ErrMoveWriterStopFailed{Writer: writer, Cause: err}
-		}
-		writers.Stopped = append(writers.Stopped, writer)
-		row.WritersJSON, err = moveJSONText(writers)
-		if err != nil {
-			return err
-		}
-		if err := s.update(ctx, row, false); err != nil {
-			return err
-		}
+	if err := s.stopMoveWriters(ctx, row, info, &writers, current); err != nil {
+		return err
 	}
 	monitors, err := s.env.ListMonitors(ctx, row.SessionID)
 	if err != nil {
@@ -190,8 +183,30 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	}
 	manifest := moveManifest(row, &snapshot, admission, writers, monitors, parts)
 	manifest.Attempt = 1
-	_, err = s.recordExport(ctx, row, &snapshot, manifest, false)
+	_, err = s.recordExport(ctx, row, &snapshot, &manifest, false)
 	return err
+}
+
+func (s *MoveService) stopMoveWriters(
+	ctx context.Context, row *store.SessionMove, info *Info, writers *moveWriters, current []MoveWriter,
+) error {
+	stopCtx, cancelStop := context.WithTimeout(ctx, s.options.WriterStopTimeout)
+	defer cancelStop()
+	for _, writer := range current {
+		if err := s.env.StopWriter(stopCtx, info, writer); err != nil {
+			return &ErrMoveWriterStopFailed{Writer: writer, Cause: err}
+		}
+		writers.Stopped = append(writers.Stopped, writer)
+		data, err := moveJSONText(writers)
+		if err != nil {
+			return err
+		}
+		row.WritersJSON = data
+		if err := s.update(ctx, row, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type ErrMoveWritersChanged struct {
@@ -276,7 +291,7 @@ func moveManifest(
 }
 
 func moveBundlePart(c worktree.MoveCapture) MovePart {
-	return MovePart{Name: moveBundlePart, Bytes: c.BundleBytes, SHA256: c.BundleSHA256}
+	return MovePart{Name: moveBundlePartName, Bytes: c.BundleBytes, SHA256: c.BundleSHA256}
 }
 
 func (s *MoveService) bundlePath(row *store.SessionMove, attempt int64) string {
@@ -284,7 +299,7 @@ func (s *MoveService) bundlePath(row *store.SessionMove, attempt int64) string {
 }
 
 func (s *MoveService) recordExport(
-	ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot, manifest MoveManifest, forced bool,
+	ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot, manifest *MoveManifest, forced bool,
 ) (MoveManifest, error) {
 	_, digest, err := moveJSON(manifest)
 	if err != nil {
@@ -292,7 +307,7 @@ func (s *MoveService) recordExport(
 	}
 	snapshot.Attempts = append(
 		snapshot.Attempts,
-		moveExport{Manifest: manifest, Digest: digest, ForcedSelfContained: forced},
+		moveExport{Manifest: *manifest, Digest: digest, ForcedSelfContained: forced},
 	)
 	row.SnapshotJSON, err = moveJSONText(snapshot)
 	if err != nil {
@@ -302,7 +317,7 @@ func (s *MoveService) recordExport(
 	row.Phase, row.PhaseEnteredAt = store.MoveExporting, now
 	row.DeadlineAt, row.SetupStartedAt = now.Add(s.options.PhaseTimeout), time.Time{}
 	row.Attempt, row.PayloadDigest, row.BundlePath = manifest.Attempt, digest, s.bundlePath(row, manifest.Attempt)
-	return manifest, s.update(ctx, row, false)
+	return *manifest, s.update(ctx, row, false)
 }
 
 func (s *MoveService) Export(
@@ -354,7 +369,7 @@ func (s *MoveService) Export(
 	previous.Git.Prerequisites, previous.Git.SelfContained = rebundled.Prerequisites, rebundled.SelfContained
 	previous.Parts = slices.Clone(previous.Parts)
 	previous.Parts[0] = moveBundlePart(rebundled)
-	manifest, err := s.recordExport(ctx, &row, &snapshot, previous, selfContained)
+	manifest, err := s.recordExport(ctx, &row, &snapshot, &previous, selfContained)
 	if err != nil {
 		err = errors.Join(err, removeMoveFile(capture.BundlePath))
 	}

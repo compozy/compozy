@@ -81,15 +81,11 @@ func (m *Manager) prepareDerive(
 		Kind: spec.kind, Outcome: deriveOutcome(imported, outcomePrompt, seed), CreatedAt: now,
 	}
 	opts := CreateOpts{
-		DesiredSessionID: childID,
-		ProfileID:        profileID,
-		AgentName:        agentName,
-		Name:             deriveChildName(spec.name, meta.Name),
-		Workspace:        meta.WorkspaceID,
-		Scope:            workspace.Scope,
-		Worktree:         meta.WorktreeIDValue(),
-		CWD:              deriveSourceCWD(meta),
-		Type:             SessionTypeUser,
+		DesiredSessionID: childID, ProfileID: profileID,
+		AgentName: agentName, Name: deriveChildName(spec.name, meta.Name),
+		Workspace: meta.WorkspaceID, Scope: workspace.Scope,
+		Worktree: meta.WorktreeIDValue(), CWD: deriveSourceCWD(meta),
+		Type: SessionTypeUser,
 		Lineage: &store.SessionLineage{
 			ParentSessionID: meta.ID, Kind: spec.kind,
 			OriginAgentName: strings.TrimSpace(meta.AgentName), OriginMessageID: spec.messageID,

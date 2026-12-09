@@ -79,7 +79,12 @@ const (
 func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID string, attempt int) bool {
 	ctx, releaseMove, gateErr := m.guardMove(ctx, sessionID, moveQueuedTurn)
 	if gateErr != nil {
-		return errors.Is(gateErr, ErrPromptInProgress)
+		if !errors.Is(gateErr, ErrPromptInProgress) {
+			return false
+		}
+		// Retry a writer blocked by move admission only when a queued turn exists.
+		_, _, _, pending := m.peekNextQueuedInputPrompt(sessionID)
+		return pending
 	}
 	defer releaseMove()
 	target, session, selected, ok := m.peekNextQueuedInputPrompt(sessionID)

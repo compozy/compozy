@@ -106,7 +106,7 @@ func (g *SessionRepo) SetSessionArchived(
 			return e
 		}
 		now := store.FormatTimestamp(g.now())
-		if e = setSessionFamilyArchive(ctx, q, workspaceID, sessionID, encoded, now, archived); e != nil {
+		if e := setSessionFamilyArchive(ctx, q, workspaceID, sessionID, encoded, now, archived); e != nil {
 			return e
 		}
 		result, e = scanSessionInfo(

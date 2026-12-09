@@ -87,7 +87,7 @@ func (c *Coordinator) recover(ctx context.Context) {
 		if entry.source.Row.MoveID == "" && entry.target.Row.SourceComputerID != "" {
 			source, err := callPeer[Journal](ctx, c.client, entry.target.Row.SourceComputerID, "journal", id, nil)
 			if err == nil {
-				entry.add(source)
+				entry.add(&source)
 			}
 		}
 		if entry.source.Row.DecisionToken == "" {
@@ -95,20 +95,20 @@ func (c *Coordinator) recover(ctx context.Context) {
 		}
 		if entry.status(
 			store.SessionMoveRoute{},
-			checkpoint{},
+			&checkpoint{},
 			c.peer.Identity().ComputerID,
 			c.now(),
 		).Controller != "none" {
 			continue
 		}
-		route, err := c.adopt(ctx, entry.source, false)
+		route, err := c.adopt(ctx, &entry.source, false)
 		if err == nil {
 			c.resumeDecision(ctx, route, entry.source.Row.DecisionToken)
 		}
 	}
 }
 
-func (c *Coordinator) adopt(ctx context.Context, source Journal, confirmed bool) (store.SessionMoveRoute, error) {
+func (c *Coordinator) adopt(ctx context.Context, source *Journal, confirmed bool) (store.SessionMoveRoute, error) {
 	id := source.Row.MoveID
 	unlock, err := c.lockCommand(ctx, moveCommandKey{id: id})
 	if err != nil {
@@ -136,7 +136,7 @@ func (c *Coordinator) adopt(ctx context.Context, source Journal, confirmed bool)
 	}
 	if err := encodeCheckpoint(
 		&route,
-		checkpoint{AdoptedForConfirmation: confirmed, DecisionToken: source.Row.DecisionToken, Facts: source.Facts},
+		&checkpoint{AdoptedForConfirmation: confirmed, DecisionToken: source.Row.DecisionToken, Facts: source.Facts},
 	); err != nil {
 		return route, err
 	}
@@ -197,7 +197,7 @@ func (c *Coordinator) Cancel(ctx context.Context, id string) (contract.ComputerM
 		if combined.source.Row.MoveID == "" {
 			return contract.ComputerMoveStatusResponse{}, session.ErrMoveNotFound
 		}
-		route, err = c.adopt(ctx, combined.source, false)
+		route, err = c.adopt(ctx, &combined.source, false)
 		if err != nil {
 			return contract.ComputerMoveStatusResponse{}, err
 		}
@@ -230,7 +230,7 @@ func (c *Coordinator) Cancel(ctx context.Context, id string) (contract.ComputerM
 		point.Facts.MoveID, point.Facts.Phase = id, store.MoveAborted
 		return point.Facts, nil
 	}
-	return (journals{source: source}).status(route, point, c.peer.Identity().ComputerID, c.now()), nil
+	return (&journals{source: source}).status(route, &point, c.peer.Identity().ComputerID, c.now()), nil
 }
 
 func (c *Coordinator) recordAndDeliver(
@@ -264,7 +264,7 @@ func (c *Coordinator) recordAndDeliver(
 		Phase: route.Phase, Attempt: route.Attempt, At: time.Unix(decision.IssuedAt, 0).UTC(),
 	})
 	route.NextAttemptAt = time.Time{}
-	if err := c.save(ctx, route, *point); err != nil {
+	if err := c.save(ctx, route, point); err != nil {
 		return err
 	}
 	for delay := time.Second; ; delay = min(2*delay, 30*time.Second) {
@@ -278,10 +278,10 @@ func (c *Coordinator) recordAndDeliver(
 			}
 			point.Facts.Phase = route.Phase
 			if source, err := c.readSource(ctx, *route); err == nil {
-				point.Facts = (journals{source: source}).status(*route, *point, c.peer.Identity().ComputerID, c.now())
+				point.Facts = (&journals{source: source}).status(*route, point, c.peer.Identity().ComputerID, c.now())
 			}
 			route.NextAttemptAt, route.LastError = time.Time{}, ""
-			return c.save(ctx, route, *point)
+			return c.save(ctx, route, point)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()

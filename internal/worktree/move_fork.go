@@ -28,20 +28,20 @@ type MoveForkPlan struct {
 }
 
 // PreviewMoveFork measures the available code without updating the repository or reserving a branch.
-func (s *Service) PreviewMoveFork(ctx context.Context, workspaceID string, in MoveForkInput) (MoveForkPlan, error) {
+func (s *Service) PreviewMoveFork(ctx context.Context, workspaceID string, in *MoveForkInput) (MoveForkPlan, error) {
 	_, plan, _, err := s.moveFork(ctx, workspaceID, in, true)
 	return plan, err
 }
 
 // ForkMove creates an independent checkout and returns the branch ownership needed for rollback.
 func (s *Service) ForkMove(
-	ctx context.Context, workspaceID string, in MoveForkInput,
+	ctx context.Context, workspaceID string, in *MoveForkInput,
 ) (Worktree, MoveForkPlan, func(context.Context) error, error) {
 	return s.moveFork(ctx, workspaceID, in, false)
 }
 
 func (s *Service) moveFork(
-	ctx context.Context, workspaceID string, in MoveForkInput, preview bool,
+	ctx context.Context, workspaceID string, in *MoveForkInput, preview bool,
 ) (Worktree, MoveForkPlan, func(context.Context) error, error) {
 	ws, err := s.resolveProfileWorkspace(ctx, workspaceID, in.Create.ProfileID)
 	if err != nil {
@@ -92,7 +92,7 @@ func (s *Service) moveFork(
 }
 
 func (s *Service) selectMoveForkCode(
-	ctx context.Context, git moveGit, ws Workspace, in MoveForkInput, preview bool,
+	ctx context.Context, git moveGit, ws Workspace, in *MoveForkInput, preview bool,
 ) (MoveCapture, string, error) {
 	capture := in.Departure
 	if capture.BundlePath != "" {
@@ -124,20 +124,19 @@ func (s *Service) selectMoveForkCode(
 }
 
 func (s *Service) snapshotRetainedMoveFork(
-	ctx context.Context, ws Workspace, in MoveForkInput, preview bool,
+	ctx context.Context, ws Workspace, in *MoveForkInput, preview bool,
 ) (MoveCapture, string, error) {
 	if in.Retained.WorkspaceID != ws.ID || in.Retained.ProfileID != in.Create.ProfileID {
 		return MoveCapture{}, "", ErrSafetyCheckFailed
 	}
 	capture := in.Departure
 	code := ForkCodeRetainedChanged
-	use := func(_ moveGit, snapshot moveSnapshot) error {
+	use := func(snapshot moveSnapshot) {
 		if snapshot.agreesWith(in.Departure.SnapshotExpectation(nil)) {
 			code = ForkCodeRetainedMatching
 		}
 		// The restore takes tree-ish values. The retained checkout already shares this repository.
 		capture.Head, capture.IndexCommit, capture.WorktreeCommit = snapshot.head, snapshot.indexTree, snapshot.worktreeTree
-		return nil
 	}
 	err := s.withRetainedCheckout(
 		ctx,
@@ -145,7 +144,10 @@ func (s *Service) snapshotRetainedMoveFork(
 		false,
 		func(git moveGit, _ Workspace, _ Worktree, _ string) (err error) {
 			if preview {
-				return git.withTemporarySnapshot(ctx, true, use)
+				return git.withTemporarySnapshot(ctx, true, func(_ moveGit, snapshot moveSnapshot) error {
+					use(snapshot)
+					return nil
+				})
 			}
 			dir, err := os.MkdirTemp("", "compozy-fork-index-")
 			if err != nil {
@@ -156,7 +158,8 @@ func (s *Service) snapshotRetainedMoveFork(
 			if err != nil {
 				return err
 			}
-			return use(git, snapshot)
+			use(snapshot)
+			return nil
 		},
 	)
 	return capture, code, err

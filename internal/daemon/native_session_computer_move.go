@@ -157,7 +157,10 @@ func nativeComputerMoveError(id toolspkg.ToolID, err error) error {
 	case "move_writers_changed":
 		details = map[string]any{"writers": failure.Writers, "writers_revision": failure.WritersRevision}
 	case "move_request_closed":
-		details = map[string]any{daemonStatusField: failure.ComputerMoveRefusal.Status, "superseded_by": failure.SupersededBy}
+		details = map[string]any{
+			daemonStatusField: failure.ComputerMoveRefusal.Status,
+			"superseded_by":   failure.SupersededBy,
+		}
 	}
 	if len(details) > 0 {
 		result.RemoteDetails = make(map[string]stdjson.RawMessage, len(details))

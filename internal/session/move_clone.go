@@ -6,7 +6,7 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
-func (s *MoveService) inspectMissingProject(ctx context.Context, in MoveTargetCheck) (MoveTargetInspection, error) {
+func (s *MoveService) inspectMissingProject(ctx context.Context, in *MoveTargetCheck) (MoveTargetInspection, error) {
 	if err := s.worktrees.ValidateMoveOrigin(in.OriginURL); err != nil {
 		return MoveTargetInspection{}, err
 	}

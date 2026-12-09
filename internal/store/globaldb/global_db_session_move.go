@@ -28,15 +28,15 @@ func parseMoveTimestamp(value string) (time.Time, error) {
 	return store.ParseTimestamp(value)
 }
 
-func (g *SessionRepo) InsertSessionMove(ctx context.Context, row store.SessionMove) error {
+func (g *SessionRepo) InsertSessionMove(ctx context.Context, row *store.SessionMove) error {
 	return g.insertSessionMove(ctx, row, "")
 }
 
-func (g *SessionRepo) AdmitSessionMove(ctx context.Context, row store.SessionMove, requestID string) error {
+func (g *SessionRepo) AdmitSessionMove(ctx context.Context, row *store.SessionMove, requestID string) error {
 	return g.insertSessionMove(ctx, row, requestID)
 }
 
-func (g *SessionRepo) insertSessionMove(ctx context.Context, row store.SessionMove, requestID string) error {
+func (g *SessionRepo) insertSessionMove(ctx context.Context, row *store.SessionMove, requestID string) error {
 	if err := g.checkReady(ctx, "insert session_moves"); err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (g *SessionRepo) insertSessionMove(ctx context.Context, row store.SessionMo
 				return store.ErrSessionMoveConflict
 			}
 		}
-		_, err := q.InsertSessionMove(ctx, sessionMoveParams(&row))
+		_, err := q.InsertSessionMove(ctx, sessionMoveParams(row))
 		return err
 	})
 }
@@ -140,7 +140,7 @@ func (g *SessionRepo) SessionMove(ctx context.Context, id string) (store.Session
 	if err != nil {
 		return store.SessionMove{}, false, fmt.Errorf("store: read session_moves %q: %w", id, err)
 	}
-	value, err := decodeSessionMove(row)
+	value, err := decodeSessionMove(&row)
 	return value, err == nil, err
 }
 
@@ -155,11 +155,11 @@ func (g *SessionRepo) LatestSessionMove(ctx context.Context, id string) (store.S
 	if err != nil {
 		return store.SessionMove{}, false, fmt.Errorf("store: read session_moves %q: %w", id, err)
 	}
-	value, err := decodeSessionMove(row)
+	value, err := decodeSessionMove(&row)
 	return value, err == nil, err
 }
 
-func decodeSessionMove(row sqlcgen.SessionMove) (store.SessionMove, error) {
+func decodeSessionMove(row *sqlcgen.SessionMove) (store.SessionMove, error) {
 	value := store.SessionMove{
 		MoveID:                row.MoveID,
 		Role:                  row.Role,
@@ -396,7 +396,8 @@ func (g *SessionRepo) ListOpenSessionMoves(ctx context.Context) ([]store.Session
 		return nil, fmt.Errorf("store: list session moves: %w", err)
 	}
 	moves := make([]store.SessionMove, 0, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		move, err := decodeSessionMove(row)
 		if err != nil {
 			return nil, err
@@ -425,7 +426,8 @@ func (g *SessionRepo) SessionMoveProjections(
 		return nil, nil, err
 	}
 	moves := make(map[string]store.SessionMove, len(moveRows))
-	for _, row := range moveRows {
+	for i := range moveRows {
+		row := &moveRows[i]
 		move, err := decodeSessionMove(row)
 		if err != nil {
 			return nil, nil, err

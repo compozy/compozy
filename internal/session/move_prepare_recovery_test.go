@@ -71,11 +71,11 @@ func TestSessionMovePrepareRecovery(t *testing.T) {
 			_, err = os.Stat(checkout.Path)
 			requireMoveError(t, err, os.ErrNotExist)
 			requireMoveEqual(t, original, runMoveRecoveryGit(t, runner, ws.Root, "rev-parse", "topic"))
-			_, err = f.s.Prepare(ctx, f.manifest, "controller", f.open)
+			_, err = f.s.Prepare(ctx, &f.manifest, "controller", f.open)
 			requireMoveEqual(t, "move_prepare_interrupted", MoveErrorCode(err))
 
 			f.manifest.Attempt++
-			receipt, err := f.s.Prepare(ctx, f.manifest, "controller", f.open)
+			receipt, err := f.s.Prepare(ctx, &f.manifest, "controller", f.open)
 			requireMoveOK(t, err)
 			requireMoveEqual(t, int64(2), receipt.Attempt)
 			prepared, err := f.h.manager.Status(ctx, receipt.SessionID)
@@ -106,7 +106,7 @@ func TestSessionMovePrepareRecovery(t *testing.T) {
 			f.manifest.Attempt++
 		}
 		requireMoveEqual(t, int64(4), f.manifest.Attempt)
-		_, err := f.s.Prepare(t.Context(), f.manifest, "controller", f.open)
+		_, err := f.s.Prepare(t.Context(), &f.manifest, "controller", f.open)
 		requireMoveError(t, err, ErrMoveConflict)
 		row, err := f.s.Journal(t.Context(), f.manifest.MoveID)
 		requireMoveOK(t, err)
@@ -245,7 +245,7 @@ func interruptMovePrepare(t *testing.T, f *moveTargetFixture) {
 			t.Fatalf("prepare did not reach the crash point: %v", value)
 		}
 	}()
-	_, err := f.s.Prepare(t.Context(), f.manifest, "controller", f.open)
+	_, err := f.s.Prepare(t.Context(), &f.manifest, "controller", f.open)
 	if err != nil {
 		t.Errorf("prepare returned before the crash point: %v", err)
 	}
@@ -277,7 +277,7 @@ func TestRecoverLeavesUnsupportedPreparingMoveUntouched(t *testing.T) {
 	// The supported row still owns its target session directory.
 	interrupted.OwnedResourcesJSON = "{}"
 	requireMoveOK(t, f.s.update(ctx, &interrupted, false))
-	requireMoveOK(t, f.db.InsertSessionMove(ctx, unsupported))
+	requireMoveOK(t, f.db.InsertSessionMove(ctx, &unsupported))
 	dir := filepath.Join(f.h.manager.homePaths.SessionsDir, unsupported.SessionID)
 	requireMoveOK(t, os.Mkdir(dir, 0o700))
 	before, found, err := f.db.SessionMove(ctx, unsupported.MoveID)
@@ -288,7 +288,7 @@ func TestRecoverLeavesUnsupportedPreparingMoveUntouched(t *testing.T) {
 	futureActive.MoveID = "mv_00000000000000000000000003"
 	futureActive.Phase = store.MoveActive
 	futureActive.OwnedResourcesJSON = "unknown future encoding"
-	requireMoveOK(t, f.db.InsertSessionMove(ctx, futureActive))
+	requireMoveOK(t, f.db.InsertSessionMove(ctx, &futureActive))
 
 	f.restart(t)
 	git = newWorktrees()

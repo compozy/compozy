@@ -40,7 +40,8 @@ func decodeMoveRows(rows []sqlcgen.SessionMove, err error) ([]store.SessionMove,
 		return nil, err
 	}
 	moves := make([]store.SessionMove, 0, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		move, err := decodeSessionMove(row)
 		if err != nil {
 			return nil, err

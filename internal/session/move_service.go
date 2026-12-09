@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	moveBundlePart             = "bundle"
+	moveBundlePartName         = "bundle"
 	moveCheckoutRetained       = "retained"
 	moveProfileUnavailableCode = "move_profile_unavailable"
 	moveTimeoutCode            = "move_timeout"
@@ -67,8 +67,8 @@ type MoveJournal interface {
 	ListRetainedMoveCheckouts(context.Context, string, string, string) ([]store.SessionMove, error)
 	HasOtherMoveCheckoutBinding(context.Context, string, string, string) (bool, error)
 	SessionMove(context.Context, string) (store.SessionMove, bool, error)
-	InsertSessionMove(context.Context, store.SessionMove) error
-	UpdateSessionMove(context.Context, store.SessionMove, time.Time, bool) error
+	InsertSessionMove(context.Context, *store.SessionMove) error
+	UpdateSessionMove(context.Context, *store.SessionMove, time.Time, bool) error
 	ListOpenSessionMoves(context.Context) ([]store.SessionMove, error)
 	ListUnsettledMoveEffects(context.Context) ([]store.SessionMove, error)
 	DeleteUnverifiedMoveAbort(context.Context, string) error
@@ -216,7 +216,9 @@ type MoveEnvironment struct {
 	RegisterProject       func(context.Context, string, string) (string, error)
 	TargetAvailable       func(context.Context) error
 	ProfileName           func(context.Context, string) string
-	ResolveRuntime        func(context.Context, MoveTarget, string, store.SessionPermissionPolicy, MoveRuntime) (MoveRuntime, error)
+	ResolveRuntime        func(
+		context.Context, MoveTarget, string, store.SessionPermissionPolicy, MoveRuntime,
+	) (MoveRuntime, error)
 }
 
 type MoveService struct {
@@ -278,7 +280,7 @@ func (s *MoveService) update(ctx context.Context, row *store.SessionMove, seal b
 	if !row.UpdatedAt.After(previous) {
 		row.UpdatedAt = previous.Add(time.Nanosecond)
 	}
-	if err := s.journal.UpdateSessionMove(ctx, *row, previous, seal); err != nil {
+	if err := s.journal.UpdateSessionMove(ctx, row, previous, seal); err != nil {
 		row.UpdatedAt = previous
 		return err
 	}

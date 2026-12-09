@@ -50,7 +50,7 @@ func journalCleanupMove(t *testing.T, s *MoveService, id, worktreeID string) sto
 		WorkspaceID: info.WorkspaceID, Protocol: remoteproto.SessionMoveProtocol, WorktreeDisposition: "pending",
 		SnapshotJSON: data, AdmittedJSON: "{}", Attempt: 1,
 	}
-	requireMoveOK(t, s.journal.InsertSessionMove(t.Context(), row))
+	requireMoveOK(t, s.journal.InsertSessionMove(t.Context(), &row))
 	row, err = s.Journal(t.Context(), row.MoveID)
 	requireMoveOK(t, err)
 	return row

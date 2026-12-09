@@ -57,15 +57,16 @@ func (m *Manager) DerivePreview(
 		SourceTurnInProgress: imported.SourceTurnInProgress,
 		Epoch:                snapshot.epoch, Generation: snapshot.generation, MaxSequence: snapshot.maxSequence,
 	}
-	if snapshot.sealedMove != nil {
+	switch {
+	case snapshot.sealedMove != nil:
 		if err := m.previewMovedFork(ctx, snapshot.sealedMove, &preview); err != nil {
 			return DerivePreview{}, err
 		}
-	} else if spec.messageID != "" {
+	case spec.messageID != "":
 		cut := snapshot.cut
 		preview.Cut = &cut
 		preview.NativeForkRefusalReason = nativeForkReasonMessageCut
-	} else {
+	default:
 		decision := m.previewNativeForkDecision(ctx, &snapshot)
 		preview.NativeForkPossible, preview.NativeForkRefusalReason = decision.Eligible, decision.Reason
 	}

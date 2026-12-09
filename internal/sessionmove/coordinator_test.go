@@ -39,14 +39,14 @@ type testBridge struct {
 func (b *testBridge) List(context.Context) ([]computers.View, error) {
 	return []computers.View{
 		{
-			Computer: store.Computer{ID: "cmp_A", Name: "Source"},
-			Status:   computers.Connected,
-			Scopes:   remoteproto.DefaultScopes(false),
+			ID: "cmp_A", Name: "Source",
+			Status: computers.Connected,
+			Scopes: remoteproto.DefaultScopes(false),
 		},
 		{
-			Computer: store.Computer{ID: "cmp_B", Name: "Target"},
-			Status:   computers.Connected,
-			Scopes:   remoteproto.DefaultScopes(false),
+			ID: "cmp_B", Name: "Target",
+			Status: computers.Connected,
+			Scopes: remoteproto.DefaultScopes(false),
 		},
 	}, nil
 }
@@ -178,7 +178,7 @@ func TestMoveCoordinatorStartReplay(t *testing.T) {
 			Phase:            store.MoveMoved,
 			IdempotencyKey:   &request.IdempotencyKey,
 		}
-		if err := encodeCheckpoint(&route, checkpoint{RequestDigest: digest}); err != nil {
+		if err := encodeCheckpoint(&route, &checkpoint{RequestDigest: digest}); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.InsertSessionMoveRoute(t.Context(), route); err != nil {
@@ -215,9 +215,9 @@ func TestMoveCoordinatorReads(t *testing.T) {
 			bridge := &testBridge{dispatch: func(computer remoteproto.ComputerID, req *http.Request) (any, int) {
 				if computer == "cmp_A" {
 					if strings.HasSuffix(req.URL.Path, "list-open") {
-						return []Journal{journalView(row)}, http.StatusOK
+						return []Journal{journalView(&row)}, http.StatusOK
 					}
-					return journalView(row), http.StatusOK
+					return journalView(&row), http.StatusOK
 				}
 				return ErrorResponse{Code: "move_not_found"}, http.StatusNotFound
 			}}
@@ -299,7 +299,7 @@ func TestMoveCoordinatorRecoversRecordedCommit(t *testing.T) {
 		bridge := &testBridge{dispatch: func(computer remoteproto.ComputerID, req *http.Request) (any, int) {
 			switch {
 			case strings.HasSuffix(req.URL.Path, "list-open") && computer == "cmp_A":
-				return []Journal{journalView(row)}, http.StatusOK
+				return []Journal{journalView(&row)}, http.StatusOK
 			case strings.HasSuffix(req.URL.Path, "list-open"):
 				return []Journal{}, http.StatusOK
 			case strings.HasSuffix(req.URL.Path, "activate"):
@@ -309,7 +309,7 @@ func TestMoveCoordinatorRecoversRecordedCommit(t *testing.T) {
 			case req.Method == http.MethodGet && computer == "cmp_A":
 				done := row
 				done.Phase, done.TargetSessionID = store.MoveMoved, "sess_target"
-				return journalView(done), http.StatusOK
+				return journalView(&done), http.StatusOK
 			default:
 				return ErrorResponse{Code: "move_conflict"}, http.StatusConflict
 			}
@@ -355,7 +355,7 @@ func TestMoveCoordinatorCancelAdoption(t *testing.T) {
 				if decided.Load() {
 					current.Phase, current.DecisionToken = store.MoveAborted, token
 				}
-				return journalView(current), http.StatusOK
+				return journalView(&current), http.StatusOK
 			default:
 				return ErrorResponse{Code: "move_not_found"}, http.StatusNotFound
 			}
@@ -381,7 +381,7 @@ func TestMoveCoordinatorRetriesMissingPrerequisite(t *testing.T) {
 		token := testMoveToken(t, "commit", 2)
 		var export ExportRequest
 		var payloadAttempt string
-		bridge := &testBridge{dispatch: func(computer remoteproto.ComputerID, req *http.Request) (any, int) {
+		bridge := &testBridge{dispatch: func(_ remoteproto.ComputerID, req *http.Request) (any, int) {
 			switch {
 			case strings.HasSuffix(req.URL.Path, "/export"):
 				if err := json.UnmarshalRead(req.Body, &export); err != nil {
@@ -419,7 +419,7 @@ func TestMoveCoordinatorRetriesMissingPrerequisite(t *testing.T) {
 				row.Phase = store.MoveMoved
 				return struct{}{}, http.StatusOK
 			default:
-				return journalView(row), http.StatusOK
+				return journalView(&row), http.StatusOK
 			}
 		}}
 		c, db := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
@@ -504,9 +504,9 @@ func TestMoveCoordinatorRelaysSetupAllowance(t *testing.T) {
 			case computer == "cmp_B":
 				target := row
 				target.Role, target.Phase, target.PrepareStep = store.MoveRoleTarget, store.MovePreparing, "setup_running"
-				return journalView(target), http.StatusOK
+				return journalView(&target), http.StatusOK
 			default:
-				return journalView(row), http.StatusOK
+				return journalView(&row), http.StatusOK
 			}
 		}}
 		c, db := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
@@ -516,7 +516,7 @@ func TestMoveCoordinatorRelaysSetupAllowance(t *testing.T) {
 			t.Fatal(err)
 		}
 		var seen bool
-		receipt, err := c.prepare(t.Context(), &route, new(checkpoint), session.MoveManifest{
+		receipt, err := c.prepare(t.Context(), &route, new(checkpoint), &session.MoveManifest{
 			Attempt: 1, SetupAllowanceMS: 5000,
 		}, &seen)
 		if err != nil || receipt.MoveID != row.MoveID || !seen {
@@ -606,7 +606,7 @@ func (r *commitRace) dispatch(computer remoteproto.ComputerID, operation string,
 		current.Phase, current.DecisionToken = store.MoveCommitted, r.token
 	default:
 	}
-	return journalView(current), http.StatusOK
+	return journalView(&current), http.StatusOK
 }
 
 func assertCommitWinsRace(t *testing.T, first, second *Coordinator, db *globaldb.GlobalDB, race *commitRace) {
@@ -696,9 +696,9 @@ func TestMoveStatusPreservesCurrentAttemptTransferProgress(t *testing.T) {
 			target.Role, target.Phase, target.PrepareStep = store.MoveRoleTarget, store.MovePreparing, "restoring"
 			bridge := &testBridge{dispatch: func(computer remoteproto.ComputerID, _ *http.Request) (any, int) {
 				if computer == "cmp_A" {
-					return journalView(source), http.StatusOK
+					return journalView(&source), http.StatusOK
 				}
-				return journalView(target), http.StatusOK
+				return journalView(&target), http.StatusOK
 			}}
 			c, db := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
 			route := store.SessionMoveRoute{
@@ -712,7 +712,7 @@ func TestMoveStatusPreservesCurrentAttemptTransferProgress(t *testing.T) {
 			point := checkpoint{}
 			point.Facts.Progress = contract.ComputerMoveProgress{MoveID: source.MoveID, Phase: store.MovePreparing,
 				Attempt: tc.checkpoint, PrepareStep: "importing", BytesDone: 128, BytesTotal: 512}
-			if err := encodeCheckpoint(&route, point); err != nil {
+			if err := encodeCheckpoint(&route, &point); err != nil {
 				t.Fatal(err)
 			}
 			if err := db.InsertSessionMoveRoute(t.Context(), route); err != nil {
@@ -739,7 +739,7 @@ func TestMoveStartRejectsReusedWriterPID(t *testing.T) {
 			}, http.StatusOK
 		case strings.HasSuffix(req.URL.Path, "/inspect"):
 			return Inspection{
-				MoveSourceInspection: session.MoveSourceInspection{Writers: []session.MoveWriter{writer}},
+				Writers: []session.MoveWriter{writer},
 			}, http.StatusOK
 		case strings.HasSuffix(req.URL.Path, "/check-target"):
 			return session.MoveTargetInspection{Target: session.MoveTarget{
@@ -835,7 +835,7 @@ func TestMoveStartDoesNotBlockUnrelatedCommands(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("unrelated start blocked on the slow peer")
 	}
-	route, err := c.adopt(ctx, journalView(remoteTestRow(store.MoveCommitted)), false)
+	route, err := c.adopt(ctx, new(journalView(new(remoteTestRow(store.MoveCommitted)))), false)
 	if err != nil || route.MoveID != testMoveID {
 		t.Fatalf("unrelated adoption = %+v, %v", route, err)
 	}
@@ -853,7 +853,7 @@ func TestMoveAdoptionHonorsCancellation(t *testing.T) {
 	cancel()
 	if _, err := c.adopt(
 		ctx,
-		journalView(remoteTestRow(store.MoveCommitted)),
+		new(journalView(new(remoteTestRow(store.MoveCommitted)))),
 		false,
 	); !errors.Is(
 		err,

@@ -307,7 +307,7 @@ func TestPendingSessionMoveWriterConfirmation(t *testing.T) {
 		release()
 		requireMoveOK(t, moves.Recover(t.Context()))
 		row = completedMoveSource(t, moves, store.MoveExporting)
-		requireMoveEqual(t, approved[1:], ReadMoveJournalFacts(row).StoppedWriters)
+		requireMoveEqual(t, approved[1:], ReadMoveJournalFacts(&row).StoppedWriters)
 	})
 	t.Run("Should let writers continue until a fresh revision is confirmed", func(t *testing.T) {
 		t.Parallel()

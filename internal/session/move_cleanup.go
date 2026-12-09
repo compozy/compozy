@@ -26,7 +26,7 @@ func (s *MoveService) settleMovedCheckout(ctx context.Context, row *store.Sessio
 		return nil
 	}
 	var result error
-	if row.WorktreeDisposition == ChecksPending {
+	if row.WorktreeDisposition == store.MovePending {
 		result = s.cleanupMovedCheckout(ctx, row)
 	}
 	if row.BundlePath != "" && (expireNow || row.RetainedUntil.Before(s.manager.now())) {
@@ -117,8 +117,8 @@ func (s *MoveService) sweepMovedCheckouts(ctx context.Context) error {
 		return err
 	}
 	var result error
-	for _, item := range rows {
-		locked, row, unlock, err := s.sourceLock(ctx, item.MoveID)
+	for i := range rows {
+		locked, row, unlock, err := s.sourceLock(ctx, rows[i].MoveID)
 		if err == nil {
 			err = s.settleMovedCheckout(locked, &row, false)
 			unlock()

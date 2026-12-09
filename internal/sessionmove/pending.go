@@ -11,7 +11,6 @@ import (
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
-	"github.com/compozy/compozy/internal/store"
 )
 
 type ReconfirmRequest struct {
@@ -54,7 +53,7 @@ func (c *Coordinator) Confirm(
 		return empty, err
 	}
 	if !found {
-		route, err = c.adopt(ctx, journal, true)
+		route, err = c.adopt(ctx, &journal, true)
 		if err != nil {
 			return empty, err
 		}
@@ -64,7 +63,7 @@ func (c *Coordinator) Confirm(
 	if err != nil {
 		return empty, err
 	}
-	return (journals{source: journal}).status(route, point, c.peer.Identity().ComputerID, c.now()), nil
+	return (&journals{source: journal}).status(route, &point, c.peer.Identity().ComputerID, c.now()), nil
 }
 
 func (c *Coordinator) Dismiss(
@@ -166,8 +165,8 @@ func (c *Coordinator) proposalComputer(ctx context.Context, ref string) (compute
 		}
 		for _, computer := range linked {
 			views = append(views, computers.View{
-				Computer: store.Computer{ID: computer.ID, Name: computer.Name},
-				Status:   computers.Offline,
+				ID: computer.ID, Name: computer.Name,
+				Status: computers.Offline,
 			})
 		}
 		view, err := computers.ResolveReference(ctx, list, ref)

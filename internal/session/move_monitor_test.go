@@ -56,7 +56,7 @@ func TestSessionMoveMonitorRecovery(t *testing.T) {
 			requireMoveOK(t, err)
 			admitted, err := moveJSONText(input.Admission)
 			requireMoveOK(t, err)
-			requireMoveOK(t, db.InsertSessionMove(ctx, store.SessionMove{
+			requireMoveOK(t, db.InsertSessionMove(ctx, &store.SessionMove{
 				MoveID: moveTestID, Role: store.MoveRoleSource, SessionID: source.ID,
 				SourceSessionID: source.ID, SourceComputerID: "source", TargetComputerID: "target",
 				Protocol: remoteproto.SessionMoveProtocol, Phase: store.MoveExporting, Generation: 1, Attempt: 1,

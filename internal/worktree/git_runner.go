@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -236,21 +237,7 @@ func (r *RealGitRunner) runCommand(
 	stderr := &gitOutputWriter{stream: GitOutputStderr, onOutput: serializedOutput}
 	cmd.Stdout = stdout
 	if options != nil {
-		if options.input != nil {
-			cmd.Stdin = options.input
-		}
-		if options.output != nil {
-			cmd.Stdout = options.output
-		}
-		if options.protocols != "" {
-			cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL="+options.protocols)
-		}
-		if options.objects != "" {
-			cmd.Env = append(cmd.Env,
-				"GIT_OBJECT_DIRECTORY="+options.objects,
-				"GIT_ALTERNATE_OBJECT_DIRECTORIES="+options.alternates,
-			)
-		}
+		options.configureCommand(cmd)
 	}
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
@@ -374,3 +361,21 @@ var _ GitIndexRunner = (*RealGitRunner)(nil)
 var _ GitInputRunner = (*RealGitRunner)(nil)
 
 var _ GitTimeoutRunner = (*RealGitRunner)(nil)
+
+func (options *moveGitOptions) configureCommand(cmd *exec.Cmd) {
+	if options.input != nil {
+		cmd.Stdin = options.input
+	}
+	if options.output != nil {
+		cmd.Stdout = options.output
+	}
+	if options.protocols != "" {
+		cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL="+options.protocols)
+	}
+	if options.objects != "" {
+		cmd.Env = append(cmd.Env,
+			"GIT_OBJECT_DIRECTORY="+options.objects,
+			"GIT_ALTERNATE_OBJECT_DIRECTORIES="+options.alternates,
+		)
+	}
+}

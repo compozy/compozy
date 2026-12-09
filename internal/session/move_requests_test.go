@@ -2,9 +2,10 @@ package session
 
 import (
 	"errors"
-	"github.com/compozy/compozy/internal/remoteproto"
 	"strings"
 	"testing"
+
+	"github.com/compozy/compozy/internal/remoteproto"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"

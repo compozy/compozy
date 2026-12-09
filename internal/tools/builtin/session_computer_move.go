@@ -5,7 +5,9 @@ import toolspkg "github.com/compozy/compozy/internal/tools"
 const moveToolVerb = "move"
 
 func sessionComputerMoveDescriptors() []toolspkg.Descriptor {
-	descriptor := func(id toolspkg.ToolID, name, title, description, schema string, risk toolspkg.RiskClass) toolspkg.Descriptor {
+	descriptor := func(
+		id toolspkg.ToolID, name, title, description, schema string, risk toolspkg.RiskClass,
+	) toolspkg.Descriptor {
 		return nativeDescriptor(id, name, title, description, schema, risk, risk == toolspkg.RiskRead,
 			risk == toolspkg.RiskDestructive, false, []toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
 			[]string{"session", "computer", moveToolVerb}, nil)
@@ -15,7 +17,8 @@ func sessionComputerMoveDescriptors() []toolspkg.Descriptor {
 			toolspkg.ToolIDSessionComputerMoveReleaseCheckout,
 			"session_computer_move_release_checkout",
 			"Release Moved Session Worktree",
-			"Preview the worktree retained by a moved session. Provide the preview digest to remove it after review. Only an operator can use this tool.",
+			"Preview the worktree retained by a moved session. Provide the preview digest to remove it after review. "+
+				"Only an operator can use this tool.",
 			`{"type":"object","required":["session_id"],"properties":{"session_id":{"type":"string","minLength":1},"preview_digest":{"type":"string","minLength":1}},"additionalProperties":false}`,
 			toolspkg.RiskDestructive,
 		),
@@ -23,7 +26,8 @@ func sessionComputerMoveDescriptors() []toolspkg.Descriptor {
 			toolspkg.ToolIDSessionComputerMoveStart,
 			"session_computer_move_start",
 			"Move Session To Computer",
-			"Start moving a session to another computer. The local operator must confirm the writers listed in preflight. Set wait to return after the move settles.",
+			"Start moving a session to another computer. The local operator must confirm the writers listed in preflight. "+
+				"Set wait to return after the move settles.",
 			moveComputerStartSchema,
 			toolspkg.RiskDestructive,
 		),
@@ -55,7 +59,8 @@ func sessionComputerMoveDescriptors() []toolspkg.Descriptor {
 			toolspkg.ToolIDSessionComputerMoveCancel,
 			"session_computer_move_cancel",
 			"Cancel Computer Move",
-			"Cancel a session move by move_id or dismiss a pending proposal by request_id. Set exactly one ID. Only the local operator can cancel.",
+			"Cancel a session move by move_id or dismiss a pending proposal by request_id. "+
+				"Set exactly one ID. Only the local operator can cancel.",
 			`{"type":"object","properties":{"move_id":{"type":"string","minLength":1},"request_id":{"type":"string","minLength":1}},"additionalProperties":false}`,
 			toolspkg.RiskMutating,
 		),

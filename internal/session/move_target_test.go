@@ -136,8 +136,8 @@ func newMoveTargetFixture(t *testing.T) moveTargetFixture {
 		},
 	)
 	source := MoveIdentity{
-		MoveComputer: MoveComputer{ComputerID: "source", Name: "MacBook"},
-		SessionID:    "foreign-session",
+		ComputerID: "source", Name: "MacBook",
+		SessionID: "foreign-session",
 	}
 	copied, err := json.Marshal(movedTranscript{Generation: 1, ChainRoot: source, Items: []transcript.Entry{
 		moveTestText("user-message", "user", "earlier work"),
@@ -201,7 +201,7 @@ func (f *moveTargetFixture) restart(t *testing.T) {
 	})
 }
 
-func (f moveTargetFixture) commit(t *testing.T, receipt MovePreparedReceipt) string {
+func (f *moveTargetFixture) commit(t *testing.T, receipt MovePreparedReceipt) string {
 	t.Helper()
 	digest, err := MoveContentDigest(receipt)
 	requireMoveOK(t, err)
@@ -234,7 +234,7 @@ func TestSessionMovePreparedActivation(t *testing.T) {
 	t.Run("Should prepare a hidden session and activate once with the persisted key", func(t *testing.T) {
 		t.Parallel()
 		f := newMoveTargetFixture(t)
-		receipt, err := f.s.Prepare(t.Context(), f.manifest, "controller", f.open)
+		receipt, err := f.s.Prepare(t.Context(), &f.manifest, "controller", f.open)
 		requireMoveOK(t, err)
 		info, err := f.h.manager.Status(t.Context(), receipt.SessionID)
 		requireMoveOK(t, err)
@@ -305,7 +305,7 @@ func TestSessionMovePreparedActivation(t *testing.T) {
 		f.h.driver.startHook = func(_ acp.StartOpts, _ int) (*fakeProcess, error) {
 			return nil, errors.New("provider unavailable")
 		}
-		receipt, err := f.s.Prepare(t.Context(), f.manifest, "controller", f.open)
+		receipt, err := f.s.Prepare(t.Context(), &f.manifest, "controller", f.open)
 		requireMoveOK(t, err)
 		_, err = f.s.Activate(t.Context(), moveTestID, f.commit(t, receipt), "controller")
 		requireMoveOK(t, err)
@@ -334,7 +334,7 @@ func TestPreparedMoveKeepsCopyAndReplayOmissionsSeparate(t *testing.T) {
 	f.manifest.Parts[1] = describeMovePart("transcript", data)
 	receipt, err := f.s.Prepare(
 		t.Context(),
-		f.manifest,
+		&f.manifest,
 		"controller",
 		func(ctx context.Context, part MovePart) (io.ReadCloser, error) {
 			if part.Name == "transcript" {
@@ -386,7 +386,7 @@ func TestSessionMoveTargetCheck(t *testing.T) {
 			Session:          f.manifest.Session,
 		}
 		input.Session.Runtime.Model = "missing"
-		check, err := f.s.CheckTarget(t.Context(), input)
+		check, err := f.s.CheckTarget(t.Context(), &input)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.DefaultProfileID, check.Target.ProfileID)
 		requireMoveEqual(t, f.manifest.SetupAllowanceMS, check.SetupAllowanceMS)
@@ -394,7 +394,7 @@ func TestSessionMoveTargetCheck(t *testing.T) {
 		requireMoveEqual(t, "target-default", check.Runtime.Model)
 		requireMoveEqual(t, f.manifest.PolicyDigest, check.PolicyDigest)
 		input.Session.PermissionPolicy.WorkspacePaths = []string{"/an/absolute/source/path"}
-		_, err = f.s.CheckTarget(t.Context(), input)
+		_, err = f.s.CheckTarget(t.Context(), &input)
 		requireMoveEqual(t, "move_policy_unsupported", MoveErrorCode(err))
 	})
 }
@@ -433,10 +433,10 @@ func TestSessionMoveAbortBeforePrepare(t *testing.T) {
 		row, err := s.Journal(t.Context(), manifest.MoveID)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.MoveAbortUnverified, row.Phase)
-		_, err = s.Prepare(t.Context(), manifest, "controller", f.open)
+		_, err = s.Prepare(t.Context(), &manifest, "controller", f.open)
 		requireMoveError(t, err, ErrMoveSourceKeyUnavailable)
 		s.env.AccountComputer = directory
-		_, err = s.Prepare(t.Context(), manifest, "controller", f.open)
+		_, err = s.Prepare(t.Context(), &manifest, "controller", f.open)
 		requireMoveError(t, err, ErrMoveAborted)
 		row, err = s.Journal(t.Context(), manifest.MoveID)
 		requireMoveOK(t, err)
@@ -449,7 +449,7 @@ func TestSessionMoveAbortBeforePrepare(t *testing.T) {
 		f := newMoveTargetFixture(t)
 		ctx := t.Context()
 		manifest := f.manifest
-		requireMoveOK(t, f.db.InsertSessionMove(ctx, store.SessionMove{
+		requireMoveOK(t, f.db.InsertSessionMove(ctx, &store.SessionMove{
 			MoveID:           manifest.MoveID,
 			Role:             store.MoveRoleTarget,
 			Protocol:         "session_move/999",
@@ -464,7 +464,7 @@ func TestSessionMoveAbortBeforePrepare(t *testing.T) {
 		requireMoveOK(t, err)
 		requireMoveEqual(t, true, found)
 
-		_, err = f.s.Prepare(ctx, manifest, "replacement", f.open)
+		_, err = f.s.Prepare(ctx, &manifest, "replacement", f.open)
 		requireMoveError(t, err, remoteproto.ErrMoveProtocolUnsupported)
 
 		after, found, err := f.db.SessionMove(ctx, manifest.MoveID)
@@ -514,15 +514,15 @@ func TestSessionMoveBoundProfile(t *testing.T) {
 			Branch:           f.manifest.Git.Branch,
 			Session:          f.manifest.Session,
 		}
-		before, err := f.s.CheckTarget(ctx, in)
+		before, err := f.s.CheckTarget(ctx, &in)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.DefaultProfileID, before.Target.ProfileID)
 		active = otherID
-		current, err := f.s.CheckTarget(ctx, in)
+		current, err := f.s.CheckTarget(ctx, &in)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, otherID, current.Target.ProfileID)
 		f.manifest.Target = before.Target
-		receipt, err := f.s.Prepare(ctx, f.manifest, "controller", f.open)
+		receipt, err := f.s.Prepare(ctx, &f.manifest, "controller", f.open)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, before.Target.ProfileID, receipt.ProfileID)
 		_, err = f.s.Activate(ctx, moveTestID, f.commit(t, receipt), "controller")
@@ -542,17 +542,17 @@ func TestSessionMovePrepareReplay(t *testing.T) {
 	t.Run("Should reject a changed manifest or same-length transcript on a prepared attempt", func(t *testing.T) {
 		t.Parallel()
 		f := newMoveTargetFixture(t)
-		receipt, err := f.s.Prepare(t.Context(), f.manifest, "controller", f.open)
+		receipt, err := f.s.Prepare(t.Context(), &f.manifest, "controller", f.open)
 		requireMoveOK(t, err)
 
 		changed := f.manifest
 		changed.Session.Title = "A different title"
-		_, err = f.s.Prepare(t.Context(), changed, "controller", f.open)
+		_, err = f.s.Prepare(t.Context(), &changed, "controller", f.open)
 		requireMoveError(t, err, ErrMoveConflict)
 
 		_, err = f.s.Prepare(
 			t.Context(),
-			f.manifest,
+			&f.manifest,
 			"controller",
 			func(ctx context.Context, part MovePart) (io.ReadCloser, error) {
 				if part.Name != "transcript" {
@@ -563,7 +563,7 @@ func TestSessionMovePrepareReplay(t *testing.T) {
 		)
 		requireMoveError(t, err, ErrMoveConflict)
 
-		replay, err := f.s.Prepare(t.Context(), f.manifest, "replacement", f.open)
+		replay, err := f.s.Prepare(t.Context(), &f.manifest, "replacement", f.open)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, receipt, replay)
 	})
@@ -604,11 +604,11 @@ func TestSessionMovePrepareReplay(t *testing.T) {
 				}
 			}
 		}
-		receipt, err := f.s.Prepare(ctx, f.manifest, "controller", reader(original))
+		receipt, err := f.s.Prepare(ctx, &f.manifest, "controller", reader(original))
 		requireMoveOK(t, err)
-		_, err = f.s.Prepare(ctx, f.manifest, "controller", reader(bytes.Repeat([]byte{'x'}, len(original))))
+		_, err = f.s.Prepare(ctx, &f.manifest, "controller", reader(bytes.Repeat([]byte{'x'}, len(original))))
 		requireMoveError(t, err, ErrMoveConflict)
-		replay, err := f.s.Prepare(ctx, f.manifest, "replacement", reader(original))
+		replay, err := f.s.Prepare(ctx, &f.manifest, "replacement", reader(original))
 		requireMoveOK(t, err)
 		requireMoveEqual(t, receipt, replay)
 	})
@@ -619,7 +619,7 @@ func TestSessionMoveDecisionsBindPreparedReceipt(t *testing.T) {
 	t.Run("Should preserve a prepared copy after unrelated decisions", func(t *testing.T) {
 		t.Parallel()
 		f := newMoveTargetFixture(t)
-		receipt, err := f.s.Prepare(t.Context(), f.manifest, "controller", f.open)
+		receipt, err := f.s.Prepare(t.Context(), &f.manifest, "controller", f.open)
 		requireMoveOK(t, err)
 		tok := f.commit(t, receipt)
 		claims, err := remoteproto.ReadMoveDecisionHint(tok)
@@ -706,14 +706,14 @@ func TestSessionMoveEarlyAbortVerification(t *testing.T) {
 			}
 			requireMoveOK(t, err)
 			if tc.valid {
-				_, err := f.s.Prepare(t.Context(), m, "controller", f.open)
+				_, err := f.s.Prepare(t.Context(), &m, "controller", f.open)
 				requireMoveError(t, err, ErrMoveAborted)
 				return
 			}
-			_, err = f.s.Prepare(t.Context(), m, "controller", f.open)
+			_, err = f.s.Prepare(t.Context(), &m, "controller", f.open)
 			requireMoveError(t, err, ErrMoveSourceKeyUnavailable)
 			f.s.env.AccountComputer = directory
-			receipt, err := f.s.Prepare(t.Context(), m, "controller", f.open)
+			receipt, err := f.s.Prepare(t.Context(), &m, "controller", f.open)
 			requireMoveOK(t, err)
 			requireMoveEqual(t, m.MoveID, receipt.MoveID)
 		})

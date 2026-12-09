@@ -15,31 +15,14 @@ import (
 )
 
 func (s *MoveService) materializeMoveTarget(
-	ctx context.Context, row *store.SessionMove, ws worktree.Workspace, manifest MoveManifest, open MovePartReader,
+	ctx context.Context, row *store.SessionMove, ws worktree.Workspace, manifest *MoveManifest, open MovePartReader,
 ) (MovePreparedReceipt, error) {
 	dir := filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		return MovePreparedReceipt{}, err
-	}
 	stage := filepath.Join(dir, "move-prepare")
-	if err := os.MkdirAll(filepath.Join(stage, "attachment"), 0o700); err != nil {
-		return MovePreparedReceipt{}, err
-	}
-	for _, part := range manifest.Parts {
-		if err := stageMovePart(ctx, open, stage, part); err != nil {
-			return MovePreparedReceipt{}, err
-		}
-	}
-	data, err := os.ReadFile(filepath.Join(stage, "transcript"))
+	var copied movedTranscript
+	data, err := stageMoveTarget(ctx, open, dir, stage, manifest, &copied)
 	if err != nil {
 		return MovePreparedReceipt{}, err
-	}
-	var copied movedTranscript
-	if err := json.Unmarshal(data, &copied); err != nil {
-		return MovePreparedReceipt{}, err
-	}
-	if copied.Generation != row.Generation || copied.ChainRoot != manifest.ChainRoot {
-		return MovePreparedReceipt{}, ErrMoveConflict
 	}
 	// All payload bytes are verified. The target owns import and setup from here.
 	// A disconnected controller cannot activate the resulting prepared session.
@@ -120,10 +103,37 @@ func (s *MoveService) materializeMoveTarget(
 	return receipt, nil
 }
 
+func stageMoveTarget(
+	ctx context.Context, open MovePartReader, dir, stage string, manifest *MoveManifest, copied *movedTranscript,
+) ([]byte, error) {
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Join(stage, "attachment"), 0o700); err != nil {
+		return nil, err
+	}
+	for _, part := range manifest.Parts {
+		if err := stageMovePart(ctx, open, stage, part); err != nil {
+			return nil, err
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(stage, "transcript"))
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, copied); err != nil {
+		return nil, err
+	}
+	if copied.Generation != manifest.Generation || copied.ChainRoot != manifest.ChainRoot {
+		return nil, ErrMoveConflict
+	}
+	return data, nil
+}
+
 func (s *MoveService) registerPreparedSession(
 	ctx context.Context,
 	row *store.SessionMove,
-	manifest MoveManifest,
+	manifest *MoveManifest,
 	copied movedTranscript,
 	checkout worktree.Worktree,
 ) error {
@@ -150,7 +160,6 @@ func (s *MoveService) registerPreparedSession(
 		},
 		Lineage: store.NormalizeSessionLineage(row.SessionID, &store.SessionLineage{
 			Kind:             store.LineageKindMove,
-			OriginAgentName:  manifest.Session.AgentName,
 			PermissionPolicy: manifest.Session.PermissionPolicy,
 		}),
 		SessionExecutionLocationState: &store.SessionExecutionLocationState{

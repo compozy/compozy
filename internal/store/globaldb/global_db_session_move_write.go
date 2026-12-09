@@ -12,7 +12,7 @@ import (
 // UpdateSessionMove compares the journal version and seals a committed source in the same transaction.
 func (g *SessionRepo) UpdateSessionMove(
 	ctx context.Context,
-	row store.SessionMove,
+	row *store.SessionMove,
 	previous time.Time,
 	seal bool,
 ) error {
@@ -28,7 +28,7 @@ func (g *SessionRepo) UpdateSessionMove(
 		if current.Role != row.Role || current.UpdatedAt != store.FormatTimestamp(previous) {
 			return store.ErrSessionMoveConflict
 		}
-		params := sessionMoveParams(&row)
+		params := sessionMoveParams(row)
 		if current.ControllerSeenAt.Valid &&
 			(!params.ControllerSeenAt.Valid || current.ControllerSeenAt.String > params.ControllerSeenAt.String) {
 			params.ControllerSeenAt, params.ControllerComputerID = current.ControllerSeenAt, current.ControllerComputerID
@@ -41,21 +41,7 @@ func (g *SessionRepo) UpdateSessionMove(
 			return store.ErrSessionMoveConflict
 		}
 		if row.Role == store.MoveRoleSource && current.Phase != row.Phase && (seal || row.Phase == store.MoveAborted) {
-			status, errorCode := "moved", ""
-			if !seal {
-				switch row.ErrorCode {
-				case remoteproto.MoveCanceledByInputCode:
-					status = "dismissed_by_input"
-				case "move_aborted":
-					status = "dismissed"
-				default:
-					status, errorCode = "failed", row.ErrorCode
-				}
-			}
-			if err := q.ResolveConfirmedSessionMoveRequest(ctx, sqlcgen.ResolveConfirmedSessionMoveRequestParams{
-				Status: status, ErrorCode: errorCode, SessionID: row.SessionID, MoveID: row.MoveID,
-				ResolvedAt: moveTimestamp(row.UpdatedAt),
-			}); err != nil {
+			if err := resolveMoveAdmissionRequest(ctx, q, row, seal); err != nil {
 				return err
 			}
 		}
@@ -71,6 +57,26 @@ func (g *SessionRepo) UpdateSessionMove(
 			}
 		}
 		return nil
+	})
+}
+
+func resolveMoveAdmissionRequest(
+	ctx context.Context, q *sqlcgen.Queries, row *store.SessionMove, seal bool,
+) error {
+	status, errorCode := "moved", ""
+	if !seal {
+		switch row.ErrorCode {
+		case remoteproto.MoveCanceledByInputCode:
+			status = "dismissed_by_input"
+		case "move_aborted":
+			status = "dismissed"
+		default:
+			status, errorCode = "failed", row.ErrorCode
+		}
+	}
+	return q.ResolveConfirmedSessionMoveRequest(ctx, sqlcgen.ResolveConfirmedSessionMoveRequestParams{
+		Status: status, ErrorCode: errorCode, SessionID: row.SessionID, MoveID: row.MoveID,
+		ResolvedAt: moveTimestamp(row.UpdatedAt),
 	})
 }
 
@@ -90,7 +96,8 @@ func (g *SessionRepo) ListUnsettledMoveEffects(ctx context.Context) ([]store.Ses
 		return nil, err
 	}
 	moves := make([]store.SessionMove, 0, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		move, err := decodeSessionMove(row)
 		if err != nil {
 			return nil, err

@@ -36,7 +36,7 @@ func newMoveGateFixture(
 			t.Fatal(err)
 		}
 	}
-	if err := db.InsertSessionMove(t.Context(), store.SessionMove{
+	if err := db.InsertSessionMove(t.Context(), &store.SessionMove{
 		MoveID: "mv_fixture", Protocol: remoteproto.SessionMoveProtocol, SessionID: target.ID,
 		WorkspaceID: h.workspaceID, Role: role, Phase: phase, TargetComputerName: "devbox",
 		DecisionToken: "receipt-fixture",
@@ -315,7 +315,7 @@ func TestManagerMoveBootResume(t *testing.T) {
 			if err != nil || !found || checkpoint.TurnID == "" {
 				t.Fatalf("expected pending restart checkpoint, got %#v, %t, %v", checkpoint, found, err)
 			}
-			if err := db.InsertSessionMove(ctx, store.SessionMove{
+			if err := db.InsertSessionMove(ctx, &store.SessionMove{
 				MoveID: "mv_boot", Protocol: remoteproto.SessionMoveProtocol, SessionID: target.ID,
 				Role: store.MoveRoleSource, Phase: phase,
 			}); err != nil {

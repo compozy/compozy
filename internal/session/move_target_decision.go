@@ -26,24 +26,9 @@ func (s *MoveService) Activate(ctx context.Context, id, token, controller string
 	if err != nil {
 		return MoveActivationReceipt{}, err
 	}
-	if row.Role != store.MoveRoleTarget || (row.Phase != store.MovePrepared && row.Phase != store.MoveActive) {
-		return MoveActivationReceipt{}, remoteproto.ErrMoveDecisionInvalid
-	}
-	manifest, err := moveTargetManifest(&row)
+	manifest, decision, err := s.authorizeMoveActivation(&row, token)
 	if err != nil {
 		return MoveActivationReceipt{}, err
-	}
-	decision, err := s.verifyPersistedDecision(&row, token)
-	if err != nil || !matchesMoveDecision(&row, manifest.AccountID, decision, "commit") ||
-		decision.Kid != row.SourceSigningKID || decision.Attempt != row.Attempt || decision.ManifestDigest != row.PayloadDigest ||
-		decision.PreparedReceiptDigest != preparedMoveDigest(&row) {
-		return MoveActivationReceipt{}, remoteproto.ErrMoveDecisionInvalid
-	}
-	if row.Phase == store.MovePrepared && row.DecisionToken != "" {
-		return MoveActivationReceipt{}, ErrMoveAborted
-	}
-	if row.Phase == store.MoveActive && row.DecisionToken != token {
-		return MoveActivationReceipt{}, ErrMoveConflict
 	}
 	ctx, releaseAdmission, err := s.manager.lockMoveAdmission(ctx, row.SessionID, false)
 	if err != nil {
@@ -78,7 +63,7 @@ func (s *MoveService) Activate(ctx context.Context, id, token, controller string
 		if err := s.update(ctx, &row, false); err != nil {
 			return MoveActivationReceipt{}, err
 		}
-		s.manager.publishMoveTransition(ctx, row, events.SessionMoved)
+		s.manager.publishMoveTransition(ctx, &row, events.SessionMoved)
 	} else if err := s.touchMoveController(ctx, &row, controller); err != nil {
 		return MoveActivationReceipt{}, err
 	}
@@ -89,7 +74,7 @@ func (s *MoveService) Activate(ctx context.Context, id, token, controller string
 		handedOff = true
 		s.manager.startTrackedPromptTask(func() {
 			defer releaseAdmission()
-			if err := s.runMoveArrival(ctx, &row, manifest, &resources); err != nil {
+			if err := s.runMoveArrival(ctx, &row, &manifest, &resources); err != nil {
 				s.manager.logger.Warn("session move arrival failed", "move_id", id, "error", err)
 			}
 		})
@@ -97,8 +82,34 @@ func (s *MoveService) Activate(ctx context.Context, id, token, controller string
 	return receipt, nil
 }
 
+func (s *MoveService) authorizeMoveActivation(
+	row *store.SessionMove, token string,
+) (MoveManifest, remoteproto.SignedDecision, error) {
+	if row.Role != store.MoveRoleTarget || (row.Phase != store.MovePrepared && row.Phase != store.MoveActive) {
+		return MoveManifest{}, remoteproto.SignedDecision{}, remoteproto.ErrMoveDecisionInvalid
+	}
+	manifest, err := moveTargetManifest(row)
+	if err != nil {
+		return MoveManifest{}, remoteproto.SignedDecision{}, err
+	}
+	decision, err := s.verifyPersistedDecision(row, token)
+	if err != nil || !matchesMoveDecision(row, manifest.AccountID, decision, "commit") ||
+		decision.Kid != row.SourceSigningKID || decision.Attempt != row.Attempt ||
+		decision.ManifestDigest != row.PayloadDigest ||
+		decision.PreparedReceiptDigest != preparedMoveDigest(row) {
+		return MoveManifest{}, remoteproto.SignedDecision{}, remoteproto.ErrMoveDecisionInvalid
+	}
+	if row.Phase == store.MovePrepared && row.DecisionToken != "" {
+		return MoveManifest{}, remoteproto.SignedDecision{}, ErrMoveAborted
+	}
+	if row.Phase == store.MoveActive && row.DecisionToken != token {
+		return MoveManifest{}, remoteproto.SignedDecision{}, ErrMoveConflict
+	}
+	return manifest, decision, nil
+}
+
 func (s *MoveService) runMoveArrival(
-	parent context.Context, row *store.SessionMove, manifest MoveManifest, resources *moveTargetResources,
+	parent context.Context, row *store.SessionMove, manifest *MoveManifest, resources *moveTargetResources,
 ) error {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	defer cancel()
@@ -153,7 +164,7 @@ func moveArrivalKey(id string) string { return id + ":arrival" }
 func (s *MoveService) recreateMoveMonitors(
 	ctx context.Context,
 	row *store.SessionMove,
-	manifest MoveManifest,
+	manifest *MoveManifest,
 	resources *moveTargetResources,
 ) []string {
 	lines := make([]string, 0, len(manifest.Monitors))
@@ -162,13 +173,13 @@ func (s *MoveService) recreateMoveMonitors(
 		if watch.Kind != "pull_request" || watch.Undelivered {
 			label := cmp.Or(watch.Summary, watch.Kind+" "+watch.ID)
 			lines = append(lines, "Canceled monitor: "+label)
-			resources.MonitorsCanceled = append(resources.MonitorsCancelled, label)
+			resources.MonitorsCanceled = append(resources.MonitorsCanceled, label)
 			continue
 		}
 		if err := s.env.RecreatePRMonitor(ctx, row.SessionID, row.MoveID, watch); err != nil {
 			lines = append(lines, fmt.Sprintf("Couldn't watch PR #%d on %s.", watch.Number, name))
 			resources.MonitorsCanceled = append(
-				resources.MonitorsCancelled,
+				resources.MonitorsCanceled,
 				fmt.Sprintf("pull_request#%d", watch.Number),
 			)
 		} else {
@@ -182,7 +193,7 @@ func (s *MoveService) recreateMoveMonitors(
 	return lines
 }
 
-func formatMoveArrival(manifest MoveManifest, resources *moveTargetResources, monitorLines []string) string {
+func formatMoveArrival(manifest *MoveManifest, resources *moveTargetResources, monitorLines []string) string {
 	source := cmp.Or(manifest.Source.Name, manifest.Source.ComputerID)
 	target := cmp.Or(manifest.Target.Name, manifest.Target.ComputerID)
 	git := manifest.Git
@@ -265,10 +276,10 @@ func (s *MoveService) Abort(ctx context.Context, id, token, controller, localCom
 	setMoveController(&row, controller, now)
 	switch err := s.verifyUnpreparedAbort(ctx, token, hint); {
 	case err == nil:
-		return s.journal.InsertSessionMove(ctx, row)
+		return s.journal.InsertSessionMove(ctx, &row)
 	case errors.Is(err, ErrMoveSourceKeyUnavailable):
 		row.Phase = store.MoveAbortUnverified
-		return s.journal.InsertSessionMove(ctx, row)
+		return s.journal.InsertSessionMove(ctx, &row)
 	default:
 		return err
 	}
@@ -321,7 +332,7 @@ func (s *MoveService) abortKnownTarget(
 		}
 	}
 	if row.SessionID != "" {
-		if err := s.rollbackMoveTarget(ctx, row, boundTargetWorkspace(manifest)); err != nil {
+		if err := s.rollbackMoveTarget(ctx, row, boundTargetWorkspace(&manifest)); err != nil {
 			return err
 		}
 	}
@@ -355,7 +366,7 @@ func moveTargetManifest(row *store.SessionMove) (MoveManifest, error) {
 	return manifest, err
 }
 
-func boundTargetWorkspace(manifest MoveManifest) worktree.Workspace {
+func boundTargetWorkspace(manifest *MoveManifest) worktree.Workspace {
 	return worktree.Workspace{ID: manifest.Target.WorkspaceID, Root: manifest.Target.WorkspacePath}
 }
 

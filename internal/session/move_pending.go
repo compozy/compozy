@@ -179,8 +179,7 @@ func (s *MoveService) Reconfirm(
 	if err != nil {
 		return row, err
 	}
-	if writers.AcceptedRevision > 0 && row.WritersRevision == writers.AcceptedRevision &&
-		confirmation.WritersRevision == writers.AcceptedRevision && MoveWriterIDsMatch(writers.Confirmed, confirmation.ConfirmedWriters) {
+	if moveWritersAlreadyConfirmed(&row, &writers, &confirmation) {
 		return row, nil
 	}
 	if row.Phase != store.MovePending || row.PendingReason != movePendingWriters {
@@ -221,32 +220,48 @@ func (s *MoveService) Reconfirm(
 		!MoveWriterIDsMatch(current, confirmation.ConfirmedWriters) {
 		return row, &ErrMoveWritersChanged{Current: current, Revision: row.WritersRevision}
 	}
+	err = s.acceptMoveWriters(ctx, &row, info, &writers, current, controller, &grant)
+	return row, err
+}
+
+func moveWritersAlreadyConfirmed(
+	row *store.SessionMove, writers *moveWriters, confirmation *MoveWriterConfirmation,
+) bool {
+	return writers.AcceptedRevision > 0 && row.WritersRevision == writers.AcceptedRevision &&
+		confirmation.WritersRevision == writers.AcceptedRevision &&
+		MoveWriterIDsMatch(writers.Confirmed, confirmation.ConfirmedWriters)
+}
+
+func (s *MoveService) acceptMoveWriters(
+	ctx context.Context, row *store.SessionMove, info *Info, writers *moveWriters,
+	current []MoveWriter, controller string, grant *MoveGrant,
+) error {
 	busy, err := s.moveInputBusy(ctx, info)
 	if err != nil {
-		return row, err
+		return err
 	}
 	writers.Confirmed, writers.AcceptedRevision = current, row.WritersRevision
 	row.WritersJSON, err = moveJSONText(writers)
 	if err != nil {
-		return row, err
+		return err
 	}
 	row.GrantJSON = `"local"`
 	if !grant.Local {
 		row.GrantJSON, err = moveJSONText(grant)
 		if err != nil {
-			return row, err
+			return err
 		}
 	}
-	setMoveController(&row, controller, s.manager.now())
-	s.setFreezing(&row)
+	setMoveController(row, controller, s.manager.now())
+	s.setFreezing(row)
 	if busy {
 		row.Phase, row.PendingReason, row.DeadlineAt = store.MovePending, movePendingTurn, time.Time{}
 	}
-	if err := s.update(ctx, &row, false); err != nil {
-		return row, err
+	if err := s.update(ctx, row, false); err != nil {
+		return err
 	}
 	if !busy {
 		s.scheduleFreeze(row.MoveID)
 	}
-	return row, nil
+	return nil
 }

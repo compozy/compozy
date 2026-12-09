@@ -19,6 +19,7 @@ import (
 const moveHeadsPrefix = "refs/heads/"
 
 const (
+	gitCommit          = "commit"
 	moveOriginTimeout  = 10 * time.Minute
 	MoveProjectTimeout = moveOriginTimeout + 2*defaultGitTimeout
 )
@@ -227,7 +228,7 @@ func (s *Service) CheckMovePrerequisites(
 		return MovePrerequisites{}, err
 	}
 	for _, oid := range candidates {
-		if kinds[oid].kind == ExitPhaseCommit {
+		if kinds[oid].kind == gitCommit {
 			result.KnownCommits = append(result.KnownCommits, oid)
 			delete(kinds, oid)
 		}

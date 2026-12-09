@@ -5,6 +5,7 @@ func (s *Server) handlerConfig() *handlerConfig {
 	config.sessionChanges = s.sessionChanges
 	config.telemetryStatus = s.telemetryStatus
 	config.ingress = s.ingress
+	config.moveCoordinator = s.moveCoordinator
 	config.migrationNotices = s.migrationNotices
 	return config
 }
@@ -54,7 +55,6 @@ func (s *Server) handlerDependencies() *handlerConfig {
 		contextWindowResolver: s.contextWindowResolver,
 		modelCatalog:          s.modelCatalog,
 		account:               s.account, remote: s.remote, computers: s.computers,
-		moveCoordinator:       s.moveCoordinator,
 		providerUsage:         s.providerUsage,
 		marketplaceCatalog:    s.marketplaceCatalog,
 		agentContext:          s.agentContext,

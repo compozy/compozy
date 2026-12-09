@@ -185,6 +185,19 @@ func (s *Service) withRetainedCheckout(
 		filepath.Clean(item.Path) == filepath.Clean(ws.Root) {
 		return ErrSafetyCheckFailed
 	}
+	if err := s.verifyRetainedCheckout(ctx, ws, item, commonDir, exclusive); err != nil {
+		return err
+	}
+	git, err := s.moveGit(item.Path)
+	if err != nil {
+		return err
+	}
+	return use(git, ws, *item, commonDir)
+}
+
+func (s *Service) verifyRetainedCheckout(
+	ctx context.Context, ws Workspace, item *Worktree, commonDir string, exclusive bool,
+) error {
 	if item.State != StateReady && (!exclusive || item.State != StateRemoved && item.State != StateMissing) {
 		return ErrNotReady
 	}
@@ -207,11 +220,7 @@ func (s *Service) withRetainedCheckout(
 			return ErrMissing
 		}
 	}
-	git, err := s.moveGit(item.Path)
-	if err != nil {
-		return err
-	}
-	return use(git, ws, *item, commonDir)
+	return nil
 }
 
 func (s *Service) DetachRetained(ctx context.Context, wt Worktree) error {

@@ -70,7 +70,8 @@ func (g *SessionRepo) ListPeerSessionMoves(ctx context.Context, since time.Time)
 		return nil, err
 	}
 	result := make([]store.SessionMove, 0, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		move, err := decodeSessionMove(row)
 		if err != nil {
 			return nil, err

@@ -120,6 +120,12 @@ func (m *Manager) PromotePendingInputToSteer(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	return m.promoteSteeringInput(ctx, session, entryID, opts)
+}
+
+func (m *Manager) promoteSteeringInput(
+	ctx context.Context, session *Session, entryID string, opts PromotePendingInputOpts,
+) (SendPromptResult, error) {
 	targetTurnID := strings.TrimSpace(opts.ExpectedTurnID)
 	request, err := m.prepareSteeringPromotion(ctx, session.ID, opts)
 	if err != nil {

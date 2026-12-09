@@ -23,10 +23,10 @@ func (p *Peer) Payload(ctx context.Context, id string, attempt int64, dst io.Wri
 	if err != nil {
 		return err
 	}
-	return writePayload(dst, boundary, manifest, paths)
+	return writePayload(dst, boundary, &manifest, paths)
 }
 
-func writePayload(dst io.Writer, boundary string, manifest session.MoveManifest, paths []string) error {
+func writePayload(dst io.Writer, boundary string, manifest *session.MoveManifest, paths []string) error {
 	writer := multipart.NewWriter(dst)
 	if err := writer.SetBoundary(boundary); err != nil {
 		return err
@@ -103,7 +103,7 @@ func (p *Peer) Prepare(
 	}
 	return p.Service.Prepare(
 		ctx,
-		manifest,
+		&manifest,
 		controller,
 		func(_ context.Context, expected session.MovePart) (io.ReadCloser, error) {
 			part, err := input.NextRawPart()

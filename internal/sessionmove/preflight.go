@@ -117,10 +117,10 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 	return result
 }
 
-func (p preflight) refuse(err error) preflight {
+func (p *preflight) refuse(err error) preflight {
 	failure := Failure(err)
 	p.response.Refusal = &failure.ComputerMoveRefusal
-	return p
+	return *p
 }
 
 var (
@@ -165,22 +165,20 @@ func (c *Coordinator) inspectTarget(
 			"check-target",
 			"",
 			CheckTargetRequest{
-				PeerRequest: c.envelope(),
-				MoveTargetCheck: session.MoveTargetCheck{
-					MoveID:           id,
-					AccountID:        c.peer.Identity().AccountID,
-					Source:           flight.source,
-					SourceSigningKID: in.SigningKID,
-					Target:           target,
-					RepositoryKey:    in.RepositoryKey,
-					OriginURL:        in.OriginURL,
-					ProfileID:        profile,
-					Branch:           in.Git.Branch,
-					Head:             in.Git.Head,
-					KnownCandidates:  in.Git.Candidates,
-					Session:          in.Session,
-					ChainRoot:        in.ChainRoot,
-				},
+				PeerRequest:      c.envelope(),
+				MoveID:           id,
+				AccountID:        c.peer.Identity().AccountID,
+				Source:           flight.source,
+				SourceSigningKID: in.SigningKID,
+				Target:           target,
+				RepositoryKey:    in.RepositoryKey,
+				OriginURL:        in.OriginURL,
+				ProfileID:        profile,
+				Branch:           in.Git.Branch,
+				Head:             in.Git.Head,
+				KnownCandidates:  in.Git.Candidates,
+				Session:          in.Session,
+				ChainRoot:        in.ChainRoot,
 			},
 		)
 	}
@@ -226,7 +224,8 @@ func (c *Coordinator) inspectTarget(
 		State:      check.BranchState,
 	}
 	view.Runtime = moveRuntime(check.Runtime)
-	view.Fetch, view.SetupTimeout = check.Prerequisites.Fetch, (time.Duration(check.SetupAllowanceMS) * time.Millisecond).String()
+	view.Fetch = check.Prerequisites.Fetch
+	view.SetupTimeout = (time.Duration(check.SetupAllowanceMS) * time.Millisecond).String()
 	return view, check
 }
 

@@ -95,9 +95,9 @@ func (c client) request(
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, &Error{Status: http.StatusBadGateway, ComputerMoveRefusal: contract.ComputerMoveRefusal{
+		return nil, &Error{Status: http.StatusBadGateway,
 			Code: moveTargetUnavailableCode, Message: "The computer is disconnected.", Computer: computer,
-		}}
+		}
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return resp, nil
@@ -192,7 +192,7 @@ func (c client) payload(ctx context.Context, computer, id string, attempt int64)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		writer.CloseWithError(writePayload(writer, boundary, manifest, paths))
+		writer.CloseWithError(writePayload(writer, boundary, &manifest, paths))
 	}()
 	return &payloadReader{PipeReader: reader, done: done}, "multipart/mixed; boundary=" + boundary, nil
 }

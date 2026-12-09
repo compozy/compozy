@@ -28,7 +28,7 @@ func moveRuntime(runtime session.MoveRuntime) *contract.ComputerMoveRuntime {
 	return &contract.ComputerMoveRuntime{Provider: runtime.Provider, Model: runtime.Model, Fallback: runtime.Fallback}
 }
 
-func journalView(row store.SessionMove) Journal {
+func journalView(row *store.SessionMove) Journal {
 	facts := session.ReadMoveJournalFacts(row)
 	status := contract.ComputerMoveStatusResponse{
 		MoveID:  row.MoveID,
@@ -83,7 +83,7 @@ func journalView(row store.SessionMove) Journal {
 				Recreated: append(
 					[]string{},
 					facts.MonitorsRecreated...),
-				Canceled: append([]string{}, facts.MonitorsCancelled...),
+				Canceled: append([]string{}, facts.MonitorsCanceled...),
 			}
 		}
 	}
@@ -101,26 +101,28 @@ func journalView(row store.SessionMove) Journal {
 	}
 	// The peer journal carries the source's admitted record and signed decision.
 	// Local file locations, device grants and rollback resource paths stay on their owner.
-	row.BundlePath, row.GrantJSON, row.SnapshotJSON, row.OwnedResourcesJSON, row.SourceSigningJWK = "", "", "", "", ""
-	return Journal{Row: row, Facts: status}
+	public := *row
+	public.BundlePath, public.GrantJSON, public.SnapshotJSON = "", "", ""
+	public.OwnedResourcesJSON, public.SourceSigningJWK = "", ""
+	return Journal{Row: public, Facts: status}
 }
 
 type journals struct {
 	source, target Journal
 }
 
-func (j *journals) add(value Journal) {
+func (j *journals) add(value *Journal) {
 	switch value.Row.Role {
 	case store.MoveRoleSource:
-		j.source = value
+		j.source = *value
 	case store.MoveRoleTarget:
-		j.target = value
+		j.target = *value
 	}
 }
 
-func (j journals) status(
+func (j *journals) status(
 	row store.SessionMoveRoute,
-	point checkpoint,
+	point *checkpoint,
 	local string,
 	now time.Time,
 ) contract.ComputerMoveStatusResponse {
@@ -220,7 +222,7 @@ func (c *Coordinator) Status(
 	if err != nil {
 		return contract.ComputerMoveStatusResponse{}, err
 	}
-	return combined.status(row, point, c.peer.Identity().ComputerID, c.now()), nil
+	return combined.status(row, &point, c.peer.Identity().ComputerID, c.now()), nil
 }
 
 func (c *Coordinator) readJournals(
@@ -232,7 +234,7 @@ func (c *Coordinator) readJournals(
 	var combined journals
 	identity := c.peer.Identity()
 	if localRow, err := c.peer.Service.Journal(ctx, id); err == nil {
-		combined.add(journalView(localRow))
+		combined.add(new(journalView(&localRow)))
 	}
 	if localOnly {
 		return combined
@@ -257,24 +259,27 @@ func (c *Coordinator) readJournals(
 		})
 	}
 	requests.Wait()
-	for _, value := range read {
-		combined.add(value)
+	for i := range read {
+		combined.add(&read[i])
 	}
 	return combined
 }
 
-func (c *Coordinator) listJournals(ctx context.Context, localOnly bool) map[string]journals {
-	grouped := make(map[string]journals)
-	merge := func(rows []Journal) {
-		for _, row := range rows {
-			entry := grouped[row.Row.MoveID]
-			entry.add(row)
-			grouped[row.Row.MoveID] = entry
+func (c *Coordinator) listJournals(ctx context.Context, localOnly bool) map[string]*journals {
+	grouped := make(map[string]*journals)
+	merge := func(journal *Journal) {
+		id := journal.Row.MoveID
+		entry := grouped[id]
+		if entry == nil {
+			entry = &journals{}
+			grouped[id] = entry
 		}
+		entry.add(journal)
 	}
 	if rows, err := c.peer.Service.ListPeerMoves(ctx); err == nil {
-		for _, row := range rows {
-			merge([]Journal{journalView(row)})
+		for i := range rows {
+			journal := journalView(&rows[i])
+			merge(&journal)
 		}
 	}
 	if !localOnly {
@@ -291,7 +296,9 @@ func (c *Coordinator) listJournals(ctx context.Context, localOnly bool) map[stri
 		}
 		requests.Wait()
 		for _, rows := range read {
-			merge(rows)
+			for i := range rows {
+				merge(&rows[i])
+			}
 		}
 	}
 	return grouped
@@ -317,7 +324,10 @@ func (c *Coordinator) List(ctx context.Context, open, localOnly bool) (contract.
 		}
 		id := route.MoveID
 		combined := peers[id]
-		result := combined.status(route, point, identity.ComputerID, c.now())
+		if combined == nil {
+			combined = &journals{}
+		}
+		result := combined.status(route, &point, identity.ComputerID, c.now())
 		if !open || !terminalPhase(result.Phase) ||
 			result.Phase == store.MoveAborted && route.Phase != store.MoveAborted {
 			results[id] = result
@@ -325,7 +335,7 @@ func (c *Coordinator) List(ctx context.Context, open, localOnly bool) (contract.
 		delete(peers, id)
 	}
 	for id, combined := range peers {
-		result := combined.status(store.SessionMoveRoute{}, checkpoint{}, identity.ComputerID, c.now())
+		result := combined.status(store.SessionMoveRoute{}, &checkpoint{}, identity.ComputerID, c.now())
 		if result.Phase == store.MoveAborted && predecisionTombstone(combined) {
 			continue
 		}
@@ -342,7 +352,7 @@ func terminalPhase(phase string) bool {
 	return phase == store.MoveMoved || phase == store.MoveAborted || phase == store.MoveActive
 }
 
-func predecisionTombstone(entry journals) bool {
+func predecisionTombstone(entry *journals) bool {
 	return entry.source.Row.MoveID == "" || entry.target.Row.Phase == store.MoveAborted
 }
 

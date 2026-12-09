@@ -25,15 +25,16 @@ func (s *MoveService) findRetainedCheckout(
 	if err != nil {
 		return store.SessionMove{}, moveSourceSnapshot{}, err
 	}
-	for _, row := range rows {
-		snapshot, _, err := decodeMoveSource(&row)
+	for i := range rows {
+		row := &rows[i]
+		snapshot, _, err := decodeMoveSource(row)
 		if err != nil {
-			return row, snapshot, err
+			return *row, snapshot, err
 		}
 		if snapshot.Checkout.ID != "" && snapshot.Capture.Branch == branch &&
 			filepath.Clean(snapshot.Checkout.Path) == filepath.Clean(refusal.Path) {
 			err = validateReleaseSnapshot(&snapshot)
-			return row, snapshot, err
+			return *row, snapshot, err
 		}
 	}
 	return store.SessionMove{}, moveSourceSnapshot{}, held
@@ -44,7 +45,7 @@ func (s *MoveService) prepareRetainedCheckout(
 	row *store.SessionMove,
 	resources *moveTargetResources,
 	ws worktree.Workspace,
-	manifest MoveManifest,
+	manifest *MoveManifest,
 ) error {
 	if manifest.ReleaseRetained == nil {
 		return nil

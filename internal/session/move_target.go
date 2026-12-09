@@ -51,7 +51,7 @@ func moveBranchKey(source MoveIdentity) string {
 	return source.ComputerID + "\x00" + source.SessionID
 }
 
-func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (MoveTargetInspection, error) {
+func (s *MoveService) CheckTarget(ctx context.Context, in *MoveTargetCheck) (MoveTargetInspection, error) {
 	if err := s.checkTargetAvailable(ctx); err != nil {
 		return MoveTargetInspection{}, err
 	}
@@ -144,9 +144,12 @@ func (s *MoveService) readMoveKey(ctx context.Context, source, account, expected
 		(expectedKid != "" && item.SigningKID != expectedKid) {
 		return remoteproto.JWK{}, ErrMoveSourceKeyInvalid
 	}
-	jwk := *item.SigningJWK
+	return validateMoveSigningKey(*item.SigningJWK, item.SigningKID)
+}
+
+func validateMoveSigningKey(jwk remoteproto.JWK, expectedKid string) (remoteproto.JWK, error) {
 	kid, err := jwk.Thumbprint()
-	if err != nil || jwk.D != "" || jwk.Kty != "OKP" || jwk.Crv != "Ed25519" || kid != item.SigningKID ||
+	if err != nil || jwk.D != "" || jwk.Kty != "OKP" || jwk.Crv != "Ed25519" || kid != expectedKid ||
 		(jwk.Kid != "" && jwk.Kid != kid) {
 		return remoteproto.JWK{}, ErrMoveSourceKeyInvalid
 	}
@@ -167,7 +170,7 @@ type moveTargetResources struct {
 	SetupError        string
 	SetupState        worktree.SetupState
 	MonitorsRecreated []string
-	MonitorsCancelled []string
+	MonitorsCanceled  []string `json:"MonitorsCancelled"`
 	CheckoutPath      string
 	ArrivalPrompt     string
 	ArrivalSettled    bool `json:"arrival_settled,omitempty"`
@@ -175,7 +178,7 @@ type moveTargetResources struct {
 
 // Prepare verifies a whole payload and journals all external mutations before applying them.
 func (s *MoveService) Prepare(
-	ctx context.Context, manifest MoveManifest, controller string, open MovePartReader,
+	ctx context.Context, manifest *MoveManifest, controller string, open MovePartReader,
 ) (MovePreparedReceipt, error) {
 	if open == nil {
 		return MovePreparedReceipt{}, ErrMoveConflict
@@ -196,51 +199,12 @@ func (s *MoveService) Prepare(
 	if err != nil {
 		return MovePreparedReceipt{}, err
 	}
-	if found && prior.Phase == store.MoveAbortUnverified {
-		found, err = s.verifyPendingAbort(ctx, &prior)
-		if err != nil {
-			return MovePreparedReceipt{}, err
-		}
+	found, previous, err := s.checkPriorMovePrepare(ctx, &prior, found, manifest, digest, controller, open)
+	if previous != nil {
+		return *previous, err
 	}
-	if found {
-		if prior.Role != store.MoveRoleTarget {
-			return MovePreparedReceipt{}, ErrMoveConflict
-		}
-		if prior.Phase == store.MoveAborted {
-			return MovePreparedReceipt{}, ErrMoveAborted
-		}
-		if prior.Attempt == manifest.Attempt {
-			if prior.PayloadDigest != digest {
-				return MovePreparedReceipt{}, ErrMoveConflict
-			}
-			if prior.Phase == store.MovePrepared || prior.Phase == store.MoveActive {
-				var receipt MovePreparedReceipt
-				if err := decodePreparedReceipt(&prior, &receipt); err != nil {
-					return MovePreparedReceipt{}, err
-				}
-				for _, part := range manifest.Parts {
-					if err := verifyMovePart(ctx, open, part, io.Discard); err != nil {
-						return MovePreparedReceipt{}, err
-					}
-				}
-				return receipt, s.touchMoveController(ctx, &prior, controller)
-			}
-			if prior.ErrorCode != "" {
-				failure := &MoveError{Code: prior.ErrorCode}
-				if prior.ErrorMessage != "" {
-					failure.Cause = errors.New(prior.ErrorMessage)
-				}
-				return MovePreparedReceipt{}, failure
-			}
-			return MovePreparedReceipt{}, ErrMovePrepareInterrupted
-		}
-		if prior.Phase != store.MovePreparing || prior.ErrorCode == "" || manifest.Attempt != prior.Attempt+1 ||
-			prior.SourceComputerID != manifest.Source.ComputerID || prior.SourceSessionID != manifest.Source.SessionID ||
-			prior.TargetComputerID != manifest.Target.ComputerID || prior.Generation != manifest.Generation {
-			return MovePreparedReceipt{}, ErrMoveConflict
-		}
-	} else if manifest.Attempt != 1 {
-		return MovePreparedReceipt{}, ErrMoveConflict
+	if err != nil {
+		return MovePreparedReceipt{}, err
 	}
 	ws, key, err := s.checkMovePrepare(ctx, manifest)
 	if err != nil {
@@ -283,7 +247,7 @@ func (s *MoveService) Prepare(
 		row.CreatedAt, row.UpdatedAt = prior.CreatedAt, prior.UpdatedAt
 		err = s.update(ctx, &row, false)
 	} else {
-		err = s.journal.InsertSessionMove(ctx, row)
+		err = s.journal.InsertSessionMove(ctx, &row)
 	}
 	if err != nil {
 		return MovePreparedReceipt{}, err
@@ -300,11 +264,74 @@ func (s *MoveService) Prepare(
 	return MovePreparedReceipt{}, errors.Join(err, s.failMovePrepare(cleanup, &row, ws, targetPrepareFailure(err)))
 }
 
+func (s *MoveService) checkPriorMovePrepare(
+	ctx context.Context, prior *store.SessionMove, found bool, manifest *MoveManifest,
+	digest, controller string, open MovePartReader,
+) (bool, *MovePreparedReceipt, error) {
+	if found && prior.Phase == store.MoveAbortUnverified {
+		var err error
+		found, err = s.verifyPendingAbort(ctx, prior)
+		if err != nil {
+			return found, nil, err
+		}
+	}
+	if found {
+		if prior.Role != store.MoveRoleTarget {
+			return found, nil, ErrMoveConflict
+		}
+		if prior.Phase == store.MoveAborted {
+			return found, nil, ErrMoveAborted
+		}
+		if prior.Attempt == manifest.Attempt {
+			receipt, err := s.replayMovePrepare(ctx, prior, manifest.Parts, digest, controller, open)
+			return found, receipt, err
+		}
+		if prior.Phase != store.MovePreparing || prior.ErrorCode == "" || manifest.Attempt != prior.Attempt+1 ||
+			prior.SourceComputerID != manifest.Source.ComputerID || prior.SourceSessionID != manifest.Source.SessionID ||
+			prior.TargetComputerID != manifest.Target.ComputerID || prior.Generation != manifest.Generation {
+			return found, nil, ErrMoveConflict
+		}
+	} else if manifest.Attempt != 1 {
+		return found, nil, ErrMoveConflict
+	}
+	return found, nil, nil
+}
+
+func (s *MoveService) replayMovePrepare(
+	ctx context.Context, prior *store.SessionMove, parts []MovePart, digest, controller string, open MovePartReader,
+) (*MovePreparedReceipt, error) {
+	if prior.PayloadDigest != digest {
+		return nil, ErrMoveConflict
+	}
+	if prior.Phase == store.MovePrepared || prior.Phase == store.MoveActive {
+		var receipt MovePreparedReceipt
+		if err := decodePreparedReceipt(prior, &receipt); err != nil {
+			return nil, err
+		}
+		for _, part := range parts {
+			if err := verifyMovePart(ctx, open, part, io.Discard); err != nil {
+				return nil, err
+			}
+		}
+		return &receipt, s.touchMoveController(ctx, prior, controller)
+	}
+	if prior.ErrorCode != "" {
+		failure := &MoveError{Code: prior.ErrorCode}
+		if prior.ErrorMessage != "" {
+			failure.Cause = errors.New(prior.ErrorMessage)
+		}
+		return nil, failure
+	}
+	return nil, ErrMovePrepareInterrupted
+}
+
 func decodePreparedReceipt(row *store.SessionMove, receipt *MovePreparedReceipt) error {
 	return json.Unmarshal([]byte(row.PreparedReceiptJSON), receipt)
 }
 
-func (s *MoveService) checkMovePrepare(ctx context.Context, manifest MoveManifest) (worktree.Workspace, string, error) {
+func (s *MoveService) checkMovePrepare(
+	ctx context.Context, manifest *MoveManifest,
+) (worktree.Workspace, string, error) {
 	if err := s.checkTargetAvailable(ctx); err != nil {
 		return worktree.Workspace{}, "", err
 	}
@@ -340,24 +367,29 @@ func (s *MoveService) checkMovePrepare(ctx context.Context, manifest MoveManifes
 	return ws, key, err
 }
 
-func (s *MoveService) validateMoveManifest(m MoveManifest) error {
+func (s *MoveService) validateMoveManifest(m *MoveManifest) error {
 	if _, err := remoteproto.MoveProtocol(m.Protocol); err != nil {
 		return err
 	}
 	if !validMoveID(m.MoveID) || m.Attempt < 1 || m.Attempt > maxMoveAttempts || m.Generation < 1 ||
-		m.AccountID == "" || m.Source.ComputerID == "" || m.Target.ComputerID == "" || m.Source.ComputerID == m.Target.ComputerID ||
+		m.AccountID == "" || m.Source.ComputerID == "" || m.Target.ComputerID == "" ||
+		m.Source.ComputerID == m.Target.ComputerID ||
 		m.Source.SessionID == "" || m.Target.ProfileID == "" || m.SourceSigningKID == "" || m.Session.AgentName == "" ||
 		m.ChainRoot.ComputerID == "" || m.ChainRoot.SessionID == "" || len(m.Parts) < 2 ||
-		m.Parts[0].Name != moveBundlePart || m.Parts[1].Name != "transcript" {
+		m.Parts[0].Name != moveBundlePartName || m.Parts[1].Name != "transcript" {
 		return ErrMoveConflict
 	}
 	policy, err := MovePolicyDigest(m.Session)
 	if err != nil || policy != m.PolicyDigest {
 		return errors.Join(moveError("move_policy_unsupported"), err)
 	}
+	return s.validateMoveParts(m.Parts)
+}
+
+func (s *MoveService) validateMoveParts(parts []MovePart) error {
 	remaining := s.options.MaxTranscriptBytes
-	seen := make(map[string]bool, len(m.Parts))
-	for i, part := range m.Parts {
+	seen := make(map[string]bool, len(parts))
+	for i, part := range parts {
 		digest, err := hex.DecodeString(part.SHA256)
 		if err != nil || len(digest) != sha256.Size || part.Bytes < 0 || seen[part.Name] {
 			return ErrMoveConflict

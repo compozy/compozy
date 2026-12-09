@@ -6,12 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/compozy/compozy/internal/remoteproto"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/remoteproto"
 
 	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
@@ -135,6 +136,10 @@ func newSessionMoveToComputerCommand(deps commandDeps) *cobra.Command {
 		newComputerMoveConfirmCommand(deps),
 		newComputerMoveDismissCommand(deps),
 	)
+	configureProfileIndependentFlag(cmd, "this command selects the destination profile with --target-profile")
+	for _, child := range cmd.Commands() {
+		configureProfileIndependentFlag(child, "this command operates on a move across profiles")
+	}
 	return cmd
 }
 
@@ -445,7 +450,7 @@ func newComputerMoveCancelCommand(deps commandDeps) *cobra.Command {
 				cmd,
 				outputBundle{
 					jsonValue: result,
-					human:     func() (string, error) { return "Move cancelled. The session stays on its source computer.", nil },
+					human:     func() (string, error) { return "Move canceled. The session stays on its source computer.", nil },
 				},
 			)
 		},

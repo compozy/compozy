@@ -60,6 +60,11 @@ func (s *MoveService) reconcile(ctx context.Context, boot, verifyKeys bool) erro
 	if err != nil {
 		return errors.Join(result, err)
 	}
+	return errors.Join(result, s.reconcileMoveEffects(ctx, effects, boot), s.sweepMovedCheckouts(ctx))
+}
+
+func (s *MoveService) reconcileMoveEffects(ctx context.Context, effects []store.SessionMove, boot bool) error {
+	var result error
 	for i := range effects {
 		move := &effects[i]
 		if _, err := remoteproto.MoveProtocol(move.Protocol); err != nil {
@@ -80,7 +85,7 @@ func (s *MoveService) reconcile(ctx context.Context, boot, verifyKeys bool) erro
 			result = errors.Join(result, err)
 		}
 	}
-	return errors.Join(result, s.sweepMovedCheckouts(ctx))
+	return result
 }
 
 func (s *MoveService) recoverOpenMove(ctx context.Context, move *store.SessionMove, boot, verifyKeys bool) error {
@@ -162,7 +167,7 @@ func (s *MoveService) recoverPreparingTarget(ctx context.Context, id string) err
 	if err != nil {
 		return err
 	}
-	return s.failMovePrepare(ctx, &row, boundTargetWorkspace(manifest), "move_prepare_interrupted")
+	return s.failMovePrepare(ctx, &row, boundTargetWorkspace(&manifest), "move_prepare_interrupted")
 }
 
 func (s *MoveService) recoverPendingAbort(ctx context.Context, id string) error {

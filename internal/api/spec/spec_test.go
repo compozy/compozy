@@ -7774,32 +7774,37 @@ func addSessionComputerMoveSchemas(t *testing.T, baseline, components map[string
 		component string
 		signature []string
 		fields    []string
+		size      int
 	}{
-		{"RuntimeIdentityPayload", []string{"daemon", "schema_version"}, []string{"capabilities"}},
+		{"RuntimeIdentityPayload", []string{"daemon", "schema_version"}, []string{"capabilities"}, 2},
 		{
 			"SessionPayload",
 			[]string{"agent_name", "attachable", "runtime", "state"},
 			[]string{"computer_move", "computer_move_request"},
+			0,
 		},
 		{
 			"SessionDerivationPayload",
-			[]string{"kind", "source_session_id", "seed", "first_prompt"},
+			[]string{"kind", "source_session_id", "seed", "first_prompt", "inherited_message_count"},
 			[]string{"copy_omitted_count", "forked_from_moved"},
+			0,
 		},
 		{
 			"SessionDerivePreviewResponse",
 			[]string{"cut", "message_count", "native_fork_possible", "source_message_count"},
 			[]string{"branch", "code_source", "forked_from_moved", "move_note", "uncommitted_unavailable"},
+			0,
 		},
 		{
 			"SessionDerivedPayload",
 			[]string{"child_session_id", "first_prompt", "replayed", "source_session_id"},
 			[]string{"branch", "code_source", "forked_from_moved", "uncommitted_unavailable"},
+			0,
 		},
 	}
 	for _, target := range targets {
 		source := components[target.component].(map[string]any)["properties"].(map[string]any)
-		if addSchemaPropertiesBySignature(baseline, target.signature, 0, target.fields, source, components) == 0 {
+		if addSchemaPropertiesBySignature(baseline, target.signature, target.size, target.fields, source, components) == 0 {
 			t.Fatalf("approved %s %v: no historical schemas found", target.component, target.fields)
 		}
 	}

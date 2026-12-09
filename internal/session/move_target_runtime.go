@@ -106,19 +106,7 @@ func (s *MoveService) resolveMoveRuntime(
 	}
 	if model == nil && requested.Model != provider.Models.Default &&
 		(requested.Provider != resolved.Provider || requested.Model != resolved.Model) {
-		models, err := s.manager.listLiveProviderModels(ctx, requested.Provider, requested.Model,
-			modelCatalogExecutionContext(target.ProfileID, target.WorkspaceID))
-		if err != nil {
-			return checkAuth(fallback)
-		}
-		available := false
-		for _, candidate := range models {
-			if candidate.ModelID == requested.Model {
-				available = true
-				break
-			}
-		}
-		if !available {
+		if !s.hasMoveRuntimeModel(ctx, target, requested) {
 			return checkAuth(fallback)
 		}
 	}
@@ -130,4 +118,18 @@ func (s *MoveService) resolveMoveRuntime(
 		requested.Speed = resolved.SpeedValue()
 	}
 	return checkAuth(requested)
+}
+
+func (s *MoveService) hasMoveRuntimeModel(ctx context.Context, target MoveTarget, requested MoveRuntime) bool {
+	models, err := s.manager.listLiveProviderModels(ctx, requested.Provider, requested.Model,
+		modelCatalogExecutionContext(target.ProfileID, target.WorkspaceID))
+	if err != nil {
+		return false
+	}
+	for _, candidate := range models {
+		if candidate.ModelID == requested.Model {
+			return true
+		}
+	}
+	return false
 }

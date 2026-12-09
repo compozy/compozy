@@ -233,7 +233,7 @@ func (s *Service) runSelectedExitCommit(
 	if strings.TrimSpace(message) == "" {
 		message = fmt.Sprintf("Update %d files", len(scope.IncludePaths))
 	}
-	args := append([]string{gitLiteralPathspecs, ExitPhaseCommit, "--only", "-m", message, "--"}, scope.IncludePaths...)
+	args := append([]string{gitLiteralPathspecs, gitCommit, "--only", "-m", message, "--"}, scope.IncludePaths...)
 	stdout, stderr, err := s.runExitCommitArgs(ctx, operation, action, item.Path, args...)
 	if err != nil {
 		step.Output = exitCommandOutput(stdout, stderr, err)

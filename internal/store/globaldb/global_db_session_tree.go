@@ -93,7 +93,7 @@ func (g *SessionRepo) archiveSessionTree(
 			return e
 		}
 		now := store.FormatTimestamp(g.now())
-		if e = setSessionFamilyArchive(ctx, sqlcgen.New(exec), workspaceID, sessionID, encoded, now, true); e != nil {
+		if e := setSessionFamilyArchive(ctx, sqlcgen.New(exec), workspaceID, sessionID, encoded, now, true); e != nil {
 			return e
 		}
 		if result.Root, e = sessionInWorkspace(ctx, exec, workspaceID, sessionID); e != nil {

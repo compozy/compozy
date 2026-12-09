@@ -99,7 +99,26 @@ func (p *Peer) Dispatch(
 	if p == nil || p.Service == nil {
 		return nil, refusal("move_target_not_admitting", "The computer is not ready for session moves.")
 	}
+	switch operation {
+	case "chain-location", peerJournal, "list-open":
+		return p.readMove(ctx, operation, id)
+	}
 	local := p.Identity()
+	if local.AccountID == "" || local.ComputerID == "" {
+		return nil, refusal("move_requires_linked_computer", "Link this computer to move sessions here.")
+	}
+	if !grant.Local && grant.AccountID != local.AccountID {
+		return nil, refusal("move_scope_missing", "The controller belongs to another account.")
+	}
+	switch operation {
+	case "inspect", "admit", "reconfirm", peerDismiss, "export", "progress", "decide", "complete":
+		return p.dispatchMoveSource(ctx, operation, id, local, grant, body)
+	default:
+		return p.dispatchMoveTarget(ctx, operation, id, local, body)
+	}
+}
+
+func (p *Peer) readMove(ctx context.Context, operation, id string) (any, error) {
 	switch operation {
 	case "chain-location":
 		return p.chainLocation(ctx, id)
@@ -108,24 +127,24 @@ func (p *Peer) Dispatch(
 		if err != nil {
 			return nil, err
 		}
-		return journalView(row), nil
+		return journalView(&row), nil
 	case "list-open":
 		rows, err := p.Service.ListPeerMoves(ctx)
 		if err != nil {
 			return nil, err
 		}
 		result := make([]Journal, 0, len(rows))
-		for _, row := range rows {
-			result = append(result, journalView(row))
+		for i := range rows {
+			result = append(result, journalView(&rows[i]))
 		}
 		return result, nil
 	}
-	if local.AccountID == "" || local.ComputerID == "" {
-		return nil, refusal("move_requires_linked_computer", "Link this computer to move sessions here.")
-	}
-	if !grant.Local && grant.AccountID != local.AccountID {
-		return nil, refusal("move_scope_missing", "The controller belongs to another account.")
-	}
+	return nil, session.ErrMoveNotFound
+}
+
+func (p *Peer) dispatchMoveSource(
+	ctx context.Context, operation, id string, local Identity, grant session.MoveGrant, body io.Reader,
+) (any, error) {
 	switch operation {
 	case "inspect":
 		in, err := decodePeer[InspectRequest](body)
@@ -142,17 +161,6 @@ func (p *Peer) Dispatch(
 			local.AccountID,
 		)
 		return Inspection{MoveSourceInspection: inspection, SigningKID: kid}, err
-	case "check-target":
-		in, err := decodePeer[CheckTargetRequest](body)
-		if err != nil {
-			return nil, err
-		}
-		if in.Target.ComputerID != local.ComputerID || in.AccountID != local.AccountID {
-			return nil, session.ErrMoveConflict
-		}
-		return p.Service.CheckTarget(ctx, in.MoveTargetCheck)
-	case "add-project":
-		return p.addProject(ctx, body)
 	case "admit":
 		in, err := decodePeer[AdmitRequest](body)
 		if err != nil {
@@ -163,7 +171,7 @@ func (p *Peer) Dispatch(
 		}
 		row, err := p.Service.Admit(ctx, session.MoveAdmitInput{MoveID: id, AccountID: local.AccountID,
 			ControllerID: in.ControllerID, Source: in.Source, Admission: in.Admission, Grant: grant})
-		return journalView(row), err
+		return journalView(&row), err
 	case "reconfirm":
 		in, err := decodePeer[ReconfirmRequest](body)
 		if err != nil {
@@ -173,7 +181,7 @@ func (p *Peer) Dispatch(
 		if err != nil {
 			return nil, err
 		}
-		return journalView(row), nil
+		return journalView(&row), nil
 	case peerDismiss:
 		in, err := decodePeer[DismissRequest](body)
 		if err != nil {
@@ -210,15 +218,6 @@ func (p *Peer) Dispatch(
 		}
 		signed, err := remoteproto.ReadMoveDecisionHint(token)
 		return DecisionResponse{Decision: signed.Decision, KID: signed.Kid, Token: token}, err
-	case "activate", decisionAbort:
-		in, err := decodePeer[DecisionDelivery](body)
-		if err != nil {
-			return nil, err
-		}
-		if operation == "activate" {
-			return p.Service.Activate(ctx, id, in.Token, in.ControllerID)
-		}
-		return struct{}{}, p.Service.Abort(ctx, id, in.Token, in.ControllerID, local.ComputerID, local.AccountID)
 	case "complete":
 		in, err := decodePeer[CompleteRequest](body)
 		if err != nil {
@@ -228,6 +227,35 @@ func (p *Peer) Dispatch(
 			return nil, session.ErrMoveConflict
 		}
 		return struct{}{}, p.Service.Complete(ctx, in.MoveActivationReceipt, in.ControllerID)
+	default:
+		return nil, session.ErrMoveNotFound
+	}
+}
+
+func (p *Peer) dispatchMoveTarget(
+	ctx context.Context, operation, id string, local Identity, body io.Reader,
+) (any, error) {
+	switch operation {
+	case "check-target":
+		in, err := decodePeer[CheckTargetRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		if in.Target.ComputerID != local.ComputerID || in.AccountID != local.AccountID {
+			return nil, session.ErrMoveConflict
+		}
+		return p.Service.CheckTarget(ctx, &in.MoveTargetCheck)
+	case "add-project":
+		return p.addProject(ctx, body)
+	case "activate", decisionAbort:
+		in, err := decodePeer[DecisionDelivery](body)
+		if err != nil {
+			return nil, err
+		}
+		if operation == "activate" {
+			return p.Service.Activate(ctx, id, in.Token, in.ControllerID)
+		}
+		return struct{}{}, p.Service.Abort(ctx, id, in.Token, in.ControllerID, local.ComputerID, local.AccountID)
 	default:
 		return nil, session.ErrMoveNotFound
 	}

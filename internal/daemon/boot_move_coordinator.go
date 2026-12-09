@@ -65,5 +65,6 @@ func (d *Daemon) bootMoveCoordinator(ctx context.Context, state *bootState, clea
 			}
 		})
 	state.moveCoordinator = coordinator
+	state.deps.MoveCoordinator = coordinator
 	cleanup.add(func(context.Context) error { coordinator.Close(); return nil })
 }

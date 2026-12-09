@@ -167,7 +167,7 @@ func checkMoveOperation(move *store.SessionMove, operation moveOperation) error 
 	case store.MoveFreezing, store.MoveExporting:
 		return moveInProgress(move)
 	case store.MoveAborted:
-		if operation == moveMonitorWake && move.RuntimeResume == ChecksPending {
+		if operation == moveMonitorWake && move.RuntimeResume == store.MovePending {
 			return moveInProgress(move)
 		}
 	}
@@ -262,7 +262,8 @@ func MoveErrorCode(err error) string {
 	}
 	for _, refusal := range []error{
 		worktree.ErrMoveNotGit, worktree.ErrMoveNoOrigin, worktree.ErrMoveDetachedHead, worktree.ErrMoveShallowRepository,
-		worktree.ErrMoveLFSUnpushed, worktree.ErrMoveCaptureUnstable, worktree.ErrMoveBundlePrerequisiteMissing, worktree.ErrMoveBranchRace,
+		worktree.ErrMoveLFSUnpushed, worktree.ErrMoveCaptureUnstable,
+		worktree.ErrMoveBundlePrerequisiteMissing, worktree.ErrMoveBranchRace,
 	} {
 		if errors.Is(err, refusal) {
 			return refusal.Error()
