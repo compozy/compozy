@@ -82,6 +82,11 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/paths/~1api~1settings~1automation", []string{"inherited_timezone", "timezone_inherited"}},
 	{"#/components/schemas/SettingsAutomationRuntimePayload", []string{"inherited_timezone"}},
 	{"#/components/schemas/SettingsAutomationConfigPayload", []string{"timezone_inherited"}},
+	// #2192: source replacement and profile provider detail are optional additions.
+	{"#/components/schemas/ContinueSessionRequest", []string{"replace_source"}},
+	{"#/components/schemas/SessionDerivationPayload", []string{"replace_source"}},
+	{"#/components/schemas/SessionPayload", []string{"replaced_by_session_id", "supports_source_replacement"}},
+	{"#/components/schemas/WorkspaceDetailPayload", []string{"profile_providers", "profile_providers_unavailable"}},
 	// Session catalog stream notifications carry the permission request they announce.
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 }

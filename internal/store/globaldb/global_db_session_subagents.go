@@ -43,7 +43,7 @@ func (g *SessionRepo) ReserveSubagent(
 		key := sqlcgen.GetSubagentByKeyParams{ParentSessionID: row.ParentSessionID, IdempotencyKey: row.IdempotencyKey}
 		existing, e := q.GetSubagentByKey(ctx, key)
 		if errors.Is(e, sql.ErrNoRows) {
-			if e = guardSessionReplacement(ctx, q, row.ParentSessionID, false); e != nil {
+			if e := guardSessionReplacement(ctx, q, row.ParentSessionID, false); e != nil {
 				return e
 			}
 			if _, e = q.ReserveSubagent(ctx, subagentInsertParams(row)); e != nil {
@@ -385,7 +385,7 @@ func (g *SessionRepo) ResumeNativeSubagent(
 		if e != nil {
 			return e
 		}
-		if e = guardSessionReplacement(ctx, q, existing.ParentSessionID, false); e != nil {
+		if e := guardSessionReplacement(ctx, q, existing.ParentSessionID, false); e != nil {
 			return e
 		}
 		n, e := q.ResumeNativeSubagent(ctx, sqlcgen.ResumeNativeSubagentParams{

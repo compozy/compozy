@@ -80,7 +80,10 @@ func insertReplyWatchTx(
 	return validateReplyWatchReplay(row, w)
 }
 
-func validateReplyWatchReplay(row sqlcgen.SessionPromptReplyWatch, w store.ReplyWatchRegistration) (store.ReplyWatch, error) {
+func validateReplyWatchReplay(
+	row sqlcgen.SessionPromptReplyWatch,
+	w store.ReplyWatchRegistration,
+) (store.ReplyWatch, error) {
 	if row.SenderSessionID != w.SenderSessionID || row.WorkspaceID != w.WorkspaceID ||
 		row.AdmissionID != w.AdmissionID ||
 		row.Hop != int64(w.Hop) {

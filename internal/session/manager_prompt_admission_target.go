@@ -92,7 +92,12 @@ func (m *Manager) checkPromptAdmissionTarget(ctx context.Context, id string, tar
 		return err
 	}
 	if target.session == nil {
-		return m.rejectDeadSessionAttachment(ctx, id, &target.meta)
+		if err := m.rejectDeadSessionAttachment(ctx, id, &target.meta); err != nil {
+			return err
+		}
+	}
+	if m.promptAdmissionStore == nil {
+		return errPromptAdmissionStoreUnavailable
 	}
 	return nil
 }

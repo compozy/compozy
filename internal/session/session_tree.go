@@ -265,6 +265,13 @@ func (m *Manager) deleteWithChildren(
 	if err != nil {
 		return nil, err
 	}
+	return deleteSessionTreeMembers(ctx, treeStore, workspaceID, sessionID, deleteOne)
+}
+
+func deleteSessionTreeMembers(
+	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, sessionID string,
+	deleteOne func(context.Context, string) error,
+) ([]string, error) {
 	deleted := make([]string, 0)
 	for range maxDeleteTreePasses {
 		descendants, err := projectedSessionDescendants(ctx, treeStore, workspaceID, sessionID)

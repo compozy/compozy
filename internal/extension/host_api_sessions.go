@@ -50,7 +50,8 @@ func (h *HostAPIHandler) handleSessionsList(ctx context.Context, raw json.RawMes
 	}
 	result := make([]hostAPISessionSummary, 0, len(infos))
 	for _, info := range infos {
-		if info == nil || info.ReplacedBySessionID != "" || info.Type == session.SessionTypeTriage || hostAPISideFamily(info, byID) {
+		if info == nil || info.ReplacedBySessionID != "" || info.Type == session.SessionTypeTriage ||
+			hostAPISideFamily(info, byID) {
 			continue
 		}
 		info, err = h.hostAPISessionWithArchiveMetadata(ctx, info)

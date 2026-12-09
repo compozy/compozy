@@ -3683,7 +3683,8 @@ func TestGlobalDBRunMutationTransactionsShouldEnforceContract(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := db.DB().ExecContext(ctx, `INSERT INTO session_replacements VALUES ('task-source','task-successor')`); err != nil {
+		if _, err := db.DB().
+			ExecContext(ctx, `INSERT INTO session_replacements VALUES ('task-source','task-successor')`); err != nil {
 			t.Fatal(err)
 		}
 		taskRecord := taskRecordForTest("task-replacement-binding")
@@ -3705,21 +3706,31 @@ func TestGlobalDBRunMutationTransactionsShouldEnforceContract(t *testing.T) {
 		}
 		bind := func(id string) error {
 			return db.withTaskMutationTransactionForTest(ctx, "bind Task Run", func(tx *taskMutationTxStore) error {
-				_, err := tx.BindRunSession(ctx, taskpkg.NewRunSessionBindingMutation(claim.Run, claim.ClaimToken, id, "", now))
+				_, err := tx.BindRunSession(
+					ctx,
+					taskpkg.NewRunSessionBindingMutation(claim.Run, claim.ClaimToken, id, "", now),
+				)
 				return err
 			})
 		}
 		bindLease := func(id string) error {
-			return db.WithLeaseSettlementTransaction(ctx, "bind leased Task Run", func(tx taskpkg.LeaseSettlementMutationStore) error {
-				_, err := tx.BindLeasedRunSession(ctx, taskpkg.LeaseSessionBinding{
-					RunID: run.ID, ClaimToken: claim.ClaimToken, SessionID: id, Now: now,
-				})
-				return err
-			})
+			return db.WithLeaseSettlementTransaction(
+				ctx,
+				"bind leased Task Run",
+				func(tx taskpkg.LeaseSettlementMutationStore) error {
+					_, err := tx.BindLeasedRunSession(ctx, taskpkg.LeaseSessionBinding{
+						RunID: run.ID, ClaimToken: claim.ClaimToken, SessionID: id, Now: now,
+					})
+					return err
+				},
+			)
 		}
 		for _, bindSession := range []func(string) error{bind, bindLease} {
 			err := bindSession("task-source")
-			if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != "task-successor" {
+			if replaced, ok := errors.AsType[*store.SessionReplacedError](
+				err,
+			); !ok ||
+				replaced.SuccessorID != "task-successor" {
 				t.Fatalf("bind predecessor = %v, want current successor", err)
 			}
 		}

@@ -352,6 +352,39 @@ func TestGlobalDBUpdateSessionLineages(t *testing.T) {
 		}
 	})
 
+	// Invariant: the lineage transaction refuses either role of a replaced session and leaves the batch intact.
+	// Owner: session repository. Suite: TestGlobalDBUpdateSessionLineages.
+	t.Run("Should refuse a lineage batch that moves or targets a replaced source", func(t *testing.T) {
+		t.Parallel()
+		globalDB, workspaceID := setup(t)
+		ctx := t.Context()
+		register(t, globalDB, workspaceID, "sess-successor", nil)
+		if _, err := globalDB.DB().ExecContext(ctx,
+			"INSERT INTO session_replacements VALUES ('sess-source', 'sess-successor')"); err != nil {
+			t.Fatal(err)
+		}
+		adopt := func(id, parent string) store.SessionLineageUpdate {
+			return store.SessionLineageUpdate{SessionID: id, Lineage: store.SessionLineage{
+				ParentSessionID: parent, RootSessionID: parent, SpawnDepth: 1, Kind: store.LineageKindProvenance,
+			}}
+		}
+		for _, refused := range []store.SessionLineageUpdate{
+			adopt("sess-source", "sess-parent"),
+			adopt("sess-parent", "sess-source"),
+		} {
+			err := globalDB.UpdateSessionLineages(ctx, workspaceID, []store.SessionLineageUpdate{
+				adopt("sess-child", "sess-parent"), refused,
+			})
+			replacement, ok := errors.AsType[*store.SessionReplacedError](err)
+			if !ok || replacement.SuccessorID != "sess-successor" {
+				t.Fatalf("UpdateSessionLineages(%+v) = %v, want sess-successor", refused, err)
+			}
+			if child := lineageOf(t, globalDB, "sess-child"); child.ParentSessionID != "sess-source" {
+				t.Fatalf("lineage after refusal = %+v, want original parent", child)
+			}
+		}
+	})
+
 	t.Run("Should leave every row unchanged when one session is missing or invalid", func(t *testing.T) {
 		t.Parallel()
 
@@ -519,7 +552,12 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		replacement.IdempotencyKey = "idem-replace"
 		replacement.Outcome.ReplaceSource = true
 		registerReplacement := func() error {
-			return globalDB.RegisterDerivedSession(ctx, new(derivedInfo(replacement.ChildSessionID)), identity, replacement)
+			return globalDB.RegisterDerivedSession(
+				ctx,
+				new(derivedInfo(replacement.ChildSessionID)),
+				identity,
+				replacement,
+			)
 		}
 		// Invariant: each new-work writer and replacement exclude one another in commit order.
 		// Owner: durable session registration. Suite: TestGlobalDBSessionDerivationReceipts.
@@ -532,8 +570,13 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		}
 		record := monitor.Record{
 			Monitor: monitor.Monitor{
-				ID: "mon-replacement", SessionID: replacement.SourceSessionID, Kind: monitor.KindTimer,
-				Description: "Replacement fence", Status: monitor.StatusActive, CreatedAt: now, DeadlineAt: now.Add(time.Hour),
+				ID:          "mon-replacement",
+				SessionID:   replacement.SourceSessionID,
+				Kind:        monitor.KindTimer,
+				Description: "Replacement fence",
+				Status:      monitor.StatusActive,
+				CreatedAt:   now,
+				DeadlineAt:  now.Add(time.Hour),
 			},
 			ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID, Version: 1,
 		}
@@ -557,7 +600,14 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		reserved := reserveSubagent(t, globalDB, workspaceID, replacement.SourceSessionID, "subagent-before-replacement", now)
+		reserved := reserveSubagent(
+			t,
+			globalDB,
+			workspaceID,
+			replacement.SourceSessionID,
+			"subagent-before-replacement",
+			now,
+		)
 		expectBusy("children")
 		finalizeSubagent(t, globalDB, reserved.ID, now)
 
@@ -569,8 +619,10 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		watchRequest := func(key string) store.SessionPromptAdmissionRequest {
 			request := promptAdmissionRequest(workspaceID, target.ID, key, now)
 			request.FingerprintVersion = "session-prompt/v5"
-			request.Origin = json.RawMessage(`{"kind":"session","session_id":"sess-source","workspace_id":"` + workspaceID +
-				`","hop":1,"notify_on_complete":true}`)
+			request.Origin = json.RawMessage(
+				`{"kind":"session","session_id":"sess-source","workspace_id":"` + workspaceID +
+					`","hop":1,"notify_on_complete":true}`,
+			)
 			return request
 		}
 		previous := watchRequest("before-replacement")
@@ -578,13 +630,19 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 			t.Fatal(err)
 		}
 		expectBusy("replies")
-		if _, err := globalDB.AbandonReplyWatch(ctx, store.ReplyWatchID(target.ID, previous.MessageID), "send_failed"); err != nil {
+		if _, err := globalDB.AbandonReplyWatch(
+			ctx,
+			store.ReplyWatchID(target.ID, previous.MessageID),
+			"send_failed",
+		); err != nil {
 			t.Fatal(err)
 		}
 		owed := promptAdmissionRequest(workspaceID, replacement.SourceSessionID, "reply-owed", now)
 		owed.FingerprintVersion = "session-prompt/v5"
-		owed.Origin = json.RawMessage(`{"kind":"session","session_id":"sess-watch-target","workspace_id":"` + workspaceID +
-			`","hop":1,"notify_on_complete":true}`)
+		owed.Origin = json.RawMessage(
+			`{"kind":"session","session_id":"sess-watch-target","workspace_id":"` + workspaceID +
+				`","hop":1,"notify_on_complete":true}`,
+		)
 		if _, _, err := globalDB.ClaimSessionPromptAdmission(ctx, owed); err != nil {
 			t.Fatal(err)
 		}
@@ -594,7 +652,11 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 			t.Fatal(err)
 		}
 		expectBusy("reply_owed")
-		if _, err := globalDB.AbandonReplyWatch(ctx, store.ReplyWatchID(owed.SessionID, owed.MessageID), "send_failed"); err != nil {
+		if _, err := globalDB.AbandonReplyWatch(
+			ctx,
+			store.ReplyWatchID(owed.SessionID, owed.MessageID),
+			"send_failed",
+		); err != nil {
 			t.Fatal(err)
 		}
 		if err := registerReplacement(); err != nil {
@@ -602,14 +664,21 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		}
 		expectReplaced := func(err error) {
 			t.Helper()
-			if refused, ok := errors.AsType[*store.SessionReplacedError](err); !ok || refused.SuccessorID != replacement.ChildSessionID {
+			if refused, ok := errors.AsType[*store.SessionReplacedError](
+				err,
+			); !ok ||
+				refused.SuccessorID != replacement.ChildSessionID {
 				t.Fatalf("new work after replacement error = %v, want successor %s", err, replacement.ChildSessionID)
 			}
 		}
 		record.Monitor.ID, record.Monitor.Status = "mon-after-replacement", monitor.StatusActive
 		expectReplaced(globalDB.SaveMonitor(ctx, record))
 		expectReplaced(globalDB.RegisterSession(ctx, &spawn))
-		if receipt, created, err := globalDB.ReserveSubagent(ctx, reserved); err != nil || created || receipt.ID != reserved.ID {
+		if receipt, created, err := globalDB.ReserveSubagent(
+			ctx,
+			reserved,
+		); err != nil || created ||
+			receipt.ID != reserved.ID {
 			t.Fatalf("ReserveSubagent(replay) = %+v, %t, %v", receipt, created, err)
 		}
 		reserved.ID, reserved.IdempotencyKey = "subagent-after-replacement", "subagent-after-replacement"
@@ -617,14 +686,21 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		expectReplaced(err)
 		_, _, err = globalDB.ClaimSessionPromptAdmission(ctx, watchRequest("after-replacement"))
 		expectReplaced(err)
-		if receipt, found, err := globalDB.ReplaySessionPromptAdmission(ctx, previous); err != nil || !found || receipt.ID != previous.ID {
+		if receipt, found, err := globalDB.ReplaySessionPromptAdmission(
+			ctx,
+			previous,
+		); err != nil || !found ||
+			receipt.ID != previous.ID {
 			t.Fatalf("ReplaySessionPromptAdmission(existing) = %+v, %t, %v", receipt, found, err)
 		}
 		if err := globalDB.DeleteSession(ctx, target.ID); err != nil {
 			t.Fatal(err)
 		}
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
-		list, err := globalDB.ListSessions(ctx, SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID, ExcludeReplaced: true})
+		list, err := globalDB.ListSessions(
+			ctx,
+			SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID, ExcludeReplaced: true},
+		)
 		if err != nil || len(list) != 1 || list[0].ID != replacement.ChildSessionID || list[0].PinnedAt == nil {
 			t.Fatalf("ListSessions(after replacement) = %+v, %v, want only the pinned replacement", list, err)
 		}
@@ -640,10 +716,24 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		loser := replacement
 		loser.IdempotencyKey = "idem-racing-replacement"
 		loser.ChildSessionID = "sess-loser"
-		if err := globalDB.RegisterDerivedSession(ctx, new(derivedInfo(loser.ChildSessionID)), identity, loser); !errors.Is(err, store.ErrSessionNotReplaceable) {
+		if err := globalDB.RegisterDerivedSession(
+			ctx,
+			new(derivedInfo(loser.ChildSessionID)),
+			identity,
+			loser,
+		); !errors.Is(
+			err,
+			store.ErrSessionNotReplaceable,
+		) {
 			t.Fatalf("RegisterDerivedSession(second replacement) error = %v, want ErrSessionNotReplaceable", err)
 		}
-		if _, found, err := globalDB.SessionDerivationReceipt(ctx, workspaceID, loser.IdempotencyKey, store.DefaultProfileID); err != nil || found {
+		if _, found, err := globalDB.SessionDerivationReceipt(
+			ctx,
+			workspaceID,
+			loser.IdempotencyKey,
+			store.DefaultProfileID,
+		); err != nil ||
+			found {
 			t.Fatalf("losing replacement receipt = %t, %v, want no receipt", found, err)
 		}
 		inventory, err := globalDB.ListSessions(ctx, SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID})
@@ -662,20 +752,30 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		}
 		for _, id := range []string{replacement.SourceSessionID, replacement.ChildSessionID} {
 			err := globalDB.DeleteSession(ctx, id)
-			if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != current.ChildSessionID {
+			if replaced, ok := errors.AsType[*store.SessionReplacedError](
+				err,
+			); !ok ||
+				replaced.SuccessorID != current.ChildSessionID {
 				t.Fatalf("DeleteSession(%s) = %v, want refusal naming %s", id, err, current.ChildSessionID)
 			}
 		}
 		if err := globalDB.DeleteSession(ctx, current.ChildSessionID); err != nil {
 			t.Fatal(err)
 		}
-		if restored, err := globalDB.CurrentSessionReplacement(ctx, replacement.SourceSessionID); err != nil || restored != replacement.ChildSessionID {
+		if restored, err := globalDB.CurrentSessionReplacement(
+			ctx,
+			replacement.SourceSessionID,
+		); err != nil ||
+			restored != replacement.ChildSessionID {
 			t.Fatalf("successor after deleting current = %q, %v, want %s", restored, err, replacement.ChildSessionID)
 		}
 		if err := globalDB.DeleteSession(ctx, replacement.ChildSessionID); err != nil {
 			t.Fatal(err)
 		}
-		list, err = globalDB.ListSessions(ctx, SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID, ExcludeReplaced: true})
+		list, err = globalDB.ListSessions(
+			ctx,
+			SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID, ExcludeReplaced: true},
+		)
 		if err != nil || len(list) != 1 || list[0].ID != replacement.SourceSessionID || list[0].PinnedAt == nil {
 			t.Fatalf("ListSessions(after delete) = %+v, %v, want the source at its pin", list, err)
 		}

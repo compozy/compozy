@@ -26,6 +26,62 @@ import (
 func TestGlobalDBSessionLineageMigration(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: existing sessions remain visible after the replacement migration and reopen.
+	// Owner: global migration. Suite: TestGlobalDBSessionLineageMigration.
+	t.Run("Should keep pre-replacement sessions visible after upgrade and reopen", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00237_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		priorOpen := true
+		t.Cleanup(func() {
+			if priorOpen {
+				if err := prior.Close(); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		at := "2026-12-01T12:00:00Z"
+		if _, err := prior.ExecContext(ctx, `INSERT INTO sessions
+			(id, profile_id, name, agent_name, workspace_id, scope, state, created_at, updated_at)
+			VALUES ('retained', ?, 'Saved session', 'agent', '', 'global', 'stopped', ?, ?)`,
+			store.DefaultProfileID, at, at); err != nil {
+			t.Fatal(err)
+		}
+		telemetry, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bindErr := bindTelemetryDestination(ctx, prior, telemetry.DB())
+		if err := errors.Join(bindErr, telemetry.Close(context.WithoutCancel(ctx))); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		priorOpen = false
+		for range 2 {
+			db, err := openGlobalMigrationUpgrade(t, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, readErr := db.ListSessions(ctx, store.SessionListQuery{
+				ID: "retained", ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+			})
+			replacement, replaceErr := db.SessionReplacement(ctx, "retained")
+			closeErr := db.Close(context.WithoutCancel(ctx))
+			if err := errors.Join(readErr, replaceErr, closeErr); err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || rows[0].ID != "retained" || replacement != "" {
+				t.Fatalf("upgraded list = %+v, replacement = %q", rows, replacement)
+			}
+		}
+	})
+
 	t.Run("Should backfill lineage kinds and preserve them across reopen", func(t *testing.T) {
 		t.Parallel()
 

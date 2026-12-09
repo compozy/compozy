@@ -239,7 +239,8 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 			registerSubagentSession(t, db, workspace, "worker", origin, "worker", now)
 			registerSubagentSession(t, db, workspace, "successor", origin, "worker", now)
 			execArchiveStoppedFixture(ctx, t, db, `UPDATE sessions SET lineage_kind='continue' WHERE id='successor'`)
-			if _, err := db.DB().ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, 'successor')`, origin); err != nil {
+			if _, err := db.DB().
+				ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, 'successor')`, origin); err != nil {
 				t.Fatal(err)
 			}
 			selected, err := db.ListArchiveStoppedMembers(ctx, store.ArchiveStoppedQuery{
@@ -252,7 +253,8 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 			for _, member := range selected {
 				associated[member.SessionID] = member.RootID
 			}
-			if associated[origin] != "" || associated["worker"] != archiveRoot || associated["successor"] != archiveRoot {
+			if associated[origin] != "" || associated["worker"] != archiveRoot ||
+				associated["successor"] != archiveRoot {
 				t.Fatalf("Archive stopped membership = %v, want worker and successor under %s", associated, archiveRoot)
 			}
 			// The preview and commit consume the same projected membership.
@@ -269,7 +271,11 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.EqualFunc(preview, archived.Descendants, func(a, b store.SessionInfo) bool { return a.ID == b.ID }) {
+			if !slices.EqualFunc(
+				preview,
+				archived.Descendants,
+				func(a, b store.SessionInfo) bool { return a.ID == b.ID },
+			) {
 				t.Fatalf("preview ids differ from the archive: %+v vs %+v", preview, archived.Descendants)
 			}
 			for _, member := range []string{"worker", "successor"} {

@@ -120,6 +120,13 @@ commands:
     Try to delete an attachment from the predecessor. Confirm the same bytes remain available.
 25. Try a switch while another session waits for a reply from this session. Confirm Continue asks you to
     wait for this session to answer.
+26. Stop a worker, then switch its parent twice. Resume the worker. Confirm the next switch refuses
+    to replace the current session while the worker is running. Stop the worker and retry the switch.
+27. Try to adopt a session under a replaced source. Try to move or detach the replaced source.
+    Confirm each refusal names the current successor and the lineage stays intact.
+28. Continue a conversation without replacing the source, then switch the continued session's agent.
+    Open **Earlier conversation**. Confirm messages from both predecessors appear in chronological order.
+    Repeat with a Fork in place of the plain Continue.
 
 Automated evidence for replacement: `manager_derive_test.go`, `global_db_session_lineage_test.go`,
 `global_db_session_index_test.go`, `global_db_session_archive_stopped_test.go`, `later_test.go`,

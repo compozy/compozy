@@ -55,7 +55,10 @@ func TestManagerLaterLifecycle(t *testing.T) {
 				Kind: "session", SessionID: replacement.Child.ID, WorkspaceID: h.workspaceID, Hop: 1,
 			},
 		})
-		if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != replacement.Child.ID {
+		if replaced, ok := errors.AsType[*store.SessionReplacedError](
+			err,
+		); !ok ||
+			replaced.SuccessorID != replacement.Child.ID {
 			t.Fatalf("SendPrompt(new message) error = %v, want successor %s", err, replacement.Child.ID)
 		}
 	})
@@ -87,7 +90,10 @@ func TestManagerLaterLifecycle(t *testing.T) {
 		h.manager.SetLaterProcessReleaser(releaser)
 		request := LaterRequest{Reason: "Waiting"}
 		_, err = h.manager.MoveToLater(ctx, h.workspaceID, source.ID, request)
-		if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != replacement.Child.ID {
+		if replaced, ok := errors.AsType[*store.SessionReplacedError](
+			err,
+		); !ok ||
+			replaced.SuccessorID != replacement.Child.ID {
 			t.Fatalf("MoveToLater(predecessor) error = %v", err)
 		}
 		status, err := h.manager.Status(ctx, worker.ID)

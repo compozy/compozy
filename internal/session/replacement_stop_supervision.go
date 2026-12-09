@@ -99,11 +99,12 @@ func (m *Manager) retryReplacementStop(
 		return
 	}
 	state := "stop_failed"
-	if m.hasPendingStopSettlement(edge.SourceID) || errors.Is(err, ErrRecoveryPersistence) {
+	switch {
+	case m.hasPendingStopSettlement(edge.SourceID) || errors.Is(err, ErrRecoveryPersistence):
 		state = "persistence_pending"
-	} else if errors.Is(err, ErrStopVerificationFailed) {
+	case errors.Is(err, ErrStopVerificationFailed):
 		state = "exit_unverified"
-	} else if m.classifyRecoveredStopError(ctx, edge.SourceID, err) == nil {
+	case m.classifyRecoveredStopError(ctx, edge.SourceID, err) == nil:
 		state = "exit_verified"
 	}
 	if retry.state != state {

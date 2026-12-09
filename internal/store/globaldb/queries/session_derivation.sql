@@ -63,6 +63,21 @@ WHERE source.session_id = sqlc.arg(source_id);
 SELECT source_session_id, child_session_id FROM session_replacements;
 
 -- name: SessionReplacementBlockingWork :one
+WITH RECURSIVE family_parents(id) AS (
+  SELECT CAST(sqlc.arg(source_id) AS TEXT) AS id
+  UNION
+  SELECT edge.source_session_id AS id
+  FROM family_parents JOIN session_replacements AS edge ON edge.child_session_id = family_parents.id
+), family_children(id) AS (
+  SELECT child.id AS id FROM family_parents
+  JOIN sessions AS parent ON parent.id = family_parents.id
+  JOIN sessions AS child ON child.parent_session_id = parent.id
+  WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
+    AND child.lineage_kind NOT IN ('continue','fork')
+  UNION
+  SELECT edge.child_session_id AS id
+  FROM family_children JOIN session_replacements AS edge ON edge.source_session_id = family_children.id
+)
 SELECT CAST(CASE
   WHEN EXISTS (SELECT 1 FROM session_monitors WHERE session_monitors.session_id = sqlc.arg(source_id)
     AND status IN ('active', 'delivering')) THEN 'monitors'
@@ -74,10 +89,11 @@ SELECT CAST(CASE
     WHERE sender_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'replies'
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
     WHERE target_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'reply_owed'
-  WHEN EXISTS (SELECT 1 FROM sessions WHERE parent_session_id = sqlc.arg(source_id)
-    AND lineage_kind NOT IN ('continue','fork') AND state IN ('starting','active','stopping'))
-   OR EXISTS (SELECT 1 FROM session_subagents WHERE session_subagents.parent_session_id = sqlc.arg(source_id)
-    AND status IN ('queued','running','waiting')) THEN 'children'
+  WHEN EXISTS (SELECT 1 FROM family_children JOIN sessions AS child ON child.id = family_children.id
+    WHERE child.state IN ('starting','active','stopping'))
+   OR EXISTS (SELECT 1 FROM family_parents
+    JOIN session_subagents AS subagent ON subagent.parent_session_id = family_parents.id
+    WHERE subagent.status IN ('queued','running','waiting')) THEN 'children'
   ELSE '' END AS TEXT) AS blocking_work;
 
 -- name: GetCurrentSessionReplacement :one

@@ -21,12 +21,14 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
+const successorSessionIDKey = "successor_session_id"
+
 func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	message = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(message))
 	payload := contract.ErrorPayload{Error: message}
 	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
 		payload.Code = "session_replaced"
-		payload.Details = map[string]string{"successor_session_id": replaced.SuccessorID}
+		payload.Details = map[string]string{successorSessionIDKey: replaced.SuccessorID}
 		return payload
 	}
 	if refusal := workAdmissionErrorPayload(err); refusal != nil {
@@ -70,19 +72,7 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 		}
 	}
 	enrichOperationError(&payload, err)
-	if errors.Is(err, session.ErrSessionArchiveRequiresStopped) {
-		payload.Code = "session_archive_requires_stopped"
-	}
-	// Later and pin refusals are distinct sentinels, so at most one names a code.
-	if code := cmp.Or(sessionLaterErrorCode(err), sessionPinErrorCode(err)); code != "" {
-		payload.Code = code
-	}
-	if code := attentionSeenErrorCode(err); code != "" {
-		payload.Code = code
-	}
-	if errors.Is(err, session.ErrBoardFilterInvalid) {
-		payload.Code = "session_list_query_invalid"
-	}
+	enrichSessionLifecycleError(&payload, err)
 	enrichDerivedError(&payload, err)
 	if code := SessionReparentErrorCode(err); code != "" {
 		payload.Code = code
@@ -108,6 +98,22 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	payload.Diagnostic = errorDiagnosticItem(message, err)
 	enrichSessionInputError(&payload, err)
 	return payload
+}
+
+func enrichSessionLifecycleError(payload *contract.ErrorPayload, err error) {
+	if errors.Is(err, session.ErrSessionArchiveRequiresStopped) {
+		payload.Code = "session_archive_requires_stopped"
+	}
+	// Later and pin refusals are distinct sentinels, so at most one names a code.
+	if code := cmp.Or(sessionLaterErrorCode(err), sessionPinErrorCode(err)); code != "" {
+		payload.Code = code
+	}
+	if code := attentionSeenErrorCode(err); code != "" {
+		payload.Code = code
+	}
+	if errors.Is(err, session.ErrBoardFilterInvalid) {
+		payload.Code = "session_list_query_invalid"
+	}
 }
 
 // enrichDerivedError names derive refusals; side refusals also carry their fixed message.

@@ -138,7 +138,8 @@ const sessionCatalogDisplayChildrenCTE = `WITH RECURSIVE display_parents(display
  SELECT value, value FROM json_each(?)
  UNION
  SELECT parents.display_parent, replacement.source_session_id
- FROM display_parents AS parents JOIN session_replacements AS replacement ON replacement.child_session_id = parents.member
+ FROM display_parents AS parents
+ JOIN session_replacements AS replacement ON replacement.child_session_id = parents.member
 ), catalog_children(display_parent, member) AS (
  SELECT parents.display_parent, child.id FROM display_parents AS parents
  JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parents.member

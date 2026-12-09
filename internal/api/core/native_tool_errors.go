@@ -61,18 +61,22 @@ func NativeToolError(id toolspkg.ToolID, err error) error {
 	if mapped.ToolID == "" {
 		mapped.ToolID = id
 	}
+	mapped.PublicMessage = nativePublicToolErrorMessage(mapped, payload.Code, payload.Error)
+	mapped.Message = mapped.PublicMessage
+	return mapped
+}
+
+func nativePublicToolErrorMessage(mapped *toolspkg.ToolError, code, fallback string) string {
 	message := mapped.Message
-	if message == "" || payload.Code != "" {
-		message = payload.Error
+	if message == "" || code != "" {
+		message = fallback
 	}
 	if message == string(mapped.Code) {
 		if readable := safeSessionToolErrorMessage(mapped.Code); readable != "" {
 			message = readable
 		}
 	}
-	mapped.PublicMessage = sanitizeNativeToolMessage(message)
-	mapped.Message = mapped.PublicMessage
-	return mapped
+	return sanitizeNativeToolMessage(message)
 }
 
 func nativeReplacedSessionError(id toolspkg.ToolID, replaced *store.SessionReplacedError) error {
@@ -80,9 +84,15 @@ func nativeReplacedSessionError(id toolspkg.ToolID, replaced *store.SessionRepla
 	result := toolspkg.NewToolError(code, id, replaced.Error(), errors.Join(toolspkg.ErrToolConflict, replaced))
 	result.HTTPStatus = http.StatusConflict
 	result.PublicMessage = replaced.Error()
-	successor, _ := json.Marshal(replaced.SuccessorID)
-	result.RemoteDetails = map[string]json.RawMessage{"successor_session_id": successor}
-	payload, _ := json.Marshal(map[string]string{"code": code, "successor_session_id": replaced.SuccessorID})
+	successor, err := json.Marshal(replaced.SuccessorID)
+	if err != nil {
+		return result
+	}
+	result.RemoteDetails = map[string]json.RawMessage{successorSessionIDKey: successor}
+	payload, err := json.Marshal(map[string]string{"code": code, successorSessionIDKey: replaced.SuccessorID})
+	if err != nil {
+		return result
+	}
 	return result.WithPartialResult(toolspkg.ToolResult{Structured: payload, Preview: code})
 }
 

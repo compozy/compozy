@@ -98,7 +98,9 @@ func catalogRelationScopeMatches(info *Info, filter ListQuery) bool {
 		sessionMatchesWorkspaceIDs(info.WorkspaceID, filter.WorkspaceIDs)
 }
 
-func overlayActiveCatalogRelations(active map[string]*Info, filter ListQuery, relations *store.SessionCatalogRelations) {
+func overlayActiveCatalogRelations(
+	active map[string]*Info, filter ListQuery, relations *store.SessionCatalogRelations,
+) {
 	for _, info := range active {
 		if !catalogRelationVisible(info, filter) {
 			continue

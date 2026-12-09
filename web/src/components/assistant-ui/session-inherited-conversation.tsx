@@ -74,6 +74,7 @@ export function SessionInheritedConversation({
             </p>
           ) : null}
           <InheritedRange
+            followPredecessors={inherited.replacement === true}
             inherited={inherited}
             messageComponents={messageComponents}
             seen={[inherited.sessionId]}
@@ -89,11 +90,13 @@ type InheritedRangeProps = Pick<
   SessionInheritedConversationProps,
   "inherited" | "messageComponents" | "sourceSessionId"
 > & {
+  followPredecessors: boolean;
   seen: readonly string[];
 };
 
 // Each link reads its original range through its own epoch, generation and cut.
 function InheritedRange({
+  followPredecessors,
   inherited,
   messageComponents,
   seen,
@@ -103,7 +106,7 @@ function InheritedRange({
   const transcript = useSessionInheritedTranscript(inherited, true);
   const testSuffix = seen.length > 1 ? `-${sourceSessionId}` : "";
   const inspectSource =
-    inherited.replacement === true &&
+    followPredecessors &&
     transcript.status === "ready" &&
     !transcript.hasOlder &&
     !seen.includes(sourceSessionId);
@@ -136,7 +139,7 @@ function InheritedPredecessor({
   sourceSessionId,
   testSuffix,
   workspaceId,
-}: Omit<InheritedRangeProps, "inherited"> & {
+}: Omit<InheritedRangeProps, "followPredecessors" | "inherited"> & {
   enabled: boolean;
   testSuffix: string;
   workspaceId: string;
@@ -164,11 +167,12 @@ function InheritedPredecessor({
     );
   }
   const derivation = source.data.derivation;
-  if (!derivation?.replace_source) return null;
+  if (!derivation?.source_session_id) return null;
   const earlier = sessionInheritedView(source.data, workspaceId);
-  if (!earlier || !derivation.source_session_id) return null;
+  if (!earlier) return null;
   return (
     <InheritedRange
+      followPredecessors
       inherited={earlier}
       messageComponents={messageComponents}
       seen={[...seen, earlier.sessionId]}

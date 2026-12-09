@@ -287,7 +287,13 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				return workspacepkg.ResolvedWorkspace{}, workspacepkg.ErrWorkspaceRootMissing
 			},
 		}
-		response := performRequest(t, fixture.Engine, http.MethodGet, "/workspaces/"+workspace.ID+"?include_profile_providers=true", nil)
+		response := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodGet,
+			"/workspaces/"+workspace.ID+"?include_profile_providers=true",
+			nil,
+		)
 		if response.Code != http.StatusOK {
 			t.Fatalf("missing workspace = %d %s", response.Code, response.Body)
 		}
@@ -364,19 +370,28 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				var payload contract.WorkspaceDetailPayload
 				testutil.DecodeJSONResponse(t, response, &payload)
 				hasProvider := func(name string) bool {
-					return slices.ContainsFunc(payload.Providers, func(provider contract.SessionProviderOptionPayload) bool {
-						return provider.Name == name
-					})
+					return slices.ContainsFunc(
+						payload.Providers,
+						func(provider contract.SessionProviderOptionPayload) bool {
+							return provider.Name == name
+						},
+					)
 				}
 				if !hasProvider("alpha") || hasProvider("marketing-runtime") {
 					t.Fatalf("provider options = %#v, want alpha", payload.Providers)
 				}
 				if payload.ProfileProvidersUnavailable != scope.refuse {
-					t.Fatalf("profile provider projection failure flag = %t, want %t", payload.ProfileProvidersUnavailable, scope.refuse)
+					t.Fatalf(
+						"profile provider projection failure flag = %t, want %t",
+						payload.ProfileProvidersUnavailable,
+						scope.refuse,
+					)
 				}
 				if scope.profileProviders {
-					if payload.ProfileProviders == nil || !slices.ContainsFunc(*payload.ProfileProviders,
-						func(provider contract.SessionProviderOptionPayload) bool { return provider.Name == "marketing-runtime" }) {
+					if payload.ProfileProviders == nil || !slices.ContainsFunc(
+						*payload.ProfileProviders,
+						func(provider contract.SessionProviderOptionPayload) bool { return provider.Name == "marketing-runtime" },
+					) {
 						t.Fatalf("profile providers = %v, want marketing-runtime", payload.ProfileProviders)
 					}
 				} else if payload.ProfileProviders != nil {

@@ -4886,9 +4886,28 @@ func TestSessionContinueCommand(t *testing.T) {
 				return continuedRecord(false), nil
 			},
 		})
-		_, _, err := executeRootCommand(t, deps, "session", "continue", "sess-src", "--agent", "b", "--route", "2",
-			"--replace-source", "--expected-epoch", "1", "--expected-generation", "2", "--expected-max-sequence", "3", "-o", "json")
-		if err != nil || !captured.ReplaceSource || captured.Route != 2 || captured.Runtime != nil || *captured.ExpectedMaxSequence != 3 {
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"session",
+			"continue",
+			"sess-src",
+			"--agent",
+			"b",
+			"--route",
+			"2",
+			"--replace-source",
+			"--expected-epoch",
+			"1",
+			"--expected-generation",
+			"2",
+			"--expected-max-sequence",
+			"3",
+			"-o",
+			"json",
+		)
+		if err != nil || !captured.ReplaceSource || captured.Route != 2 || captured.Runtime != nil ||
+			*captured.ExpectedMaxSequence != 3 {
 			t.Fatalf("session continue --route error = %v request = %#v", err, captured)
 		}
 	})

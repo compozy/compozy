@@ -95,24 +95,7 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	ref := workspaceRefFromRoute(c)
-	var resolved workspacepkg.ResolvedWorkspace
-	if registrationOnly {
-		resolved.Workspace, err = h.Workspaces.ResolveRegistration(c.Request.Context(), ref)
-	} else {
-		resolved, err = h.Workspaces.Resolve(c.Request.Context(), ref)
-	}
-	if errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
-		var registered workspacepkg.Workspace
-		registered, err = h.Workspaces.Get(c.Request.Context(), ref)
-		if errors.Is(err, workspacepkg.ErrWorkspaceNotFound) {
-			err = workspacepkg.ErrWorkspaceRootMissing
-		}
-		registered.RootMissing = true
-		resolved = workspacepkg.ResolvedWorkspace{
-			Workspace: registered, WorkspaceID: registered.ID, Scope: workspacepkg.ScopeWorkspace,
-		}
-	}
+	resolved, err := h.resolveWorkspaceDetail(c.Request.Context(), workspaceRefFromRoute(c), registrationOnly)
 	if err != nil {
 		h.respondError(c, StatusForWorkspaceError(err), err)
 		return
@@ -136,7 +119,11 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 	var profileProviders *[]contract.SessionProviderOptionPayload
 	var profileProvidersUnavailable bool
 	if includeProfileProviders {
-		profileProviders, profileProvidersUnavailable = h.workspaceDetailProfileProviders(c, &resolved, selection.ProfileName)
+		profileProviders, profileProvidersUnavailable = h.workspaceDetailProfileProviders(
+			c,
+			&resolved,
+			selection.ProfileName,
+		)
 	}
 
 	readScope := selection.Scope
@@ -177,6 +164,30 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 	})
 }
 
+func (h *BaseHandlers) resolveWorkspaceDetail(
+	ctx context.Context, ref string, registrationOnly bool,
+) (workspacepkg.ResolvedWorkspace, error) {
+	var resolved workspacepkg.ResolvedWorkspace
+	var err error
+	if registrationOnly {
+		resolved.Workspace, err = h.Workspaces.ResolveRegistration(ctx, ref)
+	} else {
+		resolved, err = h.Workspaces.Resolve(ctx, ref)
+	}
+	if errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
+		var registered workspacepkg.Workspace
+		registered, err = h.Workspaces.Get(ctx, ref)
+		if errors.Is(err, workspacepkg.ErrWorkspaceNotFound) {
+			err = workspacepkg.ErrWorkspaceRootMissing
+		}
+		registered.RootMissing = true
+		resolved = workspacepkg.ResolvedWorkspace{
+			Workspace: registered, WorkspaceID: registered.ID, Scope: workspacepkg.ScopeWorkspace,
+		}
+	}
+	return resolved, err
+}
+
 func (h *BaseHandlers) workspaceDetailProfileProviders(
 	c *gin.Context,
 	resolved *workspacepkg.ResolvedWorkspace,
@@ -187,7 +198,14 @@ func (h *BaseHandlers) workspaceDetailProfileProviders(
 	}
 	profileWorkspace, err := resolveWorkspaceAgentProfile(c.Request.Context(), h.Workspaces, resolved.ID, profileName)
 	if err != nil {
-		h.Logger.WarnContext(c.Request.Context(), "api: resolve profile providers", "workspace_id", resolved.ID, "error", err)
+		h.Logger.WarnContext(
+			c.Request.Context(),
+			"api: resolve profile providers",
+			"workspace_id",
+			resolved.ID,
+			"error",
+			err,
+		)
 		return nil, true
 	}
 	providers := SessionProviderOptionPayloadsFromConfig(&profileWorkspace.Config)

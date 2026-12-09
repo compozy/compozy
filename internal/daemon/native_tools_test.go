@@ -16727,10 +16727,16 @@ func TestNativeSessionPromptMessageGuards(t *testing.T) {
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
 			Sessions: base, Workspaces: nativeTestWorkspaceService(t),
 		}, nativeApproveAllPolicyInputs())
-		_, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true, WorkspaceID: "ws-origin"}, toolspkg.CallRequest{
-			ToolID: toolspkg.ToolIDSessionPrompt,
-			Input:  json.RawMessage(`{"workspace":"ws-origin","session_id":"target","message":"Hello","idempotency_key":"replacement","message_id":"replacement"}`),
-		})
+		_, err := registry.Call(
+			t.Context(),
+			toolspkg.Scope{Operator: true, WorkspaceID: "ws-origin"},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionPrompt,
+				Input: json.RawMessage(
+					`{"workspace":"ws-origin","session_id":"target","message":"Hello","idempotency_key":"replacement","message_id":"replacement"}`,
+				),
+			},
+		)
 		requireToolCode(t, err, "session_replaced")
 		body, err := json.Marshal(core.ToolErrorResponseForError(err, 409, false))
 		if err != nil {
@@ -16741,7 +16747,11 @@ func TestNativeSessionPromptMessageGuards(t *testing.T) {
 				Details map[string]string `json:"details"`
 			} `json:"error"`
 		}
-		if err := json.Unmarshal(body, &response); err != nil || response.Error.Details["successor_session_id"] != "sess-current" {
+		if err := json.Unmarshal(
+			body,
+			&response,
+		); err != nil ||
+			response.Error.Details["successor_session_id"] != "sess-current" {
 			t.Fatalf("native error = %s, %v", body, err)
 		}
 	})

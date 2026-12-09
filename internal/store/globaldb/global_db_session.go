@@ -297,7 +297,8 @@ func (g *SessionRepo) admitSessionRegistration(
 		}
 	}
 	if (session.State == globalDBSessionStateStarting || session.State == globalDBSessionStateActive) &&
-		session.Lineage != nil && (session.Lineage.Kind == store.LineageKindSpawn || session.Lineage.Kind == store.LineageKindSide) {
+		session.Lineage != nil &&
+		(session.Lineage.Kind == store.LineageKindSpawn || session.Lineage.Kind == store.LineageKindSide) {
 		_, err := queries.GetSessionWorkspaceID(ctx, session.ID)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):

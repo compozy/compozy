@@ -292,7 +292,10 @@ func newReplacedRouteManager(
 			t.Error(err)
 		}
 	})
-	if err := db.InsertWorkspace(ctx, workspacepkg.Workspace{ID: workspaceID, Name: "project", RootDir: t.TempDir()}); err != nil {
+	if err := db.InsertWorkspace(
+		ctx,
+		workspacepkg.Workspace{ID: workspaceID, Name: "project", RootDir: t.TempDir()},
+	); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{sourceID, "sess-current"} {
@@ -303,7 +306,8 @@ func newReplacedRouteManager(
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.DB().ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, 'sess-current')`, sourceID); err != nil {
+	if _, err := db.DB().
+		ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, 'sess-current')`, sourceID); err != nil {
 		t.Fatal(err)
 	}
 	manager, err := session.NewManager(session.WithHomePaths(home), session.WithSessionCatalog(db))
@@ -514,7 +518,11 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 			"/workspaces/ws-workspace/sessions/sess-a?with_children=true", nil)
 		assertReplacedRouteResponse(t, response)
 		retained, err := runtime.Events(ctx, child.ID, store.EventQuery{})
-		if err != nil || !slices.ContainsFunc(retained, func(event store.SessionEvent) bool { return event.ID == "worker-message" }) {
+		if err != nil ||
+			!slices.ContainsFunc(
+				retained,
+				func(event store.SessionEvent) bool { return event.ID == "worker-message" },
+			) {
 			t.Fatalf("worker history after refusal = %+v, %v", retained, err)
 		}
 	})

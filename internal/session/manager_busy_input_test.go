@@ -1281,7 +1281,10 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 		h.manager.SetGoalCommandHandler(GoalCommandHandlerFunc(func(
 			context.Context, string, string, PromptCaller, GoalCommand,
 		) (GoalDispatchDecision, error) {
-			return GoalDispatchDecision{Kind: GoalDispatchRespond, Result: &GoalCommandResult{Outcome: GoalOutcomeStatus}}, nil
+			return GoalDispatchDecision{
+				Kind:   GoalDispatchRespond,
+				Result: &GoalCommandResult{Outcome: GoalOutcomeStatus},
+			}, nil
 		}))
 		source := h.newDeriveSource(t)
 		inputs := []SendPromptOpts{
@@ -1311,7 +1314,14 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 		if err := store.WriteSessionMeta(source.MetaPath(), &meta); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.manager.rejectDeadSessionAttachment(ctx, source.ID, &meta); !errors.Is(err, store.ErrSessionNotAttachable) {
+		if err := h.manager.rejectDeadSessionAttachment(
+			ctx,
+			source.ID,
+			&meta,
+		); !errors.Is(
+			err,
+			store.ErrSessionNotAttachable,
+		) {
 			t.Fatalf("predecessor is not a dead fixture: %v", err)
 		}
 		opts := h.continueOpts(source, "replace-dead-source")
@@ -1328,7 +1338,10 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 			input.MessageID += "-new"
 			input.IdempotencyKey += "-new"
 			_, err = h.manager.SendPrompt(ctx, source.ID, input)
-			if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != replacement.Child.ID {
+			if replaced, ok := errors.AsType[*store.SessionReplacedError](
+				err,
+			); !ok ||
+				replaced.SuccessorID != replacement.Child.ID {
 				t.Fatalf("SendPrompt(new) = %v, want successor %s", err, replacement.Child.ID)
 			}
 		}

@@ -50,6 +50,9 @@ func (m *Manager) submitAdmittedSteerCommand(
 	if !session.IsPrompting() {
 		return SendPromptResult{}, fmt.Errorf("%w: %s", ErrPromptNotInProgress, session.ID)
 	}
+	if m.promptAdmissionStore == nil {
+		return SendPromptResult{}, errPromptAdmissionStoreUnavailable
+	}
 	return m.stageAdmittedSteerPrompt(ctx, session, req, admissionReq)
 }
 
@@ -219,6 +222,9 @@ func (m *Manager) replayPromptAdmission(
 	ctx context.Context,
 	req store.SessionPromptAdmissionRequest,
 ) (*SendPromptResult, bool, error) {
+	if m.promptAdmissionStore == nil {
+		return nil, false, nil
+	}
 	admission, found, err := m.promptAdmissionStore.ReplaySessionPromptAdmission(ctx, req)
 	if err != nil || !found || admission.State != store.SessionPromptAdmissionCompleted {
 		return nil, found, err

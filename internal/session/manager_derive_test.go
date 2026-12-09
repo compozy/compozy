@@ -318,6 +318,41 @@ func TestContinueSession(t *testing.T) {
 		assertCarriedWorkerHistory(t, h, worker.ID)
 	})
 
+	// Invariant: a running worker under any predecessor blocks replacement of the visible parent.
+	// Owner: daemon replacement admission. Suite: TestContinueSession.
+	t.Run("Should refuse replacement while a worker carried across two switches is active", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		ctx := t.Context()
+		a := h.newDeriveSource(t)
+		worker := h.stoppedReplacementWorker(t, a.ID)
+		opts := h.continueOpts(a, "worker-chain-first")
+		opts.ReplaceSource = true
+		b, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil {
+			t.Fatalf("replace A: %v", err)
+		}
+		opts.SourceSessionID, opts.IdempotencyKey, opts.AgentName = b.ChildSessionID, "worker-chain-second", "coder"
+		c, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil {
+			t.Fatalf("replace B: %v", err)
+		}
+		if _, err := h.manager.Resume(ctx, worker.ID); err != nil {
+			t.Fatal(err)
+		}
+		opts.SourceSessionID, opts.IdempotencyKey, opts.AgentName = c.ChildSessionID, "worker-chain-retry", "b"
+		_, err = h.manager.ContinueSession(ctx, opts)
+		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); !ok || blocked.Work != "children" {
+			t.Fatalf("replace C with active worker: %v, want children refusal", err)
+		}
+		if err := h.manager.Stop(ctx, worker.ID); err != nil {
+			t.Fatal(err)
+		}
+		if result, err := h.manager.ContinueSession(ctx, opts); err != nil || result.Replayed {
+			t.Fatalf("replace C after worker stops = %+v, %v, want fresh success", result, err)
+		}
+	})
+
 	// Invariant: replacement stops the previous runtime and preserves its read-only history.
 	// Owner: daemon derive lifecycle. Suite: TestContinueSession.
 	t.Run("Should replace an idle source and replay the same child", func(t *testing.T) {
@@ -343,7 +378,10 @@ func TestContinueSession(t *testing.T) {
 		_, clearErr := h.manager.ClearConversation(ctx, source.ID)
 		_, rewindErr := h.manager.RewindConversation(ctx, source.ID, rewind)
 		for _, err := range []error{clearErr, rewindErr} {
-			if refusal, ok := errors.AsType[*store.SessionReplacedError](err); !ok || refusal.SuccessorID != result.Child.ID {
+			if refusal, ok := errors.AsType[*store.SessionReplacedError](
+				err,
+			); !ok ||
+				refusal.SuccessorID != result.Child.ID {
 				t.Fatalf("history mutation error = %v, want successor %s", err, result.Child.ID)
 			}
 		}
@@ -516,7 +554,12 @@ func TestContinueSession(t *testing.T) {
 			listed := children[id]
 			if listed == nil || listed.TreeParentSessionID != conductor.ID || listed.Lineage == nil ||
 				listed.Lineage.Kind != store.LineageKindContinue || listed.Lineage.ParentSessionID != worker.ID {
-				t.Fatalf("continued worker row = %+v, want listed under %s with source %s", listed, conductor.ID, worker.ID)
+				t.Fatalf(
+					"continued worker row = %+v, want listed under %s with source %s",
+					listed,
+					conductor.ID,
+					worker.ID,
+				)
 			}
 		}
 		if err := h.manager.Stop(ctx, replacement.Child.ID); err != nil {
@@ -862,7 +905,11 @@ func TestContinueSession(t *testing.T) {
 			archived.ReplaceSource = replaceSource
 			_, err := h.manager.ContinueSession(testutil.Context(t), archived)
 			if !errors.Is(err, ErrDeriveSourceArchived) || !errors.Is(err, ErrSessionArchived) {
-				t.Fatalf("ContinueSession(archived, replace=%t) error = %v, want ErrDeriveSourceArchived", replaceSource, err)
+				t.Fatalf(
+					"ContinueSession(archived, replace=%t) error = %v, want ErrDeriveSourceArchived",
+					replaceSource,
+					err,
+				)
 			}
 		}
 	})
@@ -1873,7 +1920,10 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		if err := h.manager.SweepReplacementStops(ctx, retryAt); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := os.Stat(receipt); !errors.Is(err, os.ErrNotExist) || h.manager.hasPendingStopSettlement(source.ID) {
+		if _, err := os.Stat(
+			receipt,
+		); !errors.Is(err, os.ErrNotExist) ||
+			h.manager.hasPendingStopSettlement(source.ID) {
 			t.Fatalf("stop settlement remains pending: %v", err)
 		}
 		if count := countEventType(readStoredEvents(t, source), EventTypeSessionStopped); count != 1 {
@@ -2636,7 +2686,11 @@ func TestDeriveLineageReadModel(t *testing.T) {
 		}
 		const name = "Worker continued outside parent page"
 		continued, err := h.manager.ContinueSession(ctx, ContinueSessionOpts{
-			WorkspaceID: h.workspaceID, SourceSessionID: worker.ID, AgentName: "b", Name: name, IdempotencyKey: "worker",
+			WorkspaceID:     h.workspaceID,
+			SourceSessionID: worker.ID,
+			AgentName:       "b",
+			Name:            name,
+			IdempotencyKey:  "worker",
 		})
 		if err != nil || continued.Child == nil {
 			t.Fatalf("ContinueSession(worker) = %+v, %v", continued, err)
@@ -2648,7 +2702,12 @@ func TestDeriveLineageReadModel(t *testing.T) {
 			t.Fatalf("ContinueSession(parent) = %+v, %v", successor, err)
 		}
 		page, err := h.manager.ListPage(ctx, ListQuery{
-			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: h.workspaceID, Search: name, Limit: 1,
+			ReadScope: store.ReadScope{
+				ProfileID: store.DefaultProfileID,
+			},
+			WorkspaceID: h.workspaceID,
+			Search:      name,
+			Limit:       1,
 		})
 		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != continued.Child.ID ||
 			page.Sessions[0].TreeParentSessionID != successor.Child.ID {

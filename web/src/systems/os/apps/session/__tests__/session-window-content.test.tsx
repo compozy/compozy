@@ -99,6 +99,8 @@ vi.mock("../use-session-window-controller", async () => {
       inspectorUsage: null,
       refreshCommandCatalog: vi.fn(),
       promptRuntimeSnapshot: null,
+      remoteOfflineComputerName: null,
+      remoteEntitlementPausedComputerName: null,
       sidebar: {
         collapsedThreadIds: [],
         subagentThreadIds: [],

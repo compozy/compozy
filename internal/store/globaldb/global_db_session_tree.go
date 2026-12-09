@@ -213,7 +213,11 @@ func sessionTreeDescendants(
 
 var _ store.SessionTreeStore = (*SessionRepo)(nil)
 
-func archiveTreeDescendants(ctx context.Context, exec globalSQLExecutor, root *store.SessionInfo) ([]store.SessionInfo, error) {
+func archiveTreeDescendants(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	root *store.SessionInfo,
+) ([]store.SessionInfo, error) {
 	q := sqlcgen.New(exec)
 	rows, err := q.ListArchiveStoppedMembers(ctx, sqlcgen.ListArchiveStoppedMembersParams{
 		ProfileID: root.ProfileID, WorkspaceID: root.WorkspaceID, RootID: root.ID, ExplicitTree: 1,

@@ -95,7 +95,12 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		workspace := registerWorkspaceForGlobalTests(t, db, "replace-board", filepath.Join(t.TempDir(), "workspace"))
 		now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 		for index, id := range []string{"child", "source"} {
-			info := sessionInfoForWorkspaceStateIndexTest(id, workspace, globalDBSessionStateStopped, now.Add(time.Duration(index)*time.Hour))
+			info := sessionInfoForWorkspaceStateIndexTest(
+				id,
+				workspace,
+				globalDBSessionStateStopped,
+				now.Add(time.Duration(index)*time.Hour),
+			)
 			if err := db.RegisterSession(ctx, &info); err != nil {
 				t.Fatal(err)
 			}

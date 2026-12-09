@@ -90,7 +90,11 @@ func deleteSessionAttachmentOperationSpec() OperationSpec {
 			{Status: 204, Description: specNoContentDescription},
 			{Status: 400, Description: "Invalid attachment id", Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
-			{Status: 409, Description: "The current conversation uses this session's attachments", Body: contract.ErrorPayload{}},
+			{
+				Status:      409,
+				Description: "The current conversation uses this session's attachments",
+				Body:        contract.ErrorPayload{},
+			},
 			{
 				Status:      503,
 				Description: specServiceUnavailableDependentServiceMissingDescription,

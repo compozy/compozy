@@ -84,29 +84,9 @@ func (g *SessionRepo) SetSessionArchived(
 			return e
 		}
 		q := sqlcgen.New(exec)
-		if archived {
-			if err := guardInstanceMainArchive(ctx, q, sessionID); err != nil {
-				return err
-			}
-		}
-		family, e := q.ListSubagentArchiveFamily(
-			ctx,
-			sqlcgen.ListSubagentArchiveFamilyParams{WorkspaceID: workspaceID, SessionID: sessionID},
-		)
+		ids, e := archiveSubagentFamilyIDs(ctx, exec, q, &current, archived)
 		if e != nil {
 			return e
-		}
-		ids, e := sessionArchiveFamilyIDs(ctx, exec, &current, family, archived)
-		if e != nil {
-			return e
-		}
-
-		if archived {
-			for _, id := range ids {
-				if err := guardSessionReplacement(ctx, q, id, false); err != nil {
-					return err
-				}
-			}
 		}
 		encoded, e := subagentIDsJSON(ids)
 		if e != nil {
@@ -131,6 +111,36 @@ func (g *SessionRepo) SetSessionArchived(
 		return e
 	})
 	return result, err
+}
+
+func archiveSubagentFamilyIDs(
+	ctx context.Context, exec globalSQLExecutor, q *sqlcgen.Queries, current *store.SessionInfo, archived bool,
+) ([]string, error) {
+	if archived {
+		if err := guardInstanceMainArchive(ctx, q, current.ID); err != nil {
+			return nil, err
+		}
+	}
+	family, e := q.ListSubagentArchiveFamily(
+		ctx,
+		sqlcgen.ListSubagentArchiveFamilyParams{WorkspaceID: current.WorkspaceID, SessionID: current.ID},
+	)
+	if e != nil {
+		return nil, e
+	}
+	ids, e := sessionArchiveFamilyIDs(ctx, exec, current, family, archived)
+	if e != nil {
+		return nil, e
+	}
+
+	if archived {
+		for _, id := range ids {
+			if err := guardSessionReplacement(ctx, q, id, false); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return ids, nil
 }
 
 func guardIndependentSubagentArchive(

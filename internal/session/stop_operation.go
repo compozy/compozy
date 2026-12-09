@@ -243,6 +243,12 @@ func (m *Manager) prepareSessionStopRun(ctx context.Context, run *sessionStopRun
 		close(run.done)
 		return
 	}
+	m.startSessionStopTermination(ctx, run, session, proc, cause, requested)
+}
+
+func (m *Manager) startSessionStopTermination(
+	ctx context.Context, run *sessionStopRun, session *Session, proc *AgentProcess, cause StopCause, requested bool,
+) {
 	observed := m.observeFinalization(session)
 	promptDone := session.currentPromptCompletion()
 	m.startTrackedPromptTask(func() {
