@@ -175,7 +175,7 @@ func (m *Manager) deleteMissingSession(
 	if err != nil {
 		return true, finishSubagent, err
 	}
-	if info.State != StateStopped && info.State != StateOrphaned {
+	if !deletableMissingSessionState(info.State) {
 		return true, finishSubagent, fmt.Errorf(
 			"%w: cannot delete missing session %s before process exit",
 			ErrStopVerificationFailed,
@@ -216,6 +216,12 @@ func (m *Manager) deleteMissingSession(
 		return true, finishSubagent, err
 	}
 	return true, finishSubagent, m.deleteCatalogOnlySession(ctx, target, info, opts)
+}
+
+// deletableMissingSessionState reports a residual row that can be removed without a directory.
+// A stopped session may have lost only its metadata; an orphaned row has no directory at all.
+func deletableMissingSessionState(state State) bool {
+	return state == StateStopped || state == StateOrphaned
 }
 
 // requireArchivedDelete refuses an archived-only delete of a session that was
