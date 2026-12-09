@@ -5,6 +5,7 @@
         "develop",
         "manifest",
         "transcript-components",
+        "transcript-components-vocabulary",
         "cmd-palette",
         "permissions",
         "commands",

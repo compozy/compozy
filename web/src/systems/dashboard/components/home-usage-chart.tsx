@@ -1,4 +1,4 @@
-import { DayAreaChart, Empty, Eyebrow, Panel, PillGroup, Section } from "@compozy/ui";
+import { Chart, Empty, Eyebrow, Panel, PillGroup, Section } from "@compozy/ui";
 
 import {
   HOME_USAGE_WINDOWS,
@@ -86,15 +86,19 @@ export function HomeUsageChart({
           <span className="text-small-body text-subtle">{usageFigure(usage)}</span>
         </div>
         {hasData ? (
-          <DayAreaChart
+          <Chart
             ariaLabel={`Tokens per day over the selected ${usage.window_days}-day window`}
+            axisFormat={formatHomeTokens}
             className="min-h-[100px] flex-1"
-            data={usage.days.map(day => ({ date: day.date, value: day.tokens }))}
-            formatValue={value =>
+            format={value =>
               costPerToken === null
                 ? `${formatHomeTokens(value)} tokens`
                 : `${formatHomeTokens(value)} tokens · ≈ ${(value * costPerToken).toFixed(2)}`
             }
+            height="fill"
+            kind="area"
+            labels={usage.days.map(day => day.date)}
+            series={[{ label: "Tokens", values: usage.days.map(day => day.tokens) }]}
           />
         ) : (
           <Empty

@@ -99,3 +99,25 @@ export {
   type OwnerColors,
   type OwnerKind,
 } from "../lib/owner-palette";
+export {
+  ComponentBlock,
+  type ComponentBlockProps,
+} from "../components/custom/component-block/component-block";
+export {
+  ComponentBlockLimitNotice,
+  ComponentBlockNotice,
+  ComponentBlockLoading,
+  type ComponentBlockNoticeProps,
+  type ComponentBlockLoadingProps,
+} from "../components/custom/component-block/component-block-states";
+export type {
+  ActionKind as ComponentBlockActionKind,
+  BlockAction as ComponentBlockAction,
+  BlockNode as ComponentBlockNode,
+  BlockTone as ComponentBlockTone,
+  ComponentActionFeedback,
+  ComponentBlockErrorCode,
+  ComponentLiveState,
+  ComponentProvenance,
+  TranscriptBlock,
+} from "../components/custom/component-block/types";
