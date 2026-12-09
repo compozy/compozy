@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
+// The documented wire limits give every extension a predictable response budget.
 const (
 	sessionReadMessageLimit = 12
 	sessionReadTextBytes    = 1024
@@ -23,6 +24,8 @@ const (
 type hostAPITranscriptReader interface {
 	TranscriptPage(context.Context, string, transcript.PageQuery) (transcript.Page, error)
 }
+
+var _ hostAPITranscriptReader = (*session.Manager)(nil)
 
 func (h *HostAPIHandler) handleSessionsRead(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params extensioncontract.SessionReadParams
