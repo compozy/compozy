@@ -133,7 +133,7 @@ function BusySessionTurn() {
           }
           onRemove={id =>
             setQueued(prev => {
-              const next: typeof prev = [];
+              const next: DraftQueuedPrompt[] = [];
               for (const item of prev) {
                 if (item.id !== id) next.push({ ...item, position: next.length + 1 });
               }
