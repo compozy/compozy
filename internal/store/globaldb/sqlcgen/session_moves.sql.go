@@ -246,7 +246,7 @@ func (q *Queries) GetSessionMove(ctx context.Context, moveID string) (SessionMov
 }
 
 const getSessionMoveRoute = `-- name: GetSessionMoveRoute :one
-SELECT move_id, protocol, source_computer_id, target_computer_id, source_session_id, request_fingerprint, idempotency_key, adopted, phase, attempt, next_attempt_at, attempts, last_error, created_at, updated_at FROM session_move_routes WHERE move_id = ?
+SELECT move_id, protocol, source_computer_id, target_computer_id, source_session_id, request_fingerprint, idempotency_key, adopted, phase, attempt, next_attempt_at, attempts, last_error, checkpoint_json, created_at, updated_at FROM session_move_routes WHERE move_id = ?
 `
 
 func (q *Queries) GetSessionMoveRoute(ctx context.Context, moveID string) (SessionMoveRoute, error) {
@@ -266,6 +266,35 @@ func (q *Queries) GetSessionMoveRoute(ctx context.Context, moveID string) (Sessi
 		&i.NextAttemptAt,
 		&i.Attempts,
 		&i.LastError,
+		&i.CheckpointJson,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getSessionMoveRouteByKey = `-- name: GetSessionMoveRouteByKey :one
+SELECT move_id, protocol, source_computer_id, target_computer_id, source_session_id, request_fingerprint, idempotency_key, adopted, phase, attempt, next_attempt_at, attempts, last_error, checkpoint_json, created_at, updated_at FROM session_move_routes WHERE idempotency_key = ?
+`
+
+func (q *Queries) GetSessionMoveRouteByKey(ctx context.Context, idempotencyKey sql.NullString) (SessionMoveRoute, error) {
+	row := q.db.QueryRowContext(ctx, getSessionMoveRouteByKey, idempotencyKey)
+	var i SessionMoveRoute
+	err := row.Scan(
+		&i.MoveID,
+		&i.Protocol,
+		&i.SourceComputerID,
+		&i.TargetComputerID,
+		&i.SourceSessionID,
+		&i.RequestFingerprint,
+		&i.IdempotencyKey,
+		&i.Adopted,
+		&i.Phase,
+		&i.Attempt,
+		&i.NextAttemptAt,
+		&i.Attempts,
+		&i.LastError,
+		&i.CheckpointJson,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -501,12 +530,12 @@ const insertSessionMoveRoute = `-- name: InsertSessionMoveRoute :exec
 INSERT INTO session_move_routes (
     move_id, protocol, source_computer_id, target_computer_id, source_session_id,
     request_fingerprint, idempotency_key, adopted, phase, attempt,
-    next_attempt_at, attempts, last_error, created_at, updated_at
+    next_attempt_at, attempts, last_error, checkpoint_json, created_at, updated_at
 ) VALUES (
     ?1, ?2, ?3, ?4,
     ?5, ?6, ?7, ?8,
     ?9, ?10, ?11, ?12,
-    ?13, ?14, ?15
+    ?13, ?14, ?15, ?16
 )
 `
 
@@ -524,6 +553,7 @@ type InsertSessionMoveRouteParams struct {
 	NextAttemptAt      sql.NullString `json:"next_attempt_at"`
 	Attempts           int64          `json:"attempts"`
 	LastError          string         `json:"last_error"`
+	CheckpointJson     string         `json:"checkpoint_json"`
 	CreatedAt          string         `json:"created_at"`
 	UpdatedAt          string         `json:"updated_at"`
 }
@@ -543,6 +573,7 @@ func (q *Queries) InsertSessionMoveRoute(ctx context.Context, arg InsertSessionM
 		arg.NextAttemptAt,
 		arg.Attempts,
 		arg.LastError,
+		arg.CheckpointJson,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -751,6 +782,129 @@ func (q *Queries) ListOpenSessionMoves(ctx context.Context) ([]SessionMove, erro
 	return items, nil
 }
 
+const listPeerSessionMoves = `-- name: ListPeerSessionMoves :many
+SELECT move_id, role, session_id, workspace_id, profile_id, protocol, phase, pending_reason, phase_entered_at, deadline_at, setup_allowance_ms, setup_started_at, attempt, prepare_step, writers_revision, admitted_json, grant_json, runtime_resume, controller_computer_id, controller_seen_at, generation, chain_root_computer_id, chain_root_session_id, source_computer_id, source_computer_name, source_session_id, target_computer_id, target_computer_name, target_session_id, request_fingerprint, payload_digest, source_signing_kid, source_signing_jwk, decision_token, snapshot_json, writers_json, monitors_json, owned_resources_json, prepared_receipt_json, activation_receipt_json, worktree_disposition, worktree_reason, bundle_path, retained_until, error_code, error_message, created_at, updated_at FROM session_moves
+WHERE phase NOT IN ('moved', 'active', 'aborted')
+   OR (phase = 'aborted' AND updated_at >= ?1)
+ORDER BY created_at, move_id
+`
+
+func (q *Queries) ListPeerSessionMoves(ctx context.Context, tombstoneSince string) ([]SessionMove, error) {
+	rows, err := q.db.QueryContext(ctx, listPeerSessionMoves, tombstoneSince)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionMove{}
+	for rows.Next() {
+		var i SessionMove
+		if err := rows.Scan(
+			&i.MoveID,
+			&i.Role,
+			&i.SessionID,
+			&i.WorkspaceID,
+			&i.ProfileID,
+			&i.Protocol,
+			&i.Phase,
+			&i.PendingReason,
+			&i.PhaseEnteredAt,
+			&i.DeadlineAt,
+			&i.SetupAllowanceMs,
+			&i.SetupStartedAt,
+			&i.Attempt,
+			&i.PrepareStep,
+			&i.WritersRevision,
+			&i.AdmittedJson,
+			&i.GrantJson,
+			&i.RuntimeResume,
+			&i.ControllerComputerID,
+			&i.ControllerSeenAt,
+			&i.Generation,
+			&i.ChainRootComputerID,
+			&i.ChainRootSessionID,
+			&i.SourceComputerID,
+			&i.SourceComputerName,
+			&i.SourceSessionID,
+			&i.TargetComputerID,
+			&i.TargetComputerName,
+			&i.TargetSessionID,
+			&i.RequestFingerprint,
+			&i.PayloadDigest,
+			&i.SourceSigningKid,
+			&i.SourceSigningJwk,
+			&i.DecisionToken,
+			&i.SnapshotJson,
+			&i.WritersJson,
+			&i.MonitorsJson,
+			&i.OwnedResourcesJson,
+			&i.PreparedReceiptJson,
+			&i.ActivationReceiptJson,
+			&i.WorktreeDisposition,
+			&i.WorktreeReason,
+			&i.BundlePath,
+			&i.RetainedUntil,
+			&i.ErrorCode,
+			&i.ErrorMessage,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionMoveRoutes = `-- name: ListSessionMoveRoutes :many
+SELECT move_id, protocol, source_computer_id, target_computer_id, source_session_id, request_fingerprint, idempotency_key, adopted, phase, attempt, next_attempt_at, attempts, last_error, checkpoint_json, created_at, updated_at FROM session_move_routes ORDER BY created_at DESC, move_id DESC
+`
+
+func (q *Queries) ListSessionMoveRoutes(ctx context.Context) ([]SessionMoveRoute, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionMoveRoutes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionMoveRoute{}
+	for rows.Next() {
+		var i SessionMoveRoute
+		if err := rows.Scan(
+			&i.MoveID,
+			&i.Protocol,
+			&i.SourceComputerID,
+			&i.TargetComputerID,
+			&i.SourceSessionID,
+			&i.RequestFingerprint,
+			&i.IdempotencyKey,
+			&i.Adopted,
+			&i.Phase,
+			&i.Attempt,
+			&i.NextAttemptAt,
+			&i.Attempts,
+			&i.LastError,
+			&i.CheckpointJson,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnsettledMoveEffects = `-- name: ListUnsettledMoveEffects :many
 SELECT move_id, role, session_id, workspace_id, profile_id, protocol, phase, pending_reason, phase_entered_at, deadline_at, setup_allowance_ms, setup_started_at, attempt, prepare_step, writers_revision, admitted_json, grant_json, runtime_resume, controller_computer_id, controller_seen_at, generation, chain_root_computer_id, chain_root_session_id, source_computer_id, source_computer_name, source_session_id, target_computer_id, target_computer_name, target_session_id, request_fingerprint, payload_digest, source_signing_kid, source_signing_jwk, decision_token, snapshot_json, writers_json, monitors_json, owned_resources_json, prepared_receipt_json, activation_receipt_json, worktree_disposition, worktree_reason, bundle_path, retained_until, error_code, error_message, created_at, updated_at FROM session_moves
 WHERE (role = 'source' AND phase = 'aborted' AND snapshot_json <> ''
@@ -848,4 +1002,57 @@ func (q *Queries) SealMovedSession(ctx context.Context, arg SealMovedSessionPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const touchSessionMoveController = `-- name: TouchSessionMoveController :execrows
+UPDATE session_moves SET controller_computer_id = ?1,
+    controller_seen_at = ?2
+WHERE move_id = ?3 AND role = 'source'
+  AND (controller_seen_at IS NULL OR controller_seen_at <= ?2)
+`
+
+type TouchSessionMoveControllerParams struct {
+	ControllerComputerID string         `json:"controller_computer_id"`
+	ControllerSeenAt     sql.NullString `json:"controller_seen_at"`
+	MoveID               string         `json:"move_id"`
+}
+
+func (q *Queries) TouchSessionMoveController(ctx context.Context, arg TouchSessionMoveControllerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, touchSessionMoveController, arg.ControllerComputerID, arg.ControllerSeenAt, arg.MoveID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateSessionMoveRoute = `-- name: UpdateSessionMoveRoute :exec
+UPDATE session_move_routes SET phase = ?1, attempt = ?2,
+    next_attempt_at = ?3, attempts = ?4,
+    last_error = ?5, checkpoint_json = ?6,
+    updated_at = ?7 WHERE move_id = ?8
+`
+
+type UpdateSessionMoveRouteParams struct {
+	Phase          string         `json:"phase"`
+	Attempt        int64          `json:"attempt"`
+	NextAttemptAt  sql.NullString `json:"next_attempt_at"`
+	Attempts       int64          `json:"attempts"`
+	LastError      string         `json:"last_error"`
+	CheckpointJson string         `json:"checkpoint_json"`
+	UpdatedAt      string         `json:"updated_at"`
+	MoveID         string         `json:"move_id"`
+}
+
+func (q *Queries) UpdateSessionMoveRoute(ctx context.Context, arg UpdateSessionMoveRouteParams) error {
+	_, err := q.db.ExecContext(ctx, updateSessionMoveRoute,
+		arg.Phase,
+		arg.Attempt,
+		arg.NextAttemptAt,
+		arg.Attempts,
+		arg.LastError,
+		arg.CheckpointJson,
+		arg.UpdatedAt,
+		arg.MoveID,
+	)
+	return err
 }

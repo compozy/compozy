@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// AgentDefinitionShadowPayload is a daemon API value.
+type AgentDefinitionShadowPayload struct {
+	Layer string `json:"layer"`
+	Path  string `json:"path"`
+}
+
+// AgentDiagnosticPayload is a daemon API value.
+type AgentDiagnosticPayload struct {
+	Path      string `json:"path"`
+	ErrorKind string `json:"error_kind"`
+	Message   string `json:"message"`
+}
+
 // AgentDraftRuntime is a daemon API value.
 type AgentDraftRuntime struct {
 	Provider        string `json:"provider"`
@@ -433,14 +446,4 @@ type AgentMemorySearchRequest struct {
 // AgentMemorySearchResponse is a daemon API value.
 type AgentMemorySearchResponse struct {
 	Results []AgentMemorySearchResult `json:"results"`
-}
-
-// AgentMemorySearchResult is a daemon API value.
-type AgentMemorySearchResult struct {
-	Source    string  `json:"source"`
-	Text      string  `json:"text"`
-	File      string  `json:"file,omitempty"`
-	Line      int     `json:"line,omitempty"`
-	Score     float64 `json:"score,omitempty"`
-	SessionID string  `json:"session_id,omitempty"`
 }

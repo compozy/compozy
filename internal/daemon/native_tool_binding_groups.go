@@ -73,7 +73,10 @@ func (n *daemonNativeTools) sessionToolBindings(
 			call:         n.sessionReparent,
 			availability: catalogAvailability,
 		},
-		toolspkg.ToolIDSessionMoveToProfile: {call: n.sessionMoveToProfile, availability: catalogAvailability},
+		toolspkg.ToolIDSessionMoveToProfile:      {call: n.sessionMoveToProfile, availability: catalogAvailability},
+		toolspkg.ToolIDSessionComputerMoveStart:  {call: n.startComputerMove, availability: catalogAvailability},
+		toolspkg.ToolIDSessionComputerMoveStatus: {call: n.statusComputerMove, availability: catalogAvailability},
+		toolspkg.ToolIDSessionComputerMoveCancel: {call: n.cancelComputerMove, availability: catalogAvailability},
 		toolspkg.ToolIDSessionCreate: {
 			call:         n.sessionCreate,
 			availability: n.sessionCreateAvailability(),

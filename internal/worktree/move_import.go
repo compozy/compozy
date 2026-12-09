@@ -3,6 +3,7 @@ package worktree
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -382,4 +383,31 @@ func (s *Service) rollbackMoveCheckout(ctx context.Context, ws Workspace, common
 	default:
 		return ErrNotReady
 	}
+}
+
+// MoveBranchState inspects an existing target branch without updating it.
+func (s *Service) MoveBranchState(ctx context.Context, ws Workspace, branch, incoming string) (string, error) {
+	git, err := s.moveGit(ws.Root)
+	if err != nil {
+		return "", err
+	}
+	old, err := git.resolveMoveRef(ctx, moveHeadsPrefix+branch)
+	switch {
+	case gitExitedWithCode(err, 1):
+		return "absent", nil
+	case err != nil:
+		return "", err
+	case old == incoming:
+		return "equal", nil
+	}
+	// The incoming commit can still be private to the source. Import validates ancestry
+	// after unbundling, before updating any branch.
+	id, decodeErr := hex.DecodeString(incoming)
+	if decodeErr != nil || len(id) != 20 && len(id) != sha256.Size || git.command(ctx, "cat-file", "-e", incoming+"^{commit}") != nil {
+		return "unknown", nil
+	}
+	if _, err := git.planMoveBranchUpdate(ctx, Worktree{Branch: branch}, incoming); err != nil {
+		return "", err
+	}
+	return "fast_forward", nil
 }

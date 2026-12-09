@@ -12,6 +12,7 @@ CREATE TABLE session_move_routes (
     next_attempt_at TEXT,
     attempts INTEGER NOT NULL DEFAULT 0,
     last_error TEXT NOT NULL DEFAULT '',
+    checkpoint_json TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );

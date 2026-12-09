@@ -52,7 +52,11 @@ const (
 	// ToolIDSessionReparent nests a top-level user session under another session, or detaches it.
 	ToolIDSessionReparent ToolID = "compozy__session_reparent"
 	// ToolIDSessionMoveToProfile copies a stopped user session into another profile and archives it.
-	ToolIDSessionMoveToProfile ToolID = "compozy__session_move_to_profile"
+	ToolIDSessionMoveToProfile      ToolID = "compozy__session_move_to_profile"
+	ToolIDSessionComputerMoveStart  ToolID = "compozy__session_computer_move_start"
+	ToolIDSessionComputerMoveStatus ToolID = "compozy__session_computer_move_status"
+	ToolIDSessionComputerMoveCancel ToolID = "compozy__session_computer_move_cancel"
+
 	// ToolIDSessionFolderList lists one workspace's session folders.
 	ToolIDSessionFolderList ToolID = "compozy__session_folder_list"
 	// ToolIDSessionFolderCreate creates one session folder.

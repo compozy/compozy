@@ -1391,6 +1391,9 @@ type nativeDescriptorExpectation struct {
 
 func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 	return []nativeDescriptorExpectation{
+		{id: toolspkg.ToolIDSessionComputerMoveStart, risk: toolspkg.RiskDestructive, destructive: true},
+		{id: toolspkg.ToolIDSessionComputerMoveStatus, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDSessionComputerMoveCancel, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSessionSideOpen, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSessionSideList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDMCPList, risk: toolspkg.RiskRead, readOnly: true},
@@ -4461,4 +4464,24 @@ func TestNativeResultCatalog(t *testing.T) {
 			}
 		})
 	}
+}
+
+// UT-093. Only the status tool can be used on another computer.
+func TestComputerMoveToolScopes(t *testing.T) {
+	t.Run("Should forward computer move status only", func(t *testing.T) {
+		t.Parallel()
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionComputerMoveStart, toolspkg.ToolIDSessionComputerMoveCancel} {
+			if _, ok := RemoteToolScope(id.String()); ok {
+				t.Errorf("operator tool %s is forwardable", id)
+			}
+		}
+		if scope, ok := RemoteToolScope(toolspkg.ToolIDSessionComputerMoveStatus.String()); !ok || string(scope) != "sessions:operate" {
+			t.Fatalf("status tool scope = %q, %t", scope, ok)
+		}
+		for _, d := range NativeDescriptors() {
+			if d.ID == toolspkg.ToolIDSessionComputerMoveStatus && d.Risk != toolspkg.RiskRead {
+				t.Fatalf("status tool risk = %q", d.Risk)
+			}
+		}
+	})
 }

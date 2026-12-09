@@ -2097,6 +2097,7 @@ type SessionMoveRoute struct {
 	NextAttemptAt      sql.NullString `json:"next_attempt_at"`
 	Attempts           int64          `json:"attempts"`
 	LastError          string         `json:"last_error"`
+	CheckpointJson     string         `json:"checkpoint_json"`
 	CreatedAt          string         `json:"created_at"`
 	UpdatedAt          string         `json:"updated_at"`
 }

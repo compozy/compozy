@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	core "github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
@@ -93,6 +94,7 @@ type daemonNativeToolsDeps struct {
 	Remote               core.RemoteHostService
 	Account              core.AccountService
 	Computers            func() core.ComputersService
+	MoveCoordinator      *sessionmove.Coordinator
 	HomePaths            compozyconfig.HomePaths
 	Observer             core.Observer
 	HookBindings         hookBindingPublisher

@@ -53,6 +53,15 @@ func TestDaemonHostedBrowser(t *testing.T) {
 		assertTunnelRejectsBrowser(t, host, f, cookie)
 		sessionID := makeFixtureSession(t, host, "")
 		assertBrowserDPoP(t, browser, hostname, sessionID)
+		// UT-092, UT-128, UT-140. Hosted browsers can read status but cannot drive a peer or start.
+		browser.request(t, hostname, http.MethodGet, fixtureMovePath+"?state=open", nil, "", "").receipt().
+			expect(t, http.StatusOK, "moves")
+		browser.request(t, hostname, http.MethodGet, fixtureMovePath+"/mv_unknown", nil, "", "").receipt().
+			expect(t, http.StatusNotFound, "move_not_found")
+		browser.request(t, hostname, http.MethodPost, fixtureMovePath, nil, "", "").receipt().
+			expect(t, http.StatusForbidden, "remote_bridge_browser_denied")
+		browser.request(t, hostname, http.MethodGet, fixtureMovePath+"/peer/list-open", nil, "", "").receipt().
+			expect(t, http.StatusForbidden, "remote_bridge_browser_denied")
 		openHostedBrowserTranscript(t, browser, hostname, host, sessionID)
 		workspace := registerOperatorWorkspace(t, host, project)
 		terminal := openHostedBrowserTerminal(t, browser, hostname, workspace)

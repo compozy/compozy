@@ -1,0 +1,102 @@
+package cli
+
+import (
+	"context"
+	"encoding/json/v2"
+	"testing"
+
+	"github.com/compozy/compozy/internal/api/contract"
+)
+
+type moveCommandClient struct {
+	DaemonClient
+	refusal  *contract.ComputerMoveRefusal
+	terminal *contract.ComputerMoveRefusal
+	phase    string
+	request  contract.StartComputerMoveRequest
+}
+
+func (c *moveCommandClient) PreflightComputerMove(context.Context, contract.StartComputerMoveRequest) (contract.ComputerMovePreflightResponse, error) {
+	return contract.ComputerMovePreflightResponse{Eligible: c.refusal == nil, Refusal: c.refusal,
+		Targets: []contract.ComputerMovePreflightTarget{{ComputerName: "Target"}},
+		Writers: []contract.ComputerMoveWriterPayload{{ID: "proc_1", Name: "dev server"}}}, nil
+}
+func (c *moveCommandClient) StartComputerMove(_ context.Context, input contract.StartComputerMoveRequest) (contract.StartComputerMoveResponse, error) {
+	c.request = input
+	return contract.StartComputerMoveResponse{MoveID: "mv_fixture", Phase: "freezing"}, nil
+}
+func (c *moveCommandClient) GetComputerMove(context.Context, string) (contract.ComputerMoveStatusResponse, error) {
+	return contract.ComputerMoveStatusResponse{MoveID: "mv_fixture", Phase: c.phase, Attempt: 1, Error: c.terminal}, nil
+}
+
+// UT-090. The CLI maps admission, completion and cancellation to distinct exits.
+func TestSessionMoveToComputerCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name, phase         string
+		noWait              bool
+		preflight, terminal *contract.ComputerMoveRefusal
+		exit                int
+	}{
+		{name: "Should return the moved result", phase: "moved"},
+		{name: "Should return acceptance without polling", phase: "freezing", noWait: true},
+		{name: "Should use exit two for a preflight refusal", preflight: &contract.ComputerMoveRefusal{Code: "move_target_unavailable"}, exit: 2},
+		{name: "Should use exit one when a started move fails", phase: "aborted", terminal: &contract.ComputerMoveRefusal{Code: "move_timeout"}, exit: 1},
+		{name: "Should use exit three when a started move is cancelled", phase: "aborted", terminal: &contract.ComputerMoveRefusal{Code: "move_aborted"}, exit: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &moveCommandClient{phase: tc.phase, refusal: tc.preflight, terminal: tc.terminal}
+			args := []string{"session", "move-to-computer", "sess_source", "--computer", "source", "--to", "cmp_target", "--yes", "--json"}
+			if tc.noWait {
+				args = append(args, "--no-wait")
+			}
+			out, _, err := executeRootCommand(t, newTestDeps(t, client), args...)
+			if tc.exit != 0 {
+				if err == nil || cliExitCodeForError(err) != tc.exit || (client.request.IdempotencyKey == "") != (tc.preflight != nil) {
+					t.Fatalf("refused command: %v, request %+v", err, client.request)
+				}
+				return
+			}
+			var result contract.ComputerMoveStatusResponse
+			if err != nil || json.Unmarshal([]byte(out), &result) != nil || result.MoveID != "mv_fixture" || result.Phase != tc.phase {
+				t.Fatalf("move result %s, %v", out, err)
+			}
+			if client.request.Source.Computer != "source" || client.request.Target.Computer != "cmp_target" ||
+				len(client.request.ConfirmedWriters) != 1 || client.request.ConfirmedWriters[0] != "proc_1" || client.request.IdempotencyKey == "" {
+				t.Fatalf("admitted request = %+v", client.request)
+			}
+		})
+	}
+}
+
+func (c *moveCommandClient) ListComputerMoves(ctx context.Context, _ bool) (contract.ComputerMoveListResponse, error) {
+	move, err := c.GetComputerMove(ctx, "mv_fixture")
+	return contract.ComputerMoveListResponse{Moves: []contract.ComputerMoveStatusResponse{move}}, err
+}
+
+func (*moveCommandClient) CancelComputerMove(context.Context, string) (contract.CancelComputerMoveResponse, error) {
+	return contract.CancelComputerMoveResponse{Phase: "aborted"}, nil
+}
+
+func TestSessionMoveToComputerSubcommands(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"Should read a move", []string{"status", "mv_fixture"}, "move_id"},
+		{"Should list open moves", []string{"list", "--open"}, "moves"},
+		{"Should return the abort phase", []string{"cancel", "mv_fixture"}, "phase"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &moveCommandClient{phase: "exporting"}
+			args := append([]string{"session", "move-to-computer", "--json"}, tc.args...)
+			out, _, err := executeRootCommand(t, newTestDeps(t, client), args...)
+			var object map[string]any
+			if err != nil || json.Unmarshal([]byte(out), &object) != nil || object[tc.want] == nil {
+				t.Fatalf("command output %s, %v, want %s", out, err, tc.want)
+			}
+		})
+	}
+}

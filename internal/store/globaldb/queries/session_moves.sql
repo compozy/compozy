@@ -96,12 +96,12 @@ ON CONFLICT(move_id) DO UPDATE SET
 INSERT INTO session_move_routes (
     move_id, protocol, source_computer_id, target_computer_id, source_session_id,
     request_fingerprint, idempotency_key, adopted, phase, attempt,
-    next_attempt_at, attempts, last_error, created_at, updated_at
+    next_attempt_at, attempts, last_error, checkpoint_json, created_at, updated_at
 ) VALUES (
     sqlc.arg(move_id), sqlc.arg(protocol), sqlc.arg(source_computer_id), sqlc.arg(target_computer_id),
     sqlc.arg(source_session_id), sqlc.arg(request_fingerprint), sqlc.narg(idempotency_key), sqlc.arg(adopted),
     sqlc.arg(phase), sqlc.arg(attempt), sqlc.narg(next_attempt_at), sqlc.arg(attempts),
-    sqlc.arg(last_error), sqlc.arg(created_at), sqlc.arg(updated_at)
+    sqlc.arg(last_error), sqlc.arg(checkpoint_json), sqlc.arg(created_at), sqlc.arg(updated_at)
 );
 
 -- name: InsertSessionMoveRequest :exec
@@ -155,3 +155,27 @@ WHERE (role = 'source' AND phase = 'aborted' AND snapshot_json <> ''
    OR (phase = 'active' AND owned_resources_json <> ''
        AND COALESCE(json_extract(owned_resources_json, '$.arrival_settled'), 0) = 0)
 ORDER BY created_at, move_id;
+
+-- name: GetSessionMoveRouteByKey :one
+SELECT * FROM session_move_routes WHERE idempotency_key = ?;
+
+-- name: ListSessionMoveRoutes :many
+SELECT * FROM session_move_routes ORDER BY created_at DESC, move_id DESC;
+
+-- name: UpdateSessionMoveRoute :exec
+UPDATE session_move_routes SET phase = sqlc.arg(phase), attempt = sqlc.arg(attempt),
+    next_attempt_at = sqlc.narg(next_attempt_at), attempts = sqlc.arg(attempts),
+    last_error = sqlc.arg(last_error), checkpoint_json = sqlc.arg(checkpoint_json),
+    updated_at = sqlc.arg(updated_at) WHERE move_id = sqlc.arg(move_id);
+
+-- name: ListPeerSessionMoves :many
+SELECT * FROM session_moves
+WHERE phase NOT IN ('moved', 'active', 'aborted')
+   OR (phase = 'aborted' AND updated_at >= sqlc.arg(tombstone_since))
+ORDER BY created_at, move_id;
+
+-- name: TouchSessionMoveController :execrows
+UPDATE session_moves SET controller_computer_id = sqlc.arg(controller_computer_id),
+    controller_seen_at = sqlc.narg(controller_seen_at)
+WHERE move_id = sqlc.arg(move_id) AND role = 'source'
+  AND (controller_seen_at IS NULL OR controller_seen_at <= sqlc.narg(controller_seen_at));

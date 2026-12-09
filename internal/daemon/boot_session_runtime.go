@@ -41,7 +41,7 @@ func (d *Daemon) bootSessionRuntime(
 	if state.providerUsage != nil && !state.providerUsage.setAuthRecovery(sessions) {
 		state.logger.WarnContext(ctx, "daemon: session manager does not support provider authentication recovery")
 	}
-	monitors, err := newSessionMonitorService(ctx, state)
+	monitors, err := newSessionMonitorService(ctx, state, d.sessionMonitorOptions...)
 	if err != nil {
 		return err
 	}

@@ -919,6 +919,29 @@
         ],
         "type": "object"
       },
+      "AdmitRequest": {
+        "properties": {
+          "admission": {
+            "$ref": "#/components/schemas/MoveAdmission"
+          },
+          "controller_computer_id": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MoveIdentity"
+          }
+        },
+        "required": [
+          "admission",
+          "controller_computer_id",
+          "protocol",
+          "source"
+        ],
+        "type": "object"
+      },
       "AdoptWorktreeRequest": {
         "properties": {
           "path": {
@@ -5670,6 +5693,17 @@
         ],
         "type": "object"
       },
+      "CancelComputerMoveResponse": {
+        "properties": {
+          "phase": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "type": "object"
+      },
       "CancelTaskRequest": {
         "properties": {
           "metadata": {},
@@ -6065,6 +6099,67 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "CheckTargetRequest": {
+        "properties": {
+          "account_id": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "controller_computer_id": {
+            "type": "string"
+          },
+          "head": {
+            "type": "string"
+          },
+          "known_candidates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "move_id": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "repository_key": {
+            "type": "string"
+          },
+          "session": {
+            "$ref": "#/components/schemas/MoveSessionSummary"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MoveIdentity"
+          },
+          "source_signing_kid": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/MoveComputer"
+          }
+        },
+        "required": [
+          "account_id",
+          "branch",
+          "controller_computer_id",
+          "known_candidates",
+          "move_id",
+          "profile_id",
+          "protocol",
+          "repository_key",
+          "session",
+          "source",
+          "source_signing_kid",
+          "target"
+        ],
         "type": "object"
       },
       "Chip": {
@@ -6796,6 +6891,42 @@
         ],
         "type": "object"
       },
+      "CompleteRequest": {
+        "properties": {
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "controller_computer_id": {
+            "type": "string"
+          },
+          "move_id": {
+            "type": "string"
+          },
+          "prepared_receipt_digest": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "computer_id",
+          "controller_computer_id",
+          "move_id",
+          "prepared_receipt_digest",
+          "protocol",
+          "session_id"
+        ],
+        "type": "object"
+      },
       "CompleteTaskRunRequest": {
         "properties": {
           "created_task_ids": {
@@ -7041,6 +7172,77 @@
         ],
         "type": "object"
       },
+      "ComputerMoveBranch": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "target_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "target_name"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveCapture": {
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "estimated_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ignored_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ignored_bytes_partial": {
+            "type": "boolean"
+          },
+          "ignored_entries": {
+            "type": "integer"
+          },
+          "ignored_regenerable_present": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "runs_in_workspace_root": {
+            "type": "boolean"
+          },
+          "staged_files": {
+            "type": "integer"
+          },
+          "unpushed_commits": {
+            "type": "integer"
+          },
+          "unstaged_files": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "branch",
+          "estimated_bytes",
+          "ignored_bytes",
+          "ignored_bytes_partial",
+          "ignored_entries",
+          "ignored_regenerable_present",
+          "runs_in_workspace_root",
+          "staged_files",
+          "unpushed_commits",
+          "unstaged_files"
+        ],
+        "type": "object"
+      },
       "ComputerMoveErrorPayload": {
         "properties": {
           "code": {
@@ -7062,12 +7264,88 @@
         ],
         "type": "object"
       },
+      "ComputerMoveListResponse": {
+        "properties": {
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveStatusResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "moves"
+        ],
+        "type": "object"
+      },
       "ComputerMoveLocationPayload": {
         "properties": {
           "computer_id": {
             "type": "string"
           },
           "computer_name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "computer_id",
+          "computer_name",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveMonitor": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "recreate_on_target": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "recreate_on_target"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveMonitorResult": {
+        "properties": {
+          "cancelled": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recreated": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cancelled",
+          "recreated"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveParty": {
+        "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "profile": {
             "type": "string"
           },
           "session_id": {
@@ -7173,6 +7451,295 @@
         ],
         "type": "object"
       },
+      "ComputerMovePhaseEntry": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "attempt",
+          "phase"
+        ],
+        "type": "object"
+      },
+      "ComputerMovePreflightResponse": {
+        "properties": {
+          "capture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveCapture"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "monitors": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveMonitor"
+            },
+            "type": "array"
+          },
+          "refusal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveRefusal"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "source_name": {
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMovePreflightTarget"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "writers": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveWriterPayload"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "eligible",
+          "monitors",
+          "refusal",
+          "targets",
+          "writers"
+        ],
+        "type": "object"
+      },
+      "ComputerMovePreflightTarget": {
+        "properties": {
+          "branch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveBranch"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "fetch": {
+            "type": "string"
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveProfile"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "project": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveProject"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "refusal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveRefusal"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveRuntime"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "setup_timeout": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "computer_id",
+          "computer_name",
+          "eligible",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveProfile": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveProgress": {
+        "properties": {
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "bytes_done": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "bytes_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "move_id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "prepare_step": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "bytes_done",
+          "bytes_total",
+          "move_id",
+          "phase",
+          "prepare_step"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveProject": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveRefusal": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "computer": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "writers": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveWriterPayload"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveReleaseInput": {
+        "properties": {
+          "preview_digest": {
+            "type": "string"
+          },
+          "worktree_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_digest",
+          "worktree_id"
+        ],
+        "type": "object"
+      },
       "ComputerMoveRequestComputerPayload": {
         "properties": {
           "id": {
@@ -7233,6 +7800,215 @@
           "reason",
           "request_id",
           "status"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveRuntime": {
+        "properties": {
+          "fallback": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fallback",
+          "model",
+          "provider"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveSetup": {
+        "properties": {
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveSourceInput": {
+        "properties": {
+          "computer": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "computer",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveStatusResponse": {
+        "properties": {
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "controller": {
+            "type": "string"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveRefusal"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "last_attempt_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "monitors": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveMonitorResult"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "move_id": {
+            "type": "string"
+          },
+          "next_attempt_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "phase_history": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMovePhaseEntry"
+            },
+            "type": "array"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ComputerMoveProgress"
+          },
+          "retained_until": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveRuntime"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "setup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveSetup"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/ComputerMoveParty"
+          },
+          "source_worktree": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveWorktreePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "staged_files": {
+            "type": "integer"
+          },
+          "stopped": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveWriterPayload"
+            },
+            "type": "array"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ComputerMoveParty"
+          },
+          "target_branch": {
+            "type": "string"
+          },
+          "unpushed_commits": {
+            "type": "integer"
+          },
+          "unstaged_files": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempt",
+          "bytes",
+          "controller",
+          "move_id",
+          "phase",
+          "phase_history",
+          "progress",
+          "source",
+          "staged_files",
+          "stopped",
+          "target",
+          "unpushed_commits",
+          "unstaged_files"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveTargetInput": {
+        "properties": {
+          "computer": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "computer"
         ],
         "type": "object"
       },
@@ -9877,6 +10653,69 @@
         ],
         "type": "object"
       },
+      "DecideRequest": {
+        "properties": {
+          "controller_computer_id": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "prepared_receipt": {
+            "$ref": "#/components/schemas/MovePreparedReceipt"
+          },
+          "protocol": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "controller_computer_id",
+          "decision",
+          "protocol"
+        ],
+        "type": "object"
+      },
+      "DecisionDelivery": {
+        "properties": {
+          "controller_computer_id": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "controller_computer_id",
+          "protocol",
+          "token"
+        ],
+        "type": "object"
+      },
+      "DecisionResponse": {
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "kid": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "kid",
+          "token"
+        ],
+        "type": "object"
+      },
       "DeleteAgentResponse": {
         "properties": {
           "name": {
@@ -10730,6 +11569,39 @@
         ],
         "type": "object"
       },
+      "ErrorResponse": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "computer": {
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "writers": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveWriterPayload"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "error"
+        ],
+        "type": "object"
+      },
       "Event": {
         "properties": {
           "data": {
@@ -10806,6 +11678,30 @@
           "updated_at",
           "worker",
           "worktree"
+        ],
+        "type": "object"
+      },
+      "ExportRequest": {
+        "properties": {
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "controller_computer_id": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "self_contained": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attempt",
+          "controller_computer_id",
+          "protocol",
+          "self_contained"
         ],
         "type": "object"
       },
@@ -16668,6 +17564,36 @@
         ],
         "type": "object"
       },
+      "InspectRequest": {
+        "properties": {
+          "controller_computer_id": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "controller_computer_id",
+          "protocol",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "Inspection": {
+        "properties": {
+          "source_signing_kid": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_signing_kid"
+        ],
+        "type": "object"
+      },
       "InstallExtensionRequest": {
         "properties": {
           "allow_unverified": {
@@ -17007,6 +17933,21 @@
         "required": [
           "jobs",
           "page"
+        ],
+        "type": "object"
+      },
+      "Journal": {
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/ComputerMoveStatusResponse"
+          },
+          "row": {
+            "$ref": "#/components/schemas/SessionMove"
+          }
+        },
+        "required": [
+          "facts",
+          "row"
         ],
         "type": "object"
       },
@@ -22087,12 +23028,475 @@
         ],
         "type": "object"
       },
+      "MoveActivationReceipt": {
+        "properties": {
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "move_id": {
+            "type": "string"
+          },
+          "prepared_receipt_digest": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "computer_id",
+          "move_id",
+          "prepared_receipt_digest",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "MoveAdmission": {
+        "properties": {
+          "add_project": {
+            "type": "boolean"
+          },
+          "confirmed_writers": {
+            "items": {
+              "$ref": "#/components/schemas/MoveWriter"
+            },
+            "type": "array"
+          },
+          "continuation_prompt": {
+            "type": "string"
+          },
+          "known_commits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "policy_digest": {
+            "type": "string"
+          },
+          "prompt_origin": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "release_retained": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MoveReleaseRetained"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/MoveRuntime"
+          },
+          "setup_allowance_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "target": {
+            "$ref": "#/components/schemas/MoveTarget"
+          },
+          "target_branch": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirmed_writers",
+          "continuation_prompt",
+          "known_commits",
+          "policy_digest",
+          "prompt_origin",
+          "protocol",
+          "runtime",
+          "setup_allowance_ms",
+          "target",
+          "target_branch"
+        ],
+        "type": "object"
+      },
+      "MoveComputer": {
+        "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "computer_id"
+        ],
+        "type": "object"
+      },
+      "MoveGit": {
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "head": {
+            "type": "string"
+          },
+          "index": {
+            "type": "string"
+          },
+          "prerequisites": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "self_contained": {
+            "type": "boolean"
+          },
+          "staged": {
+            "type": "integer"
+          },
+          "target_branch": {
+            "type": "string"
+          },
+          "unpushed_commits": {
+            "type": "integer"
+          },
+          "unstaged": {
+            "type": "integer"
+          },
+          "worktree": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch",
+          "head",
+          "index",
+          "prerequisites",
+          "self_contained",
+          "staged",
+          "target_branch",
+          "unpushed_commits",
+          "unstaged",
+          "worktree"
+        ],
+        "type": "object"
+      },
+      "MoveIdentity": {
+        "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "computer_id"
+        ],
+        "type": "object"
+      },
+      "MoveManifest": {
+        "properties": {
+          "account_id": {
+            "type": "string"
+          },
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "chain_root": {
+            "$ref": "#/components/schemas/MoveIdentity"
+          },
+          "continuation_prompt": {
+            "type": "string"
+          },
+          "generation": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "git": {
+            "$ref": "#/components/schemas/MoveGit"
+          },
+          "monitors": {
+            "items": {
+              "$ref": "#/components/schemas/MoveMonitor"
+            },
+            "type": "array"
+          },
+          "move_id": {
+            "type": "string"
+          },
+          "origin_url": {
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/MovePart"
+            },
+            "type": "array"
+          },
+          "policy_digest": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "release_retained": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MoveReleaseRetained"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "repository_key": {
+            "type": "string"
+          },
+          "session": {
+            "$ref": "#/components/schemas/MoveSessionSummary"
+          },
+          "setup_allowance_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MoveIdentity"
+          },
+          "source_signing_kid": {
+            "type": "string"
+          },
+          "stopped_writers": {
+            "items": {
+              "$ref": "#/components/schemas/MoveWriter"
+            },
+            "type": "array"
+          },
+          "target": {
+            "$ref": "#/components/schemas/MoveTarget"
+          }
+        },
+        "required": [
+          "account_id",
+          "attempt",
+          "chain_root",
+          "continuation_prompt",
+          "generation",
+          "git",
+          "monitors",
+          "move_id",
+          "origin_url",
+          "parts",
+          "policy_digest",
+          "protocol",
+          "repository_key",
+          "session",
+          "setup_allowance_ms",
+          "source",
+          "source_signing_kid",
+          "stopped_writers",
+          "target"
+        ],
+        "type": "object"
+      },
+      "MoveMonitor": {
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "undelivered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "MovePart": {
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "items": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "omitted_count": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "name",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "MovePreparedReceipt": {
+        "properties": {
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "manifest_digest": {
+            "type": "string"
+          },
+          "move_id": {
+            "type": "string"
+          },
+          "policy_digest": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "source_signing_kid": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "computer_id",
+          "manifest_digest",
+          "move_id",
+          "policy_digest",
+          "profile_id",
+          "session_id",
+          "source_signing_kid"
+        ],
+        "type": "object"
+      },
+      "MoveReleaseRetained": {
+        "properties": {
+          "preview_digest": {
+            "type": "string"
+          },
+          "worktree_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_digest",
+          "worktree_id"
+        ],
+        "type": "object"
+      },
+      "MoveRuntime": {
+        "properties": {
+          "fallback": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "type": "string"
+          },
+          "requested_model": {
+            "type": "string"
+          },
+          "speed": {
+            "enum": [
+              "normal",
+              "fast"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "provider"
+        ],
+        "type": "object"
+      },
       "MoveSessionRequest": {
         "properties": {
           "folder_id": {
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "MoveSessionSummary": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "permission_mode": {
+            "type": "string"
+          },
+          "permission_policy": {
+            "$ref": "#/components/schemas/SessionPermissionPolicy"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/MoveRuntime"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_name",
+          "permission_policy",
+          "runtime",
+          "title"
+        ],
         "type": "object"
       },
       "MoveSessionToLaterRequest": {
@@ -22140,6 +23544,33 @@
         ],
         "type": "object"
       },
+      "MoveTarget": {
+        "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "workspace_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "computer_id",
+          "profile_id",
+          "workspace_id",
+          "workspace_path"
+        ],
+        "type": "object"
+      },
+      "MoveTargetInspection": {},
       "MoveWorkspaceRequest": {
         "properties": {
           "folder_id": {
@@ -22151,6 +23582,35 @@
         },
         "required": [
           "workspace_id"
+        ],
+        "type": "object"
+      },
+      "MoveWriter": {
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name"
         ],
         "type": "object"
       },
@@ -24001,6 +25461,30 @@
         "required": [
           "profile",
           "scope"
+        ],
+        "type": "object"
+      },
+      "ProgressRequest": {
+        "properties": {
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "controller_computer_id": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "controller_computer_id",
+          "protocol",
+          "step"
         ],
         "type": "object"
       },
@@ -32207,6 +33691,7 @@
         ],
         "type": "object"
       },
+      "SessionMove": {},
       "SessionOwner": {
         "properties": {
           "session_id": {
@@ -32736,6 +34221,60 @@
           "state",
           "supervision",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "SessionPermissionPolicy": {
+        "properties": {
+          "ancestor_mcp_ceiling": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "materialized_mcp_servers": {
+            "type": "boolean"
+          },
+          "materialized_tools": {
+            "type": "boolean"
+          },
+          "mcp_servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mcp_servers_mode": {
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tools_mode": {
+            "type": "string"
+          },
+          "workspace_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mcp_servers",
+          "skills",
+          "tools",
+          "workspace_paths"
         ],
         "type": "object"
       },
@@ -40866,6 +42405,71 @@
         },
         "required": [
           "kind"
+        ],
+        "type": "object"
+      },
+      "StartComputerMoveRequest": {
+        "properties": {
+          "add_project": {
+            "type": "boolean"
+          },
+          "confirmed_writers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "release_retained": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMoveReleaseInput"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ComputerMoveSourceInput"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ComputerMoveTargetInput"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "type": "object"
+      },
+      "StartComputerMoveResponse": {
+        "properties": {
+          "move_id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "status_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "move_id",
+          "phase",
+          "status_url"
         ],
         "type": "object"
       },
@@ -83306,6 +84910,2567 @@
         "summary": "Resume scheduler dispatch and task-run claims",
         "tags": [
           "tasks"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/session-moves": {
+      "get": {
+        "operationId": "listComputerMoves",
+        "parameters": [
+          {
+            "description": "Restrict the list to open moves",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "enum": [
+                "open"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerMoveListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "List session moves without driving them",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "post": {
+        "operationId": "startComputerMove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartComputerMoveRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartComputerMoveResponse"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Start a session move to another computer",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/session-moves/peer/check-target": {
+      "post": {
+        "operationId": "checkComputerMoveTarget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckTargetRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveTargetInspection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate, files:write",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/inspect": {
+      "post": {
+        "operationId": "inspectComputerMoveSource",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inspection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/list-open": {
+      "get": {
+        "operationId": "listPeerComputerMoves",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Journal"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/{move_id}": {
+      "get": {
+        "operationId": "getPeerComputerMove",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Journal"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/{move_id}/abort": {
+      "post": {
+        "operationId": "abortPeerComputerMove",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionDelivery"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate, files:write",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/{move_id}/activate": {
+      "post": {
+        "operationId": "activatePeerComputerMove",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionDelivery"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveActivationReceipt"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate, files:write",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/{move_id}/admit": {
+      "post": {
+        "operationId": "admitPeerComputerMove",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdmitRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Journal"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/{move_id}/complete": {
+      "post": {
+        "operationId": "completePeerComputerMove",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate, files:write",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/{move_id}/decide": {
+      "post": {
+        "operationId": "decidePeerComputerMove",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/{move_id}/export": {
+      "post": {
+        "operationId": "exportPeerComputerMove",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveManifest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate, files:write",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/{move_id}/payload": {
+      "get": {
+        "operationId": "getPeerComputerMovePayload",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exported transfer attempt",
+            "in": "query",
+            "name": "attempt",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "multipart/mixed": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate, files:read",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/{move_id}/prepare": {
+      "post": {
+        "operationId": "preparePeerComputerMove",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Controller computer id",
+            "in": "header",
+            "name": "X-Compozy-Move-Controller",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/mixed": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "Ordered multipart stream containing the manifest and its payload parts",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovePreparedReceipt"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate, files:write",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/peer/{move_id}/progress": {
+      "post": {
+        "operationId": "reportPeerComputerMoveProgress",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgressRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/session-moves/preflight": {
+      "post": {
+        "operationId": "preflightComputerMove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartComputerMoveRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerMovePreflightResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Inspect a session and its move targets",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/session-moves/{move_id}": {
+      "get": {
+        "operationId": "getComputerMove",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerMoveStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Read a computer move without driving it",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/session-moves/{move_id}/cancel": {
+      "post": {
+        "operationId": "cancelComputerMove",
+        "parameters": [
+          {
+            "description": "Computer move id",
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelComputerMoveResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Cancel a session move before commitment",
+        "tags": [
+          "sessions"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [

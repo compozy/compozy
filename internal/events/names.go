@@ -36,6 +36,11 @@ const (
 	SessionRecovered                  = "session.recovered"
 	SessionCompactionFired            = "session.compaction_fired"
 	SessionConversationRewound        = "session.conversation_rewound"
+	SessionMoveRequested              = "session.move.requested"
+	SessionMoveProgress               = "session.move.progress"
+	SessionMoveCommitted              = "session.move.committed"
+	SessionMoved                      = "session.moved"
+	SessionMoveFailed                 = "session.move.failed"
 
 	TaskCreated                          = "task.created"
 	TaskUpdated                          = "task.updated"

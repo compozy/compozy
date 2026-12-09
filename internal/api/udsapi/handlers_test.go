@@ -320,6 +320,11 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/sessions/facets",
 			"GET /api/sessions/history-cleanup",
 			"GET /api/sessions/catalog-stream",
+			"GET /api/session-moves",
+			"GET /api/session-moves/:move_id",
+			"POST /api/session-moves",
+			"POST /api/session-moves/preflight",
+			"POST /api/session-moves/:move_id/cancel",
 			"GET /api/sessions/:session_id",
 			"GET /api/sessions/:session_id/owner",
 			"GET /api/workspaces/:workspace_id/sessions",
@@ -3673,4 +3678,28 @@ type testRouteRemoteHost struct{ core.RemoteHostService }
 
 func (testRouteRemoteHost) Link(_ context.Context, _ string) (remotehost.LinkResult, error) {
 	return remotehost.LinkResult{ComputerID: remoteproto.ComputerID("cmp_fixture")}, nil
+}
+
+// UT-091. The local socket mounts the same controller operations as HTTP.
+func TestComputerMoveUDSRouteParity(t *testing.T) {
+	t.Run("Should mount every public computer move operation on UDS", func(t *testing.T) {
+		t.Parallel()
+		router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+		moves := map[string]bool{
+			"POST /api/session-moves": false, "POST /api/session-moves/preflight": false,
+			"GET /api/session-moves": false, "GET /api/session-moves/:move_id": false,
+			"POST /api/session-moves/:move_id/cancel": false,
+		}
+		for _, route := range router.Routes() {
+			key := route.Method + " " + route.Path
+			if _, exists := moves[key]; exists {
+				moves[key] = true
+			}
+		}
+		for route, registered := range moves {
+			if !registered {
+				t.Errorf("missing UDS route %s", route)
+			}
+		}
+	})
 }

@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"crypto/rand"
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
@@ -462,4 +464,171 @@ func TestSessionMoveBoundProfile(t *testing.T) {
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.MoveActive, row.Phase)
 	})
+}
+
+// UT-040 and UT-124. Replays bind both the manifest and each part's raw bytes.
+func TestSessionMovePrepareReplay(t *testing.T) {
+	t.Run("Should reject a changed manifest or same-length transcript on a prepared attempt", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveTargetFixture(t)
+		receipt, err := f.s.Prepare(t.Context(), f.manifest, "controller", f.open)
+		requireMoveOK(t, err)
+
+		changed := f.manifest
+		changed.Session.Title = "A different title"
+		_, err = f.s.Prepare(t.Context(), changed, "controller", f.open)
+		requireMoveError(t, err, ErrMoveConflict)
+
+		_, err = f.s.Prepare(t.Context(), f.manifest, "controller", func(ctx context.Context, part MovePart) (io.ReadCloser, error) {
+			if part.Name != "transcript" {
+				return f.open(ctx, part)
+			}
+			return io.NopCloser(bytes.NewReader(bytes.Repeat([]byte{'x'}, int(part.Bytes)))), nil
+		})
+		requireMoveError(t, err, ErrMoveConflict)
+
+		replay, err := f.s.Prepare(t.Context(), f.manifest, "replacement", f.open)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, receipt, replay)
+	})
+	t.Run("Should reject an attachment replay with different bytes of the same length", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveTargetFixture(t)
+		ctx := t.Context()
+		fs, err := attachments.OpenFilesystemAttachmentStore(ctx, attachments.FilesystemStoreConfig{
+			Root:      t.TempDir(),
+			Retention: attachments.AttachmentRetention{MaxCount: 10, MaxBytes: 1 << 20, MaxAge: time.Hour},
+			Limits:    attachments.StoreLimits{MaxFileBytes: 1 << 16, AllowedMIME: []string{"text/plain"}},
+		})
+		requireMoveOK(t, err)
+		original := []byte("original attachment")
+		ref, err := fs.Put(ctx, attachments.PutRequest{
+			WorkspaceID: f.manifest.Target.WorkspaceID, SessionID: f.manifest.Source.SessionID,
+			Name: "trace.txt", Data: original,
+		})
+		requireMoveOK(t, err)
+		f.s.env.Attachments = fs
+		copied, err := json.Marshal(movedTranscript{
+			Generation: f.manifest.Generation, ChainRoot: f.manifest.ChainRoot,
+			Attachments: []movedAttachment{{ID: ref.ID, Name: ref.Name, Copied: true}},
+		})
+		requireMoveOK(t, err)
+		attachment := "attachment/" + ref.ID
+		f.manifest.Parts[1] = describeMovePart("transcript", copied)
+		f.manifest.Parts = append(f.manifest.Parts, describeMovePart(attachment, original))
+		reader := func(content []byte) func(context.Context, MovePart) (io.ReadCloser, error) {
+			return func(ctx context.Context, part MovePart) (io.ReadCloser, error) {
+				switch part.Name {
+				case "transcript":
+					return io.NopCloser(bytes.NewReader(copied)), nil
+				case attachment:
+					return io.NopCloser(bytes.NewReader(content)), nil
+				default:
+					return f.open(ctx, part)
+				}
+			}
+		}
+		receipt, err := f.s.Prepare(ctx, f.manifest, "controller", reader(original))
+		requireMoveOK(t, err)
+		_, err = f.s.Prepare(ctx, f.manifest, "controller", reader(bytes.Repeat([]byte{'x'}, len(original))))
+		requireMoveError(t, err, ErrMoveConflict)
+		replay, err := f.s.Prepare(ctx, f.manifest, "replacement", reader(original))
+		requireMoveOK(t, err)
+		requireMoveEqual(t, receipt, replay)
+	})
+}
+
+// UT-120. Only the source key and the exact prepared receipt authorize activation.
+func TestSessionMoveDecisionsBindPreparedReceipt(t *testing.T) {
+	t.Run("Should preserve a prepared copy after unrelated decisions", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveTargetFixture(t)
+		receipt, err := f.s.Prepare(t.Context(), f.manifest, "controller", f.open)
+		requireMoveOK(t, err)
+		tok := f.commit(t, receipt)
+		claims, err := remoteproto.ReadMoveDecisionHint(tok)
+		requireMoveOK(t, err)
+		_, other, err := ed25519.GenerateKey(rand.Reader)
+		requireMoveOK(t, err)
+		wrongKey := claims
+		wrongKey.Kid = ""
+		unrelated, err := remoteproto.SignMoveDecision(other, wrongKey)
+		requireMoveOK(t, err)
+		_, err = f.s.Activate(t.Context(), moveTestID, unrelated, "controller")
+		requireMoveError(t, err, remoteproto.ErrMoveDecisionInvalid)
+		for _, alter := range []func(*remoteproto.SignedDecision){
+			func(d *remoteproto.SignedDecision) { d.Attempt++ },
+			func(d *remoteproto.SignedDecision) { d.PreparedReceiptDigest = "another-receipt" },
+			func(d *remoteproto.SignedDecision) { d.ManifestDigest = "another-manifest" },
+			func(d *remoteproto.SignedDecision) { d.Decision = "abort" },
+		} {
+			changed := claims
+			alter(&changed)
+			token, err := remoteproto.SignMoveDecision(f.key, changed)
+			requireMoveOK(t, err)
+			_, err = f.s.Activate(t.Context(), moveTestID, token, "controller")
+			requireMoveError(t, err, remoteproto.ErrMoveDecisionInvalid)
+		}
+		requireMoveError(t, f.s.Abort(t.Context(), moveTestID, tok, "controller", "target", "account"), remoteproto.ErrMoveDecisionInvalid)
+		row, err := f.s.Journal(t.Context(), moveTestID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.MovePrepared, row.Phase)
+		requireMoveEqual(t, "", row.DecisionToken)
+	})
+}
+
+// UT-121. A valid early abort is a tombstone, an invalid one has no authority.
+func TestSessionMoveEarlyAbortVerification(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		valid, deferred bool
+	}{
+		{"Should refuse late prepare after an immediately verified abort", true, false},
+		{"Should leave no record for an invalid abort with a reachable directory", false, false},
+		{"Should discard an invalid pending proof when the directory returns", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMoveTargetFixture(t)
+			m := f.manifest
+			key := f.key
+			if !tc.valid {
+				_, other, err := ed25519.GenerateKey(rand.Reader)
+				requireMoveOK(t, err)
+				key = other
+			}
+			token, err := remoteproto.SignMoveDecision(key, remoteproto.SignedDecision{
+				Protocol: m.Protocol, AccountID: m.AccountID, MoveID: m.MoveID, Generation: m.Generation,
+				Source:   remoteproto.MoveDecisionSource{ComputerID: remoteproto.ComputerID(m.Source.ComputerID), SessionID: m.Source.SessionID},
+				Target:   remoteproto.MoveDecisionTarget{ComputerID: remoteproto.ComputerID(m.Target.ComputerID)},
+				Decision: "abort", IssuedAt: time.Now().Unix(),
+			})
+			requireMoveOK(t, err)
+			directory := f.s.env.AccountComputer
+			if tc.deferred {
+				f.s.env.AccountComputer = func(context.Context, remoteproto.ComputerID) (remoteproto.AccountComputer, error) {
+					return remoteproto.AccountComputer{}, errors.New("directory offline")
+				}
+			}
+			err = f.s.Abort(t.Context(), m.MoveID, token, "controller", m.Target.ComputerID, m.AccountID)
+			if !tc.valid && !tc.deferred {
+				requireMoveError(t, err, remoteproto.ErrMoveDecisionInvalid)
+				_, err = f.s.Journal(t.Context(), m.MoveID)
+				requireMoveError(t, err, ErrMoveNotFound)
+				return
+			}
+			requireMoveOK(t, err)
+			if tc.valid {
+				_, err := f.s.Prepare(t.Context(), m, "controller", f.open)
+				requireMoveError(t, err, ErrMoveAborted)
+				return
+			}
+			_, err = f.s.Prepare(t.Context(), m, "controller", f.open)
+			requireMoveError(t, err, ErrMoveSourceKeyUnavailable)
+			f.s.env.AccountComputer = directory
+			receipt, err := f.s.Prepare(t.Context(), m, "controller", f.open)
+			requireMoveOK(t, err)
+			requireMoveEqual(t, m.MoveID, receipt.MoveID)
+		})
+	}
 }

@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// BrowserPeersResponse is a daemon API value.
+type BrowserPeersResponse struct {
+	Peers []HostedPeer `json:"peers"`
+}
+
+// BrowserSessionRequest is a daemon API value.
+type BrowserSessionRequest struct {
+	Code         string `json:"code"`
+	CodeVerifier string `json:"code_verifier"`
+}
+
 // BrowserSessionResponse is a daemon API value.
 type BrowserSessionResponse struct {
 	SessionID string  `json:"session_id"`
@@ -65,6 +76,11 @@ type BusyInputState struct {
 	DefaultMode     string            `json:"default_mode"`
 	SteerCapability SteerCapability   `json:"steer_capability"`
 	SteerDelivery   SteerDeliveryMode `json:"steer_delivery,omitempty"`
+}
+
+// CancelComputerMoveResponse is a daemon API value.
+type CancelComputerMoveResponse struct {
+	Phase string `json:"phase"`
 }
 
 // CancelTaskRequest is a daemon API value.
@@ -197,6 +213,23 @@ type CheckInsPolicy struct {
 	AllowWrites   []string `json:"allow_writes,omitempty"`
 	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
 	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
+}
+
+// CheckTargetRequest is a daemon API value.
+type CheckTargetRequest struct {
+	Protocol         string             `json:"protocol"`
+	ControllerID     string             `json:"controller_computer_id"`
+	MoveID           string             `json:"move_id"`
+	AccountID        string             `json:"account_id"`
+	Source           MoveIdentity       `json:"source"`
+	SourceSigningKID string             `json:"source_signing_kid"`
+	Target           MoveComputer       `json:"target"`
+	RepositoryKey    string             `json:"repository_key"`
+	ProfileID        string             `json:"profile_id"`
+	Branch           string             `json:"branch"`
+	Head             string             `json:"head,omitempty"`
+	KnownCandidates  []string           `json:"known_candidates"`
+	Session          MoveSessionSummary `json:"session"`
 }
 
 // ChecksState is a daemon API value.
@@ -404,37 +437,4 @@ type CmdPaletteViewSessionOpenResponse struct {
 	ViewSession string      `json:"view_session"`
 	StreamToken string      `json:"stream_token"`
 	FirstFrame  ViewFrame   `json:"first_frame"`
-}
-
-// CommandFlag is a daemon API value.
-type CommandFlag struct {
-	Name       string          `json:"name"`
-	Field      string          `json:"field"`
-	Type       CommandFlagType `json:"type"`
-	Repeatable bool            `json:"repeatable"`
-	Required   bool            `json:"required"`
-	Nullable   bool            `json:"nullable"`
-	Enum       []string        `json:"enum,omitempty"`
-	Default    json.RawMessage `json:"default,omitempty"`
-	Minimum    *float64        `json:"minimum,omitempty"`
-	Maximum    *float64        `json:"maximum,omitempty"`
-}
-
-// CommandFlagType is a daemon API value.
-type CommandFlagType string
-
-const (
-	CommandFlagTypeString  CommandFlagType = "string"
-	CommandFlagTypeBoolean CommandFlagType = "boolean"
-	CommandFlagTypeInteger CommandFlagType = "integer"
-	CommandFlagTypeNumber  CommandFlagType = "number"
-)
-
-// CommandID is a daemon API value.
-type CommandID string
-
-// CompleteTaskRunRequest is a daemon API value.
-type CompleteTaskRunRequest struct {
-	Result         json.RawMessage `json:"result,omitempty"`
-	CreatedTaskIDs []string        `json:"created_task_ids,omitempty"`
 }

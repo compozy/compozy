@@ -167,6 +167,7 @@ type MoveEnvironment struct {
 	RecreatePRMonitor func(context.Context, string, string, MoveMonitor) error
 	ResolveTarget     func(context.Context, string, string) (worktree.Workspace, string, error)
 	TargetAvailable   func(context.Context) error
+	ProfileName       func(context.Context, string) string
 	ResolveRuntime    func(context.Context, MoveTarget, string, store.SessionPermissionPolicy, MoveRuntime) (MoveRuntime, error)
 }
 

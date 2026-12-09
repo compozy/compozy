@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/fileutil"
@@ -43,6 +44,13 @@ func (s *MoveService) materializeMoveTarget(
 	if manifest.ReleaseRetained != nil {
 		return MovePreparedReceipt{}, moveError("move_branch_held_by_retained_worktree")
 	}
+	// All payload bytes are verified. The target owns import and setup from here.
+	// A disconnected controller cannot activate the resulting prepared session.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx),
+		s.options.PhaseTimeout+time.Duration(manifest.SetupAllowanceMS)*time.Millisecond)
+	defer cancel()
+	stop := context.AfterFunc(s.manager.fallbackLifecycleContext(), cancel)
+	defer stop()
 	resources := moveTargetResources{
 		WorktreeID: "wt_" + row.MoveID[3:] + "_" + row.SessionID,
 	}
@@ -67,7 +75,7 @@ func (s *MoveService) materializeMoveTarget(
 	if err != nil {
 		return MovePreparedReceipt{}, err
 	}
-	resources.SetupError, resources.CheckoutPath = item.SetupError, item.Path
+	resources.SetupError, resources.SetupState, resources.CheckoutPath = item.SetupError, item.SetupState, item.Path
 	if err := s.writeMoveTargetResources(ctx, row, &resources); err != nil {
 		return MovePreparedReceipt{}, err
 	}

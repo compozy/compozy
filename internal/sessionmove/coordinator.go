@@ -1,0 +1,267 @@
+package sessionmove
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+)
+
+type RouteStore interface {
+	InsertSessionMoveRoute(context.Context, store.SessionMoveRoute) error
+	SessionMoveRoute(context.Context, string) (store.SessionMoveRoute, bool, error)
+	SessionMoveRouteByKey(context.Context, string) (store.SessionMoveRoute, bool, error)
+	ListSessionMoveRoutes(context.Context) ([]store.SessionMoveRoute, error)
+	UpdateSessionMoveRoute(context.Context, store.SessionMoveRoute) error
+}
+
+const controllerTTL = 2 * time.Minute
+
+type Coordinator struct {
+	client
+	routes   RouteStore
+	timeout  time.Duration
+	now      func() time.Time
+	logger   *slog.Logger
+	publish  func(context.Context, string, contract.ComputerMoveProgress)
+	ctx      context.Context
+	cancel   context.CancelFunc
+	commands sync.Mutex
+	mu       sync.Mutex
+	running  map[string]chan struct{}
+	wg       sync.WaitGroup
+}
+
+func New(ctx context.Context, peer *Peer, bridge Bridge, routes RouteStore, timeout time.Duration, now func() time.Time, logger *slog.Logger,
+	publish func(context.Context, string, contract.ComputerMoveProgress),
+) *Coordinator {
+	ctx, cancel := context.WithCancel(ctx)
+	return &Coordinator{client: client{peer: peer, bridge: bridge}, routes: routes, timeout: timeout, now: now, logger: logger,
+		publish: publish, ctx: ctx, cancel: cancel, running: make(map[string]chan struct{})}
+}
+
+func (c *Coordinator) Close() {
+	c.mu.Lock()
+	c.cancel()
+	c.mu.Unlock()
+	c.wg.Wait()
+}
+
+func (c *Coordinator) launch(id string, run func(context.Context)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.running[id] != nil || c.ctx.Err() != nil {
+		return
+	}
+	done := make(chan struct{})
+	c.running[id] = done
+	c.wg.Go(func() {
+		defer func() {
+			c.mu.Lock()
+			delete(c.running, id)
+			close(done)
+			c.mu.Unlock()
+		}()
+		run(c.ctx)
+	})
+}
+
+func (c *Coordinator) envelope() PeerRequest {
+	return PeerRequest{Protocol: remoteproto.SessionMoveProtocol, ControllerID: c.peer.Identity().ComputerID}
+}
+
+func newMoveID() string { return "mv_" + ulid.Make().String() }
+
+type checkpoint struct {
+	RequestDigest string                              `json:"request_digest,omitempty"`
+	DecisionToken string                              `json:"decision_token,omitempty"`
+	Facts         contract.ComputerMoveStatusResponse `json:"facts"`
+}
+
+func readCheckpoint(row store.SessionMoveRoute) (checkpoint, error) {
+	var result checkpoint
+	if row.CheckpointJSON == "" {
+		return result, nil
+	}
+	err := json.Unmarshal([]byte(row.CheckpointJSON), &result)
+	return result, err
+}
+
+func encodeCheckpoint(row *store.SessionMoveRoute, point checkpoint) error {
+	data, err := json.Marshal(point)
+	if err == nil {
+		row.CheckpointJSON = string(data)
+	}
+	return err
+}
+
+func (c *Coordinator) save(ctx context.Context, row *store.SessionMoveRoute, point checkpoint) error {
+	if err := encodeCheckpoint(row, point); err != nil {
+		return err
+	}
+	return c.routes.UpdateSessionMoveRoute(ctx, *row)
+}
+
+func (c *Coordinator) Start(parent context.Context, request contract.StartComputerMoveRequest) (contract.StartComputerMoveResponse, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+	// Once a request reaches admission it must finish journaling even if its client disconnects.
+	if err := parent.Err(); err != nil {
+		return contract.StartComputerMoveResponse{}, err
+	}
+	if request.Target.Computer == "" {
+		return contract.StartComputerMoveResponse{}, refusal("invalid_request", "A target computer is required.")
+	}
+	if request.RequestID != "" || request.ReleaseRetained != nil || request.AddProject {
+		return contract.StartComputerMoveResponse{}, refusal("move_not_eligible", "This move requires a feature unavailable on this computer.")
+	}
+	c.commands.Lock()
+	defer c.commands.Unlock()
+	digest, err := session.MoveContentDigest(request)
+	if err != nil {
+		return contract.StartComputerMoveResponse{}, err
+	}
+	row, found, err := c.findStart(ctx, request.IdempotencyKey, digest)
+	if err != nil {
+		return contract.StartComputerMoveResponse{}, err
+	}
+	if found {
+		if _, err := remoteproto.MoveProtocol(row.Protocol); err != nil {
+			return contract.StartComputerMoveResponse{}, err
+		}
+		if row.Phase == "refused" {
+			point, err := readCheckpoint(row)
+			if err != nil {
+				return contract.StartComputerMoveResponse{}, err
+			}
+			failure := point.Facts.Error
+			if failure != nil {
+				return contract.StartComputerMoveResponse{}, &Error{Status: errorStatus(failure.Code), ComputerMoveRefusal: *failure}
+			}
+		}
+		if row.Phase != "admitting" {
+			return accepted(row.MoveID, row.Phase), nil
+		}
+		// An uncertain reply may have recorded admission. Never rerun preflight against a frozen source.
+		source, err := callPeer[Journal](ctx, c.client, row.SourceComputerID, "journal", row.MoveID, nil)
+		if err == nil {
+			if source.Row.RequestFingerprint != row.RequestFingerprint {
+				return contract.StartComputerMoveResponse{}, session.ErrMoveConflict
+			}
+			c.startDriver(row)
+			return accepted(row.MoveID, source.Row.Phase), nil
+		}
+		if Failure(err).Code != "move_not_found" {
+			return contract.StartComputerMoveResponse{}, err
+		}
+	}
+
+	id := cmp.Or(row.MoveID, newMoveID())
+	flight := c.inspect(ctx, id, request)
+	if !flight.response.Eligible {
+		failure := flight.response.Refusal
+		if failure == nil {
+			failure = flight.response.Targets[0].Refusal
+		}
+		return contract.StartComputerMoveResponse{}, &Error{Status: errorStatus(failure.Code), ComputerMoveRefusal: *failure}
+	}
+	admission, err := makeAdmission(flight, request)
+	if err != nil {
+		return contract.StartComputerMoveResponse{}, err
+	}
+	fingerprint, err := session.MoveContentDigest(admission)
+	if err != nil {
+		return contract.StartComputerMoveResponse{}, err
+	}
+	if found && row.RequestFingerprint != fingerprint {
+		return contract.StartComputerMoveResponse{}, session.ErrMoveConflict
+	}
+	point := checkpoint{RequestDigest: digest}
+	if !found {
+		row = store.SessionMoveRoute{
+			MoveID: id, Protocol: remoteproto.SessionMoveProtocol, Phase: "admitting",
+			SourceComputerID: flight.source.ComputerID, SourceSessionID: flight.source.SessionID,
+			TargetComputerID: admission.Target.ComputerID, RequestFingerprint: fingerprint,
+		}
+		if request.IdempotencyKey != "" {
+			row.IdempotencyKey = new(request.IdempotencyKey)
+		}
+		point.Facts = contract.ComputerMoveStatusResponse{
+			MoveID: id, Phase: row.Phase, Source: party(flight.source.MoveComputer, flight.source.SessionID),
+			Target: party(admission.Target.MoveComputer, ""),
+		}
+		point.Facts.Target.Profile = flight.target.ProfileName
+		if err := encodeCheckpoint(&row, point); err != nil {
+			return contract.StartComputerMoveResponse{}, err
+		}
+		if err := c.routes.InsertSessionMoveRoute(ctx, row); err != nil {
+			return contract.StartComputerMoveResponse{}, err
+		}
+	}
+	source, err := callPeer[Journal](ctx, c.client, row.SourceComputerID, "admit", id, AdmitRequest{
+		PeerRequest: c.envelope(), Source: flight.source, Admission: admission,
+	})
+	if err != nil {
+		// A transport failure is ambiguous. Keep the route discoverable for recovery or replay.
+		if !transient(err) {
+			failure := Failure(err)
+			row.Phase, row.LastError = "refused", failure.Code
+			point.Facts.Error = &failure.ComputerMoveRefusal
+			err = errors.Join(err, c.save(ctx, &row, point))
+		}
+		return contract.StartComputerMoveResponse{}, err
+	}
+	c.startDriver(row)
+	return accepted(id, source.Row.Phase), nil
+}
+
+func (c *Coordinator) findStart(ctx context.Context, key, digest string) (store.SessionMoveRoute, bool, error) {
+	if key == "" {
+		return store.SessionMoveRoute{}, false, nil
+	}
+	row, found, err := c.routes.SessionMoveRouteByKey(ctx, key)
+	if !found || err != nil {
+		return row, found, err
+	}
+	point, err := readCheckpoint(row)
+	if err == nil && point.RequestDigest != digest {
+		err = session.ErrMoveConflict
+	}
+	return row, found, err
+}
+
+func makeAdmission(flight preflight, request contract.StartComputerMoveRequest) (session.MoveAdmission, error) {
+	writers := flight.inspection.Writers
+	ids := make([]string, 0, len(writers))
+	for _, writer := range writers {
+		ids = append(ids, writer.ID)
+	}
+	if !slices.Equal(slices.Sorted(slices.Values(ids)), slices.Sorted(slices.Values(request.ConfirmedWriters))) {
+		return session.MoveAdmission{}, &session.ErrMoveWritersChanged{Current: writers}
+	}
+	prompt, origin := session.ResolveMoveContinuation(request.Message, "", flight.source.Name)
+	target := flight.target
+	return session.MoveAdmission{
+		Protocol: remoteproto.SessionMoveProtocol, ContinuationPrompt: prompt, PromptOrigin: origin,
+		Target: target.Target, ConfirmedWriters: writers, KnownCommits: target.Prerequisites.KnownCommits,
+		TargetBranch: target.TargetBranch, Runtime: target.Runtime, PolicyDigest: target.PolicyDigest,
+		SetupAllowanceMS: target.SetupAllowanceMS,
+	}, nil
+}
+
+func accepted(id, phase string) contract.StartComputerMoveResponse {
+	return contract.StartComputerMoveResponse{MoveID: id, Phase: phase, StatusURL: "/api/session-moves/" + id}
+}
+
+func (c *Coordinator) Peer() *Peer { return c.peer }

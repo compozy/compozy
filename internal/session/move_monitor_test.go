@@ -139,6 +139,10 @@ func TestSessionMoveMonitorRecovery(t *testing.T) {
 			info, err := restarted.manager.Status(ctx, source.ID)
 			requireMoveOK(t, err)
 			requireMoveEqual(t, acpID, info.ACPSessionID)
+			// UT-047. The resumed owner can admit a managed write after boot abort.
+			_, release, err := restarted.manager.GuardSessionMoveWrite(ctx, source.ID)
+			requireMoveOK(t, err)
+			release()
 			admittedWake, err := restarted.manager.SyntheticWakeAdmitted(ctx, source.ID, "monitor:"+created.ID)
 			requireMoveOK(t, err)
 			requireMoveEqual(t, true, admittedWake)

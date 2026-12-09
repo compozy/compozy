@@ -37,6 +37,7 @@ func (d *Daemon) runtimeDeps(
 		Subagents:             state.subagents,
 		SessionMonitors:       sessionMonitorService(state),
 		SessionMoves:          state.sessionMoves,
+		MoveCoordinator:       state.moveCoordinator,
 		SessionProcesses:      sessionProcessService(state),
 		SessionAttachments:    state.sessionAttachments,
 		ToolArtifacts:         state.toolArtifacts,

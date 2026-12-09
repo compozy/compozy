@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -77,6 +78,7 @@ func (s *MoveService) Activate(ctx context.Context, id, token, controller string
 		if err := s.update(ctx, &row, false); err != nil {
 			return MoveActivationReceipt{}, err
 		}
+		s.manager.publishMoveTransition(ctx, row, events.SessionMoved)
 	} else if err := s.touchMoveController(ctx, &row, controller); err != nil {
 		return MoveActivationReceipt{}, err
 	}
@@ -116,7 +118,7 @@ func (s *MoveService) runMoveArrival(
 		return s.writeMoveTargetResources(ctx, row, resources)
 	}
 	if resources.ArrivalPrompt == "" {
-		monitors := s.recreateMoveMonitors(ctx, row, manifest)
+		monitors := s.recreateMoveMonitors(ctx, row, manifest, resources)
 		resources.ArrivalPrompt = formatMoveArrival(manifest, resources, monitors)
 		if err := s.writeMoveTargetResources(ctx, row, resources); err != nil {
 			return err
@@ -140,18 +142,22 @@ func (s *MoveService) runMoveArrival(
 
 func moveArrivalKey(id string) string { return id + ":arrival" }
 
-func (s *MoveService) recreateMoveMonitors(ctx context.Context, row *store.SessionMove, manifest MoveManifest) []string {
+func (s *MoveService) recreateMoveMonitors(ctx context.Context, row *store.SessionMove, manifest MoveManifest, resources *moveTargetResources) []string {
 	lines := make([]string, 0, len(manifest.Monitors))
 	name := cmp.Or(manifest.Target.Name, manifest.Target.ComputerID)
 	for _, watch := range manifest.Monitors {
 		if watch.Kind != "pull_request" || watch.Undelivered {
-			lines = append(lines, "Cancelled monitor: "+cmp.Or(watch.Summary, watch.Kind+" "+watch.ID))
+			label := cmp.Or(watch.Summary, watch.Kind+" "+watch.ID)
+			lines = append(lines, "Cancelled monitor: "+label)
+			resources.MonitorsCancelled = append(resources.MonitorsCancelled, label)
 			continue
 		}
 		if err := s.env.RecreatePRMonitor(ctx, row.SessionID, row.MoveID, watch); err != nil {
 			lines = append(lines, fmt.Sprintf("Couldn't watch PR #%d on %s.", watch.Number, name))
+			resources.MonitorsCancelled = append(resources.MonitorsCancelled, fmt.Sprintf("pull_request#%d", watch.Number))
 		} else {
 			lines = append(lines, fmt.Sprintf("Watching PR #%d (%s) again.", watch.Number, watch.Repository))
+			resources.MonitorsRecreated = append(resources.MonitorsRecreated, fmt.Sprintf("pull_request#%d", watch.Number))
 		}
 	}
 	return lines

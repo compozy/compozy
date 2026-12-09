@@ -1,0 +1,241 @@
+package sessionmove
+
+import (
+	"context"
+	"encoding/json/v2"
+	"io"
+	"net/http"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+)
+
+const PeerPath = "/api/session-moves/peer"
+
+type Identity struct {
+	session.MoveComputer
+	AccountID string
+	Plan      string
+}
+
+type PeerRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+}
+
+type InspectRequest struct {
+	PeerRequest
+	SessionID string `json:"session_id"`
+}
+
+type CheckTargetRequest struct {
+	PeerRequest
+	session.MoveTargetCheck
+}
+
+type AdmitRequest struct {
+	PeerRequest
+	Source    session.MoveIdentity  `json:"source"`
+	Admission session.MoveAdmission `json:"admission"`
+}
+
+type ExportRequest struct {
+	PeerRequest
+	Attempt       int64 `json:"attempt"`
+	SelfContained bool  `json:"self_contained"`
+}
+
+type ProgressRequest struct {
+	PeerRequest
+	Attempt int64  `json:"attempt"`
+	Step    string `json:"step"`
+}
+
+type DecideRequest struct {
+	PeerRequest
+	Decision        string                      `json:"decision"`
+	PreparedReceipt session.MovePreparedReceipt `json:"prepared_receipt,omitzero"`
+	ErrorCode       string                      `json:"error_code,omitempty"`
+}
+
+type DecisionResponse struct {
+	Decision string `json:"decision"`
+	KID      string `json:"kid"`
+	Token    string `json:"token"`
+}
+
+type DecisionDelivery struct {
+	PeerRequest
+	Token string `json:"token"`
+}
+
+type CompleteRequest struct {
+	PeerRequest
+	session.MoveActivationReceipt
+}
+
+type Inspection struct {
+	session.MoveSourceInspection
+	SigningKID string `json:"source_signing_kid"`
+}
+
+type Journal struct {
+	Row   store.SessionMove                   `json:"row"`
+	Facts contract.ComputerMoveStatusResponse `json:"facts"`
+}
+
+type Peer struct {
+	Service  *session.MoveService
+	Identity func() Identity
+}
+
+func (p *Peer) Dispatch(
+	ctx context.Context, operation, id string, grant session.MoveGrant, body io.Reader,
+) (any, error) {
+	if p == nil || p.Service == nil {
+		return nil, refusal("move_target_not_admitting", "The computer is not ready for session moves.")
+	}
+	local := p.Identity()
+	switch operation {
+	case "journal":
+		row, err := p.Service.Journal(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return journalView(row), nil
+	case "list-open":
+		rows, err := p.Service.ListPeerMoves(ctx)
+		if err != nil {
+			return nil, err
+		}
+		result := make([]Journal, 0, len(rows))
+		for _, row := range rows {
+			result = append(result, journalView(row))
+		}
+		return result, nil
+	}
+	if local.AccountID == "" || local.ComputerID == "" {
+		return nil, refusal("move_requires_linked_computer", "Link this computer to move sessions here.")
+	}
+	if !grant.Local && grant.AccountID != local.AccountID {
+		return nil, refusal("move_scope_missing", "The controller belongs to another account.")
+	}
+	switch operation {
+	case "inspect":
+		in, err := decodePeer[InspectRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		inspection, err := p.Service.Inspect(ctx, in.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		kid, err := p.Service.SourceSigningKeyID(ctx, session.MoveIdentity{MoveComputer: local.MoveComputer, SessionID: in.SessionID}, local.AccountID)
+		return Inspection{MoveSourceInspection: inspection, SigningKID: kid}, err
+	case "check-target":
+		in, err := decodePeer[CheckTargetRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		if in.Target.ComputerID != local.ComputerID || in.AccountID != local.AccountID {
+			return nil, session.ErrMoveConflict
+		}
+		return p.Service.CheckTarget(ctx, in.MoveTargetCheck)
+	case "admit":
+		in, err := decodePeer[AdmitRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		if in.Source.ComputerID != local.ComputerID || in.Admission.Protocol != in.Protocol {
+			return nil, session.ErrMoveConflict
+		}
+		row, err := p.Service.Admit(ctx, session.MoveAdmitInput{MoveID: id, AccountID: local.AccountID,
+			ControllerID: in.ControllerID, Source: in.Source, Admission: in.Admission, Grant: grant})
+		return journalView(row), err
+	case "export":
+		in, err := decodePeer[ExportRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		return p.Service.Export(ctx, id, in.ControllerID, in.Attempt, in.SelfContained)
+	case "progress":
+		in, err := decodePeer[ProgressRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		return struct{}{}, p.Service.Progress(ctx, id, in.ControllerID, in.Step, in.Attempt)
+	case "decide":
+		in, err := decodePeer[DecideRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		token, err := p.Service.Decide(ctx, id, session.MoveDecisionInput{Decision: in.Decision,
+			ControllerID: in.ControllerID, ErrorCode: in.ErrorCode, PreparedReceipt: in.PreparedReceipt})
+		if err != nil {
+			return nil, err
+		}
+		signed, err := remoteproto.ReadMoveDecisionHint(token)
+		return DecisionResponse{Decision: signed.Decision, KID: signed.Kid, Token: token}, err
+	case "activate", "abort":
+		in, err := decodePeer[DecisionDelivery](body)
+		if err != nil {
+			return nil, err
+		}
+		if operation == "activate" {
+			return p.Service.Activate(ctx, id, in.Token, in.ControllerID)
+		}
+		return struct{}{}, p.Service.Abort(ctx, id, in.Token, in.ControllerID, local.ComputerID, local.AccountID)
+	case "complete":
+		in, err := decodePeer[CompleteRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		if in.MoveID != id {
+			return nil, session.ErrMoveConflict
+		}
+		return struct{}{}, p.Service.Complete(ctx, in.MoveActivationReceipt, in.ControllerID)
+	default:
+		return nil, session.ErrMoveNotFound
+	}
+}
+
+func decodePeer[T any](body io.Reader) (T, error) {
+	var input T
+	var envelope PeerRequest
+	data, err := io.ReadAll(io.LimitReader(body, manifestLimit+1))
+	if err != nil || len(data) > manifestLimit || json.Unmarshal(data, &envelope) != nil || json.Unmarshal(data, &input) != nil {
+		return input, refusal("invalid_request", "Invalid peer move request.")
+	}
+	if _, err := remoteproto.MoveProtocol(envelope.Protocol); err != nil {
+		return input, err
+	}
+	if envelope.ControllerID == "" {
+		return input, refusal("invalid_request", "The controller computer id is required.")
+	}
+	return input, nil
+}
+
+type PeerRoute struct {
+	Method, Path, Operation string
+	Scopes                  []remoteproto.Scope
+}
+
+func PeerRoutes() []PeerRoute {
+	return []PeerRoute{
+		{http.MethodPost, "/inspect", "inspect", nil},
+		{http.MethodPost, "/check-target", "check-target", []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodGet, "/list-open", "list-open", nil},
+		{http.MethodGet, "/:move_id", "journal", nil},
+		{http.MethodPost, "/:move_id/admit", "admit", []remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/:move_id/progress", "progress", nil},
+		{http.MethodPost, "/:move_id/export", "export", []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodGet, "/:move_id/payload", "payload", []remoteproto.Scope{remoteproto.ScopeFilesR}},
+		{http.MethodPost, "/:move_id/prepare", "prepare", []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/:move_id/decide", "decide", nil},
+		{http.MethodPost, "/:move_id/activate", "activate", []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/:move_id/abort", "abort", []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/:move_id/complete", "complete", []remoteproto.Scope{remoteproto.ScopeFilesW}},
+	}
+}

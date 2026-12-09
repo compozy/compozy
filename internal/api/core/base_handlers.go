@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/sessionmove"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -117,6 +118,7 @@ type BaseHandlerConfig struct {
 	Account                     AccountService
 	Remote                      RemoteHostService
 	Computers                   ComputersService
+	MoveCoordinator             *sessionmove.Coordinator
 	Ingress                     IngressService
 	MigrationNotices            MigrationNoticeStore
 	HomePaths                   compozyconfig.HomePaths
@@ -216,6 +218,7 @@ type BaseHandlers struct {
 	Account                      AccountService
 	Remote                       RemoteHostService
 	Computers                    ComputersService
+	MoveCoordinator              *sessionmove.Coordinator
 	Ingress                      IngressService
 	MigrationNotices             MigrationNoticeStore
 	HomePaths                    compozyconfig.HomePaths
@@ -250,6 +253,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.Account = cfg.Account
 	handlers.Remote = cfg.Remote
 	handlers.Computers = cfg.Computers
+	handlers.MoveCoordinator = cfg.MoveCoordinator
 	handlers.Ingress = cfg.Ingress
 	handlers.MigrationNotices = cfg.MigrationNotices
 	handlers.applyAuthoredContextConfig(cfg)

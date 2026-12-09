@@ -43,6 +43,9 @@ func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bo
 	}
 	cleanup.add(manager.Shutdown)
 	state.terminals = manager
+	if d.observeTerminal != nil {
+		d.observeTerminal(manager)
+	}
 	if state.notifier != nil {
 		state.notifier.setTerminalRuntime(manager)
 	}

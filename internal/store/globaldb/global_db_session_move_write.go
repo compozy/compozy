@@ -22,7 +22,11 @@ func (g *SessionRepo) UpdateSessionMove(ctx context.Context, row store.SessionMo
 		if current.Role != row.Role || current.UpdatedAt != store.FormatTimestamp(previous) {
 			return store.ErrSessionMoveConflict
 		}
-		count, err := q.InsertSessionMove(ctx, sessionMoveParams(&row))
+		params := sessionMoveParams(&row)
+		if current.ControllerSeenAt.Valid && (!params.ControllerSeenAt.Valid || current.ControllerSeenAt.String > params.ControllerSeenAt.String) {
+			params.ControllerSeenAt, params.ControllerComputerID = current.ControllerSeenAt, current.ControllerComputerID
+		}
+		count, err := q.InsertSessionMove(ctx, params)
 		if err != nil {
 			return err
 		}
@@ -64,4 +68,17 @@ func (g *SessionRepo) ListUnsettledMoveEffects(ctx context.Context) ([]store.Ses
 		moves = append(moves, move)
 	}
 	return moves, nil
+}
+
+// TouchSessionMoveController records liveness without waiting on a long-running source freeze.
+func (g *SessionRepo) TouchSessionMoveController(ctx context.Context, id, controller string, seen time.Time) error {
+	if err := g.checkReady(ctx, "touch session move controller"); err != nil {
+		return err
+	}
+	return g.executeWriteQuery(ctx, "globaldb.TouchSessionMoveController", func(ctx context.Context, q *sqlcgen.Queries) error {
+		_, err := q.TouchSessionMoveController(ctx, sqlcgen.TouchSessionMoveControllerParams{
+			MoveID: id, ControllerComputerID: controller, ControllerSeenAt: moveTimestamp(seen),
+		})
+		return err
+	})
 }

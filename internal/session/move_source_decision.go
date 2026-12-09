@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -40,6 +41,20 @@ type MoveDecisionInput struct {
 }
 
 func (s *MoveService) Progress(ctx context.Context, id, controller, step string, attempt int64) error {
+	if step == "heartbeat" && controller != "" {
+		if journal, ok := s.journal.(interface {
+			TouchSessionMoveController(context.Context, string, string, time.Time) error
+		}); ok {
+			row, err := s.Journal(ctx, id)
+			if err != nil {
+				return err
+			}
+			if row.Role != store.MoveRoleSource {
+				return ErrMoveConflict
+			}
+			return journal.TouchSessionMoveController(ctx, id, controller, s.manager.now())
+		}
+	}
 	ctx, row, release, err := s.sourceLock(ctx, id)
 	if err != nil {
 		return err
@@ -159,10 +174,14 @@ func (s *MoveService) decideSource(ctx context.Context, row *store.SessionMove, 
 	}
 	*row = next
 	if commit {
+		s.manager.publishMoveTransition(ctx, *row, events.SessionMoveCommitted)
 		s.env.CancelMonitors(row.SessionID)
 		s.cleanupSourceCapture(ctx, row, &snapshot)
-	} else if settle {
-		err = s.finishSourceAbort(ctx, row)
+	} else {
+		s.manager.publishMoveTransition(ctx, *row, events.SessionMoveFailed)
+		if settle {
+			err = s.finishSourceAbort(ctx, row)
+		}
 	}
 	if requestedCommit && !commit {
 		err = errors.Join(ErrMoveAborted, err)
@@ -276,7 +295,11 @@ func (s *MoveService) Complete(ctx context.Context, receipt MoveActivationReceip
 	now := s.manager.now()
 	row.Phase, row.PhaseEnteredAt = store.MoveMoved, now
 	setMoveController(&row, controller, now)
-	return s.update(ctx, &row, false)
+	if err := s.update(ctx, &row, false); err != nil {
+		return err
+	}
+	s.manager.publishMoveTransition(ctx, row, events.SessionMoved)
+	return nil
 }
 
 func preparedMoveDigest(row *store.SessionMove) string {

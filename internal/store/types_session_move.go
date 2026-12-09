@@ -94,6 +94,7 @@ type SessionMoveRoute struct {
 	NextAttemptAt      time.Time
 	Attempts           int64
 	LastError          string
+	CheckpointJSON     string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 }

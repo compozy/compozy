@@ -12,6 +12,7 @@ func TestAppAccessPolicy(t *testing.T) {
 	t.Parallel()
 	decisions := map[AppAccess][]string{
 		AppAccessAllowed: {
+			"getComputerMove", "listComputerMoves",
 			"getSessionMCP",
 			"findFiles",
 			"findSessionFiles",
@@ -240,6 +241,10 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"startComputerMove", "preflightComputerMove", "cancelComputerMove",
+			"inspectComputerMoveSource", "checkComputerMoveTarget", "listPeerComputerMoves", "getPeerComputerMove",
+			"admitPeerComputerMove", "reportPeerComputerMoveProgress", "exportPeerComputerMove", "getPeerComputerMovePayload",
+			"preparePeerComputerMove", "decidePeerComputerMove", "activatePeerComputerMove", "abortPeerComputerMove", "completePeerComputerMove",
 			"getAccount",
 			"createAccountToken",
 			"deleteAccount",

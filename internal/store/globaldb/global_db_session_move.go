@@ -234,6 +234,7 @@ func (g *SessionRepo) InsertSessionMoveRoute(ctx context.Context, row store.Sess
 			NextAttemptAt:      moveTimestamp(row.NextAttemptAt),
 			Attempts:           row.Attempts,
 			LastError:          row.LastError,
+			CheckpointJson:     row.CheckpointJSON,
 			CreatedAt:          store.FormatTimestamp(row.CreatedAt),
 			UpdatedAt:          store.FormatTimestamp(row.UpdatedAt),
 		})
@@ -269,6 +270,7 @@ func decodeSessionMoveRoute(row sqlcgen.SessionMoveRoute) (store.SessionMoveRout
 		Attempt:            row.Attempt,
 		Attempts:           row.Attempts,
 		LastError:          row.LastError,
+		CheckpointJSON:     row.CheckpointJson,
 	}
 	var err error
 	if value.NextAttemptAt, err = parseMoveTimestamp(row.NextAttemptAt.String); err != nil {

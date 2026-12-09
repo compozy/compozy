@@ -1,0 +1,111 @@
+package sessionmove
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+type Error struct {
+	Status int
+	contract.ComputerMoveRefusal
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+func refusal(code, message string) *Error {
+	return &Error{Status: errorStatus(code), ComputerMoveRefusal: contract.ComputerMoveRefusal{Code: code, Message: message}}
+}
+
+func errorStatus(code string) int {
+	switch code {
+	case "invalid_request", "move_same_computer":
+		return http.StatusBadRequest
+	case "move_requires_pro":
+		return http.StatusPaymentRequired
+	case "move_scope_missing", "move_operator_only":
+		return http.StatusForbidden
+	case "move_not_found", "computer_not_found":
+		return http.StatusNotFound
+	case "move_bundle_too_large":
+		return http.StatusRequestEntityTooLarge
+	case "move_source_key_unavailable", "move_prepare_interrupted", "move_target_not_admitting", "move_target_unavailable":
+		if code == "move_target_unavailable" {
+			return http.StatusConflict
+		}
+		return http.StatusServiceUnavailable
+	case "move_timeout":
+		return http.StatusGatewayTimeout
+	case "move_writer_stop_failed", "internal_error":
+		return http.StatusInternalServerError
+	default:
+		return http.StatusConflict
+	}
+}
+
+func Failure(err error) *Error {
+	if failure, ok := errors.AsType[*Error](err); ok {
+		return failure
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return refusal("move_timeout", "A computer did not answer in time.")
+	case errors.Is(err, remoteproto.ErrMoveProtocolUnsupported):
+		return refusal("move_unsupported_version", "Update the computer to move sessions there.")
+	case errors.Is(err, session.ErrSessionNotFound):
+		return refusal("move_not_eligible", "The source session could not be found.")
+	case errors.Is(err, worktree.ErrBranchHeld):
+		return refusal("move_branch_held", diagnostics.RedactAndBound(err.Error(), 512))
+	case errors.Is(err, remoteproto.ErrMoveDecisionInvalid):
+		return refusal("move_decision_invalid", "The decision does not match this move.")
+	}
+	if changed, ok := errors.AsType[*session.ErrMoveWritersChanged](err); ok {
+		failure := refusal("move_writers_changed", "The running processes changed. Review them again.")
+		failure.Writers = publicWriters(changed.Current)
+		return failure
+	}
+	if code := session.MoveErrorCode(err); code != "" {
+		return refusal(code, moveMessage(code, err))
+	}
+	return refusal("internal_error", "The computer could not process the move.")
+}
+
+func moveMessage(code string, err error) string {
+	switch code {
+	case "move_committed":
+		return "The move is committed and cannot be cancelled."
+	case "move_aborted":
+		return "The move was cancelled."
+	case "move_not_found":
+		return "No computer knows this move."
+	case "move_conflict":
+		return "This move id was used with different data."
+	case "move_source_key_unavailable":
+		return "Could not confirm the source computer's identity with Compozy Cloud."
+	case "move_source_key_invalid":
+		return "The source computer's identity key changed. Link it again."
+	case "move_prepare_interrupted":
+		return "The target restarted or disconnected during preparation."
+	case "move_timeout":
+		return "A computer did not answer in time."
+	}
+	if _, message, ok := strings.Cut(err.Error(), ": "); ok {
+		return diagnostics.RedactAndBound(message, 512)
+	}
+	return strings.ReplaceAll(strings.TrimPrefix(code, "move_"), "_", " ")
+}
+
+func publicWriters(writers []session.MoveWriter) []contract.ComputerMoveWriterPayload {
+	result := make([]contract.ComputerMoveWriterPayload, 0, len(writers))
+	for _, w := range writers {
+		result = append(result, contract.ComputerMoveWriterPayload{ID: w.ID, Kind: w.Kind, Name: w.Name, Command: w.Command})
+	}
+	return result
+}

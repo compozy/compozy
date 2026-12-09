@@ -45,6 +45,10 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 			return goal.Found && !goal.Cleared && !goal.RunStatus.Terminal(), err
 		},
 		ResolveTarget: d.sessionMoveTargetResolver(state),
+		ProfileName: func(ctx context.Context, id string) string {
+			name, _ := (bootProfileNameResolver{state: state}).ProfileName(ctx, id)
+			return cmp.Or(name, id)
+		},
 		SourceKeyID: func(ctx context.Context, source session.MoveIdentity, account string) (string, error) {
 			host := state.runtimeWorkers.remote
 			if host == nil {
@@ -144,5 +148,15 @@ func recoverBootSessionMoves(ctx context.Context, state *bootState, cleanup *boo
 		defer finish()
 		state.sessionMoves.Run(workerCtx)
 	}()
+	if state.moveCoordinator != nil {
+		finishCoordinator, ok := worker.Begin()
+		if !ok {
+			return context.Canceled
+		}
+		go func() {
+			defer finishCoordinator()
+			state.moveCoordinator.Run(workerCtx)
+		}()
+	}
 	return nil
 }

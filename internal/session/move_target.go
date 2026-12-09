@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -20,19 +19,24 @@ import (
 )
 
 type MoveTargetCheck struct {
-	MoveID                           string
-	AccountID                        string
-	Source                           MoveIdentity
-	SourceSigningKID                 string
-	Target                           MoveComputer
-	RepositoryKey, ProfileID, Branch string
-	KnownCandidates                  []string
-	Session                          MoveSessionSummary
+	MoveID           string             `json:"move_id"`
+	AccountID        string             `json:"account_id"`
+	Source           MoveIdentity       `json:"source"`
+	SourceSigningKID string             `json:"source_signing_kid"`
+	Target           MoveComputer       `json:"target"`
+	RepositoryKey    string             `json:"repository_key"`
+	ProfileID        string             `json:"profile_id"`
+	Branch           string             `json:"branch"`
+	Head             string             `json:"head,omitempty"`
+	KnownCandidates  []string           `json:"known_candidates"`
+	Session          MoveSessionSummary `json:"session"`
 }
 
 type MoveTargetInspection struct {
 	Target           MoveTarget
 	TargetBranch     string
+	BranchState      string
+	ProfileName      string
 	Prerequisites    worktree.MovePrerequisites
 	SetupAllowanceMS int64
 	Runtime          MoveRuntime
@@ -63,10 +67,25 @@ func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (Move
 	if err != nil {
 		return MoveTargetInspection{}, err
 	}
+	state := "absent"
+	if branch != in.Branch {
+		state = "derived"
+	} else if planner, ok := s.worktrees.(interface {
+		MoveBranchState(context.Context, worktree.Workspace, string, string) (string, error)
+	}); ok {
+		state, err = planner.MoveBranchState(ctx, ws, branch, in.Head)
+		if err != nil {
+			return MoveTargetInspection{}, err
+		}
+	}
+	profileName := profile
+	if s.env.ProfileName != nil {
+		profileName = s.env.ProfileName(ctx, profile)
+	}
 	policyDigest, err := MovePolicyDigest(in.Session)
 	return MoveTargetInspection{
 		Target: target, TargetBranch: branch, Prerequisites: prerequisites, SetupAllowanceMS: ws.Worktrees.SetupTimeout.Milliseconds(),
-		Runtime: runtime, PolicyDigest: policyDigest,
+		Runtime: runtime, PolicyDigest: policyDigest, BranchState: state, ProfileName: profileName,
 	}, err
 }
 
@@ -77,6 +96,9 @@ func (s *MoveService) readMoveKey(ctx context.Context, source, account, expected
 	}
 	if err != nil {
 		return remoteproto.JWK{}, fmt.Errorf("%w: %w", ErrMoveSourceKeyUnavailable, err)
+	}
+	if string(item.ID) == source && item.AccountID == account && item.SigningJWK == nil && item.SigningKID == "" {
+		return remoteproto.JWK{}, ErrMoveSourceKeyUnavailable
 	}
 	if string(item.ID) != source || item.AccountID != account || item.SigningJWK == nil || item.SigningKID == "" ||
 		(expectedKid != "" && item.SigningKID != expectedKid) {
@@ -97,13 +119,16 @@ func (s *MoveService) readMoveKey(ctx context.Context, source, account, expected
 type MovePartReader func(context.Context, MovePart) (io.ReadCloser, error)
 
 type moveTargetResources struct {
-	WorktreeID     string
-	BranchUpdate   *worktree.MoveBranchUpdate
-	AttachmentIDs  []string
-	SetupError     string
-	CheckoutPath   string
-	ArrivalPrompt  string
-	ArrivalSettled bool `json:"arrival_settled,omitempty"`
+	WorktreeID        string
+	BranchUpdate      *worktree.MoveBranchUpdate
+	AttachmentIDs     []string
+	SetupError        string
+	SetupState        worktree.SetupState
+	MonitorsRecreated []string
+	MonitorsCancelled []string
+	CheckoutPath      string
+	ArrivalPrompt     string
+	ArrivalSettled    bool `json:"arrival_settled,omitempty"`
 }
 
 // Prepare verifies a whole payload and journals all external mutations before applying them.

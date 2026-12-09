@@ -38,6 +38,9 @@ type ACPOptionSelection struct {
 // ACPPromptStopReason is a daemon API value.
 type ACPPromptStopReason string
 
+// AbortPeerComputerMoveResponse is a daemon API value.
+type AbortPeerComputerMoveResponse struct{}
+
 // AccountApproval is a daemon API value.
 type AccountApproval struct {
 	ID             string     `json:"id"`
@@ -314,6 +317,14 @@ type AddTaskDependencyRequest struct {
 	Kind            DependencyKind `json:"kind,omitempty"`
 }
 
+// AdmitRequest is a daemon API value.
+type AdmitRequest struct {
+	Protocol     string        `json:"protocol"`
+	ControllerID string        `json:"controller_computer_id"`
+	Source       MoveIdentity  `json:"source"`
+	Admission    MoveAdmission `json:"admission"`
+}
+
 // AdoptWorktreeRequest is a daemon API value.
 type AdoptWorktreeRequest struct {
 	Path string `json:"path"`
@@ -434,16 +445,3 @@ type AgentCoordinatorConfigResponse struct {
 
 // AgentCreateScope is a daemon API value.
 type AgentCreateScope string
-
-// AgentDefinitionShadowPayload is a daemon API value.
-type AgentDefinitionShadowPayload struct {
-	Layer string `json:"layer"`
-	Path  string `json:"path"`
-}
-
-// AgentDiagnosticPayload is a daemon API value.
-type AgentDiagnosticPayload struct {
-	Path      string `json:"path"`
-	ErrorKind string `json:"error_kind"`
-	Message   string `json:"message"`
-}

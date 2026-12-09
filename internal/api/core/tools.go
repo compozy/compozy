@@ -140,6 +140,12 @@ func (h *BaseHandlers) CreateToolApproval(c *gin.Context) {
 
 // InvokeTool dispatches a concrete tool invocation through the registry.
 func (h *BaseHandlers) InvokeTool(c *gin.Context) {
+	switch toolspkg.ToolID(strings.TrimSpace(c.Param("id"))) {
+	case toolspkg.ToolIDSessionComputerMoveStart, toolspkg.ToolIDSessionComputerMoveCancel:
+		if !h.moveOperator(c) {
+			return
+		}
+	}
 	if h.Tools == nil {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("tool registry is not configured"))
 		return

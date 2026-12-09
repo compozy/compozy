@@ -254,7 +254,9 @@ func (w *monitorTerminalWatcher) WatchTerminal(
 	}, nil
 }
 
-func newSessionMonitorService(ctx context.Context, state *bootState) (*monitorpkg.Service, error) {
+func newSessionMonitorService(
+	ctx context.Context, state *bootState, options ...monitorpkg.Option,
+) (*monitorpkg.Service, error) {
 	state.sessionWatchGate = make(chan struct{})
 	logger := state.logger
 	if logger == nil {
@@ -298,7 +300,7 @@ func newSessionMonitorService(ctx context.Context, state *bootState) (*monitorpk
 	if persistence, ok := state.registry.(monitorpkg.Store); ok {
 		opts = append(opts, monitorpkg.WithStore(persistence))
 	}
-	service, err := monitorpkg.NewService(ctx, watcher, waker, opts...)
+	service, err := monitorpkg.NewService(ctx, watcher, waker, append(opts, options...)...)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create session monitor service: %w", err)
 	}

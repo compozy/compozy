@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -33,6 +34,7 @@ type MoveSourceInspection struct {
 	Git                      worktree.MoveEstimate
 	Ignored                  *worktree.IgnoredMoveInventory
 	Writers                  []MoveWriter
+	Monitors                 []MoveMonitor
 }
 
 type moveSourceSnapshot struct {
@@ -107,6 +109,13 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
 	}
+	var monitors []MoveMonitor
+	if s.env.ListMonitors != nil {
+		monitors, err = s.env.ListMonitors(ctx, info.ID)
+		if err != nil {
+			return MoveSourceInspection{}, nil, err
+		}
+	}
 	folder, err := s.manager.moveFolderName(ctx, info)
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
@@ -117,7 +126,7 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 			Title: info.Name, AgentName: info.AgentName, Folder: folder, PermissionPolicy: policy, PermissionMode: config.PermissionMode(info.EffectivePermissions),
 			Runtime: MoveRuntime{Provider: info.Provider, Model: info.Model, ReasoningEffort: info.ReasoningEffort, Speed: info.Speed},
 		},
-		RepositoryKey: repository, OriginURL: origin, Checkout: checkout, Git: estimate, Ignored: ignored, Writers: writers,
+		RepositoryKey: repository, OriginURL: origin, Checkout: checkout, Git: estimate, Ignored: ignored, Writers: writers, Monitors: monitors,
 	}, info, nil
 }
 
@@ -278,6 +287,7 @@ func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.Sessi
 	if err := s.journal.InsertSessionMove(ctx, row); err != nil {
 		return store.SessionMove{}, err
 	}
+	s.manager.publishMoveTransition(ctx, row, events.SessionMoveRequested)
 	s.manager.startTrackedPromptTask(func() {
 		if err := s.freeze(s.manager.fallbackLifecycleContext(), row.MoveID); err != nil {
 			s.manager.logger.Warn("session move freeze failed", "move_id", row.MoveID, "error", err)

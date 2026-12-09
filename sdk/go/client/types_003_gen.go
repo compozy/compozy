@@ -2,10 +2,17 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// AgentMemorySearchResult is a daemon API value.
+type AgentMemorySearchResult struct {
+	Source    string  `json:"source"`
+	Text      string  `json:"text"`
+	File      string  `json:"file,omitempty"`
+	Line      int     `json:"line,omitempty"`
+	Score     float64 `json:"score,omitempty"`
+	SessionID string  `json:"session_id,omitempty"`
+}
 
 // AgentMemoryValidateRequest is a daemon API value.
 type AgentMemoryValidateRequest struct {
@@ -432,18 +439,4 @@ type AgentTaskClaimPayload struct {
 // AgentTaskClaimResponse is a daemon API value.
 type AgentTaskClaimResponse struct {
 	Claim AgentTaskClaimPayload `json:"claim"`
-}
-
-// AgentTaskCompleteRequest is a daemon API value.
-type AgentTaskCompleteRequest struct {
-	Result         json.RawMessage `json:"result,omitempty"`
-	CreatedTaskIDs []string        `json:"created_task_ids,omitempty"`
-}
-
-// AgentTaskContextPayload is a daemon API value.
-type AgentTaskContextPayload struct {
-	Available bool                        `json:"available"`
-	Task      *TaskReferencePayload       `json:"task,omitzero"`
-	Lease     *TaskRunLeaseSummaryPayload `json:"lease,omitzero"`
-	Bundle    *ContextBundle              `json:"bundle,omitzero"`
 }

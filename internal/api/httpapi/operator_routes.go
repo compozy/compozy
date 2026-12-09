@@ -29,6 +29,7 @@ func registerOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerTerminalRoutes(api.group("", remoteproto.ScopeTerminal), handlers)
 	registerCmdPaletteRoutes(api, handlers)
 	registerSessionRoutes(api, handlers)
+	registerSessionMoveRoutes(api, handlers)
 	registerAgentManagementRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerRoleRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerLogsRoutes(api.group("", remoteproto.ScopeSettings), handlers)
