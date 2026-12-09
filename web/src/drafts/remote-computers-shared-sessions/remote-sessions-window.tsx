@@ -41,6 +41,7 @@ import {
 } from "../always-on-agents-shared/transcript";
 import {
   RemoteSessionsSidebar,
+  type RemoteSessionsSidebarProps,
   type PerComputerErrorBlock,
   type PerComputerLoadingBlock,
   type PerComputerPaginationBlock,
@@ -89,6 +90,8 @@ export interface RemoteSessionsWindowProps {
   topbarStatus?: ReactNode;
   /** Trailing content of a sidebar row, e.g. the row's `…` menu. */
   renderRowEnd?: (entry: RemoteSessionRowEntry) => ReactNode;
+  /** The sidebar shelf: `archive` lists the archived sessions. */
+  sidebarShelf?: RemoteSessionsSidebarProps["shelf"];
 }
 
 export interface RemoteSessionComposerOverrides {
@@ -96,6 +99,8 @@ export interface RemoteSessionComposerOverrides {
   placeholder?: string;
   disabled?: boolean;
   processControl?: ReactNode;
+  /** Replaces the whole composer, for example the moved banner of a read-only copy. */
+  replace?: ReactNode;
 }
 
 function RemoteSessionToolButton({
@@ -330,6 +335,7 @@ function RemoteSessionComposer({
   provider: RemoteSessionRowEntry["provider"];
   overrides?: RemoteSessionComposerOverrides;
 }) {
+  if (overrides?.replace) return overrides.replace;
   const locked = isOffline || entitlementPaused;
   const disabled = overrides?.disabled ?? locked;
   const placeholder =
@@ -393,6 +399,7 @@ export function RemoteSessionsWindow({
   composer,
   topbarStatus,
   renderRowEnd,
+  sidebarShelf,
 }: RemoteSessionsWindowProps) {
   const [railOpen, setRailOpen] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -458,6 +465,7 @@ export function RemoteSessionsWindow({
             initialGroupBy={initialGroupBy}
             localName={hostName}
             renderRowEnd={renderRowEnd}
+            shelf={sidebarShelf}
             loadingComputers={loadingComputers}
             onNewSession={onNewSession}
             onSelectSession={item => setSelectedId(item.id)}

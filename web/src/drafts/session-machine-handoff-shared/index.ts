@@ -9,6 +9,7 @@ export {
 export { HandoffPalette } from "./handoff-palette";
 export { HANDOFF_SESSION_PAYLOAD, HandoffSessionMenu } from "./handoff-session-menu";
 export {
+  AgentBlock,
   HandoffToolRow,
   HandoffTranscript,
   type HandoffTool,

@@ -1,3 +1,4 @@
+import { ArrowRight } from "@compozy/ui/icons";
 import type * as React from "react";
 
 import { Button, cn } from "@compozy/ui";
@@ -19,6 +20,8 @@ export interface SessionStatusLineProps extends Omit<React.ComponentProps<"span"
   onOpenOriginSource?: (sessionId: string) => void;
   /** A move to another computer that has not finished yet (`_uiux.md` S3). */
   move?: SessionStatusMove | null;
+  /** The computer an archived moved copy points to: "Moved to {name}" replaces "Archived". */
+  movedTo?: string | null;
 }
 
 /**
@@ -85,12 +88,13 @@ export function SessionStatusLine({
   origin = null,
   onOpenOriginSource,
   move = null,
+  movedTo = null,
   ...props
 }: SessionStatusLineProps) {
   const badge = sessionBadgeOf(session);
   const waitingOn = sessionWaitingOn(session);
   const signal = sessionBadgeSignal(badge, waitingOn);
-  const archived = session.archived_at !== null;
+  const archived = session.archived_at !== null && !movedTo;
 
   return (
     <span
@@ -117,6 +121,15 @@ export function SessionStatusLine({
       )}
       {origin ? <SessionOriginPill onOpenSource={onOpenOriginSource} origin={origin} /> : null}
       {move ? <SessionStatusMoveWord move={move} /> : null}
+      {movedTo ? (
+        <span
+          className="inline-flex min-w-0 items-center gap-1 text-eyebrow text-subtle"
+          data-testid="session-status-moved"
+        >
+          <ArrowRight aria-hidden="true" className="size-3 shrink-0" />
+          <span className="truncate">Moved to {movedTo}</span>
+        </span>
+      ) : null}
       {archived ? (
         <span data-testid="session-status-archived" className="text-eyebrow text-subtle">
           Archived

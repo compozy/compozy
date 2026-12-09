@@ -87,6 +87,8 @@ export interface SessionMoveToComputerDialogViewProps {
   primaryLabel: string;
   onSubmit: () => void;
   onCancelMove?: () => void;
+  /** The "Release and move" block (`SessionMoveReleaseBlock`) when a kept worktree holds the branch. */
+  releaseBlock?: ReactNode;
 }
 
 function TargetSkeleton() {
@@ -193,6 +195,7 @@ function ChooseBody(props: SessionMoveToComputerDialogViewProps & { target: Sess
         sourceName={props.source.name}
         targetName={targetName}
       />
+      {props.releaseBlock}
       {props.onMessageChange ? (
         <SessionMoveMessageField
           disabled={props.pending}

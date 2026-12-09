@@ -10,6 +10,7 @@ import {
   type ComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 
+import type { SessionReleaseCheckoutFile } from "../components/session-release-checkout-dialog-view";
 import type {
   SessionMoveCapture,
   SessionMoveComputer,
@@ -176,3 +177,37 @@ export const MOVE_STEPS_FAILED: readonly StepProgressItem[] = [
   },
   { id: "start", title: "Start on devbox", status: "skipped" },
 ];
+
+/** studio, where the session moved on to from devbox (a chain). */
+export const MOVE_STUDIO_COMPUTER: SessionMoveComputer = {
+  name: STUDIO.name,
+  platform: STUDIO.platform,
+  iconKind: STUDIO.iconKind,
+};
+
+/** The worktree the MacBook kept because files changed there after the move. */
+export const MOVE_RELEASE_PATH = "~/Code/storefront/.worktrees/fix-checkout-flake";
+export const MOVE_RELEASE_SIZE = "412 MB";
+
+export const MOVE_RELEASE_FILES: readonly SessionReleaseCheckoutFile[] = [
+  { path: "src/cart/apply-coupon.ts", additions: 3, deletions: 1 },
+  { path: "src/cart/cart-total.test.ts", additions: 14, deletions: 0 },
+  { path: "e2e/fixtures/coupons.json", additions: 6, deletions: 2 },
+];
+
+/** The same worktree after an edit landed while the preview was open (`release_preview_stale`). */
+export const MOVE_RELEASE_FILES_STALE: readonly SessionReleaseCheckoutFile[] = [
+  ...MOVE_RELEASE_FILES,
+  { path: "src/cart/coupon-banner.tsx", additions: 22, deletions: 4 },
+];
+
+/** Q19: ignored items deleted with the worktree; `node_modules` is left out of the count (D-R1-2). */
+export const MOVE_RELEASE_IGNORED: readonly string[] = [".env.local", "playwright-report/index.html"];
+export const MOVE_RELEASE_IGNORED_STALE: readonly string[] = [
+  ...MOVE_RELEASE_IGNORED,
+  "test-results/checkout-retry-1/trace.zip",
+];
+export const MOVE_RELEASE_REGENERABLE: readonly string[] = ["node_modules", ".turbo"];
+
+/** The branch a fork of the moved copy checks out. */
+export const MOVE_FORK_BRANCH = `${MOVE_BRANCH}-fork-3fa1`;

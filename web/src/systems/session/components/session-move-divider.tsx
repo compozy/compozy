@@ -1,6 +1,7 @@
 import { ArrowRight, ArrowRightLeft } from "@compozy/ui/icons";
+import type { ReactNode } from "react";
 
-import { Button, cn, Separator } from "@compozy/ui";
+import { Button, cn, HoverCard, HoverCardContent, HoverCardTrigger, Separator } from "@compozy/ui";
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 
@@ -18,6 +19,10 @@ export interface SessionMoveDividerProps {
   /** Opens the other copy. A side that is not reachable reads as plain text. */
   onOpen?: (side: SessionMoveDividerSide) => void;
   reachable?: { from: boolean; to: boolean };
+  /** What the move carried, shown in a hover card on the lead words. */
+  detail?: ReactNode;
+  /** Opens the detail card at first render (gallery and stories). */
+  detailOpen?: boolean;
 }
 
 const LEAD: Record<SessionMoveDividerState, string> = {
@@ -77,6 +82,8 @@ export function SessionMoveDivider({
   state = "moved",
   onOpen,
   reachable = { from: true, to: true },
+  detail,
+  detailOpen = false,
 }: SessionMoveDividerProps) {
   const label = `${LEAD[state]} · ${from.name} → ${to.name}`;
   return (
@@ -93,7 +100,28 @@ export function SessionMoveDivider({
           )}
         >
           <ArrowRightLeft aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-          <span className="shrink-0">{LEAD[state]}</span>
+          {detail ? (
+            <HoverCard defaultOpen={detailOpen}>
+              <HoverCardTrigger
+                render={
+                  <Button
+                    className="h-auto px-0 text-muted-foreground"
+                    data-testid="session-move-divider-detail"
+                    size="xs"
+                    type="button"
+                    variant="link"
+                  />
+                }
+              >
+                {LEAD[state]}
+              </HoverCardTrigger>
+              <HoverCardContent align="center" className="w-96 px-4 py-3.5">
+                {detail}
+              </HoverCardContent>
+            </HoverCard>
+          ) : (
+            <span className="shrink-0">{LEAD[state]}</span>
+          )}
           <span aria-hidden="true" className="text-faint">
             ·
           </span>

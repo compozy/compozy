@@ -7,7 +7,7 @@ import { Ellipsis } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
 
-import { sessionMenuTree } from "@/systems/session/lib/session-menu-tree";
+import { sessionMenuTree, type SessionMenuMoved } from "@/systems/session/lib/session-menu-tree";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { MOVE_SESSION_TITLE } from "@/systems/session/mocks/session-move-fixtures";
 import type { SessionPayload } from "@/systems/session/types";
@@ -32,11 +32,27 @@ export interface HandoffSessionMenuProps {
   /** Starts expanded, with Move ▸ open, for the gallery state. */
   open?: boolean;
   onMoveToComputer: () => void;
+  /** The archived moved copy: write verbs show disabled under the reason. */
+  moved?: SessionMenuMoved | null;
+  onFork?: () => void;
 }
 
-export function HandoffSessionMenu({ open = false, onMoveToComputer }: HandoffSessionMenuProps) {
+/** The moved copy, archived since the move. */
+const MOVED_PAYLOAD: SessionPayload = {
+  ...HANDOFF_SESSION_PAYLOAD,
+  state: "stopped",
+  archived_at: "2026-12-08T21:12:00Z",
+};
+
+export function HandoffSessionMenu({
+  open = false,
+  onMoveToComputer,
+  moved = null,
+  onFork = ignore,
+}: HandoffSessionMenuProps) {
   const nodes = sessionMenuTree({
-    session: HANDOFF_SESSION_PAYLOAD,
+    session: moved ? MOVED_PAYLOAD : HANDOFF_SESSION_PAYLOAD,
+    moved,
     actions: {
       pendingAction: null,
       onRename: ignore,
@@ -49,7 +65,7 @@ export function HandoffSessionMenu({ open = false, onMoveToComputer }: HandoffSe
     },
     testIdPrefix: "session-row",
     onContinue: ignore,
-    onFork: ignore,
+    onFork,
     onSameSetup: ignore,
     onMoveUnder: ignore,
     profileTargets: [{ id: "prof-personal", name: "Personal" }],
@@ -62,7 +78,7 @@ export function HandoffSessionMenu({ open = false, onMoveToComputer }: HandoffSe
       align="start"
       nodes={nodes}
       open={open}
-      openSubs={open ? ["move"] : undefined}
+      openSubs={open && !moved ? ["move"] : undefined}
       trigger={
         <Button
           aria-label="Session actions"

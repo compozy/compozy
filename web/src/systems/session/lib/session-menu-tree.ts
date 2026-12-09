@@ -3,10 +3,12 @@
  * behind `…`, so the four entry points cannot drift: a host changes only the facts and handlers it
  * passes. Frequent verbs stay at the top level, related verbs sit behind Copy ▸, New from this ▸,
  * the linked work submenu and Move ▸; lifecycle verbs follow, and Clear conversation and Delete
- * close the menu. A verb the session or host cannot take is absent, never disabled.
+ * close the menu. A verb the session or host cannot take is absent, never disabled. A moved copy
+ * is the one exception: its write verbs show disabled under the reason (US-005).
  */
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   Clipboard,
   CopyPlus,
@@ -110,6 +112,14 @@ export interface SessionMenuInput {
   agentLabelOf?: SessionAgentLabelOf;
   /** The session's listed parent is archived: an archived subagent session waits for it. */
   parentArchived?: boolean;
+  /** The session moved to another computer: this copy is read-only (US-005). */
+  moved?: SessionMenuMoved | null;
+}
+
+export interface SessionMenuMoved {
+  targetName: string;
+  /** Opens the session where it runs now; absent when that computer is not reachable. */
+  onOpen?: () => void;
 }
 
 type ItemNode = Extract<MenuTreeNode, { kind: "item" }>;
@@ -391,8 +401,52 @@ function pinNodes(input: SessionMenuInput): MenuTreeNode[] {
     : [];
 }
 
+/**
+ * A moved copy keeps its read verbs, Fork and Delete. The verbs that would write show disabled
+ * under the reason, so the operator sees why they cannot continue here.
+ */
+function movedMenuTree(input: SessionMenuInput, moved: SessionMenuMoved): MenuTreeNode[] {
+  const { session, actions, onFork } = input;
+  const reason = `This session moved to ${moved.targetName}.`;
+  const refused = (id: SessionMenuActionId) =>
+    verbNode(input, id, () => undefined, { disabled: true, title: reason });
+  return tidyMenuTree([
+    {
+      kind: "item",
+      id: "moved-reason",
+      label: reason,
+      icon: ArrowRight,
+      disabled: true,
+      closeOnClick: false,
+      testId: testIdOf(input, "moved-reason"),
+    },
+    ...(moved.onOpen
+      ? [
+          {
+            kind: "item",
+            id: "moved-open",
+            label: `Open on ${moved.targetName}`,
+            testId: testIdOf(input, "moved-open"),
+            onSelect: moved.onOpen,
+          } as const,
+        ]
+      : []),
+    separator("moved-read"),
+    verbNode(input, "rename", () => actions.onRename(session)),
+    copyNode(input),
+    ...(onFork ? [verbNode(input, "fork", () => onFork(session))] : []),
+    separator("moved-refused"),
+    refused("continue"),
+    refused("move-to-computer"),
+    refused("unarchive"),
+    separator("danger"),
+    verbNode(input, "delete", () => actions.onDelete(session), { destructive: true }),
+  ]);
+}
+
 /** One session's menu: the same tree on a list row and a board card, `…` or right-click. */
 export function sessionMenuTree(input: SessionMenuInput): MenuTreeNode[] {
+  if (input.moved) return movedMenuTree(input, input.moved);
   const { session, actions, clear, linkedWork } = input;
   const user = isUserControllableSession(session);
   const { onMarkSeen } = actions;

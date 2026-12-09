@@ -1,4 +1,12 @@
-import { ArrowRight, ChevronRight, History, MonitorUp, X } from "@compozy/ui/icons";
+import {
+  ArrowRight,
+  ChevronRight,
+  History,
+  MonitorUp,
+  TimerOff,
+  TriangleAlert,
+  X,
+} from "@compozy/ui/icons";
 import { useState } from "react";
 
 import {
@@ -10,14 +18,17 @@ import {
   Dock,
   KindIcon,
   Receipt,
+  Spinner,
 } from "@compozy/ui";
 
 import type {
+  SessionMoveCapture,
   SessionMoveNote,
   SessionMoveTargetRow,
   SessionMoveWriter,
 } from "../lib/session-move-view";
 import {
+  SessionMoveLedger,
   SessionMoveNotes,
   SessionMoveSection,
   SessionMoveWriterList,
@@ -29,12 +40,26 @@ export type SessionMoveRequestStatus =
   | "proposed"
   | "confirming"
   | "pending-after-turn"
+  | "writers-changed"
+  | "moving"
   | "refused"
   | "dismissed"
   | "dismissed-by-message"
   | "superseded"
   | "closed"
+  | "failed"
+  | "expired"
   | "moved";
+
+const SETTLED_STATUSES: ReadonlySet<SessionMoveRequestStatus> = new Set([
+  "dismissed",
+  "dismissed-by-message",
+  "superseded",
+  "closed",
+  "failed",
+  "expired",
+  "moved",
+]);
 
 export interface SessionMoveRequestCardViewProps {
   status: SessionMoveRequestStatus;
@@ -55,12 +80,20 @@ export interface SessionMoveRequestCardViewProps {
   countLabel?: string | null;
   /** The refusal, or the status word of a request closed elsewhere (`closed`). */
   error?: string | null;
-  /** The target the session moved to (`moved`). */
+  /** The target the session moved to (`moved`), or the target of a failed move (`failed`). */
   movedTo?: string;
+  /** What moves, under the computers: branch, commits, files and size. */
+  capture?: SessionMoveCapture | null;
+  /** The live step while the move runs (`moving`), for example "Copying 2.6 of 4.2 MB". */
+  progressLabel?: string | null;
+  /** The action that fixes a refusal (`refused`), for example "Upgrade". */
+  errorAction?: { label: string; onAction: () => void } | null;
   onConfirm: () => void;
   onDismiss: () => void;
   onCancelPending?: () => void;
   onOpenMoved?: () => void;
+  /** Opens the move dialog, for the target profile and a message for the agent. */
+  onOpenDialog?: () => void;
 }
 
 function SettledReceipt({
@@ -84,6 +117,20 @@ function SettledReceipt({
       </Receipt>
     );
   }
+  if (status === "failed") {
+    return (
+      <Receipt data-testid="session-move-request-receipt" icon={<TriangleAlert />} tone="rejected">
+        Move to <b>{movedTo}</b> failed: {error}
+      </Receipt>
+    );
+  }
+  if (status === "expired") {
+    return (
+      <Receipt data-testid="session-move-request-receipt" icon={<TimerOff />} tone="neutral">
+        Expired
+      </Receipt>
+    );
+  }
   const text =
     status === "dismissed-by-message"
       ? "Dismissed: you sent a message"
@@ -103,6 +150,79 @@ function SettledReceipt({
   );
 }
 
+/** `moving`: the card folds into one progress line until the move settles. */
+function MovingLine({
+  targetName,
+  progressLabel,
+}: {
+  targetName: string;
+  progressLabel?: string | null;
+}) {
+  return (
+    <Dock aria-label="Move request" data-status="moving" data-testid="session-move-request" role="region">
+      <Dock.Head className="flex-nowrap">
+        <KindIcon icon={MonitorUp} tone="well" />
+        <Dock.Title className="min-w-0 flex-1">Moving to {targetName}…</Dock.Title>
+        {progressLabel ? (
+          <span
+            className="inline-flex shrink-0 items-center gap-2 text-form-label text-subtle tabular-nums"
+            role="status"
+          >
+            <Spinner aria-hidden="true" className="size-3.5" />
+            {progressLabel}
+          </span>
+        ) : null}
+      </Dock.Head>
+    </Dock>
+  );
+}
+
+/** `writers-changed` (Q21): new processes started after the confirm, so the card asks again. */
+function WritersReview({
+  targetName,
+  writers,
+  countLabel,
+  onConfirm,
+  onCancel,
+}: {
+  targetName: string;
+  writers: readonly SessionMoveWriter[];
+  countLabel?: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Dock
+      aria-label="Move request"
+      data-status="writers-changed"
+      data-testid="session-move-request"
+      role="region"
+    >
+      <Dock.Head className="flex-nowrap">
+        <KindIcon icon={MonitorUp} tone="well" />
+        <Dock.Title className="min-w-0 flex-1">Move to {targetName} needs your review</Dock.Title>
+        {countLabel ? <Dock.Count>{countLabel}</Dock.Count> : null}
+      </Dock.Head>
+      <Dock.Body className="flex flex-col gap-4">
+        <p className="text-small-body text-fg">
+          The running processes changed. Nothing has stopped yet. These stop before the copy:
+        </p>
+        <SessionMoveWriterList writers={writers} />
+      </Dock.Body>
+      <Dock.Actions className="justify-end border-t border-line pt-3">
+        <Button onClick={onCancel} size="sm" type="button" variant="ghost">
+          Cancel move
+          <Dock.Key>Esc</Dock.Key>
+        </Button>
+        <Button onClick={onConfirm} size="sm" type="button">
+          Stop and move
+          <Dock.Key>⏎</Dock.Key>
+        </Button>
+      </Dock.Actions>
+    </Dock>
+  );
+}
+
 /**
  * The agent's move proposal, docked above the composer like a clarification (`_uiux.md` S6): the
  * agent's reason, the computers, what it does next, and Move or Dismiss. Confirming expands the
@@ -112,16 +232,29 @@ function SettledReceipt({
 export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProps) {
   const { status, targets, selectedId } = props;
   const [nextOpen, setNextOpen] = useState(false);
-  if (
-    status === "dismissed" ||
-    status === "dismissed-by-message" ||
-    status === "superseded" ||
-    status === "closed" ||
-    status === "moved"
-  ) {
+  if (SETTLED_STATUSES.has(status)) {
     return <SettledReceipt {...props} />;
   }
   const target = targets.find(row => row.computerId === selectedId) ?? null;
+  if (status === "moving") {
+    return (
+      <MovingLine
+        progressLabel={props.progressLabel}
+        targetName={target?.name ?? "the other computer"}
+      />
+    );
+  }
+  if (status === "writers-changed") {
+    return (
+      <WritersReview
+        countLabel={props.countLabel}
+        onCancel={props.onCancelPending ?? props.onDismiss}
+        onConfirm={props.onConfirm}
+        targetName={target?.name ?? "the other computer"}
+        writers={props.writers ?? []}
+      />
+    );
+  }
   const pending = status === "pending-after-turn";
   const canMove = target !== null && target.refusal === null && status !== "refused";
   return (
@@ -141,6 +274,11 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
           selectedId={selectedId}
           targets={targets}
         />
+        {props.capture ? (
+          <SessionMoveSection label="What moves">
+            <SessionMoveLedger capture={props.capture} />
+          </SessionMoveSection>
+        ) : null}
         <Collapsible className="flex flex-col gap-2" onOpenChange={setNextOpen} open={nextOpen}>
           <CollapsibleTrigger
             render={
@@ -186,6 +324,17 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
         </Dock.Status>
       ) : (
         <Dock.Actions className="justify-end border-t border-line pt-3">
+          {props.onOpenDialog ? (
+            <Button
+              className="mr-auto text-muted-foreground"
+              onClick={props.onOpenDialog}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              More options…
+            </Button>
+          ) : null}
           <Button onClick={props.onDismiss} size="sm" type="button" variant="ghost">
             Dismiss
             <Dock.Key>Esc</Dock.Key>
@@ -197,8 +346,18 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
         </Dock.Actions>
       )}
       {status === "refused" && props.error ? (
-        <Dock.Status role="alert" tone="destructive">
+        <Dock.Status className="flex items-center gap-2" role="alert" tone="destructive">
           {props.error}
+          {props.errorAction ? (
+            <Button
+              className="h-auto px-0"
+              onClick={props.errorAction.onAction}
+              size="xs"
+              variant="link"
+            >
+              {props.errorAction.label}
+            </Button>
+          ) : null}
         </Dock.Status>
       ) : null}
     </Dock>

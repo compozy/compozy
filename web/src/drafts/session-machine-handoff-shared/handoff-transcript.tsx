@@ -2,8 +2,8 @@
  * The handoff transcript from real parts: user turns, agent turns, a "Worked for" fold over
  * `ToolCallRow`s, and a tail for dividers, receipts, markers and the working line.
  */
-import { FileCode, Pencil, SquareTerminal } from "@compozy/ui/icons";
-import { useState, type ReactNode } from "react";
+import { FileCode, MonitorUp, Pencil, SquareTerminal } from "@compozy/ui/icons";
+import { Fragment, useState, type ReactNode } from "react";
 
 import { ToolCallRow, TranscriptDisclosure, type ToolCallStatus } from "@compozy/ui";
 
@@ -11,7 +11,8 @@ import { AgentTurn, TranscriptColumn, UserTurn, WorkingLine } from "../always-on
 
 export interface HandoffTool {
   id: string;
-  kind: "read" | "run" | "edit";
+  /** `move`: the agent's move proposal (`compozy__session_computer_move_propose`). */
+  kind: "read" | "run" | "edit" | "move";
   verb: string;
   object: string;
   status: ToolCallStatus;
@@ -23,7 +24,7 @@ export type HandoffTurn =
   | { id: string; role: "user"; text: string }
   | { id: string; role: "agent"; text: string; tools?: readonly HandoffTool[]; worked?: string };
 
-const TOOL_ICON = { read: FileCode, run: SquareTerminal, edit: Pencil } as const;
+const TOOL_ICON = { read: FileCode, run: SquareTerminal, edit: Pencil, move: MonitorUp } as const;
 
 export function HandoffToolRow({ tool }: { tool: HandoffTool }) {
   const hasStat = tool.additions !== undefined;
@@ -59,7 +60,7 @@ function ToolRows({ tools }: { tools: readonly HandoffTool[] }) {
   );
 }
 
-function AgentBlock({ turn }: { turn: Extract<HandoffTurn, { role: "agent" }> }) {
+export function AgentBlock({ turn }: { turn: Extract<HandoffTurn, { role: "agent" }> }) {
   const [open, setOpen] = useState(true);
   const tools = turn.tools ?? [];
   return (
@@ -85,22 +86,36 @@ function AgentBlock({ turn }: { turn: Extract<HandoffTurn, { role: "agent" }> })
 
 export interface HandoffTranscriptProps {
   turns: readonly HandoffTurn[];
+  /** Rows before the turns: a failure notice, or the earlier conversation and the move divider. */
+  head?: ReactNode;
   /** Rows after the turns: a move divider, receipts or markers. */
   tail?: ReactNode;
+  /** Rows right after one turn, keyed by turn id: a receipt where the agent asked. */
+  rowsAfter?: Readonly<Record<string, ReactNode>>;
   /** Shows "{who} is working" last. */
   workingLabel?: string | null;
 }
 
-export function HandoffTranscript({ turns, tail, workingLabel = null }: HandoffTranscriptProps) {
+export function HandoffTranscript({
+  turns,
+  head,
+  tail,
+  rowsAfter,
+  workingLabel = null,
+}: HandoffTranscriptProps) {
   return (
     <TranscriptColumn>
-      {turns.map(turn =>
-        turn.role === "user" ? (
-          <UserTurn key={turn.id}>{turn.text}</UserTurn>
-        ) : (
-          <AgentBlock key={turn.id} turn={turn} />
-        )
-      )}
+      {head}
+      {turns.map(turn => (
+        <Fragment key={turn.id}>
+          {turn.role === "user" ? (
+            <UserTurn>{turn.text}</UserTurn>
+          ) : (
+            <AgentBlock turn={turn} />
+          )}
+          {rowsAfter?.[turn.id]}
+        </Fragment>
+      ))}
       {tail}
       {workingLabel ? <WorkingLine who={workingLabel} /> : null}
     </TranscriptColumn>

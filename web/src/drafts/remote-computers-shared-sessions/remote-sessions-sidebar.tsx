@@ -6,6 +6,7 @@ import { ComputerPlatformIcon } from "@/systems/computers/components/computer-pl
 import type { RemoteSessionRowEntry } from "@/systems/computers/mocks/remote-computers-fixtures-sessions";
 import { SessionListGroupToggle } from "@/systems/session/components/session-list/session-list-group-toggle";
 import { SessionListToolbar } from "@/systems/session/components/session-list/session-list-toolbar";
+import type { SessionListShelf } from "@/systems/session/lib/session-list-shelf";
 import { SessionListTotals } from "@/systems/session/components/session-list/session-list-totals";
 import { SESSION_SIDEBAR_DEFAULT_WIDTH } from "@/systems/session/lib/session-sidebar-width";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
@@ -40,6 +41,8 @@ export interface RemoteSessionsSidebarProps {
   localName?: string;
   /** Trailing content of a row, e.g. its `…` menu. */
   renderRowEnd?: (entry: RemoteSessionRowEntry) => ReactNode;
+  /** The shelf the toolbar shows as on; `archive` lists the archived sessions. */
+  shelf?: SessionListShelf;
 }
 
 /**
@@ -59,6 +62,7 @@ export function RemoteSessionsSidebar({
   onNewSession,
   localName,
   renderRowEnd,
+  shelf = "active",
 }: RemoteSessionsSidebarProps) {
   const sidebar = useRemoteSessionsSidebar(sessions, initialGroupBy, localName);
 
@@ -85,7 +89,7 @@ export function RemoteSessionsSidebar({
         onShowAutomationChange={() => undefined}
         onShowEmptyProjectsChange={() => undefined}
         onSortChange={() => undefined}
-        shelf="active"
+        shelf={shelf}
         showAutomation={false}
         showEmptyProjects={false}
         sort="created"

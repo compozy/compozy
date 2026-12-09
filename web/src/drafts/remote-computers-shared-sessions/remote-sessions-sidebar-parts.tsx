@@ -1,4 +1,4 @@
-import { RefreshCw, TriangleAlert } from "@compozy/ui/icons";
+import { ArrowRight, RefreshCw, TriangleAlert } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
 import {
@@ -48,7 +48,7 @@ export interface PerComputerPaginationBlock {
 }
 
 function glyphStateFor(entry: RemoteSessionRowEntry): StateGlyphState {
-  if (entry.computerOffline) return "idle";
+  if (entry.computerOffline || entry.movedTo) return "idle";
   if (entry.state === "running") return "running";
   if (entry.state === "attention") return "attention";
   if (entry.state === "done") return "done";
@@ -132,7 +132,7 @@ function RemoteSessionRowMeta({
   const isOffline = Boolean(entry.computerOffline);
   const attention = entry.state === "attention" && !isOffline ? entry.needsYouPhrase : undefined;
   const showComputer = !entry.isLocal && !hideComputer;
-  const showModel = !attention && (entry.isLocal || hideComputer);
+  const showModel = !attention && !entry.movedTo && (entry.isLocal || hideComputer);
   const separator = (
     <span aria-hidden="true" className="text-faint">
       ·
@@ -169,6 +169,15 @@ function RemoteSessionRowMeta({
             <span className="min-w-0 truncate text-attn">{attention}</span>
           </>
         )}
+        {entry.movedTo ? (
+          <>
+            {!hideProject && separator}
+            <span className="inline-flex min-w-0 items-center gap-1 text-fg-2">
+              <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+              <span className="truncate">Moved to {entry.movedTo}</span>
+            </span>
+          </>
+        ) : null}
         {showModel && (
           <>
             {(!hideProject || isOffline) && separator}

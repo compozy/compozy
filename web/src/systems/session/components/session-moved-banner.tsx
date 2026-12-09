@@ -22,6 +22,8 @@ export interface SessionMovedBannerProps {
     status: ComputerStatus | "unlinked";
     /** The session moved on from the target; the last computer known to hold it. */
     lastSeen?: SessionMoveComputer | null;
+    /** When an offline target was last seen, for example "Last seen 12 minutes ago". */
+    lastSeenLabel?: string | null;
   };
   /** The computer this copy stays on. */
   sourceName: string;
@@ -73,6 +75,7 @@ export function SessionMovedBanner({
             ) : offline ? (
               <span className="flex items-center gap-2 text-meta text-muted-foreground">
                 {target.name} is offline.
+                {target.lastSeenLabel ? ` ${target.lastSeenLabel}.` : null}
                 <ComputerStatusChip status="offline" />
               </span>
             ) : null}

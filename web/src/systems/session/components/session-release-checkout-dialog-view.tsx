@@ -31,6 +31,10 @@ export interface SessionReleaseCheckoutDialogViewProps {
   differingFiles: readonly SessionReleaseCheckoutFile[];
   /** Ignored items that go with the worktree. */
   ignoredCount?: number;
+  /** The ignored items by path (Q19). The dialog shows 20, then "and {n} more". */
+  ignoredItems?: readonly string[];
+  /** Top-level folders the project setup makes again, such as `node_modules` (D-R1-2). */
+  regenerableFolders?: readonly string[];
   /** The session that uses this worktree (`in-use`). */
   inUseBy?: string;
   /** The read or remove failure (`error`). */
@@ -41,11 +45,17 @@ export interface SessionReleaseCheckoutDialogViewProps {
 
 const MAX_FILES = 20;
 
-function FileList({ files }: { files: readonly SessionReleaseCheckoutFile[] }) {
+function FileList({
+  files,
+  testId = "session-release-files",
+}: {
+  files: readonly SessionReleaseCheckoutFile[];
+  testId?: string;
+}) {
   const shown = files.slice(0, MAX_FILES);
   const more = files.length - shown.length;
   return (
-    <ul className="flex flex-col gap-1.5" data-testid="session-release-files">
+    <ul className="flex flex-col gap-1.5" data-testid={testId}>
       {shown.map(file => {
         const slash = file.path.lastIndexOf("/");
         return (
@@ -71,6 +81,8 @@ function FileList({ files }: { files: readonly SessionReleaseCheckoutFile[] }) {
 
 function Body(props: SessionReleaseCheckoutDialogViewProps) {
   const { state, differingFiles, ignoredCount = 0, targetName } = props;
+  const ignoredItems = props.ignoredItems ?? [];
+  const regenerable = props.regenerableFolders ?? [];
   return (
     <div className="flex flex-col gap-4">
       <p className="flex min-w-0 items-center gap-2 text-small-body">
@@ -98,8 +110,22 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
         </div>
       ) : null}
       {ignoredCount > 0 && state !== "loading" ? (
+        <div className="flex flex-col gap-2.5">
+          <p className="text-small-body text-muted-foreground">
+            {ignoredCount} ignored items are deleted too.
+          </p>
+          {ignoredItems.length > 0 ? (
+            <FileList
+              files={ignoredItems.map(path => ({ path }))}
+              testId="session-release-ignored"
+            />
+          ) : null}
+        </div>
+      ) : null}
+      {regenerable.length > 0 && state !== "loading" ? (
         <p className="text-small-body text-muted-foreground">
-          {ignoredCount} ignored items are deleted too.
+          <span className="font-mono text-mono-id text-fg-2">{regenerable.join(", ")}</span> are
+          deleted too. The project setup can make them again.
         </p>
       ) : null}
     </div>
@@ -141,3 +167,6 @@ export function SessionReleaseCheckoutDialogView(props: SessionReleaseCheckoutDi
     />
   );
 }
+
+/** The differing-files list, shared with the move dialog's "Release and move" block. */
+export { FileList as SessionReleaseFileList };

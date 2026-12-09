@@ -20,7 +20,11 @@ import {
   type RemoteSessionComposerOverrides,
 } from "../remote-computers-shared-sessions/remote-sessions-window";
 import { handoffSidebar } from "./handoff-fixtures";
-import { HANDOFF_SESSION_PAYLOAD, HandoffSessionMenu } from "./handoff-session-menu";
+import {
+  HANDOFF_SESSION_PAYLOAD,
+  HandoffSessionMenu,
+  type HandoffSessionMenuProps,
+} from "./handoff-session-menu";
 
 const DEV_SERVER_TREES = singleProcessTrees([
   sessionProcessFixture({
@@ -57,8 +61,14 @@ export interface HandoffWindowProps {
   /** Dialogs, menus and the palette over the whole window. */
   overlay?: ReactNode;
   /** The `…` menu on the active row; `open` pins Move ▸ open. */
-  rowMenu?: { open: boolean; onMoveToComputer: () => void } | null;
+  rowMenu?: Pick<HandoffSessionMenuProps, "open" | "onMoveToComputer" | "moved" | "onFork"> | null;
   sessions?: readonly RemoteSessionRowEntry[];
+  /** The archived moved copy: the head reads "Moved to {name}". */
+  movedTo?: string | null;
+  /** The sidebar shelf: `archive` lists the archived sessions. */
+  sidebarShelf?: "active" | "archive";
+  /** Names this computer's sidebar group; defaults to "MacBook" for a session on the MacBook. */
+  hostName?: string;
 }
 
 export function HandoffWindow({
@@ -70,13 +80,16 @@ export function HandoffWindow({
   overlay,
   rowMenu = null,
   sessions,
+  movedTo = null,
+  sidebarShelf,
+  hostName,
 }: HandoffWindowProps) {
   return (
     <RemoteSessionsWindow
       activeComputer={activeComputer}
       activeSession={active}
       composer={{ processControl: <HandoffProcessControl />, ...composer }}
-      hostName={activeComputer ? undefined : "MacBook"}
+      hostName={hostName ?? (activeComputer ? undefined : "MacBook")}
       initialGroupBy="project"
       overlay={overlay}
       renderRowEnd={
@@ -84,6 +97,8 @@ export function HandoffWindow({
           ? entry =>
               entry.id === active.id ? (
                 <HandoffSessionMenu
+                  moved={rowMenu.moved}
+                  onFork={rowMenu.onFork}
                   onMoveToComputer={rowMenu.onMoveToComputer}
                   open={rowMenu.open}
                 />
@@ -92,9 +107,15 @@ export function HandoffWindow({
       }
       scope="storefront"
       sessions={sessions ?? handoffSidebar(active)}
+      sidebarShelf={sidebarShelf}
       topbarStatus={
-        move ? (
-          <SessionStatusLine move={move} session={HANDOFF_SESSION_PAYLOAD} showState={false} />
+        move || movedTo ? (
+          <SessionStatusLine
+            move={move}
+            movedTo={movedTo}
+            session={HANDOFF_SESSION_PAYLOAD}
+            showState={false}
+          />
         ) : undefined
       }
       transcript={[]}
