@@ -2909,9 +2909,9 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "113b1e7ba4b74577f0c185e78e98897be06ba04cac25fc2d8304f01ed05872df",
-    "output_schema_digest": "8342ee6c89c20d3c005c23507fadf7e03fe8bd452df18529ed9da0fdb1430c2a",
+    "output_schema_digest": "a7c8376f3eb4535f62af9d74a27b5a20b64bd19b23aa6371c364c174509807ff",
     "result_contract": "compact_full",
-    "compact_output_schema_digest": "8342ee6c89c20d3c005c23507fadf7e03fe8bd452df18529ed9da0fdb1430c2a",
+    "compact_output_schema_digest": "a7c8376f3eb4535f62af9d74a27b5a20b64bd19b23aa6371c364c174509807ff",
     "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
@@ -3092,7 +3092,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "d915db5b67b786a39999e299a69e46edec9d8ebc3b1222e1ff2c33d56550b42d",
-    "output_schema_digest": "a0f0b3f618407c4a121f53e67ff7575c3861d0fdab0246d23bf046f2e00040fb",
+    "output_schema_digest": "0cc27bd82f93c4347394d5631e94d76a77cea4f92b26568d7ede21cd80f6464d",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -3107,7 +3107,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "298dca287c9f9d1b7a41dc638490029b2b260e50f051dac8ffb16668e47a7e31",
-    "output_schema_digest": "65f4442fd26df9ce5cd8487e04fb8a033016113a350751b3aafedfea3f6e03d6",
+    "output_schema_digest": "6a2d86b5a32260429598bd8c39704cb9492920b95b8c874b79769c517d57b0ce",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -3122,7 +3122,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "8d3442e06589a14f92423308d8691a87b12d700a75f598b118600ec224f6cc3e",
-    "output_schema_digest": "350791a9f258aee0db219bfb97f8ee00560b2a29ab570def55d90b9e388f26ed",
+    "output_schema_digest": "45fc5450462b31057955fd5b7140c896fb6dfea15ccfa8a7bce2f3b600ea11d6",
     "result_contract": "single",
     "single_result_reason": "content"
   },
