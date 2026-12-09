@@ -55,7 +55,7 @@
         "openapi-typescript": "7.13.0",
         "oxfmt": "0.82.0",
         "oxlint": "1.97.0",
-        "oxlint-plugin-react-doctor": "0.9.23",
+        "oxlint-plugin-react-doctor": "0.9.18",
         "react-doctor": "0.9.23",
         "shadcn": "4.24.1",
         "tailwindcss": "4.3.5",
