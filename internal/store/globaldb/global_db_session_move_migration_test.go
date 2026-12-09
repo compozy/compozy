@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
 )
 
 func TestSessionMoveMigration(t *testing.T) {
@@ -20,7 +21,6 @@ func TestSessionMoveMigration(t *testing.T) {
 
 func assertSessionMoveUpgrade(t *testing.T, size int) {
 	t.Helper()
-	ctx := globalMigrationTestContext(t)
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 	prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00238_schema.sql"))
 	if err != nil {
@@ -32,7 +32,7 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 				t.Errorf("close migration prefix: %v", err)
 			}
 		}()
-		if err := bindGlobalMigrationFixtureTelemetry(ctx, prefix, path); err != nil {
+		if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), prefix, path); err != nil {
 			t.Fatal(err)
 		}
 		execMoveFixture(t, prefix, `WITH RECURSIVE fixture(n) AS (
@@ -63,10 +63,11 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := upgraded.Close(globalMigrationTestContext(t)); err != nil {
+		if err := upgraded.Close(testutil.Context(t)); err != nil {
 			t.Error(err)
 		}
 	})
+	ctx := globalMigrationTestContext(t)
 	assertGlobalMigrationIntegrity(ctx, t, upgraded.db)
 	for _, query := range []string{
 		`SELECT COUNT(*) FROM (SELECT * FROM sessions EXCEPT SELECT * FROM move_fixture_sessions)`,
@@ -144,7 +145,7 @@ func TestSessionMoveJournalProtocol(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() {
-				if err := db.Close(globalMigrationTestContext(t)); err != nil {
+				if err := db.Close(testutil.Context(t)); err != nil {
 					t.Error(err)
 				}
 			})
