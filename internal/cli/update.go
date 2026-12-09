@@ -84,8 +84,10 @@ func newUpdateCommand(deps commandDeps) *cobra.Command {
 	configureMachineProfileFlag(cmd, false)
 	cmd.Flags().BoolVar(&options.checkOnly, "check", false, "Check without applying updates")
 	cmd.Flags().BoolVar(&options.cancel, "cancel", false, "Cancel a dormant update operation")
-	cmd.Flags().BoolVar(&options.ifIdle, "if-idle", false, "Apply only if the local daemon already reports safe to stop")
-	cmd.Flags().BoolVar(&options.drain, "drain", false, "Close admission and wait for the local daemon to be safe to stop")
+	cmd.Flags().
+		BoolVar(&options.ifIdle, "if-idle", false, "Apply only if the local daemon already reports safe to stop")
+	cmd.Flags().
+		BoolVar(&options.drain, "drain", false, "Close admission and wait for the local daemon to be safe to stop")
 	cmd.Flags().DurationVar(
 		&options.drainTimeout, updateDrainTimeoutFlag, defaultUpdateDrainTimeout, "Maximum time to drain (requires --drain)",
 	)

@@ -59,7 +59,9 @@ func requireUpdateDrainSafe(ctx context.Context, client drainClient) error {
 	return fmt.Errorf(
 		"cli: daemon is not safe to stop (admission closed: %t, active session executions: %d, active task claims: %d). "+
 			"Use update --drain to wait",
-		status.AdmissionClosed, status.ActiveSessionExecutions, status.ActiveTaskClaims,
+		status.AdmissionClosed,
+		status.ActiveSessionExecutions,
+		status.ActiveTaskClaims,
 	)
 }
 

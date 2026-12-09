@@ -244,8 +244,13 @@ func TestUpdateCommandContract(t *testing.T) {
 						return compozyupdate.OperationRequest{
 							RequestedBy: actor, Targets: targets, Holder: holder, Deadline: deps.now().Add(time.Minute),
 							App: &compozyupdate.AppOperationState{
-								FromVersion: "v1.0.0", ToVersion: "v1.1.0", ReleaseTag: "v1.1.0",
-								Asset: "app.zip", Digest: "sha256:app", AttemptID: "attempt-1", Phase: compozyupdate.PhasePending,
+								FromVersion: "v1.0.0",
+								ToVersion:   "v1.1.0",
+								ReleaseTag:  "v1.1.0",
+								Asset:       "app.zip",
+								Digest:      "sha256:app",
+								AttemptID:   "attempt-1",
+								Phase:       compozyupdate.PhasePending,
 							},
 						}, nil
 					},
@@ -269,7 +274,14 @@ func TestUpdateCommandContract(t *testing.T) {
 				t.Fatalf("guarded update = %s, %v, operation %#v; want staged app", stdout, err, operation)
 			}
 			if drained != tc.wantDrain || resumed != tc.wantResume || (tc.settle && !polled) {
-				t.Fatalf("drained=%t resumed=%t polled=%t, want drain=%t resume=%t", drained, resumed, polled, tc.wantDrain, tc.wantResume)
+				t.Fatalf(
+					"drained=%t resumed=%t polled=%t, want drain=%t resume=%t",
+					drained,
+					resumed,
+					polled,
+					tc.wantDrain,
+					tc.wantResume,
+				)
 			}
 		})
 	}

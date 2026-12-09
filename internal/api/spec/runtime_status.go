@@ -60,7 +60,12 @@ func runtimeStatusOperations() []OperationSpec {
 				{Status: 200, Description: "OK", Body: contract.RuntimeIdentityPayload{}},
 			},
 		},
-		drainStateOperation(httpMethodGet, "/api/drain", "getDrainStatus", "Get daemon drain status without changing admission"),
+		drainStateOperation(
+			httpMethodGet,
+			"/api/drain",
+			"getDrainStatus",
+			"Get daemon drain status without changing admission",
+		),
 		drainStateOperation(httpMethodPost, "/api/drain", "drainDaemon", "Stop admitting new work"),
 		drainStateOperation(httpMethodPost, "/api/undrain", "undrainDaemon", "Resume admission of new work"),
 	}

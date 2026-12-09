@@ -7361,7 +7361,8 @@ func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 			t, &testutil.StubSessionManager{}, testutil.StubObserver{}, testutil.StubWorkspaceService{},
 		)
 		missing := performRequest(t, fixture.Engine, http.MethodGet, "/drain", nil)
-		if missing.Code != http.StatusServiceUnavailable || !strings.Contains(missing.Body.String(), "controller is unavailable") {
+		if missing.Code != http.StatusServiceUnavailable ||
+			!strings.Contains(missing.Body.String(), "controller is unavailable") {
 			t.Fatalf("missing controller response = %d %s", missing.Code, missing.Body.String())
 		}
 		controller := &testDrainController{}
@@ -7378,7 +7379,12 @@ func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 			var got contract.DrainStatusResponse
 			decodeJSON(t, response.Body.Bytes(), &got)
 			if response.Code != http.StatusOK || got != want || controller.draining.Load() != draining {
-				t.Fatalf("read-only drain response = %d %#v, want %#v with no admission change", response.Code, got, want)
+				t.Fatalf(
+					"read-only drain response = %d %#v, want %#v with no admission change",
+					response.Code,
+					got,
+					want,
+				)
 			}
 		}
 	})
