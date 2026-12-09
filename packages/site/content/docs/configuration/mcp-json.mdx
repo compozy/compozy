@@ -446,7 +446,14 @@ status and OAuth code, and offers **Reauthorize**. `compozy mcp auth status` and
 
 While renewal is still retrying, `expired` status carries the same record with
 `grant_rejected=false`. The record never includes tokens or the provider's `error_description`. A
-new sign-in or logout clears it; the daemon does not keep it across restarts.
+new sign-in or logout clears it. A definitive rejection survives daemon restarts. Temporary
+failures are kept only while the daemon is running.
+
+A definitive rejection adds one item to the attention bell unless the owning workspace is muted.
+A connected desktop can show a notification for the same occurrence, including when no session
+is open. Select the notice to open the server in **Settings → MCP servers**, where **Reauthorize**
+is available. Reconnecting or restarting the daemon does not resend the desktop notification.
+A new sign-in or logout clears the bell item.
 
 ```bash
 # Automatic loopback completion.

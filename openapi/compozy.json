@@ -4800,6 +4800,19 @@
           "loop_name": {
             "type": "string"
           },
+          "mcp_auth": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MCPAuthNoticePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "node_id": {
             "type": "string"
           },
@@ -20523,6 +20536,87 @@
           "facets",
           "loops",
           "page"
+        ],
+        "type": "object"
+      },
+      "MCPAuthGrantRejectedEventPayload": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "mcp_auth": {
+            "$ref": "#/components/schemas/MCPAuthNoticePayload"
+          },
+          "occurrence_id": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "body",
+          "mcp_auth",
+          "occurrence_id",
+          "profile_id",
+          "profile_name",
+          "title",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "MCPAuthNoticePayload": {
+        "properties": {
+          "http_status": {
+            "type": "integer"
+          },
+          "oauth_error": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/MCPAuthNoticeTarget"
+          }
+        },
+        "required": [
+          "http_status",
+          "oauth_error",
+          "target"
+        ],
+        "type": "object"
+      },
+      "MCPAuthNoticeTarget": {
+        "properties": {
+          "owner": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "scope_id": {
+            "type": "string"
+          },
+          "server_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "scope",
+          "server_name"
         ],
         "type": "object"
       },
@@ -83833,6 +83927,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AgentInstancePayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MCPAuthGrantRejectedEventPayload"
                     }
                   ]
                 }

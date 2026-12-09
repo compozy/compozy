@@ -791,6 +791,32 @@ func TestManagerProfileLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		rejectedTargets := []mcpauth.Target{
+			{Scope: mcpauth.ScopeProfile, WorkspaceID: "dev", ServerName: "github"},
+			{
+				Owner:       "extension:github",
+				Scope:       mcpauth.ScopeWorkspaceProfile,
+				WorkspaceID: "ws-c@pf:dev",
+				ServerName:  "github",
+			},
+		}
+		noticeIDs := make(map[string]struct{}, len(rejectedTargets))
+		for _, target := range rejectedTargets {
+			if err := database.SaveMCPAuthToken(ctx, mcpauth.TokenRecord{
+				Target: target, DefinitionFingerprint: "sha256:" + strings.Repeat("b", 64), ClientID: "client",
+				Issuer: "https://issuer.example", AccessToken: "access-secret", RefreshToken: "refresh-secret",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			rejection, err := database.RejectMCPAuthGrant(ctx, target, mcpauth.RefreshFailure{
+				Class: "invalid_grant", HTTPStatus: 400, OAuthError: "invalid_grant", GrantRejected: true,
+				Attempts: 1, OccurredAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+			})
+			if err != nil || rejection == nil {
+				t.Fatalf("grant rejection = %+v, %v", rejection, err)
+			}
+			noticeIDs[rejection.ID] = struct{}{}
+		}
 		foreignRefs := []string{"vault:mcp/shared/client-secret", "vault:mcp/user/linear/oauth/client-secret"}
 		foreignTarget := mcpauth.Target{
 			Owner:       "extension:linear",
@@ -812,8 +838,8 @@ func TestManagerProfileLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if plan.VaultRefRewrites != 44 {
-			t.Fatalf("rename inventory = %d, want all 44 ref and target occurrences", plan.VaultRefRewrites)
+		if plan.VaultRefRewrites != 46 {
+			t.Fatalf("rename inventory = %d, want all 46 ref and target occurrences", plan.VaultRefRewrites)
 		}
 		if _, err := manager.Rename(
 			ctx,
@@ -856,6 +882,25 @@ func TestManagerProfileLifecycle(t *testing.T) {
 				if _, err := secrets.ResolveRef(ctx, oldPrefix+suffix); !errors.Is(err, vault.ErrSecretNotFound) {
 					t.Fatalf("old secret still exists: %v", err)
 				}
+			}
+		}
+		for _, oldTarget := range rejectedTargets {
+			target := oldTarget
+			target.WorkspaceID = strings.TrimSuffix(target.WorkspaceID, "dev") + "engineering"
+			if failure, err := database.GetMCPAuthGrantFailure(ctx, target); err != nil || failure == nil {
+				t.Fatalf("renamed grant rejection = %+v, %v", failure, err)
+			}
+			if failure, err := database.GetMCPAuthGrantFailure(ctx, oldTarget); err != nil || failure != nil {
+				t.Fatalf("old grant rejection = %+v, %v", failure, err)
+			}
+		}
+		notices, err := database.ListMCPAuthGrantNotices(ctx)
+		if err != nil || len(notices) != len(noticeIDs) {
+			t.Fatalf("renamed notices = %+v, %v", notices, err)
+		}
+		for _, notice := range notices {
+			if _, ok := noticeIDs[notice.ID]; !ok || !strings.HasSuffix(notice.Target.WorkspaceID, "engineering") {
+				t.Fatalf("notice lost its identity or owner through rename: %+v", notice)
 			}
 		}
 		deletePlan, err := manager.PrepareDelete(ctx, "engineering")

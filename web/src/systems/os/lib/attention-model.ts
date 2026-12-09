@@ -25,6 +25,7 @@ import {
   type SessionBadgeToken,
   type SessionPayload,
 } from "@/systems/session";
+import type { MCPAuthNoticeTarget } from "@/systems/settings";
 import type { TaskDashboardView, TaskListItem } from "@/systems/tasks";
 import type { LoopRequestAttentionItem } from "@/systems/loops";
 
@@ -161,6 +162,25 @@ export interface OsOperatorNoticeAttentionRow {
   stale: boolean;
 }
 
+/**
+ * A remote MCP provider ended a server's sign-in. The row opens that server in Settings › MCP
+ * servers, where Reauthorize signs in again; a new sign-in or a logout clears it.
+ */
+export interface OsMcpAuthAttentionRow {
+  kind: "mcp-auth";
+  /** The occurrence id: one ended grant, also what reading it acknowledges. */
+  id: string;
+  notificationId?: string;
+  title: string;
+  workspaceId: string;
+  workspaceLabel: string;
+  /** "Sign in again · HTTP 400 invalid_grant": never the provider's description. */
+  reason: string;
+  occurredAt: string;
+  stale: boolean;
+  target: MCPAuthNoticeTarget;
+}
+
 export type OsAttentionRow = (
   | OsSessionAttentionRow
   | OsTaskAttentionRow
@@ -170,6 +190,7 @@ export type OsAttentionRow = (
   | OsLayoutUpgradeAttentionRow
   | OsAutomationFailureAttentionRow
   | OsOperatorNoticeAttentionRow
+  | OsMcpAuthAttentionRow
 ) & { notificationId?: string };
 
 export interface OsAttentionSections {

@@ -2,6 +2,7 @@ import { ownerDataScope } from "@/systems/workspace";
 import { notifyUser } from "@/lib/user-feedback";
 import type { OsOpenTarget } from "../lib/os-types";
 import { loopRequestLocation } from "@/systems/loops";
+import { mcpAuthNoticeLocation } from "@/systems/settings";
 import { terminalAttentionLocation } from "@/systems/terminal";
 
 import type { DesktopOverlay } from "./use-desktop-overlays";
@@ -105,6 +106,10 @@ export function useMenubarAttentionSelection(
         );
         return;
       }
+      // Settings is not bound to a project: it opens on the exact server whose sign-in ended.
+      case "mcp-auth":
+        open({ app: "settings", route: mcpAuthNoticeLocation(row.target, row.id) });
+        return;
       // Nothing to open: the bell marks it read where it is activated.
       case "layout-upgrade":
         return;

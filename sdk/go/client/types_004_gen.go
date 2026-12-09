@@ -185,27 +185,28 @@ type AttentionClass string
 
 // AttentionNotificationPayload is a daemon API value.
 type AttentionNotificationPayload struct {
-	ID             string    `json:"id"`
-	Kind           string    `json:"kind"`
-	SourceID       string    `json:"source_id"`
-	WorkspaceID    string    `json:"workspace_id"`
-	WorkspaceLabel string    `json:"workspace_label"`
-	Title          string    `json:"title"`
-	Detail         string    `json:"detail"`
-	OccurredAt     time.Time `json:"occurred_at"`
-	Finished       bool      `json:"finished"`
-	Badge          string    `json:"badge,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	RunID          string    `json:"run_id,omitempty"`
-	NodeID         string    `json:"node_id,omitempty"`
-	ItemIndex      int       `json:"item_index"`
-	Generation     int       `json:"generation"`
-	LoopName       string    `json:"loop_name,omitempty"`
-	RequestKind    string    `json:"request_kind,omitempty"`
-	TerminalID     string    `json:"terminal_id,omitempty"`
-	Redacted       bool      `json:"redacted"`
-	SessionType    string    `json:"session_type,omitempty"`
-	InstanceID     string    `json:"instance_id,omitempty"`
+	ID             string                `json:"id"`
+	Kind           string                `json:"kind"`
+	SourceID       string                `json:"source_id"`
+	WorkspaceID    string                `json:"workspace_id"`
+	WorkspaceLabel string                `json:"workspace_label"`
+	Title          string                `json:"title"`
+	Detail         string                `json:"detail"`
+	OccurredAt     time.Time             `json:"occurred_at"`
+	Finished       bool                  `json:"finished"`
+	Badge          string                `json:"badge,omitempty"`
+	AgentName      string                `json:"agent_name,omitempty"`
+	RunID          string                `json:"run_id,omitempty"`
+	NodeID         string                `json:"node_id,omitempty"`
+	ItemIndex      int                   `json:"item_index"`
+	Generation     int                   `json:"generation"`
+	LoopName       string                `json:"loop_name,omitempty"`
+	RequestKind    string                `json:"request_kind,omitempty"`
+	TerminalID     string                `json:"terminal_id,omitempty"`
+	Redacted       bool                  `json:"redacted"`
+	SessionType    string                `json:"session_type,omitempty"`
+	InstanceID     string                `json:"instance_id,omitempty"`
+	MCPAuth        *MCPAuthNoticePayload `json:"mcp_auth,omitempty"`
 }
 
 // AttentionNotificationsResponse is a daemon API value.
