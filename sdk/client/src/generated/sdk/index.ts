@@ -2667,6 +2667,8 @@ export type {
   MarkTaskReadErrors,
   MarkTaskReadResponse,
   MarkTaskReadResponses,
+  MCPAuthNoticePayload,
+  MCPAuthNoticeTarget,
   MCPAuthSummary,
   MCPReloadRecord,
   MCPServerApproval,

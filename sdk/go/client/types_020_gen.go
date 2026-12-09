@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// SessionAttachmentUploadResponse is a daemon API value.
+type SessionAttachmentUploadResponse struct {
+	Attachment SessionAttachmentPayload `json:"attachment"`
+}
+
 // SessionAttentionEventPayload is a daemon API value.
 type SessionAttentionEventPayload struct {
 	SessionID   string         `json:"session_id"`

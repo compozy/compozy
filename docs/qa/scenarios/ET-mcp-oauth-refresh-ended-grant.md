@@ -35,9 +35,15 @@ story: As a builder whose remote MCP provider caps a sign-in at a fixed lifetime
 8. Return `400 invalid_grant`: the grant ends on the first failure.
 9. Search the daemon log for `mcp.auth.refresh_failed`: entries carry `cause_class`, `http_status`, `oauth_error`, `grant_rejected` and `attempt`, never token material or `<secret text>`.
 
-## Notes
+## Operator notice (#2141)
 
-The record lives in daemon memory; after a daemon restart status still reads `needs_login` but without `last_refresh_failure`. A proactive notification on the transition is not part of this change (no session-independent operator notification surface exists).
+1. Connect the desktop with attention notifications enabled and no agent session running. Trigger a background renewal that receives `400 invalid_grant`. Expect one unread bell item and one desktop notification naming the server, owner, HTTP status, and OAuth code. Check that the provider's description and the token are absent.
+2. Read auth status repeatedly and reconnect the desktop. Expect no second notification. Restart the daemon with the item unread. Expect the same bell item and `last_refresh_failure`, with no notification replay. Acknowledge the item and restart again. Expect it to stay read.
+3. Use each notice affordance to open the affected server in **Settings → MCP servers**. Verify **Reauthorize** is available. Use the same server name in two scopes and check the notice opens the rejected grant's scope and owner.
+4. Complete a new sign-in. Expect the previous notice to clear. Reject the new grant and expect a new bell item and desktop notification. Log out and check that the bell item and status reason clear.
+5. Repeat for a muted workspace. Expect `needs_login` and the rejection reason in Settings, with neither notice. Repeat with `503 server_error` in an unmuted workspace and check that retries continue without a notice.
+
+The desktop and Settings walkthrough is pending the frontend changes for #2141.
 
 ## QA run 2026-12-02 (PR #2140, head 6eaea6eea)
 

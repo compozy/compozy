@@ -64,5 +64,8 @@ func deleteWorkspaceMCPState(
 			err,
 		)
 	}
+	if err := queries.DeleteWorkspaceMCPAuthGrantRejections(ctx, workspaceID); err != nil {
+		return fmt.Errorf("store: delete MCP auth grant rejections for workspace %q: %w", workspaceID, err)
+	}
 	return nil
 }

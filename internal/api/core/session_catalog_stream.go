@@ -87,6 +87,9 @@ func (h *BaseHandlers) streamSessionCatalogEvents(
 			if !open {
 				return
 			}
+			if event.Name == session.CatalogEventNameMCPAuthGrantRejected && !actor.Operator {
+				continue
+			}
 			owner, found := owners[event.ProfileID]
 			if !found {
 				var err error
@@ -198,6 +201,14 @@ func (h *BaseHandlers) parseSessionCatalogWorkspace(c *gin.Context) (bool, strin
 }
 
 func sessionCatalogSSEMessage(event session.CatalogEvent) (string, any) {
+	if event.Name == session.CatalogEventNameMCPAuthGrantRejected && event.MCPAuthGrantRejection != nil {
+		notice := *event.MCPAuthGrantRejection
+		payload, title, body := mcpAuthGrantNoticePayload(notice)
+		return string(event.Name), contract.MCPAuthGrantRejectedEventPayload{
+			NotificationID: notice.ID, ProfileID: event.ProfileID, ProfileName: event.ProfileName,
+			WorkspaceID: notice.WorkspaceID, Title: title, Body: body, At: notice.Failure.OccurredAt, MCPAuth: payload,
+		}
+	}
 	if event.Name == session.CatalogEventNameOperatorNotification && event.OperatorNotification != nil {
 		notification := event.OperatorNotification
 		return string(session.CatalogEventNameOperatorNotification), contract.OperatorNotificationEventPayload{
