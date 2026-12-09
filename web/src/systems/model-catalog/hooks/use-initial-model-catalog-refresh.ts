@@ -5,6 +5,7 @@ import { initialModelCatalogReadinessOptions } from "../lib/query-options";
 
 interface InitialModelCatalogRefreshInput {
   computerId?: ComputerId;
+  profile?: string;
   enabled: boolean;
   missingAllowedProvider: boolean;
 }
@@ -15,12 +16,18 @@ interface InitialModelCatalogRefreshInput {
  */
 export function useInitialModelCatalogRefresh({
   computerId,
+  profile,
   enabled,
   missingAllowedProvider,
 }: InitialModelCatalogRefreshInput) {
   const queryClient = useQueryClient();
 
   return useQuery(
-    initialModelCatalogReadinessOptions(queryClient, enabled && missingAllowedProvider, computerId)
+    initialModelCatalogReadinessOptions(
+      queryClient,
+      enabled && missingAllowedProvider,
+      computerId,
+      profile
+    )
   );
 }

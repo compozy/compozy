@@ -326,9 +326,21 @@ func (c *Client) GetProvider(ctx context.Context, params GetProviderParams) (*Pr
 	return &out, nil
 }
 
+// GetProviderModelStatusParams carries the path, query, and header parameters.
+type GetProviderModelStatusParams struct {
+	Profile *string `url:"profile"`
+}
+
 // GetProviderModelStatus List provider model catalog source status across providers
-func (c *Client) GetProviderModelStatus(ctx context.Context) (*ProviderModelStatusResponse, error) {
+func (c *Client) GetProviderModelStatus(ctx context.Context, params GetProviderModelStatusParams) (*ProviderModelStatusResponse, error) {
 	path := "/api/model-catalog/sources/status"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 	var out ProviderModelStatusResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
@@ -422,26 +434,6 @@ func (c *Client) GetRole(ctx context.Context, params GetRoleParams) (*RoleStatus
 		path += "?" + query.Encode()
 	}
 	var out RoleStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetRuntimeIdentity Get the bounded runtime identity
-func (c *Client) GetRuntimeIdentity(ctx context.Context) (*RuntimeIdentityPayload, error) {
-	path := "/api/status/identity"
-	var out RuntimeIdentityPayload
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetScheduler Get scheduler pause state and queue pressure
-func (c *Client) GetScheduler(ctx context.Context) (*SchedulerStatusResponse, error) {
-	path := "/api/scheduler"
-	var out SchedulerStatusResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

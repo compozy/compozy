@@ -17,16 +17,22 @@ export interface SetSessionRuntimeVariables {
 }
 
 /** Persists next-prompt runtime intent and reconciles the exact session cache. */
-export function useSetSessionRuntime(workspaceId: string, computerId?: ComputerId) {
+export function useSetSessionRuntime(
+  workspaceId: string,
+  computerId?: ComputerId,
+  profile?: string
+) {
   const queryClient = useQueryClient();
 
   const keys = sessionKeys.forComputer(computerId);
 
   return useMutation({
-    mutationFn: ({ id, request, signal }: SetSessionRuntimeVariables) =>
-      isRemoteComputerId(computerId)
+    mutationFn: ({ id, request, signal }: SetSessionRuntimeVariables) => {
+      if (profile) return setSessionRuntime(workspaceId, id, request, signal, computerId, profile);
+      return isRemoteComputerId(computerId)
         ? setSessionRuntime(workspaceId, id, request, signal, computerId)
-        : setSessionRuntime(workspaceId, id, request, signal),
+        : setSessionRuntime(workspaceId, id, request, signal);
+    },
     onSuccess: (session, variables) => {
       if (variables.signal.aborted) return;
       queryClient.setQueryData(

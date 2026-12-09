@@ -1,14 +1,20 @@
 import { computerQueryKey, type ComputerId } from "@/lib/computer-scope";
 
-function modelCatalogKeysFor(computerId?: ComputerId) {
-  const all = computerQueryKey(computerId, "model-catalog");
+function modelCatalogKeysFor(computerId?: ComputerId, profile?: string) {
+  const profileKey = profile ? ["profile", profile] : [];
+  const all = computerQueryKey(computerId, "model-catalog", ...profileKey);
   const providers = () => [...all, "providers"] as const;
   const providerRoot = (providerId: string) => [...providers(), providerId.trim()] as const;
   return {
     all,
     refreshAll: [...all, "refresh", "all"] as const,
     /** One browser-lifetime readiness refresh, separate from catalog invalidation. */
-    initialReadiness: computerQueryKey(computerId, "model-catalog-readiness", "initial"),
+    initialReadiness: computerQueryKey(
+      computerId,
+      "model-catalog-readiness",
+      "initial",
+      ...profileKey
+    ),
     /** Aggregate cross-provider list (`GET /api/model-catalog/models`). */
     allModels: (
       view?: "curated" | "all",
@@ -24,7 +30,7 @@ function modelCatalogKeysFor(computerId?: ComputerId) {
         sourceId ?? "",
         Boolean(includeStale),
       ] as const,
-    sourceStatus: computerQueryKey(computerId, "model-catalog", "sources", "status"),
+    sourceStatus: [...all, "sources", "status"] as const,
     providers,
     providerRoot,
     providerModels: (
