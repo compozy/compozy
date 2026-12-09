@@ -97,3 +97,5 @@ Walk:
     the child, and move the child. On devbox, expand **Earlier conversation**. The inherited turns
     appear before the child's message, the attachment opens offline, and messages added to the
     parent after the fork or continue stay on the laptop.
+16. Replace the agent on devbox and move the replacement to another computer. The original
+    attachment still opens from **Earlier conversation** on the new computer while devbox is offline.

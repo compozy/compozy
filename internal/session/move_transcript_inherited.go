@@ -20,7 +20,11 @@ func (s *MoveService) prependInheritedMoveTranscript(
 	seen := map[string]bool{child.ID: true}
 	for child.ImportedContext != nil && child.Derivation != nil {
 		sourceID := child.ImportedContext.SourceSessionID
-		if sourceID == "" || seen[sourceID] {
+		localCopy := child.Lineage != nil && child.Lineage.Kind == store.LineageKindMove
+		if localCopy {
+			// The move installed both the frozen transcript and its attachments under this local session.
+			sourceID = child.ID
+		} else if sourceID == "" || seen[sourceID] {
 			return nil
 		}
 		info := &Info{ID: child.ID, WorkspaceID: child.WorkspaceID, ProfileID: child.ProfileID}
@@ -35,7 +39,7 @@ func (s *MoveService) prependInheritedMoveTranscript(
 		if !read && errors.Is(err, ErrInheritedTranscriptUnavailable) {
 			return nil
 		}
-		if err != nil || !followPredecessors {
+		if err != nil || !followPredecessors || localCopy {
 			return err
 		}
 		predecessor, err := s.manager.readSessionMetaReadOnly(ctx, sourceID)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -321,12 +322,7 @@ func TestSessionMoveConversation(t *testing.T) {
 		t.Run("Should export the inherited range and its attachment from a "+string(kind), func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			fs, err := attachments.OpenFilesystemAttachmentStore(ctx, attachments.FilesystemStoreConfig{
-				Root:      t.TempDir(),
-				Retention: attachments.AttachmentRetention{MaxCount: 10, MaxBytes: 1 << 20, MaxAge: time.Hour},
-				Limits:    attachments.StoreLimits{MaxFileBytes: 1 << 20, AllowedMIME: []string{"text/plain"}},
-			})
-			requireMoveOK(t, err)
+			fs := newMoveTestAttachmentStore(t)
 			h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
 			source := h.newDeriveSource(t)
 			content := []byte("The original notes")
@@ -387,6 +383,71 @@ func TestSessionMoveConversation(t *testing.T) {
 			)
 		})
 	}
+	// Invariant: a re-move exports attachments installed under an arrived predecessor's local ID.
+	t.Run("Should re-export an arrived attachment after replacing the agent", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		f := newMoveTargetFixture(t)
+		setDeriveAgentB(t, f.h, deriveRoutes(f.h, deriveRouteOneCommand))
+		f.s.env.Attachments = newMoveTestAttachmentStore(t)
+		content := []byte("Notes from the first computer")
+		attachmentID := fmt.Sprintf("att_%x", sha256.Sum256(content))
+		entry := moveTestText("first-hop-message", transcript.UIRoleUser, "Read the notes")
+		entry.Message.Parts = append(entry.Message.Parts, transcript.UIMessagePart{
+			Type: transcript.UIMessagePartTypeFile, URL: attachments.AttachmentURIPrefix + attachmentID,
+			Filename: "notes.txt", MediaType: "text/plain",
+		})
+		copied := movedTranscript{
+			Items: []transcript.Entry{entry}, ChainRoot: f.manifest.ChainRoot, Generation: f.manifest.Generation,
+		}
+		_, err := fitMovedTranscript(&copied, f.s.options.MaxTranscriptBytes)
+		requireMoveOK(t, err)
+		copied.Attachments[0].Copied = true
+		data, err := json.Marshal(copied)
+		requireMoveOK(t, err)
+		attachment := describeMovePart("attachment/"+attachmentID, content)
+		attachment.FileName = "notes.txt"
+		f.manifest.Parts[1] = describeMovePart("transcript", data)
+		f.manifest.Parts = append(f.manifest.Parts, attachment)
+		receipt, err := f.s.Prepare(
+			ctx,
+			&f.manifest,
+			"controller",
+			func(ctx context.Context, part MovePart) (io.ReadCloser, error) {
+				switch part.Name {
+				case "transcript":
+					return io.NopCloser(bytes.NewReader(data)), nil
+				case attachment.Name:
+					return io.NopCloser(bytes.NewReader(content)), nil
+				default:
+					return f.open(ctx, part)
+				}
+			},
+		)
+		requireMoveOK(t, err)
+		_, err = f.s.Activate(ctx, receipt.MoveID, f.commit(t, receipt), "controller")
+		requireMoveOK(t, err)
+		requireMoveOK(t, f.h.manager.WaitForPromptDrains(ctx))
+		replacement, err := f.h.manager.ContinueSession(ctx, ContinueSessionOpts{
+			SourceSessionID: receipt.SessionID, WorkspaceID: f.h.workspaceID, AgentName: "b",
+			ReplaceSource: true, IdempotencyKey: "replace-arrived-agent",
+		})
+		requireMoveOK(t, err)
+		row := &store.SessionMove{
+			MoveID: "mv_00000000000000000000000002", SessionID: replacement.ChildSessionID,
+			WorkspaceID: f.h.workspaceID, Generation: 1,
+		}
+		dir := f.s.moveDirectory(row)
+		requireMoveOK(t, os.MkdirAll(dir, 0o700))
+		parts, err := f.s.exportMoveTranscript(ctx, row)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, 2, len(parts))
+		requireMoveEqual(t, attachment, parts[1])
+		got, err := os.ReadFile(filepath.Join(dir, "attachment", attachmentID))
+		requireMoveOK(t, err)
+		requireMoveEqual(t, content, got)
+	})
 	t.Run("Should retain the first user entry and the newest entries within the transcript cap", func(t *testing.T) {
 		t.Parallel()
 		copied := movedTranscript{Items: []transcript.Entry{
@@ -466,6 +527,17 @@ func TestSessionMoveConversation(t *testing.T) {
 		requireMoveOK(t, err)
 		requireMoveEqual(t, "old", page.Entries[0].Message.ID)
 	})
+}
+
+func newMoveTestAttachmentStore(t *testing.T) *attachments.FilesystemAttachmentStore {
+	t.Helper()
+	fs, err := attachments.OpenFilesystemAttachmentStore(t.Context(), attachments.FilesystemStoreConfig{
+		Root:      t.TempDir(),
+		Retention: attachments.AttachmentRetention{MaxCount: 10, MaxBytes: 1 << 20, MaxAge: time.Hour},
+		Limits:    attachments.StoreLimits{MaxFileBytes: 1 << 20, AllowedMIME: []string{"text/plain"}},
+	})
+	requireMoveOK(t, err)
+	return fs
 }
 
 func moveTestText(id, role, content string) transcript.Entry {
