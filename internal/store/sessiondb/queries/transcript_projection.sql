@@ -120,6 +120,36 @@ WHERE message_json IS NOT NULL
 ORDER BY start_sequence DESC
 LIMIT sqlc.arg(row_limit);
 
+-- name: ListLatestTranscriptConversationEntries :many
+WITH recent AS (
+    SELECT e.entry_key, COUNT(*) OVER () AS message_count
+    FROM transcript_entries AS e
+    WHERE e.kind IN ('user', 'assistant') AND e.message_json IS NOT NULL
+      AND CASE WHEN e.part_count = 0 THEN EXISTS (
+          SELECT 1
+          FROM json_each(e.message_json, '$.parts') AS part
+          WHERE json_extract(part.value, '$.type') = 'text'
+            AND COALESCE(json_extract(part.value, '$.parentToolCallId'), '') = ''
+            AND trim(json_extract(part.value, '$.text'), sqlc.arg(whitespace)) <> ''
+      ) ELSE EXISTS (
+          SELECT 1
+          FROM transcript_entry_parts AS header
+          JOIN transcript_entry_parts AS chunk
+            ON chunk.entry_key = header.entry_key AND chunk.part_index = header.part_index
+          WHERE header.entry_key = e.entry_key AND header.field = sqlc.arg(header_field)
+            AND json_extract(header.content, '$.type') = 'text'
+            AND COALESCE(json_extract(header.content, '$.parentToolCallId'), '') = ''
+            AND chunk.field = sqlc.arg(text_field) AND trim(chunk.content, sqlc.arg(whitespace)) <> ''
+      ) END
+    ORDER BY e.start_sequence DESC
+    LIMIT sqlc.arg(row_limit)
+)
+SELECT e.entry_key, e.part_count, e.complete, e.message_json, e.start_sequence, e.updated_sequence,
+       e.event_type, e.marker_json, CAST(recent.message_count AS INTEGER) AS message_count
+FROM recent
+JOIN transcript_entries AS e ON e.entry_key = recent.entry_key
+ORDER BY e.start_sequence DESC;
+
 -- name: ListTranscriptSearchCandidates :many
 SELECT entry_key, part_count, complete, message_json, start_sequence, turn_id
 FROM transcript_entries

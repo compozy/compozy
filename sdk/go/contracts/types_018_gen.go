@@ -299,62 +299,28 @@ type SessionQueueSummaryPayload struct {
 	Cap     int `json:"cap"`
 }
 
+type SessionReadMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
+type SessionReadResult struct {
+	SessionID    string               `json:"session_id"`
+	Title        string               `json:"title"`
+	StartedAt    time.Time            `json:"started_at"`
+	UpdatedAt    time.Time            `json:"updated_at"`
+	MessageCount int                  `json:"message_count"`
+	Messages     []SessionReadMessage `json:"messages"`
+	HasOlder     bool                 `json:"has_older"`
+}
+
 type SessionRuntimeClearParams struct {
 	WorkspaceID      string `json:"workspace_id"`
 	SessionID        string `json:"session_id"`
 	ExpectedRevision *int64 `json:"expected_revision"`
-}
-
-type SessionRuntimePayload struct {
-	Status            SessionRuntimeStatus           `json:"status"`
-	Transition        SessionRuntimeTransition       `json:"transition,omitempty"`
-	Failure           string                         `json:"failure,omitempty"`
-	Generation        int64                          `json:"generation,omitempty"`
-	Recovery          *SessionRuntimeRecoveryPayload `json:"recovery,omitempty"`
-	Selected          *PromptRuntimeSelectionPayload `json:"selected,omitempty"`
-	SelectionRevision int64                          `json:"selection_revision"`
-	Effective         *RuntimeSelectionPayload       `json:"effective,omitempty"`
-	Requested         *PromptRuntimeSelectionPayload `json:"requested,omitempty"`
-	LastKnown         *RuntimeSelectionPayload       `json:"last_known,omitempty"`
-	ACPSessionID      string                         `json:"acp_session_id,omitempty"`
-	ACPCaps           *ACPCapsPayload                `json:"acp_caps,omitempty"`
-}
-
-type SessionRuntimeRecoveryExhaustedPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	TurnID          string    `json:"turn_id,omitempty"`
-	RunID           string    `json:"run_id"`
-	Attempt         int       `json:"attempt"`
-	MaxAttempts     int       `json:"max_attempts"`
-	Generation      int64     `json:"generation"`
-	FailureKind     string    `json:"failure_kind,omitempty"`
-	FailureDetail   string    `json:"failure_detail,omitempty"`
-}
-
-type SessionRuntimeRecoveryPayload struct {
-	Reason        SessionRuntimeRecoveryReason `json:"reason,omitempty"`
-	Attempt       int                          `json:"attempt"`
-	MaxAttempts   int                          `json:"max_attempts"`
-	Generation    int64                        `json:"generation"`
-	StartedAt     time.Time                    `json:"started_at"`
-	LastAttemptAt time.Time                    `json:"last_attempt_at"`
-	NextAttemptAt *time.Time                   `json:"next_attempt_at,omitempty"`
-	LastError     string                       `json:"last_error,omitempty"`
 }

@@ -134,14 +134,16 @@ func (m *Manager) preparePromptEvent(
 		return event
 	}
 
-	role, deltaType, isMessage := hookMessageDetails(event.Type)
-	if !isMessage {
+	deltaType, endsMessage := promptMessageEvent(event.Type)
+	if endsMessage {
 		m.finishPromptMessage(ctx, state, event.Timestamp)
+	}
+	if deltaType == "" {
 		return event
 	}
 
 	if state.openMessage == nil {
-		event = m.dispatchMessageStart(ctx, state, event, role)
+		event = m.dispatchMessageStart(ctx, state, event, hookMessageRoleAssistant)
 	}
 
 	if state.openMessage == nil {

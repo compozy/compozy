@@ -63,6 +63,28 @@ describe("HostAPI", () => {
     ]);
   });
 
+  it("sessions.read sends the session ID without a workspace override", async () => {
+    const pair = createMockTransportPair();
+    const host = new HostAPI(pair.extension);
+    const result = {
+      session_id: "sess-1",
+      title: "Review",
+      started_at: "2026-04-10T12:00:00Z",
+      updated_at: "2026-04-10T12:01:00Z",
+      message_count: 1,
+      messages: [{ role: "user", text: "Please review this." }],
+      has_older: false,
+    };
+    pair.host.handle("sessions/read", async () => result);
+
+    await expect(host.sessions.read({ session_id: "sess-1" })).resolves.toEqual(result);
+    expect(pair.extension.requests[0]).toMatchObject({
+      method: "sessions/read",
+      params: { session_id: "sess-1" },
+    });
+    expect(pair.extension.requests[0]?.params).not.toHaveProperty("workspace_id");
+  });
+
   it("authored context helpers route through managed Host API methods", async () => {
     const pair = createMockTransportPair();
     const host = new HostAPI(pair.extension, { isReady: () => true });

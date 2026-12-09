@@ -32,6 +32,8 @@ const (
 	HostAPIMethodSessionsStatusGet HostAPIMethod = "sessions/status/get"
 	// HostAPIMethodSessionsEvents returns session events.
 	HostAPIMethodSessionsEvents HostAPIMethod = "sessions/events"
+	// HostAPIMethodSessionsRead returns a bounded, redacted session transcript excerpt.
+	HostAPIMethodSessionsRead HostAPIMethod = "sessions/read"
 	// HostAPIMethodSessionsSoulRefresh refreshes a session's Soul snapshot through managed authoring.
 	HostAPIMethodSessionsSoulRefresh HostAPIMethod = "sessions/soul/refresh"
 	// HostAPIMethodSessionsHealthGet returns metadata-only session health.

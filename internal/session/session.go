@@ -353,6 +353,12 @@ func (s *Session) addProviderSecretRedactions(cleanups []func()) {
 	s.providerRedactions = append(s.providerRedactions, cleanups...)
 }
 
+func (s *Session) hasProviderSecretRedactions() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.providerRedactions) != 0
+}
+
 func (s *Session) clearProviderSecretRedactions() {
 	if s == nil {
 		return
