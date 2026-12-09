@@ -1,6 +1,9 @@
+import { EventEmitter } from "node:events";
+
 import { describe, expect, it, vi } from "vitest";
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 
+import { AttentionBadge } from "../attention-badge";
 import type { FileOpener } from "../file-opener";
 import { ProductBridgeController, type ProductTarget } from "../product-bridge-controller";
 import { PRODUCT_IPC_CHANNEL } from "../product-contract";
@@ -15,10 +18,10 @@ function frame(origin: string) {
   return { origin, url: `${origin}/sessions` };
 }
 
-function harness() {
+function harness(platform: NodeJS.Platform = "darwin") {
   let handler: Handler | null = null;
   const mainFrame = frame(ORIGIN);
-  const productContents = { mainFrame };
+  const productContents = Object.assign(new EventEmitter(), { mainFrame });
   const window = {
     webContents: productContents,
     isDestroyed: () => false,
@@ -27,6 +30,8 @@ function harness() {
   const open = vi.fn<FileOpener["open"]>(async () => ({ status: "opened" }));
   const listOpenTargets = vi.fn(async () => []);
   const openWith = vi.fn(async () => ({ status: "opened" as const }));
+  const setBadgeCount = vi.fn((_count?: number) => true);
+  const badge = new AttentionBadge({ setBadgeCount }, platform);
   const controller = new ProductBridgeController({
     ipcMain: {
       handle: (channel: string, listener: Handler) => {
@@ -35,7 +40,7 @@ function harness() {
       },
       removeHandler: vi.fn(),
     } as never,
-    shortcuts: {} as GlobalShortcutPolicy,
+    shortcuts: { unregisterAll: vi.fn() } as unknown as GlobalShortcutPolicy,
     theme: { set: vi.fn() },
     directories: { pick: vi.fn() },
     files: {
@@ -43,6 +48,7 @@ function harness() {
       listOpenTargets,
       openWith,
     },
+    badge,
     productTarget: () => target,
   });
   controller.register();
@@ -53,6 +59,9 @@ function harness() {
   ) => await handler!(event as IpcMainInvokeEvent, method, params);
   return {
     invoke,
+    controller,
+    badge,
+    setBadgeCount,
     listOpenTargets,
     openWith,
     open,
@@ -118,5 +127,73 @@ describe("product bridge controller", () => {
     await expect(
       h.invoke(h.productEvent, { ...PARAMS, target: "cursor" }, "files.open_with")
     ).rejects.toThrow("not allowed");
+  });
+
+  it("Should show the product page's attention count on the app icon only while the shell is live", async () => {
+    const run = harness();
+    const setBadge = async (count: number) =>
+      await run.invoke(run.productEvent, { count }, "attention.set_badge");
+
+    // Reported before the product state is published: kept, not shown yet.
+    expect(await setBadge(3)).toEqual({ count: 3 });
+    expect(run.setBadgeCount).not.toHaveBeenCalled();
+    run.badge.follow("product");
+    expect(run.setBadgeCount).toHaveBeenLastCalledWith(3);
+    await setBadge(3);
+    expect(run.setBadgeCount).toHaveBeenCalledOnce();
+
+    // A runtime disconnect hides the badge; a soft reconnect keeps the page and restores it.
+    run.badge.follow("disconnected");
+    expect(run.setBadgeCount).toHaveBeenLastCalledWith(0);
+    run.badge.follow("product");
+    expect(run.setBadgeCount).toHaveBeenLastCalledWith(3);
+
+    // A reload drops the old page's count until the new page reports its own.
+    run.productContents.emit("did-navigate");
+    expect(run.setBadgeCount).toHaveBeenLastCalledWith(0);
+    await setBadge(5);
+    expect(run.setBadgeCount).toHaveBeenLastCalledWith(5);
+    await setBadge(0);
+    expect(run.setBadgeCount).toHaveBeenLastCalledWith(0);
+
+    await setBadge(2);
+    run.productContents.emit("destroyed");
+    expect(run.setBadgeCount).toHaveBeenLastCalledWith(0);
+    expect(run.productContents.listenerCount("did-navigate")).toBe(0);
+
+    await setBadge(7);
+    run.controller.unregister();
+    expect(run.setBadgeCount).toHaveBeenLastCalledWith(0);
+  });
+
+  it("Should accept a badge count only from the product main frame", async () => {
+    const run = harness();
+    run.badge.follow("product");
+    const foreignMain = frame("http://127.0.0.1:9999");
+    await expect(
+      run.invoke(
+        { sender: { mainFrame: foreignMain } as never, senderFrame: foreignMain as never },
+        { count: 4 },
+        "attention.set_badge"
+      )
+    ).rejects.toThrow("not allowed from this frame");
+    await expect(run.invoke(run.productEvent, { count: -1 }, "attention.set_badge")).rejects.toThrow(
+      "parameters are invalid"
+    );
+    run.detach();
+    await expect(run.invoke(run.productEvent, { count: 4 }, "attention.set_badge")).rejects.toThrow(
+      "not allowed from this frame"
+    );
+    expect(run.setBadgeCount).not.toHaveBeenCalled();
+  });
+
+  it("Should leave the app icon alone where Electron has no counter badge", async () => {
+    const run = harness("win32");
+    run.badge.follow("product");
+    expect(await run.invoke(run.productEvent, { count: 4 }, "attention.set_badge")).toEqual({
+      count: 4,
+    });
+    run.controller.unregister();
+    expect(run.setBadgeCount).not.toHaveBeenCalled();
   });
 });

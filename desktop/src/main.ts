@@ -43,6 +43,7 @@ import { DesktopLogger } from "./logging/desktop-logger";
 import { resolveDesktopResourcePaths } from "./resources";
 import { AppStatePublisher } from "./state/app-state";
 import { publicSafeText } from "./state/public-safe-text";
+import { AttentionBadge } from "./product/attention-badge";
 import { electronDirectoryDialog } from "./product/directory-dialog";
 import { createElectronFileOpener } from "./product/electron-file-opener";
 import { ProductBridgeController } from "./product/product-bridge-controller";
@@ -193,6 +194,7 @@ async function start(): Promise<void> {
       product?.send("shell:summon", { command_id: commandID });
     },
   });
+  const attentionBadge = new AttentionBadge(app, process.platform);
   productBridge = new ProductBridgeController({
     ipcMain,
     shortcuts: shortcutPolicy,
@@ -202,6 +204,7 @@ async function start(): Promise<void> {
       origin: () => product?.current()?.origin ?? null,
       log: (message, fields) => logger.info(message, fields),
     }),
+    badge: attentionBadge,
     productTarget: () => product?.current() ?? null,
   });
   productBridge.register();
@@ -217,7 +220,10 @@ async function start(): Promise<void> {
     startedAt: processStartedAt,
     bootId,
     startupMarker: paths.startupMarker,
-    onPublished: snapshot => boot?.render(snapshot),
+    onPublished: snapshot => {
+      boot?.render(snapshot);
+      attentionBadge.follow(snapshot.state);
+    },
   });
   publisher = statePublisher;
   /** Shows the boot window, reopening it (it presents itself on load) after the product closed it. */
