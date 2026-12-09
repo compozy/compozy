@@ -157,12 +157,7 @@ function AgendaRow({ entry }: { entry: TimelineEntry }) {
   const state = entry.state ?? "upcoming";
   const current = state === "current";
   return (
-    <li
-      className={cn(
-        "flex min-h-12 items-start gap-3 py-2.5",
-        current && "bg-surface-2/60"
-      )}
-    >
+    <li className={cn("flex min-h-12 items-start gap-3 py-2.5", current && "bg-surface-2/60")}>
       {entry.time ? <AgendaTime end={entry.end} state={state} time={entry.time} /> : null}
       <span
         aria-hidden="true"
