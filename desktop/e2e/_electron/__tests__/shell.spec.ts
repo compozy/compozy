@@ -654,21 +654,22 @@ test("E2E-007: Quit asks before it drops unsaved edits, and Stay keeps the app o
   const desk = product.getByTestId("os-desk-empty").filter({ visible: true });
   await expect(desk).toBeVisible();
   const before = await jsonCommand(desktop, ["status", "-o", "json"]);
-  // The observer answers the native unload prompt as the operator would, by button label.
-  await desktop.app.evaluate(() => {
-    Reflect.set(globalThis, "__compozyUnloadPrompts", []);
+  // The observer answers the native unload prompt as the operator would, by button label. It
+  // logs each prompt to a file, so the test still reads the log after a Leave quits the shell.
+  const promptLog = join(desktop.home, "unload-prompts.log");
+  await desktop.app.evaluate((_electron, logPath) => {
     Reflect.set(globalThis, "__compozyUnloadAnswer", "Stay");
     Reflect.set(
       globalThis,
       "__compozyUnloadPromptObserver",
       (options: { message?: string; buttons?: string[] }) => {
-        (Reflect.get(globalThis, "__compozyUnloadPrompts") as string[]).push(options.message ?? "");
+        process.getBuiltinModule("node:fs").appendFileSync(logPath, `${options.message ?? ""}\n`);
         return options.buttons?.indexOf(Reflect.get(globalThis, "__compozyUnloadAnswer") as string);
       }
     );
-  });
+  }, promptLog);
   const prompts = async () =>
-    await desktop.app.evaluate(() => Reflect.get(globalThis, "__compozyUnloadPrompts") as string[]);
+    (await readFile(promptLog, "utf8").catch(() => "")).split("\n").filter(Boolean);
   const productWindows = async () =>
     await desktop.app.evaluate(
       ({ BrowserWindow }) =>
@@ -707,6 +708,11 @@ test("E2E-007: Quit asks before it drops unsaved edits, and Stay keeps the app o
       await desktop.closeShell();
       expect(desktop.shellProcess.signalCode).toBeNull();
       expect(desktop.shellProcess.exitCode).toBe(0);
+      // The second Quit asked again before it left: a quit that skipped the prompt fails here.
+      expect(await prompts()).toEqual([
+        "Leave with unsaved changes?",
+        "Leave with unsaved changes?",
+      ]);
     });
   } finally {
     // A failed step must not leave the veto answering Stay, or the fixture cannot close the shell.
