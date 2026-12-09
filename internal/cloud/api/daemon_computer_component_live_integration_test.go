@@ -35,6 +35,9 @@ func remoteLiveComponentJourney(t *testing.T) {
 	f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 	host := startLiveComponentComputer(t, f)
 	id := linkSessionComputer(t, host)
+	sessionID := makeFixtureSession(t, host, "")
+	promptFixtureSession(t, host, sessionID, "", "show action fence")
+
 	controller, _ := startConfiguredDaemonAccount(
 		t,
 		f,
@@ -44,13 +47,15 @@ func remoteLiveComponentJourney(t *testing.T) {
 	progress := controller.stream(t, contract.AccountSignInEventsPath, "")
 	device := signInAccountDevice(t, f, controller, progress, registryTestEmail).Device.ID
 	progress.cancel()
+	scopes := grantLiveComponentScope(t, host, id, remoteproto.DeviceID(device))
 	addAccountComputer(t, controller, id)
 	waitComputerRoute(t, controller, id, remoteproto.RouteDirect)
-	narrowLiveComponentScope(t, f, host, controller, id, device)
+	if granted := readControllerComputer(t, controller, id).Scopes; !slices.Equal(granted, scopes) {
+		t.Fatalf("remote component credential scopes = %v, want %v", granted, scopes)
+	}
 
-	sessionID := makeFixtureSession(t, controller, "/c/"+string(id))
 	path := bridgeAPI(id, controllerSessions+"/"+sessionID)
-	blockID := resolveRemoteLiveComponent(t, controller, path, sessionID, id)
+	blockID := resolveRemoteLiveComponent(t, controller, path)
 	live := controller.uds(t, http.MethodPost, path+"/components/"+blockID+"/live", nil)
 	live.expect(t, http.StatusOK, "stream_token")
 	opened := authJSON[contract.OpenSessionComponentLiveResponse](t, live)
@@ -106,24 +111,22 @@ func startLiveComponentComputer(t *testing.T, f authFixture) daemonAccountFixtur
 	return host
 }
 
-func narrowLiveComponentScope(
-	t *testing.T, f authFixture, host, controller daemonAccountFixture, id remoteproto.ComputerID, device string,
-) {
+func grantLiveComponentScope(
+	t *testing.T, host daemonAccountFixture, id remoteproto.ComputerID, device remoteproto.DeviceID,
+) []remoteproto.Scope {
 	t.Helper()
 	scopes := []remoteproto.Scope{remoteproto.ScopeSessions}
-	host.uds(t, http.MethodPatch, contract.RemoteDevicesPath+"/"+device, contract.RemoteDevicePatchRequest{Scopes: &scopes}).
-		expect(t, http.StatusOK, string(remoteproto.ScopeSessions))
-	f.clock.Advance(3 * time.Second)
-	testutil.Eventually(t, "controller only grants sessions:operate", 10*time.Second, func() bool {
-		return slices.Equal(readControllerComputer(t, controller, id).Scopes, scopes)
+	host.uds(t, http.MethodPatch, contract.AccountPath+"/devices/"+string(device), remoteproto.AccountDevicePatch{
+		Scopes: map[remoteproto.ComputerID][]remoteproto.Scope{id: scopes},
+	}).expect(t, http.StatusOK, string(device))
+	testutil.Eventually(t, "host applies sessions-only device grant", 6*time.Second, func() bool {
+		return slices.Equal(snapshotScopes(readRemoteHostSnapshot(t, host), device), scopes)
 	})
+	return scopes
 }
 
-func resolveRemoteLiveComponent(
-	t *testing.T, controller daemonAccountFixture, path, id string, computer remoteproto.ComputerID,
-) string {
+func resolveRemoteLiveComponent(t *testing.T, controller daemonAccountFixture, path string) string {
 	t.Helper()
-	promptFixtureSession(t, controller, id, "/c/"+string(computer), "show action fence")
 	var entryKey string
 	testutil.Eventually(t, "remote assistant's component fence", 10*time.Second, func() bool {
 		reply := controller.uds(t, http.MethodGet, path+"/transcript", nil)
