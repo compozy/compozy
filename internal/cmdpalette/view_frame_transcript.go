@@ -74,9 +74,9 @@ func cloneTranscriptBlock(block *transcriptblock.Block) *transcriptblock.Block {
 	if block == nil {
 		return nil
 	}
-	copy := *block
-	cloneTranscriptNode(&copy.Root)
-	return &copy
+	clone := *block
+	cloneTranscriptNode(&clone.Root)
+	return &clone
 }
 
 func cloneTranscriptNode(node *transcriptblock.Node) {

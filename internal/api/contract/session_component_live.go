@@ -2,7 +2,7 @@ package contract
 
 import "github.com/compozy/compozy/internal/cmdpalette"
 
-const SessionComponentLiveTokenHeader = "X-Compozy-Live-Token"
+const SessionComponentLiveTokenHeader = "X-Compozy-Live-Token" // #nosec G101 -- public header name.
 
 type OpenSessionComponentLiveResponse struct {
 	ViewSession string               `json:"view_session"`
