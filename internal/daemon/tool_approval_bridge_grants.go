@@ -40,12 +40,12 @@ func (b *toolApprovalBridge) consumeDurableToolApproval(
 	if !found {
 		return false, nil
 	}
-	if (exactGrant || toolID == toolspkg.ToolIDTerminalExec || call.ForwardComputer != "") &&
-		(grant.AgentName != key.AgentName || grant.InputDigest != key.InputDigest) {
-		return false, nil
-	}
 	switch grant.Decision {
 	case toolspkg.ApprovalGrantAllow:
+		if (exactGrant || toolID == toolspkg.ToolIDTerminalExec || call.ForwardComputer != "") &&
+			(grant.AgentName != key.AgentName || grant.InputDigest != key.InputDigest) {
+			return false, nil
+		}
 		return true, nil
 	case toolspkg.ApprovalGrantReject:
 		return true, toolApprovalRejectedError(toolID)

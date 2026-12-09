@@ -311,6 +311,9 @@ func (n *daemonNativeTools) sendSessionPrompt(
 		Runtime: core.PromptRuntimeSelectionFromPayload(input.Runtime), Attachments: attachments,
 	})
 	if err != nil {
+		if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
+			return toolspkg.ToolResult{}, core.NativeToolError(req.ToolID, replaced)
+		}
 		return toolspkg.ToolResult{}, err
 	}
 	logSessionMessageSent(ctx, origin, sessionID, messageID, mode)

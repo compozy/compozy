@@ -220,6 +220,60 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 		}
 	})
 
+	// Invariant: bulk and explicit tree archive carry a predecessor's children to its successor.
+	// Owner: archive tree selection and commit. Suite: TestArchiveStoppedSessionTree.
+	for _, explicit := range []bool{false, true} {
+		name := "Should archive the worker carried by a replaced root"
+		if explicit {
+			name = "Should archive a nested replacement and its worker without touching the predecessor"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, workspace, parent, now := subagentFixture(t)
+			origin, archiveRoot := parent, "successor"
+			if explicit {
+				origin, archiveRoot = "predecessor", parent
+				registerSubagentSession(t, db, workspace, origin, parent, "worker", now)
+			}
+			registerSubagentSession(t, db, workspace, "worker", origin, "worker", now)
+			registerSubagentSession(t, db, workspace, "successor", origin, "worker", now)
+			execArchiveStoppedFixture(ctx, t, db, `UPDATE sessions SET lineage_kind='continue' WHERE id='successor'`)
+			if _, err := db.DB().ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, 'successor')`, origin); err != nil {
+				t.Fatal(err)
+			}
+			selected, err := db.ListArchiveStoppedMembers(ctx, store.ArchiveStoppedQuery{
+				ProfileID: store.DefaultProfileID, WorkspaceID: workspace,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			associated := map[string]string{}
+			for _, member := range selected {
+				associated[member.SessionID] = member.RootID
+			}
+			if associated[origin] != "" || associated["worker"] != archiveRoot || associated["successor"] != archiveRoot {
+				t.Fatalf("Archive stopped membership = %v, want worker and successor under %s", associated, archiveRoot)
+			}
+			if explicit {
+				_, err = db.ArchiveSessionTree(ctx, workspace, archiveRoot)
+			} else {
+				_, err = db.ArchiveStoppedSessionTree(ctx, workspace, archiveRoot)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, member := range []string{"worker", "successor"} {
+				if at, err := db.SessionArchivedAt(ctx, workspace, member); err != nil || at == nil {
+					t.Fatalf("Archive state of %s = %v, %v, want archived", member, at, err)
+				}
+			}
+			if at, err := db.SessionArchivedAt(ctx, workspace, origin); err != nil || at != nil {
+				t.Fatalf("Archive state of predecessor = %v, %v, want unarchived", at, err)
+			}
+		})
+	}
+
 	// Invariant: the archive transaction re-checks every rule, so a thread that
 	// changed after the candidate read is refused whole.
 	t.Run("Should refuse a thread that gained queued input after the read", func(t *testing.T) {

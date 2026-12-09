@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import type { RuntimeSpeed } from "@/lib/api-contract";
 import { isRemoteComputerId } from "@/lib/computer-scope";
+import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 import {
   type AgentPayload,
   normalizeRuntimeSpeed,
@@ -253,7 +254,8 @@ export function useSessionContinueDialog({
 }: UseSessionContinueDialogInput) {
   const { computerId } = source;
   const remote = isRemoteComputerId(computerId);
-  const profile = remote ? source.profile_name : undefined;
+  const userScope = workspaceId === "" || workspaceId === USER_SCOPE_SELECTOR;
+  const profile = remote || userScope ? source.profile_name : undefined;
   const scope = { computerId, profile };
   const agentsQuery = useAgents(workspaceId, { enabled: open, ...scope });
   const agents = agentsQuery.data ?? [];

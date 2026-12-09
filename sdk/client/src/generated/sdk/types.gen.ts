@@ -14379,6 +14379,7 @@ export type WorkspaceDetailPayload = {
   agents?: Array<AgentPayload>;
   profile_hints?: Array<WorkspaceProfileHintPayload>;
   profile_providers?: Array<SessionProviderOptionPayload> | null;
+  profile_providers_unavailable?: boolean;
   providers?: Array<SessionProviderOptionPayload>;
   sessions?: Array<SessionPayload>;
   skills?: Array<WorkspaceSkillPayload>;

@@ -22,6 +22,7 @@ const (
 
 type stagedSessionDelete struct {
 	info                        *Info
+	replacementSourceID         string
 	owner                       store.SessionDBOwner
 	originalPath                string
 	stagedPath                  string

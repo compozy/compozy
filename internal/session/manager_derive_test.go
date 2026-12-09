@@ -252,6 +252,20 @@ func TestContinueSession(t *testing.T) {
 		if err != nil || len(page.Entries) < 4 {
 			t.Fatalf("InheritedTranscript(child) = %+v, %v, want source turns", page, err)
 		}
+		rewind := h.rewindOpts(t, source.ID, "Start the migration", "rewind-replaced-source")
+		_, clearErr := h.manager.ClearConversation(ctx, source.ID)
+		_, rewindErr := h.manager.RewindConversation(ctx, source.ID, rewind)
+		for _, err := range []error{clearErr, rewindErr} {
+			if refusal, ok := errors.AsType[*store.SessionReplacedError](err); !ok || refusal.SuccessorID != result.Child.ID {
+				t.Fatalf("history mutation error = %v, want successor %s", err, result.Child.ID)
+			}
+		}
+		after, _, err := h.manager.InheritedTranscript(ctx, result.Child, transcript.PageQuery{Limit: 10})
+		if err != nil || after.Generation != page.Generation || after.MaxSequence != page.MaxSequence ||
+			len(after.Entries) != len(page.Entries) {
+			t.Fatalf("InheritedTranscript after refused edits = %+v, %v", after, err)
+		}
+
 		replay, err := h.manager.ContinueSession(ctx, opts)
 		if err != nil || !replay.Replayed || replay.ChildSessionID != result.Child.ID {
 			t.Fatalf("ContinueSession(replay) = %+v, %v, want %s", replay, err, result.Child.ID)
@@ -259,6 +273,79 @@ func TestContinueSession(t *testing.T) {
 		opts.ReplaceSource = false
 		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrDeriveIdempotencyConflict) {
 			t.Fatalf("ContinueSession(replay without replacement) error = %v", err)
+		}
+	})
+
+	// Invariant: list and detail reflect the same successor after a cleared child is deleted.
+	// Owner: daemon replacement read model and delete publication. Suite: TestContinueSession.
+	t.Run("Should restore the chain and publish its changes after deleting a cleared successor", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		ctx := testutil.Context(t)
+		a := h.newDeriveSource(t)
+		opts := h.continueOpts(a, "chain-a-b")
+		opts.ReplaceSource = true
+		b, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || b.Child == nil {
+			t.Fatalf("ContinueSession(A→B) = %+v, %v", b, err)
+		}
+		opts.SourceSessionID, opts.IdempotencyKey, opts.AgentName = b.Child.ID, "chain-b-c", "coder"
+		c, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || c.Child == nil {
+			t.Fatalf("ContinueSession(B→C) = %+v, %v", c, err)
+		}
+		assertSuccessor := func(want string) {
+			t.Helper()
+			info, err := h.manager.Status(ctx, a.ID)
+			if err != nil || info.ReplacedBySessionID != want {
+				t.Fatalf("Status(A) = %+v, %v, want successor %s", info, err, want)
+			}
+			infos, err := h.manager.ListAll(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range infos {
+				if entry.ID == a.ID && entry.ReplacedBySessionID == want {
+					return
+				}
+			}
+			t.Fatalf("ListAll() did not name %s as the current successor of %s", want, a.ID)
+		}
+		assertSuccessor(c.Child.ID)
+		cleared, err := h.manager.ClearConversation(ctx, c.Child.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := waitForSessionStartRun(ctx, h.manager.sessionStartRun(cleared.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if cleared.Info().Derivation != nil {
+			t.Fatal("Clear did not reset the successor's derivation metadata")
+		}
+		changes, closeChanges, err := h.manager.SubscribeSessionCatalogEvents(ctx, CatalogScope{
+			WorkspaceID: h.workspaceID, ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeChanges()
+		if err := h.manager.Delete(ctx, cleared.ID); err != nil {
+			t.Fatal(err)
+		}
+		assertSuccessor(b.Child.ID)
+		refreshed := map[string]bool{}
+		for !refreshed[a.ID] || !refreshed[b.Child.ID] {
+			select {
+			case change, ok := <-changes:
+				if !ok {
+					t.Fatal("catalog subscription closed before the restoration")
+				}
+				if change.Kind == CatalogEventUpserted {
+					refreshed[change.SessionID] = true
+				}
+			case <-ctx.Done():
+				t.Fatalf("catalog did not publish both predecessor changes: %v", refreshed)
+			}
 		}
 	})
 
@@ -1599,6 +1686,48 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		}
 	})
 
+	// Invariant: a failed replacement stop leaves durable work and does not block other boot stops.
+	// Owner: daemon stop recovery and session supervision. Suite: TestDeriveCommitBoundaries.
+	t.Run("Should retry failed replacement stops and let boot recover the other sources", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		blocked := make(map[string]bool)
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if blocked[payload.SessionID] {
+					return payload, errDeriveInjectedCrash
+				}
+				return payload, nil
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		first, second := h.newDeriveSource(t), h.newDeriveSource(t)
+		for _, source := range []*Session{first, second} {
+			blocked[source.ID] = true
+			opts := h.continueOpts(source, "recover-"+source.ID)
+			opts.ReplaceSource = true
+			if child, err := h.manager.ContinueSession(ctx, opts); err != nil || child.Child == nil {
+				t.Fatalf("ContinueSession() = %+v, %v", child, err)
+			}
+		}
+		delete(blocked, second.ID)
+		if err := h.manager.RecoverPendingStops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		pending, err := h.db.PendingReplacementStops(ctx)
+		if err != nil || len(pending) != 1 || pending[0].SourceID != first.ID {
+			t.Fatalf("PendingReplacementStops after recovery = %+v, %v", pending, err)
+		}
+		delete(blocked, first.ID)
+		if err := h.manager.Supervise(ctx, h.manager.now()); err != nil {
+			t.Fatal(err)
+		}
+		pending, err = h.db.PendingReplacementStops(ctx)
+		if err != nil || len(pending) != 0 {
+			t.Fatalf("PendingReplacementStops after supervision = %+v, %v", pending, err)
+		}
+	})
+
 	// Invariant: deleting the committed child can restore its source before a retry's stop commits.
 	// Owner: guarded daemon stop. Suite: TestDeriveCommitBoundaries.
 	t.Run("Should preserve a restored source when child deletion wins the stop race", func(t *testing.T) {
@@ -2334,6 +2463,45 @@ func TestDeriveReceiptScope(t *testing.T) {
 
 func TestDeriveLineageReadModel(t *testing.T) {
 	t.Parallel()
+
+	// Invariant: a continued worker resolves the current parent even when that parent is outside the page.
+	// Owner: daemon catalog relations. Suite: TestDeriveLineageReadModel.
+	t.Run("Should resolve a continued worker's replaced parent outside the page", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		ctx := testutil.Context(t)
+		parent := h.newDeriveSource(t)
+		worker, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{Session: CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID,
+			Lineage: &store.SessionLineage{Kind: store.LineageKindProvenance, ParentSessionID: parent.ID},
+		}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, worker.ID); err != nil {
+			t.Fatal(err)
+		}
+		const name = "Worker continued outside parent page"
+		continued, err := h.manager.ContinueSession(ctx, ContinueSessionOpts{
+			WorkspaceID: h.workspaceID, SourceSessionID: worker.ID, AgentName: "b", Name: name, IdempotencyKey: "worker",
+		})
+		if err != nil || continued.Child == nil {
+			t.Fatalf("ContinueSession(worker) = %+v, %v", continued, err)
+		}
+		opts := h.continueOpts(parent, "parent-replacement")
+		opts.ReplaceSource = true
+		successor, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || successor.Child == nil {
+			t.Fatalf("ContinueSession(parent) = %+v, %v", successor, err)
+		}
+		page, err := h.manager.ListPage(ctx, ListQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: h.workspaceID, Search: name, Limit: 1,
+		})
+		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != continued.Child.ID ||
+			page.Sessions[0].TreeParentSessionID != successor.Child.ID {
+			t.Fatalf("ListPage(worker) = %+v, %v, want parent %s", page, err, successor.Child.ID)
+		}
+	})
 
 	// Derivation provenance must not remove a user session's delegable native tools.
 	for _, kind := range []store.LineageKind{store.LineageKindFork, store.LineageKindContinue} {

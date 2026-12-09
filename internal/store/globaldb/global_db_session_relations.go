@@ -30,7 +30,11 @@ func (g *SessionRepo) SessionCatalogRelations(
 	if err := g.readContinuedTreeParents(ctx, query.ContinuedSourceIDs, result.ContinuedTreeParents); err != nil {
 		return result, err
 	}
-	result.ReplacementParents, err = g.readReplacementDisplayParents(ctx, query.ParentIDs)
+	displayParentIDs := append([]string(nil), query.ParentIDs...)
+	for _, id := range result.ContinuedTreeParents {
+		displayParentIDs = append(displayParentIDs, id)
+	}
+	result.ReplacementParents, err = g.readReplacementDisplayParents(ctx, displayParentIDs)
 	if err != nil {
 		return result, err
 	}

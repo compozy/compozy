@@ -1,11 +1,13 @@
 package globaldb
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -516,9 +518,93 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		replacement := receiptFor("sess-replacement")
 		replacement.IdempotencyKey = "idem-replace"
 		replacement.Outcome.ReplaceSource = true
-		if err := globalDB.RegisterDerivedSession(
-			ctx, new(derivedInfo(replacement.ChildSessionID)), identity, replacement,
-		); err != nil {
+		registerReplacement := func() error {
+			return globalDB.RegisterDerivedSession(ctx, new(derivedInfo(replacement.ChildSessionID)), identity, replacement)
+		}
+		// Invariant: each new-work writer and replacement exclude one another in commit order.
+		// Owner: durable session registration. Suite: TestGlobalDBSessionDerivationReceipts.
+		expectBusy := func(work string) {
+			t.Helper()
+			err := registerReplacement()
+			if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); !ok || blocked.Work != work {
+				t.Fatalf("RegisterDerivedSession() = %v, want busy kind %s", err, work)
+			}
+		}
+		record := monitor.Record{
+			Monitor: monitor.Monitor{
+				ID: "mon-replacement", SessionID: replacement.SourceSessionID, Kind: monitor.KindTimer,
+				Description: "Replacement fence", Status: monitor.StatusActive, CreatedAt: now, DeadlineAt: now.Add(time.Hour),
+			},
+			ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID, Version: 1,
+		}
+		if err := globalDB.SaveMonitor(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+		expectBusy("monitors")
+		record.Monitor.Status, record.Version = monitor.StatusCanceled, 2
+		if err := globalDB.SaveMonitor(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+
+		spawn := derivedInfo("sess-spawn")
+		spawn.SessionType = "spawned"
+		spawn.Lineage.Kind = store.LineageKindSpawn
+		if err := globalDB.RegisterSession(ctx, &spawn); err != nil {
+			t.Fatal(err)
+		}
+		expectBusy("children")
+		if err := globalDB.DeleteSession(ctx, spawn.ID); err != nil {
+			t.Fatal(err)
+		}
+
+		reserved := reserveSubagent(t, globalDB, workspaceID, replacement.SourceSessionID, "subagent-before-replacement", now)
+		expectBusy("children")
+		finalizeSubagent(t, globalDB, reserved.ID, now)
+
+		target := derivedInfo("sess-watch-target")
+		target.Lineage = nil
+		if err := globalDB.RegisterSession(ctx, &target); err != nil {
+			t.Fatal(err)
+		}
+		watchRequest := func(key string) store.SessionPromptAdmissionRequest {
+			request := promptAdmissionRequest(workspaceID, target.ID, key, now)
+			request.FingerprintVersion = "session-prompt/v5"
+			request.Origin = json.RawMessage(`{"kind":"session","session_id":"sess-source","workspace_id":"` + workspaceID +
+				`","hop":1,"notify_on_complete":true}`)
+			return request
+		}
+		previous := watchRequest("before-replacement")
+		if _, _, err := globalDB.ClaimSessionPromptAdmission(ctx, previous); err != nil {
+			t.Fatal(err)
+		}
+		expectBusy("replies")
+		if _, err := globalDB.AbandonReplyWatch(ctx, store.ReplyWatchID(target.ID, previous.MessageID), "send_failed"); err != nil {
+			t.Fatal(err)
+		}
+		if err := registerReplacement(); err != nil {
+			t.Fatal(err)
+		}
+		expectReplaced := func(err error) {
+			t.Helper()
+			if refused, ok := errors.AsType[*store.SessionReplacedError](err); !ok || refused.SuccessorID != replacement.ChildSessionID {
+				t.Fatalf("new work after replacement error = %v, want successor %s", err, replacement.ChildSessionID)
+			}
+		}
+		record.Monitor.ID, record.Monitor.Status = "mon-after-replacement", monitor.StatusActive
+		expectReplaced(globalDB.SaveMonitor(ctx, record))
+		expectReplaced(globalDB.RegisterSession(ctx, &spawn))
+		if receipt, created, err := globalDB.ReserveSubagent(ctx, reserved); err != nil || created || receipt.ID != reserved.ID {
+			t.Fatalf("ReserveSubagent(replay) = %+v, %t, %v", receipt, created, err)
+		}
+		reserved.ID, reserved.IdempotencyKey = "subagent-after-replacement", "subagent-after-replacement"
+		_, _, err = globalDB.ReserveSubagent(ctx, reserved)
+		expectReplaced(err)
+		_, _, err = globalDB.ClaimSessionPromptAdmission(ctx, watchRequest("after-replacement"))
+		expectReplaced(err)
+		if receipt, found, err := globalDB.ReplaySessionPromptAdmission(ctx, previous); err != nil || !found || receipt.ID != previous.ID {
+			t.Fatalf("ReplaySessionPromptAdmission(existing) = %+v, %t, %v", receipt, found, err)
+		}
+		if err := globalDB.DeleteSession(ctx, target.ID); err != nil {
 			t.Fatal(err)
 		}
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}

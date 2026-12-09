@@ -82,6 +82,14 @@ func (m *Manager) sessionReplacements(ctx context.Context) (map[string]string, e
 	return reader.SessionReplacements(ctx)
 }
 
+func (m *Manager) sessionReplacementSource(ctx context.Context, childID string) (string, error) {
+	reader, ok := m.creationStore.(store.SessionDerivationStore)
+	if !ok {
+		return "", nil
+	}
+	return reader.SessionReplacementSource(ctx, childID)
+}
+
 func (m *Manager) currentSessionReplacement(ctx context.Context, id string) (string, error) {
 	reader, ok := m.creationStore.(store.SessionDerivationStore)
 	if !ok {
@@ -147,11 +155,35 @@ func (m *Manager) publishReplacementSources(ctx context.Context, info *Info, sou
 			Name: CatalogEventNameChanged, Kind: CatalogEventUpserted,
 			WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID, SessionID: sourceID,
 		})
-		meta, err := m.readSessionMetaReadOnly(ctx, sourceID)
-		if err != nil || meta.WorkspaceID != info.WorkspaceID || meta.ProfileID != info.ProfileID ||
-			meta.Derivation == nil || !meta.Derivation.ReplaceSource {
+		predecessor, err := m.sessionReplacementSource(ctx, sourceID)
+		if err != nil {
+			m.logger.WarnContext(ctx, "session: read preceding replacement", "session_id", sourceID, "error", err)
 			return
 		}
-		sourceID = meta.Derivation.SourceSessionID
+		sourceID = predecessor
 	}
+}
+
+// The replacement edge and the source's persisted lifecycle identify unfinished stops.
+// Supervision retries the same guarded operation that boot and Continue use.
+func (m *Manager) retryPendingReplacementStops(ctx context.Context) error {
+	derivations, ok := m.creationStore.(store.SessionDerivationStore)
+	if !ok {
+		return nil
+	}
+	edges, err := derivations.PendingReplacementStops(ctx)
+	if err != nil {
+		return err
+	}
+	for _, edge := range edges {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := m.stopReplacedSource(ctx, edge.SourceID, edge.ChildID); err != nil {
+			pendingErr := m.classifyRecoveredStopError(ctx, edge.SourceID, err)
+			m.logger.WarnContext(ctx, "session: replacement stop incomplete", "source_session_id", edge.SourceID,
+				"child_session_id", edge.ChildID, "error", err, "pending_error", pendingErr)
+		}
+	}
+	return nil
 }

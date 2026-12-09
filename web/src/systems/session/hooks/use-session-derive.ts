@@ -14,6 +14,7 @@ import {
   type SessionDeriveResult,
   type SessionDeriveScope,
 } from "../adapters/session-derive-api";
+import { SessionApiError } from "../adapters/session-api-errors";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionScopedDetailOptions } from "../lib/query-options";
 import {
@@ -228,7 +229,20 @@ export const SESSION_DERIVE_TIMED_OUT =
 export function sessionDeriveFailureText(error: Error): string | null {
   if (isSessionDeriveAbort(error)) return null;
   if (isSessionDeriveTimeout(error)) return SESSION_DERIVE_TIMED_OUT;
-  return error.message;
+  if (!(error instanceof SessionApiError) || error.code !== "derive_source_busy")
+    return error.message;
+  switch (error.work) {
+    case "monitors":
+      return "This session has an active monitor. Try again when the monitor finishes.";
+    case "messages":
+      return "This session has messages waiting to send. Try again after they send.";
+    case "replies":
+      return "This session is waiting for a reply from another session. Try again when it arrives.";
+    case "children":
+      return "Another session or subagent is still running for this conversation. Try again when it stops.";
+    default:
+      return error.message;
+  }
 }
 
 function newIdempotencyKey(): string {

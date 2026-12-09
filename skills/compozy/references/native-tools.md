@@ -559,13 +559,15 @@ new user session for `agent` and carries the source conversation. Set `replace_s
 stop the source and put the child in its place in session lists. The source remains readable by ID.
 A replacement requires an idle, unarchived user session under operator control. The replacement
 uses the same approval class as `compozy__session_stop`. It also cannot stop the caller through
-an automatic parent stop. Wait for active monitors, queued or Later messages, pending reply
-watches, and running child sessions or subagents to finish before you replace the source.
+an automatic parent stop. Wait for active monitors, queued or Later messages, pending replies,
+and running child sessions or subagents to finish before you replace the source. A refusal with
+`derive_source_busy` names the blocking work in `details.work`.
 
-The source stays unchanged by default. After replacement, new messages to the source fail with
-`session_replaced` and return the current successor ID. Replays of completed messages still return
-their recorded result. To delete the conversation, delete its current session. This returns its
-immediate predecessor to the list. Profile moves are unavailable for a replacement successor.
+The source stays unchanged by default. Replacement makes the source read-only. New messages,
+Clear, and Rewind return `session_replaced` with the current successor ID. Replays of completed
+messages still return their recorded result. To delete the conversation, delete its current
+session. This returns its immediate predecessor to the list. Profile moves are unavailable for
+a replacement successor, even after Clear.
 
 Required: `session_id`, `agent`, `idempotency_key`. Optional: `workspace`, `message`, `name`, `runtime`
 `{provider, model, reasoning_effort, speed, acp_options}` **or** `route` (1-based declared route of the

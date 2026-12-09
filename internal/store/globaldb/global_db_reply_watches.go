@@ -51,6 +51,19 @@ func insertReplyWatchTx(
 		admission.MessageID != w.MessageID {
 		return store.ReplyWatch{}, errors.New("store: reply watch admission scope mismatch")
 	}
+	key := sqlcgen.GetReplyWatchByMessageParams{TargetSessionID: w.TargetSessionID, MessageID: w.MessageID}
+	row, err := q.GetReplyWatchByMessage(ctx, key)
+	if err == nil {
+		return validateReplyWatchReplay(row, w)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return store.ReplyWatch{}, err
+	}
+	for _, id := range []string{w.SenderSessionID, w.TargetSessionID} {
+		if err := guardSessionReplacement(ctx, q, id, false); err != nil {
+			return store.ReplyWatch{}, err
+		}
+	}
 	err = q.InsertReplyWatch(ctx, sqlcgen.InsertReplyWatchParams{
 		ID: id, WorkspaceID: w.WorkspaceID, SenderSessionID: w.SenderSessionID,
 		TargetWorkspaceID: w.TargetWorkspaceID, TargetSessionID: w.TargetSessionID,
@@ -60,13 +73,14 @@ func insertReplyWatchTx(
 	if err != nil {
 		return store.ReplyWatch{}, err
 	}
-	row, err := q.GetReplyWatchByMessage(
-		ctx,
-		sqlcgen.GetReplyWatchByMessageParams{TargetSessionID: w.TargetSessionID, MessageID: w.MessageID},
-	)
+	row, err = q.GetReplyWatchByMessage(ctx, key)
 	if err != nil {
 		return store.ReplyWatch{}, err
 	}
+	return validateReplyWatchReplay(row, w)
+}
+
+func validateReplyWatchReplay(row sqlcgen.SessionPromptReplyWatch, w store.ReplyWatchRegistration) (store.ReplyWatch, error) {
 	if row.SenderSessionID != w.SenderSessionID || row.WorkspaceID != w.WorkspaceID ||
 		row.AdmissionID != w.AdmissionID ||
 		row.Hop != int64(w.Hop) {

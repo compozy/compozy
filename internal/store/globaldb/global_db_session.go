@@ -290,6 +290,17 @@ func (g *SessionRepo) admitSessionRegistration(
 ) error {
 	session := *sessionInput
 
+	if session.State == globalDBSessionStateStarting {
+		if err := guardSessionReplacement(ctx, sqlcgen.New(exec), session.ID, false); err != nil {
+			return err
+		}
+	}
+	if (session.State == globalDBSessionStateStarting || session.State == globalDBSessionStateActive) &&
+		session.Lineage != nil && (session.Lineage.Kind == store.LineageKindSpawn || session.Lineage.Kind == store.LineageKindSide) {
+		if err := guardSessionReplacement(ctx, sqlcgen.New(exec), session.Lineage.ParentSessionID, false); err != nil {
+			return err
+		}
+	}
 	if session.State != globalDBSessionStateStopped {
 		if err := store.RequireWorkspaceActive(ctx, exec, session.WorkspaceID); err != nil {
 			return err

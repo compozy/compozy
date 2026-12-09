@@ -34,7 +34,7 @@ type SessionReplacementBlockedError struct {
 }
 
 func (e *SessionReplacementBlockedError) Error() string {
-	return fmt.Sprintf("Switch agents after the source's %s settle.", e.Work)
+	return "This session still has pending work."
 }
 
 // Derived-session seed modes and first-prompt states recorded in an outcome.
@@ -126,11 +126,19 @@ func (r SessionDerivationReceipt) Validate() error {
 	return r.Outcome.Validate()
 }
 
+// SessionReplacementEdge identifies a source and its immediate successor.
+type SessionReplacementEdge struct {
+	SourceID string
+	ChildID  string
+}
+
 // SessionDerivationStore persists derive receipts together with the child registration.
 type SessionDerivationStore interface {
 	// SessionReplacement reads the live successor of one replaced session.
 	SessionReplacement(ctx context.Context, sessionID string) (string, error)
 	SessionReplacements(ctx context.Context) (map[string]string, error)
+	SessionReplacementSource(ctx context.Context, childID string) (string, error)
+	PendingReplacementStops(ctx context.Context) ([]SessionReplacementEdge, error)
 	CurrentSessionReplacement(ctx context.Context, sessionID string) (string, error)
 	// RegisterDerivedSession writes the child, its identity, its receipt, and any
 	// replacement in one transaction. A duplicate key returns ErrSessionDerivationExists.

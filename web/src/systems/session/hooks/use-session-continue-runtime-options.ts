@@ -17,6 +17,7 @@ export interface SessionContinueRuntimeOptions {
   refreshing: boolean;
   refresh: () => void;
   catalogError: string | null;
+  providerError?: string | null;
 }
 
 /**
@@ -29,24 +30,29 @@ export function useSessionContinueRuntimeOptions(
   { computerId, profile }: SessionDeriveScope
 ): SessionContinueRuntimeOptions {
   const remote = isRemoteComputerId(computerId);
-  const remoteUser = remote && (workspaceId === "" || workspaceId === USER_SCOPE_SELECTOR);
+  const userScope = workspaceId === "" || workspaceId === USER_SCOPE_SELECTOR;
   const workspace = useWorkspace(workspaceId, {
-    enabled: enabled && !remoteUser && workspaceId !== "",
+    enabled: enabled && !userScope,
     computerId,
     profile,
     includeProfileProviders: remote,
   });
-  const inventory = useProviders({ enabled: enabled && remoteUser, computerId, profile });
-  const providers: RuntimeProviderOption[] = remoteUser
+  const inventory = useProviders({ enabled: enabled && userScope, computerId, profile });
+  const profileProvidersUnavailable = workspace.data?.profile_providers_unavailable === true;
+  const providerError = profileProvidersUnavailable
+    ? "Couldn't load providers for this profile."
+    : ((userScope ? inventory.error : workspace.error)?.message ?? null);
+  const providers: RuntimeProviderOption[] = userScope
     ? (inventory.data?.providers ?? []).filter(isProviderEnabled).map(provider => ({
         id: provider.name,
         name: provider.display_name?.trim() || provider.name,
         runtime_strategy: provider.runtime_strategy,
         needs_auth: providerNeedsAuth(provider.auth_status?.state),
       }))
-    : (workspace.data?.profile_providers ?? workspace.data?.providers ?? []).map(
-        workspaceProviderToOption
-      );
+    : (profileProvidersUnavailable
+        ? []
+        : (workspace.data?.profile_providers ?? workspace.data?.providers ?? [])
+      ).map(workspaceProviderToOption);
   const catalogProviders: RuntimeCatalogProvider[] = providers.map(provider => ({
     id: provider.id,
     needsAuth: provider.needs_auth,
@@ -55,16 +61,15 @@ export function useSessionContinueRuntimeOptions(
     enabled: enabled && providers.length > 0,
     computerId,
     profile,
-    workspaceId: remote && !remoteUser ? workspaceId : undefined,
+    workspaceId: remote && !userScope ? workspaceId : undefined,
   });
   return {
     providers,
     models: catalog.models,
-    loading: (remoteUser ? inventory.isLoading : workspace.isLoading) || catalog.loading,
+    loading: (userScope ? inventory.isLoading : workspace.isLoading) || catalog.loading,
     refreshing: catalog.refreshing,
     refresh: catalog.refresh,
-    catalogError:
-      (remote ? (remoteUser ? inventory.error?.message : workspace.error?.message) : null) ??
-      catalog.error,
+    catalogError: catalog.error,
+    providerError,
   };
 }

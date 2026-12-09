@@ -66,7 +66,7 @@ func (m *Manager) ListAll(ctx context.Context) ([]*Info, error) {
 		return nil, err
 	}
 	for _, info := range infos {
-		info.ReplacedBySessionID = replacements[info.ID]
+		info.ReplacedBySessionID = currentReplacementFromEdges(replacements, info.ID)
 	}
 	return infos, nil
 }
@@ -330,4 +330,16 @@ func (m *Manager) History(
 		return nil, fmt.Errorf("session: query history for %q: %w", target, err)
 	}
 	return nil, fmt.Errorf("session: query history for %q: %w", target, err)
+}
+
+func currentReplacementFromEdges(edges map[string]string, sourceID string) string {
+	var current string
+	next := edges[sourceID]
+	for range len(edges) {
+		if next == "" {
+			break
+		}
+		current, next = next, edges[next]
+	}
+	return current
 }

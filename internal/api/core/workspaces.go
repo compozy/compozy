@@ -165,13 +165,14 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, contract.WorkspaceDetailPayload{
-		Workspace:        WorkspacePayloadFromWorkspace(resolved.Workspace),
-		Sessions:         sessionPayloads,
-		Agents:           AgentPayloadsFromEntries(agents, &resolved.Config),
-		Skills:           WorkspaceSkillPayloads(resolved.Skills),
-		Providers:        SessionProviderOptionPayloadsFromConfig(&resolved.Config),
-		ProfileProviders: profileProviders,
-		ProfileHints:     profileHints,
+		Workspace:                   WorkspacePayloadFromWorkspace(resolved.Workspace),
+		Sessions:                    sessionPayloads,
+		Agents:                      AgentPayloadsFromEntries(agents, &resolved.Config),
+		Skills:                      WorkspaceSkillPayloads(resolved.Skills),
+		Providers:                   SessionProviderOptionPayloadsFromConfig(&resolved.Config),
+		ProfileProviders:            profileProviders,
+		ProfileProvidersUnavailable: includeProfileProviders && profileProviders == nil,
+		ProfileHints:                profileHints,
 	})
 }
 

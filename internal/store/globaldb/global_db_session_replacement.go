@@ -120,3 +120,36 @@ func (g *SessionRepo) CurrentSessionReplacement(ctx context.Context, sessionID s
 	}
 	return id, nil
 }
+
+func (g *SessionRepo) SessionReplacementSource(ctx context.Context, childID string) (string, error) {
+	if err := g.checkReady(ctx, "read session replacement source"); err != nil {
+		return "", err
+	}
+	return readSessionReplacementSource(ctx, g.readQueries, childID)
+}
+
+func readSessionReplacementSource(ctx context.Context, q *sqlcgen.Queries, childID string) (string, error) {
+	id, err := q.GetSessionReplacementSource(ctx, childID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("store: read replacement source for %q: %w", childID, err)
+	}
+	return id, nil
+}
+
+func (g *SessionRepo) PendingReplacementStops(ctx context.Context) ([]store.SessionReplacementEdge, error) {
+	if err := g.checkReady(ctx, "list pending replacement stops"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListPendingReplacementStops(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: list pending replacement stops: %w", err)
+	}
+	edges := make([]store.SessionReplacementEdge, 0, len(rows))
+	for _, row := range rows {
+		edges = append(edges, store.SessionReplacementEdge{SourceID: row.SourceSessionID, ChildID: row.ChildSessionID})
+	}
+	return edges, nil
+}

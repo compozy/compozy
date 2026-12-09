@@ -53170,6 +53170,9 @@
             "nullable": true,
             "type": "array"
           },
+          "profile_providers_unavailable": {
+            "type": "boolean"
+          },
           "providers": {
             "items": {
               "$ref": "#/components/schemas/SessionProviderOptionPayload"

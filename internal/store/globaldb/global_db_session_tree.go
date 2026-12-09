@@ -71,6 +71,9 @@ func (g *SessionRepo) archiveSessionTree(
 		if e != nil {
 			return e
 		}
+		if e := guardSessionReplacement(ctx, sqlcgen.New(exec), root.ID, false); e != nil {
+			return e
+		}
 		var archivable map[string]bool
 		if recheck != nil {
 			if archivable, e = recheck(ctx, exec, &root); e != nil {
@@ -80,7 +83,7 @@ func (g *SessionRepo) archiveSessionTree(
 		if e := guardIndependentSubagentArchive(ctx, exec, &root, true); e != nil {
 			return e
 		}
-		descendants, e := sessionTreeDescendants(ctx, exec, workspaceID, sessionID)
+		descendants, e := archiveTreeDescendants(ctx, exec, &root)
 		if e != nil {
 			return e
 		}
@@ -106,7 +109,7 @@ func (g *SessionRepo) archiveSessionTree(
 		if result.Root, e = sessionInWorkspace(ctx, exec, workspaceID, sessionID); e != nil {
 			return e
 		}
-		if result.Descendants, e = sessionTreeDescendants(ctx, exec, workspaceID, sessionID); e != nil {
+		if result.Descendants, e = archiveTreeDescendants(ctx, exec, &root); e != nil {
 			return e
 		}
 		if archivable != nil {
@@ -130,16 +133,10 @@ func archiveTreeMemberIDs(
 	root *store.SessionInfo,
 	descendants []store.SessionInfo,
 ) ([]string, error) {
-	if err := guardSessionReplacement(ctx, q, root.ID, false); err != nil {
-		return nil, err
-	}
 	if err := guardInstanceMainArchive(ctx, q, root.ID); err != nil {
 		return nil, err
 	}
 	for i := range descendants {
-		if err := guardSessionReplacement(ctx, q, descendants[i].ID, false); err != nil {
-			return nil, err
-		}
 		if err := guardInstanceMainArchive(ctx, q, descendants[i].ID); err != nil {
 			return nil, err
 		}
@@ -193,3 +190,25 @@ func sessionTreeDescendants(
 }
 
 var _ store.SessionTreeStore = (*SessionRepo)(nil)
+
+func archiveTreeDescendants(ctx context.Context, exec globalSQLExecutor, root *store.SessionInfo) ([]store.SessionInfo, error) {
+	q := sqlcgen.New(exec)
+	rows, err := q.ListArchiveStoppedMembers(ctx, sqlcgen.ListArchiveStoppedMembersParams{
+		ProfileID: root.ProfileID, WorkspaceID: root.WorkspaceID, RootID: root.ID, ExplicitTree: 1,
+	})
+	if err != nil {
+		return nil, err
+	}
+	descendants := make([]store.SessionInfo, 0, len(rows))
+	for _, row := range rows {
+		if row.ID == root.ID {
+			continue
+		}
+		member, err := sessionInWorkspace(ctx, exec, root.WorkspaceID, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		descendants = append(descendants, member)
+	}
+	return descendants, nil
+}

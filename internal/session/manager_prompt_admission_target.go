@@ -37,7 +37,16 @@ func (m *Manager) resolvePromptAdmissionTarget(
 	requested *RuntimeSelection,
 ) (promptAdmissionTarget, error) {
 	if active, ok := m.Get(target); ok {
-		resolved, err := m.preparePromptRuntimeSelection(ctx, active, requested)
+		active.mu.RLock()
+		replaced := active.replacedBySessionID != ""
+		active.mu.RUnlock()
+		var resolved *RuntimeSelection
+		var err error
+		if replaced {
+			resolved, err = normalizePromptRuntimeSelection(active, requested)
+		} else {
+			resolved, err = m.preparePromptRuntimeSelection(ctx, active, requested)
+		}
 		if err != nil {
 			return promptAdmissionTarget{}, err
 		}
@@ -55,9 +64,6 @@ func (m *Manager) resolvePromptAdmissionTarget(
 
 	meta, err := m.readMetaWithContext(ctx, target)
 	if err != nil {
-		return promptAdmissionTarget{}, err
-	}
-	if err := m.rejectDeadSessionAttachment(ctx, target, &meta); err != nil {
 		return promptAdmissionTarget{}, err
 	}
 	resolved, err := normalizePromptRuntimeSelectionFromMeta(&meta, requested)
@@ -79,4 +85,14 @@ func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (b
 	}
 	id, err := reader.SessionLineageInstanceID(ctx, req.target)
 	return id != "", err
+}
+
+func (m *Manager) checkPromptAdmissionTarget(ctx context.Context, id string, target *promptAdmissionTarget) error {
+	if err := m.checkPromptAdmissionSuperseded(ctx, id); err != nil {
+		return err
+	}
+	if target.session == nil {
+		return m.rejectDeadSessionAttachment(ctx, id, &target.meta)
+	}
+	return nil
 }

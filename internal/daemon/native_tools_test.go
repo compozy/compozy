@@ -16716,6 +16716,35 @@ func TestNativeSessionPromptOrigin(t *testing.T) {
 // Owner: native session_prompt suite.
 func TestNativeSessionPromptMessageGuards(t *testing.T) {
 	t.Parallel()
+	// Invariant: the native refusal carries the successor in its serialized error details.
+	// Owner: daemon session_prompt boundary. Suite: TestNativeSessionPromptMessageGuards.
+	t.Run("Should serialize the current successor when a source refuses new work", func(t *testing.T) {
+		t.Parallel()
+		base := nativeTestSessionManager("ws-origin")
+		base.SendPromptFn = func(context.Context, string, session.SendPromptOpts) (session.SendPromptResult, error) {
+			return session.SendPromptResult{}, &store.SessionReplacedError{SuccessorID: "sess-current"}
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Sessions: base, Workspaces: nativeTestWorkspaceService(t),
+		}, nativeApproveAllPolicyInputs())
+		_, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true, WorkspaceID: "ws-origin"}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionPrompt,
+			Input:  json.RawMessage(`{"workspace":"ws-origin","session_id":"target","message":"Hello","idempotency_key":"replacement","message_id":"replacement"}`),
+		})
+		requireToolCode(t, err, "session_replaced")
+		body, err := json.Marshal(core.ToolErrorResponseForError(err, 409, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var response struct {
+			Error struct {
+				Details map[string]string `json:"details"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &response); err != nil || response.Error.Details["successor_session_id"] != "sess-current" {
+			t.Fatalf("native error = %s, %v", body, err)
+		}
+	})
 	for _, tc := range []struct {
 		name        string
 		operator    bool

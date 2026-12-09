@@ -250,7 +250,11 @@ func (m *Manager) refuseProfileMoveSource(ctx context.Context, opts MoveToProfil
 	if actingSessionID(ctx) == meta.ID {
 		return profileMoveRefused(ProfileMoveRefusalOwnSession, "a session cannot move itself to another profile")
 	}
-	if meta.Derivation != nil && meta.Derivation.ReplaceSource {
+	predecessor, err := m.sessionReplacementSource(ctx, meta.ID)
+	if err != nil {
+		return err
+	}
+	if predecessor != "" {
 		return profileMoveRefused(ProfileMoveRefusalNotMovable,
 			"Sessions with earlier agent switches cannot move to another profile.")
 	}

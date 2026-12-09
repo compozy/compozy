@@ -267,6 +267,11 @@ Linked work is the set of pull requests, branches and worktrees that belong to a
 ### Session Continue & Fork Terms
 
 - **Continue with another agent…**: the menu and marker action that continues the conversation with another agent, runtime, or route. The conversation keeps its place in the list and window. The status pill and transcript divider read "Switched from {agent}". The pill opens the earlier conversation. An API continuation without replacement reads "Continued from {agent}" in the pill and "Continued from {source title}" at the divider.
+- **Switch blocked by a monitor** reads "This session has an active monitor. Try again when the monitor finishes."
+- **Switch blocked by messages** reads "This session has messages waiting to send. Try again after they send."
+- **Switch blocked by a reply** reads "This session is waiting for a reply from another session. Try again when it arrives."
+- **Switch blocked by a running session** reads "Another session or subagent is still running for this conversation. Try again when it stops."
+- **Profile providers unavailable** reads "Couldn't load providers for this profile."
 - `fork`: a **conversation fork** — a second session with the same agent and the conversation up to a point ("Fork session…", "Fork from here", "Forked from {title}"). Unqualified `fork` in session copy means this; always qualify the others: "fork into a worktree", "Loop fork".
 - **Restart in a new session**: the dead-runtime recovery action (an empty child in the same workspace). Never call it a fork.
 - **New session with same setup**: a new, empty session with this session's project, worktree, agent, model, reasoning effort, speed, folder and profile. No conversation carries over. It sits in "New from this", apart from Fork, and in the palette group "This session". From a session window it opens in that window; from a list outside a session window it opens in its own window. Never call it a fork, a copy or a duplicate. If the model can't be kept, the toast reads "The new session started, but it uses the agent's default model." A failed create shows the daemon's message, or "Couldn't start the new session." without one.

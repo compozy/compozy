@@ -106,6 +106,17 @@ func (q *Queries) GetSessionReplacement(ctx context.Context, sourceSessionID str
 	return child_session_id, err
 }
 
+const getSessionReplacementSource = `-- name: GetSessionReplacementSource :one
+SELECT source_session_id FROM session_replacements WHERE child_session_id = ?
+`
+
+func (q *Queries) GetSessionReplacementSource(ctx context.Context, childSessionID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSessionReplacementSource, childSessionID)
+	var source_session_id string
+	err := row.Scan(&source_session_id)
+	return source_session_id, err
+}
+
 const getSessionSideAncestry = `-- name: GetSessionSideAncestry :one
 SELECT s.lineage_kind, s.parent_session_id
 FROM sessions s
@@ -183,6 +194,37 @@ func (q *Queries) InsertSessionDerivation(ctx context.Context, arg InsertSession
 	return result.RowsAffected()
 }
 
+const listPendingReplacementStops = `-- name: ListPendingReplacementStops :many
+SELECT replacement.source_session_id, replacement.child_session_id
+FROM session_replacements AS replacement
+JOIN sessions AS source ON source.id = replacement.source_session_id
+WHERE source.state IN ('starting', 'active', 'stopping')
+ORDER BY replacement.source_session_id
+`
+
+func (q *Queries) ListPendingReplacementStops(ctx context.Context) ([]SessionReplacement, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingReplacementStops)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionReplacement{}
+	for rows.Next() {
+		var i SessionReplacement
+		if err := rows.Scan(&i.SourceSessionID, &i.ChildSessionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessionReplacements = `-- name: ListSessionReplacements :many
 SELECT source_session_id, child_session_id FROM session_replacements
 `
@@ -249,18 +291,18 @@ func (q *Queries) ReplaceDerivedSource(ctx context.Context, arg ReplaceDerivedSo
 const sessionReplacementBlockingWork = `-- name: SessionReplacementBlockingWork :one
 SELECT CAST(CASE
   WHEN EXISTS (SELECT 1 FROM session_monitors WHERE session_monitors.session_id = ?1
-    AND status IN ('active', 'delivering')) THEN 'active monitors'
+    AND status IN ('active', 'delivering')) THEN 'monitors'
   WHEN EXISTS (SELECT 1 FROM session_input_queue WHERE session_input_queue.session_id = ?1
     AND status IN ('queued', 'dispatching'))
    OR EXISTS (SELECT 1 FROM session_prompt_admissions WHERE session_prompt_admissions.session_id = ?1
-    AND state IN ('reserved','dispatch_committed')) THEN 'queued messages or pending prompts'
+    AND state IN ('reserved','dispatch_committed')) THEN 'messages'
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
     WHERE (sender_session_id = ?1 OR target_session_id = ?1)
-    AND state IN ('armed','fired')) THEN 'pending reply watches'
+    AND state IN ('armed','fired')) THEN 'replies'
   WHEN EXISTS (SELECT 1 FROM sessions WHERE parent_session_id = ?1
     AND lineage_kind NOT IN ('continue','fork') AND state IN ('starting','active','stopping'))
    OR EXISTS (SELECT 1 FROM session_subagents WHERE session_subagents.parent_session_id = ?1
-    AND status IN ('queued','running','waiting')) THEN 'running child sessions or subagents'
+    AND status IN ('queued','running','waiting')) THEN 'children'
   ELSE '' END AS TEXT) AS blocking_work
 `
 

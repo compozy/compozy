@@ -13,19 +13,23 @@ func (m *Manager) RecoverPendingStops(ctx context.Context) error {
 	if err := m.ReconcileInactiveSessions(ctx); err != nil {
 		return err
 	}
+	if err := m.retryPendingReplacementStops(ctx); err != nil {
+		return err
+	}
 	infos, err := m.ListAll(ctx)
 	if err != nil {
 		return err
 	}
 	for _, info := range infos {
-		if childID := info.ReplacedBySessionID; childID != "" && liveState(info.State) {
-			if err := m.stopReplacedSource(ctx, info.ID, childID); err != nil {
-				return fmt.Errorf("session: recover replacement stop for %s: %w", info.ID, err)
-			}
+		if info.ReplacedBySessionID != "" && liveState(info.State) {
 			continue
 		}
 		if err := m.recoverPendingSessionStop(ctx, info); err != nil {
-			return err
+			if info.ReplacedBySessionID == "" {
+				return fmt.Errorf("session: recover pending stop for %s: %w", info.ID, err)
+			}
+			m.logger.WarnContext(ctx, "session: replacement stop settlement incomplete",
+				"source_session_id", info.ID, "child_session_id", info.ReplacedBySessionID, "error", err)
 		}
 	}
 	return nil
@@ -50,12 +54,8 @@ func (m *Manager) recoverPendingSessionStop(ctx context.Context, info *Info) err
 		cause = CauseFailed
 	}
 	if err := m.StopWithCause(ctx, info.ID, cause, info.StopDetail); err != nil {
-		if m.hasPendingStopSettlement(info.ID) || ctx.Err() != nil || errors.Is(err, ErrRecoveryPersistence) {
-			return fmt.Errorf("session: recover pending stop for %s: %w", info.ID, err)
-		}
-		outcome, stopErr := m.AwaitStopped(ctx, info.ID)
-		if !outcome.Verified && !errors.Is(err, ErrStopVerificationFailed) {
-			return errors.Join(err, stopErr)
+		if pendingErr := m.classifyRecoveredStopError(ctx, info.ID, err); pendingErr != nil {
+			return pendingErr
 		}
 		m.logger.Warn("session: recovered stop incomplete", "session_id", info.ID, "error", err)
 	}
@@ -77,4 +77,19 @@ func (m *Manager) RecoverStaleInputDispatches(ctx context.Context) (int, error) 
 		return failed, fmt.Errorf("session: recover stale input dispatches: %w", err)
 	}
 	return failed, m.publishIndeterminateReportNotes(ctx)
+}
+
+func (m *Manager) classifyRecoveredStopError(ctx context.Context, id string, err error) error {
+	if m.hasPendingStopSettlement(id) || ctx.Err() != nil || errors.Is(err, ErrRecoveryPersistence) {
+		return err
+	}
+	if errors.Is(err, ErrStopVerificationFailed) {
+		// The stop path already persisted a stopping session for later verification.
+		return nil
+	}
+	outcome, stopErr := m.AwaitStopped(ctx, id)
+	if outcome.Verified {
+		return nil
+	}
+	return errors.Join(err, stopErr)
 }

@@ -24,6 +24,7 @@ export interface SessionDeriveMockError {
   status: number;
   error: string;
   code?: string;
+  details?: Record<string, string>;
   child_session_id?: string;
   diagnostic?: OperationResponse<"continueSession", 422>["diagnostic"];
 }
@@ -117,6 +118,7 @@ function deriveErrorBody(result: SessionDeriveMockError) {
   return {
     error: result.error,
     ...(result.code ? { code: result.code } : {}),
+    ...(result.details ? { details: result.details } : {}),
     ...(result.diagnostic ? { diagnostic: result.diagnostic } : {}),
     ...(result.child_session_id ? { child_session_id: result.child_session_id } : {}),
   };

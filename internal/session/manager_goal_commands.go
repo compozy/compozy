@@ -68,6 +68,9 @@ func (m *Manager) dispatchGoalCommand(
 		return GoalDispatchDecision{}, true, err
 	}
 	defer unlockConversation()
+	if err := m.refuseReplacedSession(ctx, req.target, false); err != nil {
+		return GoalDispatchDecision{}, true, err
+	}
 	workspaceID, lookupErr := m.goalCommandWorkspaceID(ctx, req.target)
 	if lookupErr != nil {
 		return GoalDispatchDecision{}, true, lookupErr

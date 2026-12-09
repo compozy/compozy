@@ -127,11 +127,16 @@ func (m *Manager) deletePreparedSession(
 	}
 	defer m.lifecycleMu.Unlock()
 
+	predecessor, err := m.sessionReplacementSource(ctx, target)
+	if err != nil {
+		return err
+	}
 	staged, err := m.stageSessionDirectoryDelete(ctx, target, info)
 	if err != nil {
 		return err
 	}
 
+	staged.replacementSourceID = predecessor
 	if m.sessionCatalog != nil {
 		if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
 			deleteErr := fmt.Errorf("session: delete catalog state for %q: %w", target, err)
@@ -230,11 +235,15 @@ func (m *Manager) deleteMissingSession(
 		return true, finishSubagent, fmt.Errorf("session: await delete lifecycle lock: %w", err)
 	}
 	defer m.lifecycleMu.Unlock()
+	predecessor, err := m.sessionReplacementSource(ctx, target)
+	if err != nil {
+		return true, finishSubagent, err
+	}
 	if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
 		return true, finishSubagent, err
 	}
 	m.replyWatchSessionDeleted(ctx, target)
-	m.publishCommittedSessionDelete(ctx, &stagedSessionDelete{info: info})
+	m.publishCommittedSessionDelete(ctx, &stagedSessionDelete{info: info, replacementSourceID: predecessor})
 	if err := m.reconcileDeletedSessionWindows(
 		context.WithoutCancel(ctx),
 		info.ProfileID,

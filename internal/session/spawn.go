@@ -224,6 +224,9 @@ func (m *Manager) spawnParent(ctx context.Context, parentID string) (*Info, erro
 	if parent == nil {
 		return nil, fmt.Errorf("%w: parent session %q returned nil status", ErrSpawnValidation, parentID)
 	}
+	if parent.ReplacedBySessionID != "" {
+		return nil, &store.SessionReplacedError{SuccessorID: parent.ReplacedBySessionID}
+	}
 	if parent.State != StateActive {
 		return nil, fmt.Errorf("%w: parent session %q is %q", ErrSpawnValidation, parent.ID, parent.State)
 	}

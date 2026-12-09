@@ -81,6 +81,9 @@ func (m *Manager) submitAdmittedGoalByTarget(
 	if replayed != nil {
 		return *replayed, nil
 	}
+	if err := m.checkPromptAdmissionTarget(ctx, preparation.request.target, &target); err != nil {
+		return SendPromptResult{}, err
+	}
 	if !found {
 		if err := m.canonicalizeAdmissionPromptAttachments(
 			ctx,
@@ -140,7 +143,7 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
 		return *replayed, nil
 	}
-	if err := m.checkPromptAdmissionSuperseded(ctx, preparation.request.target); err != nil {
+	if err := m.checkPromptAdmissionTarget(ctx, preparation.request.target, &target); err != nil {
 		return SendPromptResult{}, err
 	}
 

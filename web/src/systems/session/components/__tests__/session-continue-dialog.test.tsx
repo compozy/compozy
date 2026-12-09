@@ -72,9 +72,13 @@ vi.mock("../../hooks/use-session-continue-runtime-options", async importOriginal
     useSessionContinueRuntimeOptions: (
       ...[workspace, enabled, scope]: Parameters<typeof actual.useSessionContinueRuntimeOptions>
     ) => {
-      const remote = scope.computerId === "cmp_remote";
-      const live = actual.useSessionContinueRuntimeOptions(workspace, enabled && remote, scope);
-      return remote
+      const inspectCatalog = scope.computerId === "cmp_remote" || workspace === "";
+      const live = actual.useSessionContinueRuntimeOptions(
+        workspace,
+        enabled && inspectCatalog,
+        scope
+      );
+      return inspectCatalog
         ? live
         : {
             providers: runtimeCatalog.providers,
@@ -329,11 +333,15 @@ describe("SessionContinueDialog", () => {
     expect(screen.getByTestId("session-continue-submit")).toBeDisabled();
   });
 
-  it.each(["user", "project"])(
-    "Should resolve the remote %s runtime from the source profile",
-    async scope => {
-      const profile = "remote-work";
-      const computerId = "cmp_remote";
+  it.each([
+    { scope: "user", computerId: undefined },
+    { scope: "user", computerId: "cmp_remote" },
+    { scope: "workspace", computerId: "cmp_remote" },
+  ] as const)(
+    "Should resolve the $scope runtime from the source profile on $computerId",
+    async ({ scope, computerId }) => {
+      const profile = "source-profile";
+      const prefix = computerId ? "*/c/cmp_remote" : "*";
       const workspace = scope === "user" ? undefined : workspaceId;
       const providerPath = scope === "user" ? "/api/providers" : `/api/workspaces/${workspace}`;
       const readProviders = vi.fn<(url: URL) => void>();
@@ -341,21 +349,21 @@ describe("SessionContinueDialog", () => {
       renderDialog({
         session: { ...source, computerId, profile_name: profile, workspace_id: workspace, scope },
         extraHandlers: [
-          http.get("*/c/cmp_remote/api/agents", () =>
+          http.get(`${prefix}/api/agents`, () =>
             HttpResponse.json({ agents: deriveAgentsFixture })
           ),
-          http.get(`*/c/cmp_remote${providerPath}`, ({ request }) => {
+          http.get(`${prefix}${providerPath}`, ({ request }) => {
             readProviders(new URL(request.url));
             const providers = [{ name: "codex", enabled: true, display_name: "Remote Codex" }];
             return HttpResponse.json(
               scope === "user" ? { providers } : { providers: [], profile_providers: providers }
             );
           }),
-          http.get("*/c/cmp_remote/api/model-catalog/models", ({ request }) => {
+          http.get(`${prefix}/api/model-catalog/models`, ({ request }) => {
             readModels(new URL(request.url));
             return HttpResponse.json({ models: modelCatalogAllModelsFixture });
           }),
-          http.get("*/c/cmp_remote/api/model-catalog/sources/status", () =>
+          http.get(`${prefix}/api/model-catalog/sources/status`, () =>
             HttpResponse.json({ sources: [] })
           ),
         ],
@@ -375,6 +383,45 @@ describe("SessionContinueDialog", () => {
       );
     }
   );
+
+  it("Should show a failed remote provider overlay and leave runtime selection unavailable", async () => {
+    renderDialog({
+      session: { ...source, computerId: "cmp_remote", profile_name: "source-profile" },
+      extraHandlers: [
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json({ agents: deriveAgentsFixture })
+        ),
+        http.get(`*/c/cmp_remote/api/workspaces/${workspaceId}`, () =>
+          HttpResponse.json({
+            providers: [{ name: "codex", enabled: true }],
+            profile_providers_unavailable: true,
+          })
+        ),
+      ],
+    });
+
+    expect(
+      await screen.findByText("Couldn't load providers for this profile.")
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("session-continue-runtime-select")).toBeDisabled();
+  });
+
+  it("Should explain a blocked switch from the work kind", async () => {
+    const user = userEvent.setup();
+    renderDialog({
+      result: {
+        status: 409,
+        code: "derive_source_busy",
+        error: "This session still has pending work.",
+        details: { work: "replies" },
+      },
+    });
+    await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+    await user.click(screen.getByTestId("session-continue-submit"));
+    expect(await screen.findByTestId("session-continue-submit-error")).toHaveTextContent(
+      "This session is waiting for a reply from another session. Try again when it arrives."
+    );
+  });
 
   it("Should keep Continue available with Try again when the preview cannot be measured", async () => {
     const user = userEvent.setup();

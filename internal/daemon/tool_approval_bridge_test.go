@@ -886,6 +886,15 @@ func TestToolApprovalBridgePersistsDurableOutcomes(t *testing.T) {
 		if len(requester.requests) != 1 {
 			t.Fatal("replacement must request approval")
 		}
+
+		broad.Decision = toolspkg.ApprovalGrantReject
+		err := bridge.RequestToolApproval(t.Context(), scope, &call, &view)
+		if !errors.Is(err, errToolApprovalRejected) {
+			t.Fatalf("replacement approval error = %v, want the remembered rejection", err)
+		}
+		if len(requester.requests) != 1 {
+			t.Fatal("a remembered rejection must not request approval again")
+		}
 	})
 
 	t.Run("Should prompt again for shell command strings despite a durable allow", func(t *testing.T) {

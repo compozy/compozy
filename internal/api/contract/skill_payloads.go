@@ -127,7 +127,9 @@ type WorkspaceDetailPayload struct {
 	Providers []SessionProviderOptionPayload `json:"providers,omitempty"`
 	// ProfileProviders is present when the requested profile provider projection succeeds.
 	ProfileProviders *[]SessionProviderOptionPayload `json:"profile_providers,omitzero"`
-	ProfileHints     []WorkspaceProfileHintPayload   `json:"profile_hints,omitempty"`
+	// ProfileProvidersUnavailable reports a failed opt-in projection.
+	ProfileProvidersUnavailable bool                          `json:"profile_providers_unavailable,omitempty"`
+	ProfileHints                []WorkspaceProfileHintPayload `json:"profile_hints,omitempty"`
 }
 
 // WorkspaceProfileHintPayload reports dormant repository content for an absent profile name.

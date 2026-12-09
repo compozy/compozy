@@ -24336,6 +24336,7 @@ export interface components {
       agents?: components["schemas"]["AgentPayload"][];
       profile_hints?: components["schemas"]["WorkspaceProfileHintPayload"][];
       profile_providers?: components["schemas"]["SessionProviderOptionPayload"][] | null;
+      profile_providers_unavailable?: boolean;
       providers?: components["schemas"]["SessionProviderOptionPayload"][];
       sessions?: components["schemas"]["SessionPayload"][];
       skills?: components["schemas"]["WorkspaceSkillPayload"][];

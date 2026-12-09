@@ -369,6 +369,9 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				if !hasProvider("alpha") || hasProvider("marketing-runtime") {
 					t.Fatalf("provider options = %#v, want alpha", payload.Providers)
 				}
+				if payload.ProfileProvidersUnavailable != scope.refuse {
+					t.Fatalf("profile provider projection failure flag = %t, want %t", payload.ProfileProvidersUnavailable, scope.refuse)
+				}
 				if scope.profileProviders {
 					if payload.ProfileProviders == nil || !slices.ContainsFunc(*payload.ProfileProviders,
 						func(provider contract.SessionProviderOptionPayload) bool { return provider.Name == "marketing-runtime" }) {

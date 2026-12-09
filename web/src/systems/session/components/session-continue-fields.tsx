@@ -73,6 +73,9 @@ export function SessionContinueFields({ model, runtimeOptions }: SessionContinue
             retainUnavailableOptions
             {...(runtimeOptions.catalogError ? { catalogStatus: runtimeOptions.catalogError } : {})}
           />
+          {runtimeOptions.providerError ? (
+            <FieldDescription role="alert">{runtimeOptions.providerError}</FieldDescription>
+          ) : null}
         </Field>
       )}
 

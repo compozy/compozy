@@ -1,12 +1,12 @@
 package daemon
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/api/core"
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/session"
@@ -18,7 +18,7 @@ import (
 
 func nativeHTTPStatusToolError(id toolspkg.ToolID, err error, status int) error {
 	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
-		return nativeSessionReplacedToolError(id, replaced)
+		return core.NativeToolError(id, replaced)
 	}
 	if errors.Is(err, admission.ErrLocalExecutionDisabled) {
 		result := toolspkg.NewToolError(
@@ -96,17 +96,4 @@ func nativeHTTPStatusToolError(id toolspkg.ToolID, err error, status int) error 
 		fmt.Errorf("%w: %w", cause, err),
 		reason,
 	)
-}
-
-func nativeSessionReplacedToolError(id toolspkg.ToolID, replaced *store.SessionReplacedError) error {
-	const code = "session_replaced"
-	result := toolspkg.NewToolError(code, id, replaced.Error(), errors.Join(toolspkg.ErrToolConflict, replaced))
-	result.HTTPStatus = http.StatusConflict
-	payload, marshalErr := json.Marshal(map[string]string{
-		"code": code, "successor_session_id": replaced.SuccessorID,
-	})
-	if marshalErr == nil {
-		return result.WithPartialResult(toolspkg.ToolResult{Structured: payload, Preview: code})
-	}
-	return result
 }

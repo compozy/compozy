@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -16,6 +18,9 @@ import (
 func NativeToolError(id toolspkg.ToolID, err error) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
+	}
+	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
+		return nativeReplacedSessionError(id, replaced)
 	}
 	cause := err
 	mapped := toolspkg.NewToolError(toolspkg.ErrorCodeBackendFailed, id, "",
@@ -68,6 +73,17 @@ func NativeToolError(id toolspkg.ToolID, err error) error {
 	mapped.PublicMessage = sanitizeNativeToolMessage(message)
 	mapped.Message = mapped.PublicMessage
 	return mapped
+}
+
+func nativeReplacedSessionError(id toolspkg.ToolID, replaced *store.SessionReplacedError) error {
+	const code = "session_replaced"
+	result := toolspkg.NewToolError(code, id, replaced.Error(), errors.Join(toolspkg.ErrToolConflict, replaced))
+	result.HTTPStatus = http.StatusConflict
+	result.PublicMessage = replaced.Error()
+	successor, _ := json.Marshal(replaced.SuccessorID)
+	result.RemoteDetails = map[string]json.RawMessage{"successor_session_id": successor}
+	payload, _ := json.Marshal(map[string]string{"code": code, "successor_session_id": replaced.SuccessorID})
+	return result.WithPartialResult(toolspkg.ToolResult{Structured: payload, Preview: code})
 }
 
 func preserveUnclassifiedNativeError(existing *toolspkg.ToolError, cause error) bool {

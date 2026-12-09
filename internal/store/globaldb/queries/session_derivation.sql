@@ -65,18 +65,18 @@ SELECT source_session_id, child_session_id FROM session_replacements;
 -- name: SessionReplacementBlockingWork :one
 SELECT CAST(CASE
   WHEN EXISTS (SELECT 1 FROM session_monitors WHERE session_monitors.session_id = sqlc.arg(source_id)
-    AND status IN ('active', 'delivering')) THEN 'active monitors'
+    AND status IN ('active', 'delivering')) THEN 'monitors'
   WHEN EXISTS (SELECT 1 FROM session_input_queue WHERE session_input_queue.session_id = sqlc.arg(source_id)
     AND status IN ('queued', 'dispatching'))
    OR EXISTS (SELECT 1 FROM session_prompt_admissions WHERE session_prompt_admissions.session_id = sqlc.arg(source_id)
-    AND state IN ('reserved','dispatch_committed')) THEN 'queued messages or pending prompts'
+    AND state IN ('reserved','dispatch_committed')) THEN 'messages'
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
     WHERE (sender_session_id = sqlc.arg(source_id) OR target_session_id = sqlc.arg(source_id))
-    AND state IN ('armed','fired')) THEN 'pending reply watches'
+    AND state IN ('armed','fired')) THEN 'replies'
   WHEN EXISTS (SELECT 1 FROM sessions WHERE parent_session_id = sqlc.arg(source_id)
     AND lineage_kind NOT IN ('continue','fork') AND state IN ('starting','active','stopping'))
    OR EXISTS (SELECT 1 FROM session_subagents WHERE session_subagents.parent_session_id = sqlc.arg(source_id)
-    AND status IN ('queued','running','waiting')) THEN 'running child sessions or subagents'
+    AND status IN ('queued','running','waiting')) THEN 'children'
   ELSE '' END AS TEXT) AS blocking_work;
 
 -- name: GetCurrentSessionReplacement :one
@@ -88,3 +88,13 @@ WITH RECURSIVE successors(id) AS (
 )
 SELECT CAST(successors.id AS TEXT) FROM successors
 WHERE NOT EXISTS (SELECT 1 FROM session_replacements AS next WHERE next.source_session_id = successors.id);
+
+-- name: GetSessionReplacementSource :one
+SELECT source_session_id FROM session_replacements WHERE child_session_id = ?;
+
+-- name: ListPendingReplacementStops :many
+SELECT replacement.source_session_id, replacement.child_session_id
+FROM session_replacements AS replacement
+JOIN sessions AS source ON source.id = replacement.source_session_id
+WHERE source.state IN ('starting', 'active', 'stopping')
+ORDER BY replacement.source_session_id;

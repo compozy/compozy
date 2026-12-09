@@ -1272,6 +1272,68 @@ func TestManagerBusyInputActivationCleanup(t *testing.T) {
 func TestManagerPromptAdmissionReplay(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: completed receipts replay before dead runtime checks, and new input names the successor.
+	// Owner: daemon prompt and Goal admission. Suite: TestManagerPromptAdmissionReplay.
+	t.Run("Should replay a completed admission after a process failure and replacement", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		ctx := testutil.Context(t)
+		h.manager.SetGoalCommandHandler(GoalCommandHandlerFunc(func(
+			context.Context, string, string, PromptCaller, GoalCommand,
+		) (GoalDispatchDecision, error) {
+			return GoalDispatchDecision{Kind: GoalDispatchRespond, Result: &GoalCommandResult{Outcome: GoalOutcomeStatus}}, nil
+		}))
+		source := h.newDeriveSource(t)
+		inputs := []SendPromptOpts{
+			{Message: "Final note", MessageID: "last-prompt", IdempotencyKey: "last-prompt"},
+			{
+				Message: "/goal status", MessageID: "last-goal", IdempotencyKey: "last-goal",
+				AllowCommands: true, Caller: PromptCaller{Kind: "human", ID: "operator", Source: "test"},
+			},
+		}
+		for _, input := range inputs {
+			result, err := h.manager.SendPrompt(ctx, source.ID, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Events != nil {
+				collectEvents(t, result.Events)
+			}
+		}
+		if err := h.manager.Stop(ctx, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		meta := readMeta(t, source.MetaPath())
+		meta.RuntimeStatus = RuntimeStatusFailed
+		meta.Failure = &store.SessionFailure{Kind: store.FailureProcess, Summary: "Test provider exit"}
+		reason := store.StopAgentCrashed
+		meta.StopReason = &reason
+		if err := store.WriteSessionMeta(source.MetaPath(), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.rejectDeadSessionAttachment(ctx, source.ID, &meta); !errors.Is(err, store.ErrSessionNotAttachable) {
+			t.Fatalf("predecessor is not a dead fixture: %v", err)
+		}
+		opts := h.continueOpts(source, "replace-dead-source")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", replacement, err)
+		}
+		for _, input := range inputs {
+			replay, err := h.manager.SendPrompt(ctx, source.ID, input)
+			if err != nil || !replay.Replayed {
+				t.Fatalf("SendPrompt(replay) = %+v, %v", replay, err)
+			}
+			input.MessageID += "-new"
+			input.IdempotencyKey += "-new"
+			_, err = h.manager.SendPrompt(ctx, source.ID, input)
+			if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != replacement.Child.ID {
+				t.Fatalf("SendPrompt(new) = %v, want successor %s", err, replacement.Child.ID)
+			}
+		}
+	})
+
 	t.Run("Should replay one direct prompt without repeated effects", func(t *testing.T) {
 		t.Parallel()
 

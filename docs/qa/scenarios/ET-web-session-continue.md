@@ -91,6 +91,8 @@ commands:
     - Confirm the open waits for the active desktop to load. Confirm the local project stays selected.
     - Repeat from a remote User session. Confirm the same profile owns the child.
     - Open Continue in both scopes. Confirm the runtime selector uses the source profile's providers.
+    - Refuse the remote project provider read. Confirm the dialog explains that it cannot load the profile's providers.
+    - Open Continue from a local User session in another profile. Confirm the selector uses that profile's providers.
     - Use a device with `sessions:operate` and without `settings:write`. Confirm the composer and dialog show the refused catalog read.
     - Check that an always-on main, an archived session, and a spawned session have no picker.
     - Repeat the switch on a remote daemon without source replacement support.
@@ -105,7 +107,11 @@ commands:
     the restored session. Delete that session and confirm the first window accepts a prompt.
 21. Run **Archive stopped** after a switch. Confirm the current session keeps its earlier
     conversation when you unarchive it. Confirm direct archive and delete of its predecessor
-    show the current session ID. Confirm a profile move of the current session is refused.
+    show the current session ID. Confirm Clear and Rewind of the predecessor give the same refusal.
+    Confirm a profile move of the current session is refused after Clear. Delete the current session.
+    Confirm the previous session returns to the list.
+22. Stop a settled worker under a source. Switch the source's agent and run **Archive stopped**.
+    Confirm the replacement and worker archive together. Confirm the earlier conversation remains readable.
 
 Automated evidence for replacement: `manager_derive_test.go`, `global_db_session_lineage_test.go`,
 `global_db_session_index_test.go`, `global_db_session_archive_stopped_test.go`, `later_test.go`,

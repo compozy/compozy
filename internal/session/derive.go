@@ -183,7 +183,7 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 		release()
 		m.settleDerivedReplacement(ctx, spec, result.ChildSessionID)
 		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); ok {
-			err = deriveErr(ErrDeriveSourceBusy, "%s", blocked.Error())
+			err = deriveErr(errors.Join(ErrDeriveSourceBusy, blocked), "%s", blocked.Error())
 		}
 		return result, err
 	}
