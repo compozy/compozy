@@ -196,8 +196,15 @@ func (c *Coordinator) Start(
 			return contract.StartComputerMoveResponse{}, err
 		}
 	}
-	source, err := callPeer[Journal](ctx, c.client, row.SourceComputerID, peerAdmit, id, AdmitRequest{
-		PeerRequest: c.envelope(), Source: flight.source, Admission: admission,
+	return c.admitStartRoute(ctx, &row, &point, flight.source, &admission)
+}
+
+func (c *Coordinator) admitStartRoute(
+	ctx context.Context, row *store.SessionMoveRoute, point *checkpoint,
+	sourceIdentity session.MoveIdentity, admission *session.MoveAdmission,
+) (contract.StartComputerMoveResponse, error) {
+	source, err := callPeer[Journal](ctx, c.client, row.SourceComputerID, peerAdmit, row.MoveID, AdmitRequest{
+		PeerRequest: c.envelope(), Source: sourceIdentity, Admission: *admission,
 	})
 	if err != nil {
 		// A transport failure is ambiguous. Keep the route discoverable for recovery or replay.
@@ -205,12 +212,12 @@ func (c *Coordinator) Start(
 			failure := Failure(err)
 			row.Phase, row.LastError = "refused", failure.Code
 			point.Facts.Error = &failure.ComputerMoveRefusal
-			err = errors.Join(err, c.save(ctx, &row, &point))
+			err = errors.Join(err, c.save(ctx, row, point))
 		}
 		return contract.StartComputerMoveResponse{}, err
 	}
-	c.startDriver(row)
-	return accepted(id, source.Row.Phase), nil
+	c.startDriver(*row)
+	return accepted(row.MoveID, source.Row.Phase), nil
 }
 
 // resumeKnownMove checks the journal before repeating any preflight for a prior admission.

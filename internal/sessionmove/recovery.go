@@ -332,7 +332,7 @@ func (c *Coordinator) deliver(
 	if err != nil {
 		return receipt, err
 	}
-	_, err = callPeer[struct{}](ctx, c.client, route.SourceComputerID, "complete", route.MoveID,
+	_, err = callPeer[struct{}](ctx, c.client, route.SourceComputerID, peerComplete, route.MoveID,
 		CompleteRequest{PeerRequest: c.envelope(), MoveActivationReceipt: receipt})
 	return receipt, err
 }

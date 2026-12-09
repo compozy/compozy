@@ -89,9 +89,7 @@ func (s *MoveService) decideSource(
 	input MoveDecisionInput,
 	settle bool,
 ) (string, error) {
-	switch input.Decision {
-	case moveDecisionCommit, moveDecisionAbort:
-	default:
+	if input.Decision != moveDecisionCommit && input.Decision != moveDecisionAbort {
 		return "", remoteproto.ErrMoveDecisionInvalid
 	}
 	if token, done, err := s.replaySourceDecision(ctx, row, &input, settle); done {
@@ -155,29 +153,35 @@ func (s *MoveService) decideSource(
 	}
 	*row = next
 	if commit {
-		if err := s.recordConfirmedMoveRequest(ctx, row, admission.RequestID); err != nil {
-			s.manager.logger.WarnContext(
-				ctx,
-				"publish committed move request receipt",
-				"move_id",
-				row.MoveID,
-				"error",
-				err,
-			)
-		}
-		s.manager.publishMoveTransition(ctx, row, events.SessionMoveCommitted)
-		s.env.CancelMonitors(row.SessionID)
-		s.cleanupSourceCapture(ctx, row, &snapshot)
-	} else {
-		s.manager.publishMoveTransition(ctx, row, events.SessionMoveFailed)
-		if settle {
-			err = s.finishSourceAbort(ctx, row)
-		}
+		s.publishSourceMoveCommit(ctx, row, &snapshot, admission.RequestID)
+		return token, nil
 	}
-	if requestedCommit && !commit {
+	s.manager.publishMoveTransition(ctx, row, events.SessionMoveFailed)
+	if settle {
+		err = s.finishSourceAbort(ctx, row)
+	}
+	if requestedCommit {
 		err = errors.Join(ErrMoveAborted, err)
 	}
 	return token, err
+}
+
+func (s *MoveService) publishSourceMoveCommit(
+	ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot, requestID string,
+) {
+	if err := s.recordConfirmedMoveRequest(ctx, row, requestID); err != nil {
+		s.manager.logger.WarnContext(
+			ctx,
+			"publish committed move request receipt",
+			"move_id",
+			row.MoveID,
+			"error",
+			err,
+		)
+	}
+	s.manager.publishMoveTransition(ctx, row, events.SessionMoveCommitted)
+	s.env.CancelMonitors(row.SessionID)
+	s.cleanupSourceCapture(ctx, row, snapshot)
 }
 
 func recordMoveAbort(next *store.SessionMove, input *MoveDecisionInput, providerStopRequested bool) {

@@ -288,7 +288,7 @@ func (c *Coordinator) listJournals(ctx context.Context, localOnly bool) map[stri
 		var requests sync.WaitGroup
 		for i, endpoint := range endpoints {
 			requests.Go(func() {
-				rows, err := callPeer[[]Journal](ctx, c.client, endpoint.ComputerID, "list-open", "", nil)
+				rows, err := callPeer[[]Journal](ctx, c.client, endpoint.ComputerID, peerListOpen, "", nil)
 				if err == nil {
 					read[i] = rows
 				}

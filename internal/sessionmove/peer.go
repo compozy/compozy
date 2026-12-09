@@ -18,6 +18,8 @@ const (
 	peerChainLocation = "chain-location"
 	peerAdmit         = "admit"
 	peerActivate      = "activate"
+	peerListOpen      = "list-open"
+	peerComplete      = "complete"
 )
 
 type Identity struct {
@@ -106,7 +108,7 @@ func (p *Peer) Dispatch(
 		return nil, refusal("move_target_not_admitting", "The computer is not ready for session moves.")
 	}
 	switch operation {
-	case peerChainLocation, peerJournal, "list-open":
+	case peerChainLocation, peerJournal, peerListOpen:
 		return p.readMove(ctx, operation, id)
 	}
 	local := p.Identity()
@@ -117,7 +119,7 @@ func (p *Peer) Dispatch(
 		return nil, refusal("move_scope_missing", "The controller belongs to another account.")
 	}
 	switch operation {
-	case "inspect", peerAdmit, "reconfirm", peerDismiss, "export", "progress", "decide", "complete":
+	case "inspect", peerAdmit, "reconfirm", peerDismiss, "export", "progress", "decide", peerComplete:
 		return p.dispatchMoveSource(ctx, operation, id, local, grant, body)
 	default:
 		return p.dispatchMoveTarget(ctx, operation, id, local, body)
@@ -134,7 +136,7 @@ func (p *Peer) readMove(ctx context.Context, operation, id string) (any, error) 
 			return nil, err
 		}
 		return journalView(&row), nil
-	case "list-open":
+	case peerListOpen:
 		rows, err := p.Service.ListPeerMoves(ctx)
 		if err != nil {
 			return nil, err
@@ -195,23 +197,8 @@ func (p *Peer) dispatchMoveSource(
 		}
 		return struct{}{}, p.Service.Progress(ctx, id, in.ControllerID, in.Step, in.Attempt)
 	case "decide":
-		in, err := decodePeer[DecideRequest](body)
-		if err != nil {
-			return nil, err
-		}
-		token, err := p.Service.Decide(ctx, id, session.MoveDecisionInput{
-			Decision:        in.Decision,
-			ControllerID:    in.ControllerID,
-			ErrorCode:       in.ErrorCode,
-			ErrorMessage:    in.ErrorMessage,
-			PreparedReceipt: in.PreparedReceipt,
-		})
-		if err != nil {
-			return nil, err
-		}
-		signed, err := remoteproto.ReadMoveDecisionHint(token)
-		return DecisionResponse{Decision: signed.Decision, KID: signed.Kid, Token: token}, err
-	case "complete":
+		return p.decideMoveSource(ctx, id, body)
+	case peerComplete:
 		in, err := decodePeer[CompleteRequest](body)
 		if err != nil {
 			return nil, err
@@ -223,6 +210,25 @@ func (p *Peer) dispatchMoveSource(
 	default:
 		return nil, session.ErrMoveNotFound
 	}
+}
+
+func (p *Peer) decideMoveSource(ctx context.Context, id string, body io.Reader) (any, error) {
+	in, err := decodePeer[DecideRequest](body)
+	if err != nil {
+		return nil, err
+	}
+	token, err := p.Service.Decide(ctx, id, session.MoveDecisionInput{
+		Decision:        in.Decision,
+		ControllerID:    in.ControllerID,
+		ErrorCode:       in.ErrorCode,
+		ErrorMessage:    in.ErrorMessage,
+		PreparedReceipt: in.PreparedReceipt,
+	})
+	if err != nil {
+		return nil, err
+	}
+	signed, err := remoteproto.ReadMoveDecisionHint(token)
+	return DecisionResponse{Decision: signed.Decision, KID: signed.Kid, Token: token}, err
 }
 
 func (p *Peer) inspectMoveSource(ctx context.Context, local Identity, body io.Reader) (Inspection, error) {
@@ -298,7 +304,7 @@ func PeerRoutes() []PeerRoute {
 		{http.MethodPost, "/inspect", "inspect", nil},
 		{http.MethodPost, "/check-target", "check-target", []remoteproto.Scope{remoteproto.ScopeFilesW}},
 		{http.MethodPost, "/add-project", "add-project", addProjectScopes},
-		{http.MethodGet, "/list-open", "list-open", nil},
+		{http.MethodGet, "/list-open", peerListOpen, nil},
 		{http.MethodGet, "/:move_id", "journal", nil},
 		{http.MethodGet, "/:move_id/chain-location", peerChainLocation, nil},
 		{
@@ -321,6 +327,6 @@ func PeerRoutes() []PeerRoute {
 		{http.MethodPost, "/:move_id/decide", "decide", nil},
 		{http.MethodPost, "/:move_id/activate", peerActivate, []remoteproto.Scope{remoteproto.ScopeFilesW}},
 		{http.MethodPost, "/:move_id/abort", "abort", []remoteproto.Scope{remoteproto.ScopeFilesW}},
-		{http.MethodPost, "/:move_id/complete", "complete", []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/:move_id/complete", peerComplete, []remoteproto.Scope{remoteproto.ScopeFilesW}},
 	}
 }
