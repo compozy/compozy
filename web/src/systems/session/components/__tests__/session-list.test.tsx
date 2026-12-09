@@ -3061,6 +3061,31 @@ describe("SessionList Pinned", () => {
     await waitFor(() => expect(screen.getByText("Unpinned Launch plan.")).toBeInTheDocument());
   });
 
+  // Invariant: a focus the operator gives while a pinned row has not moved yet stays where it is.
+  it("Should keep the operator's focus when they move it before the pinned row moves", async () => {
+    const user = userEvent.setup();
+    const listed = { ...sessions[1]! };
+    const pinnedListed = { ...listed, pinned_at: "2026-11-18T10:00:00Z" };
+    mockJsonResponse({ session: pinnedListed });
+    const { update } = renderList({
+      sessions: [listed],
+      view: { ...view, pinned: pinnedRead([pinned]) },
+    });
+
+    await user.click(screen.getByTestId(`session-row-pin-${listed.id}`));
+    await waitFor(() => expect(screen.getByText(`Pinned ${listed.name}.`)).toBeInTheDocument());
+    const filter = screen.getByRole("searchbox", { name: "Filter sessions" });
+    await user.click(filter);
+    update([], { ...view, pinned: pinnedRead([pinnedListed, pinned]) });
+
+    await expect(
+      within(screen.getByTestId("session-sidebar-pinned")).findByTestId(
+        `session-sidebar-session-${listed.id}`
+      )
+    ).resolves.toBeInTheDocument();
+    expect(filter).toHaveFocus();
+  });
+
   // Invariant (#1859): pins reorder by Move up and Move down where the list reads one pair; the
   // rows a pin carries take no order verbs, and a search turns the verbs off.
   it("Should reorder pins from the row menu and leave carried rows unordered", async () => {

@@ -110,8 +110,9 @@ const PIN_FOCUS_WAIT_MS = 1_000;
  * pin, the list below it after an unpin. The list can commit the move frames after the change
  * settles, so the row still in its old place is never the target. A place that does not show the
  * row (a folded Pinned section, a folded group or a later page) hands focus to the Pinned header
- * after a pin, else to the filter field. Focus the operator moved out of the list meanwhile stays.
- * Returns the cancel for a wait still open.
+ * after a pin, else to the filter field. Focus the operator moved out of the list meanwhile stays,
+ * and any focus the operator gives during the wait cancels the move. Returns the cancel for a wait
+ * still open.
  */
 function focusMovedSessionRow(
   list: HTMLElement,
@@ -151,6 +152,9 @@ function focusMovedSessionRow(
     return true;
   };
   if (settle()) return () => {};
+  const doc = list.ownerDocument;
+  // A deliberate focus during the wait wins. The removed old row blurs to the body without focusin.
+  const onFocus = () => stop();
   const observer = new MutationObserver(() => {
     if (settle()) stop();
   });
@@ -161,7 +165,9 @@ function focusMovedSessionRow(
   function stop() {
     observer.disconnect();
     window.clearTimeout(timer);
+    doc.removeEventListener("focusin", onFocus);
   }
+  doc.addEventListener("focusin", onFocus);
   observer.observe(list, {
     childList: true,
     subtree: true,
