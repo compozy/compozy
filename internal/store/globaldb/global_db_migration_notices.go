@@ -25,7 +25,13 @@ func (g *MigrationNoticeRepo) ListMigrationNotices(ctx context.Context) ([]store
 			return nil, fmt.Errorf("store: parse migration notice timestamp: %w", err)
 		}
 		notice := store.MigrationNotice{Key: row.Key, CreatedAt: createdAt}
-		if err := json.Unmarshal([]byte(row.Payload), &notice.Payload); err != nil {
+		if row.Key == store.RetiredPreClaimHookNoticeKey {
+			var retiredNotice store.RetiredPreClaimHookNotice
+			if err := json.Unmarshal([]byte(row.Payload), &retiredNotice); err != nil {
+				return nil, fmt.Errorf("store: decode retired pre_claim migration notice: %w", err)
+			}
+			notice.RetiredPreClaim = &retiredNotice
+		} else if err := json.Unmarshal([]byte(row.Payload), &notice.Payload); err != nil {
 			return nil, fmt.Errorf("store: decode migration notice: %w", err)
 		}
 		notices = append(notices, notice)

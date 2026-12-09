@@ -12,12 +12,6 @@ var errSettingsRolesConfigRequired = errors.New("roles.config is required")
 
 func settingsRolesConfigPayload(value *compozyconfig.RolesConfig) contract.SettingsRolesConfigPayload {
 	return contract.SettingsRolesConfigPayload{
-		Coordinator: contract.SettingsCoordinatorRoleConfigPayload{
-			SettingsRoleConfigPayload:     settingsRoleConfigPayload(value.Coordinator.RoleConfig),
-			TTL:                           value.Coordinator.TTL.String(),
-			MaxChildren:                   value.Coordinator.MaxChildren,
-			MaxActiveSessionsPerWorkspace: value.Coordinator.MaxActiveSessionsPerWorkspace,
-		},
 		AutoTitle: settingsRoleConfigPayload(value.AutoTitle),
 	}
 }
@@ -57,17 +51,7 @@ func rolesConfigFromPayload(payload *contract.SettingsRolesConfigPayload) (compo
 			errSettingsRolesConfigRequired,
 		)
 	}
-	ttl, err := parseSettingsDuration("roles.config.coordinator.ttl", payload.Coordinator.TTL)
-	if err != nil {
-		return compozyconfig.RolesConfig{}, err
-	}
 	return compozyconfig.RolesConfig{
-		Coordinator: compozyconfig.CoordinatorRoleConfig{
-			RoleConfig:                    roleConfigFromSettingsPayload(payload.Coordinator.SettingsRoleConfigPayload),
-			TTL:                           ttl,
-			MaxChildren:                   payload.Coordinator.MaxChildren,
-			MaxActiveSessionsPerWorkspace: payload.Coordinator.MaxActiveSessionsPerWorkspace,
-		},
 		AutoTitle: roleConfigFromSettingsPayload(payload.AutoTitle),
 	}, nil
 }

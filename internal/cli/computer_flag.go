@@ -39,7 +39,8 @@ func validateComputerFlag(cmd *cobra.Command) error {
 		group = group.Parent()
 	}
 	switch group.Name() {
-	case "daemon", "service", accountCommandName, computerFlagName, remoteCommandName, "update", "install", "uninstall":
+	case "daemon", "service", accountCommandName, computerFlagName, remoteCommandName,
+		"update", "install", "uninstall", tasksArchiveCommandKey:
 		verb := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
 		return &computerFlagError{message: fmt.Sprintf("--computer doesn't apply to compozy %s.", verb)}
 	}

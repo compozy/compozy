@@ -4,12 +4,12 @@ import (
 	"errors"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/extension/agentplugin"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func agentPluginManifestErrorPayload(
@@ -59,5 +59,5 @@ func agentPluginManifestErrorPayload(
 }
 
 func redactAgentPluginIssueText(value string) string {
-	return diagnosticspkg.Redact(taskpkg.RedactClaimTokens(strings.TrimSpace(value)))
+	return diagnosticspkg.Redact(actorpkg.RedactClaimTokens(strings.TrimSpace(value)))
 }

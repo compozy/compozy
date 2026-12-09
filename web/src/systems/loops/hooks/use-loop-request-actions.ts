@@ -28,6 +28,7 @@ function invalidateRequestLifecycle(
 ): Promise<unknown> {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: loopsKeys.runDetail(workspaceId, runId) }),
+    queryClient.invalidateQueries({ queryKey: loopsKeys.runReads(workspaceId, runId) }),
     queryClient.invalidateQueries({ queryKey: loopsKeys.runsByWorkspace(workspaceId) }),
     queryClient.invalidateQueries({ queryKey: loopsKeys.runsByWorkspace(LOOP_AGGREGATE_KEY) }),
     queryClient.invalidateQueries({ queryKey: loopsKeys.nodeInventoryByWorkspace(workspaceId) }),

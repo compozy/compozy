@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -13,7 +13,7 @@ type nativeLoopRunLifecycleMutation func(
 	context.Context,
 	string,
 	string,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.LoopMutationResponse, error)
 
 type nativeLoopNodeLifecycleMutation func(
@@ -22,7 +22,7 @@ type nativeLoopNodeLifecycleMutation func(
 	string,
 	string,
 	contract.LoopNodeMutationRequest,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.LoopMutationResponse, error)
 
 func (n *daemonNativeTools) loopLifecycleRunMutation(
@@ -87,20 +87,20 @@ func (n *daemonNativeTools) nativeLoopNodeMutationContext(
 	workspace string,
 	runID string,
 	nodeID string,
-) (string, string, string, taskpkg.ActorContext, error) {
+) (string, string, string, actorpkg.Context, error) {
 	workspaceID, normalizedRunID, err := n.nativeLoopWorkspaceAndRunID(
 		ctx, req.ToolID, workspace, runID, scope,
 	)
 	if err != nil {
-		return "", "", "", taskpkg.ActorContext{}, err
+		return "", "", "", actorpkg.Context{}, err
 	}
 	normalizedNodeID, err := requiredNativeString(req.ToolID, "node_id", nodeID)
 	if err != nil {
-		return "", "", "", taskpkg.ActorContext{}, err
+		return "", "", "", actorpkg.Context{}, err
 	}
 	actor, err := actorContextFromScope(scope)
 	if err != nil {
-		return "", "", "", taskpkg.ActorContext{}, err
+		return "", "", "", actorpkg.Context{}, err
 	}
 	return workspaceID, normalizedRunID, normalizedNodeID, actor, nil
 }

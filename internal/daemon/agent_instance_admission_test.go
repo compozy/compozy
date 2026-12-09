@@ -980,51 +980,6 @@ func TestInstanceRotationDeferral(t *testing.T) {
 	})
 }
 
-func TestInstanceLateChildReentry(t *testing.T) {
-	t.Run("Should resolve a stopped predecessor to the current instance main", func(t *testing.T) {
-		t.Parallel()
-		db := openDaemonTestGlobalDB(t)
-		instance, _, err := db.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
-			ProfileID: store.DefaultProfileID, AgentName: "coder",
-			PermissionCeiling: "{}", CreatedByKind: "human",
-		}, 10)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = db.RegisterInstanceSession(t.Context(), new(store.SessionInfo{
-			ID: "successor", ProfileID: store.DefaultProfileID, AgentName: "coder",
-			State: "active", RuntimeStatus: store.SessionRuntimeUnbound, SessionType: "user",
-		}), instance.ID, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Instances().BindMain(t.Context(), instance.ID, "successor"); err != nil {
-			t.Fatal(err)
-		}
-		bridge := harnessReentryBridge{
-			ctx:   t.Context(),
-			store: db,
-			sessions: &fakeSessionManager{infos: []*session.Info{
-				{ID: "predecessor", InstanceID: instance.ID, State: session.StateStopped},
-				{ID: "successor", InstanceID: instance.ID, State: session.StateActive, AgentName: "coder"},
-			}},
-		}
-		metadata := detachedHarnessRunMetadata{}
-		metadata.WakeTarget.SessionID = "predecessor"
-		target := bridge.resolveWakeTargetSnapshot(metadata)
-		if target.Missing || target.SessionID != "successor" || target.State != session.StateActive {
-			t.Fatalf("wake target = %+v, want active successor", target)
-		}
-		item := harnessSyntheticWake{targetSessionID: "predecessor"}
-		if !bridge.refreshWakeTarget(&item) || item.targetSessionID != "successor" {
-			t.Fatalf("queued wake = %+v, want successor at dispatch", item)
-		}
-		if bridge.refreshWakeTarget(&item) {
-			t.Fatal("unchanged pointer unexpectedly rerouted wake")
-		}
-	})
-}
-
 func TestNativeInstanceCheckIns(t *testing.T) {
 	t.Run(
 		"Should page persisted wake events through the native tool without leaking another instance",

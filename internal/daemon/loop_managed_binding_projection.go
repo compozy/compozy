@@ -57,7 +57,7 @@ func (b *loopActionSessionBinder) prepareRunOwnedBinding(
 				TargetBindingEpoch:             req.TargetBindingEpoch,
 				ExpectedControlEpoch:           req.ExpectedControlEpoch,
 				ExpectedCheckpointPhase:        req.ExpectedCheckpointPhase,
-				ExpectedTaskRunID:              req.ExpectedTaskRunID,
+				ExpectedExecutionID:            req.ExpectedExecutionID,
 				ExpectedQueueEntryID:           req.ExpectedQueueEntryID,
 				ExpectedPromptID:               req.ExpectedPromptID,
 				ExpectedCheckpointBindingEpoch: req.ExpectedCheckpointBindingEpoch,
@@ -89,9 +89,9 @@ func bindingCellFence(req looppkg.ActionSessionBindRequest) *goalpkg.BindingCell
 		return nil
 	}
 	return &goalpkg.BindingCellFence{
-		Key:       bindingCheckpointKey(req),
-		Epoch:     req.CellFence.Epoch,
-		TaskRunID: strings.TrimSpace(req.CellFence.TaskRunID),
+		Key:         bindingCheckpointKey(req),
+		Epoch:       req.CellFence.Epoch,
+		ExecutionID: strings.TrimSpace(req.CellFence.ExecutionID),
 	}
 }
 

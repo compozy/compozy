@@ -19,7 +19,6 @@ import { MarketplaceWindowFallback } from "../apps/marketplace/marketplace-windo
 import { NewTabWindowSkeleton } from "../apps/new-tab/new-tab-window-skeleton";
 import { SessionWindowFallback } from "../apps/session/session-window-fallback";
 import { SettingsWindowFallback } from "../apps/settings/settings-window-fallback";
-import { TasksWindowFallback } from "../apps/tasks/tasks-window-fallback";
 import { TerminalWindowFallback } from "../apps/terminal/terminal-window-fallback";
 import { UsageWindowFallback } from "../apps/usage/usage-window-fallback";
 import { VaultWindowFallback } from "../apps/vault/vault-window-fallback";
@@ -48,7 +47,6 @@ const APP_LOADERS: Record<OsAppId, () => Promise<{ default: OsAppDefinition["Con
   session: () => import("../apps/session/session-window").then(m => ({ default: m.SessionWindow })),
   terminal: () =>
     import("../apps/terminal/terminal-window").then(m => ({ default: m.TerminalWindow })),
-  tasks: () => import("../apps/tasks/tasks-window").then(m => ({ default: m.TasksWindow })),
   agents: () => import("../apps/agents/agents-window").then(m => ({ default: m.AgentsWindow })),
   files: () => import("../apps/files/files-window").then(m => ({ default: m.FilesWindow })),
   vault: () => import("../apps/vault/vault-window").then(m => ({ default: m.VaultWindow })),
@@ -75,11 +73,6 @@ async function preloadDashboard(qc: QueryClient): Promise<void> {
 async function preloadSettings(qc: QueryClient): Promise<void> {
   const { preloadSettingsGeneralRoute } = await import("@/routes/_app/-settings-preload");
   await preloadSettingsGeneralRoute(qc);
-}
-
-async function preloadTasks(qc: QueryClient): Promise<void> {
-  const { preloadTasksRoute } = await import("@/routes/_app/-tasks-preload");
-  await preloadTasksRoute(qc, {});
 }
 
 async function preloadAgents(qc: QueryClient): Promise<void> {
@@ -134,12 +127,6 @@ export const OS_APPS: Record<OsAppId, OsAppDefinition> = {
     ...OS_APP_DESCRIPTORS.files,
     Controller: lazy(APP_LOADERS.files),
     LoadingFallback: FilesWindowFallback,
-  },
-  tasks: {
-    ...OS_APP_DESCRIPTORS.tasks,
-    preload: preloadTasks,
-    Controller: lazy(APP_LOADERS.tasks),
-    LoadingFallback: TasksWindowFallback,
   },
   loops: {
     ...OS_APP_DESCRIPTORS.loops,

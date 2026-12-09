@@ -36,16 +36,18 @@ func HookCatalogPayloadsFromEntries(entries []hookspkg.CatalogEntry) []contract.
 	payloads := make([]contract.HookCatalogPayload, 0, len(entries))
 	for _, entry := range entries {
 		payload := contract.HookCatalogPayload{
-			Order:        entry.Order,
-			Name:         entry.Name,
-			Event:        entry.Event.String(),
-			Source:       entry.Source.String(),
-			Mode:         string(entry.Mode),
-			Required:     entry.Required,
-			Priority:     int(entry.Priority),
-			ExecutorKind: string(entry.ExecutorKind),
-			Matcher:      entry.Matcher,
-			Metadata:     cloneCatalogMetadata(entry.Metadata),
+			Order:                 entry.Order,
+			Name:                  entry.Name,
+			Event:                 entry.Event.String(),
+			Source:                entry.Source.String(),
+			Mode:                  string(entry.Mode),
+			Required:              entry.Required,
+			Priority:              int(entry.Priority),
+			ExecutorKind:          string(entry.ExecutorKind),
+			Matcher:               entry.Matcher,
+			Metadata:              cloneCatalogMetadata(entry.Metadata),
+			Retired:               entry.Retired,
+			RetirementReplacement: entry.RetirementReplacement,
 		}
 		if entry.SkillSource != hookspkg.HookSkillSourceUnset {
 			payload.SkillSource = entry.SkillSource.String()

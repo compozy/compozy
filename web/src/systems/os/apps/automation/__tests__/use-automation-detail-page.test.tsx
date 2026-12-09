@@ -16,6 +16,7 @@ import {
 import { LoopsApiError } from "@/systems/loops";
 import {
   dependencyReviewJob,
+  makeDetailJob,
   makeDetailRun,
   morningDigestJob,
   rerunDeliveryTrigger,
@@ -40,6 +41,7 @@ const state = vi.hoisted(() => ({
   },
   runs: [] as unknown[],
   loopError: null as unknown,
+  useLoop: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
   runNow: vi.fn(),
@@ -77,7 +79,10 @@ vi.mock("@/systems/workspace", async () => {
 });
 vi.mock("@/systems/loops", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/loops")>()),
-  useLoop: () => ({ error: state.loopError }),
+  useLoop: (...args: unknown[]) => {
+    state.useLoop(...args);
+    return { error: state.loopError };
+  },
 }));
 vi.mock("@/systems/automation", async importOriginal => {
   const actual = await importOriginal<typeof import("@/systems/automation")>();
@@ -232,15 +237,46 @@ describe("useAutomationDetailPage", () => {
   });
 
   it("Should queue a Run now even while Off and insert the run first (UT-074)", async () => {
-    state.job = { data: dependencyReviewJob, error: null, isLoading: false, isPending: false };
+    state.job = {
+      data: makeDetailJob({
+        enabled: false,
+        next_run: null,
+        scheduler: { job_id: "morning-digest", registered: false },
+      }),
+      error: null,
+      isLoading: false,
+      isPending: false,
+    };
     state.runs = [makeDetailRun()];
     state.runNow.mockResolvedValueOnce(makeDetailRun({ id: "run_queued", status: "scheduled" }));
-    const { result } = renderHook(() => useAutomationDetailPage("job", "dependency-review"));
+    const { result } = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
 
     await act(async () => result.current.panel.onRunNow());
 
     expect(toast.success).toHaveBeenCalledWith("Queued run run_queued.");
     expect(result.current.panel.runs.map(run => run.id)).toEqual(["run_queued", "run_001"]);
+  });
+
+  it("Should keep retired task-target jobs read-only and refuse toggle, Run now, and edit", async () => {
+    state.job = { data: dependencyReviewJob, error: null, isLoading: false, isPending: false };
+    const { result } = renderHook(() => useAutomationDetailPage("job", "dependency-review"));
+
+    expect(result.current.panel.view).toMatchObject({
+      does: "retired",
+      enabled: false,
+      canRunNow: false,
+      canEdit: false,
+    });
+    expect(result.current.panel.state.isRunNowDisabled).toBe(true);
+
+    await act(async () => {
+      result.current.panel.onToggleEnabled(true);
+      result.current.panel.onRunNow();
+      result.current.panel.onEdit();
+    });
+    expect(state.update).not.toHaveBeenCalled();
+    expect(state.runNow).not.toHaveBeenCalled();
+    expect(state.openEdit).not.toHaveBeenCalled();
   });
 
   it("Should show the daemon's refusal and add no run (UT-075)", async () => {
@@ -277,12 +313,21 @@ describe("useAutomationDetailPage", () => {
     expect(state.navigate).not.toHaveBeenCalled();
   });
 
-  it("Should flag a Loop target that no longer exists (UT-069)", () => {
+  it("Should flag a Loop target that no longer exists and forward the entity profile (UT-069)", () => {
+    state.trigger = {
+      data: { ...rerunDeliveryTrigger, profile_name: "marketing" },
+      error: null,
+      isLoading: false,
+      isPending: false,
+    };
     state.loopError = new LoopsApiError("Loop not found: software-delivery", 404);
     const { result } = renderHook(() => useAutomationDetailPage("trigger", "rerun-delivery"));
 
     expect(result.current.panel.loopMissing).toBe(true);
     expect(result.current.panel.loopWorkspaceName).toBe("checkout-api");
+    expect(state.useLoop).toHaveBeenCalledWith("ws_checkout_api", "software-delivery", true, {
+      profile: "marketing",
+    });
   });
 
   it("Should open the editor once from edit=options and drop the param (UT-071)", () => {

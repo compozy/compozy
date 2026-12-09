@@ -6,10 +6,11 @@ import (
 )
 
 type loopsOverlay struct {
-	ReconcileInterval *string              `toml:"reconcile_interval"`
-	Defaults          loopsDefaultsOverlay `toml:"defaults"`
-	Breaker           loopBreakerOverlay   `toml:"breaker"`
-	Inputs            LoopInputDefaults    `toml:"inputs"`
+	MaxActiveExecutionsPerWorkspace *int                 `toml:"max_active_executions_per_workspace"`
+	ReconcileInterval               *string              `toml:"reconcile_interval"`
+	Defaults                        loopsDefaultsOverlay `toml:"defaults"`
+	Breaker                         loopBreakerOverlay   `toml:"breaker"`
+	Inputs                          LoopInputDefaults    `toml:"inputs"`
 }
 
 type loopsDefaultsOverlay struct {
@@ -99,6 +100,9 @@ type loopRuntimeSpecOverlay struct {
 }
 
 func (o *loopsOverlay) Apply(dst *LoopsConfig) {
+	if o.MaxActiveExecutionsPerWorkspace != nil {
+		dst.MaxActiveExecutionsPerWorkspace = new(*o.MaxActiveExecutionsPerWorkspace)
+	}
 	if o.ReconcileInterval != nil {
 		dst.ReconcileInterval = *o.ReconcileInterval
 	}

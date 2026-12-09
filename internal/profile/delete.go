@@ -138,10 +138,10 @@ func deleteProfileOwnedRows(
 		{label: "tool approval history", statement: `DELETE FROM tool_approval_pending WHERE profile_id = ?`},
 		{label: "attention receipts", statement: `DELETE FROM attention_acknowledgements WHERE profile_id = ?`},
 		{label: "attention snapshots", statement: `DELETE FROM attention_snapshots WHERE profile_id = ?`},
-		{label: "loop_config", statement: `DELETE FROM loop_config WHERE workspace_id = '' AND profile_id = ?`},
+		{label: "loop_config", statement: `DELETE FROM loop_config WHERE profile_id = ?`},
 		{label: "loop_definition_snapshots", statement: `DELETE FROM loop_definition_snapshots WHERE workspace_id = '' AND profile_id = ?`},
-		{label: "loop_ui_annotations", statement: `DELETE FROM loop_ui_annotations WHERE workspace_id = '' AND profile_id = ?`},
-		{label: "loop_admission_claims", statement: `DELETE FROM loop_admission_claims WHERE workspace_id = '' AND profile_id = ?`},
+		{label: "loop_ui_annotations", statement: `DELETE FROM loop_ui_annotations WHERE profile_id = ?`},
+		{label: "loop_admission_claims", statement: `DELETE FROM loop_admission_claims WHERE profile_id = ?`},
 		{label: "credential requirements", statement: `DELETE FROM profile_credential_requirements WHERE profile_id = ?`},
 		{label: "profile selections", statement: `DELETE FROM profile_selections WHERE profile_id = ?`},
 	} {
@@ -162,6 +162,9 @@ func deleteProfileOwnedRows(
 		); err != nil {
 			return fmt.Errorf("profile: remove credential overrides for %q: %w", profile.Name, err)
 		}
+	}
+	if err := globaldb.DeleteProfileArchivedTaskRecordsWithExecutor(ctx, exec, profile.ID); err != nil {
+		return fmt.Errorf("profile: remove archived task records for %q: %w", profile.Name, err)
 	}
 	if _, err := exec.ExecContext(ctx, `DELETE FROM profiles WHERE id = ?`, profile.ID); err != nil {
 		return fmt.Errorf("profile: delete %q: %w", profile.Name, err)

@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	marketplacepkg "github.com/compozy/compozy/internal/marketplace"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -124,7 +124,7 @@ func (lateBootExtensionService) MarketplaceTrust(
 func (lateBootExtensionService) Install(
 	context.Context,
 	contract.InstallExtensionRequest,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	return contract.ExtensionPayload{}, errors.New("unexpected Install call")
 }
@@ -133,7 +133,7 @@ func (lateBootExtensionService) Update(
 	context.Context,
 	string,
 	contract.UpdateExtensionRequest,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.ManagedExtensionUpdatePayload, error) {
 	return contract.ManagedExtensionUpdatePayload{}, errors.New("unexpected Update call")
 }
@@ -141,7 +141,7 @@ func (lateBootExtensionService) Update(
 func (lateBootExtensionService) UpdateBatch(
 	context.Context,
 	contract.UpdateExtensionsRequest,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) ([]contract.ManagedExtensionUpdatePayload, error) {
 	return nil, errors.New("unexpected UpdateBatch call")
 }
@@ -149,7 +149,7 @@ func (lateBootExtensionService) UpdateBatch(
 func (lateBootExtensionService) Remove(
 	context.Context,
 	string,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	return contract.ManagedExtensionRemovePayload{}, errors.New("unexpected Remove call")
 }
@@ -158,7 +158,7 @@ func (lateBootExtensionService) Enable(
 	context.Context,
 	string,
 	contract.EnableExtensionRequest,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.ExtensionEnableResult, error) {
 	return contract.ExtensionEnableResult{}, errors.New("unexpected Enable call")
 }
@@ -166,7 +166,7 @@ func (lateBootExtensionService) Enable(
 func (lateBootExtensionService) Disable(
 	context.Context,
 	string,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	return contract.ExtensionPayload{}, errors.New("unexpected Disable call")
 }
@@ -178,7 +178,7 @@ func (lateBootExtensionService) Status(context.Context, string) (contract.Extens
 func (lateBootExtensionService) InventoryScoped(
 	context.Context,
 	string,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.ExtensionInventoryPayload, error) {
 	return contract.ExtensionInventoryPayload{}, errors.New("unexpected InventoryScoped call")
 }
@@ -197,7 +197,7 @@ func (lateBootExtensionService) Provenance(
 func (lateBootExtensionService) ListExtensionSecrets(
 	context.Context,
 	string,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.ExtensionSecretsPayload, error) {
 	return contract.ExtensionSecretsPayload{}, errors.New("unexpected ListExtensionSecrets call")
 }
@@ -206,7 +206,7 @@ func (lateBootExtensionService) SetExtensionSecrets(
 	context.Context,
 	string,
 	contract.SetExtensionSecretsRequest,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.ExtensionSecretsPayload, error) {
 	return contract.ExtensionSecretsPayload{}, errors.New("unexpected SetExtensionSecrets call")
 }
@@ -215,19 +215,19 @@ func (lateBootExtensionService) DeleteExtensionSecret(
 	context.Context,
 	string,
 	string,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) error {
 	return errors.New("unexpected DeleteExtensionSecret call")
 }
 
 type scopedLateBootExtensionService struct {
 	lateBootExtensionService
-	listScopedFn func(context.Context, taskpkg.ActorContext) ([]contract.ExtensionPayload, error)
+	listScopedFn func(context.Context, actorpkg.Context) ([]contract.ExtensionPayload, error)
 }
 
 func (s scopedLateBootExtensionService) ListScoped(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) ([]contract.ExtensionPayload, error) {
 	return s.listScopedFn(ctx, actor)
 }
@@ -235,7 +235,7 @@ func (s scopedLateBootExtensionService) ListScoped(
 func (scopedLateBootExtensionService) StatusScoped(
 	context.Context,
 	string,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	return contract.ExtensionPayload{}, errors.New("unexpected StatusScoped call")
 }
@@ -354,11 +354,11 @@ func TestMarketplaceNativeSearch(t *testing.T) {
 		homePaths := testHomePaths(t)
 		cfg := testConfig(t, homePaths)
 		entry := lateBootMarketplaceEntry()
-		var capturedActor taskpkg.ActorContext
+		var capturedActor actorpkg.Context
 		service := scopedLateBootExtensionService{
 			listScopedFn: func(
 				_ context.Context,
-				actor taskpkg.ActorContext,
+				actor actorpkg.Context,
 			) ([]contract.ExtensionPayload, error) {
 				capturedActor = actor
 				return []contract.ExtensionPayload{
@@ -395,7 +395,7 @@ func TestMarketplaceNativeSearch(t *testing.T) {
 				WorkspaceID: "ws-native",
 				SessionID:   "session-native",
 				AgentName:   "marketplace-agent",
-				ActorKind:   string(taskpkg.ActorKindAgentSession),
+				ActorKind:   string(actorpkg.KindAgentSession),
 			},
 			toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDMarketplaceSearch,
@@ -405,7 +405,7 @@ func TestMarketplaceNativeSearch(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marketplaceSearch(workspace agent) error = %v", err)
 		}
-		if capturedActor.Actor.Kind != taskpkg.ActorKindAgentSession ||
+		if capturedActor.Actor.Kind != actorpkg.KindAgentSession ||
 			capturedActor.Actor.Ref != "session-native" ||
 			capturedActor.Scope.WorkspaceID != "ws-native" ||
 			!capturedActor.Authority.Read {

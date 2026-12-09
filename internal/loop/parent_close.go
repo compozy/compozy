@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 type parentCloseAction struct {
@@ -110,7 +109,7 @@ func parentCloseActionsForNode(
 func attachCoordinatorParentCloseIntents(
 	parent Run,
 	resolved *ResolvedDefinition,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 ) error {
 	if resolved == nil || plan == nil || plan.Terminal == nil {
 		return nil
@@ -124,7 +123,7 @@ func attachCoordinatorParentCloseIntents(
 		return err
 	}
 	for _, action := range actions {
-		plan.ParentCloses = append(plan.ParentCloses, task.CoordinatorParentCloseSpec{
+		plan.ParentCloses = append(plan.ParentCloses, CoordinatorParentCloseSpec{
 			ParentLoopRunID: string(parent.ID),
 			ChildLoopRunID:  string(action.ChildRunID),
 			Policy:          string(action.Policy),

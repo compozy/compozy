@@ -39,7 +39,7 @@ func registerOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerToolRoutes(api, handlers)
 	registerAutomationRoutes(api.group("", remoteproto.ScopeSessions), handlers)
 	registerLoopRoutes(api.group("", remoteproto.ScopeSessions), handlers)
-	registerTaskRoutes(api.group("", remoteproto.ScopeTasks), handlers, true, api.remote)
+	registerSchedulerRoutes(api.group("", remoteproto.ScopeSessions), handlers)
 	registerMarketplaceRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerSkillRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerExtensionRoutes(api.group("", remoteproto.ScopeSettings), handlers)

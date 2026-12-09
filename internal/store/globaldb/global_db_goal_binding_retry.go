@@ -32,8 +32,8 @@ func (g *GoalRepo) AdvanceBindingCreationFailure(
 	if req.SuccessorCreatedAt.IsZero() {
 		req.SuccessorCreatedAt = req.FailedAt
 	}
-	return g.withTaskImmediateTransaction(ctx, "advance Goal binding creation failure", func(
-		exec taskSQLExecutor,
+	return g.withImmediateTransaction(ctx, "advance Goal binding creation failure", func(
+		exec globalSQLExecutor,
 	) error {
 		if err := validateBindingRunWorkspace(ctx, exec, req.Key); err != nil {
 			return err
@@ -108,7 +108,7 @@ func bindingRetryRequestDigest(req goal.AdvanceBindingCreationFailureRequest) (s
 		CheckpointItemIndex:            req.CheckpointKey.ItemIndex,
 		ExpectedControlEpoch:           req.ExpectedControlEpoch,
 		ExpectedCheckpointPhase:        strings.TrimSpace(req.ExpectedCheckpointPhase),
-		ExpectedTaskRunID:              strings.TrimSpace(req.ExpectedTaskRunID),
+		ExpectedTaskRunID:              strings.TrimSpace(req.ExpectedExecutionID),
 		ExpectedQueueEntryID:           strings.TrimSpace(req.ExpectedQueueEntryID),
 		ExpectedPromptID:               strings.TrimSpace(req.ExpectedPromptID),
 		ExpectedCheckpointBindingEpoch: req.ExpectedCheckpointBindingEpoch,
@@ -139,7 +139,7 @@ func bindingRetryRequestDigest(req goal.AdvanceBindingCreationFailureRequest) (s
 
 func persistGoalBindingRetryWitness(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.AdvanceBindingCreationFailureRequest,
 ) error {
 	digest, err := bindingRetryRequestDigest(req)
@@ -157,7 +157,7 @@ func persistGoalBindingRetryWitness(
 
 func validateGoalBindingRetryWitness(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.AdvanceBindingCreationFailureRequest,
 ) error {
 	want, err := bindingRetryRequestDigest(req)
@@ -201,7 +201,7 @@ func validateBindingFailureCheckpointOwner(req goal.AdvanceBindingCreationFailur
 	if req.Key.WorkspaceID != req.CheckpointKey.WorkspaceID || req.Key.LoopRunID != req.CheckpointKey.LoopRunID ||
 		req.ExpectedControlEpoch < 1 || req.ExpectedPromptAttempt < 0 || req.ExpectedBindingEpoch < 1 ||
 		!goalCheckpointPhaseValid(strings.TrimSpace(req.ExpectedCheckpointPhase)) ||
-		strings.TrimSpace(req.ExpectedTaskRunID) == "" || req.ExpectedCheckpointBindingEpoch < 0 ||
+		strings.TrimSpace(req.ExpectedExecutionID) == "" || req.ExpectedCheckpointBindingEpoch < 0 ||
 		(req.ExpectedCheckpointBindingEpoch == 0 && !checkpointBindingEmpty) ||
 		(req.ExpectedCheckpointBindingEpoch > 0 && !checkpointBindingComplete) ||
 		!failedBindingRetryIdentityComplete(req) || strings.TrimSpace(req.FailureCode) == "" {
@@ -249,7 +249,7 @@ func validateBindingFailureSuccessor(req goal.AdvanceBindingCreationFailureReque
 
 func failGoalBindingCreationAttempt(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.AdvanceBindingCreationFailureRequest,
 ) error {
 	affected, err := sqlcgen.New(exec).FailGoalBindingCreationAttempt(ctx, sqlcgen.FailGoalBindingCreationAttemptParams{
@@ -264,7 +264,7 @@ func failGoalBindingCreationAttempt(
 
 func insertGoalBindingCreationSuccessor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.AdvanceBindingCreationFailureRequest,
 ) error {
 	err := sqlcgen.New(exec).InsertGoalSessionBindingAttempt(ctx, sqlcgen.InsertGoalSessionBindingAttemptParams{
@@ -291,7 +291,7 @@ func insertGoalBindingCreationSuccessor(
 
 func advanceGoalCheckpointBindingAttempt(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.AdvanceBindingCreationFailureRequest,
 	failed goal.SessionBinding,
 ) error {
@@ -309,7 +309,7 @@ func advanceGoalCheckpointBindingAttempt(
 			Generation: int64(req.CheckpointKey.Generation), NodeID: string(req.CheckpointKey.NodeID),
 			ItemIndex: int64(req.CheckpointKey.ItemIndex), ControlEpoch: req.ExpectedControlEpoch,
 			Phase: strings.TrimSpace(req.ExpectedCheckpointPhase), PromptAttempt: int64(req.ExpectedPromptAttempt),
-			TaskRunID:             goalRequiredSQLString(req.ExpectedTaskRunID),
+			ExecutionID:           goalRequiredSQLString(req.ExpectedExecutionID),
 			QueueEntryID:          goalRequiredSQLString(req.ExpectedQueueEntryID),
 			PromptID:              goalRequiredSQLString(req.ExpectedPromptID),
 			ExpectedBindingEpoch:  goalNullableInt64(&req.ExpectedCheckpointBindingEpoch),
@@ -324,7 +324,7 @@ func advanceGoalCheckpointBindingAttempt(
 
 func validateCommittedBindingCreationFailure(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.AdvanceBindingCreationFailureRequest,
 	binding goal.SessionBinding,
 ) error {
@@ -347,7 +347,7 @@ func validateCommittedBindingCreationFailure(
 
 func validateCommittedBindingSuccessor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.AdvanceBindingCreationFailureRequest,
 ) (int64, error) {
 	if !req.PrepareSuccessor {
@@ -376,7 +376,7 @@ func validateCommittedBindingCheckpoint(
 ) error {
 	if checkpoint.ControlEpoch != req.ExpectedControlEpoch ||
 		checkpoint.Phase != strings.TrimSpace(req.ExpectedCheckpointPhase) ||
-		checkpoint.TaskRunID != strings.TrimSpace(req.ExpectedTaskRunID) ||
+		checkpoint.ExecutionID != strings.TrimSpace(req.ExpectedExecutionID) ||
 		checkpoint.QueueEntryID != strings.TrimSpace(req.ExpectedQueueEntryID) ||
 		checkpoint.PromptID != strings.TrimSpace(req.ExpectedPromptID) ||
 		checkpoint.PromptAttempt != req.ExpectedPromptAttempt+1 || checkpoint.BindingEpoch != wantEpoch ||

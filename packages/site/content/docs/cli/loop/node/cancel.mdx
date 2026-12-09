@@ -1,11 +1,11 @@
 ---
 title: "compozy loop node cancel"
-description: "Cancel one Loop node"
+description: "Cancel one Loop node or bulk by quarantine reason"
 ---
 
 ## compozy loop node cancel
 
-Cancel one Loop node
+Cancel one Loop node or bulk by quarantine reason
 
 ```
 compozy loop node cancel [flags]
@@ -15,9 +15,11 @@ compozy loop node cancel [flags]
 
 ```
   -h, --help               help for cancel
-      --item int           Fan-out item index
+      --item int           Fan-out item index (requires --node)
+      --limit int          Maximum quarantined nodes to process in bulk mode
       --node string        Loop node ID
-      --reason string      Operator reason
+      --note string        Operator note for bulk quarantine actions
+      --reason string      Quarantine reason (bulk) or operator reason (with --node)
       --run-id string      Loop run ID
       --workspace string   Override workspace (ID, name, or path)
 ```

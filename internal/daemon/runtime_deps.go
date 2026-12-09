@@ -16,11 +16,11 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/doctor"
+	"github.com/compozy/compozy/internal/loop/execution"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/situation"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -40,7 +40,10 @@ type RuntimeDeps struct {
 	Logger              *slog.Logger
 	Sessions            SessionManager
 	DrainController     core.DaemonDrainController
-	Tasks               taskpkg.Manager
+	Executions          *execution.Service
+	Scheduler           core.SchedulerService
+	FinishedSessions    core.FinishedSessionSummarizer
+	TaskArchive         TaskArchiveExporter
 	ToolRegistry        toolspkg.Registry
 	Toolsets            core.ToolsetRegistry
 	ToolArtifacts       toolspkg.ToolArtifactStore
@@ -89,7 +92,6 @@ type RuntimeDeps struct {
 	HeartbeatWake       core.HeartbeatWakeService
 	SessionHealth       core.SessionHealthReader
 	WakeEvents          core.HeartbeatWakeEventReader
-	CoordinatorRole     CoordinatorRoleResolver
 	Roles               core.RolesStatusProvider
 	SkillsRegistry      core.SkillsRegistry
 	SkillResources      core.SkillResourceSyncer

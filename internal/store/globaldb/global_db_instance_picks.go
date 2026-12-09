@@ -185,12 +185,12 @@ func setAutoPickMetadata(
 		}
 		metadata, err := json.Marshal(
 			map[string]any{
-				"kind":           pickActorAutoAccept,
-				"reason":         "proposal_auto_accept",
-				"summary":        p.Title,
-				"instance_id":    req.InstanceID,
-				"report_id":      req.ReportID,
-				"proposal_index": req.ProposalIndex,
+				"kind":                       pickActorAutoAccept,
+				loopRunEventPayloadKeyReason: "proposal_auto_accept",
+				"summary":                    p.Title,
+				"instance_id":                req.InstanceID,
+				"report_id":                  req.ReportID,
+				"proposal_index":             req.ProposalIndex,
 			},
 		)
 		if err != nil {

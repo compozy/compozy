@@ -206,7 +206,7 @@ describe("applySeamPreviewToTab", () => {
       axis: "horizontal",
       weights: [0.5, 0.5],
       children: [
-        { id: "leaf:tasks", kind: "leaf", windowId: "window:tasks" },
+        { id: "leaf:vault", kind: "leaf", windowId: "window:vault" },
         { id: "leaf:loops", kind: "leaf", windowId: "window:loops" },
       ],
     } as const;
@@ -217,7 +217,7 @@ describe("applySeamPreviewToTab", () => {
         workArea: { x: 0, y: 0, w: 290, h: 907 },
         gaps: { inner: 0, top: 0, right: 0, bottom: 0, left: 0 },
         minimums: {
-          "window:tasks": { width: 220, height: 220 },
+          "window:vault": { width: 220, height: 220 },
           "window:loops": { width: 220, height: 220 },
           "window:agents": { width: 220, height: 220 },
         },

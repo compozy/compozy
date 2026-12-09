@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+type PayloadBase struct {
+	Event     HookEvent `json:"event"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
 type PendingInteractionPayload struct {
 	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
 	SessionID         string     `json:"session_id"`
@@ -184,8 +189,6 @@ type PersistenceHealth struct {
 type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
 }
-
-type Priority string
 
 type ProbeResult struct {
 	AgentName  string    `json:"agent_name,omitempty"`

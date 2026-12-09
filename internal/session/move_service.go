@@ -206,7 +206,7 @@ type MoveEnvironment struct {
 	AccountComputer       func(context.Context, remoteproto.ComputerID) (remoteproto.AccountComputer, error)
 	ProposalComputer      func(context.Context, string) (name, status string)
 	SourceWorkspace       func(context.Context, *Info) (string, error)
-	HasTaskClaim          func(context.Context, string) (bool, error)
+	HasActiveExecution    func(context.Context, string) (bool, error)
 	HasActiveGoal         func(context.Context, *Info) (bool, error)
 	MoveGrantChecker      func(context.Context, MoveGrant) bool
 	ListWriters           func(context.Context, *Info) ([]MoveWriter, error)

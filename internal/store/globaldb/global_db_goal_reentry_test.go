@@ -2,15 +2,17 @@ package globaldb
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -40,32 +42,40 @@ func TestGlobalDBReactivateGoalRunShouldEnqueueOneEpochScopedSuccessor(t *testin
 			if err != nil {
 				t.Fatalf("CreateLoopRunForStart() error = %v", err)
 			}
-			taskRecord := taskRecordForTest(looppkg.GoalNodeTaskID(loopRun.ID, 1, "converge", 0))
-			taskRecord.Status = taskpkg.TaskStatusReady
-			if err := globalDB.CreateTask(ctx, taskRecord); err != nil {
-				t.Fatalf("CreateTask() error = %v", err)
-			}
 			initialRunID := looppkg.GoalSegmentRunID(loopRun.ID, 1, "converge", 0, 1)
-			metadata := json.RawMessage(
+			initialKey := execution.Key{
+				ReadScope:   actor.ReadScope{ProfileID: loopRun.ProfileID},
+				WorkspaceID: string(loopRun.WorkspaceID),
+				RunID:       string(loopRun.ID),
+				ExecutionID: initialRunID,
+			}
+			execSvc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now })
+			gen := int64(1)
+			itemIdx := int64(0)
+			goalEpoch := int64(1)
+			metadata := jsontext.Value(
 				`{"generation":1,"node_id":"converge","item_index":0,"attempt":1,"epoch":0,"goal_segment_epoch":1}`,
 			)
-			reservation := queuedRunReservationForTest(
-				taskRecord.ID,
-				initialRunID,
-				looppkg.GoalSegmentIdempotencyKey(loopRun.ID, 1, "converge", 0, 1),
-				taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "loop"},
-				metadata,
-				now,
-			)
-			reservation.RunKind = taskpkg.RunKindWorker
-			reservation.LoopRunID = string(loopRun.ID)
-			if _, _, _, err := globalDB.ReserveQueuedRun(ctx, reservation); err != nil {
-				t.Fatalf("ReserveQueuedRun(initial Goal segment) error = %v", err)
+			if _, err := execSvc.Reserve(ctx, execution.Reservation{
+				Key:              initialKey,
+				Kind:             execution.KindGoalSegment,
+				Generation:       &gen,
+				NodeID:           "converge",
+				ItemIndex:        &itemIdx,
+				Attempt:          1,
+				CellEpoch:        0,
+				GoalControlEpoch: &goalEpoch,
+				Origin:           actor.Origin{Kind: actor.OriginKindDaemon, Ref: "loop"},
+				IdempotencyKey:   looppkg.GoalSegmentIdempotencyKey(loopRun.ID, 1, "converge", 0, 1),
+				Metadata:         metadata,
+				QueuedAt:         now,
+			}, coordinatorActorContextForTest()); err != nil {
+				t.Fatalf("Reserve(initial Goal segment) error = %v", err)
 			}
 			if _, err := globalDB.db.ExecContext(
 				ctx,
 				`INSERT INTO loop_generation_outputs (
-				loop_run_id, generation, node_id, item_index, status, task_run_id,
+				loop_run_id, generation, node_id, item_index, status, execution_id,
 				goal_status, goal_turns_used, goal_turn_limit, first_scheduled_at
 			) VALUES (?, 1, 'converge', 0, 'enqueued', ?, 'active', 2, 10, ?)`,
 				string(loopRun.ID),
@@ -115,7 +125,7 @@ func TestGlobalDBReactivateGoalRunShouldEnqueueOneEpochScopedSuccessor(t *testin
 					Status:            "active",
 					TurnsUsed:         2,
 					TurnLimit:         10,
-					TaskRunID:         initialRunID,
+					ExecutionID:       initialRunID,
 					SessionID:         "session-goal-reentry",
 					BindingHandle:     "goal:reentry",
 					BindingEpoch:      1,
@@ -129,7 +139,7 @@ func TestGlobalDBReactivateGoalRunShouldEnqueueOneEpochScopedSuccessor(t *testin
 			ticket, err := globalDB.PrepareGoalPrompt(ctx, goalpkg.PreparePromptRequest{
 				Key:                  key,
 				ExpectedControlEpoch: 1,
-				TaskRunID:            initialRunID,
+				ExecutionID:          initialRunID,
 				QueueEntryID:         "queue-goal-reentry",
 				PromptID:             "prompt-goal-reentry",
 				PromptKind:           "work",
@@ -162,15 +172,14 @@ func TestGlobalDBReactivateGoalRunShouldEnqueueOneEpochScopedSuccessor(t *testin
 					t.Fatal(err)
 				}
 			}
-			claim, err := globalDB.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-				Scope:            taskpkg.ScopeGlobal,
-				ClaimerSessionID: "worker-goal-reentry",
-				ClaimedBy:        &taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop"},
-				LeaseDuration:    time.Minute,
-				Now:              now,
-			})
+			claim, err := execSvc.Claim(ctx, execution.ClaimRequest{
+				Key:           initialKey,
+				CellEpoch:     0,
+				LeaseDuration: time.Minute,
+				At:            now,
+			}, coordinatorActorContextForTest())
 			if err != nil {
-				t.Fatalf("ClaimNextRun() error = %v", err)
+				t.Fatalf("Claim() error = %v", err)
 			}
 			controlPayload, err := json.Marshal(looppkg.ActionControl{
 				Disposition:  looppkg.ActionDispositionPaused,
@@ -181,22 +190,24 @@ func TestGlobalDBReactivateGoalRunShouldEnqueueOneEpochScopedSuccessor(t *testin
 			if err != nil {
 				t.Fatalf("json.Marshal(control) error = %v", err)
 			}
-			if _, err := globalDB.CompleteRunLease(ctx, taskpkg.LeaseCompletion{
-				Actor:      coordinatorActorContextForTest(),
-				RunID:      claim.Run.ID,
-				ClaimToken: claim.ClaimToken,
-				Result: taskpkg.RunResult{CoordinatorControl: &taskpkg.CoordinatorControlResult{
-					Kind:    "loop_action",
-					Payload: controlPayload,
-				}},
-				Now: now.Add(time.Second),
-			}); err != nil {
-				t.Fatalf("CompleteRunLease() error = %v", err)
+			controlResult, err := json.Marshal(execution.ControlResult{
+				Kind:    "loop_action",
+				Payload: controlPayload,
+			})
+			if err != nil {
+				t.Fatalf("json.Marshal(controlResult) error = %v", err)
+			}
+			if _, err := execSvc.Complete(ctx, claimFenceForTest(claim), execution.Completion{
+				Result:         controlResult,
+				ControlPending: true,
+				At:             now.Add(time.Second),
+			}, coordinatorActorContextForTest()); err != nil {
+				t.Fatalf("Complete() error = %v", err)
 			}
 			if _, err := globalDB.db.ExecContext(
 				ctx,
 				`UPDATE loop_generation_outputs SET status = 'awaiting_goal'
-			 WHERE loop_run_id = ? AND task_run_id = ?`,
+			 WHERE loop_run_id = ? AND execution_id = ?`,
 				string(loopRun.ID),
 				initialRunID,
 			); err != nil {
@@ -231,12 +242,12 @@ func TestGlobalDBReactivateGoalRunShouldEnqueueOneEpochScopedSuccessor(t *testin
 			if !found || state.ControlEpoch != 1 || state.Cause != "operator_resume" {
 				t.Fatalf("awaiting state = %#v, found=%t", state, found)
 			}
-			actor := operatorActorContextForTest("user:goal-operator")
+			actorCtx := operatorActorContextForTest("user:goal-operator")
 			req := looppkg.GoalReactivationRequest{
 				State: state,
 				Kind:  looppkg.GoalGrantPlainResume,
 				Scope: looppkg.GoalGrantScopeReactivate,
-				Actor: actor,
+				Actor: actorCtx,
 			}
 			const attempts = 8
 			results := make([]looppkg.GoalReactivationResult, attempts)
@@ -264,7 +275,7 @@ func TestGlobalDBReactivateGoalRunShouldEnqueueOneEpochScopedSuccessor(t *testin
 			var successorCount int
 			if err := globalDB.db.QueryRowContext(
 				ctx,
-				`SELECT COUNT(*) FROM task_runs WHERE id = ?`,
+				`SELECT COUNT(*) FROM loop_executions WHERE id = ?`,
 				successorRunID,
 			).Scan(&successorCount); err != nil {
 				t.Fatalf("count successor runs error = %v", err)
@@ -272,11 +283,11 @@ func TestGlobalDBReactivateGoalRunShouldEnqueueOneEpochScopedSuccessor(t *testin
 			if successorCount != 1 {
 				t.Fatalf("successor run count = %d, want 1", successorCount)
 			}
-			successor, err := globalDB.GetTaskRun(ctx, successorRunID)
+			successor, err := globalDB.GetExecution(ctx, successorRunID)
 			if err != nil {
-				t.Fatalf("GetTaskRun(successor) error = %v", err)
+				t.Fatalf("GetExecution(successor) error = %v", err)
 			}
-			if successor.RunKind != taskpkg.RunKindWorker || !successor.IsLoopWorker() ||
+			if successor.Kind != execution.KindGoalSegment || !successor.IsLoopWorker() ||
 				successor.LoopRunID != string(loopRun.ID) {
 				t.Fatalf("successor activation identity = %#v", successor)
 			}
@@ -297,18 +308,18 @@ func TestGlobalDBReactivateGoalRunShouldEnqueueOneEpochScopedSuccessor(t *testin
 			if err != nil {
 				t.Fatalf("LoadCheckpoint() error = %v", err)
 			}
-			if checkpoint.ControlEpoch != 2 || checkpoint.TaskRunID != successorRunID ||
+			if checkpoint.ControlEpoch != 2 || checkpoint.ExecutionID != successorRunID ||
 				checkpoint.ControlGrant == nil || !checkpoint.ControlGrant.Consumed {
 				t.Fatalf("checkpoint after reentry = %#v", checkpoint)
 			}
-			var promptTaskRunID string
+			var promptExecutionID string
 			var ownerEpoch int64
 			var fenceKind *string
 			if err := globalDB.db.QueryRowContext(
 				ctx,
-				`SELECT task_run_id, owner_epoch, fence_kind FROM session_input_queue WHERE id = ?`,
+				`SELECT execution_id, owner_epoch, fence_kind FROM session_input_queue WHERE id = ?`,
 				ticket.QueueEntryID,
-			).Scan(&promptTaskRunID, &ownerEpoch, &fenceKind); err != nil {
+			).Scan(&promptExecutionID, &ownerEpoch, &fenceKind); err != nil {
 				t.Fatalf("query reactivated Goal prompt error = %v", err)
 			}
 			wantPromptOwner, wantOwnerEpoch := successorRunID, int64(2)
@@ -327,8 +338,8 @@ func TestGlobalDBReactivateGoalRunShouldEnqueueOneEpochScopedSuccessor(t *testin
 					t.Fatal("resume changed the terminal Goal prompt")
 				}
 			}
-			if promptTaskRunID != wantPromptOwner || ownerEpoch != wantOwnerEpoch || fenceKind != nil {
-				t.Fatalf("reactivated prompt = task:%q epoch:%d fence:%v", promptTaskRunID, ownerEpoch, fenceKind)
+			if promptExecutionID != wantPromptOwner || ownerEpoch != wantOwnerEpoch || fenceKind != nil {
+				t.Fatalf("reactivated prompt = exec:%q epoch:%d fence:%v", promptExecutionID, ownerEpoch, fenceKind)
 			}
 			storedRun, err := globalDB.GetLoopRunByID(ctx, loopRun.ID)
 			if err != nil {

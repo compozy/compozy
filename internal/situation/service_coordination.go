@@ -1,31 +1,60 @@
 package situation
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
-func selectActiveRun(runs []taskpkg.Run) (taskpkg.Run, bool) {
-	active := make([]taskpkg.Run, 0, len(runs))
-	for _, run := range runs {
-		if activeRunRank(run.Status) < 0 {
+func activeExecutionsSorted(executions []execution.Execution) []*execution.Execution {
+	active := make([]*execution.Execution, 0, len(executions))
+	for i := range executions {
+		item := &executions[i]
+		if activeExecutionRank(item.Status) < 0 {
 			continue
 		}
-		active = append(active, run)
+		active = append(active, item)
 	}
+	slices.SortStableFunc(active, compareActiveExecutions)
+	return active
+}
+
+func selectActiveExecution(executions []execution.Execution) (*execution.Execution, bool) {
+	active := activeExecutionsSorted(executions)
 	if len(active) == 0 {
-		return taskpkg.Run{}, false
+		return nil, false
 	}
-	slices.SortStableFunc(active, func(left, right taskpkg.Run) int {
-		leftRank := activeRunRank(left.Status)
-		rightRank := activeRunRank(right.Status)
-		if leftRank != rightRank {
-			return leftRank - rightRank
+	return active[0], true
+}
+
+func compareActiveExecutions(left, right *execution.Execution) int {
+	leftRank := activeExecutionRank(left.Status)
+	rightRank := activeExecutionRank(right.Status)
+	if leftRank != rightRank {
+		return cmp.Compare(leftRank, rightRank)
+	}
+	leftTime := executionActivityTime(left)
+	rightTime := executionActivityTime(right)
+	if !leftTime.Equal(rightTime) {
+		if leftTime.After(rightTime) {
+			return -1
 		}
-		if leftTime, rightTime := runActivityTime(left), runActivityTime(right); !leftTime.Equal(rightTime) {
+		return 1
+	}
+	return strings.Compare(left.ID, right.ID)
+}
+
+func sortExecutionPointersByAttempt(executions []*execution.Execution) {
+	slices.SortStableFunc(executions, func(left, right *execution.Execution) int {
+		if left.Attempt != right.Attempt {
+			return cmp.Compare(right.Attempt, left.Attempt)
+		}
+		leftTime := executionActivityTime(left)
+		rightTime := executionActivityTime(right)
+		if !leftTime.Equal(rightTime) {
 			if leftTime.After(rightTime) {
 				return -1
 			}
@@ -33,24 +62,23 @@ func selectActiveRun(runs []taskpkg.Run) (taskpkg.Run, bool) {
 		}
 		return strings.Compare(left.ID, right.ID)
 	})
-	return active[0], true
 }
 
-func activeRunRank(status taskpkg.RunStatus) int {
+func activeExecutionRank(status execution.Status) int {
 	switch status.Normalize() {
-	case taskpkg.TaskRunStatusRunning:
+	case execution.StatusRunning:
 		return 0
-	case taskpkg.TaskRunStatusStarting:
+	case execution.StatusStarting:
 		return 1
-	case taskpkg.TaskRunStatusClaimed:
+	case execution.StatusClaimed:
 		return 2
-	case taskpkg.TaskRunStatusQueued:
+	case execution.StatusQueued:
 		return 3
 	default:
 		return -1
 	}
 }
 
-func runActivityTime(run taskpkg.Run) time.Time {
-	return latestTime(run.QueuedAt, run.ClaimedAt, run.StartedAt, run.EndedAt)
+func executionActivityTime(exec *execution.Execution) time.Time {
+	return latestTime(exec.QueuedAt, exec.ClaimedAt, exec.StartedAt, exec.EndedAt)
 }

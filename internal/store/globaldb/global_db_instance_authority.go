@@ -208,16 +208,16 @@ func requireInstanceSessionActive(ctx context.Context, q *sqlcgen.Queries, sessi
 	return nil
 }
 
-func loopOwnedTask(ctx context.Context, q *sqlcgen.Queries, taskRunID string) (bool, error) {
-	if taskRunID == "" {
+func loopOwnedTask(ctx context.Context, q *sqlcgen.Queries, executionID string) (bool, error) {
+	if executionID == "" {
 		return false, nil
 	}
-	run, err := q.GetTaskRun(ctx, taskRunID)
+	run, err := q.GetLoopExecutionByID(ctx, executionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	return run.LoopRunID.Valid && run.LoopRunID.String != "", nil
+	return run.LoopRunID != "", nil
 }

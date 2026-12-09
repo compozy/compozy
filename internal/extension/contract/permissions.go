@@ -24,11 +24,12 @@ const (
 	permissionSessionWrite    = "session.write"
 	permissionSoulRead        = "soul.read"
 	permissionSoulWrite       = "soul.write"
-	permissionTaskRead        = "task.read"
-	permissionTaskWrite       = "task.write"
 )
 
 var consentByHostAPIMethod = map[string]string{
+	"loops/executions/list":      permissionLoopRead,
+	"loops/executions/get":       permissionLoopRead,
+	"loops/executions/result":    permissionLoopRead,
 	"automation/jobs":            permissionAutomationRead,
 	"automation/jobs/get":        permissionAutomationRead,
 	"automation/jobs/create":     permissionAutomationWrite,
@@ -58,24 +59,6 @@ var consentByHostAPIMethod = map[string]string{
 	"agents/soul/put":            permissionSoulWrite,
 	"agents/soul/rollback":       permissionSoulWrite,
 	"agents/soul/validate":       permissionSoulRead,
-	"tasks":                      permissionTaskRead,
-	"tasks/get":                  permissionTaskRead,
-	"tasks/timeline":             permissionTaskRead,
-	"tasks/tree":                 permissionTaskRead,
-	"tasks/dashboard":            permissionTaskRead,
-	"tasks/inbox":                permissionTaskRead,
-	"tasks/create":               permissionTaskWrite,
-	"tasks/update":               permissionTaskWrite,
-	"tasks/cancel":               permissionTaskWrite,
-	"tasks/runs":                 permissionTaskRead,
-	"tasks/runs/get":             permissionTaskRead,
-	"tasks/runs/result":          permissionTaskRead,
-	"tasks/runs/enqueue":         permissionTaskWrite,
-	"tasks/runs/start":           permissionTaskWrite,
-	"tasks/runs/attach_session":  permissionTaskWrite,
-	"tasks/runs/complete":        permissionTaskWrite,
-	"tasks/runs/fail":            permissionTaskWrite,
-	"tasks/runs/cancel":          permissionTaskWrite,
 	"resources/list":             "resources.read",
 	"resources/get":              "resources.read",
 	"resources/snapshot":         "resources.write",

@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/extensioninput"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/vault"
 )
 
@@ -26,13 +26,13 @@ type extensionSecretVault interface {
 func (s *daemonExtensionService) ListExtensionSecrets(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionSecretsPayload, error) {
 	if err := actor.Validate(); err != nil {
 		return contract.ExtensionSecretsPayload{}, err
 	}
 	if !actor.Authority.Read {
-		return contract.ExtensionSecretsPayload{}, taskpkg.ErrPermissionDenied
+		return contract.ExtensionSecretsPayload{}, actorpkg.ErrPermissionDenied
 	}
 	key, err := s.extensionSecretInstanceKey(ctx, name, actor)
 	if err != nil {
@@ -49,7 +49,7 @@ func (s *daemonExtensionService) SetExtensionSecrets(
 	ctx context.Context,
 	name string,
 	req contract.SetExtensionSecretsRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionSecretsPayload, error) {
 	if err := validateExtensionWriteActor(actor); err != nil {
 		return contract.ExtensionSecretsPayload{}, err
@@ -84,7 +84,7 @@ func (s *daemonExtensionService) DeleteExtensionSecret(
 	ctx context.Context,
 	name string,
 	envName string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) error {
 	if err := validateExtensionWriteActor(actor); err != nil {
 		return err
@@ -141,7 +141,7 @@ func (s *daemonExtensionService) invalidateExtensionSecretProfileRuntime(
 	)
 }
 
-func extensionSecretProfileID(actor taskpkg.ActorContext) (string, error) {
+func extensionSecretProfileID(actor actorpkg.Context) (string, error) {
 	if err := actor.ReadScope.Validate(); err != nil {
 		return "", fmt.Errorf("daemon: extension secret profile scope: %w", err)
 	}
@@ -154,7 +154,7 @@ func extensionSecretProfileID(actor taskpkg.ActorContext) (string, error) {
 func (s *daemonExtensionService) extensionSecretInstanceKey(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (extensionpkg.InstanceKey, error) {
 	globalKey := extensionpkg.GlobalInstanceKey(name)
 	if err := globalKey.Validate(); err != nil {

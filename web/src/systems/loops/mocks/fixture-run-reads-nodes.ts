@@ -51,10 +51,10 @@ export function rosterNode(
     item_index: itemIndex,
     attempt: 0,
     attempts: [],
-    // The workspace-task id the daemon mints per node cell; absent until the
+    // The execution id the daemon mints per node attempt; absent until the
     // node actually ran.
     ...(materialized
-      ? { cell_task_id: `loop.${runId}.g${generation}.node.${seed.node_id}.${itemIndex}` }
+      ? { latest_execution_id: `exec_${runId}_g${generation}_${seed.node_id}_${itemIndex}` }
       : {}),
     ...seed,
   };

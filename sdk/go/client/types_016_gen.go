@@ -7,87 +7,6 @@ import (
 	"time"
 )
 
-// MoveSessionSummary is a daemon API value.
-type MoveSessionSummary struct {
-	PermissionMode   PermissionMode          `json:"permission_mode,omitempty"`
-	Title            string                  `json:"title"`
-	AgentName        string                  `json:"agent_name"`
-	Folder           string                  `json:"folder,omitempty"`
-	PermissionPolicy SessionPermissionPolicy `json:"permission_policy"`
-	Runtime          MoveRuntime             `json:"runtime"`
-}
-
-// MoveSessionToLaterRequest is a daemon API value.
-type MoveSessionToLaterRequest struct {
-	Reason   string     `json:"reason,omitempty"`
-	ReturnAt *time.Time `json:"return_at,omitempty"`
-}
-
-// MoveSessionToProfileRequest is a daemon API value.
-type MoveSessionToProfileRequest struct {
-	TargetProfile string `json:"target_profile"`
-}
-
-// MoveSessionToProfileResponse is a daemon API value.
-type MoveSessionToProfileResponse struct {
-	Session    SessionPayload `json:"session"`
-	Original   SessionPayload `json:"original"`
-	WorktreeID string         `json:"worktree_id,omitempty"`
-	Branch     string         `json:"branch,omitempty"`
-}
-
-// MoveTarget is a daemon API value.
-type MoveTarget struct {
-	ComputerID    string `json:"computer_id"`
-	Name          string `json:"computer_name,omitempty"`
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspacePath string `json:"workspace_path"`
-	ProfileID     string `json:"profile_id"`
-}
-
-// MoveTargetInspection is a daemon API value.
-type MoveTargetInspection struct {
-	ReleasePreview   *ReleasePreview `json:"release_preview,omitempty"`
-	Target           MoveTarget
-	TargetBranch     string
-	BranchState      string
-	ProfileName      string
-	Prerequisites    MovePrerequisites
-	SetupAllowanceMS int64
-	Runtime          MoveRuntime
-	PolicyDigest     string
-	MissingProject   bool `json:"missing_project,omitzero"`
-}
-
-// MoveWorkspaceRequest is a daemon API value.
-type MoveWorkspaceRequest struct {
-	WorkspaceID string `json:"workspace_id"`
-	FolderID    string `json:"folder_id,omitempty"`
-}
-
-// MoveWriter is a daemon API value.
-type MoveWriter struct {
-	PID       int       `json:"pid,omitempty"`
-	StartedAt time.Time `json:"started_at,omitzero"`
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
-	Command   string    `json:"command,omitempty"`
-}
-
-// NewSessionWorktreeRequest is a daemon API value.
-type NewSessionWorktreeRequest struct {
-	Name string `json:"name,omitempty"`
-}
-
-// NewWindowPolicy is a daemon API value.
-type NewWindowPolicy string
-
-// NoProgress is a daemon API value.
-type NoProgress struct {
-	Window int `json:"window"`
-}
-
 // Node is a daemon API value.
 type Node struct {
 	ID             NodeID              `json:"id"`
@@ -217,15 +136,16 @@ type ObserveHealthPayload struct {
 
 // ObserveOverviewPayload is a daemon API value.
 type ObserveOverviewPayload struct {
-	SchemaVersion string                        `json:"schema_version"`
-	GeneratedAt   time.Time                     `json:"generated_at"`
-	Attention     OverviewAttentionPayload      `json:"attention"`
-	Today         OverviewTodayPayload          `json:"today"`
-	Outcomes      OverviewOutcomesPayload       `json:"outcomes"`
-	Usage         OverviewUsagePayload          `json:"usage"`
-	Pulse         OverviewPulsePayload          `json:"pulse"`
-	System        OverviewSystemPayload         `json:"system"`
-	Freshness     TaskDashboardFreshnessPayload `json:"freshness"`
+	SchemaVersion  string                      `json:"schema_version"`
+	GeneratedAt    time.Time                   `json:"generated_at"`
+	Attention      OverviewAttentionPayload    `json:"attention"`
+	Today          OverviewTodayPayload        `json:"today"`
+	Outcomes       OverviewOutcomesPayload     `json:"outcomes"`
+	Usage          OverviewUsagePayload        `json:"usage"`
+	Pulse          OverviewPulsePayload        `json:"pulse"`
+	System         OverviewSystemPayload       `json:"system"`
+	Freshness      OverviewFreshnessPayload    `json:"freshness"`
+	SchedulerPause SchedulerPauseHealthPayload `json:"scheduler_pause"`
 }
 
 // ObserveOverviewResponse is a daemon API value.
@@ -339,13 +259,7 @@ type OperatorNotificationEventPayload struct {
 type OptionalStringList = json.RawMessage
 
 // Origin is a daemon API value.
-type Origin struct {
-	Kind OriginKind `json:"kind"`
-	Ref  string     `json:"ref"`
-}
-
-// OriginKind is a daemon API value.
-type OriginKind string
+type Origin string
 
 // OutlineEntry is a daemon API value.
 type OutlineEntry struct {
@@ -374,8 +288,8 @@ type OverviewAttentionItemPayload struct {
 	Kind           string    `json:"kind"`
 	Title          string    `json:"title"`
 	Detail         string    `json:"detail,omitempty"`
-	TaskID         string    `json:"task_id,omitempty"`
-	RunID          string    `json:"run_id,omitempty"`
+	LoopRunID      string    `json:"loop_run_id,omitempty"`
+	ExecutionID    string    `json:"execution_id,omitempty"`
 	SessionID      string    `json:"session_id,omitempty"`
 	WorkspaceID    string    `json:"workspace_id"`
 	OccurredAt     time.Time `json:"occurred_at"`
@@ -388,6 +302,17 @@ type OverviewAttentionPayload struct {
 	Total    int                            `json:"total"`
 	ByKind   map[string]int                 `json:"by_kind"`
 	Items    []OverviewAttentionItemPayload `json:"items"`
+}
+
+// OverviewFreshnessPayload is a daemon API value.
+type OverviewFreshnessPayload struct {
+	ObservedAt       time.Time `json:"observed_at"`
+	LatestActivityAt time.Time `json:"latest_activity_at"`
+	AgeMilli         int64     `json:"age_ms"`
+	StaleAfterMilli  int64     `json:"stale_after_ms"`
+	HasLiveWork      bool      `json:"has_live_work"`
+	Status           string    `json:"status"`
+	Stale            bool      `json:"stale"`
 }
 
 // OverviewLongestSessionPayload is a daemon API value.
@@ -447,4 +372,75 @@ type OverviewSystemPayload struct {
 	HookRunsToday     int `json:"hook_runs_today"`
 	HookFailuresToday int `json:"hook_failures_today"`
 	RetentionDays     int `json:"retention_days"`
+}
+
+// OverviewTodayPayload is a daemon API value.
+type OverviewTodayPayload struct {
+	RunsCompleted    int `json:"runs_completed"`
+	RunsFailed       int `json:"runs_failed"`
+	SessionsFinished int `json:"sessions_finished"`
+}
+
+// OverviewUsageDayPayload is a daemon API value.
+type OverviewUsageDayPayload struct {
+	Date   string `json:"date"`
+	Tokens int64  `json:"tokens"`
+}
+
+// OverviewUsagePayload is a daemon API value.
+type OverviewUsagePayload struct {
+	WindowDays    int                           `json:"window_days"`
+	RetentionDays int                           `json:"retention_days"`
+	Truncated     bool                          `json:"truncated"`
+	TotalTokens   int64                         `json:"total_tokens"`
+	EstimatedCost *float64                      `json:"estimated_cost,omitzero"`
+	CostCurrency  string                        `json:"cost_currency,omitempty"`
+	CostStatus    string                        `json:"cost_status,omitempty"`
+	Days          []OverviewUsageDayPayload     `json:"days"`
+	AgentShare    []OverviewAgentSharePayload   `json:"agent_share"`
+	Profiles      []OverviewProfileUsagePayload `json:"profiles"`
+}
+
+// Page is a daemon API value.
+type Page struct {
+	Total      int64  `json:"total"`
+	Limit      int    `json:"limit"`
+	HasMore    bool   `json:"has_more"`
+	NextCursor string `json:"next_cursor"`
+}
+
+// Pagination is a daemon API value.
+type Pagination struct {
+	HasMore  bool `json:"has_more"`
+	PageSize int  `json:"page_size,omitempty"`
+}
+
+// ParentClosePolicy is a daemon API value.
+type ParentClosePolicy string
+
+// PatchComputerRequest is a daemon API value.
+type PatchComputerRequest struct {
+	Name    *string `json:"name,omitempty"`
+	Enabled *bool   `json:"enabled,omitempty"`
+	Weight  *int    `json:"load_balancing_weight,omitempty"`
+}
+
+// PatchLocalComputerRequest is a daemon API value.
+type PatchLocalComputerRequest struct {
+	RunAgents           *bool `json:"run_agents,omitempty"`
+	LoadBalancing       *bool `json:"load_balancing,omitempty"`
+	LoadBalancingWeight *int  `json:"load_balancing_weight,omitempty"`
+}
+
+// PatchLoopRequest is a daemon API value.
+type PatchLoopRequest struct {
+	ExpectedVersion *int                   `json:"expected_version,omitzero"`
+	Definition      LoopDefinitionDocument `json:"definition"`
+}
+
+// PatchOp is a daemon API value.
+type PatchOp struct {
+	Op    string          `json:"op"`
+	Path  string          `json:"path"`
+	Value json.RawMessage `json:"value,omitempty"`
 }

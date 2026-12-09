@@ -279,11 +279,11 @@ A spawn can also inherit the parent's permission grant, bind the child to its ow
 its first prompt with a reply watch in the same request.
 
 Safe-spawn children are recorded as `spawned` sessions with parent/root lineage, depth, role, TTL,
-and permission metadata. In the MVP, max depth is `1` and the default max children per parent is
-`5`. Parent-stop and TTL expiry cleanup release active task-run leases through the task service
-before stopping the child session.
+and permission metadata. Max depth is `1` and the default max children per parent is `5`.
+Parent-stop and TTL expiry cleanup release any active Loop execution lease before stopping the
+child session.
 
-Use [Safe Spawn](/docs/autonomy/safe-spawn) for command flags, constraints, and lifecycle
+Use [Safe Spawn](/docs/sessions/safe-spawn) for command flags, constraints, and lifecycle
 hooks.
 
 ## Edge cases
@@ -307,7 +307,7 @@ hooks.
 - [Agent Definitions](/docs/agents/definitions) shows how the launch inputs are declared.
 - [Providers](/docs/agents/providers) lists the built-in provider commands.
 - [Session Lifecycle](/docs/sessions/lifecycle) explains how the spawned process is wrapped by a durable CompozyOS session.
-- [Safe Spawn](/docs/autonomy/safe-spawn) covers agent-initiated child sessions.
+- [Safe Spawn](/docs/sessions/safe-spawn) covers agent-initiated child sessions.
 
 ### Cold npm adapter installs
 

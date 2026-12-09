@@ -4,9 +4,9 @@ area: LP
 title: Terminal Loop runs leave no live execution records
 persona: Ada
 journey: J-loop-terminal-recovery
-expected: Natural completion, forced cancellation, crash recovery, and retention-orphan repair leave no claimable task runs; task timelines expose loop_run_terminal, reconciled_run_terminal, or run_missing as structured reasons.
-entry_points: compozy daemon; compozy loop status <run-id>; compozy loop cancel <run-id>; compozy task timeline <task-id>; compozy task list --loop-run <run-id>; compozy config get loops.reconcile_interval -o json
-qa_status: pass
+expected: Natural completion, forced cancellation, crash recovery, and retention-orphan repair leave no claimable Loop executions; `compozy loop executions` and `compozy loop execution show` expose `loop_run_terminal`, `reconciled_run_terminal`, or `run_missing` as structured settlement reasons.
+entry_points: compozy daemon; `compozy loop status --run-id <run-id>`; `compozy loop cancel --run-id <run-id>`; `compozy loop executions --run-id <run-id>`; `compozy loop execution show --run-id <run-id> --execution <exec-id>`; `compozy config get loops.reconcile_interval -o json`
+qa_status: untested
 bug_ids: BUG-20260821-sessionless-lease-recovery; BUG-20260821-coordinator-lease-exhausted
 fix_status: fixed
 retest_status: pass
@@ -44,3 +44,5 @@ SQLite audit 2026-10-09: Populate retained output references in generations, Goa
 See [SQLite performance and contention evidence](../reports/2026-10-09-sqlite-performance.md)
 for exact verification and limits. These backend checks do not replace or promote the
 scenario's historical browser/provider verdict.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Loop settlement operates on `loop_executions` directly (no Task/coordinator records); inspect terminal settlement reasons via `compozy loop executions` and `compozy loop execution show`. Reset to `untested`.

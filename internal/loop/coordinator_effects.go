@@ -4,13 +4,12 @@ import (
 	"fmt"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func attachCoordinatorEffectIntents(
 	run Run,
 	resolved *ResolvedDefinition,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 ) error {
 	if resolved == nil || plan == nil {
 		return nil

@@ -58,6 +58,7 @@ export const dependencyReviewJob = makeDetailJob({
   schedule: { mode: "cron", expr: "0 8 * * 1" },
   scheduler: { job_id: "dependency-review", registered: false },
   next_run: null,
+  target_kind: "retired_target",
   enabled: false,
   task: {
     title: "Review dependency updates",

@@ -218,8 +218,8 @@ function rawSnapshotFrame(revision: number, migration?: Record<string, unknown>)
       windows: {
         "window:main": {
           id: "window:main",
-          app: "tasks",
-          route: { pathname: "/tasks", search: {} },
+          app: "loops",
+          route: { pathname: "/loops", search: {} },
           nav_stack: [],
           desktop_id: "desktop:main",
           tab_id: "tab:main",

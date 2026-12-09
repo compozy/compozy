@@ -211,19 +211,19 @@ func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) er
 	if err := s.checkMoveDescendants(ctx, info); err != nil {
 		return err
 	}
-	claimed, err := s.env.HasTaskClaim(ctx, info.ID)
-	if err != nil {
-		return err
-	}
-	if claimed {
-		return moveError("move_task_claim")
-	}
 	goal, err := s.env.HasActiveGoal(ctx, info)
 	if err != nil {
 		return err
 	}
 	if goal {
 		return moveError("move_goal_active")
+	}
+	active, err := s.env.HasActiveExecution(ctx, info.ID)
+	if err != nil {
+		return err
+	}
+	if active {
+		return moveError("move_task_claim")
 	}
 	return s.checkMoveCheckoutExclusive(ctx, info)
 }

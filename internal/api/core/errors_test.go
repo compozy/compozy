@@ -15,6 +15,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -22,7 +23,6 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
@@ -83,15 +83,15 @@ func TestRespondErrorCancellation(t *testing.T) {
 	}
 }
 
-func TestTaskErrorHelpers(t *testing.T) {
+func TestActorErrorHelpers(t *testing.T) {
 	t.Parallel()
 
-	wrapped := NewTaskValidationError(errors.New("bad input"))
-	if !errors.Is(wrapped, taskpkg.ErrValidation) {
-		t.Fatalf("NewTaskValidationError() = %v, want wrapped task validation sentinel", wrapped)
+	wrapped := NewActorValidationError(errors.New("bad input"))
+	if !errors.Is(wrapped, actorpkg.ErrValidation) {
+		t.Fatalf("NewActorValidationError() = %v, want wrapped actor validation sentinel", wrapped)
 	}
-	if got := NewTaskValidationError(nil); got != nil {
-		t.Fatalf("NewTaskValidationError(nil) = %v, want nil", got)
+	if got := NewActorValidationError(nil); got != nil {
+		t.Fatalf("NewActorValidationError(nil) = %v, want nil", got)
 	}
 
 	tests := []struct {
@@ -105,9 +105,8 @@ func TestTaskErrorHelpers(t *testing.T) {
 			err:  admission.ErrStarting,
 			want: http.StatusServiceUnavailable,
 		},
-		{name: "invalid scope", err: taskpkg.ErrInvalidScopeBinding, want: http.StatusBadRequest},
-		{name: "immutable field", err: taskpkg.ErrImmutableField, want: http.StatusBadRequest},
-		{name: "run missing", err: taskpkg.ErrTaskRunNotFound, want: http.StatusNotFound},
+		{name: "validation", err: actorpkg.ErrValidation, want: http.StatusBadRequest},
+		{name: "permission denied", err: actorpkg.ErrPermissionDenied, want: http.StatusForbidden},
 		{name: "session missing", err: session.ErrSessionNotFound, want: http.StatusNotFound},
 		{name: "os not exist", err: os.ErrNotExist, want: http.StatusNotFound},
 		{name: "workspace root missing", err: workspacepkg.ErrWorkspaceRootMissing, want: http.StatusGone},
@@ -116,21 +115,15 @@ func TestTaskErrorHelpers(t *testing.T) {
 			err:  workspacepkg.ErrWorkspaceResolverUnavailable,
 			want: http.StatusServiceUnavailable,
 		},
-		{name: "attach forbidden", err: taskpkg.ErrSessionAttachNotAllowed, want: http.StatusConflict},
-		{
-			name: "Should return conflict for a terminal command already in progress",
-			err:  taskpkg.ErrTerminalRunCommandInProgress,
-			want: http.StatusConflict,
-		},
-		{name: "workspace capacity full", err: taskpkg.ErrWorkspaceActiveRunCapReached, want: http.StatusConflict},
+		{name: "attach locked", err: store.ErrSessionAttachLocked, want: http.StatusConflict},
 		{name: "default", err: errors.New("boom"), want: http.StatusInternalServerError},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := StatusForTaskError(tt.err); got != tt.want {
-				t.Fatalf("StatusForTaskError(%v) = %d, want %d", tt.err, got, tt.want)
+			if got := StatusForActorError(tt.err); got != tt.want {
+				t.Fatalf("StatusForActorError(%v) = %d, want %d", tt.err, got, tt.want)
 			}
 		})
 	}

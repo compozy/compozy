@@ -68,15 +68,6 @@ const DOCK_ICON_GLYPHS = {
       />
     </DockGlyph>
   ),
-  tasks: (props: GlyphProps) => (
-    <DockGlyph {...props}>
-      <path
-        d="m3.5 6 1.6 1.6L8 4.7M3.5 13l1.6 1.6L8 11.7M10.5 6.5H17M10.5 13.5H17"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </DockGlyph>
-  ),
   loops: (props: GlyphProps) => (
     <DockGlyph {...props}>
       <path

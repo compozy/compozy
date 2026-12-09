@@ -44,7 +44,7 @@ func sessionInputQueueFromGenerated(row *sqlcgen.SessionInputQueue) (store.Sessi
 			ACPOptions:      runtimeOptions,
 		},
 		SessionGeneration:        row.SessionGeneration,
-		TaskRunID:                row.TaskRunID,
+		TaskRunID:                row.ExecutionID,
 		RunGeneration:            nullableInt64Pointer(row.RunGeneration),
 		AttemptCount:             int(row.AttemptCount),
 		FailureSummary:           row.FailureSummary,

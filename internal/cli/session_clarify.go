@@ -142,7 +142,7 @@ func sessionClarificationAnswerBundle(answer ClarificationAnswerRecord) outputBu
 		jsonValue: answer,
 		human: func() (string, error) {
 			return renderHumanSection("Session Question Answered", []keyValue{
-				{Label: taskOutcomeValue, Value: stringOrDash(answer.Outcome)},
+				{Label: cliOutcomeValue, Value: stringOrDash(answer.Outcome)},
 				{Label: "Request", Value: stringOrDash(answer.RequestID)},
 				{Label: "Choice", Value: clarificationHumanChoice(answer)},
 				{Label: "Text", Value: stringOrDash(answer.Text)},

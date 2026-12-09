@@ -77,9 +77,9 @@ func WithSessionCatalog(catalog core.SessionCatalog) Option {
 	return func(server *Server) { server.sessionCatalog = catalog }
 }
 
-// WithTaskService injects the daemon-owned task service.
-func WithTaskService(service core.TaskService) Option {
-	return func(server *Server) { server.tasks = service }
+// WithSchedulerService injects the daemon-owned Loop scheduler control service.
+func WithSchedulerService(service core.SchedulerService) Option {
+	return func(server *Server) { server.scheduler = service }
 }
 
 // WithDaemonDrainController injects daemon-global admission control.

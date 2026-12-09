@@ -1,7 +1,18 @@
 export { listGoalTurns } from "./goal-turns-api";
 export {
+  getLoopExecution,
+  listLoopExecutions,
+  listLoopExecutionsAggregate,
+  readLoopExecutionResult,
+  summarizeLoopExecutions,
+} from "./loop-executions-api";
+export {
+  bulkAmendLoopNodes,
+  bulkCancelLoopNodes,
+  bulkRequeueLoopNodes,
   cancelLoopNode,
   listLoopNodes,
+  listLoopNodesAggregate,
   pauseLoopNode,
   requeueLoopNode,
   resumeLoopNode,

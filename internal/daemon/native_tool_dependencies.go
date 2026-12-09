@@ -18,7 +18,6 @@ import (
 	sessionpkg "github.com/compozy/compozy/internal/session"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -86,10 +85,7 @@ type daemonNativeToolsDeps struct {
 	MarketplaceCatalog      core.MarketplaceCatalogService
 	Settings                func() core.SettingsService
 
-	Tasks            taskpkg.Manager
-	TaskDesignations core.TaskDesignationStore
-	TaskClaimHandoff taskClaimHandoffCoordinator
-	Roles            core.RolesStatusProvider
+	Roles core.RolesStatusProvider
 
 	Remote               core.RemoteHostService
 	Account              core.AccountService

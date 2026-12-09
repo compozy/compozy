@@ -162,8 +162,7 @@ var (
 		toolSurfaceToolsArtifactsMaxCountPath:                      ConfigValueInt,
 		toolSurfaceToolsClarifyTimeoutPath:                         ConfigValueDuration,
 	}, roleMutableConfigKinds, automationToolPathKinds(), loopAndGoalToolPathKinds(),
-		taskToolSurfaceMutableConfigKinds(), worktreeToolSurfaceMutableConfigKinds(),
-		sessionAttachmentsToolPathKinds())
+		worktreeToolSurfaceMutableConfigKinds(), sessionAttachmentsToolPathKinds())
 )
 
 // RedactedConfigMap converts config to the same redacted map shape used by operator-facing CLI output.
@@ -253,6 +252,19 @@ func ParseDottedConfigPath(raw string) ([]string, error) {
 		return nil, err
 	}
 	return parts, nil
+}
+
+// ClassifyToolConfigUnsetPath applies the agent-facing config unset policy, allowing
+// permanent removal of retired Task, Autonomy, and Coordinator config paths.
+func ClassifyToolConfigUnsetPath(path []string) (PathPolicy, error) {
+	clean, err := normalizeMutationPath(path)
+	if err != nil {
+		return PathPolicy{}, err
+	}
+	if IsRetiredConfigPath(clean) {
+		return PathPolicy{Segments: clean, Kind: ConfigValueScalar, Denial: ConfigPathAllowed}, nil
+	}
+	return ClassifyToolConfigPath(clean)
 }
 
 // ClassifyToolConfigPath applies the agent-facing mutable config policy.

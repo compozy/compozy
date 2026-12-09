@@ -5,13 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-
-	"github.com/compozy/compozy/internal/task"
 )
 
 func writeNodeControlMutation(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	mutation NodeControlMutation,
 ) error {
@@ -44,7 +42,7 @@ func writeNodeControlMutation(
 
 func claimCanceledNodeWaits(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	mutation NodeControlMutation,
 ) error {
@@ -93,7 +91,7 @@ func claimCanceledNodeWaits(
 
 func insertNewNodeControl(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	mutation NodeControlMutation,
 ) (sql.Result, error) {
@@ -129,7 +127,7 @@ func insertNewNodeControl(
 
 func updateExistingNodeControl(
 	ctx context.Context,
-	tx task.Tx,
+	tx Tx,
 	loopRunID string,
 	mutation NodeControlMutation,
 ) (sql.Result, error) {

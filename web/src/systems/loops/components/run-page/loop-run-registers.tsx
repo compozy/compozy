@@ -22,6 +22,7 @@ import type {
   LoopRunGeneration,
   LoopWatchEventsState,
 } from "../../types";
+import type { LoopExecutionTarget } from "./executions/loop-execution-sheet";
 import { LoopNodePanel } from "./inspect/loop-node-panel";
 import { LoopNodeRoster } from "./inspect/loop-node-roster";
 import { LoopRunDag } from "./inspect/loop-run-dag";
@@ -62,11 +63,10 @@ interface LoopRunRegistersProps {
   onSelectionChange: (selection: LoopNodeSelection | null) => void;
   /** Sessions retention has removed; only the open node's is ever known. */
   prunedSessionIds?: ReadonlySet<string>;
-  /**
-   * Renders the verb cluster for one node. The register resolves *which* node
-   * the selection means; the page owns what the daemon permits on it.
-   */
+  /** Renders the verb cluster for one node. */
   renderNodeActions?: (node: LoopNodeLifecycle) => ReactNode;
+  /** Opens the S5 execution detail sheet for a step. */
+  onOpenExecution?: (target: LoopExecutionTarget) => void;
   onCompareGeneration?: (generation: number) => void;
   onForkGeneration?: (generation: number) => void;
   /** Controlled lane when a sibling surface, such as About, can open Inspect. */
@@ -118,6 +118,7 @@ export function LoopRunRegisters({
   onSelectionChange,
   prunedSessionIds,
   renderNodeActions,
+  onOpenExecution,
   onCompareGeneration,
   onForkGeneration,
   lane: controlledLane,
@@ -243,6 +244,7 @@ export function LoopRunRegisters({
         <LoopRunEventsLane read={inspectEventsRead(events, registers.beats)} />
       ) : null}
       <LoopRunSelectedNodePanel
+        onOpenExecution={onOpenExecution}
         panel={lane === "events" ? null : panel}
         verbTarget={verbTarget}
         renderNodeActions={renderNodeActions}
@@ -322,18 +324,21 @@ function LoopRunSelectedNodePanel({
   panel,
   verbTarget,
   renderNodeActions,
+  onOpenExecution,
   className,
   ...props
 }: ComponentProps<"div"> & {
   panel: ReturnType<typeof selectNodePanel>;
   verbTarget: ReturnType<typeof resolveNodeVerbTarget>;
   renderNodeActions?: LoopRunRegistersProps["renderNodeActions"];
+  onOpenExecution?: LoopRunRegistersProps["onOpenExecution"];
 }) {
   if (!panel) return null;
   return (
     <div className={cn("border-t border-line-soft p-4", className)} {...props}>
       <LoopNodePanel
         actions={verbTarget && renderNodeActions ? renderNodeActions(verbTarget) : undefined}
+        onOpenExecution={onOpenExecution}
         panel={panel}
       />
     </div>

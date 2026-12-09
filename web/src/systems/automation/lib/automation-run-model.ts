@@ -24,7 +24,7 @@ import {
   type AutomationSkipReason,
 } from "./automation-formatters";
 import { isAutomationTrigger, type AutomationEntity } from "./automation-entity";
-import { automationDoesOf } from "./automation-sentence";
+import { isRetiredAutomationTarget } from "./automation-sentence";
 import { projectAutomationTarget } from "./automation-target";
 import type { AutomationRun } from "../types";
 
@@ -37,9 +37,9 @@ export interface AutomationRunMeta {
 }
 
 export interface AutomationRunLink {
-  kind: "session" | "loop-run" | "task";
+  kind: "session" | "loop-run";
   id: string;
-  label: "Open session" | "Open loop run" | "Open task";
+  label: "Open session" | "Open loop run";
   workspaceId?: string;
 }
 
@@ -99,14 +99,14 @@ function isManualRun(run: AutomationRun): boolean {
 }
 
 function targetName(entity: AutomationEntity): string {
-  if (automationDoesOf(entity) === "task") return "The task";
+  if (isRetiredAutomationTarget(entity)) return "The retired task target";
   const target = projectAutomationTarget(entity);
   return target.kind === "loop" ? target.loopName : target.agentName;
 }
 
 function produced(run: AutomationRun): AutomationRunMeta & { icon: AutomationRunIcon } {
   if (run.loop_run_id) return { icon: "loop", text: "Loop run", monoId: run.loop_run_id };
-  if (run.task_id) return { icon: "task", text: "Task", monoId: run.task_id };
+  if (run.task_id) return { icon: "task", text: "Archived task", monoId: run.task_id };
   if (run.session_id) return { icon: "session", text: "Session", monoId: run.session_id };
   return { icon: "clock", text: "Accepted · not started yet", monoId: null };
 }
@@ -141,7 +141,6 @@ function runLink(
       ...(loopWorkspaceId ? { workspaceId: loopWorkspaceId } : {}),
     };
   }
-  if (run.task_id) return { kind: "task", id: run.task_id, label: "Open task" };
   if (run.session_id) return { kind: "session", id: run.session_id, label: "Open session" };
   return null;
 }
@@ -193,12 +192,14 @@ function drawerLines(
       return summary(
         run.loop_run_id
           ? `${byHand}${name} finished. Open the loop run for the attempt ledger.`
-          : `${byHand}${name} finished. Open the session to read the summary.`
+          : run.task_id || isRetiredAutomationTarget(entity)
+            ? `${byHand}Finished a historical task run. Past run details stay readable here.`
+            : `${byHand}${name} finished. Open the session to read the summary.`
       );
     case "delegated":
       return summary(
-        run.task_id || automationDoesOf(entity) === "task"
-          ? `${byHand}Created a task. The task owns the rest of the run.`
+        run.task_id || isRetiredAutomationTarget(entity)
+          ? `${byHand}Created a historical task record. Past run details stay readable here.`
           : `${byHand}Handed to ${name}. The Loop owns the rest of the run.`
       );
     case "running":

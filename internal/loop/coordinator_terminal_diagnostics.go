@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const maxTerminalMessageDependencies = 8
@@ -16,8 +15,8 @@ func noReadyNodesTerminal(
 	graph dsl.Graph,
 	topology controlTopology,
 	outputs []GenerationOutput,
-) *task.CoordinatorTerminal {
-	terminal := &task.CoordinatorTerminal{
+) *CoordinatorTerminal {
+	terminal := &CoordinatorTerminal{
 		Status:     string(StatusFailed),
 		Cause:      string(TransitionCauseContract),
 		ReasonCode: noReadyNodesReasonCode,

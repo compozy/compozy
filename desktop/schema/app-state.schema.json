@@ -39,6 +39,9 @@
                         "update_lock_held",
                         "quiesce_failed",
                         "migration_recovery_required",
+                        "database_upgrade_disk_space",
+                        "database_in_use",
+                        "database_upgrade_failed",
                         "config_invalid",
                         "not_owned",
                         "desktop_control_failed",
@@ -46,7 +49,10 @@
                     ]
                 },
                 "safe_message": { "type": "string", "minLength": 1, "maxLength": 512 },
-                "log_path": { "type": "string", "minLength": 1 }
+                "log_path": { "type": "string", "minLength": 1 },
+                "required_bytes": { "type": "integer", "minimum": 0 },
+                "path": { "type": "string", "minLength": 1 },
+                "step": { "type": "string", "minLength": 1 }
             },
             "additionalProperties": false
         },
@@ -68,13 +74,17 @@
                         "update_lock_held",
                         "quiesce_failed",
                         "migration_recovery_required",
+                        "database_upgrade_disk_space",
+                        "database_in_use",
+                        "database_upgrade_failed",
                         "config_invalid",
                         "not_owned",
                         "desktop_control_failed",
                         "boot_window_failed"
                     ]
                 },
-                "safe_message": { "type": "string", "minLength": 1, "maxLength": 512 }
+                "safe_message": { "type": "string", "minLength": 1, "maxLength": 512 },
+                "step": { "type": "string", "minLength": 1 }
             },
             "additionalProperties": false
         },

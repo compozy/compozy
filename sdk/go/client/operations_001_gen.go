@@ -289,30 +289,6 @@ func (c *Client) AddSessionWorkLink(ctx context.Context, params AddSessionWorkLi
 	return &out, nil
 }
 
-// AddTaskDependencyParams carries the path, query, and header parameters.
-type AddTaskDependencyParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// AddTaskDependency Add one task dependency
-func (c *Client) AddTaskDependency(ctx context.Context, params AddTaskDependencyParams, body AddTaskDependencyRequest) (*TaskDetailResponse, error) {
-	path := "/api/tasks/{id}/dependencies"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskDetailResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // AdmitCmdPaletteViewSessionEventParams carries the path, query, and header parameters.
 type AdmitCmdPaletteViewSessionEventParams struct {
 	Session             string `url:"session"`
@@ -438,6 +414,34 @@ func (c *Client) AnswerComputerSetup(ctx context.Context, params AnswerComputerS
 type AnswerSessionClarificationParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
+	RequestID   string  `url:"request_id"`
+	Profile     *string `url:"profile"`
+}
+
+// AnswerSessionClarification Answer a live session clarification
+func (c *Client) AnswerSessionClarification(ctx context.Context, params AnswerSessionClarificationParams, body ClarificationAnswerRequest) (*ClarifyAnswer, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ClarifyAnswer
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AnswerTerminalInputRequestParams carries the path, query, and header parameters.
+type AnswerTerminalInputRequestParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
 	RequestID   string  `url:"request_id"`
 	Profile     *string `url:"profile"`
 }

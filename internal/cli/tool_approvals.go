@@ -240,7 +240,7 @@ func toolApprovalGrantSetBundle(grant ToolApprovalGrantRecord) outputBundle {
 			return renderToonObject(
 				"tool_approval_grant",
 				[]string{
-					"id", taskWorkspaceIDKey, "tool_id", loopDecisionKey, cliOutputScopeKey, installAgentNameKey,
+					"id", cliWorkspaceIDKey, "tool_id", loopDecisionKey, cliOutputScopeKey, installAgentNameKey,
 				},
 				[]string{
 					grant.ID,
@@ -271,7 +271,7 @@ func toolApprovalGrantRevokeBundle(workspaceID string, id string) outputBundle {
 		toon: func() (string, error) {
 			return renderToonObject(
 				"tool_approval_grant_revoked",
-				[]string{"revoked_id", taskWorkspaceIDKey},
+				[]string{"revoked_id", cliWorkspaceIDKey},
 				[]string{id, workspaceID},
 			), nil
 		},

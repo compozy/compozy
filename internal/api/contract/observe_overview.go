@@ -7,15 +7,27 @@ const ObserveOverviewSchemaVersion = "observe-overview/v1"
 
 // ObserveOverviewPayload is the home overview read model (global by default; optional workspace scope).
 type ObserveOverviewPayload struct {
-	SchemaVersion string                        `json:"schema_version"`
-	GeneratedAt   time.Time                     `json:"generated_at"`
-	Attention     OverviewAttentionPayload      `json:"attention"`
-	Today         OverviewTodayPayload          `json:"today"`
-	Outcomes      OverviewOutcomesPayload       `json:"outcomes"`
-	Usage         OverviewUsagePayload          `json:"usage"`
-	Pulse         OverviewPulsePayload          `json:"pulse"`
-	System        OverviewSystemPayload         `json:"system"`
-	Freshness     TaskDashboardFreshnessPayload `json:"freshness"`
+	SchemaVersion  string                      `json:"schema_version"`
+	GeneratedAt    time.Time                   `json:"generated_at"`
+	Attention      OverviewAttentionPayload    `json:"attention"`
+	Today          OverviewTodayPayload        `json:"today"`
+	Outcomes       OverviewOutcomesPayload     `json:"outcomes"`
+	Usage          OverviewUsagePayload        `json:"usage"`
+	Pulse          OverviewPulsePayload        `json:"pulse"`
+	System         OverviewSystemPayload       `json:"system"`
+	Freshness      OverviewFreshnessPayload    `json:"freshness"`
+	SchedulerPause SchedulerPauseHealthPayload `json:"scheduler_pause"`
+}
+
+// OverviewFreshnessPayload exposes recency and stale-warning state for an overview snapshot.
+type OverviewFreshnessPayload struct {
+	ObservedAt       time.Time `json:"observed_at"`
+	LatestActivityAt time.Time `json:"latest_activity_at"`
+	AgeMilli         int64     `json:"age_ms"`
+	StaleAfterMilli  int64     `json:"stale_after_ms"`
+	HasLiveWork      bool      `json:"has_live_work"`
+	Status           string    `json:"status"`
+	Stale            bool      `json:"stale"`
 }
 
 // OverviewAttentionPayload lists everything currently waiting on the user.
@@ -32,8 +44,8 @@ type OverviewAttentionItemPayload struct {
 	Kind           string `json:"kind"`
 	Title          string `json:"title"`
 	Detail         string `json:"detail,omitempty"`
-	TaskID         string `json:"task_id,omitempty"`
-	RunID          string `json:"run_id,omitempty"`
+	LoopRunID      string `json:"loop_run_id,omitempty"`
+	ExecutionID    string `json:"execution_id,omitempty"`
 	SessionID      string `json:"session_id,omitempty"`
 	// WorkspaceID owns the item; empty is the User scope. Home opens the item bound to it.
 	WorkspaceID string    `json:"workspace_id"`
@@ -43,9 +55,9 @@ type OverviewAttentionItemPayload struct {
 
 // OverviewTodayPayload summarizes today's terminal work.
 type OverviewTodayPayload struct {
-	RunsCompleted int `json:"runs_completed"`
-	RunsFailed    int `json:"runs_failed"`
-	TasksClosed   int `json:"tasks_closed"`
+	RunsCompleted    int `json:"runs_completed"`
+	RunsFailed       int `json:"runs_failed"`
+	SessionsFinished int `json:"sessions_finished"`
 }
 
 // OverviewOutcomesPayload summarizes terminal run outcomes for the fixed window.

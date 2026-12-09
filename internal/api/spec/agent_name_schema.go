@@ -2,6 +2,7 @@ package spec
 
 import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
@@ -62,6 +63,14 @@ func customizeCreateSessionRequestSchema(schema *openapi3.Schema) {
 
 func customizeWorkspaceAgentNameSchema(schema *openapi3.Schema) {
 	setAgentNameSchema(schema, "default_agent", compozyconfig.OptionalAgentNamePattern)
+}
+
+func customizeUserScopeInputSchema(schema *openapi3.Schema) {
+	if schema == nil || schema.Properties["scope"] == nil || schema.Properties["scope"].Value == nil {
+		return
+	}
+	scope := schema.Properties["scope"].Value
+	scope.Enum = append(scope.Enum, "user", workspaceaccess.UserSelector)
 }
 
 func customizeJobAgentNameSchema(schema *openapi3.Schema) {

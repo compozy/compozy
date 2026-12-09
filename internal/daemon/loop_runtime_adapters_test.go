@@ -193,8 +193,8 @@ func TestLoopActionSessionBinderShouldApplyPolicyGate(t *testing.T) {
 		t.Parallel()
 
 		allowedTools := []string{
-			string(toolspkg.ToolIDTaskRead),
-			string(toolspkg.ToolIDTaskUpdate),
+			string(toolspkg.ToolIDLoopStatus),
+			string(toolspkg.ToolIDLoopRun),
 		}
 		resolved := loopActionBinderWorkspace(t, []compozyconfig.AgentDef{{
 			Name:        "task-worker",
@@ -256,11 +256,15 @@ func TestLoopActionSessionBinderShouldApplyPolicyGate(t *testing.T) {
 				createCall.ProvenanceParentSessionID,
 			)
 		}
-		if !slices.Equal(createCall.AllowedToolsOverride, allowedTools) {
+		wantAllowed := []string{
+			string(toolspkg.ToolIDLoopRun),
+			string(toolspkg.ToolIDLoopStatus),
+		}
+		if !slices.Equal(createCall.AllowedToolsOverride, wantAllowed) {
 			t.Fatalf(
 				"CreateOpts.AllowedToolsOverride = %#v, want %#v",
 				createCall.AllowedToolsOverride,
-				allowedTools,
+				wantAllowed,
 			)
 		}
 		wantDenied := loopActionTerminalTools()
@@ -269,12 +273,6 @@ func TestLoopActionSessionBinderShouldApplyPolicyGate(t *testing.T) {
 				"CreateOpts.DeniedToolsOverride = %#v, want %#v",
 				createCall.DeniedToolsOverride,
 				wantDenied,
-			)
-		}
-		if slices.Contains(createCall.DeniedToolsOverride, toolspkg.ToolIDTaskRunHeartbeat.String()) {
-			t.Fatalf(
-				"CreateOpts.DeniedToolsOverride = %#v, heartbeat must remain available",
-				createCall.DeniedToolsOverride,
 			)
 		}
 		if createCall.Provider != "codex" || createCall.Model != "gpt-5.6-terra" ||
@@ -530,8 +528,8 @@ func TestLoopActionSessionBinderShouldApplyPolicyGate(t *testing.T) {
 	t.Run("Should propagate allowed-tools widening failures without a session binding", func(t *testing.T) {
 		t.Parallel()
 
-		readTool := string(toolspkg.ToolIDTaskRead)
-		updateTool := string(toolspkg.ToolIDTaskUpdate)
+		readTool := string(toolspkg.ToolIDLoopStatus)
+		updateTool := string(toolspkg.ToolIDLoopRun)
 		resolved := loopActionBinderWorkspace(t, []compozyconfig.AgentDef{{
 			Name:     "task-worker",
 			Provider: "mock",
@@ -2164,7 +2162,7 @@ func loopJudgeWorkSourcesForTest(
 		}
 	})
 	return sessionWorkSources{
-		state: &bootState{registry: registry, tasks: &taskRuntime{loopJudges: runner}}, manager: manager,
+		state: &bootState{registry: registry, loops: &loopRuntime{judges: runner}}, manager: manager,
 	}
 }
 
@@ -2781,7 +2779,7 @@ func TestSessionLoopWorkFreshness(t *testing.T) {
 		if signal = sessionLoopWorkSignal(
 			work,
 		); !signal.ValidUntil.Equal(
-			deadline.Add(2 * defaultMechanicalSchedulerInterval),
+			deadline.Add(2 * defaultLoopMaintenanceInterval),
 		) {
 			t.Fatalf("wait freshness = %#v", signal)
 		}

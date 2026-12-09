@@ -19,7 +19,6 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	globalseed "github.com/compozy/compozy/internal/testutil/storeseed/global"
 	"github.com/compozy/compozy/internal/vault"
@@ -66,7 +65,7 @@ func TestCloneAutomationModels(t *testing.T) {
 		job := Job{
 			Schedule: &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1h"},
 			Task: &JobTaskConfig{
-				Owner: &taskpkg.Ownership{Kind: taskpkg.OwnerKindPool, Ref: "triage"},
+				Title: "Legacy",
 			},
 			LoopTarget: &LoopTarget{
 				Inputs:       map[string]any{"nested": map[string]any{"value": "original"}},
@@ -76,7 +75,7 @@ func TestCloneAutomationModels(t *testing.T) {
 
 		cloned := CloneJob(job)
 		cloned.Schedule.Interval = "2h"
-		cloned.Task.Owner.Ref = "review"
+		cloned.Task.Title = "Changed"
 		clonedNested, ok := cloned.LoopTarget.Inputs["nested"].(map[string]any)
 		if !ok {
 			t.Fatalf(
@@ -94,7 +93,7 @@ func TestCloneAutomationModels(t *testing.T) {
 			)
 		}
 
-		if job.Schedule.Interval != "1h" || job.Task.Owner.Ref != "triage" ||
+		if job.Schedule.Interval != "1h" || job.Task.Title != "Legacy" ||
 			sourceNested["value"] != "original" ||
 			job.LoopTarget.InputMapping["topic"] != "input.topic" {
 			t.Fatalf("CloneJob() mutated source job: %#v", job)
@@ -718,47 +717,6 @@ func TestManagerObserversAndRunsRouteTriggerEvents(t *testing.T) {
 	if got, want := len(runs), 4; got != want {
 		t.Fatalf("len(runs) = %d, want %d", got, want)
 	}
-}
-
-func TestManagerSessionTaskActorLifecycle(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should record, load, and delete a session task actor", func(t *testing.T) {
-		t.Parallel()
-
-		h := newManagerHarness(t)
-		manager := h.newManager(t, compozyconfig.AutomationConfig{
-			Enabled:           true,
-			Timezone:          DefaultTimezone,
-			MaxConcurrentJobs: DefaultMaxConcurrentJobs,
-			DefaultFireLimit:  DefaultFireLimitConfig(),
-		})
-
-		actor, err := taskpkg.DeriveAutomationLinkedAgentSessionActorContext(
-			"sess-actor-1",
-			"ws-1",
-			"run:run-1",
-		)
-		if err != nil {
-			t.Fatalf("DeriveAutomationLinkedAgentSessionActorContext() error = %v", err)
-		}
-		if err := manager.RecordAutomationSessionTaskActor("sess-actor-1", actor); err != nil {
-			t.Fatalf("RecordAutomationSessionTaskActor() error = %v", err)
-		}
-
-		loaded, err := manager.TaskActorContextForSession("sess-actor-1")
-		if err != nil {
-			t.Fatalf("TaskActorContextForSession() error = %v", err)
-		}
-		if loaded != actor {
-			t.Fatalf("TaskActorContextForSession() = %#v, want %#v", loaded, actor)
-		}
-
-		manager.DeleteAutomationSessionTaskActor("sess-actor-1")
-		if _, err := manager.TaskActorContextForSession("sess-actor-1"); !errors.Is(err, ErrSessionTaskActorNotFound) {
-			t.Fatalf("TaskActorContextForSession(after delete) error = %v, want ErrSessionTaskActorNotFound", err)
-		}
-	})
 }
 
 func TestManagerDisabledWebhookReturnsDistinctRejection(t *testing.T) {

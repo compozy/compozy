@@ -3,9 +3,9 @@ package core
 import (
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	settingspkg "github.com/compozy/compozy/internal/settings"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -42,7 +42,7 @@ func parseMarketplaceCatalogScope(rawScope, rawWorkspaceID, rawProfileName strin
 	return marketplaceReadScope{scope: settingspkg.ScopeUser}, nil
 }
 
-func (h *BaseHandlers) marketplaceCatalogReadActor(c *gin.Context, action string) (*taskpkg.ActorContext, bool) {
+func (h *BaseHandlers) marketplaceCatalogReadActor(c *gin.Context, action string) (*actorpkg.Context, bool) {
 	scope, err := parseMarketplaceCatalogScope(c.Query("scope"), c.Query("workspace_id"), c.Query("profile"))
 	if err != nil {
 		h.respondMarketplaceError(c, err)

@@ -1,4 +1,6 @@
 import { useLoopRunOwner } from "./use-loop-run-owner";
+import { loopDefinitionProfile } from "./use-loops";
+import { useProfileReadScope } from "@/systems/profiles";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -113,8 +115,10 @@ function invalidateLoopRunQueries(queryClient: QueryClient, workspaceId: string,
 
 export function useCreateLoop() {
   const queryClient = useQueryClient();
+  const scope = loopDefinitionProfile(useProfileReadScope());
   return useMutation({
-    mutationFn: ({ workspaceId, data }: CreateLoopParams) => createLoop(workspaceId, data),
+    mutationFn: ({ workspaceId, data }: CreateLoopParams) =>
+      createLoop(workspaceId, data, undefined, scope),
     onSettled: (result, _error, { workspaceId, data }) =>
       invalidateLoopDefinitionQueries(
         queryClient,
@@ -126,9 +130,10 @@ export function useCreateLoop() {
 
 export function usePatchLoop() {
   const queryClient = useQueryClient();
+  const scope = loopDefinitionProfile(useProfileReadScope());
   return useMutation({
     mutationFn: ({ workspaceId, name, data }: PatchLoopParams) =>
-      patchLoop(workspaceId, name, data),
+      patchLoop(workspaceId, name, data, undefined, scope),
     onSettled: (_result, _error, { workspaceId, name }) =>
       invalidateLoopDefinitionQueries(queryClient, workspaceId, name),
   });
@@ -136,8 +141,10 @@ export function usePatchLoop() {
 
 export function useDeleteLoop() {
   const queryClient = useQueryClient();
+  const scope = loopDefinitionProfile(useProfileReadScope());
   return useMutation({
-    mutationFn: ({ workspaceId, name }: LoopNameParams) => deleteLoop(workspaceId, name),
+    mutationFn: ({ workspaceId, name }: LoopNameParams) =>
+      deleteLoop(workspaceId, name, undefined, scope),
     onSuccess: (_result, { workspaceId, name }) => {
       queryClient.removeQueries({ queryKey: loopsKeys.detail(workspaceId, name) });
       queryClient.removeQueries({ queryKey: loopsKeys.config(workspaceId, name) });
@@ -153,9 +160,10 @@ export function useDeleteLoop() {
 }
 
 export function useValidateLoop() {
+  const scope = loopDefinitionProfile(useProfileReadScope());
   return useMutation({
     mutationFn: ({ workspaceId, name, data }: ValidateLoopParams) =>
-      validateLoop(workspaceId, name, data),
+      validateLoop(workspaceId, name, data, undefined, scope),
   });
 }
 
@@ -176,9 +184,10 @@ export function useRunLoop() {
 
 export function usePutLoopConfig() {
   const queryClient = useQueryClient();
+  const scope = loopDefinitionProfile(useProfileReadScope());
   return useMutation({
     mutationFn: ({ workspaceId, name, data }: PutLoopConfigParams) =>
-      putLoopConfig(workspaceId, name, data),
+      putLoopConfig(workspaceId, name, data, undefined, scope),
     onSettled: (_result, _error, { workspaceId, name }) =>
       queryClient.invalidateQueries({ queryKey: loopsKeys.config(workspaceId, name) }),
   });
@@ -186,9 +195,10 @@ export function usePutLoopConfig() {
 
 export function usePutLoopAnnotations() {
   const queryClient = useQueryClient();
+  const scope = loopDefinitionProfile(useProfileReadScope());
   return useMutation({
     mutationFn: ({ workspaceId, name, data }: PutLoopAnnotationsParams) =>
-      putLoopAnnotations(workspaceId, name, data),
+      putLoopAnnotations(workspaceId, name, data, undefined, scope),
     onSettled: (_result, _error, { workspaceId, name }) =>
       queryClient.invalidateQueries({ queryKey: loopsKeys.annotations(workspaceId, name) }),
   });

@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/marketplace"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -63,7 +63,7 @@ func (n *daemonNativeTools) marketplaceSearchPage(
 	if err != nil {
 		return contract.MarketplaceListResponse{}, marketplaceNativeError(req.ToolID, err)
 	}
-	var actor *taskpkg.ActorContext
+	var actor *actorpkg.Context
 	if workspaceID != "" || profileName != "" {
 		resolvedActor, actorErr := nativeExtensionScopedActorContext(scope, req)
 		if actorErr != nil {
@@ -176,7 +176,7 @@ func marketplaceNativeError(id toolspkg.ToolID, err error) error {
 			err.Error(),
 			fmt.Errorf("%w: %w", toolspkg.ErrToolUnavailable, err),
 		)
-	case errors.Is(err, taskpkg.ErrPermissionDenied):
+	case errors.Is(err, actorpkg.ErrPermissionDenied):
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeDenied,
 			id,

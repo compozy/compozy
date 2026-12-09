@@ -11,6 +11,10 @@ import (
 // ErrMigrationPlanInvalid reports embedded migrations this binary cannot verify or compile.
 var ErrMigrationPlanInvalid = errors.New("store: embedded migration plan is invalid")
 
+// ErrUnknownDatabaseVersion reports an existing SQLite database containing user tables without
+// recorded version history for the requested migration stream.
+var ErrUnknownDatabaseVersion = errors.New("store: existing database has unknown schema version")
+
 // MigrationPlanSummary describes what Apply would do for one stream without doing it.
 type MigrationPlanSummary struct {
 	Stream string
@@ -51,6 +55,9 @@ func PlanMigrationsAtPath(
 		return summary, fmt.Errorf("store: stat sqlite database %q before migration plan: %w", path, err)
 	}
 	summary.DatabaseExists = true
+	if info.Size() == 0 {
+		return summary, nil
+	}
 	if err := validateSQLiteDatabaseHeader(path, info.Size()); err != nil {
 		return summary, err
 	}
@@ -67,7 +74,39 @@ func PlanMigrationsAtPath(
 	if err != nil {
 		return summary, err
 	}
+	if inspection.status.Version == 0 {
+		hasTables, tableErr := migrationHasForeignSchemaObjects(ctx, db, stream.VersionTable)
+		if tableErr != nil {
+			return summary, tableErr
+		}
+		if hasTables {
+			return summary, fmt.Errorf(
+				"%w: %s contains tables without %s migration history",
+				ErrUnknownDatabaseVersion,
+				path,
+				stream.VersionTable,
+			)
+		}
+	}
 	summary.Version = inspection.status.Version
 	summary.Pending = max(directory.migrationCount-inspection.status.AppliedCount, 0)
 	return summary, nil
+}
+
+func migrationHasForeignSchemaObjects(ctx context.Context, db *sql.DB, versionTable string) (bool, error) {
+	var exists int
+	err := db.QueryRowContext(
+		ctx,
+		`SELECT EXISTS(
+			SELECT 1 FROM sqlite_master
+			WHERE type IN ('table', 'view')
+			  AND name NOT LIKE 'sqlite_%'
+			  AND name <> ?
+		)`,
+		versionTable,
+	).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("store: inspect existing database tables: %w", err)
+	}
+	return exists == 1, nil
 }

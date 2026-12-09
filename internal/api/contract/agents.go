@@ -3,20 +3,9 @@ package contract
 import (
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
-)
-
-// CoordinatorConfigSource identifies where a coordinator config read model came from.
-type CoordinatorConfigSource string
-
-const (
-	// CoordinatorConfigSourceWorkspace identifies a workspace override.
-	CoordinatorConfigSourceWorkspace CoordinatorConfigSource = "workspace"
-	// CoordinatorConfigSourceGlobal identifies global config.
-	CoordinatorConfigSourceGlobal CoordinatorConfigSource = "global"
-	// CoordinatorConfigSourceDefault identifies bundled defaults or agent fallback.
-	CoordinatorConfigSourceDefault CoordinatorConfigSource = "default"
 )
 
 // AgentIdentityPayload describes the daemon-authenticated caller identity.
@@ -94,47 +83,77 @@ type AgentCapabilityPayload struct {
 // fields describe the calling session's own effective budget for governed children;
 // GovernedSpawnDepth is the depth compared to MaxSpawnDepth, not lineage spawn_depth.
 type AgentLimitsPayload struct {
-	MaxChildren           int    `json:"max_children"`
-	MaxSpawnDepth         int    `json:"max_spawn_depth"`
-	MaxActivePerWorkspace int    `json:"max_active_per_workspace,omitempty"`
-	GovernedSpawnDepth    int    `json:"governed_spawn_depth"`
-	CanSpawnChildren      bool   `json:"can_spawn_children"`
-	SpawnBlockedReason    string `json:"spawn_blocked_reason,omitempty"`
-	MaxActiveTaskLeases   int    `json:"max_active_task_leases"`
-	ContextSectionLimit   int    `json:"context_section_limit"`
+	MaxChildren              int    `json:"max_children"`
+	MaxSpawnDepth            int    `json:"max_spawn_depth"`
+	MaxActivePerWorkspace    int    `json:"max_active_per_workspace,omitempty"`
+	GovernedSpawnDepth       int    `json:"governed_spawn_depth"`
+	CanSpawnChildren         bool   `json:"can_spawn_children"`
+	SpawnBlockedReason       string `json:"spawn_blocked_reason,omitempty"`
+	MaxActiveExecutionLeases int    `json:"max_active_execution_leases"`
+	ContextSectionLimit      int    `json:"context_section_limit"`
 }
 
-// CoordinatorConfigPayload is the safe coordinator config read model.
-type CoordinatorConfigPayload struct {
-	Enabled                       bool                    `json:"enabled"`
-	AgentName                     string                  `json:"agent_name"`
-	Provider                      string                  `json:"provider,omitempty"`
-	Model                         string                  `json:"model,omitempty"`
-	DefaultTTLSeconds             int64                   `json:"default_ttl_seconds"`
-	MaxChildren                   int                     `json:"max_children"`
-	MaxActiveSessionsPerWorkspace int                     `json:"max_active_sessions_per_workspace"`
-	Source                        CoordinatorConfigSource `json:"source"`
-	WorkspaceID                   string                  `json:"workspace_id,omitempty"`
+// ExecutionLeaseSummaryPayload is the safe read projection for Loop execution lease state.
+type ExecutionLeaseSummaryPayload struct {
+	ExecutionID    string           `json:"execution_id"`
+	LoopRunID      string           `json:"loop_run_id"`
+	LoopName       string           `json:"loop_name,omitempty"`
+	Kind           execution.Kind   `json:"kind"`
+	Generation     *int64           `json:"generation,omitempty"`
+	NodeID         string           `json:"node_id,omitempty"`
+	ItemIndex      *int64           `json:"item_index,omitempty"`
+	Attempt        int64            `json:"attempt"`
+	MaxAttempts    int64            `json:"max_attempts,omitempty"`
+	Status         execution.Status `json:"status"`
+	SessionID      string           `json:"session_id,omitempty"`
+	WorktreeID     string           `json:"worktree_id,omitempty"`
+	ClaimedBy      *actor.Identity  `json:"claimed_by,omitempty"`
+	ClaimTokenHash string           `json:"claim_token_hash,omitempty"`
+	LeaseUntil     *time.Time       `json:"lease_until,omitempty"`
+	HeartbeatAt    *time.Time       `json:"heartbeat_at,omitempty"`
 }
 
-// TaskRunLeaseSummaryPayload is the safe read projection for task-run lease state.
-type TaskRunLeaseSummaryPayload struct {
-	TaskID         string                 `json:"task_id"`
-	RunID          string                 `json:"run_id"`
-	Status         taskpkg.RunStatus      `json:"status"`
-	SessionID      string                 `json:"session_id,omitempty"`
-	ClaimedBy      *taskpkg.ActorIdentity `json:"claimed_by,omitempty"`
-	ClaimTokenHash string                 `json:"claim_token_hash,omitempty"`
-	LeaseUntil     *time.Time             `json:"lease_until,omitempty"`
-	HeartbeatAt    *time.Time             `json:"heartbeat_at,omitempty"`
+// ExecutionContextLimitsPayload reports bounded context budget limits for Loop executions.
+type ExecutionContextLimitsPayload struct {
+	MaxRuntimeSeconds int64 `json:"max_runtime_seconds"`
+	SummaryMaxBytes   int   `json:"summary_max_bytes"`
+	ContextMaxBytes   int   `json:"context_max_bytes"`
 }
 
-// AgentTaskContextPayload is the bounded active-task section in `/agent/context`.
-type AgentTaskContextPayload struct {
-	Available bool                        `json:"available"`
-	Task      *TaskReferencePayload       `json:"task,omitzero"`
-	Lease     *TaskRunLeaseSummaryPayload `json:"lease,omitzero"`
-	Bundle    *taskpkg.ContextBundle      `json:"bundle,omitzero"`
+// ExecutionAttemptSummaryPayload summarizes one Loop execution attempt for agent context.
+type ExecutionAttemptSummaryPayload struct {
+	ID            string           `json:"id"`
+	Kind          execution.Kind   `json:"kind"`
+	Status        execution.Status `json:"status"`
+	Attempt       int64            `json:"attempt"`
+	RecoveryCount int64            `json:"recovery_count"`
+	MaxAttempts   int64            `json:"max_attempts,omitempty"`
+	SessionID     string           `json:"session_id,omitempty"`
+	WorktreeID    string           `json:"worktree_id,omitempty"`
+	QueuedAt      time.Time        `json:"queued_at"`
+	StartedAt     *time.Time       `json:"started_at,omitempty"`
+	EndedAt       *time.Time       `json:"ended_at,omitempty"`
+	Error         string           `json:"error,omitempty"`
+}
+
+// AgentLoopExecutionContextPayload is the bounded active Loop execution section in `/agent/context`.
+type AgentLoopExecutionContextPayload struct {
+	Available     bool                             `json:"available"`
+	ExecutionID   string                           `json:"execution_id,omitempty"`
+	LoopRunID     string                           `json:"loop_run_id,omitempty"`
+	LoopName      string                           `json:"loop_name,omitempty"`
+	Kind          execution.Kind                   `json:"kind,omitempty"`
+	Generation    *int64                           `json:"generation,omitempty"`
+	NodeID        string                           `json:"node_id,omitempty"`
+	ItemIndex     *int64                           `json:"item_index,omitempty"`
+	Attempt       int64                            `json:"attempt,omitempty"`
+	MaxAttempts   int64                            `json:"max_attempts,omitempty"`
+	Status        execution.Status                 `json:"status,omitempty"`
+	WorktreeID    string                           `json:"worktree_id,omitempty"`
+	Lease         *ExecutionLeaseSummaryPayload    `json:"lease,omitzero"`
+	PriorAttempts []ExecutionAttemptSummaryPayload `json:"prior_attempts,omitempty"`
+	HandoffError  string                           `json:"handoff_error,omitempty"`
+	Limits        *ExecutionContextLimitsPayload   `json:"limits,omitzero"`
 }
 
 // AgentContextSectionMetaPayload reports bounding/truncation metadata for context sections.
@@ -166,26 +185,26 @@ type AgentClockPayload struct {
 
 // AgentMePayload is the compact caller state returned by `/agent/me`.
 type AgentMePayload struct {
-	Self             AgentIdentityPayload         `json:"self"`
-	Workspace        AgentWorkspacePayload        `json:"workspace"`
-	Session          AgentSessionPayload          `json:"session"`
-	Capabilities     []AgentCapabilityPayload     `json:"capabilities"`
-	ActiveTaskLeases []TaskRunLeaseSummaryPayload `json:"active_task_leases"`
-	Coordinator      CoordinatorConfigPayload     `json:"coordinator"`
-	Limits           AgentLimitsPayload           `json:"limits"`
+	Self                  AgentIdentityPayload           `json:"self"`
+	Workspace             AgentWorkspacePayload          `json:"workspace"`
+	Session               AgentSessionPayload            `json:"session"`
+	Capabilities          []AgentCapabilityPayload       `json:"capabilities"`
+	ActiveExecutionLeases []ExecutionLeaseSummaryPayload `json:"active_execution_leases"`
+	Limits                AgentLimitsPayload             `json:"limits"`
 }
 
 // AgentContextPayload is the stable bounded situation payload returned by `/agent/context`.
 type AgentContextPayload struct {
-	Soul         AgentSoulSectionPayload       `json:"soul"`
-	Self         AgentIdentityPayload          `json:"self"`
-	Workspace    AgentWorkspacePayload         `json:"workspace"`
-	Session      AgentSessionPayload           `json:"session"`
-	Task         AgentTaskContextPayload       `json:"task"`
-	Capabilities AgentCapabilitySectionPayload `json:"capabilities"`
-	Limits       AgentLimitsPayload            `json:"limits"`
-	Provenance   AgentContextProvenancePayload `json:"provenance"`
-	Clock        *AgentClockPayload            `json:"clock,omitempty"`
+	Soul                  AgentSoulSectionPayload          `json:"soul"`
+	Self                  AgentIdentityPayload             `json:"self"`
+	Workspace             AgentWorkspacePayload            `json:"workspace"`
+	Session               AgentSessionPayload              `json:"session"`
+	LoopExecution         AgentLoopExecutionContextPayload `json:"loop_execution"`
+	ActiveExecutionLeases []ExecutionLeaseSummaryPayload   `json:"active_execution_leases,omitempty"`
+	Capabilities          AgentCapabilitySectionPayload    `json:"capabilities"`
+	Limits                AgentLimitsPayload               `json:"limits"`
+	Provenance            AgentContextProvenancePayload    `json:"provenance"`
+	Clock                 *AgentClockPayload               `json:"clock,omitempty"`
 }
 
 // AgentSpawnRequest asks the daemon to create a narrowed child session.

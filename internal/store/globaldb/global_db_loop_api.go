@@ -51,6 +51,38 @@ func (g *LoopRepo) ListLoopRuns(
 			return nil, err
 		}
 	}
+	where, args := buildLoopRunListWhere(normalized)
+	// dynamic-sql: optional run filters, live-state predicate, and caller limit change the statement shape.
+	orderBy := ` ORDER BY created_at DESC, id DESC LIMIT ?`
+	if normalized.OperationalOrder {
+		orderBy = ` ORDER BY ` + loopRunOperationalRankSQL + ` ASC, created_at DESC, id DESC LIMIT ?`
+	}
+	// #nosec G202 -- clauses are constants; values are parameters.
+	sqlText := store.AppendWhere(loopRunAPIListSelectSQL, where) + orderBy
+	args = append(args, normalized.Limit)
+	rows, err := g.readDB.QueryContext(ctx, sqlText, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: list loop runs: %w", err)
+	}
+	defer func() {
+		err = joinRowsCloseError(rows, err, "loop run query")
+	}()
+
+	runs = make([]looppkg.Run, 0)
+	for rows.Next() {
+		run, scanErr := scanLoopRun(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		runs = append(runs, run)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate loop runs: %w", err)
+	}
+	return runs, nil
+}
+
+func buildLoopRunListWhere(normalized looppkg.RunListQuery) ([]string, []any) {
 	clauses := []store.Clause{
 		store.ReadScopeClause("profile_id", normalized.ReadScope),
 		store.StringClause("loop_name", normalized.LoopName),
@@ -90,34 +122,7 @@ func (g *LoopRepo) ListLoopRuns(
 		where = append(where, "(created_at, id) < (?, ?)")
 		args = append(args, store.FormatTimestamp(normalized.After.CreatedAt), string(normalized.After.ID))
 	}
-	// dynamic-sql: optional run filters, live-state predicate, and caller limit change the statement shape.
-	orderBy := ` ORDER BY created_at DESC, id DESC LIMIT ?`
-	if normalized.OperationalOrder {
-		orderBy = ` ORDER BY ` + loopRunOperationalRankSQL + ` ASC, created_at DESC, id DESC LIMIT ?`
-	}
-	// #nosec G202 -- clauses are constants; values are parameters.
-	sqlText := store.AppendWhere(loopRunAPIListSelectSQL, where) + orderBy
-	args = append(args, normalized.Limit)
-	rows, err := g.readDB.QueryContext(ctx, sqlText, args...)
-	if err != nil {
-		return nil, fmt.Errorf("store: list loop runs: %w", err)
-	}
-	defer func() {
-		err = joinRowsCloseError(rows, err, "loop run query")
-	}()
-
-	runs = make([]looppkg.Run, 0)
-	for rows.Next() {
-		run, scanErr := scanLoopRun(rows)
-		if scanErr != nil {
-			return nil, scanErr
-		}
-		runs = append(runs, run)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate loop runs: %w", err)
-	}
-	return runs, nil
+	return where, args
 }
 
 func (g *LoopRepo) validateLoopRunListPosition(
@@ -294,7 +299,7 @@ func (g *LoopRepo) ListLoopUIAnnotations(
 		return nil, err
 	}
 	rows, err := g.readQueries.ListLoopUIAnnotations(ctx, sqlcgen.ListLoopUIAnnotationsParams{
-		ProfileID:   loopStateProfileID(workspaceID, profileID),
+		ProfileID:   strings.TrimSpace(profileID),
 		WorkspaceID: string(workspaceID), LoopName: name,
 	})
 	if err != nil {
@@ -328,17 +333,18 @@ func (g *LoopRepo) ReplaceLoopUIAnnotations(
 	if err != nil {
 		return err
 	}
-	return g.withTaskImmediateTransaction(ctx, "replace loop ui annotations", func(exec taskSQLExecutor) error {
+	trimmedProfileID := strings.TrimSpace(profileID)
+	return g.withImmediateTransaction(ctx, "replace loop ui annotations", func(exec globalSQLExecutor) error {
 		queries := sqlcgen.New(exec)
 		if err := queries.DeleteLoopUIAnnotations(ctx, sqlcgen.DeleteLoopUIAnnotationsParams{
-			ProfileID:   loopStateProfileID(workspaceID, profileID),
+			ProfileID:   trimmedProfileID,
 			WorkspaceID: string(workspaceID), LoopName: name,
 		}); err != nil {
 			return fmt.Errorf("store: delete loop ui annotations: %w", err)
 		}
 		for _, annotation := range normalized {
 			if err := queries.InsertLoopUIAnnotation(ctx, sqlcgen.InsertLoopUIAnnotationParams{
-				ProfileID:   loopStateProfileID(workspaceID, profileID),
+				ProfileID:   trimmedProfileID,
 				WorkspaceID: string(workspaceID), LoopName: name, NodeID: string(annotation.NodeID),
 				X: annotation.X, Y: annotation.Y,
 			}); err != nil {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -20,7 +21,7 @@ import (
 type moveRuntimeStore interface {
 	session.MoveJournal
 	goal.SessionProjectionReader
-	CountActiveSessionBindings(context.Context, string) (int, error)
+	ListExecutionsBySession(context.Context, string) ([]execution.Execution, error)
 }
 
 func (d *Daemon) bootSessionMoves(state *bootState) {
@@ -51,9 +52,9 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 			ws, err := state.workspaceResolver.ResolveRegistration(ctx, info.WorkspaceID)
 			return ws.RootDir, err
 		},
-		HasTaskClaim: func(ctx context.Context, id string) (bool, error) {
-			count, err := journal.CountActiveSessionBindings(ctx, id)
-			return count > 0, err
+		HasActiveExecution: func(ctx context.Context, id string) (bool, error) {
+			executions, err := journal.ListExecutionsBySession(ctx, id)
+			return len(activeExecutionsForSession(executions, id)) != 0, err
 		},
 		HasActiveGoal: func(ctx context.Context, info *session.Info) (bool, error) {
 			goal, err := journal.GetSessionGoalProjection(ctx, loop.WorkspaceID(info.WorkspaceID), info.ID)

@@ -65,23 +65,15 @@ func (t *SignInRoutes) RequireSignedIn(requirement SignInRequirement, register f
 
 func RegisterAgentKernelRoutes(api gin.IRouter, handlers *BaseHandlers, signIn *SignInRoutes) {
 	agent := api.Group("/agent")
-	tasks := agent.Group("/tasks")
 	signIn.RequireSignedIn(SignInLocal, func() {
 		agent.POST("/spawn", handlers.AgentSpawn)
-		tasks.POST("/claim-next", handlers.AgentTaskClaimNext)
 	})
 	signIn.RequireSignedIn(SignInAgentContinuation, func() {
 		agent.GET("/me", handlers.AgentMe)
 		agent.GET("/context", handlers.AgentContext)
 		agent.GET("/soul", handlers.AgentSoul)
 		agent.POST("/soul/validate", handlers.ValidateAgentSoul)
-		agent.GET("/coordinator/config", handlers.AgentCoordinatorRole)
 		agent.POST("/notify", handlers.AgentNotify)
-		tasks.POST("/:run_id/start", handlers.AgentTaskStart)
-		tasks.POST("/:run_id/heartbeat", handlers.AgentTaskHeartbeat)
-		tasks.POST("/:run_id/complete", handlers.AgentTaskComplete)
-		tasks.POST("/:run_id/fail", handlers.AgentTaskFail)
-		tasks.POST("/:run_id/release", handlers.AgentTaskRelease)
 	})
 }
 

@@ -137,6 +137,8 @@ func moveMessage(code string, err error) string {
 		return "This move id was used with different data."
 	case "move_queued_input":
 		return "Clear or send its queued messages first."
+	case "move_task_claim":
+		return "Wait for the session's Loop execution to finish before moving it."
 	case "move_source_key_unavailable":
 		return "Could not confirm the source computer's identity with Compozy Cloud."
 	case "move_source_key_invalid":

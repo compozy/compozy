@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
+import { useProfileReadScope } from "@/systems/profiles";
 import type { Connection, EdgeChange, NodeChange } from "@xyflow/react";
 
 import { useLoop, useLoopAnnotations } from "./use-loops";
@@ -98,6 +99,7 @@ export function useLoopEditor(
   onPublished?: (loop: LoopDetail) => void,
   liveDataEnabled = true
 ): UseLoopEditorResult {
+  const { destination } = useProfileReadScope();
   const enabled = workspaceId !== "" && name !== "" && liveDataEnabled;
   const loopQuery = useLoop(workspaceId, name, enabled);
   const annotationsQuery = useLoopAnnotations(workspaceId, name, enabled);
@@ -144,7 +146,7 @@ export function useLoopEditor(
     selectSidebarTab,
     selectView,
     store,
-  } = useLoopEditorState();
+  } = useLoopEditorState(`${workspaceId}\u0000${destination}\u0000${name}`);
 
   const [revealSeq, setRevealSeq] = useState(0);
 

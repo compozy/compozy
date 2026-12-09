@@ -31,7 +31,7 @@ func (g *GoalRepo) FlushAndCheck(
 		return goal.BudgetDecision{}, err
 	}
 	var decision goal.BudgetDecision
-	err := g.withTaskImmediateTransaction(ctx, "flush and check Goal budget", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "flush and check Goal budget", func(exec globalSQLExecutor) error {
 		var err error
 		decision, err = flushAndCheckGoalBudgetWithExecutor(ctx, exec, snapshot)
 		return err
@@ -44,7 +44,7 @@ func (g *GoalRepo) FlushAndCheck(
 
 func flushAndCheckGoalBudgetWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	snapshot goal.BudgetBoundarySnapshot,
 ) (goal.BudgetDecision, error) {
 	if err := validateGoalRunWorkspace(ctx, exec, snapshot.Key); err != nil {
@@ -96,7 +96,7 @@ func flushAndCheckGoalBudgetWithExecutor(
 	return decision, nil
 }
 
-func goalBudgetDatabaseNow(ctx context.Context, exec taskSQLExecutor) (time.Time, error) {
+func goalBudgetDatabaseNow(ctx context.Context, exec globalSQLExecutor) (time.Time, error) {
 	raw, err := sqlcgen.New(exec).GetGoalDatabaseNow(ctx)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("store: read Goal budget database time: %w", err)
@@ -110,16 +110,16 @@ func goalBudgetDatabaseNow(ctx context.Context, exec taskSQLExecutor) (time.Time
 
 func flushGoalTaskUsage(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	snapshot goal.BudgetBoundarySnapshot,
 ) error {
-	affected, err := sqlcgen.New(exec).FlushGoalTaskUsage(ctx, sqlcgen.FlushGoalTaskUsageParams{
+	affected, err := sqlcgen.New(exec).FlushGoalExecutionUsage(ctx, sqlcgen.FlushGoalExecutionUsageParams{
 		TokensReported: boolToInt(snapshot.TokensReported), LiveTokensUsed: snapshot.LiveTokensUsed,
-		ID: strings.TrimSpace(snapshot.TaskRunID), TaskLoopRunID: goalRequiredSQLString(string(snapshot.Key.LoopRunID)),
+		ID: strings.TrimSpace(snapshot.ExecutionID), ExecutionLoopRunID: string(snapshot.Key.LoopRunID),
 		CheckpointLoopRunID: string(snapshot.Key.LoopRunID), Generation: int64(snapshot.Key.Generation),
 		NodeID: string(snapshot.Key.NodeID), ItemIndex: int64(snapshot.Key.ItemIndex),
 		ControlEpoch: snapshot.ExpectedControlEpoch, BindingEpoch: goalNullableInt64(&snapshot.ExpectedBindingEpoch),
-		Phase: strings.TrimSpace(snapshot.ExpectedPhase), TaskRunID: goalRequiredSQLString(snapshot.TaskRunID),
+		Phase: strings.TrimSpace(snapshot.ExpectedPhase), ExecutionID: goalRequiredSQLString(snapshot.ExecutionID),
 		QueueEntryID: goalRequiredSQLString(snapshot.ExpectedQueueEntryID),
 		PromptID:     goalRequiredSQLString(snapshot.ExpectedPromptID),
 	})
@@ -131,7 +131,7 @@ func flushGoalTaskUsage(
 
 func advanceGoalBudgetVersion(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID loop.RunID,
 ) (int, int, dsl.BudgetExceeded, time.Time, int64, error) {
 	row, err := sqlcgen.New(exec).AdvanceGoalBudgetVersion(ctx, string(runID))
@@ -154,7 +154,7 @@ func validateGoalBudgetSnapshot(snapshot goal.BudgetBoundarySnapshot) error {
 	if err := snapshot.Key.Validate(); err != nil {
 		return err
 	}
-	if strings.TrimSpace(snapshot.TaskRunID) == "" || snapshot.ExpectedControlEpoch < 1 ||
+	if strings.TrimSpace(snapshot.ExecutionID) == "" || snapshot.ExpectedControlEpoch < 1 ||
 		snapshot.ExpectedBindingEpoch < 0 || !goalCheckpointPhaseValid(strings.TrimSpace(snapshot.ExpectedPhase)) ||
 		strings.TrimSpace(string(snapshot.Boundary)) == "" ||
 		strings.TrimSpace(snapshot.Phase) == "" || snapshot.Turn < 0 ||
@@ -192,7 +192,7 @@ func goalBudgetValidUntil(now time.Time, startedAt time.Time, wallSeconds int, a
 
 func goalBudgetGrantForBoundary(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	snapshot goal.BudgetBoundarySnapshot,
 	exceeded bool,
 ) (goal.ControlGrant, bool, error) {
@@ -223,7 +223,7 @@ func goalBudgetGrantForBoundary(
 
 func validateGoalBudgetDecision(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID loop.RunID,
 	decision goal.BudgetDecision,
 ) error {

@@ -6,17 +6,17 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // Install validates acquisition and commits the package with selected-target runtime publication.
 func (s *daemonExtensionService) Install(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionPayload{}, err
@@ -68,7 +68,7 @@ func (s *daemonExtensionService) Install(
 func (s *daemonExtensionService) commitPreparedInstall(
 	ctx context.Context,
 	prepared preparedDaemonExtensionInstall,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	event extensionpkg.LifecycleEvent,
 	item *contract.ExtensionPayload,
 	inputs *extensionInputPlan,
@@ -145,7 +145,7 @@ func (s *daemonExtensionService) Update(
 	ctx context.Context,
 	name string,
 	req contract.UpdateExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ManagedExtensionUpdatePayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ManagedExtensionUpdatePayload{}, err
@@ -191,7 +191,7 @@ func (s *daemonExtensionService) Update(
 func (s *daemonExtensionService) UpdateBatch(
 	ctx context.Context,
 	req contract.UpdateExtensionsRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) ([]contract.ManagedExtensionUpdatePayload, error) {
 	if err := s.checkReady(); err != nil {
 		return nil, err
@@ -227,7 +227,7 @@ func (s *daemonExtensionService) UpdateBatch(
 func (s *daemonExtensionService) updateBatchUnlocked(
 	ctx context.Context,
 	req contract.UpdateExtensionsRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	target extensionMutationTarget,
 ) ([]contract.ManagedExtensionUpdatePayload, error) {
 	if len(req.Inputs) > 0 && (req.All || len(req.Names) != 1) {
@@ -279,7 +279,7 @@ func (s *daemonExtensionService) updateBatchUnlocked(
 func (s *daemonExtensionService) Remove(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ManagedExtensionRemovePayload{}, err
@@ -295,7 +295,7 @@ func (s *daemonExtensionService) Remove(
 func (s *daemonExtensionService) removeManagedExtensionLocked(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	key extensionpkg.InstanceKey,
 	orphan bool,
 	permanent bool,
@@ -380,7 +380,7 @@ func (s *daemonExtensionService) Enable(
 	ctx context.Context,
 	name string,
 	_ contract.EnableExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionEnableResult, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionEnableResult{}, err
@@ -404,7 +404,7 @@ func (s *daemonExtensionService) Enable(
 func (s *daemonExtensionService) Disable(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionPayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionPayload{}, err

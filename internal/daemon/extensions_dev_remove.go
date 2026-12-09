@@ -5,16 +5,16 @@ import (
 	"errors"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonExtensionService) RemoveScoped(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ManagedExtensionRemovePayload{}, err
@@ -39,7 +39,7 @@ func (s *daemonExtensionService) RemoveScoped(
 }
 
 func (s *daemonExtensionService) removeScopedExtensionLocked(
-	ctx context.Context, name string, actor taskpkg.ActorContext, workspaceID string,
+	ctx context.Context, name string, actor actorpkg.Context, workspaceID string,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	link, err := s.snapshotDevLink(extensionpkg.InstanceKey{Name: name, WorkspaceID: workspaceID})
 	if err != nil {
@@ -103,7 +103,7 @@ func (s *daemonExtensionService) removeScopedExtensionLocked(
 }
 
 func (s *daemonExtensionService) commitDevMCPRetirement(
-	ctx context.Context, actor taskpkg.ActorContext, key extensionpkg.InstanceKey, event extensionpkg.LifecycleEvent,
+	ctx context.Context, actor actorpkg.Context, key extensionpkg.InstanceKey, event extensionpkg.LifecycleEvent,
 ) error {
 	if s.mcpAllocations == nil {
 		return s.recordCanonicalExtensionLifecycleEvent(ctx, actor, event)

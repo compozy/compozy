@@ -367,9 +367,9 @@ describe("desktopIdsNeedingYou", () => {
       a: sessionWindow("a", "sess-a", "desktop:one"),
       b: sessionWindow("b", "sess-b", "desktop:two"),
       c: sessionWindow("c", "sess-c", "desktop:three"),
-      tasks: {
-        id: "tasks",
-        app: "tasks",
+      loops: {
+        id: "loops",
+        app: "loops",
         instanceKey: "sess-a",
         desktopId: "desktop:four",
       } as OsWindow,

@@ -7,14 +7,15 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
-func daemonTaskRunWithResult(run taskpkg.Run, result json.RawMessage) taskpkg.Run {
-	run.SetResult(result)
-	return run
+func daemonExecutionWithResult(exec *execution.Execution, result json.RawMessage) execution.Execution {
+	exec.SetResult(result)
+	return *exec
 }
 
 func TestLoopNativeHookObserverShouldProtectDurableNodeTerminalWake(t *testing.T) {
@@ -38,19 +39,17 @@ func TestLoopNativeHookObserverShouldProtectDurableNodeTerminalWake(t *testing.T
 
 		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
 		defer cancel()
-		workerKind := taskpkg.RunKindWorker.String()
-		err = observer.OnTaskRunTerminal(ctx, hookspkg.TaskRunLeasePayload{
-			Event: hookspkg.HookTaskRunCompleted, Timestamp: fixedNow,
-			TaskID:      "task-node",
-			RunID:       "run-node",
-			RunKind:     &workerKind,
+		err = observer.OnLoopExecutionTerminal(ctx, hookspkg.LoopExecutionTerminalPayload{
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
+			ExecutionID: "run-node",
+			Kind:        string(execution.KindWorker),
 			LoopRunID:   "loop-run-1",
 			WorkspaceID: "ws-1",
-			RunStatus:   taskpkg.TaskRunStatusCompleted.String(),
-			TaskStatus:  string(taskpkg.TaskStatusCompleted),
+			Status:      string(execution.StatusCompleted),
 		})
 		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("OnTaskRunTerminal() error = %v, want context deadline exceeded", err)
+			t.Fatalf("OnLoopExecutionTerminal() error = %v, want context deadline exceeded", err)
 		}
 
 		if got, want := len(loopStore.progress), 1; got != want {
@@ -83,20 +82,18 @@ func TestLoopNativeHookObserverShouldProtectDurableNodeTerminalWake(t *testing.T
 			t.Fatalf("newLoopNativeHookObserver() error = %v", err)
 		}
 
-		workerKind := taskpkg.RunKindWorker.String()
-		if err := observer.OnTaskRunTerminal(t.Context(), hookspkg.TaskRunLeasePayload{
-			Event: hookspkg.HookTaskRunCompleted, Timestamp: fixedNow,
-			TaskID:      "task-writer",
-			RunID:       "run-writer",
-			RunKind:     &workerKind,
+		if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
+			ExecutionID: "run-writer",
+			Kind:        string(execution.KindWorker),
 			LoopRunID:   "loop-run-1",
 			WorkspaceID: "ws-1",
-			RunStatus:   taskpkg.TaskRunStatusCompleted.String(),
-			TaskStatus:  string(taskpkg.TaskStatusCompleted),
+			Status:      string(execution.StatusCompleted),
 			Attempt:     3,
 			AgentName:   "writer",
 		}); err != nil {
-			t.Fatalf("OnTaskRunTerminal() error = %v", err)
+			t.Fatalf("OnLoopExecutionTerminal() error = %v", err)
 		}
 
 		if got, want := len(dispatcher.payloads), 1; got != want {
@@ -132,17 +129,16 @@ func TestLoopNativeHookObserverShouldSuppressIntermediateGoalTerminal(t *testing
 				t.Fatalf("newLoopNativeHookObserver() error = %v", err)
 			}
 
-			workerKind := taskpkg.RunKindWorker.String()
-			if err := observer.OnTaskRunTerminal(t.Context(), hookspkg.TaskRunLeasePayload{
-				Event: hookspkg.HookTaskRunCompleted, Timestamp: fixedNow,
-				TaskID:      "task-goal",
-				RunID:       "run-goal",
-				RunKind:     &workerKind,
+			if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
+				Event:       hookspkg.HookLoopExecutionCompleted,
+				Timestamp:   fixedNow,
+				ExecutionID: "run-goal",
+				Kind:        string(execution.KindWorker),
 				LoopRunID:   "loop-goal",
 				WorkspaceID: "ws-goal",
-				RunStatus:   taskpkg.TaskRunStatusCompleted.String(),
+				Status:      string(execution.StatusCompleted),
 			}); err != nil {
-				t.Fatalf("OnTaskRunTerminal() error = %v", err)
+				t.Fatalf("OnLoopExecutionTerminal() error = %v", err)
 			}
 			if got := len(dispatcher.payloads); got != 0 {
 				t.Fatalf("node terminal dispatches = %d, want 0", got)
@@ -172,7 +168,7 @@ func TestLoopNativeHookObserverShouldEmitGoalTerminalAfterSettlement(t *testing.
 		if err != nil {
 			t.Fatalf("json.Marshal(control) error = %v", err)
 		}
-		result, err := json.Marshal(taskpkg.CoordinatorControlResult{
+		result, err := json.Marshal(execution.ControlResult{
 			Kind:    looppkg.CoordinatorControlKindLoopAction,
 			Payload: controlPayload,
 		})
@@ -181,22 +177,18 @@ func TestLoopNativeHookObserverShouldEmitGoalTerminalAfterSettlement(t *testing.
 		}
 		loopStore := &recordingLoopHookStore{
 			outputs: []looppkg.GenerationOutput{{
-				Generation: 4,
-				NodeID:     "converge",
-				Status:     "failed",
-				TaskRunID:  "run-goal-blocked",
+				Generation:  4,
+				NodeID:      "converge",
+				Status:      "failed",
+				ExecutionID: "run-goal-blocked",
 			}},
-			runs: map[string]taskpkg.Run{
-				"run-goal-blocked": daemonTaskRunWithResult(taskpkg.Run{
+			executions: map[string]execution.Execution{
+				"run-goal-blocked": daemonExecutionWithResult(&execution.Execution{
 					ID:        "run-goal-blocked",
-					TaskID:    "task-goal-blocked",
-					RunKind:   taskpkg.RunKindWorker,
-					Status:    taskpkg.TaskRunStatusCompleted,
+					Kind:      execution.KindWorker,
+					Status:    execution.StatusCompleted,
 					LoopRunID: "loop-goal-blocked",
 				}, result),
-			},
-			tasks: map[string]taskpkg.Task{
-				"task-goal-blocked": {ID: "task-goal-blocked", Status: taskpkg.TaskStatusCompleted},
 			},
 		}
 		dispatcher := &recordingLoopNodeTerminalDispatcher{}
@@ -250,7 +242,7 @@ func TestLoopNativeHookObserverShouldSnapshotGoalSuppressionBeforeBackstop(t *te
 		if err != nil {
 			t.Fatalf("json.Marshal(control) error = %v", err)
 		}
-		result, err := json.Marshal(taskpkg.CoordinatorControlResult{
+		result, err := json.Marshal(execution.ControlResult{
 			Kind:    looppkg.CoordinatorControlKindLoopAction,
 			Payload: controlPayload,
 		})
@@ -260,22 +252,18 @@ func TestLoopNativeHookObserverShouldSnapshotGoalSuppressionBeforeBackstop(t *te
 		loopStore := &recordingLoopHookStore{
 			outputStatuses: map[string]string{"loop-goal-sync/run-goal-sync": "control_pending"},
 			outputs: []looppkg.GenerationOutput{{
-				Generation: 3,
-				NodeID:     "converge",
-				Status:     "failed",
-				TaskRunID:  "run-goal-sync",
+				Generation:  3,
+				NodeID:      "converge",
+				Status:      "failed",
+				ExecutionID: "run-goal-sync",
 			}},
-			runs: map[string]taskpkg.Run{
-				"run-goal-sync": daemonTaskRunWithResult(taskpkg.Run{
+			executions: map[string]execution.Execution{
+				"run-goal-sync": daemonExecutionWithResult(&execution.Execution{
 					ID:        "run-goal-sync",
-					TaskID:    "task-goal-sync",
-					RunKind:   taskpkg.RunKindWorker,
-					Status:    taskpkg.TaskRunStatusCompleted,
+					Kind:      execution.KindWorker,
+					Status:    execution.StatusCompleted,
 					LoopRunID: "loop-goal-sync",
 				}, result),
-			},
-			tasks: map[string]taskpkg.Task{
-				"task-goal-sync": {ID: "task-goal-sync", Status: taskpkg.TaskStatusCompleted},
 			},
 		}
 		dispatcher := &recordingLoopNodeTerminalDispatcher{}
@@ -297,17 +285,16 @@ func TestLoopNativeHookObserverShouldSnapshotGoalSuppressionBeforeBackstop(t *te
 			t.Fatalf("newLoopNativeHookObserver() error = %v", err)
 		}
 
-		workerKind := taskpkg.RunKindWorker.String()
-		if err := observer.OnTaskRunTerminal(t.Context(), hookspkg.TaskRunLeasePayload{
-			Event: hookspkg.HookTaskRunCompleted, Timestamp: fixedNow,
-			TaskID:      "task-goal-sync",
-			RunID:       "run-goal-sync",
-			RunKind:     &workerKind,
+		if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
+			ExecutionID: "run-goal-sync",
+			Kind:        string(execution.KindWorker),
 			LoopRunID:   "loop-goal-sync",
 			WorkspaceID: "ws-goal-sync",
-			RunStatus:   taskpkg.TaskRunStatusCompleted.String(),
+			Status:      string(execution.StatusCompleted),
 		}); err != nil {
-			t.Fatalf("OnTaskRunTerminal() error = %v", err)
+			t.Fatalf("OnLoopExecutionTerminal() error = %v", err)
 		}
 		if got, want := len(dispatcher.payloads), 1; got != want {
 			t.Fatalf("node terminal dispatches = %d, want %d", got, want)
@@ -326,7 +313,7 @@ type callbackLoopBackstopRunner struct {
 func (r callbackLoopBackstopRunner) RunLoopCoordinatorBackstop(
 	ctx context.Context,
 	_ time.Time,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) (int, error) {
 	if err := r.run(ctx); err != nil {
 		return 0, err
@@ -375,11 +362,11 @@ func (r *contextAwareLoopHookStore) EnqueueLoopCoordinatorWake(
 	ctx context.Context,
 	loopRunID string,
 	idempotencyKey string,
-	origin taskpkg.Origin,
+	origin actorpkg.Origin,
 	now time.Time,
-) (taskpkg.Run, bool, error) {
+) (execution.Execution, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return taskpkg.Run{}, false, err
+		return execution.Execution{}, false, err
 	}
 	return r.recordingLoopHookStore.EnqueueLoopCoordinatorWake(ctx, loopRunID, idempotencyKey, origin, now)
 }

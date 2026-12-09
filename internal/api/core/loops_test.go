@@ -12,6 +12,7 @@ import (
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
@@ -20,7 +21,6 @@ import (
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 )
@@ -49,8 +49,8 @@ func TestLoopHandlersExposeCatalogRunConfigAnnotationsAndEvents(t *testing.T) {
 			if input.StartKind != dsl.StartHTTP {
 				t.Fatalf("RunLoop() startKind = %q, want %q", input.StartKind, dsl.StartHTTP)
 			}
-			if input.Actor.Origin.Kind != taskpkg.OriginKindHTTP {
-				t.Fatalf("RunLoop() actor origin = %q, want %q", input.Actor.Origin.Kind, taskpkg.OriginKindHTTP)
+			if input.Actor.Origin.Kind != actorpkg.OriginKindHTTP {
+				t.Fatalf("RunLoop() actor origin = %q, want %q", input.Actor.Origin.Kind, actorpkg.OriginKindHTTP)
 			}
 			if got := req.Inputs["ticket"]; got != "Compozy-14" {
 				t.Fatalf("RunLoop() input ticket = %#v, want Compozy-14", got)
@@ -434,7 +434,7 @@ func TestLoopRequestHandlersShouldPreserveTransportParity(t *testing.T) {
 			}
 			service.respondLoopRequestFn = func(
 				_ context.Context, workspaceID, runID, nodeID string,
-				req contract.RespondLoopRequest, _ taskpkg.ActorContext,
+				req contract.RespondLoopRequest, _ actorpkg.Context,
 			) (contract.RespondLoopRequestResponse, error) {
 				if workspaceID != "ws-1" || runID != "run-1" || nodeID != "select" ||
 					req.ItemIndex != 2 || string(req.Payload) != `{"environment":"production"}` {
@@ -450,7 +450,7 @@ func TestLoopRequestHandlersShouldPreserveTransportParity(t *testing.T) {
 			}
 			service.amendLoopNodeFn = func(
 				_ context.Context, workspaceID, runID, nodeID string,
-				req contract.LoopNodeAmendRequest, _ taskpkg.ActorContext,
+				req contract.LoopNodeAmendRequest, _ actorpkg.Context,
 			) (contract.LoopNodeAmendResponse, error) {
 				if workspaceID != "ws-1" || runID != "run-1" || nodeID != "select" ||
 					req.Generation != 2 || req.ItemIndex != 2 || string(req.Payload) != `{"environment":"staging"}` {
@@ -498,7 +498,7 @@ func TestLoopRequestHandlersShouldPreserveTransportParity(t *testing.T) {
 			}
 
 			service.respondLoopRequestFn = func(
-				context.Context, string, string, string, contract.RespondLoopRequest, taskpkg.ActorContext,
+				context.Context, string, string, string, contract.RespondLoopRequest, actorpkg.Context,
 			) (contract.RespondLoopRequestResponse, error) {
 				return contract.RespondLoopRequestResponse{}, looppkg.NewRequestReasonError(
 					looppkg.ReasonCodeRequestValidationFailed,
@@ -548,7 +548,7 @@ func TestLoopTimeTravelHandlersShouldPreserveTransportParity(t *testing.T) {
 				workspaceID string,
 				runID string,
 				request contract.RerunLoopRequest,
-				_ taskpkg.ActorContext,
+				_ actorpkg.Context,
 			) (contract.RerunLoopResponse, error) {
 				if workspaceID != "ws-1" || runID != "run-1" || request.FromNode != "review" ||
 					request.ItemIndex == nil || *request.ItemIndex != 2 {
@@ -562,7 +562,7 @@ func TestLoopTimeTravelHandlersShouldPreserveTransportParity(t *testing.T) {
 				workspaceID string,
 				runID string,
 				request contract.ForkLoopRequest,
-				_ taskpkg.ActorContext,
+				_ actorpkg.Context,
 			) (contract.ForkLoopResponse, error) {
 				if workspaceID != "ws-1" || runID != "run-1" || request.Generation != 3 ||
 					request.Inputs["environment"] != "staging" {
@@ -821,8 +821,8 @@ func TestLoopHandlersExposeUDSStartKind(t *testing.T) {
 			if input.StartKind != dsl.StartUDS {
 				t.Fatalf("RunLoop() startKind = %q, want %q", input.StartKind, dsl.StartUDS)
 			}
-			if input.Actor.Origin.Kind != taskpkg.OriginKindUDS {
-				t.Fatalf("RunLoop() actor origin = %q, want %q", input.Actor.Origin.Kind, taskpkg.OriginKindUDS)
+			if input.Actor.Origin.Kind != actorpkg.OriginKindUDS {
+				t.Fatalf("RunLoop() actor origin = %q, want %q", input.Actor.Origin.Kind, actorpkg.OriginKindUDS)
 			}
 			if input.Dry {
 				t.Fatal("RunLoop() dry = true, want false")
@@ -1043,8 +1043,8 @@ func TestGoalReadHandlersExposeSnapshotAndTurnContracts(t *testing.T) {
 			if workspaceID != "ws-1" || sessionID != "sess-1" {
 				t.Fatalf("Handle() target = %s/%s", workspaceID, sessionID)
 			}
-			if caller.Kind != string(taskpkg.ActorKindHuman) || caller.ID != "local-user" ||
-				caller.Source != string(taskpkg.OriginKindHTTP) {
+			if caller.Kind != string(actorpkg.KindHuman) || caller.ID != "local-user" ||
+				caller.Source != string(actorpkg.OriginKindHTTP) {
 				t.Fatalf("Handle() caller = %#v", caller)
 			}
 			if command.Verb != session.GoalCommandVerbReplace || command.ExpectedRunID != "run-1" ||
@@ -1089,12 +1089,12 @@ func TestGoalReadHandlersExposeSnapshotAndTurnContracts(t *testing.T) {
 				return &session.Info{ID: id, WorkspaceID: "ws-1"}, nil
 			},
 		}
-		handlers.TaskActorContextResolver = func(_ *gin.Context, action string) (taskpkg.ActorContext, error) {
+		handlers.ActorContextResolver = func(_ *gin.Context, action string) (actorpkg.Context, error) {
 			if action != "session_prompt" {
 				t.Fatalf("actor action = %q, want session_prompt", action)
 			}
-			return taskpkg.DeriveHumanActorContext(
-				"local-user", taskpkg.OriginKindHTTP, "session_prompt",
+			return actorpkg.DeriveHumanContext(
+				"local-user", actorpkg.OriginKindHTTP, "session_prompt",
 			)
 		}
 
@@ -1515,8 +1515,8 @@ func TestLoopHandlersExposeValidationAndConflictBodies(t *testing.T) {
 		handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
 			TransportName: "udsapi",
 			Loops:         service,
-			TaskActorContextResolver: func(*gin.Context, string) (taskpkg.ActorContext, error) {
-				return taskpkg.ActorContext{}, agentidentity.ErrIdentityStale
+			ActorContextResolver: func(*gin.Context, string) (actorpkg.Context, error) {
+				return actorpkg.Context{}, agentidentity.ErrIdentityStale
 			},
 		})
 		registerLoopTestRoutes(engine, handlers)
@@ -1545,11 +1545,11 @@ func TestLoopHandlersExposeValidationAndConflictBodies(t *testing.T) {
 		handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
 			TransportName: "udsapi",
 			Loops:         service,
-			TaskActorContextResolver: func(_ *gin.Context, action string) (taskpkg.ActorContext, error) {
+			ActorContextResolver: func(_ *gin.Context, action string) (actorpkg.Context, error) {
 				if action != "loop_node_list" {
 					t.Fatalf("actor action = %q, want loop_node_list", action)
 				}
-				return taskpkg.ActorContext{}, agentidentity.ErrIdentityUnauthorized
+				return actorpkg.Context{}, agentidentity.ErrIdentityUnauthorized
 			},
 		})
 		registerLoopTestRoutes(engine, handlers)
@@ -1567,7 +1567,7 @@ func TestLoopHandlersExposeValidationAndConflictBodies(t *testing.T) {
 			workspaceID string,
 			runID string,
 			req contract.ApproveLoopRunRequest,
-			actor taskpkg.ActorContext,
+			actor actorpkg.Context,
 		) error {
 			if workspaceID != "ws-1" || runID != "run-1" {
 				t.Fatalf("ApproveLoopRun() target = %s/%s", workspaceID, runID)
@@ -1575,21 +1575,21 @@ func TestLoopHandlersExposeValidationAndConflictBodies(t *testing.T) {
 			if req.GateID != "human" || req.Decision != contract.LoopGateDecisionApprove {
 				t.Fatalf("ApproveLoopRun() request = %#v", req)
 			}
-			if actor.Actor.Kind != taskpkg.ActorKindAgentSession || actor.Actor.Ref != "sess-author" {
+			if actor.Actor.Kind != actorpkg.KindAgentSession || actor.Actor.Ref != "sess-author" {
 				t.Fatalf("ApproveLoopRun() actor = %#v, want sess-author", actor.Actor)
 			}
-			return taskpkg.ErrPermissionDenied
+			return actorpkg.ErrPermissionDenied
 		}
 		gin.SetMode(gin.TestMode)
 		engine := gin.New()
 		handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
 			TransportName: "udsapi",
 			Loops:         service,
-			TaskActorContextResolver: func(*gin.Context, string) (taskpkg.ActorContext, error) {
-				return taskpkg.DeriveAgentSessionActorContextForOrigin(
+			ActorContextResolver: func(*gin.Context, string) (actorpkg.Context, error) {
+				return actorpkg.DeriveAgentSessionContextForOrigin(
 					"sess-author",
 					"ws-1",
-					taskpkg.OriginKindUDS,
+					actorpkg.OriginKindUDS,
 					"loop_approve",
 				)
 			},
@@ -1601,7 +1601,7 @@ func TestLoopHandlersExposeValidationAndConflictBodies(t *testing.T) {
 		assertLoopStatus(t, resp.Code, http.StatusForbidden, resp.Body.String())
 		var payload contract.ErrorPayload
 		testutil.DecodeJSONResponse(t, resp, &payload)
-		assertLoopErrorPayloadContains(t, payload, taskpkg.ErrPermissionDenied.Error())
+		assertLoopErrorPayloadContains(t, payload, actorpkg.ErrPermissionDenied.Error())
 	})
 
 	t.Run("Should return structured runtime validation over HTTP and UDS", func(t *testing.T) {
@@ -1920,7 +1920,7 @@ type stubLoopService struct {
 		string,
 		string,
 		contract.RespondLoopRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.RespondLoopRequestResponse, error)
 	amendLoopNodeFn func(
 		context.Context,
@@ -1928,7 +1928,7 @@ type stubLoopService struct {
 		string,
 		string,
 		contract.LoopNodeAmendRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.LoopNodeAmendResponse, error)
 	diffLoopRunFn  func(context.Context, string, string, looppkg.DiffQuery) (contract.LoopDiffResponse, error)
 	rerunLoopRunFn func(
@@ -1936,14 +1936,14 @@ type stubLoopService struct {
 		string,
 		string,
 		contract.RerunLoopRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.RerunLoopResponse, error)
 	forkLoopRunFn func(
 		context.Context,
 		string,
 		string,
 		contract.ForkLoopRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ForkLoopResponse, error)
 	getLoopRunFn        func(context.Context, string, string) (contract.LoopRunResponse, error)
 	getLoopRunNodesFn   func(context.Context, string, string, looppkg.RosterQuery) (contract.LoopRunNodesResponse, error)
@@ -1960,7 +1960,7 @@ type stubLoopService struct {
 	listLoopNodesFn     func(context.Context, string, core.LoopNodeListQuery) (contract.LoopNodeInventoryResponse, error)
 	pauseLoopRunFn      func(context.Context, string, string) error
 	resumeLoopRunFn     func(context.Context, string, string) error
-	approveLoopRunFn    func(context.Context, string, string, contract.ApproveLoopRunRequest, taskpkg.ActorContext) error
+	approveLoopRunFn    func(context.Context, string, string, contract.ApproveLoopRunRequest, actorpkg.Context) error
 	listLoopRunEventsFn func(
 		context.Context,
 		string,
@@ -2144,7 +2144,7 @@ func happyLoopService(t testing.TB) *stubLoopService {
 		resumeLoopRunFn: func(context.Context, string, string) error {
 			return nil
 		},
-		approveLoopRunFn: func(context.Context, string, string, contract.ApproveLoopRunRequest, taskpkg.ActorContext) error {
+		approveLoopRunFn: func(context.Context, string, string, contract.ApproveLoopRunRequest, actorpkg.Context) error {
 			return nil
 		},
 		listLoopRunEventsFn: func(
@@ -2321,6 +2321,7 @@ func (s *stubLoopService) GetLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
+	_ actorpkg.ReadScope,
 ) (contract.LoopRunResponse, error) {
 	return s.getLoopRunFn(ctx, workspaceID, runID)
 }
@@ -2330,6 +2331,7 @@ func (s *stubLoopService) GetLoopRunNodes(
 	workspaceID string,
 	runID string,
 	query looppkg.RosterQuery,
+	_ actorpkg.ReadScope,
 ) (contract.LoopRunNodesResponse, error) {
 	if s.getLoopRunNodesFn == nil {
 		return contract.LoopRunNodesResponse{}, errors.New("unexpected GetLoopRunNodes call")
@@ -2341,6 +2343,7 @@ func (s *stubLoopService) GetLoopRunBriefing(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
+	_ actorpkg.ReadScope,
 ) (contract.LoopBriefingResponse, error) {
 	if s.getLoopBriefingFn == nil {
 		return contract.LoopBriefingResponse{}, errors.New("unexpected GetLoopRunBriefing call")
@@ -2353,6 +2356,7 @@ func (s *stubLoopService) GetLoopRunTimeline(
 	workspaceID string,
 	runID string,
 	query looppkg.TimelineQuery,
+	_ actorpkg.ReadScope,
 ) (contract.LoopTimelineResponse, error) {
 	if s.getLoopTimelineFn == nil {
 		return contract.LoopTimelineResponse{}, errors.New("unexpected GetLoopRunTimeline call")
@@ -2370,7 +2374,7 @@ func (s *stubLoopService) DiffLoopRun(
 }
 
 func (s *stubLoopService) RerunLoopRun(
-	ctx context.Context, workspaceID, runID string, request contract.RerunLoopRequest, actor taskpkg.ActorContext,
+	ctx context.Context, workspaceID, runID string, request contract.RerunLoopRequest, actor actorpkg.Context,
 ) (contract.RerunLoopResponse, error) {
 	if s.rerunLoopRunFn == nil {
 		return contract.RerunLoopResponse{}, errors.New("unexpected RerunLoopRun call")
@@ -2379,7 +2383,7 @@ func (s *stubLoopService) RerunLoopRun(
 }
 
 func (s *stubLoopService) ForkLoopRun(
-	ctx context.Context, workspaceID, runID string, request contract.ForkLoopRequest, actor taskpkg.ActorContext,
+	ctx context.Context, workspaceID, runID string, request contract.ForkLoopRequest, actor actorpkg.Context,
 ) (contract.ForkLoopResponse, error) {
 	if s.forkLoopRunFn == nil {
 		return contract.ForkLoopResponse{}, errors.New("unexpected ForkLoopRun call")
@@ -2421,7 +2425,7 @@ func (s *stubLoopService) CancelLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	return s.cancelLoopRunFn(ctx, workspaceID, runID)
 }
@@ -2432,7 +2436,7 @@ func (s *stubLoopService) PauseLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodePauseRequest,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	return s.pauseLoopNodeFn(ctx, workspaceID, runID, nodeID, req)
 }
@@ -2443,7 +2447,7 @@ func (s *stubLoopService) ResumeLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeResumeRequest,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	return s.resumeLoopNodeFn(ctx, workspaceID, runID, nodeID, req)
 }
@@ -2454,7 +2458,7 @@ func (s *stubLoopService) CancelLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeMutationRequest,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	return s.cancelLoopNodeFn(ctx, workspaceID, runID, nodeID, req)
 }
@@ -2465,7 +2469,7 @@ func (s *stubLoopService) RequeueLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeMutationRequest,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	return s.requeueLoopNodeFn(ctx, workspaceID, runID, nodeID, req)
 }
@@ -2482,7 +2486,7 @@ func (s *stubLoopService) PauseLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) error {
 	return s.pauseLoopRunFn(ctx, workspaceID, runID)
 }
@@ -2491,7 +2495,7 @@ func (s *stubLoopService) ResumeLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) error {
 	return s.resumeLoopRunFn(ctx, workspaceID, runID)
 }
@@ -2501,7 +2505,7 @@ func (s *stubLoopService) ApproveLoopRun(
 	workspaceID string,
 	runID string,
 	req contract.ApproveLoopRunRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) error {
 	return s.approveLoopRunFn(ctx, workspaceID, runID, req, actor)
 }
@@ -2521,6 +2525,7 @@ func (s *stubLoopService) GetLoopRequest(
 	generation int,
 	nodeID string,
 	itemIndex int,
+	_ actorpkg.ReadScope,
 ) (contract.LoopRequestPayload, error) {
 	return s.getLoopRequestFn(ctx, workspaceID, runID, generation, nodeID, itemIndex)
 }
@@ -2531,7 +2536,7 @@ func (s *stubLoopService) RespondLoopRequest(
 	runID string,
 	nodeID string,
 	req contract.RespondLoopRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.RespondLoopRequestResponse, error) {
 	return s.respondLoopRequestFn(ctx, workspaceID, runID, nodeID, req, actor)
 }
@@ -2542,7 +2547,7 @@ func (s *stubLoopService) AmendLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeAmendRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopNodeAmendResponse, error) {
 	if s.amendLoopNodeFn == nil {
 		return contract.LoopNodeAmendResponse{}, errors.New("unexpected AmendLoopNode call")

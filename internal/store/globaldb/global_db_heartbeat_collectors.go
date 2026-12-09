@@ -39,18 +39,6 @@ func (r *InstanceRepo) CollectorFacts(
 	if err != nil {
 		return scope, facts, fmt.Errorf("read collector chain: %w", err)
 	}
-	tasks, err := r.readQueries.ListInstanceCollectorTasks(
-		ctx,
-		sqlcgen.ListInstanceCollectorTasksParams{
-			InstanceID: key,
-			ProfileID:  instance.ProfileID,
-			Workspaces: string(encoded),
-		},
-	)
-	if err != nil {
-		return scope, facts, fmt.Errorf("collect tasks: %w", err)
-	}
-	facts.Tasks = collectorTaskFacts(tasks)
 	sessions, err := r.readQueries.ListInstanceCollectorSessions(
 		ctx,
 		sqlcgen.ListInstanceCollectorSessionsParams{
@@ -93,25 +81,6 @@ func (r *InstanceRepo) CollectorFacts(
 		return scope, facts, err
 	}
 	return scope, facts, nil
-}
-
-func collectorTaskFacts(tasks []sqlcgen.ListInstanceCollectorTasksRow) []heartbeat.TaskFact {
-	var facts []heartbeat.TaskFact
-	for _, row := range tasks {
-		facts = append(
-			facts,
-			heartbeat.TaskFact{
-				ID:             row.ID,
-				RunID:          row.RunID,
-				ProfileID:      row.ProfileID,
-				WorkspaceID:    row.WorkspaceID,
-				OwnerKind:      "agent_session",
-				OwnerSessionID: row.OwnerRef.String,
-				Status:         row.Status,
-			},
-		)
-	}
-	return facts
 }
 
 func collectorSessionFacts(sessions []sqlcgen.ListInstanceCollectorSessionsRow) []heartbeat.SessionFact {

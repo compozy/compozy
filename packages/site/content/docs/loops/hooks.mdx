@@ -1,6 +1,6 @@
 ---
 title: Loop hooks
-description: The loop.* hook family — seven events, which two can block a Loop, and the payload every observer receives.
+description: The loop.* and loop.execution.* hook families — lifecycle events, claim vetoes, and payloads.
 ---
 
 Loops dispatch a `loop.*` [hook](/docs/hooks) family at the runtime call site, exactly like
@@ -11,19 +11,41 @@ Loop.
 
 ## The seven events
 
-| Event                  | Fires when                                      | Sync-eligible | A denial…              |
-| ---------------------- | ----------------------------------------------- | ------------- | ---------------------- |
-| `loop.started`         | A run is created and started                    | no            | —                      |
-| `loop.generation.pre`  | Before the coordinator plans a generation       | **yes**       | ends the run `failed`  |
-| `loop.generation.post` | After a generation plan is produced             | no            | —                      |
-| `loop.gate.pre`        | Before a gate or terminal decision commits      | **yes**       | ends the run `blocked` |
-| `loop.gate.post`       | After a gate decision                           | no            | —                      |
-| `loop.node.terminal`   | A Loop node's task run reaches a terminal state | no            | —                      |
-| `loop.terminal`        | A run reaches a terminal outcome                | no            | —                      |
+| Event                  | Fires when                                     | Sync-eligible | A denial…              |
+| ---------------------- | ---------------------------------------------- | ------------- | ---------------------- |
+| `loop.started`         | A run is created and started                   | no            | —                      |
+| `loop.generation.pre`  | Before the coordinator plans a generation      | **yes**       | ends the run `failed`  |
+| `loop.generation.post` | After a generation plan is produced            | no            | —                      |
+| `loop.gate.pre`        | Before a gate or terminal decision commits     | **yes**       | ends the run `blocked` |
+| `loop.gate.post`       | After a gate decision                          | no            | —                      |
+| `loop.node.terminal`   | A Loop node execution reaches a terminal state | no            | —                      |
+| `loop.terminal`        | A run reaches a terminal outcome               | no            | —                      |
 
 `loop.node.terminal` is also the runtime's own progress signal — it advances `last_progress_at` and
 wakes the coordinator. `loop.terminal` is where the daemon promotes a queued sibling and wakes a
 parent that is awaiting a child Loop.
+
+## Loop execution events (`loop.execution.*`)
+
+Execution lifecycle hooks dispatch at the owning store or daemon call site after commit, except
+`loop.execution.pre_claim`, which runs before the claim transaction and can veto or narrow claims:
+
+| Event                            | Fires when                                        | Sync-eligible | Control patch                                     |
+| -------------------------------- | ------------------------------------------------- | ------------- | ------------------------------------------------- |
+| `loop.execution.enqueued`        | A Loop execution reservation commits              | **yes**       | observe-only                                      |
+| `loop.execution.pre_claim`       | Before a Loop execution claim transaction commits | **yes**       | deny, `add_required_capabilities`, `priority_min` |
+| `loop.execution.claimed`         | A Loop execution claim commits                    | **yes**       | observe-only                                      |
+| `loop.execution.lease_extended`  | A daemon heartbeat extends an execution lease     | **yes**       | observe-only                                      |
+| `loop.execution.lease_expired`   | An active execution lease expires                 | **yes**       | observe-only                                      |
+| `loop.execution.lease_recovered` | Recovery requeues or exhausts an expired lease    | **yes**       | observe-only                                      |
+| `loop.execution.released`        | An execution lease is released                    | **yes**       | observe-only                                      |
+| `loop.execution.completed`       | A Loop execution completes                        | **yes**       | observe-only                                      |
+| `loop.execution.failed`          | A Loop execution fails                            | **yes**       | observe-only                                      |
+
+`loop.execution.*` payloads carry `profile_id`, `workspace_id`, `execution_id`, `loop_run_id`,
+`loop_name`, `node_id`, `kind`, `attempt`, `session_id`, `agent_name`, and actor/origin metadata.
+Raw claim tokens never appear in hook payloads. A denied `loop.execution.pre_claim` leaves the
+execution queued until the next activation (enqueue, node requeue, or boot recovery).
 
 ## What a denial does
 
@@ -40,9 +62,9 @@ Observe-only events cannot change the outcome; they receive an annotate-only pat
 
 Every `loop.*` payload carries the standard event base plus a **loop context**:
 
-`loop_run_id`, `parent_loop_run_id`, `workspace_id`, `loop_name`, `generation`, `task_id`,
-`run_id`, `run_kind`, `node_id`, `agent_name`, `session_id`,
-`actor_kind`, `actor_id`, `origin_kind`, and `origin_ref`.
+`execution_id`, `profile_id`, `loop_run_id`, `parent_loop_run_id`, `workspace_id`, `loop_name`,
+`generation`, `run_kind`, `node_id`, `agent_name`, `session_id`, `actor_kind`, `actor_id`,
+`origin_kind`, and `origin_ref`.
 
 Events add their own fields on top:
 
@@ -51,7 +73,7 @@ Events add their own fields on top:
   `pre` event) `denied`, `deny_reason`.
 - `loop.gate.pre` / `loop.gate.post` — `gate_id`, `decision`, `status`, `reason_code`, `details`,
   and (on the `pre` event) `denied`, `deny_reason`.
-- `loop.node.terminal` — `task_status`, `run_status`, `error`, `details`.
+- `loop.node.terminal` — `execution_id`, `run_status`, `error`, `details`.
 
 <OperatorNote label="Fail-open by design">
   A hook error never fails a Loop. The coordinator logs the error and continues; only an explicit

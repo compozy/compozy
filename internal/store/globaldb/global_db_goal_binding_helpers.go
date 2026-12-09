@@ -40,7 +40,7 @@ func normalizeOriginBindingStrings(req goal.GetOrCreateBindingRequest) goal.GetO
 	req.PolicySpecDigest = strings.TrimSpace(req.PolicySpecDigest)
 	req.CreationDigest = strings.TrimSpace(req.CreationDigest)
 	req.ExpectedCheckpointPhase = strings.TrimSpace(req.ExpectedCheckpointPhase)
-	req.ExpectedTaskRunID = strings.TrimSpace(req.ExpectedTaskRunID)
+	req.ExpectedExecutionID = strings.TrimSpace(req.ExpectedExecutionID)
 	req.ExpectedQueueEntryID = strings.TrimSpace(req.ExpectedQueueEntryID)
 	req.ExpectedPromptID = strings.TrimSpace(req.ExpectedPromptID)
 	req.ExpectedCheckpointSessionID = strings.TrimSpace(req.ExpectedCheckpointSessionID)
@@ -64,7 +64,7 @@ func validateOriginBindingRequest(req goal.GetOrCreateBindingRequest) error {
 		req.PolicySpecDigest == "" || req.CreationDigest == "" || req.ExpectedControlEpoch < 1 ||
 		req.CheckpointKey.Generation < 1 || !goalCheckpointPhaseValid(req.ExpectedCheckpointPhase) ||
 		req.ExpectedCheckpointPhase == goalCheckpointPhaseTerminal ||
-		req.ExpectedTaskRunID == "" || (!checkpointBindingEmpty && !checkpointBindingComplete) {
+		req.ExpectedExecutionID == "" || (!checkpointBindingEmpty && !checkpointBindingComplete) {
 		return fmt.Errorf(
 			"%w: origin binding identity fields are required",
 			loop.ErrValidation,
@@ -131,7 +131,7 @@ func bindingMatchesPrepareRequest(
 
 func validateBindingSessionIdentity(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID loop.WorkspaceID,
 	sessionID string,
 	profileRef string,
@@ -153,7 +153,7 @@ func validateBindingSessionIdentity(
 
 func getActiveSessionBindingWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.BindingKey,
 ) (goal.SessionBinding, bool, error) {
 	row, err := sqlcgen.New(exec).GetActiveGoalSessionBinding(ctx, sqlcgen.GetActiveGoalSessionBindingParams{
@@ -170,7 +170,7 @@ func getActiveSessionBindingWithExecutor(
 
 func findSessionBindingAttemptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.BindingKey,
 	epoch int64,
 ) (goal.SessionBinding, bool, error) {
@@ -188,7 +188,7 @@ func findSessionBindingAttemptWithExecutor(
 
 func getSessionBindingAttemptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.BindingKey,
 	epoch int64,
 ) (goal.SessionBinding, error) {

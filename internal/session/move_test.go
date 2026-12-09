@@ -93,13 +93,13 @@ func newMoveTestSource(t *testing.T, options ...Option) (*harness, *Session, *Mo
 	source := createSession(t, h)
 	_, _, kid := moveTestCrypto(t, h.manager)
 	service := NewMoveService(h.manager, db, moveTestWorktrees{}, config.DefaultSessionMoveConfig(), MoveEnvironment{
-		SourceKeyID:     func(context.Context, MoveIdentity, string) (string, error) { return kid, nil },
-		SourceWorkspace: func(context.Context, *Info) (string, error) { return h.workspace, nil },
-		HasTaskClaim:    func(context.Context, string) (bool, error) { return false, nil },
-		HasActiveGoal:   func(context.Context, *Info) (bool, error) { return false, nil },
-		ListWriters:     func(context.Context, *Info) ([]MoveWriter, error) { return nil, nil },
-		ListMonitors:    func(context.Context, string) ([]MoveMonitor, error) { return nil, nil },
-		CancelMonitors:  func(string) {},
+		SourceKeyID:        func(context.Context, MoveIdentity, string) (string, error) { return kid, nil },
+		SourceWorkspace:    func(context.Context, *Info) (string, error) { return h.workspace, nil },
+		HasActiveExecution: func(context.Context, string) (bool, error) { return false, nil },
+		HasActiveGoal:      func(context.Context, *Info) (bool, error) { return false, nil },
+		ListWriters:        func(context.Context, *Info) ([]MoveWriter, error) { return nil, nil },
+		ListMonitors:       func(context.Context, string) ([]MoveMonitor, error) { return nil, nil },
+		CancelMonitors:     func(string) {},
 	})
 	t.Cleanup(func() {
 		if err := h.manager.WaitForPromptDrains(context.WithoutCancel(t.Context())); err != nil {
@@ -870,8 +870,8 @@ func TestSessionMoveSourceRefusals(t *testing.T) {
 		{"Should refuse an open side chat with a stopped provider", "move_live_descendants", func(t *testing.T, h *harness, source *Session, s *MoveService) {
 			registerMoveChild(t, h, s, source.ID, store.LineageKindSide, SessionTypeUser, StateStopped)
 		}},
-		{"Should refuse an owned task claim", "move_task_claim", func(_ *testing.T, _ *harness, _ *Session, s *MoveService) {
-			s.env.HasTaskClaim = func(context.Context, string) (bool, error) { return true, nil }
+		{"Should refuse an active Loop execution", "move_task_claim", func(_ *testing.T, _ *harness, _ *Session, s *MoveService) {
+			s.env.HasActiveExecution = func(context.Context, string) (bool, error) { return true, nil }
 		}},
 		{"Should refuse an active goal", "move_goal_active", func(_ *testing.T, _ *harness, _ *Session, s *MoveService) {
 			s.env.HasActiveGoal = func(context.Context, *Info) (bool, error) { return true, nil }

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const contractStopWhenConditionKey = "contract.stop_when"
@@ -12,7 +11,7 @@ const contractStopWhenConditionKey = "contract.stop_when"
 type contractStopWhenEvaluation struct {
 	stop        bool
 	present     bool
-	terminal    *task.CoordinatorTerminal
+	terminal    *CoordinatorTerminal
 	diagnostics []PredicateDiagnostic
 }
 

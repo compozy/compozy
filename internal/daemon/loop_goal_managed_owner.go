@@ -7,18 +7,18 @@ import (
 	"strings"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
-func managedGoalTaskMatchesOwner(
-	run taskpkg.Run,
+func managedGoalExecutionMatchesOwner(
+	exec *execution.Execution,
 	metadata managedGoalTaskRunMetadata,
 	owner session.ManagedInputOwner,
 ) bool {
-	return run.LoopRunID == owner.LoopRunID &&
+	return exec != nil && exec.LoopRunID == owner.LoopRunID &&
 		int64(metadata.Generation) == owner.RunGeneration &&
 		metadata.GoalSegmentEpoch == owner.ControlEpoch
 }
@@ -29,7 +29,7 @@ func managedGoalCheckpointMatchesOwner(
 ) bool {
 	return checkpoint.ControlEpoch == owner.ControlEpoch &&
 		checkpoint.BindingEpoch == owner.BindingEpoch &&
-		checkpoint.TaskRunID == owner.TaskRunID &&
+		checkpoint.ExecutionID == owner.TaskRunID &&
 		checkpoint.QueueEntryID == owner.QueueEntryID &&
 		checkpoint.PromptID == owner.PromptID &&
 		checkpoint.PromptAttempt == owner.PromptAttempt &&

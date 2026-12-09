@@ -25,8 +25,12 @@ func (n *daemonNativeTools) loopDiff(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	readScope, err := n.nativeProfileReadScope(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	response, err := n.loopService().DiffLoopRun(ctx, workspaceID, runID, looppkg.DiffQuery{
-		Generation: input.Generation, AgainstGeneration: input.AgainstGeneration,
+		ReadScope: readScope, Generation: input.Generation, AgainstGeneration: input.AgainstGeneration,
 		AgainstRunID: looppkg.RunID(strings.TrimSpace(input.AgainstRunID)),
 	})
 	if err != nil {

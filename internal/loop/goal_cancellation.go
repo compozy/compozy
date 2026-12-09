@@ -3,7 +3,7 @@ package loop
 import (
 	"context"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/actor"
 )
 
 // GoalPromptLease is the neutral identity required to revoke one managed Goal prompt lease.
@@ -12,7 +12,7 @@ type GoalPromptLease struct {
 	SessionID      string
 	OwnerKind      string
 	LoopRunID      string
-	TaskRunID      string
+	ExecutionID    string
 	RunGeneration  int64
 	PromptAttempt  int
 	ControlEpoch   int64
@@ -44,5 +44,5 @@ func (f GoalPromptLeaseRevokerFunc) RevokeGoalPromptLease(
 
 // GoalPauseStore persists pause intent before identifying the exact work to interrupt.
 type GoalPauseStore interface {
-	RequestGoalPause(context.Context, WorkspaceID, RunID, task.ActorContext) ([]GoalPromptLease, error)
+	RequestGoalPause(context.Context, WorkspaceID, RunID, actor.Context) ([]GoalPromptLease, error)
 }

@@ -55,10 +55,10 @@ type Server struct {
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
 	sessionCatalog        core.SessionCatalog
-	taskDesignations      core.TaskDesignationStore
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
-	tasks                 core.TaskService
+	scheduler             core.SchedulerService
+	finishedSessions      core.FinishedSessionSummarizer
 	observer              core.Observer
 	schemaStreams         core.SchemaStreamStatusReader
 	automation            core.AutomationManager
@@ -96,7 +96,6 @@ type Server struct {
 	providerUsage         core.ProviderUsageService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	agentContext          core.AgentContextService
-	coordinatorRole       core.CoordinatorRoleResolver
 	roles                 core.RolesStatusProvider
 	soulAuthoring         core.SoulAuthoringService
 	agentMemory           *agentmemory.Store
@@ -229,11 +228,9 @@ func WithAgentContext(service core.AgentContextService) Option {
 	}
 }
 
-// WithCoordinatorRole injects the resolved coordinator policy reader.
-func WithCoordinatorRole(resolver core.CoordinatorRoleResolver) Option {
-	return func(server *Server) {
-		server.coordinatorRole = resolver
-	}
+// WithFinishedSessionSummarizer injects daily finished-session summary reads.
+func WithFinishedSessionSummarizer(summarizer core.FinishedSessionSummarizer) Option {
+	return func(server *Server) { server.finishedSessions = summarizer }
 }
 
 // WithRolesStatusProvider injects the effective role configuration reader.
@@ -325,11 +322,6 @@ func WithProviderAuthSuccess(callback func()) Option {
 	return func(server *Server) {
 		server.onProviderAuthSuccess = callback
 	}
-}
-
-// WithTaskDesignationStore injects persisted task fan-out summaries.
-func WithTaskDesignationStore(value core.TaskDesignationStore) Option {
-	return func(server *Server) { server.taskDesignations = value }
 }
 
 // WithSkillExposureStore injects the durable skill exposure projection and ledger.

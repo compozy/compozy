@@ -84,11 +84,9 @@ type Config struct {
 	Automation    AutomationConfig          `toml:"automation"`
 	Loops         LoopsConfig               `toml:"loops"`
 	Goals         GoalsConfig               `toml:"goals"`
-	Task          TaskConfig                `toml:"task"`
 	Hooks         HooksConfig               `toml:"hooks"`
 	Computers     ComputersConfig           `toml:"computers"`
 	Remote        RemoteConfig              `toml:"remote"`
-	Autonomy      AutonomyConfig            `toml:"autonomy"`
 	Worktrees     WorktreesConfig           `toml:"worktrees"`
 	Client        ClientConfig              `toml:"client"`
 }

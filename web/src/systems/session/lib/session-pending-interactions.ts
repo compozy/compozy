@@ -26,7 +26,7 @@ const PENDING_STATUSES: ReadonlySet<string> = new Set(["pending", "orphaned"]);
 export const RESTART_EXPIRED_RESOLUTION = "failed-by-restart";
 
 export function pendingInteractions(session: SessionPayload): SessionPendingInteraction[] {
-  return session.pending_interactions.filter(interaction =>
+  return (session.pending_interactions ?? []).filter(interaction =>
     PENDING_STATUSES.has(interaction.status)
   );
 }

@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/extensioninput"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // extensionInputsTarget selects one installed instance like install does. An empty Profile uses the
@@ -38,7 +38,7 @@ func (i extensionInputsInstance) inputInstance() extensioninput.Instance {
 
 // ExtensionInputs implements core.ExtensionInputsService; the workspace comes from the actor.
 func (s *daemonExtensionService) ExtensionInputs(
-	ctx context.Context, name, scope string, actor taskpkg.ActorContext,
+	ctx context.Context, name, scope string, actor actorpkg.Context,
 ) (contract.ExtensionInputsPayload, error) {
 	return s.InputsState(
 		ctx,
@@ -49,7 +49,7 @@ func (s *daemonExtensionService) ExtensionInputs(
 
 // SetExtensionInputs implements core.ExtensionInputsService; the workspace comes from the actor.
 func (s *daemonExtensionService) SetExtensionInputs(
-	ctx context.Context, name, scope string, req contract.SetExtensionInputsRequest, actor taskpkg.ActorContext,
+	ctx context.Context, name, scope string, req contract.SetExtensionInputsRequest, actor actorpkg.Context,
 ) (contract.ExtensionInputsPayload, error) {
 	return s.SetInputs(
 		ctx, extensionInputsTarget{Name: name, Scope: scope, WorkspaceID: actor.Scope.WorkspaceID}, req.Inputs, actor,
@@ -58,7 +58,7 @@ func (s *daemonExtensionService) SetExtensionInputs(
 
 // InputsState returns declared inputs and their state for one instance, never values or Vault references.
 func (s *daemonExtensionService) InputsState(
-	ctx context.Context, target extensionInputsTarget, actor taskpkg.ActorContext,
+	ctx context.Context, target extensionInputsTarget, actor actorpkg.Context,
 ) (contract.ExtensionInputsPayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionInputsPayload{}, err
@@ -67,7 +67,7 @@ func (s *daemonExtensionService) InputsState(
 		return contract.ExtensionInputsPayload{}, err
 	}
 	if !actor.Authority.Read {
-		return contract.ExtensionInputsPayload{}, taskpkg.ErrPermissionDenied
+		return contract.ExtensionInputsPayload{}, actorpkg.ErrPermissionDenied
 	}
 	instance, err := s.resolveInputsInstance(ctx, target, actor, false)
 	if err != nil {
@@ -84,7 +84,7 @@ func (s *daemonExtensionService) InputsState(
 // and a value changed. Agents may write only missing, invalid or daemon_env inputs (D7).
 func (s *daemonExtensionService) SetInputs(
 	ctx context.Context, target extensionInputsTarget, values map[string]extensioninput.Value,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionInputsPayload, error) {
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionInputsPayload{}, err
@@ -107,7 +107,7 @@ func (s *daemonExtensionService) SetInputs(
 
 func (s *daemonExtensionService) setInputsLocked(
 	ctx context.Context, instance extensionInputsInstance, values map[string]extensioninput.Value,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionInputsPayload, error) {
 	ext, err := s.inputsInstanceExtension(ctx, instance)
 	if err != nil {
@@ -170,7 +170,7 @@ func (s *daemonExtensionService) setInputsLocked(
 // resolveInputsInstance applies install's selector rules, then binds to the visible installation row.
 // A write must address the installation's own cell; reads of a visible global installation are allowed.
 func (s *daemonExtensionService) resolveInputsInstance(
-	ctx context.Context, target extensionInputsTarget, actor taskpkg.ActorContext, write bool,
+	ctx context.Context, target extensionInputsTarget, actor actorpkg.Context, write bool,
 ) (extensionInputsInstance, error) {
 	name := strings.TrimSpace(target.Name)
 	if err := extensionpkg.GlobalInstanceKey(name).Validate(); err != nil {

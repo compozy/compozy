@@ -19,7 +19,7 @@ func isGoalControlStale(err error) bool {
 
 func failStaleBindingCreationWithCleanup(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	binding goal.SessionBinding,
 	failedAt time.Time,
 ) (goal.SessionBinding, error) {

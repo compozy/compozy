@@ -21,14 +21,14 @@ func (g *GoalRepo) FencePreparedPrompt(ctx context.Context, req goal.FencePrepar
 		return err
 	}
 	now := g.now().UTC()
-	return g.withTaskImmediateTransaction(ctx, "fence prepared Goal prompt", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "fence prepared Goal prompt", func(exec globalSQLExecutor) error {
 		return fencePreparedGoalPromptWithExecutor(ctx, exec, req, now)
 	})
 }
 
 func fencePreparedGoalPromptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.FencePreparedPromptRequest,
 	now time.Time,
 ) error {
@@ -60,7 +60,7 @@ func fencePreparedGoalPromptWithExecutor(
 		return err
 	}
 	if err := requireGoalPromptOwner(
-		&row, req.Key, req.TaskRunID, req.QueueEntryID, req.ExpectedBindingEpoch,
+		&row, req.Key, req.ExecutionID, req.QueueEntryID, req.ExpectedBindingEpoch,
 	); err != nil {
 		return err
 	}
@@ -100,7 +100,7 @@ func validatePreparedGoalFenceCheckpoint(
 	matches := checkpoint.ControlEpoch == req.ExpectedControlEpoch &&
 		checkpoint.BindingEpoch == req.ExpectedBindingEpoch &&
 		checkpoint.Phase == goalCheckpointPhaseQueued &&
-		checkpoint.TaskRunID == strings.TrimSpace(req.TaskRunID) &&
+		checkpoint.ExecutionID == strings.TrimSpace(req.ExecutionID) &&
 		checkpoint.QueueEntryID == strings.TrimSpace(req.QueueEntryID) &&
 		checkpoint.PromptID == strings.TrimSpace(req.PromptID)
 	if !matches {
@@ -111,7 +111,7 @@ func validatePreparedGoalFenceCheckpoint(
 
 func validatePreparedGoalBudgetFence(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.FencePreparedPromptRequest,
 ) error {
 	if req.Outcome != looppkg.ActionPromptOutcomeBudgetFenced {
@@ -142,7 +142,7 @@ func existingPreparedGoalFence(
 
 func persistPreparedGoalQueueFence(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.FencePreparedPromptRequest,
 	grantable bool,
 	now time.Time,
@@ -191,7 +191,7 @@ func preparedGoalFenceProjection(req goal.FencePreparedPromptRequest) (string, s
 
 func persistPreparedGoalCheckpointFence(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.FencePreparedPromptRequest,
 	status string,
 	phase string,
@@ -219,7 +219,7 @@ func validateFencePreparedPromptRequest(req goal.FencePreparedPromptRequest) err
 		req.Disposition == looppkg.ActionDispositionNeedsApproval ||
 		req.Disposition == looppkg.ActionDispositionExhausted
 	if req.ExpectedControlEpoch < 1 || req.ExpectedBindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" ||
 		(req.Outcome != looppkg.ActionPromptOutcomeBudgetFenced &&
 			req.Outcome != looppkg.ActionPromptOutcomeControlFenced) ||
@@ -231,7 +231,7 @@ func validateFencePreparedPromptRequest(req goal.FencePreparedPromptRequest) err
 
 func validateDeniedGoalBudgetDecision(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	decision goal.BudgetDecision,
 ) error {

@@ -19,6 +19,7 @@ import {
   getSettingsSkills,
   getSettingsUpdate,
   getRolesStatus,
+  listHookCatalog,
   listSettingsApplyRecords,
   listSettingsHooks,
   listSettingsMCPServers,
@@ -29,6 +30,7 @@ import {
 import { settingsKeys } from "./query-keys";
 import { isTerminalRestartStatus } from "./restart-status";
 import type {
+  HookCatalogFilter,
   SettingsApplyRecordsFilter,
   SettingsAttentionFilter,
   SettingsMCPServerListFilter,
@@ -251,6 +253,16 @@ export function settingsHooksListOptions(filter: SettingsHookListFilter = {}) {
   return queryOptions({
     queryKey: settingsKeys.hooksList(filter),
     queryFn: ({ signal }) => listSettingsHooks(filter, signal),
+    staleTime: COLLECTION_STALE_TIME,
+    refetchInterval: COLLECTION_REFETCH_INTERVAL,
+    retry: shouldRetrySettingsQuery,
+  });
+}
+
+export function settingsHookCatalogOptions(filter: HookCatalogFilter = {}) {
+  return queryOptions({
+    queryKey: settingsKeys.hooksCatalog(filter),
+    queryFn: ({ signal }) => listHookCatalog(filter, signal),
     staleTime: COLLECTION_STALE_TIME,
     refetchInterval: COLLECTION_REFETCH_INTERVAL,
     retry: shouldRetrySettingsQuery,

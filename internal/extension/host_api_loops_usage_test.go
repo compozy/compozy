@@ -31,7 +31,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 		t.Parallel()
 
 		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", 12, baseTime)
-		env := newEnvironment(t, &hostAPILoopUsageReader{runs: map[string]looppkg.Run{parentKey(parent): parent}})
+		env := newEnvironment(t, &hostAPILoopUsageReader{runs: map[string]looppkg.Run{parentKey(&parent): parent}})
 
 		result, err := env.call(t, "extension-loops", "loops/usage", map[string]any{
 			"workspace_id": env.workspaceID, "run_id": parent.ID, "include_children": true,
@@ -55,9 +55,9 @@ func TestHostAPILoopsUsage(t *testing.T) {
 		second := hostAPILoopUsageRun("child-b", "ws-host-api", "review", 5, baseTime.Add(2*time.Minute))
 		reader := &hostAPILoopUsageReader{
 			runs: map[string]looppkg.Run{
-				parentKey(parent): parent,
-				parentKey(first):  first,
-				parentKey(second): second,
+				parentKey(&parent): parent,
+				parentKey(&first):  first,
+				parentKey(&second): second,
 			},
 			children: []looppkg.Run{second, first},
 		}
@@ -83,7 +83,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", 10, baseTime)
 		removed := hostAPILoopUsageRun("child-removed", "ws-host-api", "research", 4, baseTime.Add(time.Minute))
 		reader := &hostAPILoopUsageReader{
-			runs:     map[string]looppkg.Run{parentKey(parent): parent},
+			runs:     map[string]looppkg.Run{parentKey(&parent): parent},
 			children: []looppkg.Run{removed},
 		}
 		env := newEnvironment(t, reader)
@@ -106,7 +106,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 		t.Parallel()
 
 		foreign := hostAPILoopUsageRun("foreign", "ws-foreign", "delivery", 99, baseTime)
-		env := newEnvironment(t, &hostAPILoopUsageReader{runs: map[string]looppkg.Run{parentKey(foreign): foreign}})
+		env := newEnvironment(t, &hostAPILoopUsageReader{runs: map[string]looppkg.Run{parentKey(&foreign): foreign}})
 
 		_, err := env.call(t, "extension-loops", "loops/usage", map[string]any{
 			"workspace_id": env.workspaceID, "run_id": foreign.ID, "include_children": true,
@@ -119,7 +119,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 
 		foreign := hostAPILoopUsageRun("foreign", "ws-host-api", "delivery", 99, baseTime)
 		foreign.ProfileID = "profile-foreign"
-		env := newEnvironment(t, &hostAPILoopUsageReader{runs: map[string]looppkg.Run{parentKey(foreign): foreign}})
+		env := newEnvironment(t, &hostAPILoopUsageReader{runs: map[string]looppkg.Run{parentKey(&foreign): foreign}})
 		ctx := withHostAPIInstanceKey(
 			testutil.Context(t),
 			InstanceKey{Name: "extension-loops", ProfileID: env.marketingID},
@@ -138,7 +138,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 		reader := &hostAPILoopUsageReader{}
 		env := newEnvironment(t, reader)
 		parent.ProfileID = env.marketingID
-		reader.runs = map[string]looppkg.Run{parentKey(parent): parent}
+		reader.runs = map[string]looppkg.Run{parentKey(&parent): parent}
 		ctx := withHostAPIInstanceKey(
 			testutil.Context(t),
 			InstanceKey{Name: "extension-loops", ProfileID: env.marketingID},
@@ -162,7 +162,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 
 		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", 12, baseTime)
 		env := newHostAPITestEnv(t)
-		env.handler.loopRuns = &hostAPILoopUsageReader{runs: map[string]looppkg.Run{parentKey(parent): parent}}
+		env.handler.loopRuns = &hostAPILoopUsageReader{runs: map[string]looppkg.Run{parentKey(&parent): parent}}
 		env.grant("extension-without-loop-read", []string{"sessions/list"}, nil)
 
 		_, err := env.call(t, "extension-without-loop-read", "loops/usage", map[string]any{
@@ -189,7 +189,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 
 		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", 12, baseTime)
 		reader := &hostAPILoopUsageReader{
-			runs:    map[string]looppkg.Run{parentKey(parent): parent},
+			runs:    map[string]looppkg.Run{parentKey(&parent): parent},
 			listErr: errors.New("children must not be listed"),
 		}
 		env := newEnvironment(t, reader)
@@ -213,7 +213,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 
 		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", 10, baseTime)
 		children := make([]looppkg.Run, 0, hostAPILoopUsageChildrenPageLimit+1)
-		runs := map[string]looppkg.Run{parentKey(parent): parent}
+		runs := map[string]looppkg.Run{parentKey(&parent): parent}
 		for index := 0; index <= hostAPILoopUsageChildrenPageLimit; index++ {
 			child := hostAPILoopUsageRun(
 				fmt.Sprintf(
@@ -226,7 +226,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 				baseTime.Add(time.Duration(index+1)*time.Minute),
 			)
 			children = append(children, child)
-			runs[parentKey(child)] = child
+			runs[parentKey(&child)] = child
 		}
 		reader := &hostAPILoopUsageReader{runs: runs, children: children}
 		env := newEnvironment(t, reader)
@@ -252,7 +252,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 
 		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", 10, baseTime)
 		children := make([]looppkg.Run, 0, hostAPILoopUsageChildrenMax)
-		runs := map[string]looppkg.Run{parentKey(parent): parent}
+		runs := map[string]looppkg.Run{parentKey(&parent): parent}
 		for index := range hostAPILoopUsageChildrenMax {
 			child := hostAPILoopUsageRun(
 				fmt.Sprintf(
@@ -265,7 +265,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 				baseTime.Add(time.Duration(index+1)*time.Minute),
 			)
 			children = append(children, child)
-			runs[parentKey(child)] = child
+			runs[parentKey(&child)] = child
 		}
 		env := newEnvironment(t, &hostAPILoopUsageReader{runs: runs, children: children})
 
@@ -288,7 +288,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 
 		parent := hostAPILoopUsageRun("parent", "ws-host-api", "delivery", 10, baseTime)
 		children := make([]looppkg.Run, 0, hostAPILoopUsageChildrenMax+1)
-		runs := map[string]looppkg.Run{parentKey(parent): parent}
+		runs := map[string]looppkg.Run{parentKey(&parent): parent}
 		for index := range hostAPILoopUsageChildrenMax + 1 {
 			child := hostAPILoopUsageRun(
 				fmt.Sprintf("child-%05d", index),
@@ -298,7 +298,7 @@ func TestHostAPILoopsUsage(t *testing.T) {
 				baseTime.Add(time.Duration(index+1)*time.Minute),
 			)
 			children = append(children, child)
-			runs[parentKey(child)] = child
+			runs[parentKey(&child)] = child
 		}
 		env := newEnvironment(t, &hostAPILoopUsageReader{runs: runs, children: children})
 
@@ -324,9 +324,9 @@ func TestHostAPILoopsUsage(t *testing.T) {
 		overflowing := hostAPILoopUsageRun("child-b", "ws-host-api", "research", 1, baseTime.Add(2*time.Minute))
 		reader := &hostAPILoopUsageReader{
 			runs: map[string]looppkg.Run{
-				parentKey(parent):      parent,
-				parentKey(first):       first,
-				parentKey(overflowing): overflowing,
+				parentKey(&parent):      parent,
+				parentKey(&first):       first,
+				parentKey(&overflowing): overflowing,
 			},
 			children: []looppkg.Run{first, overflowing},
 		}
@@ -383,8 +383,8 @@ func (r *hostAPILoopUsageReader) ListLoopRuns(_ context.Context, query looppkg.R
 	})
 	if query.After != nil {
 		start := len(children)
-		for index, child := range children {
-			if child.ID == query.After.ID && child.CreatedAt.Equal(query.After.CreatedAt) {
+		for index := range children {
+			if children[index].ID == query.After.ID && children[index].CreatedAt.Equal(query.After.CreatedAt) {
 				start = index + 1
 				break
 			}
@@ -413,6 +413,6 @@ func hostAPILoopUsageRun(
 	}
 }
 
-func parentKey(run looppkg.Run) string {
+func parentKey(run *looppkg.Run) string {
 	return string(run.WorkspaceID) + ":" + string(run.ID)
 }

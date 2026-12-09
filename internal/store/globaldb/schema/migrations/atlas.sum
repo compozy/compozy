@@ -1,4 +1,4 @@
-h1:cwb+SCMLxwZxWfLIl2xLAB67c8GICqxPFnyIf2eQYBI=
+h1:rA5KRRn42R4mtFitEU7f6gpj757+l2ubdAnKSXcekf8=
 00001_baseline.sql h1:S/Hl9w8PyqMpsW5NP7g/7u/VnQI84pVFJZUUBi0MMy0=
 00002_schema.sql h1:PBK6FCjEVDmfxcoY4whqvHExe4llHojr9bZjNymgtHw=
 00003_schema.sql h1:x8VmofWOLCS5ARICKEemtVqBU1zUxT7fJSwOeC8yV18=
@@ -237,4 +237,5 @@ h1:cwb+SCMLxwZxWfLIl2xLAB67c8GICqxPFnyIf2eQYBI=
 00236_schema.sql h1:4Lnhi/WqnJ8dgUdVZEnZauE4+8yQc3J0ncUA+5dXegM=
 00237_schema.sql h1:0BJa+vjyRzSdVX3zmAljesSqtL1sbKpftM7tVNDco/E=
 00238_schema.sql h1:SP6qMXWXy/pimLa3cKiS9pUZN1C09f0Zt3tpsqAh88o=
-00239_schema.sql h1:ib8ZOWjFwgUVx+Dgpj1IVllrBuPLh2XVYoK4YGNaZFg=
+00239_loop_executions_and_task_archive.sql h1:hWwlP980se7D1L/iwENvIjKbDEJSTlLnyf5Tp4ixd18=
+00240_schema.sql h1:J59/1HwGyha0fWuhOggwktyK4bccQmvL+3RDhaY3c+0=

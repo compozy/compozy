@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -13,6 +14,73 @@ import (
 
 func TestLoopsConfigShouldLoadDefaultsAndOverlays(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should translate the retired execution cap per layer without rewriting config", func(t *testing.T) {
+		t.Parallel()
+		for _, test := range []struct {
+			name    string
+			base    string
+			overlay string
+			want    int
+		}{
+			{name: "Should retain the default when no key is present", want: 16},
+			{name: "Should translate the old cap", base: "[task.orchestration]\nmax_active_runs_per_workspace=8\n", want: 8},
+			{
+				name: "Should prefer a new key in the same layer",
+				base: "[task.orchestration]\nmax_active_runs_per_workspace=8\n[loops]\nmax_active_executions_per_workspace=0\n",
+				want: 0,
+			},
+			{
+				name:    "Should let a more specific old key override an inherited new key",
+				base:    "[loops]\nmax_active_executions_per_workspace=8\n",
+				overlay: "[task.orchestration]\nmax_active_runs_per_workspace=3\n",
+				want:    3,
+			},
+			{
+				name:    "Should let a more specific new key override an inherited old key",
+				base:    "[task.orchestration]\nmax_active_runs_per_workspace=8\n",
+				overlay: "[loops]\nmax_active_executions_per_workspace=2\n",
+				want:    2,
+			},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				t.Parallel()
+				cfg := DefaultWithHome(HomePaths{})
+				for _, content := range []string{test.base, test.overlay} {
+					path := filepath.Join(t.TempDir(), "config.toml")
+					writeFile(t, path, content)
+					if err := ApplyConfigOverlayFile(path, &cfg); err != nil {
+						t.Fatal(err)
+					}
+					data, err := os.ReadFile(path)
+					if err != nil || string(data) != content {
+						t.Fatalf("config rewritten: %q, %v", data, err)
+					}
+				}
+				if got := cfg.Loops.ActiveExecutionLimit(); got != test.want {
+					t.Fatalf("cap = %d, want %d", got, test.want)
+				}
+				if err := cfg.Loops.Validate(); err != nil {
+					t.Fatal(err)
+				}
+				cloned := cloneLoopsConfig(&cfg.Loops)
+				*cloned.MaxActiveExecutionsPerWorkspace = 99
+				if got := cfg.Loops.ActiveExecutionLimit(); got != test.want {
+					t.Fatalf("clone mutated cap: %d", got)
+				}
+			})
+		}
+	})
+
+	t.Run("Should reject negative execution capacity", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultLoopsConfig()
+		cfg.MaxActiveExecutionsPerWorkspace = new(-1)
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(err.Error(), "loops.max_active_executions_per_workspace") {
+			t.Fatalf("Validate() = %v", err)
+		}
+	})
 
 	t.Run("Should load delivery and watch config defaults", func(t *testing.T) {
 		t.Parallel()

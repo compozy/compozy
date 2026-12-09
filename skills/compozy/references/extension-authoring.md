@@ -143,11 +143,18 @@ promote also require fresh `text`, `message_id`, and `idempotency_key`; promote 
 `expected_turn_id`. Read the list again after an action instead of maintaining a private queue or
 assuming an input was delivered from its position alone.
 
-### Task-run result pages
+### Loop execution inspection and result pages
 
-Declare `tasks/runs/result` with `task.read` when an extension needs the exact bytes behind a run's
-`result_ref`. Send workspace ID, run ID, byte offset, and page limit. Continue from `next_offset`
-until `eof`; join the base64-decoded bytes before decoding UTF-8 text.
+Declare `loops/executions/list`, `loops/executions/get`, and `loops/executions/result` with
+`loop:read` when an extension needs to inspect daemon-owned Loop execution attempts or read the
+exact bytes behind a `result_ref`. Every call is bound to the extension's trusted profile and
+workspace; cross-workspace reads are rejected. For `loops/executions/result`, send `run_id`,
+`execution_id`, byte `offset`, and page `limit`. Continue from `next_offset` until `eof`; join the
+base64-decoded bytes before decoding UTF-8 text.
+
+The retired `tasks/*` Host API methods and `task.read`/`task.write` permissions were removed in
+CompozyOS v0.9.0. Existing extension manifests declaring them still load with a diagnostic warning
+and receive `host_api_retired` if they invoke a retired method.
 
 ### Durable session runtime
 

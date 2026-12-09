@@ -3,7 +3,10 @@ import { AlertTriangle } from "@compozy/ui/icons";
 
 import { cn, DataSurface, PAGE_CONTENT_GUTTER } from "@compozy/ui";
 
-import { useHomeDashboard } from "../hooks/use-home-dashboard";
+import { AgentIdentityLabel } from "@/systems/agent/components/agent-identity-mark";
+
+import { useHomeDashboard, type HomeDashboardModel } from "../hooks/use-home-dashboard";
+import type { HomeOverview, HomeSurfaceStatus } from "../types";
 import { HomeActivityFeed } from "./home-activity-feed";
 import { HomeAgentsPanel } from "./home-agents-panel";
 import { HomeAttentionZone } from "./home-attention-zone";
@@ -12,8 +15,6 @@ import { HomeFirstRun } from "./home-first-run";
 import { HomeKpiStrip } from "./home-kpi-strip";
 import { HomeOutcomesChart } from "./home-outcomes-chart";
 import { HomePageMeta } from "./home-page-meta";
-import { AgentIdentityLabel } from "@/systems/agent/components/agent-identity-mark";
-
 import { HomePulseHeatmap } from "./home-pulse-heatmap";
 import { HomeSystemPanel } from "./home-system-panel";
 import { HomeUsageChart } from "./home-usage-chart";
@@ -22,12 +23,123 @@ import { HOME_BODY_CLASS, HOME_ZONE_PAIR_CLASS, HOME_ZONE_STACK_CLASS } from "./
 
 /**
  * The 7-zone end-user home. Zone order is the design contract: page meta →
- * needs-you (only when something waits) → KPI strip (only once work exists) → working-now → pulse → outcomes | usage →
- * agents | activity → system.
+ * needs-you (only when something waits) → KPI strip (only once work exists) →
+ * working-now → pulse → outcomes | usage → agents | activity → system.
  */
 export interface HomeDashboardProps extends ComponentProps<"div"> {
   liveEnabled?: boolean;
   onOpenActivity?: () => void;
+}
+
+function resolveDashboardMeta(model: HomeDashboardModel): {
+  overviewState: HomeSurfaceStatus;
+  projectName: string | null;
+  workspaceName: string | null;
+  scopeLabel: string;
+  bindItemsToOwner: boolean;
+} {
+  return {
+    overviewState:
+      model.overviewStatus === "ready" && model.overview ? "ready" : model.overviewStatus,
+    projectName: model.scope.dataScope.kind === "project" ? model.activeWorkspaceName : null,
+    workspaceName: model.scope.dataScope.kind === "all" ? null : model.activeWorkspaceName,
+    scopeLabel: model.activeWorkspaceName ?? "Selected project",
+    bindItemsToOwner: model.scope.dataScope.kind === "all",
+  };
+}
+
+function HomeOutcomesAndUsageRow({
+  model,
+  overview,
+}: {
+  model: HomeDashboardModel;
+  overview: HomeOverview;
+}) {
+  const showOutcomes = model.outcomesStatus !== "ready" || model.outcomes.hasData;
+  const usageChart = (
+    <HomeUsageChart
+      onWindowChange={model.setUsageWindow}
+      profileAggregate={model.profileAggregate}
+      usage={overview.usage}
+      window={model.usageWindow}
+    />
+  );
+
+  if (!showOutcomes) {
+    return <div className="grid min-w-0">{usageChart}</div>;
+  }
+
+  return (
+    <div className={HOME_ZONE_PAIR_CLASS}>
+      <HomeOutcomesChart
+        errorMessage={model.outcomesErrorMessage}
+        outcomes={model.outcomes}
+        status={model.outcomesStatus}
+      />
+      {usageChart}
+    </div>
+  );
+}
+
+function HomeDashboardZones({
+  model,
+  overview,
+  liveEnabled,
+  onOpenActivity,
+}: {
+  model: HomeDashboardModel;
+  overview: HomeOverview;
+  liveEnabled: boolean;
+  onOpenActivity?: () => void;
+}) {
+  const { workingNow, needsYou, agents, system } = model;
+  const showEmptyNeedsYou = needsYou.total === 0 && needsYou.status === "ready";
+  const workingNowLoopsOnly = workingNow.sessionCount === 0 && workingNow.loopCount > 0;
+
+  return (
+    <>
+      <HomeKpiStrip
+        finishedToday={model.finishedToday}
+        overview={overview}
+        showEmptyNeedsYou={showEmptyNeedsYou}
+        workingNowDetail={workingNowDetail(workingNow.sessionCount, workingNow.loopCount)}
+        workingNowLoading={workingNow.status === "loading"}
+        workingNowLoopsOnly={workingNowLoopsOnly}
+        workingNowTotal={workingNow.total}
+      />
+      <HomeWorkingNow
+        cards={workingNow.cards}
+        errorMessage={workingNow.errorMessage}
+        liveEnabled={liveEnabled}
+        loopCount={workingNow.loopCount}
+        loops={workingNow.loops}
+        sessionCount={workingNow.sessionCount}
+        sessions={workingNow.sessions}
+        status={workingNow.status}
+        total={workingNow.total}
+      />
+      <HomePulseHeatmap
+        pulse={overview.pulse}
+        renderAgent={name => <AgentIdentityLabel name={name} />}
+      />
+      <HomeOutcomesAndUsageRow model={model} overview={overview} />
+      <div className={HOME_ZONE_PAIR_CLASS}>
+        <HomeAgentsPanel loading={agents.loading} rows={agents.rows} />
+        <HomeActivityFeed
+          errorMessage={model.activityErrorMessage}
+          events={model.activity ?? []}
+          onOpenAll={onOpenActivity}
+          status={model.activityStatus}
+        />
+      </div>
+      <HomeSystemPanel
+        loading={model.systemLoading}
+        onOpenChange={model.setSystemOpen}
+        open={model.systemOpen}
+        system={system}
+      />
+    </>
+  );
 }
 
 export function HomeDashboard({
@@ -37,14 +149,8 @@ export function HomeDashboard({
   ...props
 }: HomeDashboardProps) {
   const model = useHomeDashboard({ liveEnabled });
-  const { workingNow, agents, system } = model;
-
+  const meta = resolveDashboardMeta(model);
   const overview = model.overview;
-  const overviewState =
-    model.overviewStatus === "ready" && overview ? "ready" : model.overviewStatus;
-  // The meta line names a project; the first-run title also names User.
-  const projectName = model.scope.dataScope.kind === "project" ? model.activeWorkspaceName : null;
-  const workspaceName = model.scope.dataScope.kind === "all" ? null : model.activeWorkspaceName;
 
   return (
     <div
@@ -52,8 +158,8 @@ export function HomeDashboard({
       data-testid="home-body"
       {...props}
     >
-      <HomePageMeta workspaceName={projectName} />
-      <DataSurface state={overviewState}>
+      <HomePageMeta workspaceName={meta.projectName} />
+      <DataSurface state={meta.overviewState}>
         <DataSurface.Loading className={HOME_ZONE_STACK_CLASS} label="Loading home dashboard">
           <HomeDashboardSkeleton usageWindow={model.usageWindow} />
         </DataSurface.Loading>
@@ -63,84 +169,44 @@ export function HomeDashboard({
           title="Unable to load the home overview"
         />
         <DataSurface.Content>
-          {!overview ? null : (
+          {overview ? (
             <div className={HOME_ZONE_STACK_CLASS}>
               <HomeAttentionZone
-                attention={overview.attention}
                 actions={model.attentionActions}
+                bindItemsToOwner={meta.bindItemsToOwner}
+                needsYou={model.needsYou}
                 notificationScope={model.notificationScope}
-                scopeLabel={model.activeWorkspaceName ?? "Selected project"}
-                bindItemsToOwner={model.scope.dataScope.kind === "all"}
+                scopeLabel={meta.scopeLabel}
               />
               {model.hasNoWork ? (
-                <HomeFirstRun workspaceName={workspaceName} />
+                <HomeFirstRun workspaceName={meta.workspaceName} />
               ) : (
-                <>
-                  <HomeKpiStrip
-                    overview={overview}
-                    workingNowDetail={workingNowDetail(
-                      workingNow.sessionCount,
-                      workingNow.runCount
-                    )}
-                    workingNowLoading={workingNow.status === "loading"}
-                    workingNowTotal={workingNow.total}
-                  />
-                  <HomeWorkingNow
-                    cards={workingNow.cards}
-                    errorMessage={workingNow.errorMessage}
-                    liveEnabled={liveEnabled}
-                    status={workingNow.status}
-                    total={workingNow.total}
-                  />
-                  <HomePulseHeatmap
-                    pulse={overview.pulse}
-                    renderAgent={name => <AgentIdentityLabel name={name} />}
-                  />
-                  <div className={HOME_ZONE_PAIR_CLASS}>
-                    <HomeOutcomesChart outcomes={overview.outcomes} />
-                    <HomeUsageChart
-                      onWindowChange={model.setUsageWindow}
-                      profileAggregate={model.profileAggregate}
-                      usage={overview.usage}
-                      window={model.usageWindow}
-                    />
-                  </div>
-                  <div className={HOME_ZONE_PAIR_CLASS}>
-                    <HomeAgentsPanel loading={agents.loading} rows={agents.rows} />
-                    <HomeActivityFeed
-                      onOpenAll={onOpenActivity}
-                      errorMessage={model.activityErrorMessage}
-                      events={model.activity ?? []}
-                      status={model.activityStatus}
-                    />
-                  </div>
-                  <HomeSystemPanel
-                    loading={model.systemLoading}
-                    onOpenChange={model.setSystemOpen}
-                    open={model.systemOpen}
-                    system={system}
-                  />
-                </>
+                <HomeDashboardZones
+                  liveEnabled={liveEnabled}
+                  model={model}
+                  onOpenActivity={onOpenActivity}
+                  overview={overview}
+                />
               )}
             </div>
-          )}
+          ) : null}
         </DataSurface.Content>
       </DataSurface>
     </div>
   );
 }
 
-function workingNowDetail(sessions: number, runs: number): string {
-  if (sessions + runs === 0) {
+function workingNowDetail(sessions: number, loops: number): string {
+  if (sessions + loops === 0) {
     return "no live work";
   }
   const sessionLabel = `${sessions} session${sessions === 1 ? "" : "s"}`;
-  const runLabel = `${runs} task run${runs === 1 ? "" : "s"}`;
-  if (runs === 0) {
+  const loopLabel = `${loops} Loop${loops === 1 ? "" : "s"}`;
+  if (loops === 0) {
     return sessionLabel;
   }
   if (sessions === 0) {
-    return runLabel;
+    return loopLabel;
   }
-  return `${sessionLabel} · ${runLabel}`;
+  return `${sessionLabel} · ${loopLabel}`;
 }

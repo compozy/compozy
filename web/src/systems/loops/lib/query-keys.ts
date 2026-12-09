@@ -4,6 +4,7 @@ import { normalizeLoopCatalogFilter } from "./loops-list-query";
 import type {
   LoopCatalogStableFilter,
   LoopDiffQuery,
+  LoopExecutionStableFilter,
   LoopNodeInventoryFilter,
   LoopRequestStableFilter,
   LoopRosterStableFilter,
@@ -137,6 +138,19 @@ export const loopsKeys = {
       normalizeNumber(filters.limit),
       normalizeNumber(filters.after_sequence),
     ] as const,
+  runExecutions: (workspaceId: string, runId: string, filters: LoopExecutionStableFilter = {}) =>
+    [
+      ...loopsKeys.runReads(workspaceId, runId),
+      "executions",
+      normalizeText(filters.node_id),
+      normalizeText(filters.status),
+      [...(filters.kind ?? [])].sort().join(","),
+      normalizeNumber(filters.limit),
+    ] as const,
+  runExecutionDetail: (workspaceId: string, runId: string, executionId: string) =>
+    [...loopsKeys.runReads(workspaceId, runId), "execution", executionId] as const,
+  runExecutionResult: (workspaceId: string, runId: string, executionId: string) =>
+    [...loopsKeys.runReads(workspaceId, runId), "execution-result", executionId] as const,
 
   // Workspace-scoped node inventory (`GET /loop-nodes?state=…`). `state` is a
   // required query param, so it is part of every key — the four inventory views

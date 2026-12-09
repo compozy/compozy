@@ -25,7 +25,7 @@ func (g *GoalRepo) RecoverGoalPromptTerminal(
 	if err := validateRecoveredGoalPromptRequest(req); err != nil {
 		return err
 	}
-	return g.withTaskImmediateTransaction(ctx, "recover Goal prompt terminal", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "recover Goal prompt terminal", func(exec globalSQLExecutor) error {
 		if err := validateGoalRunWorkspace(ctx, exec, req.Key); err != nil {
 			return err
 		}
@@ -45,7 +45,7 @@ func (g *GoalRepo) RecoverGoalPromptTerminal(
 			req.Key,
 			req.ExpectedControlEpoch,
 			req.ExpectedBindingEpoch,
-			req.TaskRunID,
+			req.ExecutionID,
 			req.QueueEntryID,
 			req.PromptID,
 			req.SessionID,
@@ -65,7 +65,7 @@ func (g *GoalRepo) RecoverGoalPromptTerminal(
 		}
 		finalize := goal.FinalizePromptRequest{
 			Key: req.Key, ExpectedControlEpoch: req.ExpectedControlEpoch,
-			ExpectedBindingEpoch: req.ExpectedBindingEpoch, TaskRunID: req.TaskRunID,
+			ExpectedBindingEpoch: req.ExpectedBindingEpoch, ExecutionID: req.ExecutionID,
 			QueueEntryID: req.QueueEntryID, PromptID: req.PromptID, SessionID: req.SessionID,
 			BindingHandle: req.BindingHandle, Result: req.Result, TerminalAt: req.TerminalAt,
 		}
@@ -87,7 +87,7 @@ func (g *GoalRepo) RecoverGoalPromptTerminal(
 
 func persistRecoveredGoalQueueTerminal(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.FinalizePromptRequest,
 	row *goalPromptRow,
 	disposition looppkg.ActionDisposition,
@@ -110,7 +110,7 @@ func persistRecoveredGoalQueueTerminal(
 		TerminalAt:             store.FormatTimestamp(req.TerminalAt),
 		ID:                     strings.TrimSpace(req.QueueEntryID),
 		LoopRunID:              goalNullableString(string(req.Key.LoopRunID)),
-		TaskRunID:              strings.TrimSpace(req.TaskRunID),
+		ExecutionID:            strings.TrimSpace(req.ExecutionID),
 		PromptID:               goalNullableString(req.PromptID),
 		OwnerKind:              goalNullableString(goalPromptOwnerKind),
 		OwnerEpoch: goalNullableInt64(
@@ -136,7 +136,7 @@ func validateRecoveredGoalPromptRequest(req goal.RecoverPromptTerminalRequest) e
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.ExpectedBindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" || strings.TrimSpace(req.SessionID) == "" ||
 		strings.TrimSpace(req.BindingHandle) == "" || req.TerminalAt.IsZero() {
 		return fmt.Errorf("%w: recovered Goal prompt identity is incomplete", looppkg.ErrValidation)

@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -86,7 +86,7 @@ func testDaemonE2EAgentCompletesExtensionAuthoringThroughNativeTools(t *testing.
 		ProfileID:   store.DefaultProfileID,
 		WorkspaceID: workspaceID,
 		SessionID:   "session-agent-native-e2e",
-		ActorKind:   string(taskpkg.ActorKindAgentSession),
+		ActorKind:   string(actorpkg.KindAgentSession),
 	}
 	sourceDir := filepath.Join(workspaceRoot, agentNativeExtensionE2EName)
 

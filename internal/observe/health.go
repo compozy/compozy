@@ -41,7 +41,8 @@ type Health struct {
 	Retention          RetentionHealth         `json:"retention"`
 	Failures           FailureHealth           `json:"failures"`
 	AgentProbes        []acp.ProbeResult       `json:"agent_probes,omitempty"`
-	Tasks              TaskHealth              `json:"tasks"`
+	LoopExecutions     LoopExecutionHealth     `json:"loop_executions"`
+	SchedulerPause     SchedulerPauseHealth    `json:"scheduler_pause"`
 	Activities         []SessionActivityHealth `json:"activities,omitempty"`
 	Version            string                  `json:"version"`
 }
@@ -114,9 +115,13 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 		return Health{}, fmt.Errorf("observe: measure session database size: %w", err)
 	}
 
-	taskHealth, err := o.collectTaskHealth(ctx)
+	executionHealth, err := o.collectLoopExecutionHealth(ctx)
 	if err != nil {
-		return Health{}, fmt.Errorf("observe: collect task health: %w", err)
+		return Health{}, fmt.Errorf("observe: collect loop execution health: %w", err)
+	}
+	schedulerPause, err := o.collectSchedulerPauseHealth(ctx)
+	if err != nil {
+		return Health{}, fmt.Errorf("observe: collect scheduler pause health: %w", err)
 	}
 	failureHealth, err := o.collectFailureHealth(ctx)
 	if err != nil {
@@ -150,7 +155,8 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 		Retention:          retentionHealth,
 		Failures:           failureHealth,
 		AgentProbes:        agentProbes,
-		Tasks:              taskHealth,
+		LoopExecutions:     executionHealth,
+		SchedulerPause:     schedulerPause,
 		Activities:         activities,
 		Version:            o.versionSource().Version,
 	}, nil

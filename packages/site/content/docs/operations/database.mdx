@@ -20,12 +20,14 @@ Set the home path used by the commands below:
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
 ```
 
-| Path                                            | Purpose                                                                                                                                                |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `$COMPOZY_HOME/compozy.db`                      | Global catalog for workspaces, sessions, token totals, permission logs, automation, extensions, tasks, tool process checkpoints, and task projections. |
-| `$COMPOZY_HOME/compozy.db.telemetry.db`         | Cross-session event summaries and their indexes, with an independent write lock.                                                                       |
-| `$COMPOZY_HOME/sessions/<session-id>/events.db` | Full event store for one CompozyOS session.                                                                                                            |
-| `$COMPOZY_HOME/sessions/<session-id>/meta.json` | Session metadata used for listing, status, resume, and boot reconciliation.                                                                            |
+| Path                                            | Purpose                                                                                                                                                          |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/compozy.db`                      | Global catalog for workspaces, sessions, token totals, permission logs, automation, extensions, Loops, executions, tool process checkpoints, and archived Tasks. |
+| `$COMPOZY_HOME/backups/`                        | Owner-only pre-upgrade SQLite backups (`compozy-<schema>-<timestamp>.db` + `.ok` + optional `.telemetry.db`), excluded from support bundles.                     |
+| `$COMPOZY_HOME/upgrade/`                        | Owner-only temporary copy-then-swap upgrade directory (`status.json` survives pre-commit failures), excluded from support bundles.                               |
+| `$COMPOZY_HOME/compozy.db.telemetry.db`         | Cross-session event summaries and their indexes, with an independent write lock.                                                                                 |
+| `$COMPOZY_HOME/sessions/<session-id>/events.db` | Full event store for one CompozyOS session.                                                                                                                      |
+| `$COMPOZY_HOME/sessions/<session-id>/meta.json` | Session metadata used for listing, status, resume, and boot reconciliation.                                                                                      |
 
 The global database is an index and catalog. The per-session `events.db` files hold the detailed
 session timeline.
