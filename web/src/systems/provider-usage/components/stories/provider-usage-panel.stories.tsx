@@ -215,7 +215,7 @@ export const ManyTargets: Story = {
 
 /** US-002.EC-4: the popover clamps to a viewport narrower than its width. */
 export const NarrowViewport: Story = {
-  parameters: { viewport: { defaultViewport: "mobile1" } },
+  globals: { viewport: { value: "mobile1" } },
 };
 
 /** The feature was turned off while the panel was open. */
