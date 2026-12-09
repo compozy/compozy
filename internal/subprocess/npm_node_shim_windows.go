@@ -3,6 +3,7 @@
 package subprocess
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -33,24 +34,31 @@ endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & set PATHEXT=%PATHEXT:;.
 
 const npmNodeShimSuffix = `" %*` + "\n"
 
-func resolveWindowsNPMNodeShim(shimPath, dir string, env []string) (node, script string, ok bool) {
+func resolveWindowsNPMNodeShim(
+	ctx context.Context,
+	shimPath, dir string,
+	env []string,
+) (node, script string, err error) {
 	pathExt, _ := LookupEnv(env, "PATHEXT")
 	// Keep the batch path if the shim would change the child's PATHEXT.
 	if strings.Contains(strings.ToUpper(pathExt), ";.JS;") {
-		return "", "", false
+		return "", "", nil
 	}
 	data, _, err := fileutil.ReadRegularFile(shimPath, maxNPMNodeShimBytes)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return "", "", ctxErr
+	}
 	if err != nil {
-		return "", "", false
+		return "", "", nil
 	}
 	shim := strings.ReplaceAll(string(data), "\r\n", "\n")
 	target, ok := strings.CutPrefix(shim, npmNodeShimPrefix)
 	if !ok {
-		return "", "", false
+		return "", "", nil
 	}
 	target, ok = strings.CutSuffix(target, npmNodeShimSuffix)
 	if !ok {
-		return "", "", false
+		return "", "", nil
 	}
 
 	shimDir := filepath.Dir(shimPath)
@@ -61,38 +69,60 @@ func resolveWindowsNPMNodeShim(shimPath, dir string, env []string) (node, script
 		scriptDir = filepath.Dir(shimDir)
 	}
 	if !filepath.IsLocal(target) || filepath.Clean(target) != target || strings.ContainsAny(target, "\"%!\x00\r\n") {
-		return "", "", false
+		return "", "", nil
 	}
 	script = filepath.Join(scriptDir, target)
 	info, err := os.Stat(script)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", "", false
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return "", "", ctxErr
 	}
-	node, ok = resolveWindowsShimNode(shimDir, dir, pathExt, env)
-	return node, script, ok
+	if err != nil || !info.Mode().IsRegular() {
+		return "", "", nil
+	}
+	node, err = resolveWindowsShimNode(ctx, shimDir, dir, pathExt, env)
+	return node, script, err
 }
 
-func resolveWindowsShimNode(shimDir, dir, pathExt string, env []string) (string, bool) {
+func resolveWindowsShimNode(ctx context.Context, shimDir, dir, pathExt string, env []string) (string, error) {
 	adjacent := filepath.Join(shimDir, "node.exe")
 	info, err := os.Stat(adjacent)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return "", ctxErr
+	}
 	if err == nil {
-		return adjacent, info.Mode().IsRegular()
+		if !info.Mode().IsRegular() {
+			return "", nil
+		}
+		return adjacent, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return "", false
+		return "", nil
 	}
 	base, err := executableSearchBase(dir)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return "", ctxErr
+	}
 	if err != nil {
-		return "", false
+		return "", nil
 	}
 	// cmd.exe can prefer a current-directory executable over PATH.
-	if _, err := resolveExecutableCandidate("node", pathExt, base); !errors.Is(err, errExecutableCandidateMissing) {
-		return "", false
+	_, err = resolveExecutableCandidate("node", pathExt, base)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return "", ctxErr
+	}
+	if !errors.Is(err, errExecutableCandidateMissing) {
+		return "", nil
 	}
 	node, err := ResolveExecutable("node", env, base)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return "", ctxErr
+	}
 	if err != nil || !strings.EqualFold(filepath.Ext(node), ".exe") {
-		return "", false
+		return "", nil
 	}
 	info, err = os.Stat(node)
-	return node, err == nil && info.Mode().IsRegular()
+	if err != nil || !info.Mode().IsRegular() {
+		return "", ctx.Err()
+	}
+	return node, ctx.Err()
 }
