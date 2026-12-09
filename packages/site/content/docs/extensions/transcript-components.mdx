@@ -375,7 +375,7 @@ The open response's `first_frame` and every `component.live.frame` event include
 that revision under the same checks as the snapshot action route. The separate `handlers`
 array lists live event handlers. The daemon checks permissions again when it executes an action.
 While a card is live, the web app shows the actions in the current frame's
-`available_action_ids` and its `handlers`. A handler button stays pending until the next frame. A
+`available_action_ids` and its `handlers`. A handler button stays pending until the next frame, for at most the 3 second acknowledgement budget. A
 refused handler event shows an error toast.
 
 Use the following routes over HTTP or UDS. In each path, `L` stands for

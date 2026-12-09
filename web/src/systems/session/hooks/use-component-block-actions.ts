@@ -92,7 +92,16 @@ function actionIds(
   return [...live.frame.actionIds, ...liveHandlerActionIds(live.frame.block)];
 }
 
-/** A pressed `handler` action. It shows pending until the next frame or the refusal. */
+/**
+ * How long a `handler` press shows pending without a new frame: the daemon's 3 s acknowledgement
+ * budget (`_spec.md` Business Rule 13). A missed budget lets the operator press again.
+ */
+const HANDLER_ACK_BUDGET_MS = 3_000;
+
+/**
+ * A pressed `handler` action. It shows pending until the next frame, the refusal, or the end of
+ * the acknowledgement budget.
+ */
 interface HandlerPress {
   actionId: string;
   frame: ComponentLiveFrame;
@@ -178,9 +187,11 @@ export function useComponentBlockActions(
   const sendHandler = (action: ComponentBlockAction) => {
     if (!live || !action.handler || handlerPending !== null || inFlight.current !== null) return;
     const press: HandlerPress = { actionId: action.id, frame: live.frame };
+    const release = () => setHandlerPress(current => (current === press ? null : current));
     setHandlerPress(press);
+    setTimeout(release, HANDLER_ACK_BUDGET_MS);
     live.sendHandler(action.handler).catch((error: unknown) => {
-      setHandlerPress(current => (current === press ? null : current));
+      release();
       toastComponentActionFailure(action.title, error);
     });
   };
