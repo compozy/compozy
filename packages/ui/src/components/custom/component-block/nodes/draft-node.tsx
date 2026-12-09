@@ -32,8 +32,11 @@ export function DraftNodeView({ kind, fields = [], body, variants = [] }: DraftN
           {switchable ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-eyebrow font-medium text-subtle">{KIND_LABELS[kind]}</span>
+              {/* The header tint is surface-2, the PillGroup's own active plate. The active
+                  variant steps up to `selected` so the choice reads as a neutral plate. */}
               <PillGroup
                 aria-label="Draft variant"
+                className="*:data-[active=true]:bg-selected *:data-[active=true]:text-fg-strong"
                 data-slot="component-block-draft-variants"
                 items={variants.map(variant => ({ value: variant.id, label: variant.label }))}
                 onChange={select}

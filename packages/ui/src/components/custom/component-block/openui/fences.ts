@@ -10,6 +10,7 @@ const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 interface OpenFence {
   marker: string;
   openui: boolean;
+  line: number;
   lines: string[];
 }
 
@@ -27,19 +28,25 @@ export interface ScannedOpenUIFence {
   code: string;
   /** The closing marker arrived: the fence text is final even while the message streams. */
   closed: boolean;
+  /** The zero-based line of the opening marker in the scanned text. */
+  line: number;
+}
+
+function scanned(fence: OpenFence, closed: boolean): ScannedOpenUIFence {
+  return { code: trimEnd(fence.lines.join("\n")), closed, line: fence.line };
 }
 
 /** Each `openui` fence in reading order. An unclosed last fence is included. */
 export function scanOpenUIFences(markdown: string): ScannedOpenUIFence[] {
   const fences: ScannedOpenUIFence[] = [];
   let open: OpenFence | null = null;
-  for (const line of markdown.split("\n")) {
+  for (const [index, line] of markdown.split("\n").entries()) {
     if (open) {
       if (!closes(line, open)) {
         open.lines.push(line);
         continue;
       }
-      if (open.openui) fences.push({ code: trimEnd(open.lines.join("\n")), closed: true });
+      if (open.openui) fences.push(scanned(open, true));
       open = null;
       continue;
     }
@@ -49,9 +56,9 @@ export function scanOpenUIFences(markdown: string): ScannedOpenUIFence[] {
     if (marker[0] === "`" && line.slice(line.indexOf(marker) + marker.length).includes("`")) {
       continue;
     }
-    open = { marker, openui: (match[2] ?? "").toLowerCase() === "openui", lines: [] };
+    open = { marker, openui: (match[2] ?? "").toLowerCase() === "openui", line: index, lines: [] };
   }
-  if (open?.openui) fences.push({ code: trimEnd(open.lines.join("\n")), closed: false });
+  if (open?.openui) fences.push(scanned(open, false));
   return fences;
 }
 
@@ -68,4 +75,29 @@ export function fenceIndexOf(fences: readonly ScannedOpenUIFence[], code: string
     if (fence.startsWith(target) || (fence !== "" && target.startsWith(fence))) return index;
   }
   return Math.max(0, fences.length - 1);
+}
+
+/**
+ * The index of a placed fence among `fences`. A placement knows the line of its opening marker,
+ * so identical fences keep separate indexes. Without a matching line it falls back to
+ * `fenceIndexOf`.
+ */
+export function placedFenceIndex(
+  fences: readonly ScannedOpenUIFence[],
+  code: string,
+  line: number | undefined
+): number {
+  const placed = line === undefined ? -1 : fences.findIndex(fence => fence.line === line);
+  return placed >= 0 ? placed : fenceIndexOf(fences, code);
+}
+
+/** The number of `openui` fences before each block of a document split into blocks. */
+export function blockFenceStarts(blocks: readonly (readonly ScannedOpenUIFence[])[]): number[] {
+  const starts: number[] = [];
+  let count = 0;
+  for (const fences of blocks) {
+    starts.push(count);
+    count += fences.length;
+  }
+  return starts;
 }

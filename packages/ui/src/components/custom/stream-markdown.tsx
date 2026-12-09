@@ -26,9 +26,10 @@ import {
   restoreSlotText,
   type StreamMarkdownSlots,
 } from "./markdown-slots";
-import { StreamMarkdownOpenUIFence } from "./stream-markdown-openui";
+import { StreamMarkdownOpenUIBlock, StreamMarkdownOpenUIFence } from "./stream-markdown-openui";
 import {
   StreamMarkdownOpenUIContext,
+  createOpenUIBlockSplit,
   streamMarkdownOpenUI,
 } from "./stream-markdown-openui-context";
 
@@ -67,10 +68,17 @@ function toCodeString(children: React.ReactNode): string {
   return React.Children.toArray(children).join("").replace(/\n$/, "");
 }
 
+/** The zero-based start line of a hast node, relative to its Streamdown block. */
+function nodeStartLine(node: unknown): number | undefined {
+  const line = (node as { position?: { start?: { line?: unknown } } } | undefined)?.position?.start
+    ?.line;
+  return typeof line === "number" ? line - 1 : undefined;
+}
+
 function StreamMarkdownCode({
   children,
   className,
-  node: _node,
+  node,
   inline: _inline,
   metastring: _metastring,
   "data-block": dataBlock,
@@ -86,7 +94,14 @@ function StreamMarkdownCode({
   if (isBlock) {
     if (rawLanguage === "mermaid") return <MarkdownMermaid code={code} streaming={streaming} />;
     if (rawLanguage === "openui" && openUI) {
-      return <StreamMarkdownOpenUIFence code={code} openUI={openUI} streaming={streaming} />;
+      return (
+        <StreamMarkdownOpenUIFence
+          code={code}
+          line={nodeStartLine(node)}
+          openUI={openUI}
+          streaming={streaming}
+        />
+      );
     }
     const normalizedLanguage = normalizeCompozyCodeLanguage(rawLanguage);
     return (
@@ -273,6 +288,8 @@ function StreamMarkdown({
     ...(hasLocalLink ? LOCAL_LINK_COMPONENTS : undefined),
     ...components,
   };
+  // One block split per instance: Streamdown memoizes on the parse function's identity.
+  const [openUIBlocks] = React.useState(createOpenUIBlockSplit);
   const renderLocalLink: RenderLocalLink | undefined = LocalLink
     ? (href, linkChildren) => <LocalLink href={href}>{linkChildren}</LocalLink>
     : undefined;
@@ -283,6 +300,8 @@ function StreamMarkdown({
       compact={compact}
       components={mergedComponents}
       plugins={streamMarkdownPlugins(hasSlots, authored, hasLocalLink, linkBase)}
+      parseBlocks={openUI ? openUIBlocks.parse : undefined}
+      blockComponent={openUI ? StreamMarkdownOpenUIBlock : undefined}
       className={cn(authored && "[&_:not(pre)>code]:whitespace-pre-wrap", className)}
       {...props}
     >
@@ -294,7 +313,9 @@ function StreamMarkdown({
       <StreamMarkdownSlotsContext value={slots ?? NO_SLOTS}>
         <StreamMarkdownInlineCodeContext value={inlineCodeDecorator}>
           <StreamMarkdownLocalLinkContext value={renderLocalLink}>
-            <StreamMarkdownOpenUIContext value={streamMarkdownOpenUI(openUI, children)}>
+            <StreamMarkdownOpenUIContext
+              value={streamMarkdownOpenUI(openUI, children, openUIBlocks)}
+            >
               {markdown}
             </StreamMarkdownOpenUIContext>
           </StreamMarkdownLocalLinkContext>

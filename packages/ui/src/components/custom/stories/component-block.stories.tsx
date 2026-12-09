@@ -82,8 +82,13 @@ export const Draft: Story = {
   args: { block: DRAFT },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Warm" }));
+    const warm = canvas.getByRole("button", { name: "Warm" });
+    await userEvent.click(warm);
+    await expect(warm).toHaveAttribute("aria-pressed", "true");
     await expect(canvas.getByText(/Thanks for the patience/)).toBeInTheDocument();
+    // A synthetic click focuses by script, which Chrome treats as `:focus-visible`. A real
+    // pointer click shows no focus ring, so the story ends in that resting state.
+    warm.blur();
   },
 };
 

@@ -6,7 +6,7 @@
  */
 import { Check, X } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
-import { Avatar, AvatarFallback, AvatarImage } from "../../../avatar";
+import { Avatar, AvatarFallback, AvatarGroup, AvatarImage } from "../../../avatar";
 import { Pill, PillDot } from "../../pill";
 import { BLOCK_IMAGE_REQUEST, initials, isHttpsUrl } from "../block-utils";
 import type { TimelineEntry, TimelineNode, TimelinePerson, TimelineState } from "../types";
@@ -33,17 +33,17 @@ function keyEntries(entries: readonly TimelineEntry[]): KeyedEntry[] {
   return keyed;
 }
 
+// The size-variant prefix lets `text-count` replace the small avatar's `text-eyebrow`
+// initials; a bare `text-count` loses to it on specificity.
 function PersonAvatar({ person }: { person: TimelinePerson }) {
   return (
-    <Avatar
-      className="size-5 shrink-0 ring-2 ring-card data-[size=sm]:size-5"
-      size="sm"
-      title={person.name}
-    >
+    <Avatar className="shrink-0" size="sm" title={person.name}>
       {isHttpsUrl(person.image) ? (
         <AvatarImage alt={person.name} {...BLOCK_IMAGE_REQUEST} src={person.image} />
       ) : null}
-      <AvatarFallback className="text-count">{initials(person.name)}</AvatarFallback>
+      <AvatarFallback className="group-data-[size=sm]/avatar:text-count">
+        {initials(person.name)}
+      </AvatarFallback>
     </Avatar>
   );
 }
@@ -142,11 +142,11 @@ function AgendaTrailing({ people, tag }: { people: readonly TimelinePerson[]; ta
   return (
     <div className="flex shrink-0 items-center gap-2 pt-0.5">
       {people.length > 0 ? (
-        <div className="flex -space-x-1.5">
+        <AvatarGroup className="-space-x-1 *:data-[slot=avatar]:ring-card">
           {people.map(person => (
             <PersonAvatar key={`${person.name}:${person.image ?? ""}`} person={person} />
           ))}
-        </div>
+        </AvatarGroup>
       ) : null}
       {tag ? <BadgeNodeView label={tag} tone="neutral" /> : null}
     </div>
@@ -160,7 +160,7 @@ function AgendaRow({ entry }: { entry: TimelineEntry }) {
     <li
       className={cn(
         "flex min-h-12 items-start gap-3 py-2.5",
-        current && "-mx-2 rounded-sm bg-surface-2/60 px-2"
+        current && "bg-surface-2/60"
       )}
     >
       {entry.time ? <AgendaTime end={entry.end} state={state} time={entry.time} /> : null}

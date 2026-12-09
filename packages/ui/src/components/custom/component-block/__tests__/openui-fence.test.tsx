@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { StreamMarkdown } from "../../stream-markdown";
 import { OpenUIFence } from "../openui-fence";
 import type {
   OpenUIComponentDescriptor,
@@ -323,6 +324,21 @@ describe("OpenUIFence", () => {
     expect(secondFence).toHaveLength(5);
     expect(screen.queryByRole("heading", { name: "B-6" })).toBeNull();
     expect(screen.getAllByText("Component not shown (limit reached)")).toHaveLength(10);
+  });
+
+  it("gives two identical fences of one document their own fence indexes", async () => {
+    const fence = ["```openui", ISSUE_FENCE, "```"].join("\n");
+    const resolveExtensionNode = resolver({ kind: "block", block: issueBlock("ENG-142") });
+    render(
+      <StreamMarkdown openUI={host({ resolveExtensionNode })}>
+        {["Before the release:", fence, "After the release:", fence].join("\n\n")}
+      </StreamMarkdown>
+    );
+
+    await waitFor(() => expect(resolveExtensionNode).toHaveBeenCalledTimes(2));
+    const indexes = resolveExtensionNode.mock.calls.map(([request]) => request.fenceIndex);
+    expect([...indexes].sort((a, b) => a - b)).toEqual([0, 1]);
+    expect(screen.getAllByRole("heading", { name: "ENG-142" })).toHaveLength(2);
   });
 
   it("prefers the active descriptor when an inactive extension declares the same name", async () => {

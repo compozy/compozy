@@ -232,7 +232,7 @@ export function BreakdownNodeView({
           return (
             <li
               className={cn(
-                "-mx-2 flex min-h-9 cursor-default items-center gap-2.5 rounded-sm px-2 py-1.5 transition-[background-color,opacity] duration-150",
+                "flex min-h-9 cursor-default items-center gap-2.5 py-1.5 transition-[background-color,opacity] duration-150",
                 isActive && "bg-surface-2/70",
                 active !== null && !isActive && "opacity-45"
               )}
