@@ -46,13 +46,17 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	if c.invocation == "" {
 		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, wakeHostTimeout)
-	result, err := c.host.PromptSession(requestCtx, contracts.SessionsPromptParams{
+	params := contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: w.sessionID, MessageID: w.key, IdempotencyKey: w.key,
 		InvocationID: c.invocation, Wait: "admission", WhenBusy: "queue",
 		Message: fmt.Sprintf("[swarm %s] New messages from #%d (from: %s). Read them with ext__swarm__read.",
 			w.swarmID, w.firstUnread, w.author),
-	})
+	}
+	if w.refuseHumanStop {
+		params.RefuseIfStoppedBy = []string{"human"}
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, wakeHostTimeout)
+	result, err := c.host.PromptSession(requestCtx, params)
 	cancel()
 	if err == nil {
 		return wakeSettlement{state: promptAdmitted, disposition: string(result.Disposition),
@@ -159,6 +163,10 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 	case err != nil:
 		return err
 	case status.State == "completed" || status.State == "failed" || status.State == "canceled":
+		if status.State == "canceled" && w.lastError == pauseCancelPending {
+			// Pause owns this cancellation and may still need to return the wake to held.
+			return nil
+		}
 		result = admissionSettlement(status)
 		result.state = wakeConsumed
 	case status.State == "unknown":

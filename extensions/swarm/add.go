@@ -3,9 +3,7 @@ package swarm
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -97,13 +95,18 @@ func runAdd(ctx context.Context, c call, m *addIntent) (addResult, error) {
 			return addResult{}, repairFencedAdd(ctx, c, m, err)
 		}
 	}
+	unlock, err := c.db.lockLifecycle(ctx, m.actor.swarmID)
+	if err != nil {
+		return addResult{}, err
+	}
+	defer unlock()
 	if err := prepareFirstPrompt(ctx, c, m); err != nil {
 		return addResult{}, repairFencedAdd(ctx, c, m, err)
 	}
 	if err := sendFirstPrompt(ctx, c, m); err != nil {
 		return addResult{}, repairFencedAdd(ctx, c, m, err)
 	}
-	err := c.db.write(ctx, func(tx *sql.Tx) error {
+	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		if err := checkAddFence(ctx, tx, m); err != nil {
 			return err
 		}
@@ -222,15 +225,15 @@ func repairFencedAdd(ctx context.Context, c call, m *addIntent, err error) error
 	if domainError(err) != codeSwarmState {
 		return err
 	}
-	if m.SessionID != "" {
-		for _, method := range []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive} {
-			var result json.RawMessage
-			if cleanupErr := c.host.Request(ctx, method, target(c, m.SessionID), &result); cleanupErr != nil {
-				return fmt.Errorf("retire fenced child: %w", errors.Join(cleanupErr, err))
-			}
-		}
+	if m.SessionID == "" {
+		return errors.Join(err, retireAdd(ctx, c.db, m))
 	}
-	return errors.Join(err, retireAdd(ctx, c.db, m))
+	member, lookupErr := readLifecycleMember(ctx, c.db, m.actor.swarmID, m.Name)
+	if lookupErr != nil {
+		return errors.Join(err, lookupErr)
+	}
+	_, cleanupErr := retireMember(ctx, c, m.actor.swarmID, member, "")
+	return errors.Join(err, cleanupErr)
 }
 
 func target(c call, sessionID string) contracts.SessionTargetParams {

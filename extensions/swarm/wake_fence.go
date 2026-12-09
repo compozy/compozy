@@ -1,0 +1,182 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+const (
+	pauseCancelPending = "pause_cancel"
+	cancelInputMethod  = sdk.HostAPIMethod(contracts.HostAPIMethodSessionsInputsCancel)
+)
+
+func takeBackQueuedWakes(ctx context.Context, c call, id string) error {
+	wakes, err := pauseCandidates(ctx, c.db, id)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, w := range wakes {
+		checkCtx, cancel := context.WithTimeout(ctx, wakeHostTimeout)
+		result = errors.Join(result, takeBackWake(checkCtx, c, w))
+		cancel()
+	}
+	return result
+}
+
+func pauseCandidates(ctx context.Context, db *swarmStore, id string) (wakes []wake, err error) {
+	// A read in an older turn can consume a wake that the daemon still has queued.
+	rows, err := db.QueryContext(ctx, wakeSelect+` WHERE o.swarm_id = ? AND o.reason IN ('mention', 'report')
+		AND (o.state = 'sending' OR (o.state IN ('admitted', 'consumed')
+			AND COALESCE(o.queue_entry_id, '') <> '' AND COALESCE(o.turn_id, '') = ''))
+		ORDER BY o.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var w wake
+		if err := w.scan(rows); err != nil {
+			return nil, err
+		}
+		wakes = append(wakes, w)
+	}
+	return wakes, rows.Err()
+}
+
+func takeBackWake(ctx context.Context, c call, w wake) error {
+	current, err := promptStatus(ctx, c, w)
+	if isMissingWakeSession(err) {
+		_, err = settleWake(ctx, c.db, w, wakeSettlement{state: wakeCanceled, reason: stateRetired})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if current.State == "canceled" && w.lastError == pauseCancelPending {
+		return holdCanceledWake(ctx, c.db, w)
+	}
+	if current.State != "queued" || current.TurnID != "" {
+		return recordUnqueuedWake(ctx, c.db, w, current)
+	}
+	if current.QueueEntryID == "" {
+		return fmt.Errorf("swarm wake %d is queued without an entry ID", w.id)
+	}
+	if _, err := c.db.ExecContext(ctx, "UPDATE outbox SET last_error = ?, queue_entry_id = ? WHERE id = ?",
+		pauseCancelPending, current.QueueEntryID, w.id); err != nil {
+		return err
+	}
+	return cancelSwarmInput(ctx, c, w, current.QueueEntryID)
+}
+
+func recordUnqueuedWake(ctx context.Context, db *swarmStore, w wake, current contracts.SessionPromptStatusResult) error {
+	switch current.State {
+	case "running":
+		result := admissionSettlement(current)
+		result.state = w.state
+		if w.state == promptSending {
+			result.state = promptAdmitted
+		}
+		_, err := settleWake(ctx, db, w, result)
+		return err
+	case "completed", "failed", "canceled":
+		result := admissionSettlement(current)
+		result.state = wakeConsumed
+		result.queueID = ""
+		if _, err := settleWake(ctx, db, w, result); err != nil {
+			return err
+		}
+		_, err := db.ExecContext(ctx, "UPDATE outbox SET queue_entry_id = NULL WHERE id = ?", w.id)
+		return err
+	case "unknown":
+		if w.state == promptSending {
+			_, err := settleWake(ctx, db, w, wakeSettlement{state: wakeLost, reason: wakeLost})
+			return err
+		}
+	}
+	return nil
+}
+
+func cancelSwarmInput(ctx context.Context, c call, w wake, entryID string) error {
+	var result contracts.SessionPromptResult
+	params := contracts.SessionInputTargetParams{
+		WorkspaceID: c.workspace, SessionID: w.sessionID, QueueEntryID: entryID,
+	}
+	err := c.host.Request(ctx, cancelInputMethod, params, &result)
+	if err == nil {
+		return holdCanceledWake(ctx, c.db, w)
+	}
+	// The queue can promote the entry between the status read and cancellation.
+	current, checkErr := promptStatus(ctx, c, w)
+	switch {
+	case checkErr != nil:
+		return errors.Join(err, checkErr)
+	case current.State == "canceled":
+		return holdCanceledWake(ctx, c.db, w)
+	case current.State == "running" || current.State == "completed" || current.State == "failed":
+		return recordUnqueuedWake(ctx, c.db, w, current)
+	default:
+		return err
+	}
+}
+
+func holdCanceledWake(ctx context.Context, db *swarmStore, w wake) error {
+	_, err := db.ExecContext(ctx, `UPDATE outbox SET
+		state = CASE WHEN state = 'consumed' THEN state ELSE 'held' END,
+		send_epoch = send_epoch + (state <> 'consumed'), attempt = 0,
+		idempotency_key = CASE WHEN state = 'consumed' THEN idempotency_key
+			ELSE 'swarm:' || swarm_id || ':wake:' || id || ':' || (send_epoch + 1) END,
+		settled_at = CASE WHEN state = 'consumed' THEN settled_at END,
+		disposition = NULL, queue_entry_id = NULL, turn_id = NULL, last_error = NULL
+		WHERE id = ? AND idempotency_key = ? AND last_error = ?`, w.id, w.key, pauseCancelPending)
+	return err
+}
+
+func deliverHeldWakes(ctx context.Context, c call, id string) error {
+	ids, err := heldWakeIDs(ctx, c.db, id)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, wakeID := range ids {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(result, err)
+		}
+		result = errors.Join(result, deliverWake(ctx, c, wakeID, wakeHeld))
+	}
+	return result
+}
+
+func heldWakeIDs(ctx context.Context, db *swarmStore, id string) (ids []int64, err error) {
+	rows, err := db.QueryContext(ctx, "SELECT id FROM outbox WHERE swarm_id = ? AND state = 'held' ORDER BY id", id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func cancelMemberWakes(ctx context.Context, tx *sql.Tx, id, name string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE outbox SET state = 'canceled', last_error = 'retired',
+		settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+		WHERE swarm_id = ? AND (? = '' OR target_name = ?) AND state IN ('pending','held','sending','admitted')`,
+		id, name, name)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE members SET outstanding_wake_id = NULL
+		WHERE swarm_id = ? AND (? = '' OR name = ?)`, id, name, name)
+	return err
+}

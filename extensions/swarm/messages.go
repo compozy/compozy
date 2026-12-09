@@ -130,9 +130,14 @@ func prepareReport(ctx context.Context, c call, a actor, draft *messageDraft) (w
 func dispatchMessage(
 	ctx context.Context, c call, a actor, draft messageDraft, worktree worktreeReport, now time.Time,
 ) (postResult, worktreeReport, error) {
+	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	if err != nil {
+		return postResult{}, worktreeReport{}, err
+	}
+	defer unlock()
 	var receipt postReceipt
 	var reserved []int64
-	err := c.db.write(ctx, func(tx *sql.Tx) error {
+	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
 		receipt, reserved, err = recordPost(ctx, tx, c, a, draft, worktree, now)
 		return err

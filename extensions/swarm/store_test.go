@@ -140,4 +140,8 @@ func testMessageStoreUpgrade(t *testing.T) {
 	if err != nil || len(page.Messages) != 1 || page.Messages[0].Text != "Swarm started." || *page.ReadSeq != 1 {
 		t.Fatalf("upgraded feed = %#v, %v", page, err)
 	}
+	if number(t, upgraded, `SELECT COUNT(*) FROM members WHERE name = 'lead' AND retire_step = 0
+		AND retire_reason IS NULL AND finish_member = 0`) != 1 {
+		t.Fatal("legacy roster row acquired a retirement journal")
+	}
 }

@@ -14,11 +14,15 @@
             "sessions/annotate",
             "sessions/archive",
             "sessions/children/create",
+            "sessions/inputs/cancel",
             "sessions/list",
             "sessions/prompt",
             "sessions/prompt/status",
+            "sessions/runtime/set",
             "sessions/status",
-            "sessions/stop"
+            "sessions/stop",
+            "worktrees/get",
+            "worktrees/remove"
         ]
     },
     "resources": {
@@ -134,6 +138,61 @@
                 "risk": "mutating",
                 "visibility": "model"
             },
+            "finish": {
+                "backend": {
+                    "handler": "finish",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Retire the swarm members and record a final summary.",
+                "handler": "finish",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["summary"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "summary": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "limits": {
+                "backend": {
+                    "handler": "limits",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Read or change the current swarm's limits.",
+                "handler": "limits",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "live_members": {
+                            "type": "integer"
+                        },
+                        "spend_tokens": {
+                            "type": ["integer", "null"]
+                        },
+                        "helpers": {
+                            "type": "boolean"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
             "list": {
                 "backend": {
                     "handler": "list",
@@ -157,6 +216,27 @@
                 },
                 "read_only": true,
                 "risk": "read",
+                "visibility": "model"
+            },
+            "pause": {
+                "backend": {
+                    "handler": "pause",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Hold swarm wakes and let running turns finish.",
+                "handler": "pause",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
                 "visibility": "model"
             },
             "plan": {
@@ -294,6 +374,96 @@
                 "risk": "mutating",
                 "visibility": "model"
             },
+            "resume": {
+                "backend": {
+                    "handler": "resume",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Open the swarm and deliver held wakes.",
+                "handler": "resume",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "retire": {
+                "backend": {
+                    "handler": "retire",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Stop and archive a member and safely remove its landed working copy.",
+                "handler": "retire",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "reason": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "set_runtime": {
+                "backend": {
+                    "handler": "set_runtime",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Save the runtime for a member's next turn.",
+                "handler": "set_runtime",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "runtime"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "runtime": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["provider"],
+                            "properties": {
+                                "provider": {
+                                    "type": "string"
+                                },
+                                "model": {
+                                    "type": "string"
+                                },
+                                "reasoning_effort": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
             "settings": {
                 "backend": {
                     "handler": "settings",
@@ -380,6 +550,52 @@
                 },
                 "read_only": true,
                 "risk": "read",
+                "visibility": "model"
+            },
+            "stop": {
+                "backend": {
+                    "handler": "stop",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Pause the swarm and stop its running member turns.",
+                "handler": "stop",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "stop_member": {
+                "backend": {
+                    "handler": "stop_member",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Stop a member's current turn while keeping it in the swarm.",
+                "handler": "stop_member",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
                 "visibility": "model"
             }
         }

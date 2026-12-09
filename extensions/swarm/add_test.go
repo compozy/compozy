@@ -219,10 +219,10 @@ func TestAddCapacityAndFence(t *testing.T) {
 		h.onCreate = func() { applySQL(t, c.db, "UPDATE swarms SET state='finished', epoch=epoch+1") }
 		_, err := p.add(t.Context(), c, addTestInput("api"))
 		wantCode(t, err, "swarm_state")
+		methods := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive,
+			sdk.HostAPIMethodWorktreesGet, sdk.HostAPIMethodWorktreesRemove}
 		if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='api' AND state='retired'") != 1 ||
-			len(
-				h.prompts,
-			) != 0 || !slices.Equal(h.retired, []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive}) {
+			len(h.prompts) != 0 || !slices.Equal(h.retired, methods) {
 			t.Fatalf("expected an archived child without first prompt, retirement calls = %v", h.retired)
 		}
 	})
@@ -238,5 +238,60 @@ func TestAddCapacityAndFence(t *testing.T) {
 		c.caller.SessionID = child.SessionID
 		_, err = p.add(t.Context(), c, addTestInput("helper"))
 		wantCode(t, err, "swarm_state")
+	})
+}
+
+func TestAddHelpers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should authorize one helper level and cascade retirement [UT-031]", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		id := startTestSwarm(t, p, c).SwarmID
+		ctx := t.Context()
+		member := addTestInput("api")
+		member.Workspace = checkoutShared
+		if _, err := p.add(ctx, c, member); err != nil {
+			t.Fatal(err)
+		}
+		api := memberCall(c, "api")
+		helper := addTestInput("worker")
+		if _, err := changeLimits(ctx, c, limitsInput{Helpers: new(false)}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := p.add(ctx, api, helper)
+		wantCode(t, err, "helpers_disabled")
+		if _, err := changeLimits(ctx, c, limitsInput{LiveMembers: new(2), Helpers: new(true)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.add(ctx, api, helper); err != nil {
+			t.Fatal(err)
+		}
+		roster, err := readStatus(ctx, c.db, id)
+		if err != nil || len(roster.Members) != 3 || roster.Members[2].Kind != roleHelper ||
+			roster.Members[2].AddedBy != "api" || h.creates[1].InvocationID != api.invocation ||
+			h.creates[1].Worktree == nil || h.creates[1].Worktree.Base != "caller_head" {
+			t.Fatalf("helper roster = %#v, creates = %#v, error = %v", roster.Members, h.creates, err)
+		}
+		_, err = p.add(ctx, memberCall(c, "worker"), addTestInput("nested"))
+		wantCode(t, err, "limit_depth")
+		_, err = p.add(ctx, c, addTestInput("over-capacity"))
+		wantCode(t, err, "limit_live_members")
+		_, err = retire(ctx, api, retireInput{memberInput: memberInput{Name: "api"}})
+		wantCode(t, err, "forbidden")
+		var landedIn string
+		h.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+			if method != sdk.HostAPIMethodWorktreesRemove {
+				return false, nil
+			}
+			landedIn = in.(contracts.WorktreesRemoveParams).LandedIn.SessionID
+			out.(*contracts.WorktreesRemoveResult).Removed = true
+			return true, nil
+		}
+		if _, err := retire(ctx, c, retireInput{memberInput: memberInput{Name: "api"}}); err != nil {
+			t.Fatal(err)
+		}
+		if landedIn != "sess-api" || number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retired'") != 2 {
+			t.Fatalf("helper retirement did not land against its parent: landed_in = %q", landedIn)
+		}
 	})
 }

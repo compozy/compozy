@@ -58,5 +58,33 @@ func registerTools(ext *sdk.Extension, p *provider) error {
 					"default_live_members":{"type":"integer"},"default_spend_tokens":{"type":["integer","null"]},
 					"helpers":{"type":"boolean"},"stall_minutes":{"type":"integer"}}}}
 		}`), false, configure),
+		registerLifecycleTools(ext, p),
+	)
+}
+
+func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
+	const swarmID = `"swarm_id":{"type":"string"}`
+	const name = `"name":{"type":"string"}`
+	const schemaStart = `{"type":"object","additionalProperties":false,`
+	control := json.RawMessage(schemaStart + `"properties":{` + swarmID + `}}`)
+	const member = schemaStart + `"required":["name"],"properties":{` + swarmID + `,` + name
+	return errors.Join(
+		register(ext, p, "retire", "Stop and archive a member and safely remove its landed working copy.",
+			json.RawMessage(member+`,"reason":{"type":"string"}}}`), false, retire),
+		register(ext, p, "stop_member", "Stop a member's current turn while keeping it in the swarm.",
+			json.RawMessage(member+`}}`), false, stopMember),
+		register(ext, p, "set_runtime", "Save the runtime for a member's next turn.",
+			json.RawMessage(schemaStart+`"required":["name","runtime"],"properties":{`+
+				swarmID+`,`+name+`,"runtime":`+runtimeSchema+`}}`), false, setRuntime),
+		register(ext, p, "pause", "Hold swarm wakes and let running turns finish.", control, false, pause),
+		register(ext, p, "resume", "Open the swarm and deliver held wakes.", control, false, resume),
+		register(ext, p, "stop", "Pause the swarm and stop its running member turns.", control, false, stop),
+		register(ext, p, "finish", "Retire the swarm members and record a final summary.",
+			json.RawMessage(schemaStart+`"required":["summary"],"properties":{`+
+				swarmID+`,"summary":{"type":"string"}}}`), false, finish),
+		register(ext, p, "limits", "Read or change the current swarm's limits.",
+			json.RawMessage(schemaStart+`"properties":{`+swarmID+`,
+				"live_members":{"type":"integer"},"spend_tokens":{"type":["integer","null"]},
+				"helpers":{"type":"boolean"}}}`), false, changeLimits),
 	)
 }

@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/testutil"
@@ -65,6 +68,91 @@ func TestDaemonSwarmWakes(t *testing.T) {
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send a message after the member reads")
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, nextWakeMessage, 6)
 	})
+	t.Run("Should pause only queued swarm input and resume as the operator [IT-030]", testDaemonSwarmPause)
+}
+
+func testDaemonSwarmPause(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	h, gate := startSwarmWakeHarness(t, ctx)
+	lead, member := startIntegrationSwarm(t, ctx, h)
+	sendSwarmFixturePrompt(t, ctx, h, member, "Prime the cursor")
+	release := startHeldSwarmTurn(t, ctx, h, member, gate)
+	sendSwarmFixturePrompt(t, ctx, h, lead, "Send two messages while the member is working")
+	path := "/api/workspaces/" + url.PathEscape(h.WorkspaceID) + "/sessions/" + url.PathEscape(member) + "/prompt"
+	operator := queueSwarmOperatorInput(t, ctx, h, path)
+	var paused struct {
+		State string `json:"state"`
+		Held  int    `json:"held_wakes"`
+	}
+	invokeSwarmControl(t, ctx, h, lead, "pause", "{}", &paused)
+	if paused.State != "paused" || paused.Held != 1 {
+		t.Fatalf("pause = %#v", paused)
+	}
+	queue := swarmInputQueue(t, ctx, h, path)
+	if len(queue) != 1 || queue[0].ID != operator || queue[0].Text != "Keep this operator input" {
+		t.Fatalf("queue after pause = %#v", queue)
+	}
+	release()
+	waitSwarmReply(t, ctx, h, member, "The older turn finished.")
+	waitSwarmReply(t, ctx, h, member, "Operator input delivered.")
+	waitSwarmIdle(t, ctx, h, member)
+	invokeSwarmControl(t, ctx, h, lead, "resume", "{}", &paused)
+	if paused.State != "open" || paused.Held != 0 {
+		t.Fatalf("resume = %#v", paused)
+	}
+	assertFeedResult(t, ctx, h, member, busyWakeMessage)
+	assertOperatorSwarmWake(t, h)
+}
+
+func queueSwarmOperatorInput(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, path string) string {
+	t.Helper()
+	var queued contract.SendPromptResultResponse
+	in := contract.SendPromptRequest{
+		Message: "Keep this operator input", Mode: contract.PromptModeQueue,
+		MessageID: "swarm-operator-input", IdempotencyKey: "swarm-operator-input",
+	}
+	if err := h.HTTPJSON(ctx, http.MethodPost, path, in, &queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued.Prompt.Status != "queued" || queued.Prompt.QueueEntryID == "" {
+		t.Fatalf("operator prompt = %#v", queued.Prompt)
+	}
+	queue := swarmInputQueue(t, ctx, h, path)
+	if len(queue) != 2 || !slices.ContainsFunc(queue, func(item contract.SessionInputPayload) bool {
+		return item.ID != queued.Prompt.QueueEntryID && strings.Contains(item.Text, "Read them with ext__swarm__read.")
+	}) || !slices.ContainsFunc(queue, func(item contract.SessionInputPayload) bool {
+		return item.ID == queued.Prompt.QueueEntryID
+	}) {
+		t.Fatalf("queue before pause = %#v", queue)
+	}
+	return queued.Prompt.QueueEntryID
+}
+
+func swarmInputQueue(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, path string,
+) []contract.SessionInputPayload {
+	t.Helper()
+	var queue contract.SessionInputListResponse
+	if err := h.HTTPJSON(ctx, http.MethodGet, path+"/queue", nil, &queue); err != nil {
+		t.Fatal(err)
+	}
+	return queue.Inputs
+}
+
+func assertOperatorSwarmWake(t *testing.T, h *e2etest.RuntimeHarness) {
+	t.Helper()
+	records, err := acpmock.ReadDiagnostics(filepath.Join(h.HomePaths.LogsDir, "swarm-fixture.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wakes := slices.DeleteFunc(records, func(r acpmock.DiagnosticsRecord) bool { return r.TurnName != "wake" })
+	if len(wakes) != 1 || wakes[0].PromptMeta.Origin == nil ||
+		wakes[0].PromptMeta.Origin.Kind != acp.PromptOriginKindOperator ||
+		!strings.Contains(wakes[0].Prompt, "[Message from the operator via an extension]") {
+		t.Fatalf("provider woke without one operator origin: %#v", wakes)
+	}
 }
 
 func startSwarmWakeHarness(t *testing.T, ctx context.Context) (*e2etest.RuntimeHarness, string) {
@@ -123,6 +211,10 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 		{
 			Name: "next-post", Match: acpmock.TurnMatch{UserText: "Send a message after the member reads"},
 			Steps: []acpmock.Step{post("next", nextWakeMessage)},
+		},
+		{
+			Name: "operator-input", Match: acpmock.TurnMatch{UserText: "Keep this operator input"},
+			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Operator input delivered."}},
 		},
 		{
 			Name: "wake", Match: acpmock.TurnMatch{RawUserTextContains: "Read them with ext__swarm__read."},

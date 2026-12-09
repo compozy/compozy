@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
+	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
@@ -36,6 +38,7 @@ type swarmSummary struct {
 
 type statusResult struct {
 	swarmSummary
+	PauseCause    string           `json:"pause_cause,omitempty"`
 	Stalled       bool             `json:"stalled"`
 	Objective     string           `json:"objective"`
 	ObjectiveLine string           `json:"objective_line"`
@@ -76,20 +79,24 @@ type usage struct {
 }
 
 type keptWorktree struct {
-	Name   string `json:"name"`
-	Path   string `json:"path"`
-	Reason string `json:"reason"`
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Reason     string `json:"reason"`
+	worktreeID string
+	sessionID  string
 }
 
 type memberSummary struct {
-	Name        string      `json:"name"`
-	Kind        string      `json:"kind"`
-	State       string      `json:"state"`
-	Group       string      `json:"group,omitempty"`
-	SessionID   string      `json:"session_id,omitempty"`
-	Activity    string      `json:"activity,omitempty"`
-	Assignment  *assignment `json:"assignment,omitempty"`
-	Uncommitted *int        `json:"uncommitted,omitempty"`
+	Name        string                                   `json:"name"`
+	Kind        string                                   `json:"kind"`
+	State       string                                   `json:"state"`
+	AddedBy     string                                   `json:"added_by,omitempty"`
+	Group       string                                   `json:"group,omitempty"`
+	SessionID   string                                   `json:"session_id,omitempty"`
+	Activity    string                                   `json:"activity,omitempty"`
+	Runtime     *contracts.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	Assignment  *assignment                              `json:"assignment,omitempty"`
+	Uncommitted *int                                     `json:"uncommitted,omitempty"`
 }
 
 func status(ctx context.Context, c call, input statusInput) (statusResult, error) {
@@ -101,22 +108,29 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 	if err != nil {
 		return statusResult{}, err
 	}
-	if err := refreshWakeStatuses(ctx, c, id, ""); err != nil {
-		slog.WarnContext(ctx, "Could not refresh swarm wake status", "swarm_id", id, "error", err)
-	}
-	if err := sendWakeNotice(ctx, c, id, time.Now()); err != nil {
-		slog.WarnContext(ctx, "Could not send swarm lead notice", "swarm_id", id, "error", err)
+	if err := refreshStatusWakes(ctx, c, id); err != nil {
+		slog.WarnContext(ctx, "Could not refresh swarm wakes", "swarm_id", id, "error", err)
 	}
 	r, err := readStatus(ctx, c.db, id)
 	if err != nil {
 		return statusResult{}, err
 	}
-	if r.State == stateFinished {
+	if r.State == stateFinished && len(r.KeptWorktrees) == 0 {
 		return r, nil
 	}
 	catalog, err := annotatedSessions(ctx, c, id)
 	if err != nil {
+		if r.State == stateFinished {
+			slog.WarnContext(ctx, "Could not refresh kept swarm worktrees", "swarm_id", id, "error", err)
+			return r, nil
+		}
 		return statusResult{}, err
+	}
+	r.KeptWorktrees = slices.DeleteFunc(r.KeptWorktrees, func(wt keptWorktree) bool {
+		return removedKeptWorktree(ctx, c, wt, catalog[wt.sessionID])
+	})
+	if r.State == stateFinished {
+		return r, nil
 	}
 	for i := range r.Members {
 		m := &r.Members[i]
@@ -128,6 +142,28 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 		}
 	}
 	return r, nil
+}
+
+func removedKeptWorktree(ctx context.Context, c call, wt keptWorktree, row contracts.AnnotatedSessionSummary) bool {
+	// A deleted session also loses the ownership receipt needed for this read.
+	if !row.Archived || wt.worktreeID == "" {
+		return false
+	}
+	var result contracts.WorktreesGetResult
+	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesGet, contracts.WorktreesGetParams{
+		WorkspaceID: c.workspace, WorktreeID: wt.worktreeID,
+	}, &result)
+	code, _ := hostError(err)
+	return code == "worktree_not_found"
+}
+
+func refreshStatusWakes(ctx context.Context, c call, id string) error {
+	unlock, err := c.db.lockLifecycle(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return errors.Join(refreshWakeStatuses(ctx, c, id, ""), sendWakeNotice(ctx, c, id, time.Now()))
 }
 
 func (c *counts) countActivity(current string) {

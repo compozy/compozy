@@ -20,6 +20,7 @@ type wake struct {
 	attempt, firstUnread          int
 	swarmID, target, sessionID    string
 	key, state, author, lastError string
+	refuseHumanStop               bool
 }
 
 type wakeSettlement struct {
@@ -27,18 +28,21 @@ type wakeSettlement struct {
 	disposition, turnID, queueID string
 }
 
-func reserveWake(ctx context.Context, tx *sql.Tx, swarmID, swarmState, target, reason string) (int64, error) {
+func reserveWake(
+	ctx context.Context, tx *sql.Tx, source actor, swarmState, target, reason string,
+) (int64, error) {
 	state := promptPending
 	if swarmState == statePaused {
 		state = wakeHeld
 	}
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO outbox
-		(swarm_id, target_name, first_unread_seq, reason, origin, state, idempotency_key)
-		SELECT ?, m.name, MIN(f.seq), ?, 'invocation', ?, 'reserving:' || ? || ':' || m.name
+		(swarm_id, target_name, first_unread_seq, reason, origin, state, idempotency_key, refuse_human_stop)
+		SELECT ?, m.name, MIN(f.seq), ?, 'invocation', ?, 'reserving:' || ? || ':' || m.name, ?
 		FROM members m JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq > m.read_seq
 		WHERE m.swarm_id = ? AND m.name = ? GROUP BY m.name RETURNING id`,
-		swarmID, reason, state, swarmID, swarmID, target).Scan(&id)
+		source.swarmID, reason, state, source.swarmID, source.role == roleMember || source.role == roleHelper,
+		source.swarmID, target).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -47,18 +51,19 @@ func reserveWake(ctx context.Context, tx *sql.Tx, swarmID, swarmState, target, r
 		return 0, err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE members SET outstanding_wake_id = ? WHERE swarm_id = ? AND name = ?",
-		id, swarmID, target)
+		id, source.swarmID, target)
 	return id, err
 }
 
 const wakeSelect = `SELECT o.id, o.swarm_id, o.target_name, COALESCE(m.session_id, ''),
-	o.idempotency_key, o.state, o.attempt, o.first_unread_seq, f.author_name, COALESCE(o.last_error, '')
+	o.idempotency_key, o.state, o.attempt, o.first_unread_seq, f.author_name, COALESCE(o.last_error, ''),
+	o.refuse_human_stop
 	FROM outbox o JOIN members m ON m.swarm_id = o.swarm_id AND m.name = o.target_name
 	JOIN messages f ON f.swarm_id = o.swarm_id AND f.seq = o.first_unread_seq`
 
 func (w *wake) scan(scanner interface{ Scan(...any) error }) error {
 	return scanner.Scan(&w.id, &w.swarmID, &w.target, &w.sessionID, &w.key, &w.state, &w.attempt,
-		&w.firstUnread, &w.author, &w.lastError)
+		&w.firstUnread, &w.author, &w.lastError, &w.refuseHumanStop)
 }
 
 func loadWake(ctx context.Context, db *swarmStore, id int64) (wake, error) {

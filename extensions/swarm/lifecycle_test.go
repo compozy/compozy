@@ -1,0 +1,339 @@
+package swarm
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	extensionpkg "github.com/compozy/compozy/internal/extension"
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+func TestLifecycle(t *testing.T) {
+	t.Parallel()
+	t.Run("Should fence open and paused swarms, stop working members and finish [UT-032]", testLifecycleTransitions)
+	t.Run("Should continue unfinished retirements and preserve the original summary [UT-032]", testFinishRetry)
+	t.Run("Should list kept checkouts in the final result and feed [UT-032]", testFinishKeptWorktrees)
+	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)
+	t.Run("Should retire a missing session and protect the lead [UT-033]", testRetireMissing)
+	t.Run("Should stop only a working live member under the caller's authority [UT-061]", testStopMember)
+	t.Run("Should persist and report the durable member runtime [UT-034]", testChangeRuntime)
+	t.Run("Should validate current limits and keep them separate from defaults [UT-035]", testChangeLimits)
+}
+
+func testFinishKeptWorktrees(t *testing.T) {
+	t.Parallel()
+	c, _, h := messageFixture(t, "api")
+	applySQL(t, c.db, "UPDATE members SET worktree_id = 'wt-api', worktree_path = '/api' WHERE name = 'api'")
+	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method == sdk.HostAPIMethodWorktreesRemove {
+			return true, hostFailure("worktree_unmerged", "")
+		}
+		return false, nil
+	}
+	got, err := finish(t.Context(), c, finishInput{Summary: "Review pending."})
+	if err != nil || got.State != stateFinished || !slices.Equal(got.KeptWorktrees,
+		[]keptWorktree{{Name: "api", Path: "/api", Reason: "worktree_unmerged"}}) {
+		t.Fatalf("finish with a kept checkout = %#v, %v", got, err)
+	}
+	if number(t, c.db, `SELECT COUNT(*) FROM messages
+		WHERE kind = 'system' AND text LIKE '%Review pending.%Kept working copy for api at /api (worktree_unmerged).%'`) != 1 {
+		t.Fatal("finish did not record the kept checkout in the feed")
+	}
+}
+
+func setTestActivities(h *testHost, id string, activities map[string]string) {
+	h.sessionActivities = make(map[string]string, len(activities))
+	for name, activity := range activities {
+		h.annotations["sess-"+name] = contracts.SessionAnnotationPayload{Namespace: Name, Key: id, Name: name}
+		h.sessionActivities["sess-"+name] = activity
+	}
+}
+
+func testLifecycleTransitions(t *testing.T) {
+	t.Parallel()
+	c, id, h := messageFixture(t, "api", "ui", "other")
+	setTestActivities(h, id, map[string]string{"api": "working", "ui": "idle", "other": "working"})
+	ctx := t.Context()
+	in := controlInput{}
+	if r, err := resume(ctx, c, in); err != nil || r.State != stateOpen {
+		t.Fatalf("open resume = %#v, %v", r, err)
+	}
+	for range 2 {
+		if r, err := pause(ctx, c, in); err != nil || r.State != statePaused {
+			t.Fatalf("pause = %#v, %v", r, err)
+		}
+	}
+	if number(t, c.db, "SELECT epoch FROM swarms") != 1 || len(h.retired) != 0 {
+		t.Fatal("pause changed the epoch twice or stopped a member")
+	}
+	member := memberCall(c, "api")
+	_, err := pause(ctx, member, in)
+	wantCode(t, err, "forbidden")
+	_, err = stop(ctx, member, in)
+	wantCode(t, err, "forbidden")
+	input := finishInput{Summary: "Work is complete."}
+	_, err = finish(ctx, member, input)
+	wantCode(t, err, "forbidden")
+	stopped, err := stop(ctx, c, in)
+	if err != nil || stopped.State != statePaused || !slices.Equal(stopped.Stopped, []string{"api", "other"}) ||
+		!slices.Equal(h.retired, []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsStop}) {
+		t.Fatalf("stop = %#v, %v, methods = %v", stopped, err, h.retired)
+	}
+	finished, err := finish(ctx, c, input)
+	if err != nil || finished.State != stateFinished || !slices.Equal(finished.Retired, []string{"api", "ui", "other"}) {
+		t.Fatalf("finish = %#v, %v", finished, err)
+	}
+	_, err = pause(ctx, c, in)
+	wantCode(t, err, codeSwarmState)
+	_, err = resume(ctx, c, in)
+	wantCode(t, err, codeSwarmState)
+	_, err = stop(ctx, c, in)
+	wantCode(t, err, codeSwarmState)
+	_, err = finish(ctx, c, input)
+	wantCode(t, err, codeSwarmState)
+	_, err = post(ctx, c, postInput{Text: "Late", RequestID: "late"})
+	wantCode(t, err, codeSwarmState)
+	_, err = changeLimits(ctx, c, limitsInput{})
+	wantCode(t, err, codeSwarmState)
+	_, err = retire(ctx, c, retireInput{memberInput: memberInput{Name: "api"}})
+	wantCode(t, err, codeSwarmState)
+	if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'lead' AND state = 'live'") != 1 {
+		t.Fatal("finish changed the lead session")
+	}
+}
+
+func testFinishRetry(t *testing.T) {
+	t.Parallel()
+	c, _, h := messageFixture(t, "one", "two", "three", "four")
+	stops := make(map[string]int)
+	archives := make(map[string]int)
+	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+		sessionID := in.(contracts.SessionTargetParams).SessionID
+		if method == sdk.HostAPIMethodSessionsStop {
+			stops[sessionID]++
+			return true, nil
+		}
+		archives[sessionID]++
+		if sessionID == "sess-three" && archives[sessionID] == 1 {
+			return true, errInterrupted
+		}
+		return true, nil
+	}
+	_, err := finish(t.Context(), c, finishInput{Summary: "First summary"})
+	if !errors.Is(err, errInterrupted) ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retired'") != 2 {
+		t.Fatalf("interrupted finish = %v", err)
+	}
+	_, err = resume(t.Context(), c, controlInput{})
+	wantCode(t, err, codeSwarmState)
+	r, err := finish(t.Context(), c, finishInput{Summary: "Changed on retry"})
+	if err != nil || len(r.Retired) != 4 {
+		t.Fatalf("retried finish = %#v, %v", r, err)
+	}
+	for _, name := range []string{"one", "two", "three", "four"} {
+		id := "sess-" + name
+		wantArchives := 1
+		if name == "three" {
+			wantArchives++
+		}
+		if stops[id] != 1 || archives[id] != wantArchives {
+			t.Fatalf("%s stops = %d archives = %d", name, stops[id], archives[id])
+		}
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%First summary%'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%Changed on retry%'") != 0 {
+		t.Fatal("finish duplicated or replaced its summary")
+	}
+}
+
+func testRetireWorktree(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{"", "worktree_dirty_requires_force", "worktree_unpushed_requires_force",
+		"worktree_unmerged", "worktree_status_unreadable"} {
+		t.Run("Should settle removal outcome "+firstNonempty(code, "removed"), func(t *testing.T) {
+			t.Parallel()
+			c, _, h := messageFixture(t, "api")
+			applySQL(t, c.db, "UPDATE members SET worktree_id='wt-api', worktree_path='/original' WHERE name='api'")
+			var calls []sdk.HostAPIMethod
+			h.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+				calls = append(calls, method)
+				if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='api' AND state='retiring'") != 1 {
+					t.Fatal("retirement was not journaled before a host effect")
+				}
+				switch method {
+				case sdk.HostAPIMethodWorktreesGet:
+					out.(*contracts.WorktreesGetResult).Path = "/current"
+				case sdk.HostAPIMethodWorktreesRemove:
+					p := in.(contracts.WorktreesRemoveParams)
+					if p.WorkspaceID != c.workspace || p.WorktreeID != "wt-api" ||
+						p.LandedIn == nil || p.LandedIn.SessionID != "sess-lead" {
+						t.Fatalf("remove params = %#v", p)
+					}
+					if code != "" {
+						return true, hostFailure(code, "")
+					}
+					out.(*contracts.WorktreesRemoveResult).Removed = true
+				}
+				return true, nil
+			}
+			r, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+			want := retirementWorktree{Removed: code == "", KeptReason: code}
+			if code != "" {
+				want.Path = "/current"
+			}
+			if err != nil || r.State != stateRetired || r.Worktree != want {
+				t.Fatalf("retire = %#v, %v, want worktree %#v", r, err, want)
+			}
+			again, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+			methods := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive,
+				sdk.HostAPIMethodWorktreesGet, sdk.HostAPIMethodWorktreesRemove}
+			if err != nil || again != r || !slices.Equal(calls, methods) {
+				t.Fatalf("retire replay = %#v, %v, methods = %v", again, err, calls)
+			}
+		})
+	}
+}
+
+func testRetireMissing(t *testing.T) {
+	t.Parallel()
+	c, _, h := messageFixture(t, "api")
+	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsStop {
+			t.Fatalf("unexpected method for missing session: %s", method)
+		}
+		return true, sdk.NewRPCError(extensionpkg.HostAPINotFoundCode, "not found", details{"resource": "session"})
+	}
+	_, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: roleLead}})
+	wantCode(t, err, "forbidden")
+	if !strings.Contains(err.Error(), "ext__swarm__finish") {
+		t.Fatalf("missing finish pointer: %v", err)
+	}
+	got, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+	if err != nil || got.State != stateRetired {
+		t.Fatalf("missing member retire = %#v, %v", got, err)
+	}
+}
+
+func testStopMember(t *testing.T) {
+	t.Parallel()
+	c, id, h := messageFixture(t, "api", "ui")
+	setTestActivities(h, id, map[string]string{"api": "working", "ui": "idle"})
+	var stopped []string
+	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsStop {
+			t.Fatalf("unexpected stop method %s", method)
+		}
+		stopped = append(stopped, in.(contracts.SessionTargetParams).SessionID)
+		return true, nil
+	}
+	ctx := t.Context()
+	api := memberInput{Name: "api"}
+	got, err := stopMember(ctx, c, api)
+	if err != nil || !got.Stopped || !slices.Equal(stopped, []string{"sess-api"}) ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='api' AND state='live'") != 1 {
+		t.Fatalf("stop working = %#v, %v, stopped = %v", got, err, stopped)
+	}
+	ui := memberInput{Name: "ui"}
+	got, err = stopMember(ctx, c, ui)
+	if err != nil || got.Stopped || got.Activity != "standing_by" || len(stopped) != 1 {
+		t.Fatalf("stop idle = %#v, %v, stopped = %v", got, err, stopped)
+	}
+	_, err = stopMember(ctx, memberCall(c, "api"), ui)
+	wantCode(t, err, "forbidden")
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE name = 'api'")
+	_, err = stopMember(ctx, c, api)
+	wantCode(t, err, codeSwarmState)
+}
+
+func testChangeRuntime(t *testing.T) {
+	t.Parallel()
+	c, id, h := messageFixture(t, "api")
+	in := runtimeInput{
+		memberInput: memberInput{Name: "api"},
+		Runtime:     contracts.SessionRuntimeSelectionPayload{Provider: "codex", Model: "replacement"},
+	}
+	h.onRequest = func(method sdk.HostAPIMethod, params, reply any) (bool, error) {
+		if method != sdk.HostAPIMethod(contracts.HostAPIMethodSessionsRuntimeSet) {
+			return false, nil
+		}
+		p := params.(contracts.SessionRuntimeSetParams)
+		if p.SessionID != "sess-api" || p.ExpectedRevision == nil || *p.ExpectedRevision != 0 {
+			t.Fatalf("runtime params = %#v", p)
+		}
+		if p.Runtime.Model == "missing" {
+			return true, hostFailure(codeRuntimeUnavailable, "")
+		}
+		selected := contracts.PromptRuntimeSelectionPayload(p.Runtime)
+		reply.(*contracts.SessionStatus).Runtime.Selected = &selected
+		return true, nil
+	}
+	r, err := setRuntime(t.Context(), c, in)
+	if err != nil || r.Effective != "next_turn" || r.Runtime.Model != "replacement" {
+		t.Fatalf("runtime change = %#v, %v", r, err)
+	}
+	in.Runtime.Model = "missing"
+	_, err = setRuntime(t.Context(), c, in)
+	wantCode(t, err, codeRuntimeUnavailable)
+	s, err := readStatus(t.Context(), c.db, id)
+	if err != nil || s.Members[1].Runtime == nil || s.Members[1].Runtime.Model != "replacement" ||
+		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%codex/test%codex/replacement%'") != 1 {
+		t.Fatalf("runtime after rejection = %#v, %v", s.Members, err)
+	}
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE name = 'api'")
+	_, err = setRuntime(t.Context(), c, in)
+	wantCode(t, err, codeSwarmState)
+}
+
+func testChangeLimits(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	startTestSwarm(t, p, c)
+	ctx := t.Context()
+	for _, value := range []int{1, 64} {
+		if r, err := changeLimits(ctx, c, limitsInput{LiveMembers: &value}); err != nil || r.Limits.LiveMembers != value {
+			t.Fatalf("limit %d = %#v, %v", value, r, err)
+		}
+	}
+	for _, value := range []int{0, 65} {
+		_, err := changeLimits(ctx, c, limitsInput{LiveMembers: &value})
+		wantCode(t, err, "invalid_input")
+	}
+	for _, value := range []int{0, -1} {
+		_, err := changeLimits(ctx, c, limitsInput{SpendTokens: fmt.Appendf(nil, "%d", value)})
+		wantCode(t, err, "invalid_input")
+	}
+	positive, err := changeLimits(ctx, c, limitsInput{SpendTokens: []byte("100")})
+	if err != nil || positive.Limits.SpendTokens == nil || *positive.Limits.SpendTokens != 100 {
+		t.Fatalf("set spend = %#v, %v", positive, err)
+	}
+	cleared, err := changeLimits(ctx, c, limitsInput{SpendTokens: []byte("null")})
+	if err != nil || cleared.Limits.SpendTokens != nil {
+		t.Fatalf("clear spend = %#v, %v", cleared, err)
+	}
+	for _, name := range []string{"api", "review"} {
+		in := addTestInput(name)
+		in.Workspace = checkoutShared
+		if _, err := p.add(ctx, c, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = changeLimits(ctx, c, limitsInput{LiveMembers: new(1)})
+	wantCode(t, err, "invalid_input")
+	operator := c
+	operator.caller = sdk.ToolCaller{Kind: "human"}
+	if _, err := configure(ctx, operator, settingsInput{Set: &settingsUpdate{LiveMembers: new(3)}}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := changeLimits(ctx, c, limitsInput{})
+	if err != nil || current.Limits.LiveMembers != 64 {
+		t.Fatalf("current limits after changing defaults = %#v, %v", current, err)
+	}
+	next, err := p.start(ctx, memberCall(c, "another"), startInput{Objective: "Next", RequestID: "next"})
+	if err != nil || next.Limits.LiveMembers != 3 {
+		t.Fatalf("next swarm limits = %#v, %v", next, err)
+	}
+}

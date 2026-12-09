@@ -27,6 +27,8 @@ type testHost struct {
 	onCreate                           func()
 	onPrompt                           func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error)
 	onPromptStatus                     func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error)
+	onRequest                          func(sdk.HostAPIMethod, any, any) (bool, error)
+	sessionActivities                  map[string]string
 	failStatus, failCreate, failPrompt bool
 	childErr                           error
 	lastResult                         contracts.SessionChildWorktreeInfo
@@ -120,15 +122,22 @@ func (h *testHost) ListAnnotatedSessions(
 	var rows []contracts.AnnotatedSessionSummary
 	for id, annotation := range h.annotations {
 		if p.Annotation.Key == "" || annotation.Key == p.Annotation.Key {
-			rows = append(rows, contracts.AnnotatedSessionSummary{ID: id, Annotation: annotation, Activity: "working"})
+			rows = append(rows, contracts.AnnotatedSessionSummary{
+				ID: id, Annotation: annotation, Activity: firstNonempty(h.sessionActivities[id], "working"),
+			})
 		}
 	}
 	return contracts.SessionsAnnotatedListResult{Sessions: rows, Complete: true}, nil
 }
 
-func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, _ any, result any) error {
+func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, params any, result any) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.onRequest != nil {
+		if handled, err := h.onRequest(method, params, result); handled {
+			return err
+		}
+	}
 	if method == sdk.HostAPIMethodSessionsStatus {
 		if h.failStatus {
 			h.failStatus = false

@@ -3,6 +3,7 @@ package swarm
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 )
 
@@ -18,10 +19,11 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 		}
 	}()
 	err = tx.QueryRowContext(ctx, `SELECT title, state, lead_session_id, objective, objective_line,
-		limit_live_members, limit_spend_tokens, helpers_enabled, state = 'open' AND stalled_since IS NOT NULL
+		limit_live_members, limit_spend_tokens, helpers_enabled, state = 'open' AND stalled_since IS NOT NULL,
+		COALESCE(pause_cause, '')
 		FROM swarms WHERE id = ? AND state <> 'starting'`, id).
 		Scan(&r.Title, &r.State, &r.LeadSessionID, &r.Objective, &r.ObjectiveLine,
-			&r.Limits.LiveMembers, &r.Limits.SpendTokens, &r.Limits.Helpers, &r.Stalled)
+			&r.Limits.LiveMembers, &r.Limits.SpendTokens, &r.Limits.Helpers, &r.Stalled, &r.PauseCause)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, swarmNotFound()
 	}
@@ -66,7 +68,8 @@ func loadGroups(ctx context.Context, tx *sql.Tx, id string) (groups []group, err
 func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err error) {
 	rows, err := tx.QueryContext(ctx, `SELECT m.name, m.kind, m.state, m.group_name, COALESCE(m.session_id, ''),
 		m.assignment_title, m.assignment_state, COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
-		json_extract(report.post_receipt, '$.worktree.uncommitted')
+		json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
+		COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, '')
 		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
 			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
 		WHERE m.swarm_id = ? ORDER BY m.kind <> 'lead', m.rowid`, r.SwarmID)
@@ -79,8 +82,13 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		var member memberSummary
 		var worktree keptWorktree
 		var work assignment
+		var runtime string
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
-			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted); err != nil {
+			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
+			&runtime, &worktree.worktreeID); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(runtime), &member.Runtime); err != nil {
 			return err
 		}
 		if member.Kind != roleLead {
@@ -89,6 +97,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		r.Members = append(r.Members, member)
 		if worktree.Path != "" && worktree.Reason != "" {
 			worktree.Name = member.Name
+			worktree.sessionID = member.SessionID
 			r.KeptWorktrees = append(r.KeptWorktrees, worktree)
 		}
 	}

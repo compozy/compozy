@@ -62,6 +62,11 @@ func read(ctx context.Context, c call, in readInput) (readResult, error) {
 	if c.db.readOnly || !a.hasRoster() {
 		return readFeed(ctx, c.db, a, in, false)
 	}
+	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	if err != nil {
+		return readResult{}, err
+	}
+	defer unlock()
 	var result readResult
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error

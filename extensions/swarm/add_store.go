@@ -18,6 +18,15 @@ func reserveAdd(ctx context.Context, tx *sql.Tx, sessionID string, input addInpu
 	if err != nil {
 		return addIntent{}, err
 	}
+	if a.hasRoster() {
+		state, err := messageSwarmState(ctx, tx, a.swarmID)
+		if err != nil {
+			return addIntent{}, err
+		}
+		if state == stateFinished {
+			return addIntent{}, invalidState(state)
+		}
+	}
 	switch a.role {
 	case roleHelper:
 		return addIntent{}, failure("limit_depth", "A helper cannot add another member.", nil)

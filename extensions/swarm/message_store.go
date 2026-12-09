@@ -197,7 +197,7 @@ func reserveMessageWakes(
 			if report && target.name == roleLead {
 				reason = wakeReasonReport
 			}
-			wakeID, err := reserveWake(ctx, tx, a.swarmID, swarmState, target.name, reason)
+			wakeID, err := reserveWake(ctx, tx, a, swarmState, target.name, reason)
 			if err != nil {
 				return nil, nil, err
 			}

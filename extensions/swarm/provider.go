@@ -68,6 +68,10 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 			sdk.HostAPIMethodSessionsPromptStatus,
 			sdk.HostAPIMethodSessionsStop,
 			sdk.HostAPIMethodSessionsArchive,
+			sdk.HostAPIMethodWorktreesGet,
+			sdk.HostAPIMethodWorktreesRemove,
+			cancelInputMethod,
+			sdk.HostAPIMethod(contracts.HostAPIMethodSessionsRuntimeSet),
 		}},
 	}, options...)
 	if err := registerTools(ext, p); err != nil {
