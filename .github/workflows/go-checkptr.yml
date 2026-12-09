@@ -42,6 +42,15 @@ jobs:
         with:
           install-playwright: "false"
 
+      - name: Install fish for the SSH setup login-shell test
+        run: |
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          apt_sources=(-o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          bash .github/scripts/apt-mirror-fallback.sh
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install --no-install-recommends --yes fish
+          fish --version
+
       - name: Run uncached race suite with full pointer checks
         run: make test
 

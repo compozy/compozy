@@ -222,6 +222,32 @@
         }
     },
     {
+        "constant": "HostAPIMethodSessionsVerdict",
+        "wire": "sessions/verdict",
+        "family": "core",
+        "params": {
+            "name": "SessionsVerdictParams",
+            "value": "SessionsVerdictParams{}"
+        },
+        "result": {
+            "name": "SessionsVerdictResult",
+            "value": "SessionsVerdictResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodSessionsUsage",
+        "wire": "sessions/usage",
+        "family": "core",
+        "params": {
+            "name": "SessionTargetParams",
+            "value": "SessionTargetParams{}"
+        },
+        "result": {
+            "name": "SessionUsage",
+            "value": "SessionUsage{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodObserveHealth",
         "wire": "observe/health",
         "family": "core",

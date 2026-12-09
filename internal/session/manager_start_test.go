@@ -13,12 +13,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -2265,4 +2267,97 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 			t.Fatalf("resolveSessionRuntimeWithDefinition(canceled) error = %v, want context.Canceled", err)
 		}
 	})
+}
+
+// Invariant: only a successful native session/new clears an older matching sign-in failure. Owner: session startup.
+func TestStartAgySignInProof(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name          string
+		command       string
+		resume        string
+		fail          bool
+		accepted      bool
+		delayed       bool
+		differentHome bool
+		newer         bool
+		wantClear     bool
+	}{
+		{name: "Should clear an older sign-in failure", command: "agy acp", wantClear: true},
+		{name: "Should fence an unpublished probe", command: "agy acp", delayed: true, wantClear: true},
+		{
+			name:    "Should clear failure after accepted session setup fails",
+			command: "agy acp", fail: true, accepted: true, wantClear: true,
+		},
+		{name: "Should preserve failure after a failed start", command: "agy acp", fail: true},
+		{name: "Should preserve failure for a resumed session", command: "agy acp", resume: "existing"},
+		{name: "Should preserve failure for another runtime", command: "other acp"},
+		{name: "Should preserve failure from another home", command: "agy acp", differentHome: true},
+		{name: "Should preserve newer sign-in evidence", command: "agy acp", newer: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			verdicts := providers.NewAuthVerdicts()
+			observed := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+			h := newHarness(t, WithProviderAuthVerdicts(verdicts), WithNow(func() time.Time { return observed }))
+			provider := compozyconfig.BuiltinProviders()["agy"]
+			provider.Command = tt.command
+			runtimeProvider := provider
+			runtimeProvider.RuntimeProvider = provider.RuntimeProviderName("agy")
+			env := []string{"HOME=" + t.TempDir()}
+			recorded := observed.Add(-time.Minute)
+			if tt.newer {
+				recorded = observed.Add(time.Minute)
+			}
+			publish := func() {
+				verdicts.Record("agy", provider, env,
+					providers.Classification{State: providers.ProviderAuthStateNeedsLogin}, recorded)
+			}
+			if !tt.delayed {
+				publish()
+			}
+			opts := acp.StartOpts{
+				ProviderName: "agy", ProviderConfig: &runtimeProvider,
+				Command: tt.command, Env: env, ResumeSessionID: tt.resume,
+			}
+			if tt.differentHome {
+				opts.Env = []string{"HOME=" + t.TempDir()}
+			}
+			failure := errors.New("start refused")
+			if tt.fail {
+				h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) {
+					if tt.accepted {
+						return nil, acp.WrapAcceptedStart("accepted", failure)
+					}
+					return nil, failure
+				}
+			}
+			proc, err := h.manager.startAgentProcess(t.Context(), &sessionStartSpec{}, opts)
+			if tt.fail && !errors.Is(err, failure) {
+				t.Fatalf("start error = %v, want injected refusal", err)
+			}
+			if tt.accepted {
+				if id, ok := acp.AcceptedSessionID(err); !ok || id != "accepted" {
+					t.Fatalf("accepted session marker = %q, %t", id, ok)
+				}
+			}
+			if !tt.fail && err != nil {
+				t.Fatal(err)
+			}
+			if proc != nil {
+				t.Cleanup(func() {
+					if err := h.driver.Stop(context.Background(), proc); err != nil {
+						t.Errorf("Stop: %v", err)
+					}
+				})
+			}
+			if tt.delayed {
+				publish()
+			}
+			_, found := verdicts.Lookup("agy", provider, env)
+			if found == tt.wantClear {
+				t.Fatalf("verdict present = %t, want cleared = %t", found, tt.wantClear)
+			}
+		})
+	}
 }

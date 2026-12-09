@@ -45,6 +45,11 @@ func (b *uiMessageBuilder) applyToolResult(decoded *decodedStoredEvent) {
 		}
 	}
 
+	if merged, changed := mergeFinalEditInput(input, decoded.parsed.ToolInput, decoded.parsed.ToolName); changed {
+		input = merged
+		b.rememberToolInput(decoded, input)
+	}
+
 	if decoded.parsed.ToolError {
 		part.State = uiToolStateError
 		part.ErrorText = firstNonEmpty(

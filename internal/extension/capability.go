@@ -122,6 +122,7 @@ func (e *ErrHostAPIRetiredError) ErrorCode() string {
 }
 
 var (
+	// session.verdict is deliberately excluded: marketplace extensions cannot obtain it in this delivery.
 	marketplaceConsentCeiling = []string{
 		capabilityLogsReadPath,
 		capabilityObserveReadPath,

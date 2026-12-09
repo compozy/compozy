@@ -22,6 +22,8 @@ const (
 	HostAPIMethodSessionsSoulRefresh      = extensionprotocol.HostAPIMethodSessionsSoulRefresh
 	HostAPIMethodSessionsHealthGet        = extensionprotocol.HostAPIMethodSessionsHealthGet
 	HostAPIMethodSessionsStatusGet        = extensionprotocol.HostAPIMethodSessionsStatusGet
+	HostAPIMethodSessionsVerdict          = extensionprotocol.HostAPIMethodSessionsVerdict
+	HostAPIMethodSessionsUsage            = extensionprotocol.HostAPIMethodSessionsUsage
 	HostAPIMethodObserveHealth            = extensionprotocol.HostAPIMethodObserveHealth
 	HostAPIMethodListLogs                 = extensionprotocol.HostAPIMethodListLogs
 	HostAPIMethodLoopsUsage               = extensionprotocol.HostAPIMethodLoopsUsage

@@ -85,6 +85,8 @@ func (m *Manager) ApplyAutomaticSessionTitle(
 	}
 	var info *Info
 	applied, err := func() (bool, error) {
+		session.persistMu.Lock()
+		defer session.persistMu.Unlock()
 		session.mu.Lock()
 		defer session.mu.Unlock()
 

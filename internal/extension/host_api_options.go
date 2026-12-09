@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/session"
 
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -147,6 +148,16 @@ func WithHostAPIRateLimit(limit int, burst int) HostAPIOption {
 func WithHostAPINow(now func() time.Time) HostAPIOption {
 	return func(handler *HostAPIHandler) {
 		handler.now = now
+	}
+}
+
+// WithHostAPIVerdictRuntimePolicy injects the composition-root policy gate that
+// validates a verdict's requested runtime against the agent and workspace rules.
+func WithHostAPIVerdictRuntimePolicy(
+	policy func(context.Context, *session.CreateOpts, string) error,
+) HostAPIOption {
+	return func(handler *HostAPIHandler) {
+		handler.verdictPolicy = policy
 	}
 }
 

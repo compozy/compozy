@@ -1950,6 +1950,10 @@ func (m *loopActionBinderSessionManager) StopWithCause(
 	return stopErr
 }
 
+func (m *loopActionBinderSessionManager) Archive(context.Context, string, string) (*session.Info, error) {
+	return &session.Info{}, nil
+}
+
 func (m *loopActionBinderSessionManager) singleCreateCall(t *testing.T) session.CreateOpts {
 	t.Helper()
 	m.mu.Lock()

@@ -70,6 +70,54 @@ func agyTestCollector(t *testing.T, url string, keychain KeychainReader, platfor
 }
 
 func TestAgyCollector(t *testing.T) {
+	t.Run("Should hide unused resets and order Gemini before third party windows", func(t *testing.T) {
+		t.Parallel()
+		keychain := &fakeClaudeKeychain{
+			data: agyKeychainItem(t, "fixture@example.test", fixtureClock(t).Now().Add(time.Hour)),
+		}
+		server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1internal:loadCodeAssist":
+				writeCollectorResponse(t, w, `{}`)
+			case "/v1internal:retrieveUserQuotaSummary":
+				writeCollectorResponse(t, w, `{"buckets":[
+ {"bucketId":"other","remainingFraction":1,"resetTime":"2026-10-21T03:00:00Z"},
+ {"bucketId":"3p-weekly","window":"weekly","remainingFraction":0.5,"resetTime":"2026-10-27T00:00:00Z"},
+ {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":1,"resetTime":"2026-10-27T00:00:00Z"},
+ {"bucketId":"3p-5h","window":"5h","remainingFraction":1,"resetTime":"2026-10-21T03:00:00Z"},
+ {"bucketId":"gemini-5h","window":"5h","remainingFraction":0.5,"resetTime":"2026-10-21T03:00:00Z"}]}`)
+			case "/v1internal:fetchAvailableModels":
+				writeCollectorResponse(
+					t,
+					w,
+					`{"models":{"gemini-test":{"quotaInfo":{"remainingFraction":1,"resetTime":"2026-10-21T03:00:00Z"}}}}`,
+				)
+			default:
+				t.Errorf("unexpected path: %s", r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+		snapshot, err := collectorRun(t, agyTestCollector(t, server.URL, keychain, "darwin"), agyTestTarget(true))
+		requireNoError(t, err)
+		want := []string{
+			"bucket:gemini-5h",
+			"bucket:gemini-weekly",
+			"model:gemini-test",
+			"bucket:3p-5h",
+			"bucket:3p-weekly",
+			"bucket:other",
+		}
+		requireEqual(t, len(want), len(snapshot.Windows))
+		for index, window := range snapshot.Windows {
+			requireEqual(t, want[index], window.ID)
+			if *window.UsedPercent == 0 && window.ResetsAt != nil {
+				t.Fatalf("unused window has reset: %+v", window)
+			}
+			if *window.UsedPercent > 0 && window.ResetsAt == nil {
+				t.Fatalf("used window lost reset: %+v", window)
+			}
+		}
+	})
 	for _, platform := range []string{keychainPlatform, "linux", "windows"} {
 		t.Run("Should translate quota from the CLI login on "+platform, func(t *testing.T) {
 			t.Parallel()
@@ -572,6 +620,31 @@ func TestAgyCollector(t *testing.T) {
 		other := renewed
 		other.email = "other@example.test"
 		requireEqual(t, false, first.identity().Same(other.identity()))
+	})
+
+	t.Run("Should read an omitted fraction with a reset time as an exhausted quota", func(t *testing.T) {
+		t.Parallel()
+		var summary agyQuotaSummary
+		requireNoError(t, json.Unmarshal([]byte(`{"groups":[{"displayName":"Claude and GPT models","buckets":[`+
+			`{"bucketId":"3p-5h","window":"5h","resetTime":"2026-10-21T03:00:00Z"}]}]}`), &summary))
+		windows, err := summary.windows()
+		requireNoError(t, err)
+		requireEqual(t, 1, len(windows))
+		requireEqual(t, 100.0, *windows[0].UsedPercent)
+		requireEqual(t, time.Date(2026, 10, 21, 3, 0, 0, 0, time.UTC), *windows[0].ResetsAt)
+
+		var models agyAvailableModelsResponse
+		requireNoError(t, json.Unmarshal([]byte(`{"models":{`+
+			`"gemini-3-flash":{"displayName":"Gemini 3 Flash","modelProvider":"MODEL_PROVIDER_GOOGLE",`+
+			`"quotaInfo":{"resetTime":"2026-10-21T05:00:00Z"}},`+
+			`"gemini-unmetered":{"displayName":"Gemini Unmetered","modelProvider":"MODEL_PROVIDER_GOOGLE",`+
+			`"quotaInfo":{}}}}`), &models))
+		modelWindows, err := models.geminiWindows()
+		requireNoError(t, err)
+		requireEqual(t, 1, len(modelWindows))
+		requireEqual(t, "model:gemini-3-flash", modelWindows[0].ID)
+		requireEqual(t, 100.0, *modelWindows[0].UsedPercent)
+		requireEqual(t, time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), *modelWindows[0].ResetsAt)
 	})
 
 	t.Run("Should reject malformed quota buckets", func(t *testing.T) {

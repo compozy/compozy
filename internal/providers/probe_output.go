@@ -2,6 +2,7 @@ package providers
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -15,7 +16,7 @@ const (
 	probeJSONFalseLiteral  = "false"
 )
 
-// RedactAuthProbeOutput retains only the authentication verdict from structured status output.
+// RedactAuthProbeOutput retains only authentication verdicts and recognized failure signals.
 func RedactAuthProbeOutput(output string, limit int) string {
 	payload, prefix, structured := structuredProbeOutput(output)
 	if !structured {
@@ -32,6 +33,9 @@ func RedactAuthProbeOutput(output string, limit int) string {
 		case ProviderAuthStateNeedsLogin:
 			return "not authenticated"
 		}
+	}
+	if probeQuotaExhausted(payload) {
+		return "rate limit"
 	}
 	loggedIn, valid := probeLoggedIn(payload)
 	if !valid {
@@ -121,4 +125,11 @@ func probeLoggedIn(output string) (bool, bool) {
 		}
 	}
 	return loggedIn, found
+}
+
+func probeQuotaExhausted(payload string) bool {
+	var status struct {
+		Reason string `json:"reason"`
+	}
+	return jsonv2.Unmarshal([]byte(payload), &status) == nil && status.Reason == "QUOTA_EXHAUSTED"
 }

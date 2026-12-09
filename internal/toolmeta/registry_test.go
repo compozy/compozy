@@ -399,7 +399,10 @@ func expectedNativeEntry(
 func TestHostedNativeToolNames(t *testing.T) {
 	t.Run("Should normalize only Compozy hosted server wrappers", func(t *testing.T) {
 		t.Parallel()
-		for _, prefix := range []string{"", "mcp__compozy-hosted-tools__", "mcp.compozy-hosted-tools.", "compozy-hosted-tools."} {
+		for _, prefix := range []string{
+			"", "mcp__compozy-hosted-tools__", "mcp.compozy-hosted-tools.", "compozy-hosted-tools.",
+			"Run mcp_compozy-hosted-tools_", "mcp_compozy-hosted-tools_",
+		} {
 			name := prefix + "compozy__subagent_delegate"
 			if got := toolmeta.NormalizeHostedToolName(name); got != "compozy__subagent_delegate" {
 				t.Fatal(got)
@@ -411,6 +414,26 @@ func TestHostedNativeToolNames(t *testing.T) {
 		foreign := "mcp__other__compozy__subagent_delegate"
 		if got := toolmeta.NormalizeHostedToolName(foreign); got != foreign {
 			t.Fatal(got)
+		}
+	})
+	t.Run("Should preserve ambiguous and foreign agy server names", func(t *testing.T) {
+		t.Parallel()
+		for _, name := range []string{
+			"Run mcp_other_server_compozy__notify", "Run mcp_compozy-hosted-tools_extra_compozy__notify",
+			"Run mcp_compozy-hosted-tools-extra_compozy__notify", "Running compozy__notify",
+			"MCP Tool compozy__notify",
+		} {
+			if got := toolmeta.NormalizeHostedToolName(name); got != name {
+				t.Fatalf("NormalizeHostedToolName(%q) = %q", name, got)
+			}
+		}
+	})
+	t.Run("Should normalize a hosted permission title suffix", func(t *testing.T) {
+		t.Parallel()
+		if got := toolmeta.NormalizeHostedToolName(
+			"Run mcp_compozy-hosted-tools_compozy__notify?",
+		); got != "compozy__notify" {
+			t.Fatalf("hosted name = %q", got)
 		}
 	})
 }

@@ -89,7 +89,18 @@ func decodeServers(runtime string, doc object) (object, error) {
 	if !has(doc, key) {
 		return object{}, nil
 	}
-	return checkedObject(doc[key])
+	servers, err := checkedObject(doc[key])
+	if err != nil || runtime != runtimeAntigravity {
+		return servers, err
+	}
+	for _, raw := range servers {
+		definition := obj(raw)
+		if has(definition, "serverUrl") && !has(definition, fieldURL) && !has(definition, fieldHTTPURL) {
+			definition[fieldURL] = definition["serverUrl"]
+			delete(definition, "serverUrl")
+		}
+	}
+	return servers, nil
 }
 
 func checkedObject(value any) (object, error) {

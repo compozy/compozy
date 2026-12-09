@@ -1,17 +1,21 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -625,6 +629,403 @@ func TestResolveCompactionCommand(t *testing.T) {
 			got, ok := ResolveCompactionCommand(tc.commands)
 			if got != tc.want || ok != tc.ok {
 				t.Fatalf("ResolveCompactionCommand=%q,%t want %q,%t", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+func TestTurnUsageProjection(t *testing.T) {
+	t.Parallel()
+	t.Run("Should skip turn projections when usage has no turn", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		probe := &idleUsageRecorder{EventRecorder: target.recorderHandle()}
+		target.setRecorder(probe)
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		h.manager.recordPromptTokenUsageProjection(t.Context(), target, probe, acp.AgentEvent{
+			Type: acp.EventTypeUsage, Timestamp: at,
+			Usage: &acp.TokenUsage{ContextUsed: new(int64(0)), ContextSize: new(int64(1048576)), Timestamp: at},
+		})
+		if probe.writes != 0 {
+			t.Fatalf("idle usage wrote %d turn projections", probe.writes)
+		}
+		h.manager.recordPromptTokenUsageProjection(t.Context(), target, probe, acp.AgentEvent{
+			Type: acp.EventTypeUsage, TurnID: "active-turn",
+			Usage: &acp.TokenUsage{TurnID: "active-turn", TotalTokens: new(int64(5)), Timestamp: at},
+		})
+		if probe.writes != 1 {
+			t.Fatalf("active usage wrote %d turn projections, want 1", probe.writes)
+		}
+	})
+}
+
+type idleUsageRecorder struct {
+	EventRecorder
+	writes int
+}
+
+func (r *idleUsageRecorder) RecordTokenUsage(ctx context.Context, usage store.TokenUsage) error {
+	r.writes++
+	return r.EventRecorder.RecordTokenUsage(ctx, usage)
+}
+
+func TestLatestProcessAdvertisements(t *testing.T) {
+	t.Parallel()
+	t.Run("Should apply idle snapshots without events and reject stale process triggers", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		var latest atomic.Pointer[[]store.SessionAdvertisedCommand]
+		latest.Store(new([]store.SessionAdvertisedCommand{{Name: "initial"}}))
+		source := &acp.AgentProcess{}
+		h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+			proc := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "current-native")
+			proc.handle.native = source
+			proc.handle.commandsSnapshotFn = func() ([]store.SessionAdvertisedCommand, bool) {
+				return store.CloneSessionAdvertisedCommands(*latest.Load()), true
+			}
+			return proc, nil
+		}
+		target := createSession(t, h)
+		proc := target.processHandle()
+		if target.Info().AdvertisedCommands[0].Name != "initial" {
+			t.Fatal("bind omitted latest snapshot")
+		}
+		catalog, cancel, err := h.manager.SubscribeSessionCatalogEvents(t.Context(),
+			CatalogScope{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		latest.Store(new([]store.SessionAdvertisedCommand{{Name: "idle"}}))
+		target.mu.Lock()
+		h.manager.sessionStateHandler(target)(source)
+		target.mu.Unlock()
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if target.Info().AdvertisedCommands[0].Name != "idle" {
+			t.Fatal("idle snapshot did not apply")
+		}
+		if readMeta(t, target.MetaPath()).AdvertisedCommands[0].Name != "idle" {
+			t.Fatal("idle snapshot was not persisted")
+		}
+		select {
+		case <-catalog:
+		default:
+			t.Fatal("idle snapshot was not published")
+		}
+		rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeAvailableCommands})
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("idle transcript rows = %v, error %v", rows, err)
+		}
+		originalPath := target.MetaPath()
+		target.mu.Lock()
+		target.metaPath = t.TempDir()
+		target.mu.Unlock()
+		if err := h.manager.applyLatestAdvertisedCommands(target, proc); err != nil {
+			t.Fatalf("identical announcement attempted a write: %v", err)
+		}
+		err = h.manager.persistAdvertisedCommandsFromEvent(t.Context(), target,
+			acp.AgentEvent{Type: acp.EventTypeAvailableCommands, SessionID: proc.SessionID}.
+				WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "stale"}}))
+		target.mu.Lock()
+		target.metaPath = originalPath
+		target.mu.Unlock()
+		if err != nil {
+			t.Fatalf("equal latest snapshot attempted a write: %v", err)
+		}
+		if target.Info().AdvertisedCommands[0].Name != "idle" {
+			t.Fatal("late event replaced latest snapshot")
+		}
+		select {
+		case event := <-catalog:
+			t.Fatalf("duplicate catalog event: %#v", event)
+		default:
+		}
+		candidate := NewAgentProcess(AgentProcessOptions{SessionID: "candidate-native",
+			LatestAdvertisedCommands: func() ([]store.SessionAdvertisedCommand, bool) {
+				return []store.SessionAdvertisedCommand{{Name: "candidate"}}, true
+			},
+		})
+		if err := h.manager.applyLatestAdvertisedCommands(target, candidate); err != nil {
+			t.Fatal(err)
+		}
+		if target.Info().AdvertisedCommands[0].Name != "idle" {
+			t.Fatal("uncommitted candidate replaced commands")
+		}
+		selection := target.Info().EffectiveRuntime()
+		target.completeRuntimeTransition(candidate, selection, RuntimeTransitionProcessReplacement, h.manager.now())
+		defer target.completeRuntimeTransition(proc, selection, RuntimeTransitionProcessReplacement, h.manager.now())
+		if err := h.manager.persistSessionMetadataOnly(target); err != nil {
+			t.Fatal(err)
+		}
+		if readMeta(t, target.MetaPath()).AdvertisedCommands[0].Name != "candidate" {
+			t.Fatal("committed snapshot was not persisted")
+		}
+		latest.Store(new([]store.SessionAdvertisedCommand{{Name: "superseded"}}))
+		h.manager.sessionStateHandler(target)(source)
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if target.Info().AdvertisedCommands[0].Name != "candidate" {
+			t.Fatal("superseded process replaced commands")
+		}
+	})
+}
+
+func TestProcessBindingAdvertisedCommands(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                    string
+		sameProcess, advertised bool
+		want                    string
+	}{
+		{name: "Should clear old commands when a new process has no snapshot"},
+		{name: "Should apply the new process snapshot after clearing old commands", advertised: true, want: "new"},
+		{name: "Should preserve commands when the same process has no snapshot", sameProcess: true, want: "old"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			previous := NewAgentProcess(AgentProcessOptions{SessionID: "previous"})
+			target := &Session{process: previous, AdvertisedCommands: []store.SessionAdvertisedCommand{{Name: "old"}}}
+			next := previous
+			if !tc.sameProcess {
+				next = NewAgentProcess(AgentProcessOptions{
+					SessionID: "next",
+					LatestAdvertisedCommands: func() ([]store.SessionAdvertisedCommand, bool) {
+						return []store.SessionAdvertisedCommand{{Name: "new"}}, tc.advertised
+					},
+				})
+			}
+			target.mu.Lock()
+			target.updateFromProcessLocked(next, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), false)
+			target.mu.Unlock()
+			got := target.Info().AdvertisedCommands
+			if tc.want == "" {
+				if len(got) != 0 {
+					t.Fatalf("old commands survived process replacement: %#v", got)
+				}
+			} else if len(got) != 1 || got[0].Name != tc.want {
+				t.Fatalf("commands = %#v, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAdvertisedCommandsPersistence(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain turn commands from a driver without snapshots", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		if len(target.Info().AdvertisedCommands) != 0 {
+			t.Fatal("first announcement fixture already has commands")
+		}
+		proc := target.processHandle()
+		event := acp.AgentEvent{Type: acp.EventTypeAvailableCommands, SessionID: proc.SessionID}.
+			WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "compact"}})
+		if err := h.manager.persistAdvertisedCommandsFromEvent(t.Context(), target, event); err != nil {
+			t.Fatal(err)
+		}
+		if got := target.Info().AdvertisedCommands; len(got) != 1 || got[0].Name != "compact" {
+			t.Fatalf("commands = %#v", got)
+		}
+		if got := readMeta(t, target.MetaPath()).AdvertisedCommands; len(got) != 1 || got[0].Name != "compact" {
+			t.Fatalf("persisted commands = %#v", got)
+		}
+	})
+	t.Run("Should preserve published commands after a durability failure without locking readers", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		proc := target.processHandle()
+		commands := []store.SessionAdvertisedCommand{{Name: "compact"}}
+		write := func(path string, meta *store.SessionMeta) error {
+			_ = target.Info()
+			if err := store.WriteSessionMeta(path, meta); err != nil {
+				return err
+			}
+			return fileutil.ErrPublishedNotDurable
+		}
+		err := h.manager.applyAdvertisedCommands(target, proc, commands, write)
+		if !errors.Is(err, fileutil.ErrPublishedNotDurable) {
+			t.Fatalf("error = %v", err)
+		}
+		if !reflect.DeepEqual(target.Info().AdvertisedCommands, commands) {
+			t.Fatal("published commands lost")
+		}
+		if !reflect.DeepEqual(readMeta(t, target.MetaPath()).AdvertisedCommands, commands) {
+			t.Fatal("disk and memory differ")
+		}
+		catalog, cancel, err := h.manager.SubscribeSessionCatalogEvents(t.Context(),
+			CatalogScope{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		err = h.manager.applyAdvertisedCommands(target, proc, nil,
+			func(string, *store.SessionMeta) error { return os.ErrPermission })
+		if !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("error = %v", err)
+		}
+		if len(target.Info().AdvertisedCommands) != 0 {
+			t.Fatal("failed write retained withdrawn commands")
+		}
+		if !target.commandsWriteFailed {
+			t.Fatal("failed write lost retry state")
+		}
+		select {
+		case <-catalog:
+		default:
+			t.Fatal("withdrawn commands were not published after write failure")
+		}
+	})
+	t.Run("Should coalesce idle bursts and persist the newest snapshot", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		var latest atomic.Pointer[[]store.SessionAdvertisedCommand]
+		latest.Store(new([]store.SessionAdvertisedCommand{}))
+		source := &acp.AgentProcess{}
+		h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+			proc := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "burst")
+			proc.handle.native = source
+			proc.handle.commandsSnapshotFn = func() ([]store.SessionAdvertisedCommand, bool) {
+				return store.CloneSessionAdvertisedCommands(*latest.Load()), true
+			}
+			return proc, nil
+		}
+		target := createSession(t, h)
+		handler := h.manager.sessionStateHandler(target)
+		target.persistMu.Lock()
+		for range 1000 {
+			handler(source)
+		}
+		latest.Store(new([]store.SessionAdvertisedCommand{{Name: "compact"}}))
+		handler(source)
+		h.manager.mu.RLock()
+		pending := len(h.manager.promptDrains)
+		h.manager.mu.RUnlock()
+		target.persistMu.Unlock()
+		if pending != 1 {
+			t.Fatalf("pending tasks = %d", pending)
+		}
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := readMeta(t, target.MetaPath()).AdvertisedCommands; len(got) != 1 || got[0].Name != "compact" {
+			t.Fatalf("persisted commands = %#v", got)
+		}
+	})
+}
+
+func TestRuntimeRollbackLatestCommands(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	target := createSession(t, h)
+	proc := target.processHandle()
+	latest := []store.SessionAdvertisedCommand{{Name: "compact"}}
+	proc.commandsSnapshotFn = func() ([]store.SessionAdvertisedCommand, bool) { return latest, true }
+	target.replaceAdvertisedCommands(latest, h.manager.now())
+	snapshot := target.runtimeBindingSnapshot()
+	latest = []store.SessionAdvertisedCommand{{Name: "compress"}}
+	target.restoreRuntimeBinding(&snapshot, "candidate failed", h.manager.now())
+	if err := h.manager.persistSessionMetadataOnly(target); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(target.Info().AdvertisedCommands, latest) {
+		t.Fatal("rollback restored stale commands")
+	}
+	if !reflect.DeepEqual(readMeta(t, target.MetaPath()).AdvertisedCommands, latest) {
+		t.Fatal("rollback persisted stale commands")
+	}
+}
+
+func TestAdvertisedCommandsNewerDuringWrite(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep a list installed while the metadata write runs", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		proc := target.processHandle()
+		captured := []store.SessionAdvertisedCommand{{Name: "compact"}}
+		newer := []store.SessionAdvertisedCommand{{Name: "compress"}}
+		writes := 0
+		write := func(path string, meta *store.SessionMeta) error {
+			writes++
+			if writes == 1 {
+				target.mu.Lock()
+				target.AdvertisedCommands = store.CloneSessionAdvertisedCommands(newer)
+				target.mu.Unlock()
+			}
+			return store.WriteSessionMeta(path, meta)
+		}
+		if err := h.manager.applyAdvertisedCommands(target, proc, captured, write); err != nil {
+			t.Fatal(err)
+		}
+		if got := target.Info().AdvertisedCommands; !slices.EqualFunc(
+			got,
+			newer,
+			store.SessionAdvertisedCommandsEqual,
+		) {
+			t.Fatalf("memory after a superseded write = %#v, want %#v", got, newer)
+		}
+		if err := h.manager.applyAdvertisedCommands(target, proc, newer, write); err != nil {
+			t.Fatal(err)
+		}
+		if writes != 2 {
+			t.Fatalf("writes = %d, want the equal list written again", writes)
+		}
+		persisted := readMeta(t, target.MetaPath())
+		if !slices.EqualFunc(persisted.AdvertisedCommandsValue(), newer, store.SessionAdvertisedCommandsEqual) {
+			t.Fatalf("disk after the second write = %#v, want %#v", persisted.AdvertisedCommandsValue(), newer)
+		}
+	})
+}
+
+func TestAdvertisedCommandsWriteRetry(t *testing.T) {
+	t.Parallel()
+	for _, failure := range []error{fileutil.ErrPublishedNotDurable, errors.New("directory close failed")} {
+		t.Run("Should retry an equal announcement after "+failure.Error(), func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			target := createSession(t, h)
+			proc := target.processHandle()
+			commands := []store.SessionAdvertisedCommand{{Name: "compact"}}
+			writes := 0
+			write := func(path string, meta *store.SessionMeta) error {
+				writes++
+				if err := store.WriteSessionMeta(path, meta); err != nil {
+					return err
+				}
+				if writes == 1 {
+					return failure
+				}
+				return nil
+			}
+			if err := h.manager.applyAdvertisedCommands(target, proc, commands, write); !errors.Is(err, failure) {
+				t.Fatalf("first write = %v", err)
+			}
+			retry := target.Info().AdvertisedCommands
+			if !slices.EqualFunc(retry, commands, store.SessionAdvertisedCommandsEqual) {
+				t.Fatalf("memory after failure = %#v", retry)
+			}
+			if err := h.manager.applyAdvertisedCommands(target, proc, retry, write); err != nil {
+				t.Fatal(err)
+			}
+			if writes != 2 {
+				t.Fatalf("retry writes = %d", writes)
+			}
+			persisted := readMeta(t, target.MetaPath())
+			if !slices.EqualFunc(persisted.AdvertisedCommandsValue(),
+				retry, store.SessionAdvertisedCommandsEqual) {
+				t.Fatal("retry did not reconcile disk")
+			}
+			if err := h.manager.applyAdvertisedCommands(target, proc, retry, write); err != nil {
+				t.Fatal(err)
+			}
+			if writes != 2 {
+				t.Fatalf("successful retry left pending writes: %d", writes)
 			}
 		})
 	}

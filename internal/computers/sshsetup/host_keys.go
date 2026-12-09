@@ -116,12 +116,12 @@ func (m *Manager) probeHostKey(ctx context.Context, t target) (key ssh.PublicKey
 	probe, cancel := context.WithTimeout(ctx, connectBudget)
 	defer cancel()
 	done := make(chan struct{})
+	var probeResult commandResult
+	var probeErr error
 	go func() {
 		defer close(done)
-		_, runErr := m.ssh.run(probe, args, nil, nil)
-		if runErr != nil {
-			return // OpenSSH normally exits after the server refuses authentication.
-		}
+		// OpenSSH normally exits after the server refuses authentication.
+		probeResult, probeErr = m.ssh.run(probe, args, nil, nil)
 	}()
 	defer func() { cancel(); <-done }()
 	ticker := time.NewTicker(40 * time.Millisecond)
@@ -129,9 +129,9 @@ func (m *Manager) probeHostKey(ctx context.Context, t target) (key ssh.PublicKey
 	for {
 		select {
 		case <-done:
-			return quarantineKey(quarantine, t)
+			return quarantineKey(quarantine, t, probeResult, probeErr)
 		case <-probe.Done():
-			return nil, errInterrupted
+			return nil, interruptedCause("timed out probing SSH host key for " + t.Alias)
 		case <-ticker.C:
 			key, err := readHostKey(quarantine, t.knownHost())
 			if key != nil && err == nil {
@@ -141,10 +141,13 @@ func (m *Manager) probeHostKey(ctx context.Context, t target) (key ssh.PublicKey
 	}
 }
 
-func quarantineKey(path string, t target) (ssh.PublicKey, error) {
+func quarantineKey(path string, t target, result commandResult, runErr error) (ssh.PublicKey, error) {
 	key, err := readHostKey(path, t.knownHost())
 	if key == nil && err == nil {
-		err = errInterrupted
+		if runErr != nil {
+			return nil, interruptedSSH(result, runErr)
+		}
+		return nil, interruptedCause("SSH host key probe returned no host key for " + t.Alias)
 	}
 	return key, err
 }
