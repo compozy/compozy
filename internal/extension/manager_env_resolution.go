@@ -173,7 +173,7 @@ func (m *Manager) resolveBoundEnvMap(
 		}
 		ref := vault.NormalizeRef(binding.SecretRef)
 		value, err := m.resolveSecretRef(ctx, ref)
-		_, inputBound := inputTypes[name]
+		inputType, inputBound := inputTypes[name]
 		if inputBound && (errors.Is(err, vault.ErrSecretNotFound) || errors.Is(err, vault.ErrMissingSecret)) {
 			invalid[name] = true // an unavailable stored value is invalid: omitted, never defaulted (rule 5)
 			continue
@@ -182,14 +182,16 @@ func (m *Manager) resolveBoundEnvMap(
 			runExtensionRedactionCleanups(cleanups)
 			return nil, nil, &boundEnvResolutionError{envName: name, cause: err}
 		}
-		cleanups = append(cleanups, diagnostics.RegisterDynamicSecret(value))
-		if inputType, bound := inputTypes[name]; bound && inputType != manifestInputTypeSecret {
+		if inputBound && inputType != manifestInputTypeSecret {
+			cleanups = append(cleanups, diagnostics.RegisterDynamicSecret(value))
 			normalized, err := marketplace.NormalizeMCPInputValue(inputType, value)
 			if err != nil {
 				invalid[name] = true // never injected, and never replaced by the default (rule 4)
 				continue
 			}
 			value = normalized
+		} else {
+			cleanups = append(cleanups, diagnostics.RegisterRequiredSecret(value))
 		}
 		values[name] = value
 	}
@@ -368,7 +370,7 @@ func (m *Manager) resolveSecretEnvMap(
 			return nil, nil, fmt.Errorf("extension: resolve subprocess secret_env.%s: %w", key, err)
 		}
 		values[key] = value
-		cleanups = append(cleanups, diagnostics.RegisterDynamicSecret(value))
+		cleanups = append(cleanups, diagnostics.RegisterRequiredSecret(value))
 	}
 	return values, cleanups, nil
 }

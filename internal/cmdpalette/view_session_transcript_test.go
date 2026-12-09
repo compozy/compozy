@@ -12,6 +12,7 @@ import (
 
 	"github.com/jonboulle/clockwork"
 
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
@@ -62,6 +63,75 @@ func openTranscriptProgram(t *testing.T, s *Service, owner ViewSessionOwner) Vie
 
 func TestTranscriptViewSession(t *testing.T) {
 	t.Parallel()
+	t.Run("Should resync redacted patches and resume incremental delivery from a clean base", func(t *testing.T) {
+		t.Parallel()
+		const secret = "Q8/C~z!"
+		t.Cleanup(redact.RegisterRequiredSecret(secret))
+		service := testProgramViewService(t, nil, transcriptProgramStub{newViewProgramProviderStub()})
+		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: liveTestSession, BlockID: liveTestBlock}
+		opened := openTranscriptProgram(t, service, owner)
+		t.Cleanup(func() {
+			if err := service.CloseSession(
+				context.WithoutCancel(t.Context()),
+				opened.Token,
+				liveTestCloseReason,
+			); err != nil {
+				t.Error(err)
+			}
+		})
+		_, stream, unsubscribe, _, err := service.SubscribeTranscriptFrames(t.Context(), opened.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unsubscribe()
+
+		publisher := SessionToken{ViewSession: opened.Token.ViewSession, Extension: liveTestExtension}
+		const path = "/root/props/content"
+		secretText, err := json.Marshal(secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setSecret := PatchOp{Op: viewPatchOpReplace, Path: path, Value: secretText}
+		checkSecret := PatchOp{Op: viewPatchOpTest, Path: path, Value: secretText}
+		setClean := PatchOp{Op: viewPatchOpReplace, Path: path, Value: json.RawMessage(`"clean"`)}
+		from := opened.FirstFrame.Revision
+		publish := func(to string, ops ...PatchOp) ViewFrame {
+			t.Helper()
+			if err := service.PublishFrame(t.Context(), publisher, ViewFrame{
+				ViewSession: publisher.ViewSession, Revision: to,
+				Patch: &ViewPatch{ViewID: liveTestView, From: from, To: to, Ops: ops},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			from = to
+			select {
+			case frame := <-stream:
+				return frame
+			default:
+				t.Fatalf("no frame broadcast for %s", to)
+				return ViewFrame{}
+			}
+		}
+		assertFull := func(frame ViewFrame, want string) {
+			t.Helper()
+			if frame.Patch != nil || frame.Block == nil ||
+				string(frame.Block.Root.Props) != `{"content":"`+want+`"}` {
+				t.Fatalf("revision %s did not broadcast the expected full block", frame.Revision)
+			}
+		}
+		assertFull(publish("vr_redacted", setSecret), redact.Marker)
+		assertFull(publish("vr_clean", checkSecret, setClean), "clean")
+		assertFull(publish("vr_transient", setSecret, checkSecret, setClean), "clean")
+		frame := publish(
+			"vr_incremental",
+			PatchOp{Op: viewPatchOpReplace, Path: path, Value: json.RawMessage(`"next"`)},
+		)
+		if frame.Block != nil || frame.Patch == nil || frame.Patch.From != "vr_transient" ||
+			len(frame.Patch.Ops) != 1 || string(frame.Patch.Ops[0].Value) != `"next"` {
+			t.Fatal("clean revision did not resume incremental delivery")
+		}
+	})
+
 	t.Run("Should fence owners and preserve explicit and idle close tombstones [IT-031]", func(t *testing.T) {
 		t.Parallel()
 		clock := clockwork.NewFakeClock()

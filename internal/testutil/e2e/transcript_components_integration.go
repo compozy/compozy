@@ -33,13 +33,17 @@ func BuildTranscriptComponentActionFixture(
 	return buildTranscriptFixture(t, t.TempDir(), version, counter, promptGrant, false)
 }
 
-func BuildTranscriptComponentLiveFixture(t *testing.T, dir, version, counter string) *extensionpkg.BuildResult {
+func BuildTranscriptComponentLiveFixture(
+	t *testing.T,
+	dir, version, counter string,
+	requiredEnv ...string,
+) *extensionpkg.BuildResult {
 	t.Helper()
-	return buildTranscriptFixture(t, dir, version, counter, true, true)
+	return buildTranscriptFixture(t, dir, version, counter, true, true, requiredEnv...)
 }
 
 func buildTranscriptFixture(
-	t *testing.T, dir, version, counter string, promptGrant, live bool,
+	t *testing.T, dir, version, counter string, promptGrant, live bool, requiredEnv ...string,
 ) *extensionpkg.BuildResult {
 	t.Helper()
 	root := mustRepoRoot(t)
@@ -54,6 +58,7 @@ func buildTranscriptFixture(
 	src = []byte(strings.NewReplacer(
 		"__SDK_ROOT__", filepath.ToSlash(sdk), "__FIXTURE_VERSION__", version, "__COUNTER_PATH__", counter,
 		"__LIVE_ENABLED__", strconv.FormatBool(live),
+		"__REQUIRED_ENV__", strings.Join(requiredEnv, ","),
 	).Replace(string(src)))
 	if !promptGrant {
 		src = []byte(strings.Replace(string(src), `permissions: { requires: ["sessions/prompt"] },`, "", 1))

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
@@ -44,22 +45,42 @@ func applyTranscriptFrameLocked(v *viewSession, frame *ViewFrame) error {
 		return ErrViewFrameStale
 	}
 	block := frame.Block
+	full := frame.Patch == nil
 	if frame.Patch != nil {
 		if frame.Patch.To != frame.Revision {
 			return fmt.Errorf("transcript view: patch target %q differs from frame revision", frame.Patch.To)
 		}
-		decoded, normalized, err := applyViewBlockPatch(v.block, frame.Patch, v.footer)
+		decoded, normalized, err := applyViewBlockPatch(v.providerBlock, frame.Patch, v.footer)
 		if err != nil {
 			return err
 		}
 		block = decoded
-		if normalized {
-			frame.Block, frame.Patch = block, nil
-		} else {
-			frame.patchedBlock = block
+		full = normalized || v.blockRedacted
+	}
+	secrets := redact.RegisteredSecretSnapshot()
+	published := *block
+	blockRedacted, err := redactTranscriptValue(&published, secrets)
+	if err != nil {
+		return err
+	}
+	if err := redactTranscriptFrameEnvelope(frame, secrets); err != nil {
+		return err
+	}
+	if !full && !blockRedacted {
+		patch := *frame.Patch
+		full, err = redactTranscriptValue(&patch, secrets)
+		if err != nil {
+			return err
 		}
 	}
-	v.block = block
+	// A patch is valid on the client only when both documents match the extension's patch base and result.
+	if full || blockRedacted {
+		frame.Block, frame.Patch = &published, nil
+	} else {
+		frame.patchedBlock = &published
+	}
+	v.providerBlock = block
+	v.blockRedacted = blockRedacted
 	v.liveRevisions[frame.Revision] = struct{}{}
 	return nil
 }
@@ -95,14 +116,18 @@ func applyViewBlockPatch(
 
 // TranscriptActionSource keeps each queued patch paired with the document at its own revision.
 func (f *ViewFrame) TranscriptActionSource() (string, map[string]transcriptblock.Action) {
-	block := f.Block
-	if block == nil {
-		block = f.patchedBlock
-	}
+	block := f.transcriptBlock()
 	if block == nil {
 		return f.transcriptExtension, nil
 	}
 	return f.transcriptExtension, transcriptblock.Actions(*block)
+}
+
+func (f *ViewFrame) transcriptBlock() *transcriptblock.Block {
+	if f.Block != nil {
+		return f.Block
+	}
+	return f.patchedBlock
 }
 
 func cloneTranscriptBlock(block *transcriptblock.Block) *transcriptblock.Block {

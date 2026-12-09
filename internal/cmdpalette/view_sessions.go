@@ -28,7 +28,8 @@ type viewSession struct {
 	owner              ViewSessionOwner
 	liveTokenHash      [32]byte
 	footer             string
-	block              *transcriptblock.Block
+	providerBlock      *transcriptblock.Block
+	blockRedacted      bool
 	liveRevisions      map[string]struct{}
 	idleTimer          *time.Timer
 	idleDeadline       time.Time
@@ -104,7 +105,7 @@ func (s *Service) subscribeSessionFrames(
 	replay := cloneViewFrame(session.lastFrame)
 	if session.isTranscript() && replay.Patch != nil {
 		replay.Patch = nil
-		replay.Block = cloneTranscriptBlock(session.block)
+		replay.Block = cloneTranscriptBlock(replay.patchedBlock)
 	}
 	s.viewSessionMu.Unlock()
 

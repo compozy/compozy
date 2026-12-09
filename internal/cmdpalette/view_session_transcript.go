@@ -96,7 +96,7 @@ func (s *Service) expireLiveViewTimer(id string, version uint64) {
 }
 
 func (s *Service) rememberLiveCloseLocked(v *viewSession) {
-	if !v.isTranscript() || v.block == nil {
+	if !v.isTranscript() || v.providerBlock == nil {
 		return
 	}
 	now := s.now()
@@ -135,7 +135,7 @@ func (s *Service) lookupViewOwnerLocked(token *SessionToken, stream bool) (*view
 		if v.isTranscript() && token.Extension == "" {
 			return nil, ErrViewSessionForbidden
 		}
-		if v.isTranscript() && v.block == nil {
+		if v.isTranscript() && v.providerBlock == nil {
 			return nil, ErrViewSessionGone
 		}
 		return v, nil
@@ -158,7 +158,7 @@ func (s *Service) lookupViewOwnerLocked(token *SessionToken, stream bool) (*view
 }
 
 func authorizeLiveView(v *viewSession, token *SessionToken, stream bool) (*viewSession, error) {
-	if v.owner != token.Owner || v.block == nil {
+	if v.owner != token.Owner || v.providerBlock == nil {
 		return nil, ErrLiveViewNotFound
 	}
 	if !validLiveToken(token, stream, v.liveTokenHash, sha256.Sum256([]byte(v.streamToken))) {
@@ -187,13 +187,13 @@ func (s *Service) TranscriptFrameBlock(
 	s.viewSessionMu.Lock()
 	defer s.viewSessionMu.Unlock()
 	v := s.viewSessions[viewID]
-	if v == nil || !v.isTranscript() || v.owner != owner || v.block == nil {
+	if v == nil || !v.isTranscript() || v.owner != owner || v.providerBlock == nil {
 		return transcriptblock.Block{}, ErrLiveViewNotFound
 	}
 	if v.currentRevision != revision {
 		return transcriptblock.Block{}, ErrViewEventRevisionStale
 	}
-	return *cloneTranscriptBlock(v.block), nil
+	return *cloneTranscriptBlock(v.lastFrame.transcriptBlock()), nil
 }
 
 func (s *Service) CloseTranscriptViews(ctx context.Context, sessionID string) error {
@@ -210,7 +210,7 @@ func (s *Service) CloseTranscriptViews(ctx context.Context, sessionID string) er
 
 	var closeErr error
 	for _, v := range closed {
-		if v.block == nil {
+		if v.providerBlock == nil {
 			continue
 		}
 		if sessionID == "" || ctx.Err() != nil {

@@ -43,6 +43,7 @@ func (s *Service) OpenSession(
 	}
 	firstFrame, err := s.commitViewOpen(session, &validated, generation)
 	if err != nil {
+		s.discardOpeningLiveView(session)
 		return ViewSessionOpenResult{}, s.failViewSessionOpen(ctx, session, "open_interrupted", err)
 	}
 	s.emitViewSessionEvent(ctx, EventViewSessionOpened, session)
@@ -77,11 +78,12 @@ func (s *Service) commitViewOpen(session *viewSession, frame *ViewFrame, generat
 	if session.isTranscript() && s.viewSessions[session.id] != session {
 		return ViewFrame{}, ErrViewSessionGone
 	}
-	session.instanceGeneration = generation
 	if session.isTranscript() {
-		session.block = frame.Block
-		session.liveRevisions[frame.Revision] = struct{}{}
+		if err := applyTranscriptFrameLocked(session, frame); err != nil {
+			return ViewFrame{}, err
+		}
 	}
+	session.instanceGeneration = generation
 	s.viewSessions[session.id] = session
 	s.acceptViewFrameLocked(session, *frame)
 	return cloneViewFrame(session.lastFrame), nil

@@ -21,6 +21,7 @@ import (
 	"github.com/compozy/compozy/internal/components"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/sse"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil/e2e"
@@ -39,6 +40,8 @@ const (
 	liveClosedCode     = "component_live_closed"
 	liveForbiddenCode  = "component_live_forbidden"
 	liveNewAction      = "live-task"
+	liveSecretEnv      = "TRANSCRIPT_FIXTURE_SECRET"
+	liveSecretValue    = "Q7~Z!"
 )
 
 func TestTranscriptComponentLive(t *testing.T) {
@@ -93,7 +96,7 @@ func TestTranscriptComponentLive(t *testing.T) {
 	t.Run("Should stream handler frames, fence prompt content and close on extension reload [IT-013 IT-027 IT-031]",
 		func(t *testing.T) {
 			t.Parallel()
-			f := newLiveActionHarness(t)
+			f := newLiveActionHarness(t, "")
 			path, opened := openLiveFixture(t, f)
 			if opened.FirstFrame.Block == nil || opened.FirstFrame.Revision != liveFirstRevision ||
 				!slices.Equal(opened.FirstFrame.AvailableActionIDs, []string{extensionFixAction}) {
@@ -114,6 +117,27 @@ func TestTranscriptComponentLive(t *testing.T) {
 			liveComponentRequest(t, f.h, http.MethodDelete, path, opened.LiveToken, nil, http.StatusOK, `"closed":true`)
 			assertLiveLimit(t, f)
 		})
+	t.Run("Should redact a bound secret on HTTP, UDS and live streams", func(t *testing.T) {
+		t.Parallel()
+		f := newLiveActionHarness(t, liveSecretValue)
+		path, opened := openLiveFixture(t, f)
+		assertLiveSecretBlock(t, &opened.FirstFrame, liveFirstRevision, "Initial protected value: ")
+
+		var udsOpened contract.OpenSessionComponentLiveResponse
+		base := "/api/sessions/" + f.sessionID + "/components/" + f.blockID + "/live"
+		if err := f.h.UDSJSON(t.Context(), http.MethodPost, base, nil, &udsOpened); err != nil {
+			t.Fatal(err)
+		}
+		assertLiveSecretBlock(t, &udsOpened.FirstFrame, liveFirstRevision, "Initial protected value: ")
+
+		stream := path + "/stream?token=" + url.QueryEscape(opened.StreamToken)
+		assertLiveSecretStream(t, f.h.HTTPClient, f.h.HTTPURL(stream), func() {
+			const event = `{"handler":"handler_1","args":[],"revision":"vr_3","seq":1}`
+			liveComponentRequest(t, f.h, http.MethodPost, path+"/events", opened.LiveToken,
+				[]byte(event), http.StatusAccepted, `"accepted":true`)
+		})
+		assertLiveSecretStream(t, f.h.UDSClient, f.h.UDSURL(stream), nil)
+	})
 }
 
 type componentLiveProfileResolver map[string]string
@@ -125,14 +149,23 @@ func (r componentLiveProfileResolver) ProfileName(_ context.Context, id string) 
 	return "", fmt.Errorf("unknown profile %q", id)
 }
 
-func newLiveActionHarness(t *testing.T) *actionHarness {
+func newLiveActionHarness(t *testing.T, secret string) *actionHarness {
 	t.Helper()
 	return newComponentActionHarness(
 		t,
 		compozyconfig.ToolsExternalDefaultEnabled,
 		func(h *e2e.RuntimeHarness, counter string) {
 			origin := filepath.Join(h.WorkspaceRoot, liveFixtureDir)
-			generation := e2e.BuildTranscriptComponentLiveFixture(t, origin, liveFixtureVersion, counter)
+			var requiredEnv []string
+			if secret != "" {
+				requiredEnv = []string{liveSecretEnv}
+			}
+			generation := e2e.BuildTranscriptComponentLiveFixture(
+				t,
+				origin,
+				liveFixtureVersion,
+				counter,
+				requiredEnv...)
 			var response contract.ExtensionResponse
 			if err := h.UDSJSON(
 				t.Context(),
@@ -144,8 +177,85 @@ func newLiveActionHarness(t *testing.T) *actionHarness {
 				response.Extension.Name != e2e.TranscriptFixtureName {
 				t.Fatalf("dev link live fixture: %v", err)
 			}
+			if secret != "" {
+				var bindings contract.ExtensionSecretsPayload
+				endpoint := "/api/extensions/" + e2e.TranscriptFixtureName + "/secrets?workspace=" + url.QueryEscape(
+					h.WorkspaceID,
+				)
+				request := contract.SetExtensionSecretsRequest{Bindings: []contract.ExtensionSecretBindingInput{
+					{EnvName: liveSecretEnv, Value: &secret},
+				}}
+				if err := h.UDSJSON(t.Context(), http.MethodPut, endpoint, request, &bindings); err != nil ||
+					!slices.Contains(bindings.BoundEnvKeys, liveSecretEnv) {
+					t.Fatalf("bind live fixture secret: %v", err)
+				}
+			}
 		},
 	)
+}
+
+func assertLiveSecretBlock(t *testing.T, frame *contract.SessionComponentLiveFrame, revision, prefix string) {
+	t.Helper()
+	if frame.Revision != revision || frame.Patch != nil || frame.Block == nil || len(frame.Block.Root.Children) != 2 {
+		t.Fatalf("expected complete redacted block at %s, got revision %s", revision, frame.Revision)
+	}
+	var props struct{ Content string }
+	if err := json.Unmarshal(frame.Block.Root.Children[1].Props, &props); err != nil {
+		t.Fatal(err)
+	}
+	if props.Content != prefix+redact.Marker {
+		t.Fatalf("block at %s does not contain the expected redacted text", revision)
+	}
+}
+
+func assertLiveSecretStream(t *testing.T, client *http.Client, stream string, afterConnect func()) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, stream, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := res.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("live SSE status = %d", res.StatusCode)
+	}
+	if afterConnect != nil {
+		afterConnect()
+	}
+	var frame contract.SessionComponentLiveFrame
+	err = sse.Decode(ctx, res.Body, func(event sse.Event) error {
+		if event.Event != liveFrameEvent {
+			return nil
+		}
+		if bytes.Contains(event.Data, []byte(liveSecretValue)) {
+			return errors.New("live frame exposed the bound secret")
+		}
+		frame = contract.SessionComponentLiveFrame{}
+		if err := json.Unmarshal(event.Data, &frame); err != nil {
+			return err
+		}
+		if frame.Revision == liveNextRevision {
+			return sse.ErrStop
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLiveSecretBlock(t, &frame, liveNextRevision, "Updated protected value: ")
+	if len(frame.Effects) != 1 || frame.Effects[0].Copy == nil ||
+		frame.Effects[0].Copy.Content != "Copied value: "+redact.Marker {
+		t.Fatal("stream did not publish the expected redacted effect")
+	}
 }
 
 func reloadLiveActionFixture(t *testing.T, f *actionHarness) {

@@ -8,6 +8,8 @@
   component library, resolve, action availability and execution, and the session-scoped live
   routes (`…/components/{block_id}/live`). Live frames carry `available_action_ids`. Remote
   sessions use `/c/{computer_id}`. The served web app CSP allows `https:` images.
+  The daemon redacts bound secrets before publishing live frames. It sends the full redacted
+  block when an incremental patch would expose a secret or no longer match the published block.
 - **CLI and native tools:** `compozy extension components` lists and previews components.
   `compozy extension init` and `compozy__extensions_init` offer the two component templates.
   `compozy__session_prompt` results accept the `component` sender origin. `compozy__observe_metrics`

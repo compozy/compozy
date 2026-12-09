@@ -6,6 +6,8 @@ import { actions, card, stack, text } from "__SDK_ROOT__/transcript/index.ts";
 
 const version = "__FIXTURE_VERSION__";
 const liveFixture = JSON.parse("__LIVE_ENABLED__") as boolean;
+const liveSecretEnv = "TRANSCRIPT_FIXTURE_SECRET";
+const hasBoundSecret = "__REQUIRED_ENV__".split(",").includes(liveSecretEnv);
 type Props = { mode?: string; api_key?: string; title?: string; status?: string };
 const secret = "sk-live-fixture-sensitive-9231";
 const inputSchema = { type: "object", properties: { mode: { type: "string" } } };
@@ -15,6 +17,7 @@ const extension = new Extension({
   version,
   description: "Transcript components integration fixture",
   permissions: { requires: ["sessions/prompt"] },
+  ...(hasBoundSecret ? { requires_env: [liveSecretEnv] } : {}),
   subprocess: { command: "node", args: ["index.cjs"] },
   resources: {
     transcript: {
@@ -121,6 +124,7 @@ extension.component<Props>("issue_card", async props => {
 });
 
 if (liveFixture) {
+  const boundSecret = hasBoundSecret ? process.env[liveSecretEnv] : undefined;
   const active = new Map<string, { component: string; revision: number }>();
   extension[registerProvideSurface]("view.provider", [
     {
@@ -160,6 +164,7 @@ if (liveFixture) {
                 },
                 { id: "refresh", kind: "handler", title: "Refresh", handler: "handler_1" },
               ]),
+              ...(boundSecret ? [text(`Initial protected value: ${boundSecret}`)] : []),
             ]),
           },
           handlers: ["handler_1"],
@@ -220,8 +225,20 @@ if (liveFixture) {
                     },
                   ]
                 : []),
+              ...(boundSecret
+                ? [
+                    {
+                      op: "replace",
+                      path: "/root/children/1/props/content",
+                      value: `Updated protected value: ${boundSecret}`,
+                    },
+                  ]
+                : []),
             ],
           },
+          ...(boundSecret
+            ? { effects: [{ id: "copy-value", copy: { content: `Copied value: ${boundSecret}` } }] }
+            : {}),
           handlers: ["handler_1"],
         };
       },
