@@ -109,7 +109,7 @@ export const SubmitError: Story = {
 /** VC-06: the mobile shell keeps the primary action reachable at the bottom surface. */
 export const Mobile: Story = {
   args: { ...baseArgs, mode: "advanced" as const },
-  parameters: { viewport: { defaultViewport: "iphone14" } },
+  globals: { viewport: { value: "iphone14" } },
 };
 
 /** The toolbar remains keyboard-operable and exposes the Advanced fields on demand. */

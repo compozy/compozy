@@ -659,12 +659,15 @@ const cases: PreloadCase[] = [
   },
   {
     name: "loop run detail → run definition, briefing, roster, and timeline",
-    load: queryClient =>
-      invokeLoader(LoopRunDetailRoute, {
+    load: async queryClient => {
+      await invokeLoader(LoopRunDetailRoute, {
         ...context(queryClient),
         deps: { workspace: undefined },
         params: { runId: "run-1" },
-      }),
+      });
+      // The route returns before the run-dependent preloads start.
+      await waitFor(() => expect(adapterMocks.getLoop).toHaveBeenCalledTimes(1));
+    },
     mountConsumer: queryClient =>
       mountQueries(queryClient, () => {
         useWorkspaces();
@@ -1097,11 +1100,13 @@ describe("route query preloading", () => {
       expect.any(AbortSignal),
       { profile: "default" }
     );
-    expect(adapterMocks.getLoop).toHaveBeenCalledWith(
-      targetWorkspaceId,
-      "review",
-      expect.any(AbortSignal),
-      { profile: "default" }
+    await waitFor(() =>
+      expect(adapterMocks.getLoop).toHaveBeenCalledWith(
+        targetWorkspaceId,
+        "review",
+        expect.any(AbortSignal),
+        { profile: "default" }
+      )
     );
     expect(adapterMocks.fetchWorkspaces).not.toHaveBeenCalled();
     queryClient.clear();

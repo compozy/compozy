@@ -1986,6 +1986,72 @@ func TestProviderIssues(t *testing.T) {
 	})
 }
 
+func TestProviderIssuesAssigneeFilters(t *testing.T) {
+	t.Parallel()
+	otherLabel := issueFixture(1204, "alex")
+	otherLabel["labels"] = map[string]any{"nodes": []any{map[string]string{"name": "enhancement"}}}
+	issues := []map[string]any{
+		issueFixture(1201, "Alex"),
+		issueFixture(1202, "SomeoneElse", "alex", "TriageBot"),
+		issueFixture(1203),
+		otherLabel,
+	}
+	for _, tc := range []struct {
+		name     string
+		filters  string
+		backfill bool
+		wantKeys []string
+	}{
+		{
+			name:     "Should find a login anywhere in the assignee list regardless of case",
+			filters:  `"assignee":"ALEX"`,
+			wantKeys: []string{"compozy/compozy#1201", "compozy/compozy#1202", "compozy/compozy#1204"},
+		},
+		{
+			name:     "Should deliver only unassigned issues in the backfill window",
+			filters:  `"assignee":"none","backfill":"24h"`,
+			backfill: true,
+			wantKeys: []string{"compozy/compozy#1203"},
+		},
+		{
+			name:     "Should exclude a matching co-assignee regardless of case",
+			filters:  `"exclude_assignee":"triagebot"`,
+			wantKeys: []string{"compozy/compozy#1201", "compozy/compozy#1203", "compozy/compozy#1204"},
+		},
+		{
+			name:     "Should require the assignee and label while vetoing an excluded co-assignee",
+			filters:  `"assignee":"alex","exclude_assignee":"triagebot","labels":["bug"]`,
+			wantKeys: []string{"compozy/compozy#1201"},
+		},
+		{
+			name:    "Should reject every issue when the same login is included and excluded",
+			filters: `"assignee":"Alex","exclude_assignee":"alex"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			state := `{"max_number":1200}`
+			if tc.backfill {
+				state = ""
+			}
+			req := issueRequest(state, `{"repo":"compozy/compozy",`+tc.filters+`}`)
+			req.Now = time.Date(2026, time.August, 12, 12, 0, 0, 0, time.UTC)
+			provider := issueTestProvider(t, issues, http.StatusOK)
+			result, err := provider.pollIssues(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys := make([]string, 0, len(result.Items))
+			for _, item := range result.Items {
+				keys = append(keys, item.Key)
+			}
+			if !slices.Equal(keys, tc.wantKeys) || result.More || string(result.State) != `{"max_number":1204}` {
+				t.Fatalf("keys=%v want=%v state=%s more=%v", keys, tc.wantKeys, result.State, result.More)
+			}
+		})
+	}
+}
+
 func TestProviderIssuesErrors(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -2040,7 +2106,11 @@ func TestProviderIssuesErrors(t *testing.T) {
 	})
 }
 
-func issueFixture(number int) map[string]any {
+func issueFixture(number int, assignees ...string) map[string]any {
+	nodes := make([]map[string]string, 0, len(assignees))
+	for _, login := range assignees {
+		nodes = append(nodes, map[string]string{"login": login})
+	}
 	return map[string]any{
 		"__typename": "Issue",
 		"number":     number,
@@ -2050,6 +2120,7 @@ func issueFixture(number int) map[string]any {
 		"createdAt":  "2026-08-12T10:00:00Z",
 		"author":     map[string]string{"login": "pedro"},
 		"labels":     map[string]any{"nodes": []any{map[string]string{"name": "bug"}}},
+		"assignees":  map[string]any{"nodes": nodes},
 	}
 }
 func issueRequest(state, params string) compozysdk.HeartbeatSourceRequest {
@@ -2072,6 +2143,7 @@ func issueTestProvider(t *testing.T, issues []map[string]any, status int) *Provi
 			t.Error(err)
 		}
 		if !strings.Contains(query.Query, "issues(states:OPEN") ||
+			!strings.Contains(query.Query, "assignees(first:10){nodes{login}}") ||
 			!strings.Contains(query.Query, "CROSS_REFERENCED_EVENT") {
 			t.Errorf("unexpected query: %s", query.Query)
 		}

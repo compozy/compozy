@@ -117,7 +117,7 @@ export const MultiLine: Story = {
 /** Phone viewport: the bounded dock leaves the transcript visible above it. */
 export const MultiLineMobile: Story = {
   args: { clarification: multilineClarification },
-  parameters: { viewport: { defaultViewport: "iphone14" } },
+  globals: { viewport: { value: "iphone14" } },
 };
 
 /** The chevron collapses the dock to the question's first line; digit keys still answer. */

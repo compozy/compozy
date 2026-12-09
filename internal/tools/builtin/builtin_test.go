@@ -34,6 +34,17 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 	nativeDescriptors := NativeDescriptors()
 	descriptors := descriptorMap(nativeDescriptors)
 
+	t.Run("Should advertise enums without empty strings", func(t *testing.T) {
+		t.Parallel()
+		for _, descriptor := range nativeDescriptors {
+			assertNoEmptySchemaEnum(t, descriptor.ID, "input", descriptor.InputSchema)
+			assertNoEmptySchemaEnum(t, descriptor.ID, "output", descriptor.OutputSchema)
+			if views := descriptor.ResultViews(); views != nil {
+				assertNoEmptySchemaEnum(t, descriptor.ID, "full output", views.Full.Schema)
+			}
+		}
+	})
+
 	t.Run("Should keep retired native tool IDs reserved", func(t *testing.T) {
 		t.Parallel()
 		for _, id := range toolspkg.RetiredMemoryToolIDs {
@@ -2617,6 +2628,37 @@ func assertSteerDeliverySchema(t *testing.T, owner string, raw json.RawMessage) 
 	if !slices.Equal(schema.Enum, store.SteerDeliveryModeValues()) {
 		t.Fatalf("%s steering deliveries=%v", owner, schema.Enum)
 	}
+}
+
+func assertNoEmptySchemaEnum(t *testing.T, id toolspkg.ToolID, direction string, raw json.RawMessage) {
+	t.Helper()
+	if len(raw) == 0 {
+		return
+	}
+	schema, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("%s %s schema: %v", id, direction, err)
+	}
+	if hasEmptySchemaEnum(schema) {
+		t.Errorf("%s %s schema has an enum containing an empty string", id, direction)
+	}
+}
+
+func hasEmptySchemaEnum(value any) bool {
+	switch node := value.(type) {
+	case map[string]any:
+		if enum, ok := node["enum"].([]any); ok && slices.Contains(enum, any("")) {
+			return true
+		}
+		for _, child := range node {
+			if hasEmptySchemaEnum(child) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(node, hasEmptySchemaEnum)
+	}
+	return false
 }
 
 func assertWindowManagerMoveSchema(t *testing.T, raw json.RawMessage) {
