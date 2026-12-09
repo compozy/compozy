@@ -240,8 +240,9 @@ func testReconcileProviderNotices(t *testing.T) {
 	}
 	if err := writeNotice("add:missing", "Could not add missing"); err != nil {
 		t.Fatal(err)
-		requireReconciliation(t, p, c, now.Add(time.Duration(i+1)*20*time.Second))
 	}
+	now := time.Now()
+	requireReconciliation(t, p, c, now)
 	if len(host.prompts) != 0 {
 		t.Fatalf("notices escaped the batching interval: %+v", host.prompts)
 	}
