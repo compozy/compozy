@@ -310,6 +310,22 @@
                 "featured": false,
                 "supersedes": ["compozy-plugins/cloudflare", "claude-plugins-official/cloudflare"]
             }
+        },
+        {
+            "entry_id": "floo",
+            "name": "Floo",
+            "description": "Build and run production web apps with your agent through Floo's hosted MCP server: hosting, Postgres, auth, scheduled jobs, and storage.",
+            "install_slug": "compozy/floo",
+            "tier": "official",
+            "format": "compozy",
+            "author": "CompozyOS",
+            "repository": "https://github.com/compozy/compozy/tree/main/catalog/packages/floo",
+            "icon": "https://raw.githubusercontent.com/compozy/compozy/main/catalog/icons/floo.svg",
+            "x-compozy": {
+                "category": "development",
+                "featured": false,
+                "supersedes": []
+            }
         }
     ]
 }
