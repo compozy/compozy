@@ -54,9 +54,9 @@ describe("TasksKanbanBoard", () => {
     // the canonical column set, so a future status column can never wrap onto a
     // broken second row (guards the round-4 B-001 regression).
     expect(columns).toHaveLength(getKanbanColumns().length);
-    expect(board.getAttribute("style")).toContain(
-      `repeat(${getKanbanColumns().length}, minmax(0, 1fr))`
-    );
+    const expectedStyle = document.createElement("div").style;
+    expectedStyle.gridTemplateColumns = `repeat(${getKanbanColumns().length}, minmax(0, 1fr))`;
+    expect(board.style.gridTemplateColumns).toBe(expectedStyle.gridTemplateColumns);
     expect(screen.getByTestId("tasks-kanban-column-pending")).toHaveTextContent(/Pending/);
     expect(screen.getByTestId("tasks-kanban-column-in_progress")).toHaveTextContent(/In progress/);
     expect(screen.getByTestId("tasks-kanban-column-blocked")).toHaveTextContent(/Blocked/);

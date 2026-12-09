@@ -32,7 +32,16 @@
 
 import { createElement, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 
 const STORAGE_KEY = "compozy:session:sidebar:v1";
 const WINDOW_ONE = "win_one";
@@ -433,7 +442,7 @@ describe("useSessionSidebarState", () => {
 
   describe("per-window Sort and Group by", () => {
     let daemonSessions: { sort?: string; group_by?: string } = {};
-    let fetcher: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
+    let fetcher: MockInstance<typeof globalThis.fetch>;
 
     beforeEach(() => {
       daemonSessions = {};

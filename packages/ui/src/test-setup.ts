@@ -2,7 +2,7 @@ import * as matchers from "@testing-library/jest-dom/matchers";
 import type { TestingLibraryMatchers } from "@testing-library/jest-dom/matchers";
 import { expect } from "vitest";
 
-// jest-dom 7 declares the pre-Vitest-5 assertion interface.
+// jest-dom 8 declares the pre-Vitest-5 assertion interface.
 declare module "vitest" {
   interface Matchers<
     R extends void | Promise<void> = void | Promise<void>,

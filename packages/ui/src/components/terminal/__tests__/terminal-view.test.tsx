@@ -8,6 +8,12 @@ import { TerminalView, type TerminalViewHandle } from "../terminal-view";
 import { createFakeFontFaceSet, installFakeFontFaceSet } from "./fake-font-face-set";
 import { createFakeEngine, type FakeEngine } from "./fake-terminal-engine";
 
+function cssFontFamily(stack: string): string {
+  const style = document.createElement("span").style;
+  style.fontFamily = stack;
+  return style.fontFamily;
+}
+
 /**
  * Canonical suite for the `TerminalView` primitive (UT-080, UT-081, UT-082).
  *
@@ -945,15 +951,17 @@ describe("TerminalView", () => {
     // The palette never waits on type; the face does, because writing it now
     // would measure the cell and rasterize the atlas with the fallback.
     await waitFor(() => expect(terminal.options.theme?.background).toBe("#050403"));
-    expect(terminal.options.fontFamily).toBe('"Test Mono", monospace');
+    expect(terminal.options.fontFamily).toBe(cssFontFamily('"Test Mono", monospace'));
 
     // Past the first-paint budget the old face still paints: measuring now would
     // pin the fallback's cell size, and a late face only repaints glyphs.
     await act(() => new Promise(resolve => setTimeout(resolve, TERMINAL_FONT_BUDGET_MS + 100)));
-    expect(terminal.options.fontFamily).toBe('"Test Mono", monospace');
+    expect(terminal.options.fontFamily).toBe(cssFontFamily('"Test Mono", monospace'));
 
     fonts.settleLoads();
-    await waitFor(() => expect(terminal.options.fontFamily).toBe('"Next Mono", monospace'));
+    await waitFor(() =>
+      expect(terminal.options.fontFamily).toBe(cssFontFamily('"Next Mono", monospace'))
+    );
   });
 
   it("Should not let a superseded font load overwrite a newer font", async () => {
@@ -977,12 +985,14 @@ describe("TerminalView", () => {
     changeCodeFont(rerender, view, '"Slow Mono", monospace');
     await waitFor(() => expect(fonts.loadCalls).toHaveLength(1));
     changeCodeFont(rerender, view, '"Resident Mono", monospace');
-    await waitFor(() => expect(terminal.options.fontFamily).toBe('"Resident Mono", monospace'));
+    await waitFor(() =>
+      expect(terminal.options.fontFamily).toBe(cssFontFamily('"Resident Mono", monospace'))
+    );
 
     // The older face lands last; its write belongs to a change nobody wants now.
     fonts.settleLoads();
     await act(async () => {});
-    expect(terminal.options.fontFamily).toBe('"Resident Mono", monospace');
+    expect(terminal.options.fontFamily).toBe(cssFontFamily('"Resident Mono", monospace'));
   });
 
   it("Should propose a new size after a font change re-measures the cell", async () => {
@@ -1009,7 +1019,7 @@ describe("TerminalView", () => {
     changeCodeFont(rerender, view, '"Wide Mono", monospace');
 
     await waitFor(() => expect(onProposeDimensions).toHaveBeenCalledTimes(2));
-    expect(engine.lastTerminal().options.fontFamily).toBe('"Wide Mono", monospace');
+    expect(engine.lastTerminal().options.fontFamily).toBe(cssFontFamily('"Wide Mono", monospace'));
     expect(engine.lastTerminal().resizes).toEqual([]);
   });
 
@@ -1035,10 +1045,10 @@ describe("TerminalView", () => {
     document.documentElement.style.setProperty("--terminal-bg", "#050403");
     await act(async () => {});
     expect(terminal.options.theme?.background).toBe("#131211");
-    expect(terminal.options.fontFamily).toBe('"Test Mono", monospace');
+    expect(terminal.options.fontFamily).toBe(cssFontFamily('"Test Mono", monospace'));
 
     render(view());
     await waitFor(() => expect(terminal.options.theme?.background).toBe("#050403"));
-    expect(terminal.options.fontFamily).toBe('"Test Mono", monospace');
+    expect(terminal.options.fontFamily).toBe(cssFontFamily('"Test Mono", monospace'));
   });
 });
