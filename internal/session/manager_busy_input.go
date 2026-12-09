@@ -115,32 +115,6 @@ func (m *Manager) submitTargetedPrompt(
 	return SendPromptResult{}, false, nil
 }
 
-func normalizePromptRuntimeSelectionFromMeta(
-	meta *store.SessionMeta,
-	requested *RuntimeSelection,
-) (*RuntimeSelection, error) {
-	selection := requested
-	if selection == nil && meta == nil {
-		return nil, errors.New("session: prompt runtime metadata is required")
-	}
-	if selection == nil {
-		selected, _ := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
-		selection = runtimeSelectionFromSessionStore(selected)
-	}
-	if selection == nil {
-		selection = &RuntimeSelection{
-			Provider: meta.Provider, Model: meta.Model,
-			ReasoningEffort: meta.ReasoningEffort, Speed: meta.Speed,
-			ACPOptions: ACPOptionSelectionsFromStore(meta.ACPOptionsValue()),
-		}
-	}
-	normalized, err := NormalizeRuntimeSelection(*selection)
-	if err != nil {
-		return nil, err
-	}
-	return &normalized, nil
-}
-
 func (m *Manager) resolvePromptRuntimeAtAdmission(
 	ctx context.Context,
 	session *Session,
