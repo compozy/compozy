@@ -33,48 +33,96 @@ func isWindowsBatchFile(path string) bool {
 }
 
 // quoteWindowsCommandToken encodes one argument for the cmd.exe /c command
-// line built by windowsBatchLaunchCommand. It combines two parsing layers:
+// line built by windowsBatchLaunchCommand. The argument crosses two parsers
+// with different quote rules:
 //
-//   - CRT/CommandLineToArgvW escaping, ported from the Go 1.27 standard library
-//     syscall.EscapeArg/appendEscapeArg (syscall.EscapeArg is Windows-only,
-//     while the table tests must run on every host): backslashes immediately
-//     before a quote are doubled and embedded quotes are escaped.
-//   - cmd.exe quoting: a token is wrapped in double quotes when it contains
-//     whitespace or a cmd metacharacter (& | < > ^ ( )), so characters such
-//     as the '&' in a URL query are not read as command separators after the
-//     outer /c wrapper quotes are stripped. The CRT layer removes the quotes
-//     when the child process reads its argv.
+//   - The final child (for example node) decodes the line with the CRT
+//     CommandLineToArgvW rules, ported from the Go 1.27 standard library
+//     syscall.EscapeArg/appendEscapeArg: backslashes immediately before a quote
+//     are doubled and embedded quotes are escaped as \".
+//   - cmd.exe treats every raw '"' as a quote toggle and does not treat the
+//     backslash in \" as an escape, so the CRT-escaped quote still flips cmd's
+//     quote state. When an argument contains a literal quote, that parity shift
+//     can leave a later cmd metacharacter (& | < > ^ ( )) outside cmd quotes,
+//     where it becomes a command separator.
 //
-// Backslashes immediately before a quote (or before the closing quote) are
-// doubled so the CRT parser preserves the trailing backslashes and treats the
-// quote as intended.
+// Arguments without a literal quote only need one outer quote pair, which also
+// protects whitespace and metacharacters. Arguments containing a literal quote
+// start from the CRT encoding and wrap each metacharacter run that is still
+// outside cmd quotes in its own pair of grouping quotes. Those grouping quotes
+// are removed by the CRT decoder, so the child receives the original value,
+// while cmd treats the enclosed metacharacters as literal. A grouping quote
+// inserted after a run of backslashes is preceded by an extra copy of that run
+// so the CRT layer still reads it as a delimiter rather than an escaped quote.
+//
+// cmd's batch variable expansion (%VAR%) is a separate mechanism that quoting
+// does not suppress and is intentionally left to cmd.
 func quoteWindowsCommandToken(s string) string {
 	if s == "" {
 		return `""`
 	}
+	if strings.IndexByte(s, '"') < 0 {
+		if !windowsTokenNeedsOuterQuote(s) {
+			return s
+		}
+		return windowsCRTEscape(s, true)
+	}
+	return windowsParityGroup(windowsCRTEscape(s, false))
+}
 
+// windowsTokenNeedsOuterQuote reports whether a quote-free token contains a
+// character that must be protected as a single cmd argument: whitespace or a
+// cmd metacharacter. Backslashes alone do not require quoting because they are
+// literal unless they immediately precede a quote.
+func windowsTokenNeedsOuterQuote(s string) bool {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case ' ', '\t', '&', '|', '<', '>', '^', '(', ')':
+			return true
+		}
+	}
+	return false
+}
+
+// isWindowsCmdMetachar reports whether ch is a cmd.exe operator that must stay
+// inside quotes when it appears in an argument.
+func isWindowsCmdMetachar(ch byte) bool {
+	switch ch {
+	case '&', '|', '<', '>', '^', '(', ')':
+		return true
+	default:
+		return false
+	}
+}
+
+// windowsCRTEscape encodes s with the Go syscall EscapeArg rules. When
+// forceOuterQuote is true the result is always wrapped in double quotes and a
+// trailing run of backslashes is doubled before the closing quote; otherwise
+// the outer pair is added only when s contains a space or tab, matching the
+// standard library.
+func windowsCRTEscape(s string, forceOuterQuote bool) string {
 	needsBackslash := false
-	needsQuoting := false
+	hasSpace := forceOuterQuote
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
 		case '"', '\\':
 			needsBackslash = true
-		case ' ', '\t', '&', '|', '<', '>', '^', '(', ')':
-			needsQuoting = true
+		case ' ', '\t':
+			hasSpace = true
 		}
 	}
-	if !needsBackslash && !needsQuoting {
+
+	if !needsBackslash && !hasSpace {
 		return s
 	}
 	if !needsBackslash {
-		// No backslashes or embedded quotes: wrapping is sufficient for both
-		// whitespace and cmd metacharacters.
+		// hasSpace is true, so wrap the token without further escaping.
 		return `"` + s + `"`
 	}
 
 	var b strings.Builder
 	b.Grow(len(s) + 2)
-	if needsQuoting {
+	if hasSpace {
 		b.WriteByte('"')
 	}
 
@@ -95,13 +143,57 @@ func quoteWindowsCommandToken(s string) string {
 		b.WriteByte(c)
 	}
 
-	if needsQuoting {
+	if hasSpace {
 		for ; slashes > 0; slashes-- {
 			b.WriteByte('\\')
 		}
 		b.WriteByte('"')
 	}
 	return b.String()
+}
+
+// windowsParityGroup inserts CRT-neutral grouping quote pairs around every
+// cmd metacharacter run that is outside cmd's quote state in the already
+// CRT-encoded token.
+func windowsParityGroup(crt string) string {
+	out := make([]byte, 0, len(crt)+8)
+	cmdQuoted := false
+
+	for i := 0; i < len(crt); {
+		ch := crt[i]
+		if ch == '"' {
+			cmdQuoted = !cmdQuoted
+			out = append(out, ch)
+			i++
+			continue
+		}
+
+		if isWindowsCmdMetachar(ch) && !cmdQuoted {
+			start := i
+			for i < len(crt) && isWindowsCmdMetachar(crt[i]) {
+				i++
+			}
+
+			// Double a trailing backslash run already written so the opening
+			// grouping quote remains a CRT delimiter.
+			trailingSlashes := 0
+			for trailingSlashes < len(out) && out[len(out)-1-trailingSlashes] == '\\' {
+				trailingSlashes++
+			}
+			for j := 0; j < trailingSlashes; j++ {
+				out = append(out, '\\')
+			}
+
+			out = append(out, '"')
+			out = append(out, crt[start:i]...)
+			out = append(out, '"')
+			continue
+		}
+
+		out = append(out, ch)
+		i++
+	}
+	return string(out)
 }
 
 // windowsSystemCmdExe returns the absolute path to cmd.exe under the given

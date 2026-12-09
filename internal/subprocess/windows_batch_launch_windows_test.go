@@ -4,11 +4,22 @@ package subprocess
 
 import (
 	"context"
+	"encoding/json"
+	"flag"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+)
+
+// Environment markers used by the re-executed test binary that acts as the
+// child-argv oracle for TestWindowsBatchLaunchDeliversExactChildArgv.
+const (
+	windowsArgvHelperEnv  = "ROACH_WINDOWS_ARGV_HELPER"
+	windowsArgvFileEnv    = "ROACH_WINDOWS_ARGV_FILE"
+	windowsArgvHelperTest = "TestWindowsBatchArgvHelperProcess"
 )
 
 // TestWindowsBatchLaunchPreservesQuotedArguments is the regression test for
@@ -163,6 +174,119 @@ func TestWindowsBatchLaunchProtectsCmdMetacharacters(t *testing.T) {
 		// cmd-aware quoting the '&' splits the command and truncates the URL.
 		if !strings.Contains(markerText, `"--url=https://host/?a=1&b=2"`) {
 			t.Fatalf("metacharacter argument was not preserved as one quoted token; marker:\n%s", markerText)
+		}
+	})
+}
+
+// TestWindowsBatchArgvHelperProcess is the child-argv oracle. The fixture .CMD
+// re-executes this same test binary with -test.run matching this test and a
+// marker environment variable; the helper records the positional arguments
+// (after the "--" flag terminator) as JSON and exits. During a normal test run
+// the marker is absent and the test skips.
+func TestWindowsBatchArgvHelperProcess(t *testing.T) {
+	if os.Getenv(windowsArgvHelperEnv) != "1" {
+		t.Skip("argv helper process only")
+	}
+
+	t.Run("Should write the positional arguments as JSON and exit", func(t *testing.T) {
+		argv, err := json.Marshal(flag.Args())
+		if err != nil {
+			os.Exit(2)
+		}
+		if err := os.WriteFile(os.Getenv(windowsArgvFileEnv), argv, 0o600); err != nil {
+			os.Exit(2)
+		}
+		os.Exit(0)
+	})
+}
+
+// TestWindowsBatchLaunchDeliversExactChildArgv exercises the full chain a real
+// npm .CMD shim uses: shaped cmd.exe -> fixture .CMD -> the re-executed test
+// binary, whose CRT CommandLineToArgvW decode is recorded. This asserts the
+// child actually receives the original argument, not merely that the raw %*
+// tail looks quoted. It covers arguments that combine literal quotes with cmd
+// metacharacters (the cmd/CRT double-escaping edge).
+func TestWindowsBatchLaunchDeliversExactChildArgv(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should deliver quote and metacharacter arguments verbatim to the child", func(t *testing.T) {
+		t.Parallel()
+
+		arguments := []string{
+			`{"url":"https://host/?a=1&b=2"}`,
+			`a"b&c`,
+			`{"a b":"x&y","c":1}`,
+			`--url=https://host/?a=1&b=2`,
+			"exit 0",
+		}
+
+		for _, argument := range arguments {
+			argument := argument
+			t.Run("Should round-trip "+argument, func(t *testing.T) {
+				t.Parallel()
+
+				dir := t.TempDir()
+				spaceDir := filepath.Join(dir, "Program Files")
+				if err := os.MkdirAll(spaceDir, 0o755); err != nil {
+					t.Fatalf("create spaced directory: %v", err)
+				}
+
+				argvFile := filepath.Join(dir, "argv.json")
+				cmdPath := filepath.Join(spaceDir, "argv.CMD")
+				helperExe := os.Args[0]
+				// The helper flag comes before the "--" terminator; %* forwards
+				// the single shaped argument as the only positional value.
+				script := "@echo off\r\n" +
+					`"` + helperExe + `" -test.run=` + windowsArgvHelperTest + ` -- %*` + "\r\n" +
+					"exit /b %ERRORLEVEL%\r\n"
+				if err := os.WriteFile(cmdPath, []byte(script), 0o755); err != nil {
+					t.Fatalf("write argv batch fixture: %v", err)
+				}
+
+				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				defer cancel()
+
+				env := append(os.Environ(),
+					windowsArgvHelperEnv+"=1",
+					windowsArgvFileEnv+"="+argvFile,
+				)
+				proc, err := Launch(ctx, LaunchConfig{
+					Command:          cmdPath,
+					Executable:       cmdPath,
+					Args:             []string{argument},
+					Dir:              spaceDir,
+					Env:              env,
+					DisableTransport: true,
+				})
+				if err != nil {
+					t.Fatalf("Launch(.CMD) returned error: %v", err)
+				}
+
+				select {
+				case <-proc.Done():
+				case <-time.After(45 * time.Second):
+					if shutdownErr := proc.Shutdown(ctx); shutdownErr != nil {
+						t.Logf("shutdown after timeout: %v", shutdownErr)
+					}
+					t.Fatal("argv batch process did not exit within 45s")
+				}
+				if waitErr := proc.Wait(); waitErr != nil {
+					t.Fatalf("argv batch process exited with error (argument may have split): %v", waitErr)
+				}
+
+				raw, err := os.ReadFile(argvFile)
+				if err != nil {
+					t.Fatalf("read child argv marker: %v", err)
+				}
+				var got []string
+				if err := json.Unmarshal(raw, &got); err != nil {
+					t.Fatalf("decode child argv %q: %v", string(raw), err)
+				}
+				want := []string{argument}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("child argv mismatch for %q:\n got: %#v\nwant: %#v", argument, got, want)
+				}
+			})
 		}
 	})
 }

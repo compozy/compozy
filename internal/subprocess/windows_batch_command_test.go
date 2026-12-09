@@ -72,6 +72,31 @@ func TestQuoteWindowsCommandToken(t *testing.T) {
 			`"--url=https://host/?a=1&b=2"`,
 		},
 		{"Should quote tokens containing cmd pipe and redirect", `a|b>c`, `"a|b>c"`},
+		{
+			"Should keep an ampersand inside an embedded-quote JSON argument literal",
+			`{"url":"https://host/?a=1&b=2"}`,
+			"{\\\"url\\\":\\\"https://host/?a=1&b=2\\\"}",
+		},
+		{
+			"Should protect an ampersand after an embedded quote",
+			`a"b&c`,
+			"a\\\"b&c",
+		},
+		{
+			"Should group a metacharacter when spaces and embedded quotes shift cmd parity",
+			`{"a b":"x&y","c":1}`,
+			"\"{\\\"a b\\\":\\\"x\"&\"y\\\",\\\"c\\\":1}\"",
+		},
+		{
+			"Should preserve a backslash before a quote alongside a metacharacter",
+			`a\"&b`,
+			"a\\\\\\\"&b",
+		},
+		{
+			"Should keep multiple metacharacters in one clean quoted token when there is no embedded quote",
+			`a|b&c<d>`,
+			`"a|b&c<d>"`,
+		},
 	}
 
 	for _, tc := range cases {
