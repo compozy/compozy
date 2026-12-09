@@ -152,13 +152,108 @@ func TestForwardIngestReleasesWhenAbandonedWithFullChannel(t *testing.T) {
 		t.Fatalf("event buffer len = %d, want 1 full slot", len(active.events))
 	}
 
+	// endPrompt's detached signal alone must not release the forwarder: the
+	// terminal path uses it while a pump may still drain. True consumer
+	// abandonment is signaled by the finish handle (abandonForwarder).
 	proc.endPrompt(active)
+	select {
+	case <-active.forwardDone:
+		t.Fatal("forwarder exited on detached before the consumer was abandoned")
+	case <-time.After(100 * time.Millisecond):
+	}
+	active.abandonForwarder()
 
-	// No consumer drains the channel: the forwarder must still exit via the
-	// detached release and close forwardDone rather than leak.
+	// No consumer drains the channel: the forwarder must exit via the
+	// abandonment release and close forwardDone rather than leak.
 	select {
 	case <-active.forwardDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("forwarder did not release the abandoned full channel after endPrompt")
+		t.Fatal("forwarder did not release the abandoned full channel after abandonForwarder")
+	}
+}
+
+// TestForwardIngestDrainsTerminalAfterDetachWithSlowConsumer is the paired
+// counter-case to TestForwardIngestReleasesWhenAbandonedWithFullChannel. A live
+// but slow pump must still receive the synthesized terminal event after the
+// boundary's terminal endPrompt closes detached. detached marks ownership
+// release; it must not be treated as consumer abandonment while the pump is
+// still draining, or backpressure can drop the trailing Done and turn a
+// successful turn into a false transport failure (#2220 review).
+func TestForwardIngestDrainsTerminalAfterDetachWithSlowConsumer(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	active, err := proc.beginPromptForRun(
+		t.Context(), "turn-drain", "run-drain", 1, trace.SpanContext{}, 1, func() {},
+	)
+	if err != nil {
+		t.Fatalf("beginPromptForRun() error = %v", err)
+	}
+
+	// Non-coalescing plan events plus the terminal Done, all admitted ahead of
+	// the slow consumer.
+	for i := range 6 {
+		if !proc.emitPromptEvent(AgentEvent{
+			Type: EventTypePlan, TurnID: "turn-drain", ToolCallID: "plan-" + string(rune('a'+i)),
+		}) {
+			t.Fatalf("emitPromptEvent(plan %d) = false", i)
+		}
+	}
+	if !proc.emitPromptEvent(AgentEvent{
+		Type: EventTypeDone, TurnID: "turn-drain",
+		StopReason:       string(PromptStopReasonEndTurn),
+		PromptStopReason: PromptStopReasonEndTurn,
+	}) {
+		t.Fatal("emitPromptEvent(Done) = false")
+	}
+
+	got := make(chan AgentEvent, 64)
+	readFirst := make(chan struct{})
+	resume := make(chan struct{})
+	go func() {
+		first, ok := <-active.events
+		if !ok {
+			return
+		}
+		got <- first
+		close(readFirst)
+		<-resume
+		for ev := range active.events {
+			got <- ev
+		}
+	}()
+
+	select {
+	case <-readFirst:
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow consumer did not read the first event")
+	}
+
+	// Wait for the one-slot buffer to refill and the forwarder to park on the
+	// next blocked send, then let it settle in the select.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(active.events) < 1 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	// Mirror boundary.complete(): Done is already admitted, then endPrompt
+	// closes detached and the ingest gate while the pump is still alive.
+	proc.endPrompt(active)
+	close(resume)
+
+	sawDone := false
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && !sawDone {
+		select {
+		case ev := <-got:
+			if ev.Type == EventTypeDone {
+				sawDone = true
+			}
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	if !sawDone {
+		t.Fatal("terminal Done was dropped after detached teardown with a live slow consumer")
 	}
 }

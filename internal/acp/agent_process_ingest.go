@@ -40,9 +40,11 @@ func (p *AgentProcess) forwardIngestEvents(ctx context.Context, active *activePr
 			}
 		}
 		// A non-blocking try preserves the drain path while the channel has
-		// room. Once the buffer is full, a consumer that abandoned the sink
-		// (endPrompt closes detached) must release this goroutine instead of
-		// blocking forever on a send nobody reads (#2220).
+		// room. Once the buffer is full, a consumer that has permanently gone
+		// (finish/teardown closes abandoned) must release this goroutine instead
+		// of blocking forever. Terminal endPrompt closes detached, not
+		// abandoned: the pump is still draining then, so detached must not drop
+		// the trailing Done (#2220).
 		select {
 		case active.events <- event:
 			if err != nil {
@@ -53,7 +55,7 @@ func (p *AgentProcess) forwardIngestEvents(ctx context.Context, active *activePr
 		}
 		select {
 		case active.events <- event:
-		case <-active.detached:
+		case <-active.abandoned:
 			return
 		}
 		if err != nil {

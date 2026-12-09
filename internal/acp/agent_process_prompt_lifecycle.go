@@ -1,0 +1,63 @@
+package acp
+
+// Prompt-sink ownership and teardown for an active prompt/external-turn state.
+// Split out of agent_process_prompt.go to keep production sources within the
+// repository's 500-line size limit.
+
+func (p *AgentProcess) endPrompt(active *activePromptState) {
+	if active == nil {
+		return
+	}
+	active.cancelClarifications()
+
+	detached := false
+	p.promptMu.Lock()
+	if p.activePrompt == active {
+		p.activePrompt = nil
+		detached = true
+	}
+	p.promptMu.Unlock()
+	if detached {
+		close(active.detached)
+	}
+
+	active.sendMu.Lock()
+	defer active.sendMu.Unlock()
+	if !active.closed {
+		active.closed = true
+		active.ingest.Close(nil)
+	}
+}
+
+// abandonForwarder releases the ingest forwarder when its event consumer has
+// permanently stopped reading. It is invoked by the external-turn finish
+// handle after the session pump has exited, so a blocked send on a full channel
+// cannot leak the goroutine. It is deliberately separate from endPrompt's
+// detached signal: the boundary calls endPrompt immediately after admitting
+// the terminal event while the pump is still draining, and closing detached
+// there must not discard the trailing Done.
+func (a *activePromptState) abandonForwarder() {
+	if a == nil {
+		return
+	}
+	a.abandonOnce.Do(func() {
+		close(a.abandoned)
+	})
+}
+
+func (p *AgentProcess) currentPrompt() *activePromptState {
+	p.promptMu.RLock()
+	defer p.promptMu.RUnlock()
+	return p.activePrompt
+}
+
+func (p *AgentProcess) cancelCurrentPrompt() bool {
+	p.promptMu.RLock()
+	active := p.activePrompt
+	p.promptMu.RUnlock()
+	if active == nil || active.cancel == nil {
+		return false
+	}
+	active.cancel()
+	return true
+}

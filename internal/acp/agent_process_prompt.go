@@ -28,6 +28,12 @@ type activePromptState struct {
 	ingest               *IngestGate
 	activity             chan struct{}
 	detached             chan struct{}
+	// abandoned is closed only when the event consumer has permanently stopped
+	// reading (pump exited and its finish/teardown runs). Unlike detached, it
+	// is NOT closed by the boundary's terminal endPrompt while the pump is
+	// still draining, so a slow consumer never loses the trailing Done.
+	abandoned   chan struct{}
+	abandonOnce sync.Once
 	// forwardDone closes when forwardIngestEvents exits, letting cleanup/tests
 	// join the ingest forwarder instead of leaking it on abandonment.
 	forwardDone           chan struct{}
@@ -125,6 +131,7 @@ func (p *AgentProcess) beginPromptState(
 		ingest:               NewIngestGate(defaultIngestCapacity, defaultIngestMaxBytes),
 		activity:             make(chan struct{}, 1),
 		detached:             make(chan struct{}),
+		abandoned:            make(chan struct{}),
 		forwardDone:          make(chan struct{}),
 		cancel:               cancel,
 		seenToolCalls:        make(map[string]toolCallProjection),
@@ -133,48 +140,6 @@ func (p *AgentProcess) beginPromptState(
 	p.activePrompt = active
 	go p.forwardIngestEvents(context.WithoutCancel(ctx), active)
 	return active, nil
-}
-
-func (p *AgentProcess) endPrompt(active *activePromptState) {
-	if active == nil {
-		return
-	}
-	active.cancelClarifications()
-
-	detached := false
-	p.promptMu.Lock()
-	if p.activePrompt == active {
-		p.activePrompt = nil
-		detached = true
-	}
-	p.promptMu.Unlock()
-	if detached {
-		close(active.detached)
-	}
-
-	active.sendMu.Lock()
-	defer active.sendMu.Unlock()
-	if !active.closed {
-		active.closed = true
-		active.ingest.Close(nil)
-	}
-}
-
-func (p *AgentProcess) currentPrompt() *activePromptState {
-	p.promptMu.RLock()
-	defer p.promptMu.RUnlock()
-	return p.activePrompt
-}
-
-func (p *AgentProcess) cancelCurrentPrompt() bool {
-	p.promptMu.RLock()
-	active := p.activePrompt
-	p.promptMu.RUnlock()
-	if active == nil || active.cancel == nil {
-		return false
-	}
-	active.cancel()
-	return true
 }
 
 func (p *AgentProcess) nextPromptText(

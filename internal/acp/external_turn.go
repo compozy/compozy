@@ -75,6 +75,11 @@ func (p *AgentProcess) beginExternalTurn(
 	var finishOnce sync.Once
 	finish := func() {
 		finishOnce.Do(func() {
+			// The pump has exited by the time finish runs, so its consumer is
+			// gone; release a forwarder blocked on a full channel before joining
+			// the boundary. This must not be tied to endPrompt's early detached
+			// signal, which fires while the pump is still draining.
+			active.abandonForwarder()
 			p.endPrompt(active)
 			cancel()
 			// Join the boundary goroutine so cleanup cannot return while it
