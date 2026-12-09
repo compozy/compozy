@@ -1636,6 +1636,53 @@ func TestResumeFailureRestoresStoppedMetadata(t *testing.T) {
 	if got := metaAfter.StopDetail; got != metaBefore.StopDetail {
 		t.Fatalf("meta stop detail after failed resume = %q, want %q", got, metaBefore.StopDetail)
 	}
+
+	// Invariant: a failed recorder open leaves a logical session durably stopped and resumable.
+	// Owner: accepted resume settlement. Suite: TestResumeFailureRestoresStoppedMetadata.
+	t.Run("Should restore a logical resume's catalog row when its recorder cannot open", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		failure := errors.New("recorder unavailable")
+		var fail atomic.Bool
+		h := newDeriveHarness(t, func(_ *globaldb.GlobalDB) Option {
+			return WithStore(func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+				if fail.Load() {
+					return nil, failure
+				}
+				return sessiondb.OpenSessionDB(ctx, owner, path)
+			})
+		}, func(_ *globaldb.GlobalDB) Option {
+			return WithQueryStore(
+				func(ctx context.Context, owner store.SessionDBOwner, path string) (EventReadCloser, error) {
+					return sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+				},
+			)
+		})
+		created, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{Session: CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID,
+		}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, created.ID); err != nil {
+			t.Fatal(err)
+		}
+		fail.Store(true)
+		_, err = h.manager.Resume(ctx, created.ID)
+		fail.Store(false)
+		if !errors.Is(err, failure) {
+			t.Fatalf("Resume() error = %v, want recorder failure", err)
+		}
+		rows, err := h.db.ListSessions(ctx, store.SessionListQuery{
+			ID: created.ID, ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+		})
+		if err != nil || len(rows) != 1 || rows[0].State != string(StateStopped) {
+			t.Fatalf("catalog after failed resume = %+v, %v, want stopped row", rows, err)
+		}
+		if _, err := h.manager.Resume(ctx, created.ID); err != nil {
+			t.Fatalf("Resume() after recorder recovery = %v", err)
+		}
+	})
 }
 
 func TestResumeRejectsMissingWorktreeWithoutMutatingMetadata(t *testing.T) {

@@ -10,6 +10,7 @@ import {
   requestSessionLinkDialog,
   requestSessionParentPicker,
   requestSessionSameSetup,
+  sessionRowKey,
 } from "@/systems/session";
 import {
   DESTINATION_COPY,
@@ -86,7 +87,12 @@ export function useOsPaletteLandingActions({
   };
   const landSession = (session: OsPaletteSessionResult) => {
     if (session.busy) return;
-    consumeChooseSessionTerminalQuote(session.sessionId);
+    consumeChooseSessionTerminalQuote(
+      sessionRowKey({
+        sessionId: session.sessionId,
+        computerId: normalizeComputerId(session.computerId),
+      })
+    );
     const binding = ownerDataScope(session.workspaceId);
     const remote = isRemoteComputerId(session.computerId);
     // Under All projects the session opens in place; only a focused destination switches.
@@ -123,7 +129,12 @@ export function useOsPaletteLandingActions({
     openSession: (session: OsPaletteSessionResult) => {
       if (session.busy) return;
       if (destination) {
-        consumeChooseSessionTerminalQuote(session.sessionId);
+        consumeChooseSessionTerminalQuote(
+          sessionRowKey({
+            sessionId: session.sessionId,
+            computerId: normalizeComputerId(session.computerId),
+          })
+        );
         close();
         pickDestination({
           app: "session",

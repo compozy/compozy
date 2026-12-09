@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -53,6 +54,16 @@ func (g *SessionRepo) UpdateSessionLineages(
 	return g.withImmediateTransaction(ctx, "update session lineages", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
 		for i := range params {
+			if err := guardLineageSession(ctx, q, workspaceID, params[i].ID); err != nil {
+				return err
+			}
+			if parent := params[i].ParentSessionID; parent.Valid {
+				if err := guardLineageSession(ctx, q, workspaceID, parent.String); err != nil {
+					return err
+				}
+			}
+		}
+		for i := range params {
 			affected, err := q.UpdateSessionLineageHierarchy(ctx, params[i])
 			if err != nil {
 				return fmt.Errorf("update lineage for %q: %w", params[i].ID, err)
@@ -63,6 +74,17 @@ func (g *SessionRepo) UpdateSessionLineages(
 		}
 		return nil
 	})
+}
+
+func guardLineageSession(ctx context.Context, q *sqlcgen.Queries, workspaceID, id string) error {
+	owner, err := q.GetSessionWorkspaceID(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && owner != workspaceID) {
+		return fmt.Errorf("%w: %s", store.ErrSessionNotFound, id)
+	}
+	if err != nil {
+		return fmt.Errorf("store: read lineage owner for %q: %w", id, err)
+	}
+	return guardSessionReplacement(ctx, q, id, false)
 }
 
 var _ store.SessionLineageStore = (*SessionRepo)(nil)

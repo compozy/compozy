@@ -1265,6 +1265,51 @@ describe("RoutingCoordinator", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
+  // Invariant: a replacement from another surface retargets only its computer-qualified source.
+  // Owner: OS window routing. Suite: routing coordinator.
+  it("Should use the open remote source window for a replacement", async () => {
+    const focused = windowFixture("session", "/agents/coder/sessions/sess-a", "sess-a");
+    const source = windowFixture("session", "/agents/coder/sessions/sess-a", "cmp_remote:sess-a");
+    const { coordinator, store } = createCoordinator([source, focused]);
+    coordinator.completeHydration();
+    const target = {
+      pathname: "/agents/coder/sessions/sess-b",
+      search: { computer: "cmp_remote", workspace: "@user" },
+    };
+
+    await expect(
+      coordinator.userOpenCreatedSession({
+        app: "session",
+        instanceKey: "cmp_remote:sess-b",
+        replaceSessionInstanceKey: "cmp_remote:sess-a",
+        route: target,
+      })
+    ).resolves.toBe(source.id);
+    expect(store.spies.retargetWindow).toHaveBeenCalledExactlyOnceWith(
+      source.id,
+      "cmp_remote:sess-b",
+      target
+    );
+    expect(store.spies.openOrFocus).not.toHaveBeenCalled();
+    expect(store.getState().windows[focused.id]?.instanceKey).toBe("sess-a");
+  });
+
+  it("Should open the replacement without reusing an unrelated session window", async () => {
+    const unrelated = windowFixture("session", "/agents/coder/sessions/unrelated", "unrelated");
+    const { coordinator, store } = createCoordinator([unrelated]);
+    coordinator.completeHydration();
+
+    await coordinator.userOpenCreatedSession({
+      app: "session",
+      instanceKey: "sess-b",
+      replaceSessionInstanceKey: "sess-a",
+      route: route("/agents/coder/sessions/sess-b"),
+    });
+    expect(store.spies.retargetWindow).not.toHaveBeenCalled();
+    expect(store.getState().windows[unrelated.id]?.instanceKey).toBe("unrelated");
+    expect(store.spies.openOrFocus).toHaveBeenCalledOnce();
+  });
+
   it("Should retarget the current window in place with one history write", async () => {
     const current = windowFixture("session", "/agents/coder/sessions/sess-a", "sess-a");
     const { coordinator, router, store } = createCoordinator([current]);

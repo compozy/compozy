@@ -4,8 +4,8 @@ area: ET
 title: Continue a session with another agent from the web
 persona: Bruno
 journey: J-14
-expected: A user session's row menu (sessions modal, window sidebar, agent detail) and its window overflow offer "Continue with another agent…" (in the row menu under "New from this ▸") (absent for archived, spawned, coordinator, and system rows). The dialog ("Continue with another agent", eyebrow "Operate · Session") preselects the first agent that is not the source's, shows the daemon-measured context line ("Carries over N messages · X KiB", or "Carries over K of N messages · X KiB" plus "M earlier messages omitted to fit the context budget.", "A turn is still in progress; it will not be carried over." for a running source), keeps Continue disabled while measuring (bounded: past 15 s the line reads "Measuring this session's context took too long."), and after a failed or slow measurement ("Couldn't measure this session's context.") shows "The conversation still carries over." with "Try again" and keeps Continue available, shows a Route select ("Default" + "Route n · provider · model", with an account suffix when two routes collide) only for agents that declare fallback routes and then hides Runtime (route XOR runtime), accepts an optional first message, and defaults Open in to New window. Continue shows "Starting the new session…" with Cancel and the close button still available (they stop waiting; a child the daemon already created stays in the list); a submit that outlives 60 s reads "Starting the new session took too long. Try again; if it was created, it opens." and Continue replays the same idempotency key. Continue creates exactly one child, and opens it in a new window (This window retargets the current window instead; lists outside a session window always open a new window). The child's status line shows the neutral pill "Continued from {source agent}" linking to the source; its transcript starts with the hairline divider "Continued from {source title}" (alone above "Nothing said here yet" before the first message); the inspector shows Origin "continue · from {agent}" and Seed "replay". The source window and transcript are unchanged. A rate-limited or unauthenticated turn whose next step is handoff shows "Continue this session with another agent or route." with a "Continue with another agent…" button that opens the same dialog for that session; nothing is created until Continue. The dead-runtime banner reads "Restart in a new session" and creates a recovery child. No surface in this feature is danger-toned except refusal text.
-entry_points: web session window overflow (continue-menu-item); composer agent picker (session-composer-agent-select, session-composer-agent-switch-note); session row overflow (session-row-continue-{id}) in the sessions modal, window sidebar, and agent detail; provider-error marker (provider-error-continue); SessionContinueDialog (session-continue-dialog, session-derive-preview, session-continue-route-select, session-derive-placement, session-continue-submit); SessionOriginPill (session-origin-pill); SessionContinueDivider (session-origin-divider); inspector Origin section (ledger-origin, ledger-seed); dead-runtime banner; GET …/derive/preview; POST …/continue
+expected: Continue and the composer picker switch an idle user session to another agent in the same window. The conversation keeps one row and its prior placement. The source stops and stays readable by ID. The pill and divider show "Switched from {agent}". Earlier conversation includes every prior switch. Deleting the replacement returns its source to the list.
+entry_points: web session window overflow (continue-menu-item); composer agent picker (session-composer-agent-select, session-composer-agent-switch-note); session row overflow (session-row-continue-{id}) in the sessions modal, window sidebar, and agent detail; provider-error marker (provider-error-continue); SessionContinueDialog (session-continue-dialog, session-derive-preview, session-continue-route-select, session-continue-submit); SessionOriginPill (session-origin-pill); SessionContinueDivider (session-origin-divider); inspector Origin section (ledger-origin, ledger-seed); dead-runtime banner; GET …/derive/preview; POST …/continue
 qa_status: untested
 bug_ids: BUG-20260928-agent-resource-drops-fallback-chain; BUG-20260928-derive-budget-ignores-workspace-overlay; BUG-20260928-derive-retry-creates-second-child; BUG-20260928-derived-child-empty-state-hidden; BUG-20260929-derive-refusal-below-fold; BUG-20261006-derived-child-runtime-not-selected; BUG-20261006-derived-child-nested-under-source
 fix_status: fixed
@@ -26,14 +26,12 @@ commands:
    "Carries over N messages · X KiB"; Continue enables only then.
 2. Choose the routed agent: the Route select lists "Default" and "Route 1/2 · provider · model",
    the colliding route carrying "· abcd…"; choosing a route hides Runtime.
-3. Continue with a first message and New window: a second window opens on the child; the pill reads
-   "Continued from {source agent}" and opens the source; the divider sits above the child's first
-   message; the source window still shows its turns and `GET …/transcript` on it reports the same
-   `max_sequence` as before.
-4. Continue again with This window: the current window retargets to the new child; no extra window.
-5. Continue without a message: the child shows the divider alone above "Nothing said here yet".
-6. From the sessions modal row menu and agent detail row menu: the item is present for user rows,
-   absent for archived and spawned rows; the child always opens in its own window.
+3. Continue with a first message. Confirm the current window shows the target agent.
+   Confirm the source stops without archiving. Read its transcript by ID.
+4. Switch once more. Expand **Earlier conversation** and confirm both prior agents' turns appear in order.
+5. Continue without a message. Confirm the divider appears above "Nothing said here yet".
+6. Use Continue from the sessions modal and agent detail. Check that an open source window is reused.
+   Close the source window and repeat. Confirm the replacement opens in its own window.
 7. Rate-limit a user session's turn (RT-provider-error-handoff): the marker offers
    "Continue with another agent…"; the dialog opens for that session; `GET /api/sessions` lists no new
    session until Continue.
@@ -42,20 +40,21 @@ commands:
 10. Continue a Codex session on the same agent with Runtime → a Claude model: the child's composer
     shows that Claude model before any message (`runtime.selected` on the child, revision 1), and its
     first prompt binds Claude. With Runtime left at the agent default, the composer shows the default.
-11. Every session list (window sidebar, sessions modal, agent detail) shows the continued child as a
-    top-level row: the source row has no thread count for it and the child is not indented. Its
-    origin stays on the pill, the divider, and the inspector.
+11. Pin the source, place it in a folder, and set its manual order before switching.
+    Confirm the replacement keeps the pin and position. Repeat on a row with a tree parent.
+    Confirm list totals and Kanban facets count the conversation once. Delete the replacement.
+    Confirm the previous session returns to its list position.
 12. Hold the source's preview response (lab proxy or a busy daemon): after 15 s the line reads
     "Measuring this session's context took too long." with "Try again"; Continue stays available and
     creates the child. Try again reads "Measuring…" and then the measured line.
-13. Hold the continue response: "Starting the new session…" with Cancel enabled; Cancel closes the
+13. Hold the continue response: "Switching agents…" with Cancel enabled; Cancel closes the
     dialog at once. Reopen and hold past 60 s: the timeout sentence appears; Continue again opens the
     child the first request created (same `idempotency_key`, `replayed: true`), never a second one.
 14. The child's window opens on its transcript without the loading skeleton (the by-id read is
     seeded). Make the daemon fail a by-id read with a 5xx: the window reads "Couldn't load this
     session" with "Try again", never "Couldn't find this session".
 15. Inherited conversation (#1885 C): above the divider the child shows a collapsed row
-    "Earlier conversation · {n} messages" and requests nothing until it is expanded. Expanded, it
+    "Earlier conversation" and requests nothing until it is expanded. Expanded, it
     reads the source through the derive cut, newest 50 rows first, with "Show earlier messages"
     paging older rows; the rows have no Edit message or Fork from here and do not appear in the
     child's find, outline or message totals. The panel reads "The agent gets the last {k} of {n}
@@ -65,9 +64,9 @@ commands:
 
 16. Composer agent picker (issue: switch agents from the composer): in a local user session window
     the composer row starts with the agent picker showing the session's agent; the list has no
-    always-on agents. Choose another agent: "Send continues in a new session" replaces the model
-    picker. Send "Implement the spec": exactly one `POST …/continue` with that `agent_name` and
-    `message`, the window retargets to the child (pill "Continued from {source agent}"), the
+    always-on agents. Choose another agent: "Send to switch agents" replaces the model
+    picker. Send "Implement the spec": exactly one `POST …/continue` with that `agent_name`, the
+    `message`, and `replace_source: true`, the window retargets to the child (pill "Switched from {source agent}"), the
     child's first turn is that message, and the source transcript is unchanged. Choose the own agent
     again before sending, or select Cancel beside the note: the model picker returns and the send
     prompts the source. `/side why?`
@@ -78,8 +77,69 @@ commands:
     with "Open new session", which opens the child in this window. If the switch stops being offered while an agent is chosen
     (for example, a failed always-on instances read), the row shows "Agent switch unavailable"
     with Cancel, and a send is refused with "Can't switch agents right now. Try again, or cancel
-    the switch." It never prompts the source session. The picker is absent on a remote
-    computer's session and an always-on main.
+    the switch." It never prompts the source session. An always-on main has no picker.
+
+17. Join a remote computer. Start a session in a non-default profile with an on-demand agent
+    that exists only on that computer. Open the remote session while a local project is active.
+    - Confirm the composer lists the remote profile's on-demand agents. Choose another agent.
+    - Stage a terminal excerpt. Attach a file and try to send. Confirm the draft stays in the composer.
+    - Remove the file and send. Confirm the child opens in the same window on the remote computer.
+    - Confirm the child's first message includes the excerpt. Confirm the source transcript stays unchanged.
+    - Open **Continue with another agent** from the remote session's menu. Confirm the agent list and preview use the remote profile.
+    - Continue. Confirm the replacement uses the same remote window and list position.
+    - Open a remote session from the sessions modal or a notification while a local project is active.
+    - Confirm the open waits for the active desktop to load. Confirm the local project stays selected.
+    - Repeat from a remote User session. Confirm the same profile owns the child.
+    - Open Continue in both scopes. Confirm the runtime selector uses the source profile's providers.
+    - Refuse the remote project provider read. Confirm the dialog explains that it cannot load the profile's providers.
+    - Open Continue from a local User session in another profile. Confirm the selector uses that profile's providers.
+    - Use a device with `sessions:operate` and without `settings:write`. Confirm the composer and dialog show the refused catalog read.
+    - Check that an always-on main, an archived session, and a spawned session have no picker.
+    - Repeat the switch on a remote daemon without source replacement support.
+    - Confirm Continue opens the child in the same window and keeps the source in the list.
+
+18. Try to switch while the agent runs a turn. Confirm the daemon refuses with `session_turn_in_progress`.
+    Confirm the source keeps running and no replacement appears. Retry after the turn finishes.
+19. Repeat with an active monitor, queued or Later messages, a pending reply watch, and a running child.
+    Confirm each refusal names the work that must finish.
+20. Open the first session by ID after two switches. Confirm the window shows read-only history
+    and links to the current session. Delete the current session and confirm the link points to
+    the restored session. Delete that session and confirm the first window accepts a prompt.
+21. Run **Archive stopped** after a switch. Confirm the current session keeps its earlier
+    conversation when you unarchive it. Confirm direct archive and delete of its predecessor
+    show the current session ID. Confirm Clear and Rewind of the predecessor give the same refusal.
+    Confirm a profile move of the current session is refused after Clear. Delete the current session.
+    Confirm the previous session returns to the list.
+22. Stop a settled worker under a source. Switch the source's agent and run **Archive stopped**.
+    Confirm the preview lists the same worker that archives with the current session. Confirm the earlier
+    conversation remains readable.
+23. Resume a stopped worker after its parent switches. Confirm the worker's earlier messages remain readable.
+    Try to move the predecessor to Later by ID. Confirm the worker stays active. Move the current session
+    to Later and confirm it parks the worker.
+24. Try recursive delete on the predecessor ID. Confirm the worker's history remains readable.
+    Try to delete an attachment from the predecessor. Confirm the same bytes remain available.
+    Try to unpin or move the predecessor. Confirm each refusal names the current successor.
+25. Try a switch while another session waits for a reply from this session. Confirm Continue asks you to
+    wait for this session to answer.
+26. Stop a worker, then switch its parent twice. Resume the worker. Confirm the next switch refuses
+    to replace the current session while the worker is running. Stop the worker and retry the switch.
+27. Try to adopt a session under a replaced source. Try to move or detach the replaced source.
+    Confirm each refusal names the current successor and the lineage stays intact.
+28. Continue a conversation without replacing the source, then switch the continued session's agent.
+    Open **Earlier conversation**. Confirm messages from both predecessors appear in chronological order.
+    Repeat with a Fork in place of the plain Continue.
+29. Switch a child session several times, then delete its parent with children. Confirm the entire
+    child chain and the parent are deleted.
+
+Automated evidence for replacement: `manager_derive_test.go`, `global_db_session_lineage_test.go`,
+`global_db_session_index_test.go`, `global_db_session_archive_stopped_test.go`, `later_test.go`,
+`profile_move_test.go`, `host_api_test.go`, `policy_test.go`, `tool_approval_bridge_test.go`,
+`migrate_streams_test.go`, `contract_test.go`, `session-thread.test.tsx`,
+`session-window-content.test.tsx`, `routing-coordinator.test.ts`, and `session-derive.spec.ts`.
+
+Automated evidence for the remote cases: `use-session-window-agent-switch.test.tsx`,
+`session-continue-dialog.test.tsx`, `sessions-modal.test.tsx`, `use-attention-jump.test.tsx`,
+`use-os-palette-root.test.tsx`, and the workspace detail suite in `workspace_handlers_test.go`.
 
 Automated evidence at authoring time: `session-continue-dialog.test.tsx`, `use-session-derive.test.ts`,
 `runtime-activity-notice.test.tsx`, `session-status-line.test.tsx`, `session-thread.test.tsx`,
@@ -169,3 +229,11 @@ The session-manager regression is `TestDeriveLineageReadModel/Should_derive_*_af
 The inherited-root workspace rejection remains owned by `TestCreateUserSessionRecordsProvenanceLineage`.
 The deleted-root UI walk and restart persistence checks passed on 2026-10-21; see
 [the targeted QA report](../reports/2026-10-21-issue-883-deleted-root.md).
+
+## Continue after a Goal response
+
+1. Send a prompt with durable message and idempotency IDs and wait for the reply.
+2. Select another model. Run `/goal status` and wait for its response.
+3. Switch agents without another prompt. Confirm that the switch succeeds.
+4. Retry the original prompt by source ID. Confirm that it returns the same turn and sends no new prompt.
+5. Repeat the retry with the other model set explicitly. Confirm an idempotency conflict.

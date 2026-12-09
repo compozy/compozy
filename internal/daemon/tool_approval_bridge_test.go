@@ -855,6 +855,48 @@ func TestToolApprovalBridgePersistsDurableOutcomes(t *testing.T) {
 
 	view := toolApprovalTestView()
 
+	t.Run("Should prompt for replacement despite a tool-wide Continue grant", func(t *testing.T) {
+		t.Parallel()
+		view := toolApprovalTestView()
+		view.Descriptor.ID = toolspkg.ToolIDSessionContinue
+		scope := toolspkg.Scope{ProfileID: store.DefaultProfileID}
+		call := toolApprovalTestCall(toolspkg.ToolIDSessionContinue, "ws-1")
+		broad := materializedApprovalGrant("grant-continue", toolspkg.ApprovalGrantKey{
+			ProfileID: store.DefaultProfileID, WorkspaceID: call.WorkspaceID, ToolID: call.ToolID,
+		}, toolspkg.ApprovalGrantAllow)
+		requester := selectedPermissionRequester(toolApprovalAllowOnceID)
+		bridge := newToolApprovalBridge(
+			func() sessionPermissionRequester { return requester }, time.Second, nil,
+			&recordingApprovalGrantStore{lookupGrant: &broad}, nil,
+		)
+
+		call.Input = json.RawMessage(`{"session_id":"source","agent":"reviewer"}`)
+		if err := bridge.RequestToolApproval(t.Context(), scope, &call, &view); err != nil {
+			t.Fatal(err)
+		}
+		if len(requester.requests) != 0 {
+			t.Fatal("plain Continue must use the remembered grant")
+		}
+
+		call = toolApprovalTestCall(toolspkg.ToolIDSessionContinue, "ws-1")
+		call.Input = json.RawMessage(`{"session_id":"source","agent":"reviewer","replace_source":true}`)
+		if err := bridge.RequestToolApproval(t.Context(), scope, &call, &view); err != nil {
+			t.Fatal(err)
+		}
+		if len(requester.requests) != 1 {
+			t.Fatal("replacement must request approval")
+		}
+
+		broad.Decision = toolspkg.ApprovalGrantReject
+		err := bridge.RequestToolApproval(t.Context(), scope, &call, &view)
+		if !errors.Is(err, errToolApprovalRejected) {
+			t.Fatalf("replacement approval error = %v, want the remembered rejection", err)
+		}
+		if len(requester.requests) != 1 {
+			t.Fatal("a remembered rejection must not request approval again")
+		}
+	})
+
 	t.Run("Should prompt again for shell command strings despite a durable allow", func(t *testing.T) {
 		t.Parallel()
 
@@ -1463,6 +1505,28 @@ func materializedApprovalGrant(
 
 func TestToolApprovalKind(t *testing.T) {
 	t.Parallel()
+
+	// Invariant: approval reflects the stopping effect of a replacement.
+	// Owner: ACP approval presentation. Suite: TestToolApprovalKind.
+	t.Run("Should present only replacement Continue as a stop action", func(t *testing.T) {
+		t.Parallel()
+		descriptor := toolspkg.Descriptor{
+			ID: toolspkg.ToolIDSessionContinue, Risk: toolspkg.RiskMutating,
+			Source: toolspkg.SourceRef{Kind: toolspkg.SourceBuiltin},
+		}
+		for _, tc := range []struct {
+			input string
+			want  acpsdk.ToolKind
+		}{
+			{`{}`, acpsdk.ToolKindExecute},
+			{`{"replace_source":false}`, acpsdk.ToolKindExecute},
+			{`{"replace_source":true}`, acpsdk.ToolKindDelete},
+		} {
+			if got := toolApprovalKind(descriptor, json.RawMessage(tc.input)); got != tc.want {
+				t.Fatalf("toolApprovalKind(%s) = %q, want %q", tc.input, got, tc.want)
+			}
+		}
+	})
 
 	archive := toolspkg.Descriptor{ID: toolspkg.ToolIDSessionArchive, Risk: toolspkg.RiskMutating}
 	cases := []struct {

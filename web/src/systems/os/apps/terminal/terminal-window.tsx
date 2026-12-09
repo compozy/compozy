@@ -5,6 +5,7 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { remoteRejectionMessage } from "@/lib/remote-error-copy";
 import { ComputerChip, toComputerView } from "@/systems/computers";
 import { parsePositiveDurationMilliseconds } from "@/systems/settings";
+import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import {
   TerminalApiError,
   TerminalJournalPanel,
@@ -15,10 +16,11 @@ import {
   TerminalWindowSkeleton,
 } from "@/systems/terminal";
 
-import type { OsDesktopRuntimeStore } from "../../lib/os-types";
+import type { OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
 import { useDesktop } from "../../hooks/use-desktop";
 import { useTerminalHostShortcut } from "../../hooks/use-terminal-host-shortcut";
-import { matchTerminalInstance } from "../../lib/app-catalog";
+import { matchSessionInstance, matchTerminalInstance } from "../../lib/app-catalog";
+import { sessionWindowRouteComputer } from "../../lib/session-window-identity";
 import { useTerminalWindowControllerState } from "./hooks/use-terminal-window-controller-state";
 import { TerminalAggregateLocation } from "./terminal-aggregate-location";
 import { useTerminalWindowHostActions } from "./hooks/use-terminal-window-host-actions";
@@ -27,19 +29,27 @@ import {
   useTerminalWindowControllerContext,
 } from "./hooks/use-terminal-window-context";
 
-function mostRecentSession(state: OsDesktopRuntimeStore, currentWindowId: string) {
+function quoteSessionKey(window: OsWindow): string | null {
+  if (window.app !== "session") return null;
+  const sessionId = matchSessionInstance(window.route.pathname);
+  return sessionId
+    ? sessionRowKey({ sessionId, computerId: sessionWindowRouteComputer(window.route) })
+    : null;
+}
+
+function mostRecentSessionKey(state: OsDesktopRuntimeStore, currentWindowId: string) {
   for (const id of state.client?.focusOrder ?? []) {
     const candidate = state.windows[id];
-    if (id !== currentWindowId && candidate?.app === "session" && candidate.instanceKey) {
-      return { id, sessionId: candidate.instanceKey };
-    }
+    if (id === currentWindowId || !candidate) continue;
+    const sessionKey = quoteSessionKey(candidate);
+    if (sessionKey) return sessionKey;
   }
   return null;
 }
 
-function sessionWindowId(state: OsDesktopRuntimeStore, sessionId: string): string | null {
+function sessionWindowId(state: OsDesktopRuntimeStore, sessionKey: string): string | null {
   for (const [id, window] of Object.entries(state.windows)) {
-    if (window.app === "session" && window.instanceKey === sessionId) return id;
+    if (quoteSessionKey(window) === sessionKey) return id;
   }
   return null;
 }
@@ -111,10 +121,7 @@ function TerminalWindowLoadBoundary({ windowId }: { windowId: string }) {
 
 /** Wires a resolved window to process controls while preserving its data binding on retarget and new tabs. */
 function TerminalWindowLoaded({ windowId }: { windowId: string }) {
-  const activeSessionWindowId = useDesktop(state => mostRecentSession(state, windowId)?.id ?? null);
-  const activeSessionId = useDesktop(
-    state => mostRecentSession(state, windowId)?.sessionId ?? null
-  );
+  const activeSessionKey = useDesktop(state => mostRecentSessionKey(state, windowId));
   const {
     answer,
     catalog,
@@ -160,12 +167,12 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
   };
   const actions = useTerminalWindowHostActions({
     coordinator,
-    getActiveSessionId: () => mostRecentSession(manager.getState(), windowId)?.sessionId ?? null,
-    activateSession: sessionId => {
-      const target = sessionWindowId(manager.getState(), sessionId);
+    getActiveSessionId: () => mostRecentSessionKey(manager.getState(), windowId),
+    activateSession: sessionKey => {
+      const target = sessionWindowId(manager.getState(), sessionKey);
       if (target) void coordinator.userActivateWindow(target);
     },
-    hasActiveSession: activeSessionWindowId !== null && activeSessionId !== null,
+    hasActiveSession: activeSessionKey !== null,
     openTerminal,
     openTerminalRefusal: create.refusal,
     retargetTerminal,

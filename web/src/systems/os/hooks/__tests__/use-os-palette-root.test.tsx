@@ -43,6 +43,7 @@ import {
   peekSessionTerminalQuote,
   stageSessionTerminalQuote,
 } from "@/systems/session/lib/session-terminal-quote";
+import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 
 import type { LayoutDesktop } from "../../lib/window-manager-types";
 import type { OsAppId, OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
@@ -1161,31 +1162,43 @@ describe("useOsPaletteRoot", () => {
     expect(peekChooseSessionTerminalQuote()).toBeNull();
   });
 
-  it("Should stage a choose-held quote exactly once onto the picked session", async () => {
-    const held = stageSessionTerminalQuote({
-      sessionId: "session:held",
-      terminalId: "term-4f21c9a03b7e",
-      fromLine: 1,
-      lines: ["chosen quote"],
-    });
-    clearSessionTerminalQuote("session:held");
-    holdChooseSessionTerminalQuote(held);
-
-    const { result } = renderRoot();
-    await act(async () => {
-      result.current.openSession({
-        sessionId: "session:one",
-        title: "One",
-        agentName: "codex",
-        workspaceId: "workspace:alpha",
-        route: { pathname: "/agents/codex/sessions/session%3Aone", search: {} },
+  it.each([undefined, "cmp_remote"])(
+    "Should stage a choose-held quote exactly once on %s",
+    async computerId => {
+      const held = stageSessionTerminalQuote({
+        sessionId: "session:held",
+        terminalId: "term-4f21c9a03b7e",
+        fromLine: 1,
+        lines: ["chosen quote"],
       });
-    });
+      clearSessionTerminalQuote("session:held");
+      holdChooseSessionTerminalQuote(held);
 
-    expect(peekSessionTerminalQuote("session:one")?.text).toBe(held.text);
-    expect(peekChooseSessionTerminalQuote()).toBeNull();
-    clearSessionTerminalQuote("session:one");
-  });
+      const { result } = renderRoot();
+      await act(async () => {
+        result.current.openSession({
+          sessionId: "session:one",
+          title: "One",
+          agentName: "codex",
+          workspaceId: "workspace:alpha",
+          ...(computerId ? { computerId } : {}),
+          route: {
+            pathname: "/agents/codex/sessions/session%3Aone",
+            search: computerId ? { computer: computerId } : {},
+          },
+        });
+      });
+
+      const sessionKey = sessionRowKey({
+        sessionId: "session:one",
+        computerId: computerId ?? "local",
+      });
+      expect(peekSessionTerminalQuote(sessionKey)?.text).toBe(held.text);
+      if (computerId) expect(peekSessionTerminalQuote("session:one")).toBeNull();
+      expect(peekChooseSessionTerminalQuote()).toBeNull();
+      clearSessionTerminalQuote(sessionKey);
+    }
+  );
 
   it("Should open a concrete domain row on its identity route", async () => {
     paletteMocks.commandAvailable = true;

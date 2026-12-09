@@ -24,6 +24,9 @@ func NewTaskValidationError(err error) error {
 
 // StatusForTaskError maps task-domain, workspace, and session failures to transport statuses.
 func StatusForTaskError(err error) int {
+	if sessionWasReplaced(err) {
+		return http.StatusConflict
+	}
 	if _, ok := errors.AsType[*workspaceBreadthError](err); ok {
 		return http.StatusBadRequest
 	}

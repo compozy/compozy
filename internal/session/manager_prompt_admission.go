@@ -50,6 +50,9 @@ func (m *Manager) submitAdmittedSteerCommand(
 	if !session.IsPrompting() {
 		return SendPromptResult{}, fmt.Errorf("%w: %s", ErrPromptNotInProgress, session.ID)
 	}
+	if m.promptAdmissionStore == nil {
+		return SendPromptResult{}, errPromptAdmissionStoreUnavailable
+	}
 	return m.stageAdmittedSteerPrompt(ctx, session, req, admissionReq)
 }
 
@@ -58,7 +61,7 @@ func (m *Manager) submitAdmittedGoalByTarget(
 	preparation sendPromptPreparation,
 	opts SendPromptOpts,
 ) (SendPromptResult, error) {
-	target, err := m.resolvePromptAdmissionTarget(ctx, preparation.request.target, preparation.request.runtime)
+	target, err := m.resolvePromptAdmissionTarget(ctx, &preparation.request)
 	if err != nil {
 		return SendPromptResult{}, err
 	}
@@ -81,6 +84,9 @@ func (m *Manager) submitAdmittedGoalByTarget(
 	if replayed != nil {
 		return *replayed, nil
 	}
+	if err := m.checkPromptAdmissionTarget(ctx, preparation.request.target, &target); err != nil {
+		return SendPromptResult{}, err
+	}
 	if !found {
 		if err := m.canonicalizeAdmissionPromptAttachments(
 			ctx,
@@ -102,7 +108,7 @@ func (m *Manager) submitAdmittedPromptByTarget(
 	ctx context.Context,
 	preparation sendPromptPreparation,
 ) (SendPromptResult, error) {
-	target, err := m.resolvePromptAdmissionTarget(ctx, preparation.request.target, preparation.request.runtime)
+	target, err := m.resolvePromptAdmissionTarget(ctx, &preparation.request)
 	if err != nil {
 		return SendPromptResult{}, err
 	}
@@ -140,7 +146,7 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
 		return *replayed, nil
 	}
-	if err := m.checkPromptAdmissionSuperseded(ctx, preparation.request.target); err != nil {
+	if err := m.checkPromptAdmissionTarget(ctx, preparation.request.target, &target); err != nil {
 		return SendPromptResult{}, err
 	}
 
@@ -216,6 +222,9 @@ func (m *Manager) replayPromptAdmission(
 	ctx context.Context,
 	req store.SessionPromptAdmissionRequest,
 ) (*SendPromptResult, bool, error) {
+	if m.promptAdmissionStore == nil {
+		return nil, false, nil
+	}
 	admission, found, err := m.promptAdmissionStore.ReplaySessionPromptAdmission(ctx, req)
 	if err != nil || !found || admission.State != store.SessionPromptAdmissionCompleted {
 		return nil, found, err
@@ -457,6 +466,9 @@ func (m *Manager) interruptAdmittedPrompt(
 }
 
 func (m *Manager) checkPromptAdmissionSuperseded(ctx context.Context, sessionID string) error {
+	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
+		return err
+	}
 	if reader, ok := m.promptAdmissionStore.(interface {
 		CheckSessionSuperseded(context.Context, string) error
 	}); ok {

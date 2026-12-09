@@ -24,6 +24,7 @@ export interface SessionDerivePreviewLineProps {
   refusal?: string | null;
   /** Measures again after a failed or timed-out read. */
   onRetry?: () => void;
+  turnInProgressText?: string;
 }
 
 /**
@@ -37,6 +38,7 @@ export function SessionDerivePreviewLine({
   nativeClone = false,
   refusal = null,
   onRetry,
+  turnInProgressText = TURN_IN_PROGRESS,
 }: SessionDerivePreviewLineProps) {
   if (refusal !== null) {
     return (
@@ -110,7 +112,7 @@ export function SessionDerivePreviewLine({
           <span data-testid="session-derive-preview-omitted">{view.omitted}</span>
         ) : null}
         {view.turnInProgress ? (
-          <span data-testid="session-derive-preview-turn">{TURN_IN_PROGRESS}</span>
+          <span data-testid="session-derive-preview-turn">{turnInProgressText}</span>
         ) : null}
         {nativeClone ? (
           <span data-testid="session-derive-preview-native">{NATIVE_CLONE}</span>

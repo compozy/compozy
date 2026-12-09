@@ -85,6 +85,9 @@ func (m *Manager) RewindConversation(
 		return ConversationRewindResult{}, err
 	}
 	defer unlockConversation()
+	if err := m.refuseReplacedSession(ctx, request.sessionID, false); err != nil {
+		return ConversationRewindResult{}, err
+	}
 	if m.isPending(request.sessionID) {
 		return ConversationRewindResult{}, fmt.Errorf("%w: %s", ErrConversationRewindBusy, request.sessionID)
 	}

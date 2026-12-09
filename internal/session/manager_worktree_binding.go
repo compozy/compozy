@@ -39,6 +39,9 @@ func (m *Manager) ChangeWorktreeBinding(ctx context.Context, id, ref string, exp
 		return nil, err
 	}
 	defer unlock()
+	if err := m.refuseReplacedSession(ctx, id, false); err != nil {
+		return nil, err
+	}
 	target, active := m.Get(id)
 	if !active {
 		info, previousID, didChange, err := m.changeStoppedWorktreeBinding(ctx, id, ref, expected)

@@ -258,7 +258,9 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
     }
   });
 
-  await test.step("E2E-001: operator continues a session with another agent in a new window", async () => {
+  // Invariant: the Web switch keeps the frame and one list row, while history stays readable.
+  // Owner: browser and daemon integration. Suite: session derive E2E-001.
+  await test.step("E2E-001: operator switches agents in the source window", async () => {
     const workspace = await prepareWorkspace(runtime, appPage);
     const source = await createPromptedSource(runtime, workspace);
     const before = await runtime.requestJSON<TranscriptPayload>(
@@ -272,6 +274,7 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
     await expect(sessionWindowSelectors(sourceWin, appPage).chatView).toBeVisible();
 
     // A frame can retain sibling tabs from the fork step; the session's own row menu owns Continue.
+    const sourceWindowId = await windowID(sourceWin);
     const sourceUi = sessionWindowSelectors(sourceWin, appPage);
     await sourceUi.sessionRowActions(source.id).click();
     // Continue lives under the row menu's "New from this ▸" submenu (`derive`), mounted on open.
@@ -283,7 +286,7 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
     await expect(dialog.getByTestId("session-continue-agent-select")).toContainText(
       humanizeAgentSlug(targetAgent)
     );
-    await expect(dialog.getByTestId("session-derive-placement-new-window")).toBeChecked();
+    await expect(dialog.getByTestId("session-derive-placement-new-window")).toHaveCount(0);
     await browserArtifacts.captureScreenshot("continue-dialog", appPage);
 
     await dialog.getByTestId("session-continue-submit").click();
@@ -295,6 +298,7 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
         const { sessions } = await runtime.requestJSON<{ sessions: SessionPayload[] }>(
           `/api/sessions?workspace_id=${encodeURIComponent(workspace.id)}`
         );
+        if (sessions.some(candidate => candidate.id === source.id)) return null;
         child = sessions.find(
           candidate =>
             candidate.lineage?.kind === "continue" &&
@@ -306,16 +310,27 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
 
     const childWin = sessionWindow(appPage, child!.id);
     await expect(childWin).toBeVisible();
-    await expect(childWin.getByTestId("session-origin-pill")).toHaveText("Continued from Alpha");
-    await expect(childWin.getByTestId("session-origin-divider")).toContainText("Continued from");
+    await expect(childWin.getByTestId("session-origin-pill")).toHaveText("Switched from Alpha");
+    await expect(childWin.getByTestId("session-origin-divider")).toContainText(
+      "Switched from Alpha"
+    );
     await browserArtifacts.captureScreenshot("continue-child-window", appPage);
 
-    // The source window is still there, unchanged.
-    await expect(sourceWin).toBeVisible();
+    expect(await windowID(childWin)).toBe(sourceWindowId);
+    await expect(sourceWin).toHaveCount(0);
+    const { session: saved } = await runtime.requestJSON<{ session: SessionPayload }>(
+      sessionAPIPath(workspace.id, source.id)
+    );
+    expect(saved.state).toBe("stopped");
     const after = await runtime.requestJSON<TranscriptPayload>(
       sessionAPIPath(workspace.id, source.id, "/transcript")
     );
-    expect(after.max_sequence).toBe(before.max_sequence);
+    const beforeMessages = before.entries.map(entry => entry.message);
+    expect(beforeMessages.some(message => message.role === "assistant")).toBe(true);
+    const priorIDs = new Set(beforeMessages.map(message => message.id));
+    expect(
+      after.entries.map(entry => entry.message).filter(message => priorIDs.has(message.id))
+    ).toEqual(beforeMessages);
   });
 
   // The handoff fixture fails its second prompt with a 429 rate limit error.

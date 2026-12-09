@@ -20,9 +20,9 @@ const SESSION_ROW_KEY_SEP = "\u0000";
 /**
  * Canonical key for one row in maps, React keys, selection sets and drag payloads.
  * Local rows keep their bare session id; remote rows prefix their computer id so
- * identical session ids on two daemons never collide.
+ * identical session ids on two daemons never collide. An omitted computer is local.
  */
-export function sessionRowKey(ref: SessionRowRef): string {
+export function sessionRowKey(ref: { computerId?: ComputerId; sessionId: string }): string {
   const computerId = normalizeComputerId(ref.computerId);
   return isRemoteComputerId(computerId)
     ? `${computerId}${SESSION_ROW_KEY_SEP}${ref.sessionId}`

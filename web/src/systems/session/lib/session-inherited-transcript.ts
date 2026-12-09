@@ -33,6 +33,7 @@ export interface SessionInheritedView {
   agentLine: string | null;
   /** The agent holds a native copy of the source, not the replayed carry. */
   nativeClone: boolean;
+  replacement?: boolean;
 }
 
 function messages(count: number): string {
@@ -73,11 +74,16 @@ export function sessionInheritedView(
   const derivation = session.derivation;
   if (sessionOriginKind(session) === null || !derivation) return null;
   const count = nonNegative(derivation.inherited_message_count);
-  if (count === 0) return null;
+  const replacement = derivation.replace_source === true;
+  if (count === 0 && !replacement) return null;
   return {
     sessionId: session.id,
     workspaceId,
-    label: count === null ? "Earlier conversation" : `Earlier conversation · ${messages(count)}`,
+    label:
+      replacement || count === null
+        ? "Earlier conversation"
+        : `Earlier conversation · ${messages(count)}`,
+    ...(replacement ? { replacement: true } : {}),
     agentLine: agentLine(derivation),
     nativeClone: isNativeClone(derivation),
   };

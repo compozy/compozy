@@ -202,6 +202,34 @@ func TestSessionAttachmentHandlers(t *testing.T) {
 		}
 	})
 
+	// Invariant: inherited attachment bytes survive a delete through the predecessor ID.
+	// Owner: attachment HTTP mutation with the daemon Manager. Suite: TestSessionAttachmentHandlers.
+	t.Run("Should keep attachments read-only in replaced history", func(t *testing.T) {
+		t.Parallel()
+		manager, _, _ := newReplacedRouteManager(t, "registry-workspace", "sess-1")
+		fixture := newSessionAttachmentFixture(t, manager.MutateSessionAttachment)
+		path := "/api/workspaces/workspace/sessions/sess-1/attachments"
+		data := []byte("inherited attachment")
+		ref, err := fixture.Store.Put(t.Context(), attachmentspkg.PutRequest{
+			WorkspaceID: "registry-workspace", SessionID: "sess-1", Name: "inherited.txt", Data: data,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		upload := serveSessionAttachmentRequest(t, fixture.Engine,
+			newMultipartAttachmentRequest(t, http.MethodPost, path, "new.txt", []byte("new file")))
+		assertReplacedRouteResponse(t, upload)
+		path += "/" + ref.ID
+		response := serveSessionAttachmentRequest(t, fixture.Engine,
+			httptest.NewRequestWithContext(t.Context(), http.MethodDelete, path, http.NoBody))
+		assertReplacedRouteResponse(t, response)
+		read := serveSessionAttachmentRequest(t, fixture.Engine,
+			httptest.NewRequestWithContext(t.Context(), http.MethodGet, path+"/bytes", http.NoBody))
+		if read.Code != http.StatusOK || !bytes.Equal(read.Body.Bytes(), data) {
+			t.Fatalf("inherited bytes = %d %q, want %q", read.Code, read.Body.Bytes(), data)
+		}
+	})
+
 	t.Run("Should delete an attachment and hide it afterward", func(t *testing.T) {
 		t.Parallel()
 		fixture := newSessionAttachmentFixture(t)
@@ -284,7 +312,23 @@ func TestSessionAttachmentRequestBodyLimit(t *testing.T) {
 	}
 }
 
-func newSessionAttachmentFixture(t *testing.T) sessionAttachmentFixture {
+type sessionAttachmentManager struct {
+	*testutil.StubSessionManager
+	guard func(context.Context, string, func(context.Context) error) error
+}
+
+func (m sessionAttachmentManager) MutateSessionAttachment(
+	ctx context.Context, id string, mutate func(context.Context) error,
+) error {
+	if m.guard != nil {
+		return m.guard(ctx, id, mutate)
+	}
+	return mutate(ctx)
+}
+
+func newSessionAttachmentFixture(
+	t *testing.T, guards ...func(context.Context, string, func(context.Context) error) error,
+) sessionAttachmentFixture {
 	t.Helper()
 	const maxFileBytes int64 = 64
 	homePaths := testutil.NewTestHomePaths(t)
@@ -336,8 +380,12 @@ func newSessionAttachmentFixture(t *testing.T) sessionAttachmentFixture {
 			}
 		},
 	}
+	attachmentManager := sessionAttachmentManager{StubSessionManager: manager}
+	if len(guards) > 0 {
+		attachmentManager.guard = guards[0]
+	}
 	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
-		Sessions:           manager,
+		Sessions:           attachmentManager,
 		Workspaces:         workspaces,
 		SessionAttachments: store,
 		Config:             cfg,

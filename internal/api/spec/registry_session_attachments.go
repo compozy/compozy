@@ -34,6 +34,7 @@ func uploadSessionAttachmentOperationSpec() OperationSpec {
 			{Status: 201, Description: specCreatedDescription, Body: contract.SessionAttachmentUploadResponse{}},
 			{Status: 400, Description: "Invalid attachment upload", Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
+			{Status: 409, Description: "The session has a replacement", Body: contract.ErrorPayload{}},
 			{Status: 413, Description: "Attachment exceeds configured size limit", Body: contract.ErrorPayload{}},
 			{Status: 415, Description: "Attachment MIME type is not allowed", Body: contract.ErrorPayload{}},
 			{
@@ -89,6 +90,11 @@ func deleteSessionAttachmentOperationSpec() OperationSpec {
 			{Status: 204, Description: specNoContentDescription},
 			{Status: 400, Description: "Invalid attachment id", Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
+			{
+				Status:      409,
+				Description: "The current conversation uses this session's attachments",
+				Body:        contract.ErrorPayload{},
+			},
 			{
 				Status:      503,
 				Description: specServiceUnavailableDependentServiceMissingDescription,

@@ -21,6 +21,143 @@ import (
 func TestManagerLaterLifecycle(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: existing receipts replay and new agent messages cannot queue on a parked predecessor.
+	// Owner: daemon prompt admission. Suite: TestManagerLaterLifecycle.
+	t.Run("Should reject new Later input after replacement and replay a completed prompt", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		original := SendPromptOpts{
+			Message: "Final turn before the switch", MessageID: "before-switch", IdempotencyKey: "idem-before-switch",
+		}
+		prompt, err := h.manager.SendPrompt(ctx, source.ID, original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, prompt.Events)
+		if _, err := h.manager.MoveToLater(ctx, h.workspaceID, source.ID, LaterRequest{Reason: "Waiting"}); err != nil {
+			t.Fatal(err)
+		}
+		opts := h.continueOpts(source, "parked-replacement")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession(parked) = %+v, %v", replacement, err)
+		}
+		replay, err := h.manager.SendPrompt(ctx, source.ID, original)
+		if err != nil || !replay.Replayed || replay.NewTurnID != prompt.NewTurnID {
+			t.Fatalf("SendPrompt(replay) = %+v, %v, want the original turn", replay, err)
+		}
+		_, err = h.manager.SendPrompt(ctx, source.ID, SendPromptOpts{
+			Message: "Another message", MessageID: "after-switch", IdempotencyKey: "idem-after-switch",
+			Origin: &acp.PromptOriginMeta{
+				Kind: "session", SessionID: replacement.Child.ID, WorkspaceID: h.workspaceID, Hop: 1,
+			},
+		})
+		if replaced, ok := errors.AsType[*store.SessionReplacedError](
+			err,
+		); !ok ||
+			replaced.SuccessorID != replacement.Child.ID {
+			t.Fatalf("SendPrompt(new message) error = %v, want successor %s", err, replacement.Child.ID)
+		}
+	})
+
+	// Invariant: changing Later membership follows the visible parent and never releases work through a frozen root.
+	// Owner: daemon Later lifecycle. Suite: TestManagerLaterLifecycle.
+	t.Run("Should park the carried worker only through the current session", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		worker := createSession(t, h.harness)
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, worker.ID, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, worker.ID); err != nil {
+			t.Fatal(err)
+		}
+		opts := h.continueOpts(source, "later-replacement")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", replacement, err)
+		}
+		if _, err := h.manager.Resume(ctx, worker.ID); err != nil {
+			t.Fatal(err)
+		}
+		releaser := &recordingLaterReleaser{}
+		h.manager.SetLaterProcessReleaser(releaser)
+		request := LaterRequest{Reason: "Waiting"}
+		_, err = h.manager.MoveToLater(ctx, h.workspaceID, source.ID, request)
+		if replaced, ok := errors.AsType[*store.SessionReplacedError](
+			err,
+		); !ok ||
+			replaced.SuccessorID != replacement.Child.ID {
+			t.Fatalf("MoveToLater(predecessor) error = %v", err)
+		}
+		status, err := h.manager.Status(ctx, worker.ID)
+		if err != nil || status.State != StateActive || status.Later != nil || len(releaser.terminatedIDs()) != 0 {
+			t.Fatalf("worker changed after predecessor refusal: %+v, %v", status, err)
+		}
+		if _, err := h.manager.MoveToLater(ctx, h.workspaceID, replacement.Child.ID, request); err != nil {
+			t.Fatal(err)
+		}
+		status, err = h.manager.Status(ctx, worker.ID)
+		if err != nil || status.State != StateStopped || status.Later == nil {
+			t.Fatalf("worker not parked through successor: %+v, %v", status, err)
+		}
+	})
+
+	// Invariant: a canceled Later move releases family locks while an admitted spawn is still pending.
+	// Owner: daemon Later lifecycle. Suite: TestManagerLaterLifecycle.
+	t.Run("Should release family locks when Later is canceled during a spawn", func(t *testing.T) {
+		t.Parallel()
+		h, _ := newMentionHarness(t)
+		parent := createSession(t, h)
+		releaser := &recordingLaterReleaser{}
+		h.manager.SetLaterProcessReleaser(releaser)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+
+		h.manager.spawnMu.Lock()
+		done := make(chan error, 1)
+		var workers sync.WaitGroup
+		defer func() {
+			h.manager.spawnMu.Unlock()
+			workers.Wait()
+		}()
+		workers.Go(func() {
+			_, err := h.manager.MoveToLater(ctx, h.workspaceID, parent.ID, LaterRequest{})
+			done <- err
+		})
+		waitForCondition(t, "Later releasing the parent", func() bool {
+			return slices.Equal(releaser.terminatedIDs(), []string{parent.ID})
+		})
+		_, unlock, err := h.manager.lockConversationOperation(ctx, parent.ID)
+		if err != nil {
+			t.Fatalf("parent lock remained held during the spawn wait: %v", err)
+		}
+		unlock()
+		if err := ctx.Err(); err != nil {
+			t.Fatalf("spawn wait held the parent lock until the request deadline: %v", err)
+		}
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("MoveToLater() = %v, want cancellation", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("MoveToLater waited for the spawn after cancellation")
+		}
+		deleteCtx, cancelDelete := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancelDelete()
+		if err := h.manager.Delete(deleteCtx, parent.ID); err != nil {
+			t.Fatalf("Delete() after canceled Later move = %v", err)
+		}
+	})
+
 	t.Run("Should park a session tree and return it at its return time", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, type ReactNode } from "react";
 
 import { useProfiles } from "@/systems/profiles";
 
+import { sessionDeriveWorkspaceId } from "../adapters/session-workspace-path";
 import { SessionDeriveContext } from "../contexts/session-derive-context-value";
 import { SessionForkContext } from "../contexts/session-fork-context-value";
 import { SessionMenuSourceContext } from "../contexts/session-menu-source-context-value";
@@ -27,6 +28,7 @@ import { SessionProfileMoveDialog } from "./session-profile-move-dialog";
 
 export interface SessionDeriveHostProps extends SessionDerivePlacementHandlers {
   host: SessionDeriveHostState;
+  openReplacement?: (child: SessionPayload, source: SessionPayload) => void;
   /**
    * The window shows this session and has focus: the palette's "New session with same setup"
    * reaches it. Absent where the host is not a focused session window.
@@ -46,6 +48,7 @@ export interface SessionDeriveHostProps extends SessionDerivePlacementHandlers {
 export function SessionDeriveHost({
   host,
   openInNewWindow,
+  openReplacement,
   openInThisWindow,
   paletteSession,
   children,
@@ -53,7 +56,7 @@ export function SessionDeriveHost({
   const sameSetup = useSessionSameSetup();
   const { target } = host;
   const placement = { openInNewWindow, openInThisWindow };
-  const workspaceId = target?.source.workspace_id?.trim() || host.workspaceId;
+  const workspaceId = sessionDeriveWorkspaceId(target?.source, host.workspaceId);
   const profiles = useProfiles();
   const targets: SessionProfileMoveTarget[] = [];
   for (const profile of profiles.data ?? []) {
@@ -69,6 +72,7 @@ export function SessionDeriveHost({
       ) : null}
       <SessionDeriveDialogs
         host={host}
+        openReplacement={openReplacement}
         placement={placement}
         profileMove={profileMove}
         workspaceId={workspaceId}
@@ -97,10 +101,12 @@ function SessionDeriveDialogs({
   placement,
   profileMove,
   workspaceId,
+  openReplacement,
   children,
 }: {
   host: SessionDeriveHostState;
   placement: SessionDerivePlacementHandlers;
+  openReplacement?: SessionDeriveHostProps["openReplacement"];
   profileMove: SessionProfileMoveHandle;
   workspaceId: string;
   children?: ReactNode;
@@ -116,7 +122,12 @@ function SessionDeriveDialogs({
               key={target.nonce}
               onOpenChange={host.setOpen}
               open={host.open}
-              placement={placement}
+              placement={{
+                ...placement,
+                ...(openReplacement
+                  ? { openInThisWindow: child => openReplacement(child, target.source) }
+                  : {}),
+              }}
               source={target.source}
               workspaceId={workspaceId}
             />

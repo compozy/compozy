@@ -107,7 +107,13 @@ func (g *TaskRunRepo) bindLeasedRunSessionWithExecutor(
 	if err := requireCurrentRunLease(current, binding.ClaimToken, binding.Now); err != nil {
 		return taskpkg.Run{}, err
 	}
-	affected, err := sqlcgen.New(exec).BindLeasedTaskRunSession(ctx, sqlcgen.BindLeasedTaskRunSessionParams{
+	queries := sqlcgen.New(exec)
+	if current.SessionID != binding.SessionID {
+		if err := guardSessionReplacement(ctx, queries, binding.SessionID, false); err != nil {
+			return taskpkg.Run{}, err
+		}
+	}
+	affected, err := queries.BindLeasedTaskRunSession(ctx, sqlcgen.BindLeasedTaskRunSessionParams{
 		SessionID:      nullableTaskString(binding.SessionID),
 		ID:             binding.RunID,
 		ClaimTokenHash: nullableTaskString(current.ClaimTokenHash),

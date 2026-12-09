@@ -37,6 +37,11 @@ func (m *Manager) Rename(
 	if err != nil {
 		return nil, err
 	}
+	ctx, unlock, err := m.lockConversationOperation(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 
 	if active, ok := m.Get(target); ok {
 		return m.renameActiveSession(ctx, active, workspaceID, normalizedName)
@@ -82,6 +87,10 @@ func (m *Manager) renameActiveSession(
 
 	active.mu.Lock()
 	if err := validateManualSessionRename(workspaceID, active.Type, active.WorkspaceID, active.Lineage); err != nil {
+		active.mu.Unlock()
+		return nil, err
+	}
+	if err := m.refuseReplacedSession(ctx, active.ID, false); err != nil {
 		active.mu.Unlock()
 		return nil, err
 	}
@@ -140,6 +149,9 @@ func (m *Manager) renameInactiveSession(
 		meta.WorkspaceID,
 		meta.Lineage,
 	); err != nil {
+		return nil, err
+	}
+	if err := m.refuseReplacedSession(ctx, target, false); err != nil {
 		return nil, err
 	}
 	info := m.sessionInfoFromMeta(ctx, &meta)

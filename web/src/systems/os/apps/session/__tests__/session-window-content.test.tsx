@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   alwaysOnMain: false,
   forkMutation: { isPending: false, mutate: vi.fn() },
   selectSession: vi.fn(),
+  openOrigin: vi.fn(),
   sessionThreadProps: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -73,14 +74,22 @@ vi.mock("../use-session-window-controller", async () => {
     await import("@/systems/session/hooks/use-session-inspector-state");
   const { deriveSessionContext } = await import("@/systems/session/lib/session-context");
   const { sessionContextFixture } = await import("@/systems/session/mocks/context-fixtures");
+  const { sessionSuccessorId } = await import("@/systems/session/lib/session-superseded");
   return {
-    useSessionWindowController: ({ sessionId }: { sessionId: string }) => ({
+    useSessionWindowController: ({
+      sessionId,
+      session,
+    }: {
+      sessionId: string;
+      session: SessionPayload;
+    }) => ({
       alwaysOnMain: mocks.alwaysOnMain,
       alwaysOnMainKnown: true,
       clearDialog: { open: false },
       commandCatalog: [],
       commandCatalogStatus: "ready",
       controls: mocks.controls,
+      successorId: sessionSuccessorId(session, []),
       // The production per-session inspector preference the composer's context control toggles.
       inspector: useSessionInspectorState(sessionId),
       review: { open: false },
@@ -90,6 +99,8 @@ vi.mock("../use-session-window-controller", async () => {
       inspectorUsage: null,
       refreshCommandCatalog: vi.fn(),
       promptRuntimeSnapshot: null,
+      remoteOfflineComputerName: null,
+      remoteEntitlementPausedComputerName: null,
       sidebar: {
         collapsedThreadIds: [],
         subagentThreadIds: [],
@@ -116,7 +127,7 @@ vi.mock("../use-session-window-derive", () => ({
     openInNewWindow: vi.fn(),
     origin: null,
     originContext: null,
-    onOpenOriginSource: vi.fn(),
+    onOpenOriginSource: mocks.openOrigin,
   }),
 }));
 
@@ -270,6 +281,7 @@ function renderUnverifiedStop() {
 describe("SessionWindowContent", () => {
   beforeEach(() => {
     mocks.cancelPrompt.mockReset();
+    mocks.controls.canPrompt = false;
     mocks.controls.canRetryStop = true;
     mocks.controls.handleCancelPrompt = mocks.cancelPrompt;
     mocks.controls.handleStop.mockReset();
@@ -279,6 +291,7 @@ describe("SessionWindowContent", () => {
     mocks.alwaysOnMain = false;
     mocks.forkMutation.isPending = false;
     mocks.forkMutation.mutate.mockReset();
+    mocks.openOrigin.mockReset();
     mocks.selectSession.mockReset();
     mocks.sessionThreadProps.mockReset();
     mocks.toastError.mockReset();
@@ -459,6 +472,28 @@ describe("SessionWindowContent", () => {
     );
     await waitFor(() => expect(mocks.sessionThreadProps).toHaveBeenCalled());
     expect(screen.queryByTestId("session-rail-layout")).toBeNull();
+  });
+
+  // Invariant: history is read-only while its successor exists and becomes writable on restore.
+  // Owner: session-window composition. Suite: SessionWindowContent.
+  it("Should offer the current session and remove the read-only state after restoration", async () => {
+    mocks.controls.canPrompt = true;
+    const replaced = { ...quietSession, replaced_by_session_id: "sess-successor" };
+    const { rerender } = render(renderContent(replaced));
+    const openCurrent = await screen.findByRole("button", { name: "Open the current one" });
+    expect(mocks.sessionThreadProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ readOnly: true, canPrompt: false })
+    );
+    fireEvent.click(openCurrent);
+    expect(mocks.openOrigin).toHaveBeenCalledWith("sess-successor");
+
+    rerender(renderContent(quietSession));
+    await waitFor(() =>
+      expect(mocks.sessionThreadProps).toHaveBeenLastCalledWith(
+        expect.objectContaining({ readOnly: false, canPrompt: true })
+      )
+    );
+    expect(screen.queryByRole("button", { name: "Open the current one" })).not.toBeInTheDocument();
   });
 
   it("Should drop the message trail and context meter only for an always-on main (#1303)", async () => {
