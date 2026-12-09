@@ -23,6 +23,7 @@ type hostAPISessionManagerAdapter struct {
 
 	archive          core.SessionArchiveManager
 	runtimeSelection core.SessionRuntimeSelectionManager
+	conversationsDay core.SessionConversationsDayManager
 }
 
 type hostAPISessionAcceptance struct {
@@ -38,6 +39,7 @@ var (
 	_ hostAPIPromptOptsSessionManager           = (*hostAPISessionManagerAdapter)(nil)
 	_ core.SessionArchiveManager                = (*hostAPISessionManagerAdapter)(nil)
 	_ core.SessionRuntimeSelectionManager       = (*hostAPISessionManagerAdapter)(nil)
+	_ core.SessionConversationsDayManager       = (*hostAPISessionManagerAdapter)(nil)
 	_ core.SessionAcceptanceManager             = (*hostAPIAcceptanceSessionManagerAdapter)(nil)
 	_ core.SessionWorktreeForkAcceptanceManager = (*hostAPIAcceptanceSessionManagerAdapter)(nil)
 )
@@ -49,6 +51,9 @@ func newHostAPISessionManagerAdapter(sessions SessionManager) SessionManager {
 	}
 	if runtimeSelection, ok := sessions.(core.SessionRuntimeSelectionManager); ok {
 		adapter.runtimeSelection = runtimeSelection
+	}
+	if conversationsDay, ok := sessions.(core.SessionConversationsDayManager); ok {
+		adapter.conversationsDay = conversationsDay
 	}
 	acceptance, supportsAcceptance := sessions.(core.SessionAcceptanceManager)
 	acceptanceAdapter := hostAPISessionAcceptance{acceptance: acceptance}
@@ -117,6 +122,22 @@ func (a hostAPISessionManagerAdapter) ClearRuntimeSelection(
 		return nil, errors.New("daemon: session manager does not support runtime selection")
 	}
 	return a.runtimeSelection.ClearRuntimeSelection(ctx, id, expectedRevision)
+}
+
+// ConversationsDay answers the daily session digest. The embedded
+// core.SessionManager does not carry the method, so the adapter forwards it
+// explicitly: without it the extension Host API always reports that the
+// conversations day reader is not configured.
+func (a hostAPISessionManagerAdapter) ConversationsDay(
+	ctx context.Context,
+	params session.ConversationsDayParams,
+) (session.ConversationsDayResult, error) {
+	if a.conversationsDay == nil {
+		return session.ConversationsDayResult{}, errors.New(
+			"daemon: session manager does not support the conversations day digest",
+		)
+	}
+	return a.conversationsDay.ConversationsDay(ctx, params)
 }
 
 func (a hostAPISessionAcceptance) CreateAccepted(

@@ -122,6 +122,14 @@ type SessionRuntimeSelectionManager interface {
 	ClearRuntimeSelection(ctx context.Context, id string, expectedRevision int64) (*session.Info, error)
 }
 
+// SessionConversationsDayManager answers the bounded daily session digest.
+type SessionConversationsDayManager interface {
+	ConversationsDay(
+		ctx context.Context,
+		params session.ConversationsDayParams,
+	) (session.ConversationsDayResult, error)
+}
+
 // SessionCatalog exposes daemon-owned session catalog operations that must not
 // create a second live session authority.
 type SessionCatalog interface {
