@@ -7,20 +7,22 @@
  * - Extracts each eligible hook to ../hooks/<hook-file>.ts
  * - Removes extracted hook declarations from the source file
  * - Adds imports (and re-exports when needed) back to the source file
- * - Organizes imports (remove unused) with TypeScript language service
+ * - Removes unused imports with oxlint (write mode)
  * - Runs oxfmt on touched files (write mode)
  *
  * Usage:
  *   node lint-plugins/react-hooks-separation-codemod.mjs
  *   node lint-plugins/react-hooks-separation-codemod.mjs --write
- *   node lint-plugins/react-hooks-separation-codemod.mjs --write --path packages/electron/src/renderer/src/components
+ *   node lint-plugins/react-hooks-separation-codemod.mjs --write --path web/src/components
  *   node lint-plugins/react-hooks-separation-codemod.mjs --write --overwrite
  */
 
 import fs from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 import {
   buildHookFileContent,
@@ -28,7 +30,6 @@ import {
   ensureExportedHookStatement,
   ensureTrailingNewline,
   injectHookImportsAndExports,
-  organizeImports,
   removeRanges,
   toImportPath,
 } from "./react-hooks-separation-text.mjs";
@@ -37,15 +38,18 @@ import {
   hookNameToKebabFile,
   isValidHookLocation,
 } from "./react-hooks-separation-dependencies.mjs";
-import { collectTopLevelMetadata, createSourceFile } from "./react-hooks-separation-ast.mjs";
+import { collectTopLevelMetadata, parseSource } from "./react-hooks-separation-ast.mjs";
 
-const DEFAULT_TARGET = "packages/electron/src/renderer/src";
+const DEFAULT_TARGET = "web/src";
+const IMPORT_FIX_CONFIG = fileURLToPath(
+  new URL("./react-hooks-separation-oxlint.json", import.meta.url)
+);
 
 const EXCLUDED_DIRS = new Set([".git", ".turbo", "build", "coverage", "dist", "node_modules"]);
 
 function transformFile(filePath, options) {
   const originalSource = fs.readFileSync(filePath, "utf8");
-  const sourceFile = createSourceFile(filePath, originalSource);
+  const sourceFile = parseSource(filePath, originalSource);
   const metadata = collectTopLevelMetadata(sourceFile);
   const hasHooks = metadata.hooks.length > 0;
   const hasComponents = metadata.components.length > 0;
@@ -65,7 +69,6 @@ function transformFile(filePath, options) {
   const eligibleHooks = collectEligibleHooks({
     hooks: metadata.hooks,
     importedNames: metadata.importedNames,
-    moduleDeclaredNames: metadata.moduleDeclaredNames,
     moduleDeclarationMap: metadata.moduleDeclarationMap,
     filePath,
     warnings,
@@ -122,15 +125,17 @@ function transformFile(filePath, options) {
       const typeDependencyStatements = analysis.typeDependencies
         .map(dependencyName => metadata.moduleDeclarationMap.get(dependencyName))
         .filter(Boolean)
-        .sort((left, right) => left.statement.getStart() - right.statement.getStart())
-        .map(dependencyEntry => dependencyEntry.statement.getText(sourceFile));
+        .sort((left, right) => left.statement.start - right.statement.start)
+        .map(({ statement }) => originalSource.slice(statement.start, statement.end));
 
       const hookSource = buildHookFileContent({
         hookFilePath,
+        componentFilePath: filePath,
+        sourceText: originalSource,
         importStatements: metadata.importStatements,
         hookStatementText: [
           ...typeDependencyStatements,
-          ensureExportedHookStatement(analysis.hook.statement, sourceFile),
+          ensureExportedHookStatement(analysis.hook.statement, originalSource),
         ].join("\n\n"),
         hookDependencyImports: dependencyImports,
         localValueImports,
@@ -163,12 +168,11 @@ function transformFile(filePath, options) {
     }
 
     const existingHookSource = fs.readFileSync(plannedHook.hookFilePath, "utf8");
-    if (existingHookSource === plannedHook.hookSource) {
-      hooksToExtract.push(plannedHook);
-      continue;
-    }
-
-    if (options.overwrite) {
+    if (
+      options.overwrite ||
+      existingHookSource === plannedHook.hookSource ||
+      existingHookSource === cleanCandidateHook(plannedHook)
+    ) {
       hooksToExtract.push(plannedHook);
       continue;
     }
@@ -192,8 +196,8 @@ function transformFile(filePath, options) {
   }
 
   const removalRanges = hooksToExtract.map(hook => ({
-    start: hook.statement.getFullStart(),
-    end: hook.statement.getEnd(),
+    start: hook.fullStart,
+    end: hook.statement.end,
   }));
   const dependencyNamesToExport = new Set();
   for (const hook of hooksToExtract) {
@@ -205,7 +209,7 @@ function transformFile(filePath, options) {
   let componentSource = removeRanges(originalSource, removalRanges);
 
   if (dependencyNamesToExport.size > 0) {
-    const nextSourceFile = createSourceFile(filePath, componentSource);
+    const nextSourceFile = parseSource(filePath, componentSource);
     const nextMetadata = collectTopLevelMetadata(nextSourceFile);
     const statementsToExport = [];
     const seenStatements = new Set();
@@ -214,18 +218,16 @@ function transformFile(filePath, options) {
       if (!declarationEntry || declarationEntry.declarationKind !== "value") {
         continue;
       }
-      const statementKey = `${declarationEntry.statement.pos}:${declarationEntry.statement.end}`;
-      if (seenStatements.has(statementKey)) {
+      if (seenStatements.has(declarationEntry.statement)) {
         continue;
       }
-      seenStatements.add(statementKey);
+      seenStatements.add(declarationEntry.statement);
       statementsToExport.push(declarationEntry.statement);
     }
-    componentSource = ensureExportModifiers(componentSource, nextSourceFile, statementsToExport);
+    componentSource = ensureExportModifiers(componentSource, statementsToExport);
   }
 
   componentSource = injectHookImportsAndExports(componentSource, filePath, hooksToExtract);
-  componentSource = organizeImports(filePath, componentSource);
   componentSource = ensureTrailingNewline(componentSource);
 
   const changed = componentSource !== originalSource || hooksToExtract.length > 0;
@@ -323,17 +325,38 @@ function printHelp() {
   console.log(`Default target: ${DEFAULT_TARGET}`);
 }
 
-function runOxfmt(filePaths) {
-  if (filePaths.length === 0) return;
-
-  const sortedFiles = [...new Set(filePaths)].sort((left, right) => left.localeCompare(right));
-  const formatResult = spawnSync("pnpm", ["exec", "oxfmt", ...sortedFiles], {
-    stdio: "inherit",
-    cwd: process.cwd(),
+function runTool(name, args) {
+  const bin = fileURLToPath(new URL(`../node_modules/${name}/bin/${name}`, import.meta.url));
+  const result = spawnSync(process.execPath, [bin, ...args], {
+    encoding: "utf8",
   });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`${name} failed: ${result.stderr || result.stdout || result.signal}`);
+  }
+}
 
-  if (formatResult.status !== 0) {
-    throw new Error("oxfmt failed");
+function removeUnusedImports(filePaths) {
+  runTool("oxlint", [
+    "--config",
+    IMPORT_FIX_CONFIG,
+    "--disable-nested-config",
+    "--no-ignore",
+    "--fix",
+    ...filePaths,
+  ]);
+}
+
+function cleanCandidateHook({ hookFilePath, hookSource }) {
+  // Compare an existing destination with the cleaned candidate before permitting a write.
+  const directory = fs.mkdtempSync(path.join(tmpdir(), "compozy-hook-"));
+  try {
+    const candidate = path.join(directory, path.basename(hookFilePath));
+    fs.writeFileSync(candidate, hookSource, "utf8");
+    removeUnusedImports([candidate]);
+    return fs.readFileSync(candidate, "utf8");
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 }
 
@@ -400,8 +423,10 @@ function main() {
     console.warn(warning);
   }
 
-  if (options.write && options.runOxfmt && touchedFiles.size > 0) {
-    runOxfmt([...touchedFiles]);
+  if (touchedFiles.size > 0) {
+    const filesToClean = [...touchedFiles].sort((left, right) => left.localeCompare(right));
+    removeUnusedImports(filesToClean);
+    if (options.runOxfmt) runTool("oxfmt", filesToClean);
   }
 
   if (options.write) {

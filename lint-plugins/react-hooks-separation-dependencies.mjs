@@ -1,15 +1,4 @@
-import {
-  collectDeclaredNames,
-  collectReferencedIdentifiers,
-} from "./react-hooks-separation-ast.mjs";
-
-export function isPascalCase(name) {
-  return typeof name === "string" && /^[A-Z][a-zA-Z0-9]*$/.test(name);
-}
-
-export function isHookName(name) {
-  return typeof name === "string" && /^use[A-Z]/.test(name);
-}
+import { collectIdentifiers } from "./react-hooks-separation-ast.mjs";
 
 export function hookNameToKebabFile(name) {
   return name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase() + ".ts";
@@ -22,19 +11,18 @@ export function isValidHookLocation(filePath) {
   );
 }
 
-function analyzeLocalDependencies(hookStatement, { importedNames, moduleDeclaredNames }) {
-  const references = collectReferencedIdentifiers(hookStatement);
-  const declaredInsideHook = collectDeclaredNames(hookStatement);
+function analyzeLocalDependencies(hookStatement, { importedNames, moduleDeclarationMap }) {
+  const { referencedNames, declaredNames } = collectIdentifiers(hookStatement);
 
   const localDependencies = [];
-  for (const identifier of references) {
-    if (declaredInsideHook.has(identifier)) continue;
+  for (const identifier of referencedNames) {
+    if (declaredNames.has(identifier)) continue;
     if (importedNames.has(identifier)) continue;
-    if (!moduleDeclaredNames.has(identifier)) continue;
+    if (!moduleDeclarationMap.has(identifier)) continue;
     localDependencies.push(identifier);
   }
 
-  return [...new Set(localDependencies)];
+  return localDependencies;
 }
 
 function resolveTypeDependencies({ initialTypeDependencies, importedNames, moduleDeclarationMap }) {
@@ -50,11 +38,10 @@ function resolveTypeDependencies({ initialTypeDependencies, importedNames, modul
     if (!declarationEntry || declarationEntry.declarationKind !== "type") continue;
 
     collectedTypeDependencies.add(currentTypeDependency);
-    const declarationReferences = collectReferencedIdentifiers(declarationEntry.statement);
-    const declarationNames = collectDeclaredNames(declarationEntry.statement);
+    const { referencedNames, declaredNames } = collectIdentifiers(declarationEntry.statement);
 
-    for (const referencedName of declarationReferences) {
-      if (declarationNames.has(referencedName)) continue;
+    for (const referencedName of referencedNames) {
+      if (declaredNames.has(referencedName)) continue;
       if (importedNames.has(referencedName)) continue;
 
       const referencedDeclaration = moduleDeclarationMap.get(referencedName);
@@ -80,7 +67,6 @@ function resolveTypeDependencies({ initialTypeDependencies, importedNames, modul
 export function collectEligibleHooks({
   hooks,
   importedNames,
-  moduleDeclaredNames,
   moduleDeclarationMap,
   filePath,
   warnings,
@@ -104,7 +90,7 @@ export function collectEligibleHooks({
 
     const localDependencies = analyzeLocalDependencies(hook.statement, {
       importedNames,
-      moduleDeclaredNames,
+      moduleDeclarationMap,
     });
 
     const hookDependencies = [];
