@@ -2,6 +2,7 @@ package extensionpkg
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
+	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcriptblock"
 )
@@ -22,42 +24,60 @@ import (
 const componentRenderTimeout = 3 * time.Second
 
 var (
-	ErrComponentUnknown       = errors.New("component_unknown")
-	ErrComponentPropsInvalid  = errors.New("component_props_invalid")
-	ErrComponentRenderTimeout = errors.New("component_render_timeout")
+	ErrComponentExtensionInactive = errors.New("component_extension_inactive")
+	ErrComponentUnknown           = errors.New("component_unknown")
+	ErrComponentPropsInvalid      = errors.New("component_props_invalid")
+	ErrComponentRenderTimeout     = errors.New("component_render_timeout")
 )
 
 type ComponentRenderRequest = extensioncontract.ComponentRenderRequest
 type ComponentContext = extensioncontract.ComponentContext
+
+// ComponentRenderSnapshot identifies the running extension that produced a block.
+type ComponentRenderSnapshot struct {
+	Block            transcriptblock.Block
+	ExtensionVersion string
+	Title            string
+	Live             bool
+}
 
 func (m *Manager) RenderComponent(
 	ctx context.Context,
 	key InstanceKey,
 	request ComponentRenderRequest,
 ) (transcriptblock.Block, error) {
-	var block transcriptblock.Block
+	snapshot, err := m.RenderComponentSnapshot(ctx, key, request)
+	return snapshot.Block, err
+}
+
+func (m *Manager) RenderComponentSnapshot(
+	ctx context.Context,
+	key InstanceKey,
+	request ComponentRenderRequest,
+) (ComponentRenderSnapshot, error) {
+	var snapshot ComponentRenderSnapshot
 	if ctx == nil {
-		return block, ErrContextRequired
+		return snapshot, ErrContextRequired
 	}
 	if m == nil {
-		return block, ErrManagerRequired
+		return snapshot, ErrManagerRequired
 	}
 	if len(request.Props) > transcriptblock.MaxPropsSize {
-		return block, fmt.Errorf("%w: /: exceeds 64 KiB", ErrComponentPropsInvalid)
+		return snapshot, fmt.Errorf("%w: /: exceeds 64 KiB", ErrComponentPropsInvalid)
 	}
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(request.Props))
 	props, isObject := value.(map[string]any)
 	if err != nil || !isObject {
-		return block, fmt.Errorf("%w: /: expected object", ErrComponentPropsInvalid)
+		return snapshot, fmt.Errorf("%w: /: expected object", ErrComponentPropsInvalid)
 	}
 
 	callCtx, cancel := context.WithTimeout(ctx, componentRenderTimeout)
 	defer cancel()
-	block, err = m.callComponentRenderer(callCtx, key, request, props)
+	snapshot, err = m.callComponentRenderer(callCtx, key, request, props)
 	if errors.Is(callCtx.Err(), context.DeadlineExceeded) {
-		return transcriptblock.Block{}, fmt.Errorf("%w: %w", ErrComponentRenderTimeout, callCtx.Err())
+		return snapshot, fmt.Errorf("%w: %w", ErrComponentRenderTimeout, callCtx.Err())
 	}
-	return block, err
+	return snapshot, err
 }
 
 func (m *Manager) callComponentRenderer(
@@ -65,51 +85,61 @@ func (m *Manager) callComponentRenderer(
 	key InstanceKey,
 	request ComponentRenderRequest,
 	props map[string]any,
-) (transcriptblock.Block, error) {
-	var block transcriptblock.Block
+) (ComponentRenderSnapshot, error) {
+	var snapshot ComponentRenderSnapshot
+	if m.registry != nil {
+		enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, cmp.Or(key.ProfileID, store.DefaultProfileID))
+		if err != nil {
+			return snapshot, err
+		}
+		if !enabled {
+			return snapshot, ErrComponentExtensionInactive
+		}
+	}
 	runtimeKey, err := m.ensureProfileRuntime(ctx, key)
 	if err != nil {
-		return block, err
+		return snapshot, err
 	}
 	release, err := m.viewCallGates.acquire(ctx, runtimeKey)
 	if err != nil {
-		return block, err
+		return snapshot, err
 	}
 	defer release()
 
 	const method = extensionprotocol.ExtensionServiceMethodComponentRender
 	process, name, err := m.extensionServiceProcessForRuntime(runtimeKey, method)
 	if err != nil {
-		return block, err
+		return snapshot, err
 	}
-	schema, err := m.transcriptComponentSchema(runtimeKey, process, request.Component)
+	component, version, err := m.transcriptComponentForProcess(runtimeKey, process, request.Component)
 	if err != nil {
-		return block, err
+		return snapshot, err
 	}
-	compiled, err := compileTranscriptPropsSchema(schema)
+	snapshot.ExtensionVersion, snapshot.Title, snapshot.Live = version, component.Title, component.Live
+	compiled, err := compileTranscriptPropsSchema(component.PropsSchema)
 	if err != nil {
-		return block, fmt.Errorf("%w: %w", ErrComponentPropsInvalid, err)
+		return snapshot, fmt.Errorf("%w: %w", ErrComponentPropsInvalid, err)
 	}
 	if err := compiled.Validate(props); err != nil {
-		return block, formatComponentPropsError(err)
+		return snapshot, formatComponentPropsError(err)
 	}
 
 	var response struct {
 		Block json.RawMessage `json:"block"`
 	}
 	if err := process.Call(ctx, string(method), request, &response); err != nil {
-		return block, fmt.Errorf("extension: render component via %q: %w", name, err)
+		return snapshot, fmt.Errorf("extension: render component via %q: %w", name, err)
 	}
-	block, err = transcriptblock.Decode(response.Block, transcriptblock.Options{})
-	block.Footer = ""
-	return block, err
+	snapshot.Block, err = transcriptblock.Decode(response.Block, transcriptblock.Options{})
+	snapshot.Block.Footer = ""
+	return snapshot, err
 }
 
-func (m *Manager) transcriptComponentSchema(
+func (m *Manager) transcriptComponentForProcess(
 	key InstanceKey,
 	process processHandle,
 	id string,
-) (json.RawMessage, error) {
+) (extensioncontract.TranscriptComponent, string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	extension := m.instanceLocked(key)
@@ -121,16 +151,16 @@ func (m *Manager) transcriptComponentSchema(
 			extension.initialize.AcceptedCapabilities.Provides,
 			extensionprotocol.CapabilityProvideTranscriptComponentProvider,
 		) {
-		return nil, toolspkg.ErrToolUnavailable
+		return extensioncontract.TranscriptComponent{}, "", toolspkg.ErrToolUnavailable
 	}
 	if extension.manifest != nil && extension.manifest.Resources.Transcript != nil {
 		for _, component := range extension.manifest.Resources.Transcript.Components {
 			if component.ID == id {
-				return component.PropsSchema, nil
+				return component, extension.manifest.Version, nil
 			}
 		}
 	}
-	return nil, fmt.Errorf("%w: %q", ErrComponentUnknown, id)
+	return extensioncontract.TranscriptComponent{}, "", fmt.Errorf("%w: %q", ErrComponentUnknown, id)
 }
 
 func compileTranscriptPropsSchema(schema json.RawMessage) (*jsonschema.Schema, error) {

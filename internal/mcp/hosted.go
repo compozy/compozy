@@ -53,6 +53,8 @@ type HostedProjectionGeneration func(context.Context, tools.Scope) (generation s
 
 // HostedConfig configures hosted MCP launch and bind validation.
 type HostedConfig struct {
+	ComponentRenderer    ComponentRenderer
+	ActiveTurnID         func(context.Context, string, string, int64) string
 	Enabled              bool
 	BindNonceTTL         time.Duration
 	ExpectedBinary       string
@@ -74,7 +76,9 @@ type HostedConfig struct {
 
 // HostedService owns session-scoped hosted MCP launch and bind lifecycle.
 type HostedService struct {
-	mu sync.Mutex
+	componentRenderer ComponentRenderer
+	activeTurnID      func(context.Context, string, string, int64) string
+	mu                sync.Mutex
 
 	enabled              bool
 	bindNonceTTL         time.Duration
@@ -142,6 +146,8 @@ type HostedCallRequest struct {
 
 // HostedCallResponse carries the canonical registry result envelope.
 type HostedCallResponse struct {
+	afterResponse func()
+
 	Result            tools.ToolResult `json:"result"`
 	DiscoveredToolIDs []tools.ToolID   `json:"discovered_tool_ids,omitempty"`
 }
@@ -224,6 +230,8 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		return nil, fmt.Errorf("mcp: normalize hosted MCP binary: %w", err)
 	}
 	return &HostedService{
+		componentRenderer:    cfg.ComponentRenderer,
+		activeTurnID:         cfg.ActiveTurnID,
 		enabled:              cfg.Enabled,
 		bindNonceTTL:         ttl,
 		expectedBinary:       expected,

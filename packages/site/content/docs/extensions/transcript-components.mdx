@@ -107,6 +107,21 @@ err := ext.Component("issue_card", func(_ context.Context, req compozy.Component
 })
 ```
 
+## Persisted tool results
+
+A successful hosted call to a bound extension tool returns its usual result to the agent.
+CompozyOS then passes the structured result to the component renderer. When the tool returns
+only text, the renderer receives an empty object. Unbound tools and tool errors keep their
+ordinary transcript rows.
+
+The session transcript retains the validated snapshot after the extension updates, is disabled,
+or is removed. When the provider forwards the ACP tool call ID, the component belongs to that tool
+row. Otherwise, it appears as a standalone component in the turn where the call began.
+
+The renderer has three seconds to respond. If rendering fails or the daemon stops midway,
+the transcript retains the tool result and displays a render error. The daemon makes one render
+attempt per call.
+
 ## Built-in nodes
 
 A v1 block has a `block: "v1"` field and a `root` node. Each node has a `type` and

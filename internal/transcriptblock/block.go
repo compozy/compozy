@@ -9,7 +9,7 @@ import (
 const (
 	Version      = "v1"
 	MaxPropsSize = 64 << 10
-	maxBlockSize = 256 << 10
+	MaxBlockSize = 256 << 10
 	maxNodes     = 500
 	maxDepth     = 8
 	InvalidCode  = "component_block_invalid"

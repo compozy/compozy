@@ -41,7 +41,7 @@ type EventQuery = store.EventQuery
 const SessionDatabaseName = store.SessionDatabaseName
 
 const testSessionDBWorkspaceID = "ws-sessiondb-test"
-const testSessionMigrationHead = 12
+const testSessionMigrationHead = 13
 
 const testSessionDBOwnerTableDDL = `CREATE TABLE session_db_owner (
 	singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -1518,6 +1518,7 @@ func TestSessionDBRecordPersistedBatchCoalescesPromptChunks(t *testing.T) {
 
 func TestOpenSessionDBAppliesBaselineAndRepeatedBootIsIdempotent(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve projected parts when upgrading session schema 12 [IT-015]", testComponentMigration)
 
 	t.Run("Should validate and normalize the complete owner before creating files", func(t *testing.T) {
 		t.Parallel()
@@ -2411,6 +2412,8 @@ func readInlineTranscriptFixture(t *testing.T, db *sql.DB) transcript.Page {
 }
 
 func TestSessionDBTranscriptProjection(t *testing.T) {
+	t.Run("Should append tool components without resetting the active entry [IT-029]", testComponentProjection)
+
 	t.Run("Should preserve an entry at the cut across a late tool update", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

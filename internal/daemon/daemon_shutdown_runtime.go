@@ -122,6 +122,9 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.resourceReconcile != nil {
 		appendWrappedError(errs, "daemon: close resource reconcile driver", targets.resourceReconcile.Close(ctx))
 	}
+	if targets.transcriptComponents != nil {
+		appendWrappedError(errs, "daemon: drain component renders", targets.transcriptComponents.Shutdown(ctx))
+	}
 	if targets.extensions != nil {
 		appendWrappedError(errs, "daemon: stop extensions", targets.extensions.Stop(ctx))
 	}

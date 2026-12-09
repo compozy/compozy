@@ -200,6 +200,7 @@ func Boundaries(ctx context.Context) error {
 		{"internal/computers", "internal/store/globaldb"},
 		{"internal/remotehost", "internal/computers"},
 		{"internal/store/globaldb", "internal/computers"},
+		{"internal/mcp", "internal/components"},
 	}
 	for _, rule := range prefixForbidden {
 		importerDir := rule.importer

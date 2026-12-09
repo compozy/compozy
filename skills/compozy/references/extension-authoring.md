@@ -242,6 +242,11 @@ with props that satisfy the component's schema. Describe raises the compatibilit
 0.9.0 for transcript declarations. Live components additionally require `view.provider` and
 a TypeScript extension.
 
+After a bound hosted tool succeeds, CompozyOS passes its structured result to the renderer.
+A text-only result supplies `{}`. Rendering has a three-second limit. The session retains the
+validated snapshot, or a render error, when the extension updates or is no longer available.
+The tool response follows the ordinary hosted call path.
+
 ## Command Palette Contributions
 
 Set `resources.cmd_palette` in the SDK definition to add commands, default shortcut suggestions, and

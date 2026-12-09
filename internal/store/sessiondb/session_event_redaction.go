@@ -2,6 +2,7 @@ package sessiondb
 
 import (
 	"github.com/compozy/compozy/internal/redact"
+	"slices"
 )
 
 var persistedEventContentFields = []string{
@@ -12,6 +13,10 @@ var persistedEventContentFields = []string{
 }
 
 var persistedEventContentFieldSet = redact.NewJSONFieldSet(persistedEventContentFields)
+
+var componentEventContentFields = redact.NewJSONFieldSet(
+	append(slices.Clone(persistedEventContentFields), "props", "input", "url"),
+)
 
 const sessionEventPayloadTitleKey = "title"
 

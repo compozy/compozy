@@ -1,0 +1,75 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb"
+)
+
+type componentClaimReader interface {
+	HasOrphanedComponentBlocks(context.Context, string) (bool, error)
+}
+
+type componentRecorder interface {
+	ClaimComponent(context.Context, store.ComponentRecord) (store.ComponentRecord, bool, error)
+	FinalizeComponent(context.Context, store.ComponentRecord) (store.SessionEvent, error)
+}
+
+// WithComponentLifetimeID enables recovery of snapshots interrupted by a previous daemon.
+func WithComponentLifetimeID(id string) Option {
+	return func(m *Manager) {
+		if id == "" {
+			return
+		}
+		m.componentLifetimeID = id
+		m.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+			return sessiondb.OpenSessionDBWithComponentRecovery(ctx, owner, path, id)
+		}
+	}
+}
+
+func (m *Manager) ClaimComponent(
+	ctx context.Context, sessionID string, record store.ComponentRecord,
+) (claimed store.ComponentRecord, inserted bool, err error) {
+	err = m.withComponentRecorder(ctx, sessionID, func(recorder componentRecorder) error {
+		var claimErr error
+		claimed, inserted, claimErr = recorder.ClaimComponent(ctx, record)
+		return claimErr
+	})
+	return claimed, inserted, err
+}
+
+func (m *Manager) FinalizeComponent(ctx context.Context, sessionID string, record store.ComponentRecord) error {
+	return m.withComponentRecorder(ctx, sessionID, func(recorder componentRecorder) error {
+		event, err := recorder.FinalizeComponent(ctx, record)
+		if err == nil {
+			m.publishSessionEventByID(ctx, sessionID, event)
+		}
+		return err
+	})
+}
+
+func (m *Manager) withComponentRecorder(
+	ctx context.Context, sessionID string, write func(componentRecorder) error,
+) error {
+	for attempt := range 2 {
+		recorder, cleanup, err := m.openMutationRecorder(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		components, ok := recorder.(componentRecorder)
+		if !ok {
+			return errors.Join(fmt.Errorf("session: recorder %T cannot store component blocks", recorder), cleanup())
+		}
+		err = write(components)
+		result := errors.Join(err, cleanup())
+		if attempt == 0 && errors.Is(err, store.ErrClosed) {
+			continue
+		}
+		return result
+	}
+	return store.ErrClosed
+}

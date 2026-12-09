@@ -295,6 +295,7 @@ type Manager struct {
 	readSessionMeta              sessionMetaReader
 	settledStatus                settledStoredStatus
 	openStore                    StoreOpener
+	componentLifetimeID          string
 	openQueryStore               QueryStoreOpener
 	queryStoreExplicit           bool
 	queryStoreRuntime            *queryStoreRuntime

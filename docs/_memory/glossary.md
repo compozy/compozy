@@ -151,6 +151,12 @@ An extension declaration under `resources.transcript.components` with full ID
 One rendered instance of a transcript component. CompozyOS persists the validated v1 block as
 a snapshot in the owning session transcript.
 
+### Tool-bound component
+
+A transcript component selected by a tool's `result_component` declaration. Its props come from the
+successful hosted tool call's structured result. The snapshot belongs to the tool's transcript row
+or appears as a standalone row in its turn when the call ID is absent.
+
 ### Built-in components
 
 The closed set of nodes that CompozyOS draws in a component block, including cards, tables,

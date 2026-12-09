@@ -27,7 +27,7 @@ func Validate(block Block, options Options) (Block, error) {
 	if err := checkTree(block.Root, 1, new(0)); err != nil {
 		return Block{}, err
 	}
-	if data, err := jsonwire.Marshal(block); err == nil && len(data) > maxBlockSize {
+	if data, err := jsonwire.Marshal(block); err == nil && len(data) > MaxBlockSize {
 		return Block{}, invalid("/root", "exceeds 256 KiB")
 	}
 	state := validation{options: options, actions: make(map[string]struct{})}
@@ -40,7 +40,7 @@ func Validate(block Block, options Options) (Block, error) {
 	if err != nil {
 		return Block{}, invalid("/root", err.Error())
 	}
-	if len(data) > maxBlockSize {
+	if len(data) > MaxBlockSize {
 		return Block{}, invalid("/root", "exceeds 256 KiB")
 	}
 	return block, nil
@@ -48,7 +48,7 @@ func Validate(block Block, options Options) (Block, error) {
 
 // Decode rejects undeclared envelope fields before normalizing a wire block.
 func Decode(data json.RawMessage, options Options) (Block, error) {
-	if len(data) > maxBlockSize {
+	if len(data) > MaxBlockSize {
 		return Block{}, invalid("/root", "exceeds 256 KiB")
 	}
 	var block Block

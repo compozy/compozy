@@ -26,6 +26,7 @@ type transcriptWritePlan struct {
 	entries      []preparedTranscriptEntry
 	toolRoutes   map[string]string
 	existing     bool
+	component    *sqlcgen.FinalizeComponentBlockParams
 }
 
 type preparedTranscriptEntry struct {
@@ -36,6 +37,12 @@ type preparedTranscriptEntry struct {
 func (s *SessionDB) writeProjectedEvents(
 	ctx context.Context, events []store.SessionEvent, ifAbsent bool,
 ) ([]store.SessionEvent, bool, error) {
+	return s.writeProjectedEventsWithComponent(ctx, events, ifAbsent, nil)
+}
+
+func (s *SessionDB) writeProjectedEventsWithComponent(
+	ctx context.Context, events []store.SessionEvent, ifAbsent bool, component *sqlcgen.FinalizeComponentBlockParams,
+) ([]store.SessionEvent, bool, error) {
 	for ctx.Err() == nil {
 		s.transcriptFolds.begin()
 		plan, err := s.prepareTranscriptWrite(ctx, events, ifAbsent)
@@ -43,6 +50,7 @@ func (s *SessionDB) writeProjectedEvents(
 			return plan.events, false, nil
 		}
 		if err == nil {
+			plan.component = component
 			err = s.commitTranscriptWrite(ctx, plan)
 		}
 		if err == nil {
@@ -217,8 +225,8 @@ func (s *SessionDB) prepareAssignedEntry(
 	ctx context.Context, db projectionDB, generation int64, nextSequence int64,
 	identity transcript.EntryIdentity, added []store.SessionEvent, addedDecoded []*transcript.DecodedEvent,
 ) (preparedTranscriptEntry, error) {
-	if identity.Kind == transcript.EntryKindAssistant {
-		entry, count, parts, err := s.prepareAssistantEntry(
+	if identity.Kind == transcript.EntryKindAssistant || identity.Kind == transcript.EntryKindComponent {
+		entry, count, parts, err := s.prepareFoldedEntry(
 			ctx, db, generation, nextSequence, identity, added, addedDecoded,
 		)
 		if err != nil {
@@ -257,12 +265,21 @@ func (s *SessionDB) commitTranscriptWrite(ctx context.Context, plan transcriptWr
 			if state != plan.before || next != plan.nextSequence {
 				return errTranscriptChanged
 			}
+			queries := sqlcgen.New(tx)
+			if plan.component != nil {
+				updated, err := queries.FinalizeComponentBlock(ctx, *plan.component)
+				if err != nil {
+					return fmt.Errorf("store: finalize component block: %w", err)
+				}
+				if updated == 0 {
+					return store.ErrComponentClaimLost
+				}
+			}
 			for i, event := range plan.events {
 				if err := insertSessionEvent(ctx, tx, event, plan.entryKeys[i]); err != nil {
 					return err
 				}
 			}
-			queries := sqlcgen.New(tx)
 			for _, entry := range plan.entries {
 				if err := queries.UpsertTranscriptEntry(ctx, entry.row); err != nil {
 					return fmt.Errorf("store: upsert prepared transcript entry %q: %w", entry.row.EntryKey, err)
