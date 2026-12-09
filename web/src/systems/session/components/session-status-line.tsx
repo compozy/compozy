@@ -48,10 +48,12 @@ const MOVE_ACTION: Partial<Record<SessionStatusMove["phase"], string>> = {
 function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
   const action = MOVE_ACTION[move.phase];
   const isReview = move.phase === "review";
+  const hasAction = action !== undefined && move.onAction !== undefined;
   return (
     <span
       className={cn(
-        "inline-flex min-w-0 items-center gap-1.5 rounded-pill px-2 py-0.5 text-eyebrow",
+        "inline-flex h-pill-sm min-w-0 items-center gap-1.5 rounded-pill ps-2 text-eyebrow leading-none",
+        hasAction ? "pe-0.5" : "pe-2",
         isReview ? "bg-attn-tint text-attn" : "bg-info-tint text-fg-2"
       )}
       data-testid="session-status-move"
@@ -69,10 +71,10 @@ function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
       >
         {MOVE_WORDS[move.phase](move.targetName)}
       </span>
-      {action && move.onAction ? (
+      {hasAction ? (
         <Button
           className={cn(
-            "h-5 rounded-pill px-2 text-eyebrow font-medium",
+            "h-pill-xs rounded-pill px-2 text-eyebrow font-medium leading-none",
             isReview
               ? "bg-attn/15 text-attn hover:bg-attn/25"
               : "bg-surface-2 text-fg hover:bg-selected"
@@ -111,6 +113,8 @@ export function SessionStatusLine({
   const waitingOn = sessionWaitingOn(session);
   const signal = sessionBadgeSignal(badge, waitingOn);
   const archived = session.archived_at !== null && !movedTo;
+  // A moved copy is sealed: it has no runtime, so "Moved to {name}" is its whole state (S8).
+  const hasRuntime = !movedTo;
 
   return (
     <span
@@ -121,7 +125,7 @@ export function SessionStatusLine({
       )}
       {...props}
     >
-      {showState ? (
+      {hasRuntime && showState ? (
         <span className="inline-flex shrink-0 items-center gap-1.5">
           <SessionBadgeGlyph badge={badge} data-testid="agent-status-dot" waitingOn={waitingOn} />
           <span
@@ -132,9 +136,10 @@ export function SessionStatusLine({
             {signal.displayLabel}
           </span>
         </span>
-      ) : (
+      ) : null}
+      {hasRuntime && !showState ? (
         <span className="sr-only">Session status: {signal.displayLabel}</span>
-      )}
+      ) : null}
       {origin ? <SessionOriginPill onOpenSource={onOpenOriginSource} origin={origin} /> : null}
       {move ? <SessionStatusMoveWord move={move} /> : null}
       {movedTo ? (
