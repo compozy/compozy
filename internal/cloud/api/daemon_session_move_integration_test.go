@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -1034,9 +1035,7 @@ func pruneMovePrerequisite(t *testing.T, ctx context.Context, dir, oid string) {
 }
 
 func writeMoveFixtureResponse(w http.ResponseWriter, reply *httptest.ResponseRecorder) {
-	for name, values := range reply.Header() {
-		w.Header()[name] = values
-	}
+	maps.Copy(w.Header(), reply.Header())
 	w.WriteHeader(reply.Code)
 	_, _ = w.Write(reply.Body.Bytes())
 }
@@ -1682,10 +1681,8 @@ func assertCommittedMoveReplay(t *testing.T, lab moveDaemonLab, moveID, sessionI
 	sessionPath := "/api/workspaces/" + lab.sourceWorkspace + "/sessions/" + sessionID
 	lab.source.uds(t, http.MethodDelete, sessionPath, nil).expect(t, http.StatusNoContent, "")
 	replayed := lab.target.uds(t, http.MethodPost, fromTarget+"/decide", sessionmove.DecideRequest{
-		PeerRequest: sessionmove.PeerRequest{
-			Protocol:     remoteproto.SessionMoveProtocol,
-			ControllerID: string(lab.targetID),
-		},
+		Protocol:        remoteproto.SessionMoveProtocol,
+		ControllerID:    string(lab.targetID),
 		Decision:        "commit",
 		PreparedReceipt: receipt,
 	})
@@ -1697,11 +1694,9 @@ func assertCommittedMoveReplay(t *testing.T, lab moveDaemonLab, moveID, sessionI
 
 	fromSource := bridgeAPI(lab.targetID, fixtureMovePath+"/peer/"+moveID+"/activate")
 	delivery := sessionmove.DecisionDelivery{
-		PeerRequest: sessionmove.PeerRequest{
-			Protocol:     remoteproto.SessionMoveProtocol,
-			ControllerID: string(lab.sourceID),
-		},
-		Token: source.DecisionToken,
+		Protocol:     remoteproto.SessionMoveProtocol,
+		ControllerID: string(lab.sourceID),
+		Token:        source.DecisionToken,
 	}
 	first := lab.source.uds(t, http.MethodPost, fromSource, delivery)
 	first.expect(t, http.StatusOK, receipt.SessionID)
