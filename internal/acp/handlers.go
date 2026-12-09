@@ -15,11 +15,27 @@ import (
 
 const (
 	sessionUpdateConfigOption = "config_option_update"
+
+	// authStatusUpdateMethod is the agent-to-client ACP notification pushed by
+	// the Claude Code ACP adapter (@agentclientprotocol/claude-agent-acp) when
+	// a session starts. The pinned ACP SDK does not model this method yet.
+	authStatusUpdateMethod = "auth/status_update"
 )
 
 type wireSessionNotification struct {
 	SessionID acpsdk.SessionId `json:"sessionId"`
 	Update    json.RawMessage  `json:"update"`
+}
+
+// ignoredInboundNotificationMethods lists agent-to-client JSON-RPC
+// notifications that the daemon receives but does not act on. Notifications
+// carry no id and expect no response; routing them to the method-not-found
+// default makes the ACP SDK log an ERROR for every frame (compozy/compozy
+// #2173). The method name is logged at debug level through the process logger
+// so unexpected protocol additions stay diagnosable. Unknown methods that
+// carry an id still return -32601.
+var ignoredInboundNotificationMethods = map[string]struct{}{
+	authStatusUpdateMethod: {},
 }
 
 type wireSessionUpdateEnvelope struct {
@@ -108,6 +124,10 @@ func (p *AgentProcess) handleInboundRequest(
 		if err := p.handleSessionUpdate(params); err != nil {
 			return nil, requestError(err)
 		}
+		return nil, nil
+	}
+	if _, ignored := ignoredInboundNotificationMethods[method]; ignored {
+		p.usageLogger().DebugContext(ctx, "acp.inbound_notification_ignored", "method", method)
 		return nil, nil
 	}
 	if reqErr := p.rejectNonBoundSessionCallback(method, params); reqErr != nil {
