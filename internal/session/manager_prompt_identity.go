@@ -74,6 +74,11 @@ func (m *Manager) publishAsyncResumeRunIfCurrent(session *Session, state *prompt
 		session.mu.RUnlock()
 		return ErrAsyncResumeGenerationChanged
 	}
+	// Test coordination point: still holding session.mu RLock, so a runtime
+	// transition cannot commit between the check and the insertion below.
+	if m.asyncResumePublishBarrier != nil {
+		m.asyncResumePublishBarrier()
+	}
 	if m.activePromptRuns == nil {
 		m.activePromptRuns = make(map[string]PromptRunIdentity)
 	}

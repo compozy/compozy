@@ -533,3 +533,68 @@ func TestPublishAsyncResumeRunIfCurrentFencesGeneration(t *testing.T) {
 		t.Fatalf("published run = %q after stale rejection, want run-atomic", identity.RunID)
 	}
 }
+
+// TestPublishAsyncResumeTransitionCannotInterleave deterministically proves a
+// runtime transition cannot commit between the generation check and the run
+// insertion: the publication holds session.mu RLock across both, and the test
+// barrier parks it inside that window. A writer TryLock must fail while parked.
+func TestPublishAsyncResumeTransitionCannotInterleave(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	sess := resumeTestSession(t, h)
+	const generation int64 = 7
+	sess.mu.Lock()
+	sess.RuntimeGeneration = generation
+	sess.mu.Unlock()
+	state := &promptTurnDispatchState{
+		session:    sess,
+		turnID:     "turn-interleave",
+		runID:      "run-interleave",
+		generation: generation,
+	}
+
+	inside := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseBarrier := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseBarrier)
+	h.manager.asyncResumePublishBarrier = func() {
+		close(inside)
+		<-release
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- h.manager.publishAsyncResumeRunIfCurrent(sess, state)
+	}()
+
+	select {
+	case <-inside:
+	case <-time.After(2 * time.Second):
+		t.Fatal("publication barrier was not reached")
+	}
+
+	// The publication is parked between check and insert while holding the
+	// session read lock; an exclusive runtime-transition commit cannot enter.
+	if sess.mu.TryLock() {
+		sess.mu.Unlock()
+		t.Fatal("runtime-transition writer acquired session lock during the publication window")
+	}
+	sess.mu.RLock()
+	current := sess.RuntimeGeneration
+	sess.mu.RUnlock()
+	if current != generation {
+		t.Fatalf("generation changed inside the publication window: got %d want %d", current, generation)
+	}
+
+	releaseBarrier()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("publish after barrier release error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("publication did not finish after barrier release")
+	}
+}
