@@ -331,7 +331,7 @@ func TestManagedCommandDropsInternalHandoffEnv(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd, stdin, stdout, _, _, err := startManagedCommand(LaunchConfig{
+			cmd, stdin, stdout, _, _, err := startManagedCommand(t.Context(), LaunchConfig{
 				Command: "/bin/sh",
 				Args:    []string{"-c", `echo "handoff=${` + handoff + `:-absent} marker=${SUBPROCESS_ENV_MARKER:-}"`},
 				Dir:     t.TempDir(),
