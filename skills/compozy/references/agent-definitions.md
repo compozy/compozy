@@ -88,6 +88,7 @@ or grant-management tool.
 - **Operator-authored only.** Set or raise it through the Web agent editor, HTTP/UDS agent routes
   without agent credentials, or a file edit (there is no CLI flag). Agent-authored writes (`compozy__agent_create`, agent update
   tools, HTTP with agent headers) that set or raise it fail with `403 workspace_access_operator_only`.
+  Omit `workspace_access` from `compozy__agent_create` to use the default workspace access.
   Marketplace and extension definitions cannot ship it: the loader drops the field with diagnostic
   `workspace_access_untrusted_source`. Never ask an agent to grant itself access.
 - **Effective per session.** The daemon resolves `effective_workspace_access` (`""` or

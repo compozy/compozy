@@ -222,6 +222,16 @@ via `compozy__tool_search` against the MCP SDK client. Operator decision (2026-1
 residual risk accepted to ship with automated coverage; live account-backed walkthroughs of steps
 1–4 on real `agy` and `antigravity-acp` remain deferred to a follow-up live verification pass.
 
+## Builtin enum compatibility (#2151)
+
+In an authenticated `agy` session, activate `compozy__agent_create` and `compozy__window_move`
+through tool search. Once the provider consumes the updated tool list, verify that both tools
+remain callable and the turn has no `INVALID_ARGUMENT` about an empty enum member. In a disposable
+workspace, omit `workspace_access` when creating an agent and omit `placement` when moving a
+window out of a split. Confirm default workspace access and a separate tab with a deprecation
+receipt. The builtin descriptor suite checks the declarations in CI. The authenticated provider
+walk is pending.
+
 ## Browser management and selection (E2E-003, deterministic peer)
 
 2026-10-16 Task 04 browser check (no Google account; the `agy` overlay points
