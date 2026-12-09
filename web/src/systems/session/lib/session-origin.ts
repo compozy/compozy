@@ -23,6 +23,7 @@ export interface SessionOriginView {
   dividerSubject: string;
   /** The source is readable on this client; the pill and divider may open it. */
   linkable: boolean;
+  replacement?: boolean;
 }
 
 export function sessionOriginKind(session: SessionPayload): SessionOriginKind | null {
@@ -49,12 +50,14 @@ export function sessionOriginView(
   const parentTitle = parent?.title.trim() ?? "";
   const fallbackSubject = kind === "continue" && originAgent !== "" ? originAgent : parentSessionId;
   const titleSubject = parentTitle || fallbackSubject;
+  const replacement = session.derivation?.replace_source === true;
   return {
     kind,
     parentSessionId,
-    verb: kind === "continue" ? "Continued from" : "Forked from",
+    verb: replacement ? "Switched from" : kind === "continue" ? "Continued from" : "Forked from",
     pillSubject: kind === "continue" && originAgent !== "" ? originAgent : titleSubject,
-    dividerSubject: titleSubject,
+    dividerSubject: replacement ? originAgent || titleSubject : titleSubject,
+    ...(replacement ? { replacement: true } : {}),
     linkable: parent != null,
   };
 }

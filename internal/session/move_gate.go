@@ -83,7 +83,11 @@ func (m *Manager) lockMoveAdmission(ctx context.Context, id string, immediate bo
 			return ctx, func() {}, nil
 		}
 	}
-	_, unlock, err := m.acquireConversationOperation(ctx, moveAdmissionPrefix+id, immediate)
+	acquire := m.lockConversationOperation
+	if immediate {
+		acquire = m.tryLockConversationOperation
+	}
+	_, unlock, err := acquire(ctx, moveAdmissionPrefix+id)
 	if err != nil {
 		return ctx, nil, err
 	}

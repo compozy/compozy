@@ -40,6 +40,7 @@ export interface SessionInheritedView {
   notCopiedLine?: string | null;
   /** The copy holds no entry: every earlier item was left out, so the rows read empty. */
   nothingCopied?: boolean;
+  replacement?: boolean;
 }
 
 type SessionDerivation = NonNullable<SessionPayload["derivation"]>;
@@ -117,11 +118,16 @@ export function sessionInheritedView(
   if (derivation?.kind === "move") return movedInheritedView(session, derivation, workspaceId);
   if (sessionOriginKind(session) === null || !derivation) return null;
   const count = nonNegative(derivation.inherited_message_count);
-  if (count === 0) return null;
+  const replacement = derivation.replace_source === true;
+  if (count === 0 && !replacement) return null;
   return {
     sessionId: session.id,
     workspaceId,
-    label: count === null ? "Earlier conversation" : `Earlier conversation · ${messages(count)}`,
+    label:
+      replacement || count === null
+        ? "Earlier conversation"
+        : `Earlier conversation · ${messages(count)}`,
+    ...(replacement ? { replacement: true } : {}),
     agentLine: agentLine(derivation),
     nativeClone: isNativeClone(derivation),
   };

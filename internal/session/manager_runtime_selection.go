@@ -62,6 +62,14 @@ func (m *Manager) updateRuntimeSelection(
 		return nil, err
 	}
 	defer releaseMove()
+	ctx, unlock, err := m.lockConversationOperation(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if err := m.refuseReplacedSession(ctx, target, false); err != nil {
+		return nil, err
+	}
 	if active, ok := m.Get(target); ok {
 		if selection != nil {
 			meta := active.Meta()

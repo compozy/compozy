@@ -47,6 +47,9 @@ func (m *Manager) ClearConversation(ctx context.Context, id string) (_ *Session,
 		return nil, err
 	}
 	defer unlockConversation()
+	if err := m.refuseReplacedSession(ctx, target, false); err != nil {
+		return nil, err
+	}
 	if m.isPending(target) {
 		return nil, fmt.Errorf("%w: %s", ErrSessionNotActive, target)
 	}

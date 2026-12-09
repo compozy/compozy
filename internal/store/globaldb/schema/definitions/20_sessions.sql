@@ -117,6 +117,11 @@ CREATE TABLE sessions (
 		CHECK ((scope = 'workspace') = (workspace_id <> '')),
 		UNIQUE (workspace_id, id));
 
+CREATE TABLE session_replacements (
+	source_session_id TEXT NOT NULL PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+	child_session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE
+);
+
 -- Immutable usage receipts are intentionally independent of the sessions FK:
 -- quiet instance triage deletes its session after a completed turn, but must
 -- never refund the instance or permit the same turn to be counted again.

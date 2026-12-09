@@ -2230,6 +2230,11 @@ type SessionPromptReplyWatch struct {
 	InterimWait       sql.NullString `json:"interim_wait"`
 }
 
+type SessionReplacement struct {
+	SourceSessionID string `json:"source_session_id"`
+	ChildSessionID  string `json:"child_session_id"`
+}
+
 type SessionSubagent struct {
 	ID                     string         `json:"id"`
 	WorkspaceID            string         `json:"workspace_id"`

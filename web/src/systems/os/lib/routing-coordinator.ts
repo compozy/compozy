@@ -1,7 +1,11 @@
 import { requestSessionComposerFocus } from "@/systems/session";
 
 import { resolveAppDescriptorForPath, SESSION_EMPTY_PATH } from "./app-catalog";
-import { createdSessionHostWindow, landCreatedSession } from "./created-session-window";
+import {
+  type CreatedSessionOpen,
+  createdSessionHostWindow,
+  landCreatedSession,
+} from "./created-session-window";
 import type { OsOpenTarget, OsWindowRoute, WindowManagerOpenOutcome } from "./os-types";
 import { mruWindowInstance } from "./window-instance-lookup";
 import type { OsRouterPort, RoutingManager } from "./routing-coordinator-contract";
@@ -296,16 +300,12 @@ export class RoutingCoordinator {
   }
 
   /** Just-created sessions and notification jumps (#1927): prefer an existing Session window. */
-  async userOpenCreatedSession(
-    target: OsOpenTarget & { instanceKey: string; route: OsWindowRoute }
-  ): Promise<string | null> {
+  async userOpenCreatedSession(target: CreatedSessionOpen): Promise<string | null> {
     requestActivatedComposer(target.app, target.instanceKey);
     return this.landCreatedSessionOpen(target);
   }
 
-  private async landCreatedSessionOpen(
-    target: OsOpenTarget & { instanceKey: string; route: OsWindowRoute }
-  ): Promise<string | null> {
+  private async landCreatedSessionOpen(target: CreatedSessionOpen): Promise<string | null> {
     const host = createdSessionHostWindow(this.manager.getState(), target);
     if (host === null) return this.openWindow(target);
     const intentToken = ++this.nextUserIntentToken;

@@ -12,6 +12,31 @@ import (
 // (workspace_id, idempotency_key); the losing registration writes nothing.
 var ErrSessionDerivationExists = errors.New("store: session derivation receipt already exists")
 
+// ErrSessionNotReplaceable reports a source that cannot take a replacement.
+var ErrSessionNotReplaceable = errors.New("store: source cannot be replaced")
+
+// SessionReplacedError identifies the successor when an operation refuses its predecessor.
+type SessionReplacedError struct {
+	SuccessorID string
+	Delete      bool
+}
+
+func (e *SessionReplacedError) Error() string {
+	if e.Delete {
+		return fmt.Sprintf("Delete the conversation from its current session %s.", e.SuccessorID)
+	}
+	return fmt.Sprintf("This session was replaced by %s.", e.SuccessorID)
+}
+
+// SessionReplacementBlockedError describes work that must settle before replacement.
+type SessionReplacementBlockedError struct {
+	Work string
+}
+
+func (e *SessionReplacementBlockedError) Error() string {
+	return "This session still has pending work."
+}
+
 // Derived-session seed modes and first-prompt states recorded in an outcome.
 const (
 	SessionDerivationSeedReplay     = "replay"
@@ -27,6 +52,7 @@ type SessionDerivationOutcome struct {
 	CodeSource              string `json:"code_source,omitempty"`
 	ForkedFromMoved         bool   `json:"forked_from_moved,omitzero"`
 	UncommittedUnavailable  bool   `json:"uncommitted_unavailable,omitzero"`
+	ReplaceSource           bool   `json:"replace_source,omitempty"`
 	Seed                    string `json:"seed"`
 	NativeState             string `json:"native_state,omitempty"`
 	ACPSessionID            string `json:"acp_session_id,omitempty"`
@@ -104,12 +130,24 @@ func (r SessionDerivationReceipt) Validate() error {
 	return r.Outcome.Validate()
 }
 
+// SessionReplacementEdge identifies a source and its immediate successor.
+type SessionReplacementEdge struct {
+	SourceID string
+	ChildID  string
+}
+
 // SessionDerivationStore persists derive receipts together with the child registration.
 type SessionDerivationStore interface {
-	// RegisterDerivedSession writes the child's catalog row, its creation identity, and
-	// the receipt with its immutable outcome in ONE transaction. A receipt with the same
-	// (workspace_id, idempotency_key) makes the whole transaction fail with
-	// ErrSessionDerivationExists; nothing is written on that path.
+	// SessionReplacement reads the live successor of one replaced session.
+	SessionReplacement(ctx context.Context, sessionID string) (string, error)
+	SessionReplacements(ctx context.Context) (map[string]string, error)
+	SessionReplacementSource(ctx context.Context, childID string) (string, error)
+	PendingReplacementStops(ctx context.Context) ([]SessionReplacementEdge, error)
+	// ReplacementStopEligible checks the edge and any required durable prompt admission.
+	ReplacementStopEligible(ctx context.Context, sourceID, childID string) (bool, error)
+	CurrentSessionReplacement(ctx context.Context, sessionID string) (string, error)
+	// RegisterDerivedSession writes the child, its identity, its receipt, and any
+	// replacement in one transaction. A duplicate key returns ErrSessionDerivationExists.
 	RegisterDerivedSession(
 		ctx context.Context,
 		info *SessionInfo,

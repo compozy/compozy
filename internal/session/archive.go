@@ -107,10 +107,19 @@ func (m *Manager) archiveStoppingLiveMembers(
 		stopped[refusal.member] = true
 		// A member that finalized after the archive attempt is no longer live, so
 		// its missing runtime is not a stop failure; the next attempt decides.
-		if stopErr := m.Stop(ctx, refusal.member); stopErr != nil && !errors.Is(stopErr, ErrSessionNotFound) {
+		guard := &stopGuard{check: m.archiveStopGuard, guardHookPatch: true, tryRecoveredConversation: true}
+		_, stopErr := m.guardedStopWithCauseReceipt(ctx, refusal.member, CauseUserRequested, "", guard, nil)
+		if _, replaced := errors.AsType[*store.SessionReplacedError](stopErr); replaced && refusal.member != sessionID {
+			continue
+		}
+		if stopErr != nil && !errors.Is(stopErr, ErrSessionNotFound) && !errors.Is(stopErr, errStopDeclinedEnded) {
 			return fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, stopErr)
 		}
 	}
+}
+
+func (m *Manager) archiveStopGuard(ctx context.Context, info *Info) error {
+	return m.refuseReplacedSession(ctx, info.ID, false)
 }
 
 // Unarchive restores a session to the default catalog. It waits for a move to
@@ -211,15 +220,15 @@ func (m *Manager) archiveIdleSubagent(
 		return err
 	}
 	guard := &stopGuard{
-		idleOnly: true,
-		check: func(_ context.Context, info *Info) error {
+		idleOnly: true, guardHookPatch: true, tryRecoveredConversation: true,
+		check: func(ctx context.Context, info *Info) error {
 			if !isSubagentLineage(info.Lineage) || info.WorkspaceID != strings.TrimSpace(workspaceID) {
 				return ErrSessionNotFound
 			}
 			if info.State == StateStarting {
 				return store.ErrSubagentArchiveRequiresSettled
 			}
-			return nil
+			return m.archiveStopGuard(ctx, info)
 		},
 	}
 	_, err = m.guardedStopWithCauseReceipt(ctx, sessionID, CauseUserRequested, "", guard, nil)
@@ -273,6 +282,9 @@ func (m *Manager) setSessionArchivedWithResumeGuard(
 		return archiveStore.SetSessionArchived(ctx, workspaceID, sessionID, false)
 	}
 
+	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
+		return store.SessionInfo{}, err
+	}
 	if err := m.guardInstanceMain(ctx, sessionID); err != nil {
 		return store.SessionInfo{}, err
 	}

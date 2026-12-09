@@ -72,13 +72,13 @@ func (m *Manager) prepareDerive(
 	}
 	derivation := &store.SessionDerivation{
 		Kind: spec.kind, SourceSessionID: meta.ID, IdempotencyKey: spec.key,
-		Seed: seed.seed, Native: seed.native, PendingRoute: pendingRoute,
+		ReplaceSource: spec.replaceSource, Seed: seed.seed, Native: seed.native, PendingRoute: pendingRoute,
 		FirstPrompt: firstPrompt, CreatedAt: now, History: deriveHistory(snapshot, imported, spec.kind),
 	}
 	receipt := store.SessionDerivationReceipt{
 		WorkspaceID: spec.workspaceID, ProfileID: profileID, IdempotencyKey: spec.key,
 		RequestFingerprint: spec.fingerprint, SourceSessionID: meta.ID, ChildSessionID: childID,
-		Kind: spec.kind, Outcome: deriveOutcome(imported, outcomePrompt, seed), CreatedAt: now,
+		Kind: spec.kind, Outcome: deriveOutcome(imported, outcomePrompt, seed, spec.replaceSource), CreatedAt: now,
 	}
 	opts := CreateOpts{
 		DesiredSessionID: childID, ProfileID: profileID,
@@ -284,6 +284,7 @@ func deriveOutcome(
 	imported *store.SessionImportedContext,
 	firstPrompt store.SessionFirstPrompt,
 	seed deriveSeedOutcome,
+	replaceSource bool,
 ) store.SessionDerivationOutcome {
 	outcome := store.SessionDerivationOutcome{
 		Seed: seed.seed, NativeForkError: seed.nativeError, OriginMessageID: imported.OriginMessageID,
@@ -293,7 +294,7 @@ func deriveOutcome(
 		ReplayBytes:        imported.Bytes, Truncated: imported.Truncated, OmittedCount: imported.OmittedCount,
 		SourceTurnInProgress: imported.SourceTurnInProgress, SourceEpoch: imported.SourceEpoch,
 		SourceGeneration: imported.SourceGeneration, SourceMaxSequence: imported.SourceMaxSequence,
-		FirstPrompt: firstPrompt.State, FirstAdmissionKey: firstPrompt.AdmissionKey,
+		FirstPrompt: firstPrompt.State, FirstAdmissionKey: firstPrompt.AdmissionKey, ReplaceSource: replaceSource,
 	}
 	if seed.native != nil {
 		outcome.NativeState = seed.native.State

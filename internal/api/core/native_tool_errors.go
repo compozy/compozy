@@ -2,15 +2,16 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
 
-	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -24,6 +25,9 @@ func NativeToolError(id toolspkg.ToolID, err error) error {
 		refusal := toolspkg.NewToolError(toolspkg.ErrorCode(code), id, message, err)
 		refusal.HTTPStatus, refusal.PublicMessage = http.StatusConflict, message
 		return refusal
+	}
+	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
+		return nativeReplacedSessionError(id, err, replaced)
 	}
 	cause := err
 	mapped := toolspkg.NewToolError(toolspkg.ErrorCodeBackendFailed, id, "",
@@ -64,22 +68,59 @@ func NativeToolError(id toolspkg.ToolID, err error) error {
 	if mapped.ToolID == "" {
 		mapped.ToolID = id
 	}
-	finalizeNativeToolErrorMessage(mapped, &payload)
+	mapped.PublicMessage = nativePublicToolErrorMessage(mapped, payload.Code, payload.Error)
+	mapped.Message = mapped.PublicMessage
 	return mapped
 }
 
-func finalizeNativeToolErrorMessage(mapped *toolspkg.ToolError, payload *contract.ErrorPayload) {
+func nativePublicToolErrorMessage(mapped *toolspkg.ToolError, code, fallback string) string {
 	message := mapped.Message
-	if message == "" || payload.Code != "" {
-		message = payload.Error
+	if message == "" || code != "" {
+		message = fallback
 	}
 	if message == string(mapped.Code) {
 		if readable := safeSessionToolErrorMessage(mapped.Code); readable != "" {
 			message = readable
 		}
 	}
-	mapped.PublicMessage = sanitizeNativeToolMessage(message)
-	mapped.Message = mapped.PublicMessage
+	return sanitizeNativeToolMessage(message)
+}
+
+func nativeReplacedSessionError(id toolspkg.ToolID, cause error, replaced *store.SessionReplacedError) error {
+	const code = "session_replaced"
+	result := toolspkg.NewToolError(code, id, replaced.Error(), errors.Join(toolspkg.ErrToolConflict, cause))
+	result.HTTPStatus = http.StatusConflict
+	result.PublicMessage = replaced.Error()
+	successor, err := json.Marshal(replaced.SuccessorID)
+	if err != nil {
+		return result
+	}
+	result.RemoteDetails = map[string]json.RawMessage{successorSessionIDKey: successor}
+	if existing, ok := errors.AsType[*toolspkg.ToolError](cause); ok && existing.PartialResult != nil {
+		return withReplacementDetails(result, existing.PartialResult, successor)
+	}
+	payload, err := json.Marshal(map[string]string{"code": code, successorSessionIDKey: replaced.SuccessorID})
+	if err != nil {
+		return result
+	}
+	return result.WithPartialResult(toolspkg.ToolResult{Structured: payload, Preview: code})
+}
+
+func withReplacementDetails(
+	result *toolspkg.ToolError, partial *toolspkg.ToolResult, successor json.RawMessage,
+) *toolspkg.ToolError {
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(partial.Structured, &payload); err != nil || payload == nil {
+		return result.WithPartialResult(*partial)
+	}
+	payload[successorSessionIDKey] = successor
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return result.WithPartialResult(*partial)
+	}
+	merged := *partial
+	merged.Structured = encoded
+	return result.WithPartialResult(merged)
 }
 
 func preserveUnclassifiedNativeError(existing *toolspkg.ToolError, cause error) bool {

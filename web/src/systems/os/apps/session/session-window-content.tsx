@@ -19,6 +19,7 @@ import { SessionWindowRightRegion } from "./session-window-right-panel";
 import { SessionPullRequestExitSurface } from "./session-pull-request-exit-surface";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { SessionWindowRailLayout, SessionWindowSidebarRail } from "./session-window-rail";
+import { sessionWindowThreadAccess } from "./session-window-thread-access";
 import { SessionWindowClearDialog, SessionWindowRowDialogs } from "./session-window-row-dialogs";
 import { useSessionWindowController } from "./use-session-window-controller";
 import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
@@ -49,7 +50,6 @@ import {
   SessionStopAttentionNotice,
   SupersededNotice,
   hasUnrecoverableRuntime,
-  sessionMoveIsSealed,
 } from "@/systems/session";
 
 type SessionWindowControls = ReturnType<typeof useSessionWindowController>["controls"];
@@ -202,24 +202,6 @@ function SessionRemoteComposerBanner({
   );
 }
 
-function sessionWindowThreadAccess(input: {
-  session: SessionPayload;
-  liveDataEnabled: boolean;
-  successorId: string | null;
-  offlineComputerName: string | null;
-  entitlementPausedComputerName: string | null;
-  canPrompt: boolean;
-}) {
-  const sealed = sessionMoveIsSealed(input.session.computer_move);
-  const remoteBlocked =
-    input.offlineComputerName !== null || input.entitlementPausedComputerName !== null;
-  return {
-    liveDataEnabled: input.liveDataEnabled && !remoteBlocked,
-    readOnly: input.successorId !== null || remoteBlocked || sealed,
-    canPrompt: input.canPrompt && !remoteBlocked && !sealed,
-  };
-}
-
 /** Compose the active session window and the sidebar-owned single or batch lifecycle dialogs. */
 export function SessionWindowContent({
   windowId,
@@ -273,6 +255,7 @@ export function SessionWindowContent({
     successorId,
     alwaysOnMain,
     alwaysOnMainKnown,
+    alwaysOnMainReadFailed,
     remoteOfflineComputerName,
     remoteEntitlementPausedComputerName,
   } = page;
@@ -302,6 +285,7 @@ export function SessionWindowContent({
     workspaceId,
     computerId,
     alwaysOnMain: alwaysOnMainKnown ? alwaysOnMain : null,
+    alwaysOnMainReadFailed,
     sideChatInterceptor: sideChat.submitInterceptor,
     openInThisWindow: sidebar.onSelectSession,
   });
@@ -313,6 +297,10 @@ export function SessionWindowContent({
       host={derive.deriveHost}
       openInNewWindow={derive.openInNewWindow}
       openInThisWindow={sidebar.onSelectSession}
+      openReplacement={(child, source) => {
+        if (sessionRowKeyFor(source) === sessionRowKeyFor(session)) sidebar.onSelectSession(child);
+        else derive.openReplacement(child, source);
+      }}
       // Like Fork, the palette's same-setup session starts on this computer only.
       paletteSession={focused && !isRemoteComputerId(computerId) ? session : null}
       paletteMoveSession={focused ? session : null}
@@ -357,14 +345,16 @@ export function SessionWindowContent({
                     }
                   >
                     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                      <SessionWindowNotice
-                        agentName={agentName}
-                        controls={controls}
-                        isForking={deadSession.isForking}
-                        onFork={deadSession.fork}
-                        session={session}
-                        sessionId={sessionId}
-                      />
+                      {session.replaced_by_session_id ? null : (
+                        <SessionWindowNotice
+                          agentName={agentName}
+                          controls={controls}
+                          isForking={deadSession.isForking}
+                          onFork={deadSession.fork}
+                          session={session}
+                          sessionId={sessionId}
+                        />
+                      )}
                       <SessionReportSendContext value={successorId ? null : onSendPrompt}>
                         <SessionThread
                           {...threadAccess}
@@ -471,9 +461,11 @@ export function SessionWindowContent({
                       />
                       {successorId ? (
                         <SupersededNotice
-                          onOpenCurrent={() =>
-                            sidebar.onSelectSession({ ...session, id: successorId })
-                          }
+                          onOpenCurrent={() => {
+                            if (session.replaced_by_session_id)
+                              derive.onOpenOriginSource(successorId);
+                            else sidebar.onSelectSession({ ...session, id: successorId });
+                          }}
                         />
                       ) : null}
                     </div>

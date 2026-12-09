@@ -19,6 +19,8 @@ import (
 
 const sessionPromptFingerprintVersion = "session-prompt/v5"
 
+var errPromptAdmissionStoreUnavailable = errors.New("session: prompt admission store is not configured")
+
 type promptAdmissionLock struct {
 	mu   sync.Mutex
 	refs int
@@ -202,9 +204,7 @@ func (m *Manager) claimPromptAdmission(
 	req store.SessionPromptAdmissionRequest,
 ) (store.SessionPromptAdmission, *SendPromptResult, error) {
 	if m.promptAdmissionStore == nil {
-		return store.SessionPromptAdmission{}, nil, errors.New(
-			"session: prompt admission store is not configured",
-		)
+		return store.SessionPromptAdmission{}, nil, errPromptAdmissionStoreUnavailable
 	}
 	admission, _, err := m.promptAdmissionStore.ClaimSessionPromptAdmission(ctx, req)
 	if err != nil {

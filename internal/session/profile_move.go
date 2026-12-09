@@ -168,7 +168,7 @@ func (m *Manager) MoveToProfile(ctx context.Context, opts MoveToProfileOpts) (Mo
 	return m.applyProfileMove(ctx, &plan)
 }
 
-// Only validated top-level roots lock descendants, so nested moves cannot invert the lock order.
+// A newly discovered profile-move lock cannot wait ahead of a lock this move owns.
 func (m *Manager) lockProfileMoveDescendants(
 	ctx context.Context,
 	meta *store.SessionMeta,
@@ -181,17 +181,11 @@ func (m *Manager) lockProfileMoveDescendants(
 	if err != nil {
 		return nil, nil, fmt.Errorf("session: list descendants of %q for move: %w", meta.ID, err)
 	}
-	unlocks := make([]func(), 0, len(children))
+	ids := make([]string, 0, len(children))
 	for i := range children {
-		lockedCtx, unlock, lockErr := m.lockProfileMove(ctx, children[i].ID)
-		if lockErr != nil {
-			releaseConversationOperations(unlocks)
-			return nil, nil, lockErr
-		}
-		ctx = lockedCtx
-		unlocks = append(unlocks, unlock)
+		ids = append(ids, profileMoveLockPrefix+children[i].ID)
 	}
-	return ctx, func() { releaseConversationOperations(unlocks) }, nil
+	return m.lockConversationOperations(ctx, ids)
 }
 
 // lockProfileMove serializes a move of one session with other moves and unarchives of
@@ -254,6 +248,14 @@ func (m *Manager) refuseProfileMoveSource(ctx context.Context, opts MoveToProfil
 	}
 	if actingSessionID(ctx) == meta.ID {
 		return profileMoveRefused(ProfileMoveRefusalOwnSession, "a session cannot move itself to another profile")
+	}
+	predecessor, err := m.sessionReplacementSource(ctx, meta.ID)
+	if err != nil {
+		return err
+	}
+	if predecessor != "" {
+		return profileMoveRefused(ProfileMoveRefusalNotMovable,
+			"Sessions with earlier agent switches cannot move to another profile.")
 	}
 	lineage := store.NormalizeSessionLineage(meta.ID, meta.Lineage)
 	if normalizeSessionType(Type(meta.SessionType)) != SessionTypeUser ||

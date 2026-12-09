@@ -2966,7 +2966,7 @@
     "read_only": false,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "d3182932d68a3ed2ed3f0c32f8df8a45ca24e12ac8f6bdd5621cf66b06544cfe",
+    "input_schema_digest": "10e976514d7c6f16b729914073b081f42ec2ec75f216c76ce16356ed8400ecfd",
     "output_schema_digest": "fcc55e4676c8e1aa57160fee646e6de36520a85b6faa34827523b43b5fea2cbf",
     "result_contract": "compact_full",
     "compact_output_schema_digest": "fcc55e4676c8e1aa57160fee646e6de36520a85b6faa34827523b43b5fea2cbf",

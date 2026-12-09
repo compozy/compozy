@@ -12,6 +12,7 @@ import type {
   AllModelsQuery,
   AllModelsRefreshInput,
   AllModelsRefreshResponse,
+  ModelCatalogScope,
   ProviderModelsListResponse,
   ProviderModelsQuery,
   ProviderModelsRefreshInput,
@@ -64,7 +65,7 @@ export async function listAllModels(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<AllModelsListResponse> {
-  const query = { ...buildAllModelsQuery(input), profile: input.profile };
+  const query = buildAllModelsQuery(input);
   const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/model-catalog/models",
     {
@@ -90,7 +91,7 @@ export async function refreshAllModels(
   const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/model-catalog/models/refresh",
     {
-      params: { query: { profile: input.profile } },
+      params: { query: modelCatalogScopeQuery(input) },
       body,
       signal,
     }
@@ -108,12 +109,12 @@ export async function refreshAllModels(
 export async function getModelSourceStatus(
   signal?: AbortSignal,
   computerId?: ComputerId,
-  profile?: string
+  scope?: ModelCatalogScope
 ): Promise<ProviderModelStatusResponse> {
   const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/model-catalog/sources/status",
     {
-      params: { query: { profile } },
+      params: { query: modelCatalogScopeQuery(scope) },
       signal,
     }
   );
@@ -197,12 +198,18 @@ function buildListQuery(input: ProviderModelsQuery): {
   return query;
 }
 
+function modelCatalogScopeQuery(scope?: ModelCatalogScope) {
+  return { profile: scope?.profile, workspace_id: scope?.workspaceId };
+}
+
 function buildAllModelsQuery(input: AllModelsQuery): {
   provider_id?: string;
   source_id?: string;
   include_stale?: boolean;
   refresh?: boolean;
   view?: "curated" | "all";
+  profile?: string;
+  workspace_id?: string;
 } {
   const query: {
     provider_id?: string;
@@ -210,7 +217,11 @@ function buildAllModelsQuery(input: AllModelsQuery): {
     include_stale?: boolean;
     refresh?: boolean;
     view?: "curated" | "all";
+    profile?: string;
+    workspace_id?: string;
   } = {};
+  if (input.profile) query.profile = input.profile;
+  if (input.workspaceId) query.workspace_id = input.workspaceId;
   const providerId = input.providerId?.trim();
   if (providerId) {
     query.provider_id = providerId;

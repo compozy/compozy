@@ -17,7 +17,11 @@ import { sessionDetailOptions } from "../lib/query-options";
 import { copySessionText } from "../lib/session-copy";
 import { isSubagentSession } from "../lib/session-hierarchy";
 import type { SessionMenuLinkedWork } from "../lib/session-menu-linked-work";
-import { sessionMenuTree, type SessionRowLayoutMenu } from "../lib/session-menu-tree";
+import {
+  sessionMenuTree,
+  type SessionMenuInput,
+  type SessionRowLayoutMenu,
+} from "../lib/session-menu-tree";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./session-lifecycle-types";
@@ -109,23 +113,30 @@ function linkedWorkMenu(
   };
 }
 
-function useLocalSessionRowMenuActions(remote: boolean, actions: SessionLifecycleActionHandlers) {
-  const requestContinue = use(SessionDeriveContext);
+function openParentPicker(source: SessionPayload) {
+  requestSessionParentPicker(source.id);
+}
+
+function useLocalRowMenuActions(
+  sessionId: string,
+  actions: SessionLifecycleActionHandlers,
+  remote: boolean
+): Pick<
+  SessionMenuInput,
+  "onFork" | "onSameSetup" | "profileTargets" | "onMoveToProfile" | "clear" | "onMoveUnder"
+> {
   const requestFork = use(SessionForkContext);
   const requestSameSetup = use(SessionSameSetupContext);
+  const clear = use(SessionClearContext);
   const profileMove = use(SessionProfileMoveContext);
-  if (remote) return {};
+  if (remote) return { clear: null };
   return {
-    ...(requestContinue ? { onContinue: (source: SessionPayload) => requestContinue(source) } : {}),
-    ...(requestFork ? { onFork: (source: SessionPayload) => requestFork(source) } : {}),
-    ...(requestSameSetup ? { onSameSetup: requestSameSetup } : {}),
-    ...(profileMove
-      ? { profileTargets: profileMove.targets, onMoveToProfile: profileMove.request }
-      : {}),
-    // One picker, hosted by the shell, serves local rows, cards and the palette.
-    ...(actions.onAdopt
-      ? { onMoveUnder: (source: SessionPayload) => requestSessionParentPicker(source.id) }
-      : {}),
+    onFork: requestFork ?? undefined,
+    onSameSetup: requestSameSetup ?? undefined,
+    profileTargets: profileMove?.targets,
+    onMoveToProfile: profileMove?.request,
+    clear: clear?.sessionId === sessionId ? clear : null,
+    onMoveUnder: actions.onAdopt ? openParentPicker : undefined,
   };
 }
 
@@ -139,16 +150,17 @@ export function useSessionRowMenuTree(
   actions: SessionLifecycleActionHandlers,
   options: SessionRowMenuOptions
 ): MenuTreeNode[] {
+  const requestContinue = use(SessionDeriveContext);
   const parentArchived = useParentArchived(session, options.parentArchived);
   const moveToComputer = use(SessionMoveToComputerContext);
   const openSession = use(SessionMenuOpenContext);
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
-  const localActions = useLocalSessionRowMenuActions(remote, actions);
-  const clear = use(SessionClearContext);
+  const localActions = useLocalRowMenuActions(session.id, actions, remote);
   const agentLabelOf = useSessionAgentLabelOf({
-    workspace: session.workspace_id,
+    workspace: remote ? (session.workspace_id ?? null) : session.workspace_id,
     profile: session.profile_name,
+    ...(remote ? { computerId } : {}),
   });
   return sessionMenuTree({
     session,
@@ -156,11 +168,10 @@ export function useSessionRowMenuTree(
     actions,
     testIdPrefix: options.testIdPrefix,
     ...localActions,
-    // Moves run on the controller, so remote rows offer it too (`_uiux.md` S1).
     ...(moveToComputer ? { onMoveToComputer: moveToComputer } : {}),
-    clear: !remote && clear?.sessionId === session.id ? clear : null,
-    ...(options.layout ? { layout: options.layout } : {}),
-    ...(parentArchived ? { parentArchived: true } : {}),
+    onContinue: requestContinue ?? undefined,
+    layout: options.layout,
+    parentArchived,
     linkedWork: linkedWorkMenu(session, options, openSession, computerId),
     onCopy: (text, kind) => void copySessionText(text, kind),
   });

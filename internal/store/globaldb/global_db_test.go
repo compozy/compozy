@@ -153,9 +153,7 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 		})
 		at := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
 		stamp := store.FormatTimestamp(at)
-		old := &GlobalDB{db: prefix, readDB: prefix, path: path, now: func() time.Time { return at }}
-		old.initializeRepositories(openConfig{})
-		sessionID := registerInputQueueSession(t, old)
+		sessionID := registerInputQueueMigrationPrefixSession(t, prefix, at)
 		const workspaceID = "ws-input-queue-workspace"
 		for _, entry := range []struct {
 			id    string

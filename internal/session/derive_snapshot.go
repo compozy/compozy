@@ -152,6 +152,9 @@ func (m *Manager) prepareDeriveSnapshot(
 		return deriveSnapshot{}, err
 	}
 	if snapshot.includeOpen {
+		if err := m.refuseReplacedSession(ctx, meta.ID, false); err != nil {
+			return deriveSnapshot{}, err
+		}
 		m.snapshotSideRuntime(&snapshot)
 	} else {
 		workspace, err := m.resolveResumeWorkspace(ctx, deriveResolutionMeta(spec, &meta))

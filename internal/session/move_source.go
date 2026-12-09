@@ -198,7 +198,8 @@ func (m *Manager) moveSessionSummary(
 }
 
 func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) error {
-	if info.Type != SessionTypeUser || info.ArchivedAt != nil || info.InstanceID != "" || info.StopVerificationFailed ||
+	if info.Type != SessionTypeUser || info.ArchivedAt != nil || info.ReplacedBySessionID != "" ||
+		info.InstanceID != "" || info.StopVerificationFailed ||
 		(info.InitiatorKind != "" && info.InitiatorKind != string(workspaceaccess.ActorHuman)) ||
 		store.HierarchyParentSessionID(info.Lineage) != "" ||
 		(info.State != StateActive && info.State != StateStopped) {

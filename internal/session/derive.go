@@ -35,6 +35,7 @@ type deriveSpec struct {
 	fingerprint     string
 	fences          DeriveFences
 	preview         bool
+	replaceSource   bool
 	// relocation places the child in another profile and checkout; only the
 	// move-to-profile owner sets it, after archiving the source itself.
 	relocation *deriveRelocation
@@ -56,8 +57,7 @@ func (spec deriveSpec) childProfileID() string {
 }
 
 // ContinueSession continues a user session with another agent, runtime, or declared route.
-// The source is only read; the child is committed with its derive receipt in one
-// transaction; a retry with the same key returns the recorded outcome.
+// A retry with the same key returns the recorded outcome. Replacement is opt-in.
 func (m *Manager) ContinueSession(ctx context.Context, opts ContinueSessionOpts) (DeriveResult, error) {
 	if m == nil {
 		return DeriveResult{}, errors.New("session: manager is required")
@@ -78,6 +78,7 @@ func (m *Manager) ContinueSession(ctx context.Context, opts ContinueSessionOpts)
 		message:         strings.TrimSpace(opts.Message),
 		key:             strings.TrimSpace(opts.IdempotencyKey),
 		fences:          opts.Fences,
+		replaceSource:   opts.ReplaceSource,
 	}
 	if spec.agentName == "" {
 		return DeriveResult{}, fmt.Errorf("%w: agent name is required", ErrValidation)
@@ -155,6 +156,12 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 	if err != nil {
 		return DeriveResult{}, err
 	}
+	endReservation, err := m.reserveDerivedSource(ctx, spec, &snapshot)
+	if err != nil {
+		return DeriveResult{}, err
+	}
+	defer endReservation()
+
 	var childCommitted bool
 	if snapshot.sealedMove != nil {
 		rollback, err := m.prepareMovedForkCheckout(ctx, snapshot.sealedMove, &prepared)
@@ -187,6 +194,8 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 		err = deriveCreateError(err)
 		result := m.committedDeriveFailure(ctx, derivations, spec)
 		childCommitted = result.ChildSessionID == prepared.receipt.ChildSessionID
+		release()
+		m.settleDerivedReplacement(ctx, spec, result.ChildSessionID)
 		return result, err
 	}
 	childCommitted = true
@@ -200,6 +209,7 @@ func (m *Manager) finishDerivedChild(
 	result := deriveResultFromReceipt(prepared.receipt)
 	result.Child = child
 	result.OriginAgentName = prepared.createOpts.Lineage.OriginAgentName
+	defer m.settleDerivedReplacement(ctx, spec, child.ID)
 	if spec.message != "" {
 		if err := m.admitDeriveFirstMessage(ctx, spec, child.ID); err != nil {
 			return result, err
@@ -294,10 +304,12 @@ func deriveRequestFingerprint(spec deriveSpec) (string, error) {
 		Name          string         `json:"name,omitempty"`
 		Message       string         `json:"message,omitempty"`
 		MessageID     string         `json:"message_id,omitempty"`
+		ReplaceSource bool           `json:"replace_source,omitempty"`
 	}{
 		Version: deriveFingerprintVersion, Operation: string(spec.kind), Source: spec.sourceID,
 		Workspace: spec.workspaceID, Profile: spec.profileID, Agent: spec.agentName, Runtime: spec.runtime,
 		Route: spec.route, Name: spec.name, Message: spec.message, MessageID: spec.messageID,
+		ReplaceSource: spec.replaceSource,
 	}
 	if spec.relocation != nil {
 		canonical.TargetProfile = spec.relocation.profileID
@@ -383,10 +395,15 @@ func (m *Manager) guardDeriveMove(ctx context.Context, spec deriveSpec) (context
 func deriveCreateError(err error) error {
 	switch {
 	case errors.Is(err, store.ErrSessionArchived):
-		return ErrSessionArchived
+		return ErrDeriveSourceArchived
 	case errors.Is(err, store.ErrSessionNotFound):
 		return ErrSessionNotFound
+	case errors.Is(err, store.ErrSessionNotReplaceable):
+		return deriveErr(ErrSessionNotDerivable, "The source session cannot be replaced.")
 	default:
+		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); ok {
+			return deriveErr(errors.Join(ErrDeriveSourceBusy, blocked), "%s", blocked.Error())
+		}
 		return err
 	}
 }

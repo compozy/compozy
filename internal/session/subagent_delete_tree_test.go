@@ -67,11 +67,13 @@ func TestSubagentDeleteTree(t *testing.T) {
 			t.Fatalf("retry after descendant cleanup failure: %v", err)
 		}
 	})
+	// Invariant: canceling after stop preserves history and hands off process cleanup.
+	// Owner: linked subagent tree deletion. Suite: TestSubagentDeleteTree.
 	t.Run("Should continue process cleanup when tree deletion is canceled after stop", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		catalog := &profileMoveBindingFailingCatalog{}
+		catalog := &deleteTreeCatalog{}
 		h := newProfileMoveHarnessWith(t, func(db *globaldb.GlobalDB) store.SessionCatalog {
 			catalog.GlobalDB = db
 			return catalog
@@ -88,8 +90,8 @@ func TestSubagentDeleteTree(t *testing.T) {
 			t.Fatal(err)
 		}
 		service := registerSubagentDeleteTree(t, h, child.Info())
-		catalog.onDescendants = func(readCtx context.Context) {
-			if readCtx.Done() == ctx.Done() {
+		catalog.afterProjectedRead = func(readCtx context.Context, rootID string) {
+			if readCtx.Done() == ctx.Done() && rootID == child.ID && child.Info().State == StateStopped {
 				cancel()
 			}
 		}
@@ -114,6 +116,21 @@ func TestSubagentDeleteTree(t *testing.T) {
 			t.Fatalf("child after canceled delete = %#v, %v", info, err)
 		}
 	})
+}
+
+type deleteTreeCatalog struct {
+	*globaldb.GlobalDB
+	afterProjectedRead func(context.Context, string)
+}
+
+func (c *deleteTreeCatalog) ListProjectedSessionDescendants(
+	ctx context.Context, workspaceID, rootID string,
+) ([]store.SessionInfo, error) {
+	rows, err := c.GlobalDB.ListProjectedSessionDescendants(ctx, workspaceID, rootID)
+	if err == nil && c.afterProjectedRead != nil {
+		c.afterProjectedRead(ctx, rootID)
+	}
+	return rows, err
 }
 
 func registerSubagentDeleteTree(t *testing.T, h *profileMoveHarness, members ...*Info) SubagentService {

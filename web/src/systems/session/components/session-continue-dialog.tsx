@@ -1,6 +1,8 @@
 import { ArrowRightLeft } from "@compozy/ui/icons";
 import type { FormEvent } from "react";
 
+import { isRemoteComputerId } from "@/lib/computer-scope";
+
 import {
   Dialog,
   DialogContent,
@@ -16,7 +18,6 @@ import { useSessionContinueDialog } from "../hooks/use-session-continue-dialog";
 import { useSessionTitleOf } from "../hooks/use-session-display-title";
 import type { SessionPayload } from "../types";
 import { SessionContinueFields } from "./session-continue-fields";
-import { SessionDerivePlacementField } from "./session-derive-placement";
 import { SessionDeriveSubmitOutcome } from "./session-derive-committed-child";
 import { SessionDerivePreviewLine } from "./session-derive-preview";
 import { AgentIdentityLabel } from "@/systems/agent/components/agent-identity-mark";
@@ -42,7 +43,10 @@ export function SessionContinueDialog({
   onOpenChange,
   placement,
 }: SessionContinueDialogProps) {
-  const titleOf = useSessionTitleOf();
+  const agentScope = isRemoteComputerId(source.computerId)
+    ? { computerId: source.computerId, workspace: workspaceId, profile: source.profile_name }
+    : undefined;
+  const titleOf = useSessionTitleOf(agentScope);
   const model = useSessionContinueDialog({
     source,
     workspaceId,
@@ -72,7 +76,11 @@ export function SessionContinueDialog({
         unframed
       >
         <EntityDialogHeader
-          description="Start a new session for another agent with this conversation carried over. This session stays unchanged."
+          description={
+            model.replaceSource
+              ? "Continue this conversation with another agent. It keeps its place in your session list."
+              : "Start a new session for another agent and keep this session in the list."
+          }
           eyebrow="Operate · Session"
           icon={ArrowRightLeft}
           onClose={() => handleOpenChange(false)}
@@ -83,15 +91,15 @@ export function SessionContinueDialog({
           <EntityDialogBody className="flex flex-col gap-4">
             <SessionContinueFields model={model} runtimeOptions={model.runtimeOptions} />
 
-            <SessionDerivePreviewLine onRetry={model.retryPreview} view={model.previewView} />
-
-            {model.canChoosePlacement ? (
-              <SessionDerivePlacementField
-                disabled={model.isSubmitting}
-                onChange={model.onPlacementChange}
-                value={model.placement}
-              />
-            ) : null}
+            <SessionDerivePreviewLine
+              onRetry={model.retryPreview}
+              turnInProgressText={
+                model.replaceSource
+                  ? "Wait for the current turn to finish before you switch agents."
+                  : undefined
+              }
+              view={model.previewView}
+            />
 
             <SessionDeriveSubmitOutcome
               error={model.submitError}
@@ -107,7 +115,7 @@ export function SessionContinueDialog({
                 role="status"
               >
                 <Spinner aria-hidden="true" className="size-3" />
-                Starting the new session…
+                Switching agents…
               </p>
             ) : null}
           </EntityDialogBody>
@@ -116,7 +124,7 @@ export function SessionContinueDialog({
             hint={
               <span className="truncate" data-testid="session-continue-source-note">
                 From <b className="font-medium text-fg">{titleOf(source)}</b> ·{" "}
-                <AgentIdentityLabel name={source.agent_name} />
+                <AgentIdentityLabel agentScope={agentScope} name={source.agent_name} />
               </span>
             }
             isSaving={model.isSubmitting}

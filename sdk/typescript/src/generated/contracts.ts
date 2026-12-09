@@ -4337,6 +4337,7 @@ export interface SessionDerivationPayload {
   forked_from_moved?: boolean;
   kind: LineageKind;
   source_session_id: string;
+  replace_source?: boolean;
   seed: string;
   native_state?: string;
   native_fork_error?: string;

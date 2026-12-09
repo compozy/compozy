@@ -33,7 +33,12 @@ function sourceMove(move: MoveOf): ComputerMovePayload | null {
  * check, so the menu never offers a move the daemon refuses for these reasons.
  */
 export function sessionCanMoveToComputer(session: SessionPayload): boolean {
-  if (!isUserControllableSession(session) || session.archived_at !== null) return false;
+  if (
+    !isUserControllableSession(session) ||
+    session.archived_at !== null ||
+    session.replaced_by_session_id
+  )
+    return false;
   if (session.instance_id?.trim()) return false;
   if (isSubagentSession(session) || sessionTreeParentId(session) !== "") return false;
   const move = sourceMove(session.computer_move);

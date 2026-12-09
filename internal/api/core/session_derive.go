@@ -61,6 +61,7 @@ func (h *BaseHandlers) ContinueSession(c *gin.Context) {
 		Name:            req.Name,
 		Message:         req.Message,
 		IdempotencyKey:  strings.TrimSpace(req.IdempotencyKey),
+		ReplaceSource:   req.ReplaceSource,
 		Fences: session.DeriveFences{
 			ExpectedEpoch: req.ExpectedEpoch, ExpectedGeneration: req.ExpectedGeneration,
 			ExpectedMaxSequence: req.ExpectedMaxSequence,
@@ -323,6 +324,7 @@ func sessionDerivationPayload(derivation *store.SessionDerivation) *contract.Ses
 		Kind:            derivation.Kind,
 		SourceSessionID: strings.TrimSpace(derivation.SourceSessionID),
 		Seed:            strings.TrimSpace(derivation.Seed),
+		ReplaceSource:   derivation.ReplaceSource,
 		FirstPrompt:     strings.TrimSpace(derivation.FirstPrompt.State),
 		ForkedFromMoved: derivation.ForkedFromMoved,
 	}

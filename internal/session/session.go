@@ -56,6 +56,7 @@ const (
 type Info struct {
 	ComputerMove             *store.SessionMove        `json:"-"`
 	ComputerMoveRequest      *store.SessionMoveRequest `json:"-"`
+	ReplacedBySessionID      string
 	InstanceID               string
 	InitiatorKind            string
 	InitiatorID              string
@@ -198,6 +199,8 @@ type Session struct {
 	runtimeApplySlot           chan struct{}
 	goalStopMu                 sync.Mutex // Orders Goal pause persistence before interrupted setup recovery.
 	conversationRewindReserved bool
+	replacementReserved        bool
+	replacedBySessionID        string
 
 	ID                string
 	ProfileID         string

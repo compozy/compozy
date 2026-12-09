@@ -133,6 +133,11 @@ func (m *Manager) applyReparent(
 	if err != nil {
 		return nil, err
 	}
+	for i := range descendants {
+		if err := m.refuseReplacedSession(ctx, descendants[i].id, false); err != nil {
+			return nil, err
+		}
+	}
 	changes, err := planReparentChanges(source, target, descendants)
 	if err != nil {
 		return nil, err

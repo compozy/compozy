@@ -115,8 +115,11 @@ func (m *Manager) resumeMonitorOwnerBinding(
 		if err := m.resumeMonitorOwnerParent(ctx, &meta, checkpoint); err != nil {
 			return err
 		}
-		m.spawnMu.Lock()
-		defer m.spawnMu.Unlock()
+		unlock, err := m.lockSpawnAdmission(ctx)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
 	if err != nil {

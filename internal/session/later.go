@@ -111,21 +111,6 @@ func (m *Manager) MoveToLater(
 	if err != nil {
 		return nil, err
 	}
-	m.laterOpMu.Lock()
-	defer m.laterOpMu.Unlock()
-	root, err := m.Status(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	if isSideLineage(root.Lineage) {
-		return nil, ErrSideLaterUnsupported
-	}
-	if root.Lineage != nil && root.Lineage.SpawnRole == store.SubagentSpawnRole {
-		return nil, ErrSubagentLaterFollowsParent
-	}
-	if root.ArchivedAt != nil {
-		return nil, fmt.Errorf("%w: %s", ErrSessionArchived, sessionID)
-	}
 	info, err := m.stopAndParkLaterFamily(ctx, laterStore, workspaceID, sessionID, req)
 	if err != nil {
 		return nil, err
@@ -139,6 +124,29 @@ func (m *Manager) MoveToLater(
 	return info, nil
 }
 
+func (m *Manager) checkLaterRoot(ctx context.Context, workspaceID, sessionID string) error {
+	root, err := m.Status(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if root.WorkspaceID != workspaceID {
+		return ErrSessionNotFound
+	}
+	if root.ReplacedBySessionID != "" {
+		return &store.SessionReplacedError{SuccessorID: root.ReplacedBySessionID}
+	}
+	if isSideLineage(root.Lineage) {
+		return ErrSideLaterUnsupported
+	}
+	if root.Lineage != nil && root.Lineage.SpawnRole == store.SubagentSpawnRole {
+		return ErrSubagentLaterFollowsParent
+	}
+	if root.ArchivedAt != nil {
+		return fmt.Errorf("%w: %s", ErrSessionArchived, sessionID)
+	}
+	return nil
+}
+
 // releaseLaterFamily stops each live member and releases the resources that
 // could otherwise wake or keep working on its behalf.
 func (m *Manager) releaseLaterFamily(ctx context.Context, members []*Info) error {
@@ -149,19 +157,35 @@ func (m *Manager) releaseLaterFamily(ctx context.Context, members []*Info) error
 		}
 	}
 	for _, member := range members {
-		if err := m.stopLaterMember(ctx, member.ID); err != nil {
+		if err := m.releaseLaterMember(ctx, member); err != nil {
 			return err
 		}
-		if service := m.ReplyWatches(); service != nil {
-			service.OnTargetGone(ctx, member.ID)
-			if err := service.OnSenderGone(ctx, member.ID); err != nil {
-				return err
-			}
+	}
+	return nil
+}
+
+func (m *Manager) releaseLaterMember(ctx context.Context, member *Info) error {
+	ctx, unlock, err := m.lockUnreplacedSession(ctx, member.ID)
+	if _, replaced := errors.AsType[*store.SessionReplacedError](err); replaced {
+		// The next family read includes the visible successor.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := m.stopLaterMember(ctx, member.ID); err != nil {
+		return err
+	}
+	if service := m.ReplyWatches(); service != nil {
+		service.OnTargetGone(ctx, member.ID)
+		if err := service.OnSenderGone(ctx, member.ID); err != nil {
+			return err
 		}
-		if releaser != nil {
-			if err := releaser.TerminateSessionProcesses(ctx, member); err != nil {
-				return fmt.Errorf("%w: %s: %w", ErrSessionLaterStopFailed, member.ID, err)
-			}
+	}
+	if releaser := m.laterProcessReleaser(); releaser != nil {
+		if err := releaser.TerminateSessionProcesses(ctx, member); err != nil {
+			return fmt.Errorf("%w: %s: %w", ErrSessionLaterStopFailed, member.ID, err)
 		}
 	}
 	return nil
@@ -238,6 +262,11 @@ func (m *Manager) ResumeFromLater(
 	if err != nil {
 		return nil, err
 	}
+	ctx, unlock, err := m.lockUnreplacedSession(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	m.laterOpMu.Lock()
 	defer m.laterOpMu.Unlock()
 	members := []*Info{{ID: sessionID}}

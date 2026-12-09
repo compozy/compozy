@@ -68,6 +68,9 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 			finishSubagent(err == nil)
 		}
 	}()
+	if err := m.refuseReplacedSession(ctx, target, true); err != nil {
+		return err
+	}
 	if err := m.guardInstanceMain(ctx, target); err != nil {
 		return err
 	}
@@ -129,11 +132,16 @@ func (m *Manager) deletePreparedSession(
 	}
 	defer m.lifecycleMu.Unlock()
 
+	predecessor, err := m.sessionReplacementSource(ctx, target)
+	if err != nil {
+		return err
+	}
 	staged, err := m.stageSessionDirectoryDelete(ctx, target, info)
 	if err != nil {
 		return err
 	}
 
+	staged.replacementSourceID = predecessor
 	if m.sessionCatalog != nil {
 		if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
 			deleteErr := fmt.Errorf("session: delete catalog state for %q: %w", target, err)
@@ -143,6 +151,7 @@ func (m *Manager) deletePreparedSession(
 			return deleteErr
 		}
 	}
+	m.restoreReplacementAfterDelete(ctx, &staged)
 	m.replyWatchSessionDeleted(ctx, target)
 	m.reconcileStagedSessionDeleteWindows(ctx, &staged)
 	if cleanupErr := m.commitStagedSessionDeletes(ctx, []stagedSessionDelete{staged}); cleanupErr != nil {
@@ -232,11 +241,15 @@ func (m *Manager) deleteMissingSession(
 		return true, finishSubagent, fmt.Errorf("session: await delete lifecycle lock: %w", err)
 	}
 	defer m.lifecycleMu.Unlock()
+	predecessor, err := m.sessionReplacementSource(ctx, target)
+	if err != nil {
+		return true, finishSubagent, err
+	}
 	if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
 		return true, finishSubagent, err
 	}
 	m.replyWatchSessionDeleted(ctx, target)
-	m.publishCommittedSessionDelete(&stagedSessionDelete{info: info})
+	m.publishCommittedSessionDelete(ctx, &stagedSessionDelete{info: info, replacementSourceID: predecessor})
 	if err := m.reconcileDeletedSessionWindows(
 		context.WithoutCancel(ctx),
 		info.ProfileID,
@@ -297,31 +310,55 @@ func (m *Manager) deleteSessionCatalogRow(
 	return cleanupStore.DeleteArchivedSession(ctx, guarded)
 }
 
-// prepareSessionDelete settles execution and owned Goals before reversible history removal.
-// The caller must own the conversation operation, without holding lifecycleMu.
-// lockSessionDelete takes the session's profile-move lock, refuses a session whose
-// move is still journaled, then takes its conversation lock. A move takes the same
-// two locks in that order.
+// Deletion takes profile-move locks before conversation locks, as profile moves do.
 func (m *Manager) lockSessionDelete(ctx context.Context, target string) (context.Context, func(), error) {
-	ctx, unlockMove, err := m.lockProfileMove(ctx, target)
+	ctx, unlock, err := m.lockConversationOperations(ctx, []string{profileMoveLockPrefix + target, target})
 	if err != nil {
 		return nil, nil, err
 	}
 	if err := m.refuseOpenProfileMove(ctx, target); err != nil {
-		unlockMove()
+		unlock()
 		return nil, nil, err
 	}
-	ctx, unlockConversation, err := m.lockConversationOperation(ctx, target)
-	if err != nil {
-		unlockMove()
-		return nil, nil, err
-	}
-	return ctx, func() {
-		unlockConversation()
-		unlockMove()
-	}, nil
+	return ctx, unlock, nil
 }
 
+func (m *Manager) lockDeleteTree(
+	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, rootID string,
+) (context.Context, func(), map[string]string, error) {
+	ids, err := sessionTreeLockIDs(ctx, treeStore, workspaceID, rootID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	replacements, err := m.sessionReplacements(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	predecessors := make(map[string]string, len(replacements))
+	for source, successor := range replacements {
+		predecessors[successor] = source
+	}
+	ctx, unlock, err := m.lockConversationOperations(ctx, deleteTreeLockKeys(ids, predecessors))
+	return ctx, unlock, predecessors, err
+}
+
+// A successor's removal can make a predecessor an ordinary child again during this delete.
+func deleteTreeLockKeys(ids []string, predecessors map[string]string) []string {
+	keys := make([]string, 0, len(ids)*2)
+	seen := make(map[string]bool)
+	for i, member := range ids {
+		for id := member; id != "" && !seen[id]; id = predecessors[id] {
+			keys = append(keys, profileMoveLockPrefix+id, id)
+			seen[id] = true
+			if i == 0 {
+				break // A root's predecessors stay outside the deleted tree.
+			}
+		}
+	}
+	return keys
+}
+
+// prepareSessionDelete settles execution and owned Goals without holding lifecycleMu.
 func (m *Manager) prepareSessionDelete(ctx context.Context, target string) (*Info, error) {
 	// Restore durable stop settlement before deciding whether deletion can proceed.
 	if _, active := m.Get(target); !active {

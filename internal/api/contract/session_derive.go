@@ -4,15 +4,17 @@ package contract
 // declared route. Runtime and Route are mutually exclusive; the three fences are
 // optional and must be sent together.
 type ContinueSessionRequest struct {
-	AgentName           string                         `json:"agent_name"`
-	Runtime             *PromptRuntimeSelectionPayload `json:"runtime,omitzero"`
-	Route               int                            `json:"route,omitzero"`
-	Name                string                         `json:"name,omitempty"`
-	Message             string                         `json:"message,omitempty"`
-	IdempotencyKey      string                         `json:"idempotency_key"`
-	ExpectedEpoch       *int64                         `json:"expected_epoch,omitzero"`
-	ExpectedGeneration  *int64                         `json:"expected_generation,omitzero"`
-	ExpectedMaxSequence *int64                         `json:"expected_max_sequence,omitzero"`
+	AgentName      string                         `json:"agent_name"`
+	Runtime        *PromptRuntimeSelectionPayload `json:"runtime,omitzero"`
+	Route          int                            `json:"route,omitzero"`
+	Name           string                         `json:"name,omitempty"`
+	Message        string                         `json:"message,omitempty"`
+	IdempotencyKey string                         `json:"idempotency_key"`
+	// ReplaceSource stops and hides the source after the child takes its place.
+	ReplaceSource       bool   `json:"replace_source,omitempty"`
+	ExpectedEpoch       *int64 `json:"expected_epoch,omitzero"`
+	ExpectedGeneration  *int64 `json:"expected_generation,omitzero"`
+	ExpectedMaxSequence *int64 `json:"expected_max_sequence,omitzero"`
 }
 
 // ForkSessionRequest forks a user session with the same agent, runtime, and account.
