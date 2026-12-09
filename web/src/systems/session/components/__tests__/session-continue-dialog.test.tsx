@@ -25,6 +25,7 @@ import type {
   RuntimeModelOption,
   RuntimeProviderOption,
 } from "@/systems/runtime";
+import { workspaceDetailFixture } from "@/systems/workspace/mocks";
 import { createMswFetch } from "@/test/msw-fetch";
 
 import type { ContinueSessionRequest } from "../../adapters/session-derive-api";
@@ -95,6 +96,10 @@ vi.mock("../../hooks/use-session-continue-runtime-options", async importOriginal
 const source = { ...deriveSourceSessionFixture, supports_source_replacement: true };
 const workspaceId = source.workspace_id ?? "";
 const localProfile = "local-profile";
+const remoteWorkspaceWithoutProviders = http.get(
+  `*/c/cmp_remote/api/workspaces/${workspaceId}`,
+  () => HttpResponse.json({ ...workspaceDetailFixture, providers: [] })
+);
 let handlers: HttpHandler[] = [];
 
 interface RenderDialogOptions extends SessionDeriveHandlerOptions {
@@ -237,6 +242,7 @@ describe("SessionContinueDialog", () => {
             readCatalog(new URL(request.url).searchParams.get("profile"));
             return HttpResponse.json({ agents: [deriveAgentsFixture[0], remoteAgent] });
           }),
+          http.get("*/c/cmp_remote/api/providers", () => HttpResponse.json({ providers: [] })),
           http.get(
             "*/c/cmp_remote/api/workspaces/:workspaceId/sessions/:sessionId/derive/preview",
             ({ params, request }) => {
@@ -299,6 +305,7 @@ describe("SessionContinueDialog", () => {
     const { openInThisWindow, openInNewWindow } = renderDialog({
       session: { ...source, computerId, supports_source_replacement: undefined },
       extraHandlers: [
+        remoteWorkspaceWithoutProviders,
         http.get("*/c/cmp_remote/api/agents", () =>
           HttpResponse.json({ agents: deriveAgentsFixture })
         ),
@@ -321,6 +328,7 @@ describe("SessionContinueDialog", () => {
     renderDialog({
       session: { ...source, computerId: "cmp_remote" },
       extraHandlers: [
+        remoteWorkspaceWithoutProviders,
         http.get("*/c/cmp_remote/api/agents", () =>
           HttpResponse.json({ error: "This device needs settings access." }, { status: 403 })
         ),
