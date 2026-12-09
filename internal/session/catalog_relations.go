@@ -88,7 +88,8 @@ func continuedSourceSessionID(info *Info) string {
 }
 
 func catalogRelationVisible(info *Info, filter ListQuery) bool {
-	return isPublicSessionCatalogInfo(info) && catalogRelationScopeMatches(info, filter)
+	return isPublicSessionCatalogInfo(info) && info.ReplacedBySessionID == "" &&
+		catalogRelationScopeMatches(info, filter)
 }
 
 func catalogRelationScopeMatches(info *Info, filter ListQuery) bool {
@@ -102,7 +103,7 @@ func overlayActiveCatalogRelations(
 	active map[string]*Info, filter ListQuery, relations *store.SessionCatalogRelations,
 ) {
 	for _, info := range active {
-		if info.ReplacedBySessionID != "" || !catalogRelationVisible(info, filter) {
+		if !catalogRelationVisible(info, filter) {
 			continue
 		}
 		relations.ParentTitles[info.ID] = sessionCatalogDisplayTitle(info)

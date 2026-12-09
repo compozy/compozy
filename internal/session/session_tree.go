@@ -286,7 +286,7 @@ func deleteSessionTreeMembers(
 	restored := make(map[string]bool)
 	growthPasses := 0
 	for {
-		descendants, err := projectedSessionDescendants(ctx, treeStore, workspaceID, sessionID)
+		descendants, err := readDeleteTreeDescendants(ctx, treeStore, workspaceID, sessionID)
 		if err != nil {
 			return deleted, err
 		}
@@ -304,6 +304,9 @@ func deleteSessionTreeMembers(
 		}
 		clear(restored)
 		for i := range slices.Backward(descendants) {
+			if err := ctx.Err(); err != nil {
+				return deleted, err
+			}
 			id := descendants[i].ID
 			if err := deleteOne(ctx, id); err != nil {
 				_, replaced := errors.AsType[*store.SessionReplacedError](err)
@@ -344,6 +347,9 @@ func (m *Manager) stopDeleteTree(
 	stopAccepted := false
 	for range maxDeleteTreePasses {
 		for _, id := range pending {
+			if err := ctx.Err(); err != nil {
+				return stopAccepted, err
+			}
 			seen[id] = struct{}{}
 			if _, active := m.Get(id); !active {
 				continue
@@ -368,7 +374,7 @@ func (m *Manager) stopDeleteTree(
 		if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
 			return stopAccepted, err
 		}
-		descendants, err := projectedSessionDescendants(ctx, treeStore, workspaceID, sessionID)
+		descendants, err := readDeleteTreeDescendants(ctx, treeStore, workspaceID, sessionID)
 		if err != nil {
 			return stopAccepted, err
 		}
@@ -383,6 +389,16 @@ func (m *Manager) stopDeleteTree(
 		}
 	}
 	return stopAccepted, fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
+}
+
+func readDeleteTreeDescendants(
+	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, sessionID string,
+) ([]store.SessionInfo, error) {
+	descendants, err := projectedSessionDescendants(ctx, treeStore, workspaceID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return descendants, ctx.Err()
 }
 
 // waitForAdmittedSpawnsContext is waitForAdmittedSpawns for a request: Spawn can
