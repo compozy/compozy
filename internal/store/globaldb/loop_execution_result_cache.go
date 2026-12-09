@@ -13,6 +13,7 @@ const (
 	executionResultCacheMaxEntries = 512
 	executionResultCacheMaxBytes   = 32 << 20
 	executionResultCacheMaxSpills  = 16
+	executionResultSpillPattern    = "compozy-exec-result-*.bin"
 )
 
 type executionResultCacheKey struct {
@@ -35,18 +36,9 @@ type executionResultSpill struct {
 }
 
 func newExecutionResultSpill(data []byte) (*executionResultSpill, error) {
-	file, err := os.CreateTemp("", "compozy-exec-result-*.bin")
+	file, path, err := newExecutionResultSpillFile(data)
 	if err != nil {
 		return nil, err
-	}
-	path := file.Name()
-	if err := file.Chmod(0o600); err != nil {
-		// #nosec G703 -- path was created by os.CreateTemp immediately above.
-		return nil, errors.Join(err, file.Close(), os.Remove(path))
-	}
-	if _, err := file.Write(data); err != nil {
-		// #nosec G703 -- path was created by os.CreateTemp immediately above.
-		return nil, errors.Join(err, file.Close(), os.Remove(path))
 	}
 	spill := &executionResultSpill{
 		file: file,
@@ -76,13 +68,7 @@ func (s *executionResultSpill) release() error {
 	if s.refs.Add(-1) != 0 {
 		return nil
 	}
-	closeErr := s.file.Close()
-	// #nosec G703 -- path was created by os.CreateTemp inside newExecutionResultSpill.
-	removeErr := os.Remove(s.path)
-	if errors.Is(removeErr, os.ErrNotExist) {
-		removeErr = nil
-	}
-	return errors.Join(closeErr, removeErr)
+	return s.closeAndCleanup()
 }
 
 type preparedExecutionResult struct {

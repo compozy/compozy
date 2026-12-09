@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/actor"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	looppkg "github.com/compozy/compozy/internal/loop"
 )
 
 func TestDetectRetiredPreClaimHooks(t *testing.T) {
@@ -175,6 +176,71 @@ func TestTranslateLegacyTerminalCommandIntent(t *testing.T) {
 	}
 	if !strings.Contains(translated, `"stop_reason":"cancellation"`) {
 		t.Fatalf("translated intent lost stop_reason: %s", translated)
+	}
+}
+
+func TestBuildUpgradeQuarantineJSONWritesTopLevelReason(t *testing.T) {
+	t.Parallel()
+
+	const at = "2026-12-09T12:00:00Z"
+	cases := []struct {
+		name       string
+		existing   sql.NullString
+		reasonCode string
+		detail     string
+	}{
+		{
+			name:       "retired task gate",
+			reasonCode: upgradeQuarantineReasonTaskGate,
+			detail:     "open_task_block",
+		},
+		{
+			name:       "unclassified execution",
+			reasonCode: upgradeQuarantineReasonUnclassified,
+			detail:     "missing_parent_task",
+		},
+		{
+			name: "existing entry without top-level reason",
+			existing: sql.NullString{
+				String: `{"node_id":"work","input_ref":"loop-run:run-1:node:work:input","episodes":[]}`,
+				Valid:  true,
+			},
+			reasonCode: upgradeQuarantineReasonTaskGate,
+			detail:     "unresolved_task_dependency",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run("Should write top-level reason for "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			entryJSON, eventJSON, err := buildUpgradeQuarantineJSON(
+				tc.existing, "run-1", 1, "work", 0, 1, tc.reasonCode, tc.detail, at,
+			)
+			if err != nil {
+				t.Fatalf("buildUpgradeQuarantineJSON() error = %v", err)
+			}
+			var raw map[string]any
+			if err := json.Unmarshal([]byte(entryJSON), &raw); err != nil {
+				t.Fatalf("json.Unmarshal(entryJSON) error = %v", err)
+			}
+			if got, _ := raw["reason"].(string); got != tc.reasonCode {
+				t.Fatalf("entry top-level reason = %q, want %q (json=%s)", got, tc.reasonCode, entryJSON)
+			}
+			decoded, err := looppkg.DecodeQuarantineEntry(json.RawMessage(entryJSON))
+			if err != nil {
+				t.Fatalf("DecodeQuarantineEntry() error = %v", err)
+			}
+			if decoded.Reason != tc.reasonCode {
+				t.Fatalf("DecodeQuarantineEntry().Reason = %q, want %q", decoded.Reason, tc.reasonCode)
+			}
+			if len(decoded.Episodes) != 1 || len(decoded.Episodes[0].Attempts) != 1 {
+				t.Fatalf("DecodeQuarantineEntry().Episodes = %+v, want 1 episode with 1 attempt", decoded.Episodes)
+			}
+			if !strings.Contains(eventJSON, `"reason":"`+tc.reasonCode+`"`) {
+				t.Fatalf("eventJSON missing reason %q: %s", tc.reasonCode, eventJSON)
+			}
+		})
 	}
 }
 

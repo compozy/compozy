@@ -958,12 +958,23 @@ func TestServiceLifecycleAndHooks(t *testing.T) {
 				t.Fatalf("Claim(%s) error = %v", tc.name, err)
 			}
 			goalFence := Fence{Key: goalRes.Key, ClaimToken: goalClaim.ClaimToken, CellEpoch: 1}
-			if _, err := svc.MarkStarting(t.Context(), goalFence, principal); err != nil {
-				t.Fatalf("MarkStarting(%s) error = %v", tc.name, err)
-			}
 			if tc.status == StatusRunning {
 				if _, err := svc.StartAction(t.Context(), goalFence, principal); err != nil {
 					t.Fatalf("StartAction(%s) error = %v", tc.name, err)
+				}
+			} else {
+				if err := store.WithExecutionMutation(t.Context(), "mark starting", func(tx mutationStore) error {
+					current, readErr := tx.ReadExecutionLease(t.Context(), goalRes.Key)
+					if readErr != nil {
+						return readErr
+					}
+					return tx.StartExecution(t.Context(), StartMutation{
+						previous: current,
+						status:   StatusStarting,
+						at:       clock.now(),
+					})
+				}); err != nil {
+					t.Fatalf("StartExecution(%s) error = %v", tc.name, err)
 				}
 			}
 			requeuedGoal, err := svc.RecoverOnBoot(t.Context(), BootRecoveryRequest{

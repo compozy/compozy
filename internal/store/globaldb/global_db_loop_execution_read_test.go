@@ -803,15 +803,15 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 				return buf.String(), pages
 			}
 
-			activeSpillPath := func() string {
+			activeSpill := func() *executionResultSpill {
 				db.resultCache.mu.Lock()
 				defer db.resultCache.mu.Unlock()
 				for elem := db.resultCache.order.Front(); elem != nil; elem = elem.Next() {
 					if entry, ok := elem.Value.(*executionResultCacheEntry); ok && entry.value.spill != nil {
-						return entry.value.spill.path
+						return entry.value.spill
 					}
 				}
-				return ""
+				return nil
 			}
 
 			beforePrep := db.resultPrepareCount.Load()
@@ -832,19 +832,26 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 			if !strings.Contains(gotRedacted, "compozy_claim_[REDACTED]") {
 				t.Fatalf("exec-spill-redacted missing redaction marker")
 			}
-			firstSpill := activeSpillPath()
-			if firstSpill == "" {
+			firstSpill := activeSpill()
+			if firstSpill == nil || firstSpill.path == "" {
 				t.Fatal("expected spilled temp file for oversized redacted payload")
 			}
-			info, statErr := os.Stat(firstSpill)
+			info, statErr := firstSpill.file.Stat()
 			if statErr != nil {
-				t.Fatalf("stat first spill file %q: %v", firstSpill, statErr)
+				t.Fatalf("fstat first spill file %q: %v", firstSpill.path, statErr)
 			}
-			if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-				t.Fatalf("spill file %q mode = %o, want 0600", firstSpill, info.Mode().Perm())
+			if runtime.GOOS != "windows" {
+				if info.Mode().Perm() != 0o600 {
+					t.Fatalf("spill file %q mode = %o, want 0600", firstSpill.path, info.Mode().Perm())
+				}
+				if _, err := os.Stat(firstSpill.path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("unix spill file %q still linked in temp dir: %v", firstSpill.path, err)
+				}
+			} else if _, err := os.Stat(firstSpill.path); err != nil {
+				t.Fatalf("stat windows spill file %q: %v", firstSpill.path, err)
 			}
 
-			// Reading a second oversized payload evicts the first spill (maxSpills = 1) and unlinks its temp file.
+			// Reading a second oversized payload evicts the first spill (maxSpills = 1) and closes/removes it.
 			beforeCleanPrep := db.resultPrepareCount.Load()
 			beforeCleanReads := db.resultStorageReads.Load()
 			gotClean, cleanPages := readAll("exec-spill-clean", 16*1024)
@@ -854,20 +861,31 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 			if db.resultPrepareCount.Load()-beforeCleanPrep != 1 || db.resultStorageReads.Load()-beforeCleanReads != 1 {
 				t.Fatalf("exec-spill-clean expected 1 prepare & 1 storage read across %d pages", cleanPages)
 			}
-			if _, err := os.Stat(firstSpill); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("evicted spill file %q still exists: %v", firstSpill, err)
+			if _, err := os.Stat(firstSpill.path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("evicted spill file %q still exists: %v", firstSpill.path, err)
 			}
-			secondSpill := activeSpillPath()
-			if secondSpill == "" {
-				t.Fatal("expected spilled temp file for oversized clean payload")
+			if _, err := firstSpill.file.Stat(); err == nil {
+				t.Fatalf("evicted spill file descriptor %q remained open", firstSpill.path)
+			}
+			secondSpill := activeSpill()
+			if secondSpill == nil || secondSpill.path == "" || secondSpill == firstSpill {
+				t.Fatal("expected new spilled temp file for oversized clean payload")
+			}
+			if runtime.GOOS != "windows" {
+				if _, err := os.Stat(secondSpill.path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("second unix spill file %q still linked in temp dir: %v", secondSpill.path, err)
+				}
 			}
 
-			// Closing GlobalDB must clean up all remaining spill temp files.
+			// Closing GlobalDB must close and clean up all remaining spill temp files.
 			if err := db.Close(ctx); err != nil {
 				t.Fatalf("db.Close() error = %v", err)
 			}
-			if _, err := os.Stat(secondSpill); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("spill file %q survived GlobalDB.Close(): %v", secondSpill, err)
+			if _, err := os.Stat(secondSpill.path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("spill file %q survived GlobalDB.Close(): %v", secondSpill.path, err)
+			}
+			if _, err := secondSpill.file.Stat(); err == nil {
+				t.Fatalf("spill file descriptor %q remained open after GlobalDB.Close()", secondSpill.path)
 			}
 		})
 }

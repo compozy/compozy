@@ -417,6 +417,7 @@ func writeOperatorAgentFixture(t *testing.T, path string) {
 		Name: operatorTaskAgent, Provider: acpmock.ProviderName, Permissions: "approve-all",
 		Turns: []acpmock.TurnFixture{{
 			Name:  "default",
+			Match: acpmock.TurnMatch{UserTextContains: "ok"},
 			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "ok"}},
 		}},
 	}}}

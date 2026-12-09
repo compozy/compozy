@@ -302,7 +302,7 @@ func TestCoordinatorActionExecutionInputShouldCarryPinnedPolicyAndSessionProvena
 			t.Fatalf("DeriveDaemonActorContext() error = %v", err)
 		}
 		input, err := actionExecutionInput(
-			execution.Execution{ID: "taskrun-goal-policy"},
+			&execution.Execution{ID: "taskrun-goal-policy"},
 			actor,
 			run,
 			resolved,

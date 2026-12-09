@@ -31,6 +31,7 @@ type upgradeCellIdentity struct {
 
 type upgradeQuarantineEntry struct {
 	NodeID    string                `json:"node_id"`
+	Reason    string                `json:"reason,omitempty"`
 	InputRef  string                `json:"input_ref"`
 	Target    string                `json:"target,omitempty"`
 	Episodes  []upgradeQuarantineEp `json:"episodes"`
@@ -330,6 +331,7 @@ func buildUpgradeQuarantineJSON(
 	if strings.TrimSpace(entry.NodeID) == "" {
 		entry.NodeID = nodeID
 	}
+	entry.Reason = strings.TrimSpace(reasonCode)
 	if strings.TrimSpace(entry.InputRef) == "" {
 		entry.InputRef = fmt.Sprintf("loop-run:%s:node:%s:input", loopRunID, nodeID)
 	}

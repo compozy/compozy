@@ -3695,6 +3695,25 @@ func (e *hostAPITestEnv) call(t testing.TB, extName string, method string, param
 	return e.handler.Handle(testutil.Context(t), extName, method, eRaw)
 }
 
+func (e *hostAPITestEnv) callFromWorkspace(
+	t testing.TB,
+	extName string,
+	method string,
+	params any,
+) (any, error) {
+	t.Helper()
+
+	ctx := withHostAPIResourceSession(testutil.Context(t), &hostAPIResourceSession{
+		Actor: resources.MutationActor{
+			Kind:     resources.MutationActorKindExtension,
+			ID:       extName,
+			Source:   extensionResourceSource(extName),
+			MaxScope: resources.ResourceScope{Kind: resources.ResourceScopeKindWorkspace, ID: e.workspaceID},
+		},
+	})
+	return e.callWithContext(ctx, t, extName, method, params)
+}
+
 func (e *hostAPITestEnv) callWithContext(
 	ctx context.Context,
 	t testing.TB,

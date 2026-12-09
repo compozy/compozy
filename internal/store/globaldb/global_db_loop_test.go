@@ -6249,7 +6249,6 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 							LoopRunID: string(run.ID), Generation: 1,
 							Payload: looppkg.GenerationSnapshotPayload{
 								Outputs: []looppkg.GenerationOutput{{
-									LoopRunID:        string(run.ID),
 									Generation:       1,
 									NodeID:           nodeID,
 									ItemIndex:        0,
