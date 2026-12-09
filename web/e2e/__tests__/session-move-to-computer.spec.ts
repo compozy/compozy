@@ -142,23 +142,20 @@ async function withHeldTurn(
   barrier: string,
   body: (release: () => Promise<void>) => Promise<void>
 ): Promise<void> {
-  const turn = cliSessionPrompt(lab, lab.session_id ?? "", message, { timeout: TURN_TIMEOUT });
-  const joined = turn.then(
-    () => null,
-    (error: unknown) => error
-  );
+  const turn = Promise.allSettled([
+    cliSessionPrompt(lab, lab.session_id ?? "", message, { timeout: TURN_TIMEOUT }),
+  ]);
   let released = false;
   const release = async () => {
     if (released) return;
-    released = true;
     await openBarrier(lab, barrier);
+    released = true;
   };
-  try {
-    await body(release);
-  } finally {
-    await release();
-    const error = await joined;
-    if (error) throw error;
+  const [scenario] = await Promise.allSettled([body(release)]);
+  const [cleanup] = await Promise.allSettled([release()]);
+  const [prompt] = await turn;
+  for (const result of [scenario, cleanup, prompt]) {
+    if (result.status === "rejected") throw result.reason;
   }
 }
 
