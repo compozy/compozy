@@ -1,4 +1,5 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import type { ComputerId } from "@/lib/computer-scope";
 import { use, useEffect, useRef } from "react";
 import { useSelector } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -115,6 +116,37 @@ function withProviderInventory(
   return [...options, { ...globalProviderToOption(disabled), disabled: true }];
 }
 
+function useRuntimeProviderAvailability(
+  workspaceId: string,
+  canPrompt: boolean,
+  computerId: ComputerId,
+  selectedProvider: string
+) {
+  // User sessions use the provider inventory. Workspace detail accepts only projects.
+  const isUserScope = workspaceId === "" || workspaceId === USER_SCOPE_SELECTOR;
+  const workspace = useWorkspace(workspaceId, { enabled: canPrompt && !isUserScope, computerId });
+  const inventory = useProviders({ computerId });
+  const globalProviders = inventory.data?.providers;
+  const baseOptions = isUserScope
+    ? (globalProviders ?? []).map(globalProviderToOption)
+    : (workspace.data?.providers ?? []).map(workspaceProviderToOption);
+  const availabilityError = describeProviderAvailabilityError(
+    isUserScope ? null : workspace.error,
+    inventory.error
+  );
+
+  return {
+    availabilityError,
+    inventoryReady: !inventory.isLoading && availabilityError === null,
+    providers: withProviderInventory(baseOptions, globalProviders, selectedProvider),
+    workspaceLoading: !isUserScope && workspace.isLoading,
+    onRetryProviders: () => {
+      if (!isUserScope) void workspace.refetch();
+      void inventory.refetch();
+    },
+  };
+}
+
 /**
  * Reads server-owned runtime availability from Query and keeps prompt intent in
  * the injected interaction store. A prompt snapshots that intent only at its
@@ -132,16 +164,6 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
   const runtimeSelectionController = useRef<AbortController | null>(null);
   const queuedSelection = useRef<{ value: RuntimeSelectorValue; speed: RuntimeSpeed } | null>(null);
   const { applyNotice, setApplyTarget } = useRuntimeApplyNotice();
-  // User-scope sessions have no registered workspace detail: the backend guard
-  // rejects GET /api/workspaces/@user (user_scope_unsupported) and workspace
-  // detail is project-only in the frontend. Their provider options come from the
-  // global registry; session-scoped routes (runtime save, agents) still use @user.
-  const isUserScope = input.workspaceId === "" || input.workspaceId === USER_SCOPE_SELECTOR;
-  const workspace = useWorkspace(input.workspaceId, {
-    enabled: input.canPrompt && !isUserScope,
-    computerId,
-  });
-  const globalProviders = useProviders({ computerId });
   const agents = useAgents(input.workspaceId, {
     enabled: input.canPrompt,
     computerId,
@@ -169,38 +191,20 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
     },
     []
   );
-  const baseProviderOptions = isUserScope
-    ? (globalProviders.data?.providers ?? []).map(globalProviderToOption)
-    : (workspace.data?.providers ?? []).map(workspaceProviderToOption);
-  const providers = withProviderInventory(
-    baseProviderOptions,
-    globalProviders.data?.providers,
-    value.provider
-  );
+  const { providers, availabilityError, inventoryReady, workspaceLoading, onRetryProviders } =
+    useRuntimeProviderAvailability(input.workspaceId, input.canPrompt, computerId, value.provider);
   const catalogProviders: RuntimeCatalogProvider[] = providers.flatMap(provider =>
     provider.disabled ? [] : [{ id: provider.id, needsAuth: provider.needs_auth }]
   );
-  const workspaceError = isUserScope ? null : workspace.error;
-  const workspaceLoading = !isUserScope && workspace.isLoading;
-  const availabilityError = workspaceError
-    ? describeWorkspaceProvidersError(workspaceError)
-    : globalProviders.error
-      ? describeGlobalProvidersError(globalProviders.error)
-      : null;
   const catalog = useRuntimeModelCatalog(catalogProviders, {
     computerId,
-    enabled:
-      input.canPrompt &&
-      !globalProviders.isLoading &&
-      availabilityError === null &&
-      catalogProviders.length > 0,
+    enabled: input.canPrompt && inventoryReady && catalogProviders.length > 0,
   });
   const canSelectRuntime =
     input.canPrompt &&
     !runtimeSelection.isPending &&
     !workspaceLoading &&
-    !globalProviders.isLoading &&
-    availabilityError === null &&
+    inventoryReady &&
     providers.length > 0;
 
   const persistRuntimeSelection = (nextValue: RuntimeSelectorValue, nextSpeed: RuntimeSpeed) => {
@@ -297,10 +301,7 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
       stale: catalog.stale,
     },
     getRuntimeSnapshot: () => snapshotFromSelection(value, speed),
-    onRetryProviders: () => {
-      if (!isUserScope) void workspace.refetch();
-      void globalProviders.refetch();
-    },
+    onRetryProviders,
     onRuntimeChange: (next: RuntimeSelectorValue, normalizedSpeed?: RuntimeSpeed) => {
       const nextSpeed = normalizedSpeed ?? speed;
       store.trigger.runtimeSelected({ value: next });
@@ -388,12 +389,14 @@ export function getSessionPromptRuntimeSnapshot(
   return snapshotFromSelection(value, speed);
 }
 
-function describeWorkspaceProvidersError(error: unknown): string {
+function describeProviderAvailabilityError(
+  workspaceError: Error | null,
+  inventoryError: Error | null
+) {
+  const error = workspaceError || inventoryError;
+  if (!error) return null;
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
-  return "Couldn't load workspace providers. Retry to choose a runtime.";
-}
-
-function describeGlobalProvidersError(error: unknown): string {
-  if (error instanceof Error && error.message.trim().length > 0) return error.message;
-  return "Couldn't load provider authentication. Retry to choose a runtime.";
+  return workspaceError
+    ? "Couldn't load workspace providers. Retry to choose a runtime."
+    : "Couldn't load provider authentication. Retry to choose a runtime.";
 }

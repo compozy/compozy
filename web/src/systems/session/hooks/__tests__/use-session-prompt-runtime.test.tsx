@@ -948,7 +948,7 @@ describe("SessionPromptRuntimeProvider hydration", () => {
       http.get("*/api/providers", () => HttpResponse.json(inventory)),
       http.get("*/api/workspaces/:workspaceId", workspaceRequest)
     );
-    server.listen({ onUnhandledRequest: "error" });
+    server.listen({ onUnhandledFrame: "error" });
     onTestFinished(() => server.close());
 
     await expect(
