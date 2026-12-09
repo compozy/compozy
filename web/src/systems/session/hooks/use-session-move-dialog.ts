@@ -320,6 +320,28 @@ function startErrorView(startError: unknown) {
   };
 }
 
+function moveDialogFeedback(
+  view: ReturnType<typeof moveDialogModel>,
+  response: SessionMovePreflightResponse | undefined,
+  status: SessionMoveStatusResponse | undefined,
+  preflightError: unknown,
+  profileError: string | null,
+  run: ReturnType<typeof useSessionMoveRun>
+) {
+  const { accessReason, progress } = view;
+  const startError = startErrorView(run.start.error);
+  return {
+    accessReason,
+    sessionRefusal: accessReason ? null : (response?.refusal ?? null),
+    preflightError: preflightError instanceof Error ? preflightError.message : profileError,
+    releaseStale: startError.releaseStale,
+    progress,
+    targetName: status?.target.computer_name || view.model.target?.name || "",
+    error: startError.message ?? progress?.error ?? null,
+    pending: run.start.isPending || run.confirm.isPending || run.cancel.isPending,
+  };
+}
+
 /**
  * The move dialog's container state (`_uiux.md` S2, S3): the preflight read, the chosen computer,
  * the start request with its refusals, the step list while the move runs, the writers review, and
@@ -356,7 +378,6 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     chosenId,
     profile.pending
   );
-  const { accessReason, selectedId, progress } = view;
   useMoveArrival(input, moveId, computers.scope, queryClient);
   // W11: after a stale release preview, confirm waits until the fresh files and digest render.
   const canStart = profile.ready && !preflight.isFetching;
@@ -374,19 +395,13 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     view,
     queryClient,
   });
-  const startError = startErrorView(run.start.error);
-  const refusal = response?.refusal;
-
   return {
     phase: view.phase,
     loading: preflight.isPending,
-    accessReason,
-    sessionRefusal: accessReason ? null : (refusal ?? null),
-    preflightError:
-      preflight.error instanceof Error ? preflight.error.message : (profile.error ?? null),
+    ...moveDialogFeedback(view, response, status, preflight.error, profile.error, run),
     source: computers.computer(sourceComputer, response?.source_name),
     targets: view.rows,
-    selectedId,
+    selectedId: view.selectedId,
     select: (computerId: string) => setDraft(previous => ({ ...previous, choice: computerId })),
     /** `canSubmit` also waits for the chosen profile's read and a release preview reread. */
     model: { ...view.model, canSubmit: view.model.canSubmit && canStart },
@@ -397,13 +412,8 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     capture: sessionMoveCaptureView(response?.capture),
     writers: view.writerRows,
     writersNotice: draft.notice,
-    releaseStale: startError.releaseStale,
     message: draft.message,
     setMessage: (message: string) => setDraft(previous => ({ ...previous, message })),
-    progress,
-    targetName: status?.target.computer_name || view.model.target?.name || "",
-    error: startError.message ?? progress?.error ?? null,
-    pending: run.start.isPending || run.confirm.isPending || run.cancel.isPending,
     ...actions,
   };
 }

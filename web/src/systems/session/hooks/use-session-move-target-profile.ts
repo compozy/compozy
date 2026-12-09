@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
 import { activeProfiles, profilesListOptions } from "@/systems/profiles";
@@ -24,6 +24,30 @@ function chosenProfile(
     reviewed ??
     options?.find(option => option.id === profileId) ?? { id: profileId, name: profileId }
   );
+}
+
+function targetPreflightState(
+  preflight: SessionMovePreflightResponse | undefined,
+  targetId: string | null,
+  profileId: string | null,
+  targeted: UseQueryResult<SessionMovePreflightResponse>
+) {
+  if (profileId === null) {
+    return {
+      response: preflight,
+      pending: false,
+      ready: true,
+      refetch: () => Promise.resolve(undefined),
+      error: null,
+    };
+  }
+  return {
+    response: withTargetPreflight(preflight, targeted.data, targetId),
+    pending: targeted.isPending,
+    ready: !targeted.isFetching && targetPreflightMatches(targeted.data, targetId, profileId),
+    refetch: targeted.refetch,
+    error: targeted.error instanceof Error ? targeted.error.message : null,
+  };
 }
 
 export interface UseSessionMoveTargetProfileInput {
@@ -62,32 +86,14 @@ export function useSessionMoveTargetProfile(input: UseSessionMoveTargetProfileIn
       profileId !== null
     )
   );
-  const response =
-    profileId !== null ? withTargetPreflight(preflight, targeted.data, targetId) : preflight;
+  const read = targetPreflightState(preflight, targetId, profileId, targeted);
   const options = profiles.data
     ? activeProfiles(profiles.data).map(profile => ({ id: profile.id, name: profile.name }))
     : undefined;
-  const reviewed = targeted.data ? preflightTargetProfile(response, targetId) : null;
+  const reviewed = targeted.data ? preflightTargetProfile(read.response, targetId) : null;
   const selected = profileId === null ? resolved : chosenProfile(profileId, reviewed, options);
   const choice = sessionMoveProfileChoice(selected, options, next => {
     if (targetId !== null) setChosen({ targetId, profileId: next });
   });
-  return {
-    /** The preflight that the dialog shows and the start request reads. */
-    response,
-    /** The chosen profile's preflight is still reading: the target row shows as loading. */
-    pending: profileId !== null && targeted.isPending,
-    /**
-     * The start request may use `response`: no profile was chosen, or the chosen profile's own
-     * read answers for this computer and this profile. A refusal or a read still running is not.
-     */
-    ready:
-      profileId === null ||
-      (!targeted.isFetching && targetPreflightMatches(targeted.data, targetId, profileId)),
-    /** Rereads the chosen profile's preflight, when one is chosen (a stale release preview). */
-    refetch: (): Promise<unknown> =>
-      profileId !== null ? targeted.refetch() : Promise.resolve(undefined),
-    error: profileId !== null && targeted.error instanceof Error ? targeted.error.message : null,
-    choice,
-  };
+  return { ...read, choice };
 }
