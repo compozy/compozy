@@ -15,7 +15,7 @@ import {
   Spinner,
 } from "@compozy/ui";
 
-import type { SessionForkCodeSource } from "../adapters/session-move-pending-api";
+import type { SessionForkCodeSource } from "../lib/session-move-fork";
 import type { SessionDeriveCommittedChildModel } from "../hooks/use-session-derive-committed-child";
 import type { SessionDerivePreviewView } from "../lib/session-derive-view";
 import { SessionDeriveSubmitOutcome } from "./session-derive-committed-child";

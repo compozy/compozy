@@ -28,20 +28,28 @@ const (
 	moveWorktreeName = "move-e2e"
 )
 
-// The source agent answers the echo and hold prompts. The target agent answers the arrival prompt.
-// "hold" keeps the turn running, so a move waits for it (E2E-003). "spawn" starts a background
-// process during the turn, so the writers change before the freeze (E2E-006).
+// The source agent answers the echo, hold, propose and spawn prompts. The target agent answers the
+// arrival prompt. "hold" keeps the turn running, so a move waits for it (E2E-003). "propose" calls
+// the agent's proposal tool through the hosted native tools (E2E-003). "spawn" holds the turn, then
+// opens a session-owned terminal: an admitted move sees a new writer at the turn end (E2E-006).
+// Move writers come from session terminals and attributed processes, not from a background child
+// of a released ACP terminal (`bindSessionMoveRuntime`).
 const moveFixture = `{
   "version":2,
   "agents":[{"name":"ssh-fixture-agent","provider":"acpmock","permissions":"approve-all",
+  "tools":["compozy__session_computer_move_propose","compozy__terminal_exec"],
   "turns":[
     {"name":"echo","match":{"user_text":"echo"},"steps":[{"kind":"assistant","text":"echo from the source"}]},
     {"name":"hold","match":{"user_text":"hold"},"steps":[
       {"kind":"command_exec","command":"sleep","args":["8"]},
       {"kind":"assistant","text":"held turn done"}]},
+    {"name":"propose","match":{"user_text":"propose"},"steps":[
+      {"kind":"native_tool_call","tool_id":"compozy__session_computer_move_propose","tool_call_id":"e2e-move-proposal",
+        "raw_input":{"continuation_prompt":"echo","reason":"The e2e suite runs faster there."}}]},
     {"name":"spawn","match":{"user_text":"spawn"},"steps":[
-      {"kind":"command_exec","command":"sh","args":["-c","sleep 300 >/dev/null 2>&1 &"]},
-      {"kind":"command_exec","command":"sleep","args":["8"]},
+      {"kind":"command_exec","command":"sleep","args":["12"]},
+      {"kind":"native_tool_call","tool_id":"compozy__terminal_exec","tool_call_id":"e2e-move-watcher",
+        "raw_input":{"command":"sh","args":["-c","printf 'watcher ready\\n'; exec sleep 300"],"visible":true,"yield_ms":250}},
       {"kind":"assistant","text":"spawned a watcher"}]},
     {"name":"arrival","match":{"raw_user_text_contains":"<compozy-environment-change>"},
       "steps":[{"kind":"assistant","text":"Arrived. Continuing here."}]}

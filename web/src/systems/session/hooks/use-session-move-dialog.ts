@@ -7,15 +7,13 @@ import { createClientId } from "@/lib/client-id";
 
 import {
   SessionMoveApiError,
-  type SessionMovePreflightResponse,
-} from "../adapters/session-move-api";
-import {
-  preflightReleasePreview,
   sessionMoveChangedRevision,
   sessionMoveChangedWriters,
-} from "../adapters/session-move-pending-api";
+  type SessionMovePreflightResponse,
+} from "../adapters/session-move-api";
 import { sessionMoveDialogModel, sessionMoveInitialTarget } from "../lib/session-move-dialog-model";
 import {
+  preflightReleasePreview,
   sessionMoveAccessReason,
   sessionMoveCaptureView,
   sessionMoveIgnoredFacts,
@@ -81,7 +79,7 @@ function releaseInput(response: SessionMovePreflightResponse | undefined, target
   const target = response?.targets.find(entry => entry.computer_id === targetId);
   const preview = target ? preflightReleasePreview(target) : null;
   return preview
-    ? { worktree_id: preview.worktreeId, preview_digest: preview.previewDigest }
+    ? { worktree_id: preview.worktree_id, preview_digest: preview.preview_digest }
     : null;
 }
 

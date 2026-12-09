@@ -264,15 +264,15 @@ export const MOVE_RELEASE_PATH = "~/Code/storefront/.worktrees/fix-checkout-flak
 export const MOVE_RELEASE_SIZE = "412 MB";
 
 export const MOVE_RELEASE_FILES: readonly SessionReleaseCheckoutFile[] = [
-  { path: "src/cart/apply-coupon.ts", additions: 3, deletions: 1 },
-  { path: "src/cart/cart-total.test.ts", additions: 14, deletions: 0 },
-  { path: "e2e/fixtures/coupons.json", additions: 6, deletions: 2 },
+  { path: "src/cart/apply-coupon.ts" },
+  { path: "src/cart/cart-total.test.ts" },
+  { path: "e2e/fixtures/coupons.json" },
 ];
 
 /** The same worktree after an edit landed while the preview was open (`release_preview_stale`). */
 export const MOVE_RELEASE_FILES_STALE: readonly SessionReleaseCheckoutFile[] = [
   ...MOVE_RELEASE_FILES,
-  { path: "src/cart/coupon-banner.tsx", additions: 22, deletions: 4 },
+  { path: "src/cart/coupon-banner.tsx" },
 ];
 
 /** Q19: ignored items deleted with the worktree; `node_modules` is left out of the count (D-R1-2). */

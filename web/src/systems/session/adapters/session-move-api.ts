@@ -10,16 +10,25 @@ export type SessionMovePreflightResponse = OperationResponse<"preflightComputerM
 export type SessionMovePreflightTarget = SessionMovePreflightResponse["targets"][number];
 export type SessionMoveStatusResponse = OperationResponse<"getComputerMove", 200>;
 export type CancelSessionMoveResponse = OperationResponse<"cancelComputerMove", 200>;
+export type ConfirmSessionMoveRequest = OperationRequestBody<"confirmComputerMove">;
+export type DismissSessionMoveRequest = OperationRequestBody<"dismissComputerMove">;
+export type DismissSessionMoveResponse = OperationResponse<"dismissComputerMove", 200>;
+/** Every move route answers a refusal with this body (`sessionmove.ErrorResponse`). */
+export type SessionMoveErrorBody = OperationResponse<"startComputerMove", 409>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 /**
- * A refused move request. `code` is the `_dx.md` §Errors code. `writers` is the fresh writer list
- * of `409 move_writers_changed`. `detail` keeps the raw body for refusals that carry more, such
- * as the fresh preview of `409 release_preview_stale`.
+ * A refused move request. `code` is the refusal code. `detail` is the refusal body: the fresh
+ * writer list and its revision of `409 move_writers_changed`, or the fresh preview of
+ * `409 release_preview_stale`.
  */
 export class SessionMoveApiError extends Error {
   readonly code: string | null;
   readonly writers: readonly ComputerMoveWriterPayload[] | null;
-  readonly detail: Readonly<Record<string, unknown>> | null;
+  readonly detail: SessionMoveErrorBody | null;
 
   constructor(
     message: string,
@@ -29,16 +38,24 @@ export class SessionMoveApiError extends Error {
     super(message);
     this.name = "SessionMoveApiError";
     this.code = apiErrorCode(body) ?? null;
-    const record = isRecord(body) ? body : null;
-    this.detail = record;
-    this.writers = Array.isArray(record?.writers)
-      ? (record.writers as ComputerMoveWriterPayload[])
-      : null;
+    const detail = isRecord(body) ? (body as SessionMoveErrorBody) : null;
+    this.detail = detail;
+    this.writers = detail && Array.isArray(detail.writers) ? detail.writers : null;
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+/** The fresh writer list of a `409 move_writers_changed`, from start or confirm. */
+export function sessionMoveChangedWriters(error: unknown): readonly ComputerMoveWriterPayload[] {
+  return error instanceof SessionMoveApiError && error.code === "move_writers_changed"
+    ? (error.writers ?? [])
+    : [];
+}
+
+/** The current revision that a stale confirm returns with its list (`writers_revision`). */
+export function sessionMoveChangedRevision(error: unknown): number | null {
+  if (!(error instanceof SessionMoveApiError)) return null;
+  const revision = error.detail?.writers_revision;
+  return typeof revision === "number" && revision > 0 ? revision : null;
 }
 
 /** Throws the typed refusal of a failed move response. */
@@ -110,6 +127,43 @@ export async function cancelSessionMove(
     params: { path: { move_id: moveId } },
     signal,
   });
+  if (apiRequestFailed(response, error)) throwSessionMoveError(response, error, fallback);
+  return requireMoveData(data, response, fallback);
+}
+
+/**
+ * "Stop and move" with the reviewed writer list (`pending{writers_changed}`). A list that changed
+ * again answers `409 move_writers_changed` with the fresh list and its revision.
+ */
+export async function confirmSessionMoveWriters(
+  moveId: string,
+  body: ConfirmSessionMoveRequest,
+  signal?: AbortSignal
+): Promise<SessionMoveStatusResponse> {
+  const fallback = "Couldn't confirm the move";
+  const { data, error, response } = await apiClient.POST("/api/session-moves/{move_id}/confirm", {
+    params: { path: { move_id: moveId } },
+    body,
+    signal,
+  });
+  if (apiRequestFailed(response, error)) throwSessionMoveError(response, error, fallback);
+  return requireMoveData(data, response, fallback);
+}
+
+/**
+ * Dismisses an agent's move proposal. The controller relays it to the computer that holds the
+ * session (`computer`), so a remote window still calls its own daemon.
+ */
+export async function dismissSessionMoveRequest(
+  requestId: string,
+  body: DismissSessionMoveRequest,
+  signal?: AbortSignal
+): Promise<DismissSessionMoveResponse> {
+  const fallback = "Couldn't dismiss the move request";
+  const { data, error, response } = await apiClient.POST(
+    "/api/session-moves/requests/{request_id}/dismiss",
+    { params: { path: { request_id: requestId } }, body, signal }
+  );
   if (apiRequestFailed(response, error)) throwSessionMoveError(response, error, fallback);
   return requireMoveData(data, response, fallback);
 }

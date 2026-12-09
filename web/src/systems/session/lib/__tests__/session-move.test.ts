@@ -5,7 +5,8 @@
 // The move adapter posts to the controller and both copies reread after the move; a move event on
 // the stream seals the cached copy before the reread.
 // Boundary IN: `sessionMenuTree`, `session-move-state`, `session-move-dialog-model`,
-// `sessionMoveIgnoredNotes`, `startSessionMove` (fetch stubbed), `invalidateSessionMoveQueries`,
+// `sessionMoveTargetRows` on a generated preflight body, `sessionMoveIgnoredNotes`, the move and
+// release adapters (fetch stubbed), `invalidateSessionMoveQueries`,
 // `applySessionMoveEventsToCache` on a real QueryClient.
 // Boundary OUT: rendering (components/__tests__/session-move-views.test.tsx).
 import { QueryClient } from "@tanstack/react-query";
@@ -28,13 +29,26 @@ import {
   MOVE_WRITERS_PAYLOAD,
 } from "../../mocks/session-move-fixtures";
 import { primarySessionFixture } from "../../mocks/fixtures";
-import { startSessionMove } from "../../adapters/session-move-api";
+import {
+  confirmSessionMoveWriters,
+  sessionMoveChangedRevision,
+  sessionMoveChangedWriters,
+  startSessionMove,
+  type SessionMovePreflightResponse,
+} from "../../adapters/session-move-api";
+import {
+  fetchReleaseCheckoutPreview,
+  releaseCheckout,
+  releaseCheckoutStalePreview,
+  type SessionReleaseCheckoutPreview,
+} from "../../adapters/session-release-checkout-api";
 import type { SessionPayload } from "../../types";
 import { sessionKeys } from "../query-keys";
 import { applySessionMoveEventsToCache, entriesSessionMoveEvents } from "../session-move-events";
 import { invalidateSessionMoveQueries } from "../session-move-query-options";
 import { sessionMenuTree, type SessionMenuInput } from "../session-menu-tree";
 import { sessionMoveDialogModel, sessionMoveInitialTarget } from "../session-move-dialog-model";
+import { sessionMoveTargetRows } from "../session-move-preflight-view";
 import {
   sessionCanMoveToComputer,
   sessionMovedTargetName,
@@ -91,6 +105,18 @@ function findNode(nodes: readonly MenuTreeNode[], id: string): MenuTreeNode | un
 
 function moveItem(session: SessionPayload, onMoveToComputer = vi.fn()) {
   return findNode(sessionMenuTree(menuInput(session, onMoveToComputer)), "move-to-computer");
+}
+
+function releasePreviewFixture(digest: string): SessionReleaseCheckoutPreview {
+  return {
+    worktree_id: "wt_fix_checkout",
+    path: "/home/pedro/code/storefront/.worktrees/fix-checkout",
+    bytes: 4_096,
+    differing_files: [{ path: "README.md", change: "modified_after_move" }],
+    differing_count: 1,
+    ignored: { entries: [], count: 2, bytes: 512, regenerable_present: ["node_modules"] },
+    preview_digest: digest,
+  };
 }
 
 describe("UT-060: session menu offers Continue on another computer", () => {
@@ -215,6 +241,62 @@ describe("UT-062: move dialog view model", () => {
       "src/cart/cart-total.test.ts",
       "e2e/fixtures/coupons.json",
     ]);
+  });
+
+  it("Should read clone and release offers from the preflight body, not refusals", () => {
+    const preview = releasePreviewFixture("digest-1");
+    const response: SessionMovePreflightResponse = {
+      eligible: false,
+      refusal: null,
+      writers: [],
+      monitors: [],
+      targets: [
+        {
+          computer_id: "cmp_devbox",
+          computer_name: "devbox",
+          status: "connected",
+          eligible: false,
+          refusal: {
+            code: "move_project_not_found",
+            message: "devbox does not have this project yet.",
+            can_add_project: true,
+            origin_url: "https://github.com/pedro/storefront.git",
+          },
+        },
+        {
+          computer_id: "cmp_studio",
+          computer_name: "studio",
+          status: "connected",
+          eligible: false,
+          branch: {
+            name: "fix-checkout",
+            target_name: "fix-checkout",
+            state: "held_by_retained_worktree",
+          },
+          release_preview: preview,
+          refusal: {
+            code: "move_branch_held_by_retained_worktree",
+            message: "Review the retained worktree to continue.",
+          },
+        },
+      ],
+    };
+
+    const rows = sessionMoveTargetRows(response, () => ({
+      platform: "linux_x86_64",
+      iconKind: "server",
+    }));
+
+    const devbox = rows.find(row => row.computerId === "cmp_devbox");
+    expect(devbox?.refusal).toBeNull();
+    expect(devbox?.clone?.originUrl).toBe("https://github.com/pedro/storefront.git");
+    const studio = rows.find(row => row.computerId === "cmp_studio");
+    expect(studio?.refusal).toBeNull();
+    expect(studio?.releaseHold).toEqual({
+      branch: "fix-checkout",
+      files: [{ path: "README.md" }],
+      ignoredCount: 2,
+    });
   });
 
   it("Should add the derived branch and runtime fallback notes for the chosen computer", () => {
@@ -391,6 +473,57 @@ describe("UT-061: move adapter and reread of both copies", () => {
     await expectFetchRequest({ method: "POST", path: "/api/session-moves", body });
   });
 
+  it("Should confirm the reviewed writers on the controller and read a stale list", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const fresh = [{ id: "term_3", kind: "terminal", name: "Terminal 3" }];
+    mockJsonResponse(
+      {
+        code: "move_writers_changed",
+        error: "The running processes changed. Review them again.",
+        writers: fresh,
+        writers_revision: 3,
+      },
+      { status: 409 }
+    );
+    const body = { writers_revision: 2, confirmed_writers: ["term_2"] };
+
+    const failure = await confirmSessionMoveWriters("mv_01", body).catch((error: unknown) => error);
+
+    await expectFetchRequest({ method: "POST", path: "/api/session-moves/mv_01/confirm", body });
+    expect(sessionMoveChangedWriters(failure)).toEqual(fresh);
+    expect(sessionMoveChangedRevision(failure)).toBe(3);
+  });
+
+  it("Should read and release a kept worktree on the computer that keeps it", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    mockJsonResponse(releasePreviewFixture("digest-1"));
+    const preview = await fetchReleaseCheckoutPreview("sess-9f3a1c", "cmp_devbox");
+    await expectFetchRequest({
+      method: "GET",
+      path: "/c/cmp_devbox/api/sessions/sess-9f3a1c/release-checkout/preview",
+    });
+    expect(preview.preview_digest).toBe("digest-1");
+
+    mockJsonResponse(
+      {
+        code: "release_preview_stale",
+        error: "The worktree changed after review.",
+        preview: releasePreviewFixture("digest-2"),
+      },
+      { status: 409 }
+    );
+    const failure = await releaseCheckout("sess-9f3a1c", "digest-1", "cmp_devbox").catch(
+      (error: unknown) => error
+    );
+    await expectFetchRequest({
+      callIndex: 1,
+      method: "POST",
+      path: "/c/cmp_devbox/api/sessions/sess-9f3a1c/release-checkout",
+      body: { preview_digest: "digest-1" },
+    });
+    expect(releaseCheckoutStalePreview(failure)?.preview_digest).toBe("digest-2");
+  });
+
   it("Should reread the session and the lists of both computers once the move lands", async () => {
     const queryClient = new QueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
@@ -467,6 +600,40 @@ describe("UT-065: a session.moved event seals the open copy", () => {
       expect(sessionMovedTargetName(sealed?.computer_move)).toBe("devbox");
       expect(sealed?.archived_at).not.toBeNull();
     }
+  });
+
+  it("Should put a changed writer list under review and reread on an agent proposal", () => {
+    const queryClient = new QueryClient();
+    const keys = sessionKeys.forComputer("local");
+    const detailKey = keys.detail("ws_alpha", live.id);
+    const pending = { ...live, computer_move: computerMoveFixture({ phase: "pending" }) };
+    queryClient.setQueryData<SessionPayload>(detailKey, pending);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const current = [{ id: "term_3", kind: "terminal", name: "Terminal 3" }];
+    const event = (type: string, raw: Record<string, unknown>) => ({
+      message: { parts: [{ type: "data-compozy-event", data: { type, raw } }] },
+    });
+
+    const events = entriesSessionMoveEvents([
+      event("session.move.requested", {
+        by: "agent",
+        request_id: "mvr_01",
+        session_id: live.id,
+        computer_id: "",
+      }),
+      event("session.move.writers_changed", {
+        move_id: pending.computer_move?.move_id,
+        writers_revision: 3,
+        current,
+        confirmed: [],
+      }),
+    ]);
+    applySessionMoveEventsToCache(queryClient, "ws_alpha", live.id, events, "local");
+
+    const move = queryClient.getQueryData<SessionPayload>(detailKey)?.computer_move;
+    expect(sessionMoveStatusPhase(move)).toBe("review");
+    expect(move?.writers).toEqual({ revision: 3, current, confirmed: [] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.detail("ws_alpha", live.id) });
   });
 
   it("Should ignore events that are not about a move", () => {

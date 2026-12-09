@@ -2,10 +2,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 
 import {
   cancelSessionMove,
+  confirmSessionMoveWriters,
   startSessionMove,
+  type ConfirmSessionMoveRequest,
   type StartSessionMoveRequest,
 } from "../adapters/session-move-api";
-import { confirmSessionMoveWriters } from "../adapters/session-move-pending-api";
 import { sessionMoveStatusOptions } from "../lib/session-move-query-options";
 
 /**
@@ -19,13 +20,8 @@ export function useSessionMoveRun(moveId: string | null) {
   });
   const cancel = useMutation({ mutationFn: (id: string) => cancelSessionMove(id) });
   const confirm = useMutation({
-    mutationFn: ({
-      id,
-      body,
-    }: {
-      id: string;
-      body: { writers_revision: number; confirmed_writers: string[] };
-    }) => confirmSessionMoveWriters(id, body),
+    mutationFn: ({ id, body }: { id: string; body: ConfirmSessionMoveRequest }) =>
+      confirmSessionMoveWriters(id, body),
   });
   return { status, start, cancel, confirm };
 }

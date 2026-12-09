@@ -90,12 +90,6 @@ function FileList({
               {prefix ? <span className="min-w-0 truncate text-subtle">{prefix}</span> : null}
               <span className="shrink-0 text-fg">{name}</span>
             </span>
-            {file.additions !== undefined ? (
-              <span className="shrink-0 font-mono text-mono-id tabular-nums">
-                <span className="text-success">+{file.additions}</span>{" "}
-                <span className="text-destructive">−{file.deletions ?? 0}</span>
-              </span>
-            ) : null}
           </li>
         );
       })}

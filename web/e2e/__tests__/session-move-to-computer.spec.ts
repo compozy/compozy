@@ -3,12 +3,13 @@
 // web; the window follows the session, the source copy stays readable and sealed, and refusals and
 // reviews happen before anything stops.
 // Lab: `remotetest -scenario session-move` (two real daemons, real Cloud replica, loopback Git
-// origin, acpmock agents). Seams for routes that later slices add are the `pending*` helpers.
+// origin, acpmock agents). The agent's proposal and the new writer come from acpmock turns that
+// call real hosted native tools ("propose", "spawn").
 import { execFile } from "node:child_process";
 import { appendFile } from "node:fs/promises";
 import { promisify } from "node:util";
 
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { appWindow, openCommandPalette, sessionWindow } from "../fixtures/os-navigation";
 import {
@@ -87,23 +88,66 @@ function cliEnv(lab: MoveLab): NodeJS.ProcessEnv {
 
 interface MoveRecord {
   move_id: string;
+  phase?: string;
   target?: { session_id?: string };
+  progress?: { prepare_step?: string };
+  source_worktree?: { disposition?: string; reason?: string };
 }
 
-/** Moves a session through the CLI (`_dx.md` `session move-to-computer --yes`) to set up a case. */
+async function cliMove(lab: MoveLab, args: readonly string[]): Promise<MoveRecord> {
+  const binary = process.env.COMPOZY_TEST_DAEMON_BIN;
+  if (!binary) throw new Error("COMPOZY_TEST_DAEMON_BIN is required for CLI session moves.");
+  const { stdout } = await execFileAsync(binary, ["session", "move-to-computer", ...args], {
+    cwd: lab.controller.operator_home,
+    env: cliEnv(lab),
+    timeout: MOVE_TIMEOUT,
+  });
+  return JSON.parse(stdout) as MoveRecord;
+}
+
+/**
+ * Moves a session through the CLI to set up a case. `--yes --json` waits until the move settles
+ * and the source decides on its worktree, then prints the move record.
+ */
 async function cliMoveSession(
   lab: MoveLab,
   sessionId: string,
   computer: string
 ): Promise<MoveRecord> {
-  const binary = process.env.COMPOZY_TEST_DAEMON_BIN;
-  if (!binary) throw new Error("COMPOZY_TEST_DAEMON_BIN is required for CLI session moves.");
-  const { stdout } = await execFileAsync(
-    binary,
-    ["session", "move-to-computer", sessionId, "--to", computer, "--yes", "--json"],
-    { cwd: lab.controller.operator_home, env: cliEnv(lab), timeout: MOVE_TIMEOUT }
-  );
-  return JSON.parse(stdout) as MoveRecord;
+  return cliMove(lab, [sessionId, "--to", computer, "--yes", "--json"]);
+}
+
+/**
+ * Moves a session and edits its worktree after the capture, while the target prepares. The
+ * source then keeps the worktree as `changed_after_move` instead of removing it. An edit after
+ * `cliMoveSession` returns is too late: the source removes a matching worktree at once.
+ */
+async function cliMoveSessionWithLateEdit(
+  lab: MoveLab,
+  sessionId: string,
+  computer: string,
+  edit: () => Promise<void>
+): Promise<void> {
+  const started = await cliMove(lab, [sessionId, "--to", computer, "--yes", "--no-wait", "--json"]);
+  await expect
+    .poll(
+      async () => {
+        const move = await cliMove(lab, ["status", started.move_id, "--json"]);
+        return Boolean(move.progress?.prepare_step) || move.phase === "committed";
+      },
+      { timeout: MOVE_TIMEOUT, intervals: [100] }
+    )
+    .toBe(true);
+  await edit();
+  await expect
+    .poll(
+      async () => {
+        const move = await cliMove(lab, ["status", started.move_id, "--json"]);
+        return move.source_worktree?.disposition ?? "";
+      },
+      { timeout: MOVE_TIMEOUT }
+    )
+    .toBe("retained");
 }
 
 /** Opens the source's moved copy: it lives under Archived only, so the test opens it directly. */
@@ -115,32 +159,6 @@ async function openMovedCopy(page: Page, lab: MoveLab): Promise<Locator> {
   const session = sessionWindow(page, sessionId);
   await expect(session).toBeVisible({ timeout: 20_000 });
   return session;
-}
-
-/**
- * Seam for S7: the agent's proposal tool (`compozy__session_computer_move_propose`, `_dx.md`),
- * invoked on the session's behalf through the daemon's tool route.
- */
-async function pendingProposeMove(
-  request: APIRequestContext,
-  lab: MoveLab,
-  computer: string
-): Promise<void> {
-  const response = await request.post(
-    `${lab.controller.web_url}/api/tools/compozy__session_computer_move_propose/invoke`,
-    {
-      data: {
-        workspace_id: lab.workspace_id,
-        session_id: lab.session_id,
-        input: {
-          computer,
-          continuation_prompt: "echo",
-          reason: "The e2e suite runs faster there.",
-        },
-      },
-    }
-  );
-  expect(response.ok()).toBe(true);
 }
 
 test.describe("Continue on another computer", () => {
@@ -217,11 +235,12 @@ test.describe("Continue on another computer", () => {
   test("E2E-003 the agent proposes a move that waits for the running turn", async ({
     page,
     lab,
-    request,
   }) => {
     const target = moveTarget(lab);
     const session = await openSeededSession(page, lab);
-    await pendingProposeMove(request, lab, target.name);
+    // The agent calls `compozy__session_computer_move_propose` from its own turn: the tool
+    // refuses an operator call. The proposal names no computer, so the only target is preselected.
+    await cliSessionPrompt(lab, lab.session_id ?? "", "propose");
     const card = session.getByTestId("session-move-request");
     await expect(card).toBeVisible({ timeout: 20_000 });
     await expect(card.getByTestId(`session-move-target-${target.id}`)).toHaveAttribute(
@@ -243,9 +262,10 @@ test.describe("Continue on another computer", () => {
 
   test("E2E-004 remove the kept worktree, then fork the moved copy", async ({ page, lab }) => {
     const target = moveTarget(lab);
-    await cliMoveSession(lab, lab.session_id ?? "", target.id);
-    // A change after the move makes the source keep its worktree (changed_after_move).
-    await appendFile(`${lab.source_worktree}/README.md`, "Edited after the move.\n");
+    // A change after the capture makes the source keep its worktree (changed_after_move).
+    await cliMoveSessionWithLateEdit(lab, lab.session_id ?? "", target.id, () =>
+      appendFile(`${lab.source_worktree}/README.md`, "Edited after the move.\n")
+    );
     const session = await openMovedCopy(page, lab);
 
     const kept = session.getByTestId("session-moved-banner-worktree");
@@ -293,6 +313,8 @@ test.describe("Continue on another computer", () => {
   }) => {
     const target = moveTarget(lab);
     const session = await openSeededSession(page, lab);
+    // "spawn" holds the turn, then opens a session-owned terminal. The move is admitted during
+    // the hold, so the turn end finds a writer the operator did not confirm.
     await cliSessionPrompt(lab, lab.session_id ?? "", "spawn");
     const dialog = await openMoveDialog(page, session, lab.session_id ?? "");
     await chooseTarget(dialog, target);

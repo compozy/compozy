@@ -29,7 +29,7 @@ export function SessionReleaseCheckoutDialog({
   const preview = release.preview;
   return (
     <SessionReleaseCheckoutDialogView
-      differingFiles={preview?.differingFiles ?? []}
+      differingFiles={preview?.differing_files ?? []}
       error={release.error}
       ignoredCount={preview?.ignored.count ?? 0}
       ignoredItems={preview?.ignored.entries.map(entry => entry.path) ?? []}
@@ -39,8 +39,8 @@ export function SessionReleaseCheckoutDialog({
       open={open}
       path={preview?.path ?? ""}
       pending={release.pending}
-      previewDigest={preview?.previewDigest ?? null}
-      regenerableFolders={preview?.ignored.regenerablePresent ?? []}
+      previewDigest={preview?.preview_digest ?? null}
+      regenerableFolders={preview?.ignored.regenerable_present ?? []}
       sizeLabel={release.sizeLabel}
       state={release.state}
       targetName={targetName}

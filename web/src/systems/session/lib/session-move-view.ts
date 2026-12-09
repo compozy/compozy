@@ -38,11 +38,12 @@ export interface SessionMoveTargetRow extends SessionMoveComputer {
   defaultProfile?: string | null;
 }
 
-/** A file in a kept worktree that the move did not carry. */
+/**
+ * A file in a kept worktree that the move did not carry. The release preview names the path only:
+ * it reports no line counts (`ReleaseCheckoutDifference`).
+ */
 export interface SessionReleaseCheckoutFile {
   path: string;
-  additions?: number;
-  deletions?: number;
 }
 
 /** The kept worktree on the target that holds the session's branch. */

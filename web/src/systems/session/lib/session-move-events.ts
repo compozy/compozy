@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
-import type { ComputerMovePayload, SessionPayload } from "../types";
+import type { ComputerMovePayload, ComputerMoveWritersPayload, SessionPayload } from "../types";
 import { sessionKeys } from "./query-keys";
 
 export const SESSION_MOVE_EVENT_TYPES: ReadonlySet<string> = new Set([
@@ -27,8 +27,19 @@ const location = z.object({
   session_id: z.string().nullish(),
 });
 
+const writer = z.object({
+  id: z.string(),
+  kind: z.string(),
+  name: z.string(),
+  command: z.string().optional(),
+});
+
+// `internal/session/move_events.go`: `publishMoveTransition` sends the move fields. An agent's
+// proposal (`session.move.requested` with `by: agent`) has no move yet: it carries `request_id`
+// only, so it rereads the session without a patch. `session.move.writers_changed` carries the
+// pending review: `writers_revision`, `current` and `confirmed`.
 const moveEventSchema = z.object({
-  move_id: z.string().min(1),
+  move_id: z.string().catch(""),
   role: z.enum(["source", "target"]).catch("source"),
   phase: z.string().nullish(),
   generation: z.number().nullish(),
@@ -36,6 +47,9 @@ const moveEventSchema = z.object({
   source: location.nullish(),
   target: location.nullish(),
   error: z.object({ code: z.string(), message: z.string() }).nullish(),
+  writers_revision: z.number().nullish(),
+  current: z.array(writer).nullish(),
+  confirmed: z.array(writer).nullish(),
 });
 
 /** One move transition read from the stream. */
@@ -49,6 +63,8 @@ export interface SessionMoveEvent {
   source: { computerId: string; name: string; sessionId: string } | null;
   target: { computerId: string; name: string; sessionId: string } | null;
   error: { code: string; message: string } | null;
+  /** The pending writers review of `session.move.writers_changed`. */
+  writers: ComputerMoveWritersPayload | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -86,6 +102,14 @@ export function parseSessionMoveEvent(data: unknown): SessionMoveEvent | null {
     source: locationOf(event.source),
     target: locationOf(event.target),
     error: event.error ?? null,
+    writers:
+      typeof event.writers_revision === "number"
+        ? {
+            revision: event.writers_revision,
+            current: event.current ?? [],
+            confirmed: event.confirmed ?? [],
+          }
+        : null,
   };
 }
 
@@ -116,6 +140,8 @@ function phaseAfter(event: SessionMoveEvent): string | null {
       return "committed";
     case "session.move.failed":
       return "aborted";
+    case "session.move.writers_changed":
+      return "pending";
     default:
       return event.phase;
   }
@@ -142,7 +168,7 @@ export function applySessionMoveEvent(
   at: string = new Date().toISOString()
 ): SessionPayload {
   const phase = phaseAfter(event);
-  if (!phase) return session;
+  if (!phase || event.moveId === "") return session;
   const previous = session.computer_move?.move_id === event.moveId ? session.computer_move : null;
   const disposition = event.worktreeDisposition ?? previous?.worktree?.disposition ?? null;
   const move: ComputerMovePayload = {
@@ -155,6 +181,7 @@ export function applySessionMoveEvent(
     target: party(event.target, previous?.target),
     worktree: disposition ? { ...previous?.worktree, disposition } : (previous?.worktree ?? null),
     error: event.error ? { ...event.error } : (previous?.error ?? null),
+    ...(event.writers ? { pending_reason: "writers_changed", writers: event.writers } : {}),
     updated_at: at,
   };
   const archived = event.role === "source" && phase === "moved";

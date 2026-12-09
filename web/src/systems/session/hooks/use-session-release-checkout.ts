@@ -5,10 +5,10 @@ import type { ComputerId } from "@/lib/computer-scope";
 
 import { SessionMoveApiError } from "../adapters/session-move-api";
 import {
-  readReleaseCheckoutPreview,
   releaseCheckout,
+  releaseCheckoutStalePreview,
   type SessionReleaseCheckoutPreview,
-} from "../adapters/session-move-pending-api";
+} from "../adapters/session-release-checkout-api";
 import { sessionMoveSizeLabel } from "../lib/session-move-preflight-view";
 import {
   invalidateSessionMoveQueries,
@@ -24,10 +24,14 @@ export type SessionReleaseCheckoutDialogState =
   | "in-use"
   | "error";
 
+/**
+ * `409 move_checkout_in_use`: another session works in the worktree. The refusal does not name
+ * that session, so the dialog says "Another session".
+ */
 function inUseBy(error: unknown): string | null {
-  if (!(error instanceof SessionMoveApiError) || !error.code.includes("in_use")) return null;
-  const name = error.detail?.session_name ?? error.detail?.session_id;
-  return typeof name === "string" && name !== "" ? name : "Another session";
+  return error instanceof SessionMoveApiError && error.code === "move_checkout_in_use"
+    ? "Another session"
+    : null;
 }
 
 /**
@@ -56,9 +60,8 @@ export function useSessionReleaseCheckout(input: {
       input.onDone();
     },
     onError: error => {
-      if (error instanceof SessionMoveApiError && error.code === "release_preview_stale") {
-        setFresh(readReleaseCheckoutPreview(error.detail));
-      }
+      const stale = releaseCheckoutStalePreview(error);
+      if (stale) setFresh(stale);
     },
   });
   const shown = fresh ?? preview.data ?? null;
@@ -67,7 +70,7 @@ export function useSessionReleaseCheckout(input: {
   if (user) state = "in-use";
   else if (fresh) state = "stale";
   else if (preview.error || (release.error && !fresh)) state = "error";
-  else if (shown) state = shown.differingCount > 0 ? "differs" : "clean";
+  else if (shown) state = shown.differing_count > 0 ? "differs" : "clean";
   const error = release.error ?? preview.error;
   return {
     state,

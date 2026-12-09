@@ -210,9 +210,9 @@ export const MOVE_BACK_NOTES: readonly SessionMoveNote[] = [
 
 /** Files the kept worktree on MacBook has and devbox never received (edits after capture). */
 export const KEPT_WORKTREE_FILES: readonly SessionReleaseCheckoutFile[] = [
-  { path: "e2e/checkout.spec.ts", additions: 6, deletions: 2 },
-  { path: "src/cart/cart-total.ts", additions: 3, deletions: 1 },
-  { path: "notes/flake-repro.md", additions: 18, deletions: 0 },
+  { path: "e2e/checkout.spec.ts" },
+  { path: "src/cart/cart-total.ts" },
+  { path: "notes/flake-repro.md" },
 ];
 
 export const KEPT_WORKTREE_IGNORED = 4;

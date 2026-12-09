@@ -13,11 +13,7 @@ import type {
   SessionMovePreflightResponse,
   SessionMovePreflightTarget,
 } from "../adapters/session-move-api";
-import {
-  preflightAddProject,
-  preflightReleasePreview,
-  type SessionReleaseCheckoutPreview,
-} from "../adapters/session-move-pending-api";
+import type { SessionReleaseCheckoutPreview } from "../adapters/session-release-checkout-api";
 import type { ComputerMoveWriterPayload } from "../types";
 import type {
   SessionMoveCapture,
@@ -64,14 +60,37 @@ function statusOf(status: string): ComputerStatus {
   return (KNOWN_STATUSES.has(status) ? status : "offline") as ComputerStatus;
 }
 
-/** The release block of a branch held by this session's kept worktree on the target (S5 seam). */
+/**
+ * A target without the project that can clone it: the `move_project_not_found` refusal with
+ * `can_add_project` and the source's `origin_url`. The operator chooses "Add project and move".
+ */
+export function preflightAddProject(
+  target: SessionMovePreflightTarget
+): { originUrl: string } | null {
+  const refusal = target.refusal;
+  if (refusal?.code !== "move_project_not_found" || refusal.can_add_project !== true) return null;
+  const originUrl = refusal.origin_url?.trim() ?? "";
+  return originUrl === "" ? null : { originUrl };
+}
+
+/**
+ * A branch held by this session's kept worktree on the target: the target carries the removal
+ * preview (`release_preview`) with the `move_branch_held_by_retained_worktree` refusal.
+ */
+export function preflightReleasePreview(
+  target: SessionMovePreflightTarget
+): SessionReleaseCheckoutPreview | null {
+  return target.release_preview ?? null;
+}
+
+/** The release block of a branch held by this session's kept worktree on the target. */
 export function sessionMoveReleaseHold(
   branch: string,
   preview: SessionReleaseCheckoutPreview
 ): SessionMoveReleaseHold {
   return {
     branch,
-    files: preview.differingFiles.map(file => ({ path: file.path })),
+    files: preview.differing_files.map(file => ({ path: file.path })),
     ignoredCount: preview.ignored.count,
   };
 }
@@ -102,10 +121,11 @@ function targetRow(
     status: statusOf(target.status),
     projectPath: target.project?.path ?? null,
     refusal: refused ? target.refusal?.message || `${target.computer_name} can't take it.` : null,
-    clone: clone ? { originUrl: clone.originUrl, path: clone.path || "the projects folder" } : null,
+    // The refusal names no clone path: the target clones into its projects folder.
+    clone: clone ? { originUrl: clone.originUrl, path: "the projects folder" } : null,
     derivedBranch: derived,
     runtimeFallback: fallback,
-    releaseHold: release && branch ? sessionMoveReleaseHold(branch.name, release) : null,
+    releaseHold: release ? sessionMoveReleaseHold(branch?.name ?? "", release) : null,
     defaultProfile: target.profile?.name ?? null,
   };
 }

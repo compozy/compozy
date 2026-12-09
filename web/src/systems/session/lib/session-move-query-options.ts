@@ -2,7 +2,7 @@ import { computerQueryKey, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/comp
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
 import { fetchSessionMove, previewSessionMove } from "../adapters/session-move-api";
-import { fetchReleaseCheckoutPreview } from "../adapters/session-move-pending-api";
+import { fetchReleaseCheckoutPreview } from "../adapters/session-release-checkout-api";
 import { sessionKeys } from "./query-keys";
 
 /**

@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import type { ComputerId } from "@/lib/computer-scope";
 
-import { dismissSessionMoveRequest } from "../adapters/session-move-pending-api";
+import { dismissSessionMoveRequest } from "../adapters/session-move-api";
 import { sessionMoveRequestStatus } from "../lib/session-move-state";
 import type { SessionMoveRequestStatus } from "../lib/session-move-view";
 import type { ComputerMoveRequestPayload, SessionPayload } from "../types";
