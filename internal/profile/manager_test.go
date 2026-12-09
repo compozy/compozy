@@ -793,7 +793,12 @@ func TestManagerProfileLifecycle(t *testing.T) {
 		}
 		rejectedTargets := []mcpauth.Target{
 			{Scope: mcpauth.ScopeProfile, WorkspaceID: "dev", ServerName: "github"},
-			{Owner: "extension:github", Scope: mcpauth.ScopeWorkspaceProfile, WorkspaceID: "ws-c@pf:dev", ServerName: "github"},
+			{
+				Owner:       "extension:github",
+				Scope:       mcpauth.ScopeWorkspaceProfile,
+				WorkspaceID: "ws-c@pf:dev",
+				ServerName:  "github",
+			},
 		}
 		noticeIDs := make(map[string]struct{}, len(rejectedTargets))
 		for _, target := range rejectedTargets {

@@ -64,24 +64,15 @@ var profileRefLocations = []profileRefLocation{
 }
 
 var profileMCPRowLocations = []profileMCPOwnerLocation{
+	{name: "mcp_auth_tokens.workspace_id", table: mcpAuthTokensTable, column: "workspace_id", touch: true},
 	{
-		profileRefLocation: profileRefLocation{
-			name: "mcp_auth_tokens.workspace_id", table: mcpAuthTokensTable, column: "workspace_id",
-		},
-		touch: true,
-	},
-	{
-		profileRefLocation: profileRefLocation{
-			name: "mcp_oauth_registrations.workspace_id", table: mcpOAuthRegistrationsTable, column: "workspace_id",
-		},
-		touch: true,
+		name:   "mcp_oauth_registrations.workspace_id",
+		table:  mcpOAuthRegistrationsTable,
+		column: "workspace_id",
+		touch:  true,
 	},
 	// A rejected grant keeps its notice ID through the rename, so the bell and its acknowledgement stay intact.
-	{
-		profileRefLocation: profileRefLocation{
-			name: "mcp_auth_grant_rejections.scope_id", table: mcpAuthGrantRejectionsTable, column: "scope_id",
-		},
-	},
+	{name: "mcp_auth_grant_rejections.scope_id", table: mcpAuthGrantRejectionsTable, column: "scope_id"},
 }
 
 // ProfileRefRewriter rebinds profile-owned ciphertext and every daemon-owned ref atomically in a caller transaction.
