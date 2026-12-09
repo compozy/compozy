@@ -238,19 +238,29 @@ func (m *Manager) deleteMissingSession(
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return true, finishSubagent, err
 	}
-	if err := m.exportSubagentResultsBeforeDelete(ctx, info); err != nil {
+	if err := m.deleteCatalogOnlySession(ctx, target, info, opts); err != nil {
 		return true, finishSubagent, err
 	}
+	return true, finishSubagent, nil
+}
+
+// deleteCatalogOnlySession removes the row of a session whose directory is already gone.
+func (m *Manager) deleteCatalogOnlySession(
+	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
+) error {
+	if err := m.exportSubagentResultsBeforeDelete(ctx, info); err != nil {
+		return err
+	}
 	if err := m.lifecycleMu.LockContext(ctx); err != nil {
-		return true, finishSubagent, fmt.Errorf("session: await delete lifecycle lock: %w", err)
+		return fmt.Errorf("session: await delete lifecycle lock: %w", err)
 	}
 	defer m.lifecycleMu.Unlock()
 	predecessor, err := m.sessionReplacementSource(ctx, target)
 	if err != nil {
-		return true, finishSubagent, err
+		return err
 	}
 	if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
-		return true, finishSubagent, err
+		return err
 	}
 	m.replyWatchSessionDeleted(ctx, target)
 	m.publishCommittedSessionDelete(ctx, &stagedSessionDelete{info: info, replacementSourceID: predecessor})
@@ -262,7 +272,7 @@ func (m *Manager) deleteMissingSession(
 	); err != nil {
 		m.logger.Warn("session: reconcile deleted missing session windows", "session_id", target, "error", err)
 	}
-	return true, finishSubagent, nil
+	return nil
 }
 
 // deletableMissingSessionState reports a residual row that can be removed without a directory.
