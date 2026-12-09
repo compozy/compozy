@@ -3,11 +3,13 @@ package swarm
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/pressly/goose/v3"
 )
 
 func closeStore(t *testing.T, db *swarmStore) {
@@ -19,6 +21,7 @@ func closeStore(t *testing.T, db *swarmStore) {
 
 func TestStoreMigration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve legacy messages and cursors during the messaging upgrade", testMessageStoreUpgrade)
 	t.Run("Should migrate, reopen without loss and refuse an ahead schema without writing", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
@@ -89,4 +92,52 @@ func TestStoreMigration(t *testing.T) {
 			}
 		}
 	})
+}
+
+func testMessageStoreUpgrade(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	db, err := openSQLite(filepath.Join(dir, databaseName), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	old := &swarmStore{DB: db}
+	files, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrator, err := goose.NewProvider(goose.DialectSQLite3, db, files, goose.WithTableName("schema_version"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.UpTo(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, old, `INSERT INTO swarms (id,workspace_id,lead_session_id,objective,title,state,
+		request_id,limit_live_members,helpers_enabled,stall_minutes)
+		VALUES ('old','workspace','sess-lead','Objective','Swarm','open','start',8,1,5)`)
+	applySQL(t, old, `INSERT INTO members(swarm_id,name,kind,state,session_id,read_seq)
+		VALUES ('old','lead','lead','live','sess-lead',1)`)
+	applySQL(t, old, `INSERT INTO messages(swarm_id,seq,author_name,author_kind,kind,text)
+		VALUES ('old',1,'system','system','system','Swarm started.')`)
+	closeStore(t, old)
+	upgraded, err := openStore(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := upgraded.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	a := actor{role: roleLead, name: roleLead, swarmID: "old"}
+	page, err := readFeed(t.Context(), upgraded, a, readInput{Seq: new(1)}, false)
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].Text != "Swarm started." || *page.ReadSeq != 1 {
+		t.Fatalf("upgraded feed = %#v, %v", page, err)
+	}
 }

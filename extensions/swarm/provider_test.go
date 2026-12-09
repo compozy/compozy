@@ -25,6 +25,8 @@ type testHost struct {
 	retired                            []sdk.HostAPIMethod
 	annotateErr                        error
 	onCreate                           func()
+	onPrompt                           func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error)
+	onPromptStatus                     func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error)
 	failStatus, failCreate, failPrompt bool
 	childErr                           error
 	lastResult                         contracts.SessionChildWorktreeInfo
@@ -91,6 +93,9 @@ func (h *testHost) PromptSession(
 		return contracts.SessionPromptResult{}, errInterrupted
 	}
 	h.prompts = append(h.prompts, p)
+	if h.onPrompt != nil {
+		return h.onPrompt(p)
+	}
 	h.admitted[p.IdempotencyKey] = true
 	return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn-1"}, nil
 }
@@ -100,6 +105,9 @@ func (h *testHost) SessionPromptStatus(
 ) (contracts.SessionPromptStatusResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.onPromptStatus != nil {
+		return h.onPromptStatus(p)
+	}
 	if h.admitted[p.IdempotencyKey] {
 		return contracts.SessionPromptStatusResult{State: "completed", TurnID: "turn-1"}, nil
 	}

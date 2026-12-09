@@ -3,6 +3,8 @@ package swarm
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -61,10 +63,11 @@ type assignmentCounts struct {
 }
 
 type wakeCounts struct {
-	Outstanding int `json:"outstanding"`
-	Held        int `json:"held"`
-	Refused     int `json:"refused"`
-	Lost        int `json:"lost"`
+	Outstanding int    `json:"outstanding"`
+	Held        int    `json:"held"`
+	Refused     int    `json:"refused"`
+	Lost        int    `json:"lost"`
+	LastRefusal string `json:"last_refusal,omitempty"`
 }
 
 type usage struct {
@@ -79,13 +82,14 @@ type keptWorktree struct {
 }
 
 type memberSummary struct {
-	Name       string      `json:"name"`
-	Kind       string      `json:"kind"`
-	State      string      `json:"state"`
-	Group      string      `json:"group,omitempty"`
-	SessionID  string      `json:"session_id,omitempty"`
-	Activity   string      `json:"activity,omitempty"`
-	Assignment *assignment `json:"assignment,omitempty"`
+	Name        string      `json:"name"`
+	Kind        string      `json:"kind"`
+	State       string      `json:"state"`
+	Group       string      `json:"group,omitempty"`
+	SessionID   string      `json:"session_id,omitempty"`
+	Activity    string      `json:"activity,omitempty"`
+	Assignment  *assignment `json:"assignment,omitempty"`
+	Uncommitted *int        `json:"uncommitted,omitempty"`
 }
 
 func status(ctx context.Context, c call, input statusInput) (statusResult, error) {
@@ -96,6 +100,12 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 	id, err := resolveSwarm(a, input.SwarmID)
 	if err != nil {
 		return statusResult{}, err
+	}
+	if err := refreshWakeStatuses(ctx, c, id, ""); err != nil {
+		slog.WarnContext(ctx, "Could not refresh swarm wake status", "swarm_id", id, "error", err)
+	}
+	if err := sendWakeNotice(ctx, c, id, time.Now()); err != nil {
+		slog.WarnContext(ctx, "Could not send swarm lead notice", "swarm_id", id, "error", err)
 	}
 	r, err := readStatus(ctx, c.db, id)
 	if err != nil {

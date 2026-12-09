@@ -87,14 +87,16 @@ func TestDaemonSwarmStartAddAndRestore(t *testing.T) {
 	)
 }
 
-func configureSwarmFixture(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, driver string) {
+func configureSwarmFixture(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, driver string, extra ...acpmock.TurnFixture,
+) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "swarm-fixture.json")
 	writeSessionOriginFixture(t, path, acpmock.Fixture{
 		Version: acpmock.FixtureVersion,
 		Agents: []acpmock.AgentFixture{{
 			Name: "swarm-member", Provider: acpmock.ProviderName,
-			Turns: []acpmock.TurnFixture{
+			Turns: append([]acpmock.TurnFixture{
 				{
 					Name: "lead", Match: acpmock.TurnMatch{UserTextContains: "Audit the billing workspace"},
 					Steps: []acpmock.Step{
@@ -116,7 +118,7 @@ func configureSwarmFixture(t *testing.T, ctx context.Context, h *e2etest.Runtime
 					Name: "member", Match: acpmock.TurnMatch{UserTextContains: swarmIntegrationBrief},
 					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Billing brief received."}},
 				},
-			},
+			}, extra...),
 		}},
 	})
 	configureExtensionAgentFixture(t, ctx, h, extensionAgentFixtureConfig{
@@ -141,6 +143,20 @@ func assertSwarmCommand(t *testing.T, ctx context.Context, h *e2etest.RuntimeHar
 
 func assertSwarmFeed(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, lead string) (string, string) {
 	t.Helper()
+	db := openSwarmIntegrationDB(t, h)
+	var swarmID, memberID, brief string
+	err := db.QueryRowContext(ctx, `SELECT s.id, m.session_id, b.text FROM swarms s
+		JOIN members m ON m.swarm_id=s.id AND m.name='api'
+		JOIN messages b ON b.swarm_id=s.id AND b.seq=m.brief_seq AND b.kind='brief'
+		WHERE s.lead_session_id=? AND s.state='open' AND m.state='live'`, lead).Scan(&swarmID, &memberID, &brief)
+	if err != nil || brief != swarmIntegrationBrief {
+		t.Fatalf("read original brief %q: %v", brief, err)
+	}
+	return swarmID, memberID
+}
+
+func openSwarmIntegrationDB(t *testing.T, h *e2etest.RuntimeHarness) *sql.DB {
+	t.Helper()
 	dir, err := h.HomePaths.ExtensionDataPath(swarm.Name, h.WorkspaceID, store.DefaultProfileID)
 	if err != nil {
 		t.Fatal(err)
@@ -150,20 +166,12 @@ func assertSwarmFeed(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarnes
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)
 		}
-	}()
-	var swarmID, memberID, brief string
-	err = db.QueryRowContext(ctx, `SELECT s.id, m.session_id, b.text FROM swarms s
-		JOIN members m ON m.swarm_id=s.id AND m.name='api'
-		JOIN messages b ON b.swarm_id=s.id AND b.seq=m.brief_seq AND b.kind='brief'
-		WHERE s.lead_session_id=? AND s.state='open' AND m.state='live'`, lead).Scan(&swarmID, &memberID, &brief)
-	if err != nil || brief != swarmIntegrationBrief {
-		t.Fatalf("read original brief %q: %v", brief, err)
-	}
-	return swarmID, memberID
+	})
+	return db
 }
 
 func runSwarmCLI(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, args ...string) {

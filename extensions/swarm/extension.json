@@ -89,6 +89,31 @@
                 "risk": "mutating",
                 "visibility": "model"
             },
+            "done": {
+                "backend": {
+                    "handler": "done",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Report a finished assignment and wake the lead.",
+                "handler": "done",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["summary", "request_id"],
+                    "properties": {
+                        "summary": {
+                            "type": "string"
+                        },
+                        "request_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
             "list": {
                 "backend": {
                     "handler": "list",
@@ -147,6 +172,82 @@
                                     }
                                 }
                             }
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "post": {
+                "backend": {
+                    "handler": "post",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Post a message and wake the swarm members it addresses.",
+                "handler": "post",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["text", "request_id"],
+                    "properties": {
+                        "text": {
+                            "type": "string"
+                        },
+                        "kind": {
+                            "type": "string",
+                            "enum": ["note", "blocked", "error"]
+                        },
+                        "request_id": {
+                            "type": "string"
+                        },
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "read": {
+                "backend": {
+                    "handler": "read",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Read swarm messages and advance your participant cursor.",
+                "handler": "read",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "after": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "author": {
+                            "type": "string"
+                        },
+                        "kind": {
+                            "type": "string"
+                        },
+                        "mentions_me": {
+                            "type": "boolean"
+                        },
+                        "seq": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "advance": {
+                            "type": "boolean"
+                        },
+                        "swarm_id": {
+                            "type": "string"
                         }
                     }
                 },

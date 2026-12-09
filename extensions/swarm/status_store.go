@@ -38,9 +38,11 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 	err = tx.QueryRowContext(ctx, `SELECT
 		COUNT(*) FILTER (WHERE state IN ('pending', 'held', 'sending', 'admitted')),
 		COUNT(*) FILTER (WHERE state = 'held'), COUNT(*) FILTER (WHERE state = 'refused'),
-		COUNT(*) FILTER (WHERE state = 'lost')
-		FROM outbox WHERE swarm_id = ? AND reason <> ?`, id, firstPrompt).
-		Scan(&r.Wakes.Outstanding, &r.Wakes.Held, &r.Wakes.Refused, &r.Wakes.Lost)
+		COUNT(*) FILTER (WHERE state = 'lost'),
+		COALESCE((SELECT last_error FROM outbox WHERE swarm_id = ? AND state = 'refused'
+			ORDER BY settled_at DESC, id DESC LIMIT 1), '')
+		FROM outbox WHERE swarm_id = ? AND reason <> ?`, id, id, firstPrompt).
+		Scan(&r.Wakes.Outstanding, &r.Wakes.Held, &r.Wakes.Refused, &r.Wakes.Lost, &r.Wakes.LastRefusal)
 	return r, err
 }
 
@@ -62,9 +64,12 @@ func loadGroups(ctx context.Context, tx *sql.Tx, id string) (groups []group, err
 }
 
 func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT name, kind, state, group_name, COALESCE(session_id, ''),
-		assignment_title, assignment_state, COALESCE(worktree_path, ''), COALESCE(worktree_kept_reason, '')
-		FROM members WHERE swarm_id = ? ORDER BY kind <> 'lead', rowid`, r.SwarmID)
+	rows, err := tx.QueryContext(ctx, `SELECT m.name, m.kind, m.state, m.group_name, COALESCE(m.session_id, ''),
+		m.assignment_title, m.assignment_state, COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
+		json_extract(report.post_receipt, '$.worktree.uncommitted')
+		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
+			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
+		WHERE m.swarm_id = ? ORDER BY m.kind <> 'lead', m.rowid`, r.SwarmID)
 	if err != nil {
 		return err
 	}
@@ -75,7 +80,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		var worktree keptWorktree
 		var work assignment
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
-			&work.Title, &work.State, &worktree.Path, &worktree.Reason); err != nil {
+			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted); err != nil {
 			return err
 		}
 		if member.Kind != roleLead {

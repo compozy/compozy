@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,7 +21,7 @@ import (
 )
 
 const (
-	schemaHead   = 1
+	schemaHead   = 2
 	databaseName = "swarm.db"
 )
 
@@ -58,6 +59,11 @@ func (s *stores) open(ctx context.Context, workspace string) (*swarmStore, error
 	db, err := openStore(ctx, dir)
 	if err != nil {
 		return nil, err
+	}
+	if !db.readOnly {
+		if err := recoverWakeReservations(ctx, db); err != nil {
+			return nil, errors.Join(err, db.Close())
+		}
 	}
 	s.opened[workspace] = db
 	return db, nil
@@ -202,16 +208,28 @@ type messageDraft struct {
 	kind      string
 	body      string
 	mention   string
+	mentions  []string
+	cites     []int
 	requestID string
 }
 
 func appendMessage(ctx context.Context, tx *sql.Tx, swarmID string, message messageDraft) (seq int, err error) {
+	if message.mention != "" {
+		message.mentions = []string{message.mention}
+	}
+	mentions, err := jsonv2.Marshal(message.mentions)
+	if err != nil {
+		return 0, err
+	}
+	cites, err := jsonv2.Marshal(message.cites)
+	if err != nil {
+		return 0, err
+	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO messages
-		(swarm_id, seq, author_name, author_kind, kind, text, mentions_json, request_id)
-		SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?,
-			CASE WHEN ? = '' THEN '[]' ELSE json_array(?) END, NULLIF(?, '')
+		(swarm_id, seq, author_name, author_kind, kind, text, mentions_json, cites_json, request_id)
+		SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, NULLIF(?, '')
 		FROM messages WHERE swarm_id = ? RETURNING seq`,
-		swarmID, message.author, message.role, message.kind, message.body, message.mention, message.mention,
+		swarmID, message.author, message.role, message.kind, message.body, string(mentions), string(cites),
 		message.requestID, swarmID).Scan(&seq)
 	return seq, err
 }

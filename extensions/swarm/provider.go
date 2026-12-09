@@ -98,6 +98,7 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 	if err != nil {
 		return err
 	}
+	ext.OnReady(p.wakeStartup)
 	return ext.Run(ctx)
 }
 

@@ -30,6 +30,21 @@ func registerTools(ext *sdk.Extension, p *provider) error {
 				"group":{"type":"string"},"workspace":{"type":"string","enum":["own","shared"]},
 				"runtime":`+runtimeSchema+`,"agent":{"type":"string"},"request_id":{"type":"string"}}
 		}`), false, p.add),
+		register(ext, p, "post", "Post a message and wake the swarm members it addresses.", json.RawMessage(`{
+			"type":"object","required":["text","request_id"],
+			"properties":{"text":{"type":"string"},"kind":{"type":"string","enum":["note","blocked","error"]},
+				"request_id":{"type":"string"},"swarm_id":{"type":"string"}}
+		}`), false, post),
+		register(ext, p, "read", "Read swarm messages and advance your participant cursor.", json.RawMessage(`{
+			"type":"object","additionalProperties":false,
+			"properties":{"after":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},
+				"author":{"type":"string"},"kind":{"type":"string"},"mentions_me":{"type":"boolean"},
+				"seq":{"type":"integer","minimum":1},"advance":{"type":"boolean"},"swarm_id":{"type":"string"}}
+		}`), false, read),
+		register(ext, p, "done", "Report a finished assignment and wake the lead.", json.RawMessage(`{
+			"type":"object","additionalProperties":false,"required":["summary","request_id"],
+			"properties":{"summary":{"type":"string"},"request_id":{"type":"string"}}
+		}`), false, done),
 		register(ext, p, "status", "Read the swarm roster, state, and limits.", json.RawMessage(`{
 			"type":"object","additionalProperties":false,"properties":{"swarm_id":{"type":"string"}}
 		}`), true, status),
