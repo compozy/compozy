@@ -2124,7 +2124,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			for range 2 {
-				upgraded, err := OpenGlobalDB(ctx, path)
+				upgraded, err := openGlobalMigrationUpgrade(t, path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -2183,7 +2183,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		if err := prior.Close(); err != nil {
 			t.Fatal(err)
 		}
-		upgraded, err := OpenGlobalDB(ctx, path)
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2245,7 +2245,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err := prior.Close(); err != nil {
 				t.Fatal(err)
 			}
-			upgraded, err := OpenGlobalDB(ctx, path)
+			upgraded, err := openGlobalMigrationUpgrade(t, path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2330,7 +2330,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		}
 		prefixClosed = true
 
-		upgraded, err := OpenGlobalDB(ctx, path)
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
 			t.Fatalf("OpenGlobalDB(upgrade) error = %v", err)
 		}
@@ -4944,7 +4944,7 @@ func TestGlobalDBWorkspaceArchive(t *testing.T) {
 		if insertErr != nil || closeErr != nil {
 			t.Fatalf("seed: %v; close: %v", insertErr, closeErr)
 		}
-		upgraded, err := OpenGlobalDB(ctx, path)
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -6917,6 +6917,7 @@ func openGlobalDBForTest(t *testing.T, path string) *GlobalDB {
 	globalDB, err := OpenGlobalDB(
 		testutil.Context(t),
 		path,
+		defaultTestDaemonUpgradeAuthority(path),
 		WithSessionEventMetadataOpener(sessiondb.NewEventMetadataOpener(sessionsDir)),
 	)
 	if err != nil {

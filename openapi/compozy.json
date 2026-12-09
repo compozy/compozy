@@ -76459,24 +76459,6 @@
     "/api/scheduler": {
       "get": {
         "operationId": "getScheduler",
-        "parameters": [
-          {
-            "description": "Read one profile's rows by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Read the owner-labeled all-profiles aggregate",
-            "in": "query",
-            "name": "all_profiles",
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -76533,16 +76515,6 @@
     "/api/scheduler/drain": {
       "post": {
         "operationId": "drainScheduler",
-        "parameters": [
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -76629,16 +76601,6 @@
     "/api/scheduler/pause": {
       "post": {
         "operationId": "pauseScheduler",
-        "parameters": [
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -76715,16 +76677,6 @@
     "/api/scheduler/resume": {
       "post": {
         "operationId": "resumeScheduler",
-        "parameters": [
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {

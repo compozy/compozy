@@ -677,6 +677,13 @@ func (q *Queries) ListQuarantinedLoopNodeInventory(ctx context.Context, arg List
 
 const listQuarantinedNodesByReason = `-- name: ListQuarantinedNodesByReason :many
 SELECT run.workspace_id, run.profile_id, control.loop_run_id, control.node_id,
+       CAST(COALESCE((
+           SELECT MIN(o.item_index)
+           FROM loop_generation_outputs AS o
+           WHERE o.loop_run_id = control.loop_run_id
+             AND o.node_id = control.node_id
+             AND o.status = 'quarantined'
+       ), 0) AS INTEGER) AS item_index,
        control.revision, COALESCE(control.quarantine_entry_json, '{}') AS quarantine_entry_json
 FROM loop_node_controls AS control
 JOIN loop_runs AS run ON run.id = control.loop_run_id
@@ -686,18 +693,32 @@ WHERE control.quarantined = 1
   AND (CAST(?2 AS BOOLEAN) OR run.profile_id = ?3)
   AND (CAST(?4 AS BOOLEAN) OR run.workspace_id = ?5)
   AND (CAST(?6 AS TEXT) = '' OR control.loop_run_id = CAST(?6 AS TEXT))
+  AND (
+      CAST(?7 AS INTEGER) = 0
+      OR run.workspace_id > ?8
+      OR (run.workspace_id = ?8 AND control.loop_run_id > ?9)
+      OR (
+          run.workspace_id = ?8
+          AND control.loop_run_id = ?9
+          AND control.node_id > ?10
+      )
+  )
 ORDER BY run.workspace_id ASC, control.loop_run_id ASC, control.node_id ASC
-LIMIT ?7
+LIMIT ?11
 `
 
 type ListQuarantinedNodesByReasonParams struct {
-	Reason        sql.NullString `json:"reason"`
-	AllProfiles   bool           `json:"all_profiles"`
-	ProfileID     string         `json:"profile_id"`
-	AllWorkspaces bool           `json:"all_workspaces"`
-	WorkspaceID   string         `json:"workspace_id"`
-	FilterRunID   string         `json:"filter_run_id"`
-	PageLimit     int64          `json:"page_limit"`
+	Reason           sql.NullString `json:"reason"`
+	AllProfiles      bool           `json:"all_profiles"`
+	ProfileID        string         `json:"profile_id"`
+	AllWorkspaces    bool           `json:"all_workspaces"`
+	WorkspaceID      string         `json:"workspace_id"`
+	FilterRunID      string         `json:"filter_run_id"`
+	HasCursor        int64          `json:"has_cursor"`
+	AfterWorkspaceID string         `json:"after_workspace_id"`
+	AfterRunID       string         `json:"after_run_id"`
+	AfterNodeID      string         `json:"after_node_id"`
+	PageLimit        int64          `json:"page_limit"`
 }
 
 type ListQuarantinedNodesByReasonRow struct {
@@ -705,6 +726,7 @@ type ListQuarantinedNodesByReasonRow struct {
 	ProfileID           string `json:"profile_id"`
 	LoopRunID           string `json:"loop_run_id"`
 	NodeID              string `json:"node_id"`
+	ItemIndex           int64  `json:"item_index"`
 	Revision            int64  `json:"revision"`
 	QuarantineEntryJson string `json:"quarantine_entry_json"`
 }
@@ -717,6 +739,10 @@ func (q *Queries) ListQuarantinedNodesByReason(ctx context.Context, arg ListQuar
 		arg.AllWorkspaces,
 		arg.WorkspaceID,
 		arg.FilterRunID,
+		arg.HasCursor,
+		arg.AfterWorkspaceID,
+		arg.AfterRunID,
+		arg.AfterNodeID,
 		arg.PageLimit,
 	)
 	if err != nil {
@@ -731,6 +757,7 @@ func (q *Queries) ListQuarantinedNodesByReason(ctx context.Context, arg ListQuar
 			&i.ProfileID,
 			&i.LoopRunID,
 			&i.NodeID,
+			&i.ItemIndex,
 			&i.Revision,
 			&i.QuarantineEntryJson,
 		); err != nil {

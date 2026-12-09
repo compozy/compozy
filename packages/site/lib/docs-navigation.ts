@@ -19,6 +19,7 @@ export const API_SECTIONS: ApiSection[] = [
       "bundles",
       "automation",
       "loops",
+      "scheduler",
       "notifications",
     ],
   },

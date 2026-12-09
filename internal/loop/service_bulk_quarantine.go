@@ -141,6 +141,7 @@ func (s *service) RequeueQuarantinedByReason(
 			WorkspaceID: candidate.WorkspaceID,
 			RunID:       candidate.RunID,
 			NodeID:      candidate.NodeID,
+			ItemIndex:   resolveCandidateItemIndex(candidate),
 		}
 		entry, decodeErr := DecodeQuarantineEntry(candidate.QuarantineEntry)
 		if decodeErr == nil && QuarantineEntryNeedsWatchAmend(entry) {
@@ -166,7 +167,8 @@ func (s *service) RequeueQuarantinedByReason(
 	return result, nil
 }
 
-// CancelQuarantinedByReason cancels quarantined nodes matching QuarantineReason in isolated transactions.
+// CancelQuarantinedByReason cancels quarantined nodes matching QuarantineReason in isolated
+// revision-and-cause-fenced transactions.
 func (s *service) CancelQuarantinedByReason(
 	ctx context.Context,
 	input BulkNodeReasonInput,
@@ -197,9 +199,18 @@ func (s *service) CancelQuarantinedByReason(
 			WorkspaceID: candidate.WorkspaceID,
 			RunID:       candidate.RunID,
 			NodeID:      candidate.NodeID,
+			ItemIndex:   resolveCandidateItemIndex(candidate),
 		}
-		cancelErr := s.CancelNode(
-			ctx, candidate.WorkspaceID, candidate.RunID, candidate.NodeID, nil, cancelReason, input.Actor,
+		cancelErr := s.cancelNodeWithGuard(
+			ctx,
+			candidate.WorkspaceID,
+			candidate.RunID,
+			candidate.NodeID,
+			nil,
+			cancelReason,
+			new(candidate.Revision),
+			reason,
+			input.Actor,
 		)
 		classifyBulkNodeError(&result, &item, BulkNodeOutcomeCanceled, cancelErr)
 		result.Items = append(result.Items, item)
@@ -238,6 +249,7 @@ func (s *service) AmendQuarantinedByReason(
 			WorkspaceID: candidate.WorkspaceID,
 			RunID:       candidate.RunID,
 			NodeID:      candidate.NodeID,
+			ItemIndex:   resolveCandidateItemIndex(candidate),
 		}
 		_, amendErr := s.AmendQuarantinedWatch(ctx, WatchAmendInput{
 			WorkspaceID:      candidate.WorkspaceID,
@@ -278,22 +290,94 @@ func (s *service) listBulkQuarantineCandidates(
 	if !ok {
 		return nil, "", fmt.Errorf("%w: quarantined node reader is unavailable", ErrActionDependencyMissing)
 	}
-	query, err := (QuarantinedNodeQuery{
+	baseQuery, err := (QuarantinedNodeQuery{
 		ReadScope:     readScope,
 		WorkspaceID:   ws,
 		AllWorkspaces: allWorkspaces,
 		RunID:         runID,
 		Reason:        quarantineReason,
-		Limit:         limit,
+		Limit:         defaultBulkQuarantineLimit,
 	}).Normalize()
 	if err != nil {
 		return nil, "", err
 	}
-	candidates, err := reader.ListQuarantinedNodesByReason(ctx, query)
+	candidates, err := collectBulkQuarantineCandidates(ctx, reader, baseQuery, limit)
 	if err != nil {
 		return nil, "", err
 	}
-	return candidates, query.Reason, nil
+	return candidates, baseQuery.Reason, nil
+}
+
+func collectBulkQuarantineCandidates(
+	ctx context.Context,
+	reader QuarantinedNodeReader,
+	baseQuery QuarantinedNodeQuery,
+	explicitLimit int,
+) ([]QuarantinedNodeCandidate, error) {
+	type candidateKey struct {
+		ws     WorkspaceID
+		runID  RunID
+		nodeID NodeID
+	}
+	seen := make(map[candidateKey]struct{})
+	var all []QuarantinedNodeCandidate
+	query := baseQuery
+	for {
+		pageSize := defaultBulkQuarantineLimit
+		if explicitLimit > 0 {
+			remaining := explicitLimit - len(all)
+			if remaining <= 0 {
+				break
+			}
+			pageSize = min(pageSize, remaining)
+		}
+		query.Limit = pageSize
+		page, err := reader.ListQuarantinedNodesByReason(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		added := 0
+		for _, candidate := range page {
+			key := candidateKey{ws: candidate.WorkspaceID, runID: candidate.RunID, nodeID: candidate.NodeID}
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			all = append(all, candidate)
+			added++
+			if explicitLimit > 0 && len(all) >= explicitLimit {
+				return all, nil
+			}
+		}
+		if len(page) < pageSize || added == 0 {
+			break
+		}
+		last := page[len(page)-1]
+		query.HasCursor = true
+		query.AfterWorkspaceID = last.WorkspaceID
+		query.AfterRunID = last.RunID
+		query.AfterNodeID = last.NodeID
+	}
+	return all, nil
+}
+
+func resolveCandidateItemIndex(candidate QuarantinedNodeCandidate) int {
+	if candidate.ItemIndex > 0 {
+		return candidate.ItemIndex
+	}
+	entry, err := DecodeQuarantineEntry(candidate.QuarantineEntry)
+	if err != nil {
+		return 0
+	}
+	for i := len(entry.Episodes) - 1; i >= 0; i-- {
+		attempts := entry.Episodes[i].Attempts
+		for j := len(attempts) - 1; j >= 0; j-- {
+			if attempts[j].ItemIndex > 0 {
+				return attempts[j].ItemIndex
+			}
+		}
+	}
+	return 0
 }
 
 func classifyBulkNodeError(

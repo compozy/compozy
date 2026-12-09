@@ -91,12 +91,16 @@ type NodeWatchAmendStore interface {
 
 // QuarantinedNodeQuery selects quarantined nodes matching a concrete reason within one profile scope.
 type QuarantinedNodeQuery struct {
-	ReadScope     actor.ReadScope
-	WorkspaceID   WorkspaceID
-	AllWorkspaces bool
-	RunID         RunID
-	Reason        string
-	Limit         int
+	ReadScope        actor.ReadScope
+	WorkspaceID      WorkspaceID
+	AllWorkspaces    bool
+	RunID            RunID
+	Reason           string
+	HasCursor        bool
+	AfterWorkspaceID WorkspaceID
+	AfterRunID       RunID
+	AfterNodeID      NodeID
+	Limit            int
 }
 
 // Normalize validates and bounds a QuarantinedNodeQuery without widening empty ReadScope.
@@ -108,6 +112,12 @@ func (q QuarantinedNodeQuery) Normalize() (QuarantinedNodeQuery, error) {
 	q.WorkspaceID = WorkspaceID(strings.TrimSpace(string(q.WorkspaceID)))
 	q.RunID = RunID(strings.TrimSpace(string(q.RunID)))
 	q.Reason = strings.TrimSpace(q.Reason)
+	q.AfterWorkspaceID = WorkspaceID(strings.TrimSpace(string(q.AfterWorkspaceID)))
+	q.AfterRunID = RunID(strings.TrimSpace(string(q.AfterRunID)))
+	q.AfterNodeID = NodeID(strings.TrimSpace(string(q.AfterNodeID)))
+	if q.AfterRunID != "" || q.AfterNodeID != "" {
+		q.HasCursor = true
+	}
 	if q.Reason == "" {
 		return QuarantinedNodeQuery{}, fmt.Errorf("%w: quarantine reason is required", ErrValidation)
 	}
@@ -123,6 +133,7 @@ type QuarantinedNodeCandidate struct {
 	ProfileID       string
 	RunID           RunID
 	NodeID          NodeID
+	ItemIndex       int
 	Reason          string
 	Revision        int64
 	QuarantineEntry json.RawMessage
@@ -161,6 +172,7 @@ type BulkNodeItemResult struct {
 	WorkspaceID WorkspaceID     `json:"workspace_id"`
 	RunID       RunID           `json:"run_id"`
 	NodeID      NodeID          `json:"node_id"`
+	ItemIndex   int             `json:"item_index"`
 	Outcome     BulkNodeOutcome `json:"outcome"`
 	Code        string          `json:"code,omitempty"`
 	Message     string          `json:"message,omitempty"`

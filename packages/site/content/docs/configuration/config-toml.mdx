@@ -1116,9 +1116,10 @@ overrides, or **Use automatic** to clear the provider as well.
 
 `[roles]` is the closed routing roster for daemon-owned background work. It is not an extension
 registry: `[roles.auto_title]` is the active background role (legacy `[roles.coordinator]` tables
-are retired and ignored without rewriting your config file). Global `$COMPOZY_HOME/config.toml`
-values apply to every workspace unless the selected workspace's `.compozy/config.toml` overlays
-them.
+are retired and ignored without rewriting your config file).
+
+Global `$COMPOZY_HOME/config.toml` values apply to every workspace unless the selected
+workspace's `.compozy/config.toml` overlays them.
 
 | Role         | Default | Empty `agent` resolution | Extra policy owned here |
 | ------------ | ------- | ------------------------ | ----------------------- |

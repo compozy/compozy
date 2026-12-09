@@ -180,7 +180,8 @@ func TestLoopExecutionHealth(t *testing.T) {
 			{ID: "sess-live", AgentName: "coder", WorkspaceID: h.workspaceID, State: session.StateActive},
 		}
 
-		seedObserveLoopRun(t, h.registry, "run-health", store.DefaultProfileID, h.workspaceID, "deploy", h.now.Add(-time.Hour))
+		now := h.observer.now()
+		seedObserveLoopRun(t, h.registry, "run-health", store.DefaultProfileID, h.workspaceID, "deploy", now.Add(-time.Hour))
 		nodeClaimed := "build"
 		nodeStarting := "verify"
 		nodeRunning := "release"
@@ -188,29 +189,29 @@ func TestLoopExecutionHealth(t *testing.T) {
 		seedObserveLoopExecution(t, h.registry, &execution.Execution{
 			ID: "exec-queued", WorkspaceID: h.workspaceID, LoopRunID: "run-health",
 			Kind: execution.KindWorker, NodeID: &nodeQueued, Status: execution.StatusQueued,
-			QueuedAt: h.now.Add(-4 * time.Minute),
-		}, h.now)
+			QueuedAt: now.Add(-4 * time.Minute),
+		}, now)
 		seedObserveLoopExecution(t, h.registry, &execution.Execution{
 			ID: "exec-claimed-stuck", WorkspaceID: h.workspaceID, LoopRunID: "run-health",
 			Kind: execution.KindWorker, NodeID: &nodeClaimed, Status: execution.StatusClaimed,
-			QueuedAt: h.now.Add(-6 * time.Minute), ClaimedAt: h.now.Add(-5 * time.Minute),
-		}, h.now)
+			QueuedAt: now.Add(-6 * time.Minute), ClaimedAt: now.Add(-5 * time.Minute),
+		}, now)
 		seedObserveLoopExecution(t, h.registry, &execution.Execution{
 			ID: "exec-starting-orphan", WorkspaceID: h.workspaceID, LoopRunID: "run-health",
 			Kind: execution.KindWorker, NodeID: &nodeStarting, Status: execution.StatusStarting,
-			SessionID: "sess-gone", QueuedAt: h.now.Add(-5 * time.Minute), ClaimedAt: h.now.Add(-4 * time.Minute),
-		}, h.now)
+			SessionID: "sess-gone", QueuedAt: now.Add(-5 * time.Minute), ClaimedAt: now.Add(-4 * time.Minute),
+		}, now)
 		seedObserveLoopExecution(t, h.registry, &execution.Execution{
 			ID: "exec-running-stuck", WorkspaceID: h.workspaceID, LoopRunID: "run-health",
 			Kind: execution.KindWorker, NodeID: &nodeRunning, Status: execution.StatusRunning,
-			SessionID: "sess-live", QueuedAt: h.now.Add(-20 * time.Minute),
-			ClaimedAt: h.now.Add(-19 * time.Minute), StartedAt: h.now.Add(-15 * time.Minute),
-		}, h.now)
+			SessionID: "sess-live", QueuedAt: now.Add(-20 * time.Minute),
+			ClaimedAt: now.Add(-19 * time.Minute), StartedAt: now.Add(-15 * time.Minute),
+		}, now)
 		seedObserveLoopExecution(t, h.registry, &execution.Execution{
 			ID: "exec-done", WorkspaceID: h.workspaceID, LoopRunID: "run-health",
 			Kind: execution.KindWorker, Status: execution.StatusCompleted,
-			QueuedAt: h.now.Add(-30 * time.Minute), EndedAt: h.now.Add(-25 * time.Minute),
-		}, h.now)
+			QueuedAt: now.Add(-30 * time.Minute), EndedAt: now.Add(-25 * time.Minute),
+		}, now)
 
 		if _, err := h.registry.SetSchedulerPaused(ctx, "human:ops", "deploy window"); err != nil {
 			t.Fatalf("SetSchedulerPaused() error = %v", err)

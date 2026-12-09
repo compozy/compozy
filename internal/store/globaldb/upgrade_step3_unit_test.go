@@ -1,0 +1,172 @@
+package globaldb
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/compozy/compozy/internal/actor"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+)
+
+func TestDetectRetiredPreClaimHooks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should ignore prose body and disabled hooks while detecting real TOML and AGENT.md frontmatter", func(
+		t *testing.T,
+	) {
+		t.Parallel()
+
+		root := t.TempDir()
+		homeDir := filepath.Join(root, "home")
+		wsRoot := filepath.Join(root, "workspace")
+		extraDir := filepath.Join(root, "extra-root")
+
+		// Prose body mention in AGENT.md MUST NOT trigger a false positive.
+		proseAgent := filepath.Join(homeDir, "agents", "reviewer", "AGENT.md")
+		writeUpgradeHookFixtureFile(t, proseAgent, `---
+name: reviewer
+description: Reviews code
+---
+Do not configure task.run.pre_claim in new workspaces; it was retired in v0.9.
+`)
+
+		// Disabled hook in config.toml MUST NOT trigger a false positive.
+		disabledConfig := filepath.Join(homeDir, compozyconfig.ConfigName)
+		writeUpgradeHookFixtureFile(t, disabledConfig, `
+[[hooks.declarations]]
+name = "disabled-pre-claim"
+event = "task.run.pre_claim"
+mode = "sync"
+enabled = false
+`)
+
+		// Valid profile agent frontmatter hook MUST be detected.
+		profileAgent := filepath.Join(homeDir, "profiles", "work", "agents", "gatekeeper", "AGENT.md")
+		writeUpgradeHookFixtureFile(t, profileAgent, `---
+name: gatekeeper
+hooks:
+  - name: profile-pre-claim
+    event: task.run.pre_claim
+    mode: sync
+    command: /bin/true
+---
+Body text.
+`)
+
+		// Valid workspace config hook MUST be detected.
+		wsConfig := filepath.Join(wsRoot, compozyconfig.DirName, compozyconfig.ConfigName)
+		writeUpgradeHookFixtureFile(t, wsConfig, `
+[[hooks.declarations]]
+name = "ws-pre-claim"
+event = "task.run.pre_claim"
+mode = "sync"
+`)
+
+		// Valid add_dirs agent frontmatter hook MUST be detected.
+		extraAgent := filepath.Join(extraDir, compozyconfig.DirName, "agents", "extra", "AGENT.md")
+		writeUpgradeHookFixtureFile(t, extraAgent, `---
+name: extra
+hooks:
+  - name: extra-pre-claim
+    event: task.run.pre_claim
+    mode: sync
+    command: /bin/true
+---
+`)
+
+		workspaces := []upgradeWorkspaceRootSpec{
+			{
+				RootDir: wsRoot,
+				AddDirs: []string{extraDir},
+			},
+		}
+
+		hits := detectRetiredPreClaimHooks(homeDir, workspaces)
+		if len(hits) != 3 {
+			t.Fatalf("detectRetiredPreClaimHooks() hits = %v, want 3 real hook definitions", hits)
+		}
+		hitSet := make(map[string]bool, len(hits))
+		for _, h := range hits {
+			hitSet[h] = true
+		}
+		for _, want := range []string{profileAgent, wsConfig, extraAgent} {
+			if !hitSet[want] {
+				t.Errorf("missing expected hit %q in %v", want, hits)
+			}
+		}
+		for _, unwanted := range []string{proseAgent, disabledConfig} {
+			if hitSet[unwanted] {
+				t.Errorf("unexpected false positive hit %q in %v", unwanted, hits)
+			}
+		}
+	})
+}
+
+func TestRewriteNonTerminalResumeMetadataPreserves64BitIntegers(t *testing.T) {
+	t.Parallel()
+
+	const raw = `{"generation":1,"node_id":"work","item_index":0,"epoch":2,` +
+		`"resume_from_task_run_id":"run-prev-1","big_id":9007199254740993,` +
+		`"nested":{"neg_id":-9007199254740993,"float_val":1.5}}`
+
+	rewritten, changed, err := rewriteNonTerminalResumeMetadata(raw)
+	if err != nil {
+		t.Fatalf("rewriteNonTerminalResumeMetadata() error = %v", err)
+	}
+	if !changed {
+		t.Fatal("rewriteNonTerminalResumeMetadata() changed = false, want true")
+	}
+	if strings.Contains(rewritten, "resume_from_task_run_id") {
+		t.Fatalf("rewritten metadata still contains legacy key: %s", rewritten)
+	}
+	if !strings.Contains(rewritten, `"resume_from_execution_id":"run-prev-1"`) {
+		t.Fatalf("rewritten metadata missing renamed key: %s", rewritten)
+	}
+	if !strings.Contains(rewritten, `"big_id":9007199254740993`) {
+		t.Fatalf("64-bit integer precision lost in rewritten metadata: %s", rewritten)
+	}
+	if !strings.Contains(rewritten, `"neg_id":-9007199254740993`) {
+		t.Fatalf("negative 64-bit integer precision lost in rewritten metadata: %s", rewritten)
+	}
+	if !json.Valid([]byte(rewritten)) {
+		t.Fatalf("rewritten metadata is not valid JSON: %s", rewritten)
+	}
+}
+
+func TestTranslateLegacyTerminalCommandIntent(t *testing.T) {
+	t.Parallel()
+
+	rawToken, err := actor.NewClaimToken()
+	if err != nil {
+		t.Fatalf("NewClaimToken() error = %v", err)
+	}
+	legacy := `{"version":2,"event_ids":["ev-1"],"cancellation":{"request":{"reason":"stop ` +
+		rawToken + `","metadata":{"note":"ok"}},"reconcile_task":true,"propagated_from_task_id":"t-1"},` +
+		`"stop_required":true,"stop_reason":"cancellation"}`
+
+	translated, err := translateLegacyTerminalCommandIntent(legacy)
+	if err != nil {
+		t.Fatalf("translateLegacyTerminalCommandIntent() error = %v", err)
+	}
+	for _, forbidden := range []string{"event_ids", "reconcile_task", "propagated_from_task_id", rawToken} {
+		if strings.Contains(translated, forbidden) {
+			t.Fatalf("translated intent still contains %q: %s", forbidden, translated)
+		}
+	}
+	if !strings.Contains(translated, `"stop_reason":"cancellation"`) {
+		t.Fatalf("translated intent lost stop_reason: %s", translated)
+	}
+}
+
+func writeUpgradeHookFixtureFile(t *testing.T, path string, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("MkdirAll(%q): %v", path, err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("WriteFile(%q): %v", path, err)
+	}
+}

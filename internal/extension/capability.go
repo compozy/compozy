@@ -105,6 +105,9 @@ func (e *ErrHostAPIRetiredError) Error() string {
 	if e == nil {
 		return ErrCodeHostAPIRetired
 	}
+	if replacement := strings.TrimSpace(e.Replacement); replacement != "" {
+		return fmt.Sprintf("%s was removed in %s; use %s.", e.Method, retired.RemovalVersion, replacement)
+	}
 	return fmt.Sprintf("%s was removed in %s.", e.Method, retired.RemovalVersion)
 }
 

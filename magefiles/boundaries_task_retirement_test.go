@@ -72,6 +72,18 @@ func TestIT032TaskRetirementRepositoryGuard(t *testing.T) {
 				"internal/store/globaldb/testdata/upgrade_fixtures/seed.sql",
 				"INSERT INTO tasks (id) VALUES ('t1');\n",
 			)
+			writeTestFile(
+				t,
+				root,
+				"internal/hooks/dispatch_tasks.go",
+				"package hooks\n",
+			)
+			writeTestFile(
+				t,
+				root,
+				"internal/hooks/reintroduced.go",
+				"package hooks\nfunc DispatchTaskRunEnqueued() {}\n",
+			)
 
 			violations, err := taskRetirementBoundaryViolations(root)
 			if err != nil {
@@ -80,6 +92,8 @@ func TestIT032TaskRetirementRepositoryGuard(t *testing.T) {
 			want := []string{
 				"internal/example/bad_import.go imports retired github.com/compozy/compozy/internal/task (IT-032)",
 				"internal/example/bad_sql.go references live Task SQL tables outside allowed retirement boundaries (IT-032)",
+				"internal/hooks/dispatch_tasks.go must not exist (IT-032)",
+				"internal/hooks/reintroduced.go references retired Task hook dispatcher or descriptor (IT-032)",
 				"internal/task directory must not exist (IT-032)",
 			}
 			if !slices.Equal(violations, want) {

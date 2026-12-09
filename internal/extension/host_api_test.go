@@ -282,11 +282,22 @@ func TestHostAPIHandlerLoopExecutions(t *testing.T) {
 	t.Run("Should report host_api_retired for removed task methods", func(t *testing.T) {
 		t.Parallel()
 		env := newHostAPITestEnv(t)
-		for _, method := range []string{"tasks", "tasks/create", "tasks/runs"} {
+		for _, method := range []string{"tasks", "tasks/get", "tasks/create", "tasks/runs"} {
 			err := env.checker.CheckHostAPI("ext-retired-task", method)
 			var retiredErr *ErrHostAPIRetiredError
 			if !errors.As(err, &retiredErr) {
 				t.Fatalf("CheckHostAPI(%q) = %v, want ErrHostAPIRetiredError", method, err)
+			}
+			_, callErr := env.call(t, "ext-retired-task", method, map[string]any{"id": "task-1"})
+			assertRPCErrorCode(t, callErr, HostAPIRetiredCode)
+			rpcErr, ok := errors.AsType[*subprocess.RPCError](callErr)
+			if !ok {
+				t.Fatalf("Handle(%q) error = %T, want *subprocess.RPCError", method, callErr)
+			}
+			data, ok := rpcErr.Data.(map[string]string)
+			if !ok || data["code"] != ErrCodeHostAPIRetired || data["method"] != method {
+				t.Fatalf("Handle(%q) data = %#v, want code=%q method=%q",
+					method, rpcErr.Data, ErrCodeHostAPIRetired, method)
 			}
 		}
 	})
@@ -1727,6 +1738,82 @@ func TestHostAPIHandlerRetiredMethodReturnsMethodNotFound(t *testing.T) {
 		}
 		if rpcError.Code != -32601 {
 			t.Fatalf("Host API error = %s, want method-not-found", response)
+		}
+		statuses := manager.Statuses()
+		if len(statuses) != 1 || !statuses[0].Active {
+			t.Fatalf("Statuses() = %#v, want a running extension", statuses)
+		}
+	})
+
+	t.Run("Should return host_api_retired with replacement over transport", func(t *testing.T) {
+		t.Parallel()
+
+		env := newRegistryTestEnv(t)
+		marker := filepath.Join(t.TempDir(), "retired-task-host-api.json")
+		fixture := createManagerTestExtension(t, managerTestManifest("ext-retired-task", managerManifestOptions{
+			command:      helperCommand(t),
+			args:         helperArgs(),
+			withEnv:      helperEnv("retired_task_host_call", marker),
+			capabilities: []string{"tool.provider"},
+			permissions:  []string{"logs/list"},
+		}), nil)
+		installManagerFixture(t, env.registry, fixture, SourceUser, true)
+		hostAPI := NewHostAPIHandler(nil, nil, nil)
+		opts := make([]Option, 0, len(hostAPI.MethodHandlers()))
+		for method, handler := range hostAPI.MethodHandlers() {
+			opts = append(opts, WithHostMethodHandler(method, handler))
+		}
+		manager := NewManager(env.registry, opts...)
+		if err := manager.Start(t.Context()); err != nil {
+			t.Fatalf("Start() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Stop(testutil.Context(t)); err != nil {
+				t.Errorf("Stop() error = %v", err)
+			}
+		})
+		manager.mu.RLock()
+		var process processHandle
+		for _, ext := range manager.extensions {
+			process = ext.process
+		}
+		manager.mu.RUnlock()
+		if process == nil {
+			t.Fatal("running extension process is missing")
+		}
+		if err := process.Call(t.Context(), "health_check", nil, nil); err != nil {
+			t.Fatalf("Call(health_check) error = %v", err)
+		}
+		waitForManagerCondition(t, time.Second, func() bool {
+			_, err := os.Stat(marker)
+			return err == nil
+		})
+		response, err := os.ReadFile(marker)
+		if err != nil {
+			t.Fatalf("ReadFile() error = %v", err)
+		}
+		var rpcError struct {
+			Code    int            `json:"code"`
+			Message string         `json:"message"`
+			Data    map[string]any `json:"data"`
+		}
+		if err := json.Unmarshal(response, &rpcError); err != nil {
+			t.Fatalf("Unmarshal() error = %v", err)
+		}
+		if rpcError.Code != HostAPIRetiredCode {
+			t.Fatalf("Host API error = %s, want code %d", response, HostAPIRetiredCode)
+		}
+		if rpcError.Data["code"] != ErrCodeHostAPIRetired {
+			t.Fatalf("Host API error data.code = %v, want %q", rpcError.Data["code"], ErrCodeHostAPIRetired)
+		}
+		if rpcError.Data["method"] != "tasks/get" {
+			t.Fatalf("Host API error data.method = %v, want tasks/get", rpcError.Data["method"])
+		}
+		if rpcError.Data["replacement"] != "loops/executions/get" {
+			t.Fatalf("Host API error data.replacement = %v, want loops/executions/get", rpcError.Data["replacement"])
+		}
+		if rpcError.Data["removed_in"] != "v0.9.0" {
+			t.Fatalf("Host API error data.removed_in = %v, want v0.9.0", rpcError.Data["removed_in"])
 		}
 		statuses := manager.Statuses()
 		if len(statuses) != 1 || !statuses[0].Active {

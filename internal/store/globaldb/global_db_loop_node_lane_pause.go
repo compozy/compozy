@@ -8,6 +8,7 @@ import (
 	"time"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func (g *LoopRepo) pauseNodeLane(
@@ -78,36 +79,11 @@ func (g *LoopRepo) resumeNodeLane(
 	result *looppkg.NodeResumeResult,
 ) error {
 	itemIndex := *mutation.ItemIndex
-	var pausedAt time.Time
-	if err := exec.QueryRowContext(ctx, `SELECT requested_at FROM loop_node_lane_pauses
-		WHERE workspace_id = ? AND loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?`,
-		mutation.WorkspaceID, mutation.RunID, run.Generation, mutation.NodeID, itemIndex).Scan(&pausedAt); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return loopLifecycleReasonError(looppkg.ReasonCodeNodeNotPaused,
-				fmt.Errorf("%w: node lane %s/%d is not paused", looppkg.ErrInvalidTransition,
-					mutation.NodeID, itemIndex), nodeLifecycleStateActive,
-				nodeLifecycleAllowedTransitions(nodeLifecycleStateActive), nil)
-		}
-		return fmt.Errorf("store: load Loop node lane pause: %w", err)
-	}
-	removed, err := exec.ExecContext(ctx, `DELETE FROM loop_node_lane_pauses
-		WHERE workspace_id = ? AND loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?`,
-		mutation.WorkspaceID, mutation.RunID, run.Generation, mutation.NodeID, itemIndex)
+	pausedAt, err := deletePausedNodeLane(ctx, exec, run, mutation, itemIndex)
 	if err != nil {
-		return fmt.Errorf("store: release Loop node lane pause: %w", err)
+		return err
 	}
-	affected, err := removed.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("store: inspect Loop node lane resume: %w", err)
-	}
-	if affected != 1 {
-		return loopLifecycleReasonError(looppkg.ReasonCodeNodeNotPaused,
-			fmt.Errorf("%w: node lane %s/%d is not paused", looppkg.ErrInvalidTransition,
-				mutation.NodeID, itemIndex), nodeLifecycleStateActive,
-			nodeLifecycleAllowedTransitions(nodeLifecycleStateActive), nil)
-	}
-	pauseDuration := mutation.RequestedAt.UTC().Sub(pausedAt.UTC())
-	pauseDuration = max(pauseDuration, 0)
+	pauseDuration := max(mutation.RequestedAt.UTC().Sub(pausedAt.UTC()), 0)
 	shiftedAnchor, err := shiftedLoopCellFirstScheduledAt(
 		ctx, exec, mutation.RunID, run.Generation, mutation.NodeID, itemIndex, pauseDuration,
 	)
@@ -139,11 +115,55 @@ func (g *LoopRepo) resumeNodeLane(
 	if err != nil {
 		return err
 	}
+	generation := run.Generation
+	workers, err := listResumedNodeWorkerExecutions(ctx, exec, run.ID, mutation.NodeID, &generation, &itemIndex)
+	if err != nil {
+		return err
+	}
 	result.Control = looppkg.NodeControl{LoopRunID: mutation.RunID, NodeID: mutation.NodeID,
 		Paused: false, Revision: 2, UpdatedAt: mutation.RequestedAt.UTC()}
 	result.Coordinator = &coordinator
+	result.Workers = workers
 	result.Applied = true
 	return nil
+}
+
+func deletePausedNodeLane(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	run looppkg.Run,
+	mutation looppkg.NodeResumeMutation,
+	itemIndex int,
+) (time.Time, error) {
+	var pausedAt time.Time
+	if err := exec.QueryRowContext(ctx, `SELECT requested_at FROM loop_node_lane_pauses
+		WHERE workspace_id = ? AND loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?`,
+		mutation.WorkspaceID, mutation.RunID, run.Generation, mutation.NodeID, itemIndex).Scan(&pausedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return time.Time{}, loopLifecycleReasonError(looppkg.ReasonCodeNodeNotPaused,
+				fmt.Errorf("%w: node lane %s/%d is not paused", looppkg.ErrInvalidTransition,
+					mutation.NodeID, itemIndex), nodeLifecycleStateActive,
+				nodeLifecycleAllowedTransitions(nodeLifecycleStateActive), nil)
+		}
+		return time.Time{}, fmt.Errorf("store: load Loop node lane pause: %w", err)
+	}
+	removed, err := exec.ExecContext(ctx, `DELETE FROM loop_node_lane_pauses
+		WHERE workspace_id = ? AND loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?`,
+		mutation.WorkspaceID, mutation.RunID, run.Generation, mutation.NodeID, itemIndex)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("store: release Loop node lane pause: %w", err)
+	}
+	affected, err := removed.RowsAffected()
+	if err != nil {
+		return time.Time{}, fmt.Errorf("store: inspect Loop node lane resume: %w", err)
+	}
+	if affected != 1 {
+		return time.Time{}, loopLifecycleReasonError(looppkg.ReasonCodeNodeNotPaused,
+			fmt.Errorf("%w: node lane %s/%d is not paused", looppkg.ErrInvalidTransition,
+				mutation.NodeID, itemIndex), nodeLifecycleStateActive,
+			nodeLifecycleAllowedTransitions(nodeLifecycleStateActive), nil)
+	}
+	return pausedAt, nil
 }
 
 func nodeLaneResumeExpressions(mutation looppkg.NodeResumeMutation) (string, string, string, []any) {
@@ -164,4 +184,68 @@ func nodeLaneResumeExpressions(mutation looppkg.NodeResumeMutation) (string, str
 		nextAttemptExpression = sqlNullLiteral
 	}
 	return statusExpression, attemptExpression, nextAttemptExpression, args
+}
+
+func listResumedNodeWorkerExecutions(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	runID looppkg.RunID,
+	nodeID looppkg.NodeID,
+	generation *int,
+	itemIndex *int,
+) (workers []execution.Execution, err error) {
+	// #nosec G202 -- column list and predicates are fixed templates with bound placeholders only.
+	query := `SELECT ` + loopExecutionSelectColumns + `
+		FROM loop_executions AS e
+		LEFT JOIN loop_runs AS lr ON lr.id = e.loop_run_id
+		WHERE e.loop_run_id = ?
+		  AND e.node_id = ?
+		  AND e.kind IN ('worker', 'goal_segment')
+		  AND e.status = 'queued'
+		  AND EXISTS (
+		      SELECT 1 FROM loop_generation_outputs AS o
+		      WHERE o.loop_run_id = e.loop_run_id
+		        AND o.generation = e.generation
+		        AND o.node_id = e.node_id
+		        AND o.item_index = e.item_index
+		        AND o.epoch = e.cell_epoch
+		        AND o.execution_id = e.id
+		  )
+		  AND NOT EXISTS (
+		      SELECT 1 FROM loop_node_lane_pauses AS lnlp
+		      WHERE lnlp.loop_run_id = e.loop_run_id
+		        AND lnlp.generation = e.generation
+		        AND lnlp.node_id = e.node_id
+		        AND lnlp.item_index = e.item_index
+		  )`
+	args := []any{string(runID), string(nodeID)}
+	if generation != nil {
+		query += ` AND e.generation = ?`
+		args = append(args, *generation)
+	}
+	if itemIndex != nil {
+		query += ` AND e.item_index = ?`
+		args = append(args, *itemIndex)
+	}
+	query += ` ORDER BY e.queued_at ASC, e.id ASC`
+	rows, err := exec.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: list resumed Loop node worker executions: %w", err)
+	}
+	defer func() { err = joinRowsCloseError(rows, err, "resumed Loop node worker executions") }()
+	for rows.Next() {
+		scanned, scanErr := scanLoopExecutionRow(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("store: scan resumed Loop node worker execution: %w", scanErr)
+		}
+		parsed, mapErr := executionFromRow(&scanned)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		workers = append(workers, parsed)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate resumed Loop node worker executions: %w", err)
+	}
+	return workers, nil
 }

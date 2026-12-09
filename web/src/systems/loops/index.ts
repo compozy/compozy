@@ -305,9 +305,11 @@ export {
   useLoopExecutions,
 } from "./hooks/use-loop-executions";
 export {
+  buildTargetedQuarantineResponse,
   partitionQuarantinedNodes,
   projectBulkQuarantineReport,
   type BulkQuarantineAction,
+  type BulkQuarantineFailedTarget,
   type BulkQuarantineReport,
   type QuarantineCauseGroup,
 } from "./lib/loop-quarantine-recovery";

@@ -264,51 +264,7 @@ var namedHookTypes = mergeNamedHookTypes(map[string]NamedType{
 	},
 	sdkCoordinatorSpawnPatchValue: {Name: sdkCoordinatorSpawnPatchValue, Value: hooks.CoordinatorSpawnPatch{}},
 	"CoordinatorObservationPatch": {Name: "CoordinatorObservationPatch", Value: hooks.CoordinatorObservationPatch{}},
-	sdkTaskRunClaimCriteriaValue:  {Name: sdkTaskRunClaimCriteriaValue, Value: hooks.TaskRunClaimCriteria{}},
-	sdkTaskRunContextValue:        {Name: sdkTaskRunContextValue, Value: hooks.TaskRunContext{}},
-	sdkTaskRunEnqueuedPayloadValue: {
-		Name:  sdkTaskRunEnqueuedPayloadValue,
-		Value: hooks.TaskRunEnqueuedPayload{},
-	},
-	sdkTaskRunPreClaimPayloadValue: {
-		Name:  sdkTaskRunPreClaimPayloadValue,
-		Value: hooks.TaskRunPreClaimPayload{},
-	},
-	sdkTaskRunPostClaimPayloadValue: {
-		Name:  sdkTaskRunPostClaimPayloadValue,
-		Value: hooks.TaskRunPostClaimPayload{},
-	},
-	sdkTaskRunLeasePayloadValue: {
-		Name:  sdkTaskRunLeasePayloadValue,
-		Value: hooks.TaskRunLeasePayload{},
-	},
-	"TaskRunLeaseExtendedPayload": {
-		Name:  "TaskRunLeaseExtendedPayload",
-		Value: hooks.TaskRunLeaseExtendedPayload{},
-	},
-	"TaskRunLeaseExpiredPayload": {
-		Name:  "TaskRunLeaseExpiredPayload",
-		Value: hooks.TaskRunLeaseExpiredPayload{},
-	},
-	"TaskRunLeaseRecoveredPayload": {
-		Name:  "TaskRunLeaseRecoveredPayload",
-		Value: hooks.TaskRunLeaseRecoveredPayload{},
-	},
-	"TaskRunReleasedPayload": {
-		Name:  "TaskRunReleasedPayload",
-		Value: hooks.TaskRunReleasedPayload{},
-	},
-	"TaskRunCompletedPayload": {
-		Name:  "TaskRunCompletedPayload",
-		Value: hooks.TaskRunCompletedPayload{},
-	},
-	"TaskRunFailedPayload": {
-		Name:  "TaskRunFailedPayload",
-		Value: hooks.TaskRunFailedPayload{},
-	},
-	sdkTaskRunPreClaimPatchValue: {Name: sdkTaskRunPreClaimPatchValue, Value: hooks.TaskRunPreClaimPatch{}},
-	"TaskRunObservationPatch":    {Name: "TaskRunObservationPatch", Value: hooks.TaskRunObservationPatch{}},
-	sdkLoopContextValue:          {Name: sdkLoopContextValue, Value: hooks.LoopContext{}},
+	sdkLoopContextValue:           {Name: sdkLoopContextValue, Value: hooks.LoopContext{}},
 	sdkLoopExecutionClaimContextValue: {
 		Name:  sdkLoopExecutionClaimContextValue,
 		Value: hooks.LoopExecutionClaimContext{},

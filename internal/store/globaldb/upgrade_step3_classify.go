@@ -88,23 +88,31 @@ type stagedRunPauseRow struct {
 	RequestedAt string
 }
 
+type copiedPreviousRunRef struct {
+	RunID         string
+	PreviousRunID string
+}
+
 type step3Classifier struct {
-	ctx             context.Context
-	now             string
-	snap            *upgradeSourceSnapshot
-	baseline        *loopSubstrateBaseline
-	executions      []stagedExecutionRow
-	copiedIDs       map[string]bool
-	activeCoord     map[string]bool
-	activeCell      map[string]bool
-	cellStates      map[string]stagedCellStateRow
-	retirements     []stagedRetirementRow
-	nodeQuarantines map[string]*stagedNodeQuarantineRow
-	controlPrimary  map[string]bool
-	nodePauses      map[string]stagedNodePauseRow
-	nodePauseCells  map[string]stagedNodePauseCell
-	runPauses       map[string]stagedRunPauseRow
-	tasksWithRuns   map[string]bool
+	ctx               context.Context
+	now               string
+	tx                *sql.Tx
+	snap              *upgradeSourceSnapshot
+	baseline          *loopSubstrateBaseline
+	executions        []stagedExecutionRow
+	copiedIDs         map[string]bool
+	copiedPrevRefs    []copiedPreviousRunRef
+	activeCoord       map[string]bool
+	activeCell        map[string]bool
+	cellStates        map[string]stagedCellStateRow
+	retirements       []stagedRetirementRow
+	nodeQuarantines   map[string]*stagedNodeQuarantineRow
+	controlPrimary    map[string]bool
+	nodePauses        map[string]stagedNodePauseRow
+	nodePauseCells    map[string]stagedNodePauseCell
+	runPauses         map[string]stagedRunPauseRow
+	tasksWithRuns     map[string]bool
+	allocatedEventIDs map[string]bool
 }
 
 func executeLoopSubstratePreMigrationStep3(
@@ -129,31 +137,11 @@ func executeLoopSubstratePreMigrationStep3(
 		return nil, err
 	}
 
-	classifier := &step3Classifier{
-		ctx:             ctx,
-		now:             now,
-		snap:            snap,
-		baseline:        baseline,
-		copiedIDs:       make(map[string]bool),
-		activeCoord:     make(map[string]bool),
-		activeCell:      make(map[string]bool),
-		cellStates:      make(map[string]stagedCellStateRow),
-		nodeQuarantines: make(map[string]*stagedNodeQuarantineRow),
-		controlPrimary:  make(map[string]bool),
-		nodePauses:      make(map[string]stagedNodePauseRow),
-		nodePauseCells:  make(map[string]stagedNodePauseCell),
-		runPauses:       make(map[string]stagedRunPauseRow),
-		tasksWithRuns:   make(map[string]bool),
+	workspaceSpecs := make([]upgradeWorkspaceRootSpec, 0, len(snap.workspaces))
+	for _, spec := range snap.workspaces {
+		workspaceSpecs = append(workspaceSpecs, spec)
 	}
-	if err := classifier.classifyAll(); err != nil {
-		return nil, err
-	}
-
-	workspaceRoots := make([]string, 0, len(snap.workspaces))
-	for _, rootDir := range snap.workspaces {
-		workspaceRoots = append(workspaceRoots, rootDir)
-	}
-	preClaimSources := detectRetiredPreClaimHooks(homeDir, workspaceRoots)
+	preClaimSources := detectRetiredPreClaimHooks(homeDir, workspaceSpecs)
 	baseline.PreClaimHookCount = len(preClaimSources)
 	baseline.PreClaimHookSources = preClaimSources
 	for _, source := range preClaimSources {
@@ -166,7 +154,24 @@ func executeLoopSubstratePreMigrationStep3(
 		)
 	}
 
-	if err := classifier.persistContextTables(ctx, copyDB); err != nil {
+	classifier := &step3Classifier{
+		ctx:               ctx,
+		now:               now,
+		snap:              snap,
+		baseline:          baseline,
+		copiedIDs:         make(map[string]bool),
+		activeCoord:       make(map[string]bool),
+		activeCell:        make(map[string]bool),
+		cellStates:        make(map[string]stagedCellStateRow),
+		nodeQuarantines:   make(map[string]*stagedNodeQuarantineRow),
+		controlPrimary:    make(map[string]bool),
+		nodePauses:        make(map[string]stagedNodePauseRow),
+		nodePauseCells:    make(map[string]stagedNodePauseCell),
+		runPauses:         make(map[string]stagedRunPauseRow),
+		tasksWithRuns:     make(map[string]bool),
+		allocatedEventIDs: make(map[string]bool),
+	}
+	if err := classifier.classifyAndPersistContextTables(ctx, copyDB); err != nil {
 		return nil, err
 	}
 	slog.InfoContext(
@@ -183,16 +188,30 @@ func executeLoopSubstratePreMigrationStep3(
 	return &UpgradeStep3Baseline{Data: baseline}, nil
 }
 
-func (c *step3Classifier) classifyAll() error {
-	for _, run := range c.snap.taskRuns {
-		c.tasksWithRuns[run.TaskID] = true
-		if err := c.classifyTaskRun(run); err != nil {
+func (c *step3Classifier) classifyTaskRunsBatched(ctx context.Context, tx *sql.Tx) error {
+	var cursor upgradeTaskRunBatchCursor
+	for {
+		batch, next, err := loadUpgradeTaskRunBatch(ctx, tx, cursor, upgradeTaskRunBatchSize)
+		if err != nil {
 			return err
 		}
+		for i := range batch {
+			run := batch[i]
+			c.tasksWithRuns[run.TaskID] = true
+			if err := c.classifyTaskRun(run); err != nil {
+				return err
+			}
+		}
+		if err := c.flushBatchExecutionAndRetirementRows(ctx, tx); err != nil {
+			return err
+		}
+		if len(batch) < upgradeTaskRunBatchSize {
+			break
+		}
+		cursor = next
 	}
-	c.logDanglingLogicalReferences()
+	c.logDanglingPreviousRuns()
 	c.classifyParkedCellTasks()
-	c.baseline.CopiedExecutions = int64(len(c.executions))
 	c.baseline.CopiedCellStates = int64(len(c.cellStates))
 	c.baseline.AppendedQuarantineEvts = int64(len(c.nodeQuarantines))
 	for id, entry := range c.baseline.SessionQueueRowIDs {
@@ -341,11 +360,25 @@ func (c *step3Classifier) stageCopiedLoopExecution(
 			upgradeDanglingReferenceEvent,
 			"kind", "designation_group_id",
 			"run_id", run.ID,
-			"loop_run_id", loopRun.ID,
+			upgradeLoopRunIDField, loopRun.ID,
 			"designation_group_id", run.DesignationGroupID,
 		)
 	}
+	if run.SessionID.Valid && strings.TrimSpace(run.SessionID.String) != "" &&
+		!c.snap.sessions[run.SessionID.String] {
+		slog.WarnContext(
+			c.ctx, upgradeDanglingReferenceEvent,
+			"kind", "session_id", "run_id", run.ID, "session_id", run.SessionID.String,
+		)
+	}
+	if run.PreviousRunID.Valid && strings.TrimSpace(run.PreviousRunID.String) != "" {
+		c.copiedPrevRefs = append(c.copiedPrevRefs, copiedPreviousRunRef{
+			RunID:         run.ID,
+			PreviousRunID: run.PreviousRunID.String,
+		})
+	}
 	c.copiedIDs[run.ID] = true
+	c.baseline.CopiedExecutions++
 	c.executions = append(c.executions, stagedExecutionRow{
 		RunID:            run.ID,
 		ProfileID:        loopRun.ProfileID,
@@ -390,81 +423,4 @@ func (c *step3Classifier) classifyNonLoopRun(run upgradeTaskRunRow) error {
 		PreviousStatus: run.Status,
 	})
 	return nil
-}
-
-func (c *step3Classifier) validateRunRow(
-	run upgradeTaskRunRow,
-	loopRun upgradeLoopRunRow,
-	task upgradeTaskRow,
-	metaErr error,
-) string {
-	if reason := c.validateRunScope(run, loopRun, task); reason != "" {
-		return reason
-	}
-	return c.validateRunFields(run, loopRun, metaErr)
-}
-
-func (c *step3Classifier) validateRunScope(
-	run upgradeTaskRunRow,
-	loopRun upgradeLoopRunRow,
-	task upgradeTaskRow,
-) string {
-	if strings.TrimSpace(run.ID) == "" {
-		return "empty_run_id"
-	}
-	if !c.snap.profiles[loopRun.ProfileID] {
-		return "missing_profile"
-	}
-	if task.ProfileID != loopRun.ProfileID {
-		return "profile_scope_mismatch"
-	}
-	if normalizeUpgradeWorkspace(task.WorkspaceID) != loopRun.WorkspaceID ||
-		normalizeUpgradeWorkspace(run.WorkspaceID) != loopRun.WorkspaceID {
-		return "workspace_scope_mismatch"
-	}
-	if loopRun.WorkspaceID != "" {
-		if _, exists := c.snap.workspaces[loopRun.WorkspaceID]; !exists {
-			return "missing_workspace"
-		}
-	}
-	return ""
-}
-
-func (c *step3Classifier) validateRunFields(
-	run upgradeTaskRunRow,
-	loopRun upgradeLoopRunRow,
-	metaErr error,
-) string {
-	if !isValidExecutionStatus(run.Status) {
-		return "invalid_status"
-	}
-	if run.Attempt <= 0 || run.RecoveryCount < 0 || run.TokensUsed < 0 {
-		return "invalid_counters"
-	}
-	if run.FailureKind != "" && run.FailureKind != "operator_forced" {
-		return "invalid_failure_kind"
-	}
-	if run.ClaimedByKind.Valid != run.ClaimedByRef.Valid {
-		return "invalid_claimed_by"
-	}
-	if run.ClaimedByKind.Valid && !isValidActorKind(run.ClaimedByKind.String) {
-		return "invalid_claimed_by_kind"
-	}
-	if !isValidOriginKind(run.OriginKind) {
-		return "invalid_origin_kind"
-	}
-	if run.Status == "queued" && run.SessionID.Valid {
-		return "queued_with_session"
-	}
-	if !isValidWorktreeMode(run.ResolvedWorktreeMode) ||
-		(run.ResolvedWorktreeMode == "ref") != (run.ResolvedWorktreeRef != "") {
-		return "invalid_worktree_state"
-	}
-	if run.WorktreeID.Valid && !c.snap.worktrees[loopRun.WorkspaceID+"\x00"+run.WorktreeID.String] {
-		return "invalid_worktree_reference"
-	}
-	if metaErr != nil {
-		return "invalid_metadata_json"
-	}
-	return ""
 }

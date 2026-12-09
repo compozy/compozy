@@ -126,6 +126,43 @@ function AttemptOutcome({
   return null;
 }
 
+function computeAttemptDurationMs(execution: LoopExecution, nowMs: number): number | null {
+  if (!execution.started_at) return null;
+  const start = Date.parse(execution.started_at);
+  const end = execution.ended_at ? Date.parse(execution.ended_at) : nowMs;
+  const delta = end - start;
+  return Number.isFinite(delta) ? Math.max(0, delta) : null;
+}
+
+function AttemptSessionRow({
+  sessionId,
+  sessionGone,
+}: {
+  sessionId: string;
+  sessionGone: boolean;
+}) {
+  return (
+    <PropertyRow label="Session">
+      {sessionGone ? (
+        <Pill data-testid="loop-execution-session-gone" tone="neutral">
+          <CircleSlash aria-hidden="true" className="size-3" />
+          Session no longer available
+        </Pill>
+      ) : (
+        <Link
+          className="inline-flex items-center gap-1 text-form-label text-subtle hover:text-fg-strong"
+          data-testid="loop-execution-session-link"
+          params={{ id: sessionId }}
+          to="/session/$id"
+        >
+          Open session
+          <ArrowUpRight aria-hidden="true" className="size-3" />
+        </Link>
+      )}
+    </PropertyRow>
+  );
+}
+
 function AttemptFacts({
   execution,
   sessionGone,
@@ -136,33 +173,13 @@ function AttemptFacts({
   nowMs: number;
 }) {
   const sessionId = execution.session_id?.trim() || null;
-  const start = execution.started_at ? Date.parse(execution.started_at) : null;
-  const end = execution.ended_at
-    ? Date.parse(execution.ended_at)
-    : execution.started_at
-      ? nowMs
-      : null;
+  const durationMs = computeAttemptDurationMs(execution, nowMs);
+  const ended = Boolean(execution.ended_at);
+
   return (
     <div className="flex flex-col" data-testid="loop-execution-facts">
       {sessionId !== null ? (
-        <PropertyRow label="Session">
-          {sessionGone ? (
-            <Pill data-testid="loop-execution-session-gone" tone="neutral">
-              <CircleSlash aria-hidden="true" className="size-3" />
-              Session no longer available
-            </Pill>
-          ) : (
-            <Link
-              className="inline-flex items-center gap-1 text-form-label text-subtle hover:text-fg-strong"
-              data-testid="loop-execution-session-link"
-              params={{ id: sessionId }}
-              to="/session/$id"
-            >
-              Open session
-              <ArrowUpRight aria-hidden="true" className="size-3" />
-            </Link>
-          )}
-        </PropertyRow>
+        <AttemptSessionRow sessionGone={sessionGone} sessionId={sessionId} />
       ) : null}
       {execution.started_at ? (
         <PropertyRow label="Started" mono>
@@ -178,16 +195,153 @@ function AttemptFacts({
           <Time iso={execution.ended_at} />
         </PropertyRow>
       ) : null}
-      {start !== null && end !== null && Number.isFinite(end - start) ? (
-        <PropertyRow label={execution.ended_at ? "Took" : "Running for"} mono>
-          {formatDuration(Math.max(0, end - start))}
+      {durationMs !== null ? (
+        <PropertyRow label={ended ? "Took" : "Running for"} mono>
+          {formatDuration(durationMs)}
         </PropertyRow>
       ) : null}
       {execution.started_at ? (
-        <PropertyRow label={execution.ended_at ? "Tokens" : "Tokens so far"} mono>
+        <PropertyRow label={ended ? "Tokens" : "Tokens so far"} mono>
           {formatTokenCount(execution.tokens_used)}
         </PropertyRow>
       ) : null}
+    </div>
+  );
+}
+
+function selectSheetExecution(
+  executions: readonly LoopExecution[],
+  selectedId: string | null,
+  total: number
+) {
+  const supersededBy = buildSupersededByMap(executions);
+  const selected =
+    (selectedId ? executions.find(entry => entry.id === selectedId) : undefined) ??
+    executions[0] ??
+    null;
+  const effectiveTotal = Math.max(total, executions.length);
+  const several = effectiveTotal > 1;
+  const displayStatus = selected
+    ? executionDisplayStatus(selected.status, supersededBy.has(selected.id))
+    : null;
+  return { supersededBy, selected, effectiveTotal, several, displayStatus };
+}
+
+function ExecutionSheetBody({
+  executions,
+  selected,
+  displayStatus,
+  supersededBy,
+  effectiveTotal,
+  several,
+  stepName,
+  listPending,
+  listError,
+  onRetryList,
+  hasMore,
+  isLoadingMore,
+  onLoadMore,
+  onSelect,
+  sessionGone,
+  nowMs,
+  result,
+}: Pick<
+  LoopExecutionSheetViewProps,
+  "executions" | "stepName" | "onRetryList" | "onLoadMore" | "onSelect" | "nowMs" | "result"
+> & {
+  selected: LoopExecution | null;
+  displayStatus: LoopExecutionDisplayStatus | null;
+  supersededBy: Map<string, { id: string; attempt: number }>;
+  effectiveTotal: number;
+  several: boolean;
+  listPending: boolean;
+  listError: boolean;
+  hasMore: boolean;
+  isLoadingMore: boolean;
+  sessionGone: boolean;
+}) {
+  if (listPending) {
+    return (
+      <SkeletonRegion className="flex min-h-0 flex-1 flex-col p-4" label="Loading attempts">
+        <SkeletonRows count={6} />
+      </SkeletonRegion>
+    );
+  }
+  if (listError && executions.length === 0) {
+    return (
+      <div className="p-5">
+        <Alert data-testid="loop-execution-list-error" variant="neutral">
+          <AlertTitle>Couldn&apos;t load attempts</AlertTitle>
+          {onRetryList ? (
+            <AlertDescription>
+              <Button onClick={onRetryList} size="sm" type="button" variant="outline">
+                Try again
+              </Button>
+            </AlertDescription>
+          ) : null}
+        </Alert>
+      </div>
+    );
+  }
+  if (selected === null || displayStatus === null) {
+    return <Empty title="This attempt is no longer available" />;
+  }
+
+  const isJson = executionResultLanguage(result.text, result.eof) === "json";
+  return (
+    <div className="flex min-h-0 flex-1">
+      {several ? (
+        <LoopExecutionList
+          executions={executions}
+          hasMore={hasMore}
+          isLoadingMore={isLoadingMore}
+          onLoadMore={onLoadMore}
+          onSelect={onSelect}
+          selectedId={selected.id}
+          supersededBy={supersededBy}
+          total={effectiveTotal}
+        />
+      ) : null}
+      <ScrollArea className="min-h-0 min-w-0 flex-1">
+        <div
+          className="flex flex-col gap-5 px-5 pt-4 pb-4 has-data-[testid=loop-execution-result-paging]:pb-0"
+          key={selected.id}
+        >
+          <div className="flex items-center gap-2.5">
+            <span
+              className="text-item-title font-medium text-fg-strong"
+              data-testid="loop-execution-heading"
+            >
+              Attempt {selected.attempt}
+            </span>
+            <LoopNodeStateChip chip={executionStatusChip(displayStatus)} />
+          </div>
+          <AttemptOutcome
+            displayStatus={displayStatus}
+            execution={selected}
+            onSelect={onSelect}
+            replacedBy={supersededBy.get(selected.id)}
+          />
+          <AttemptFacts execution={selected} nowMs={nowMs} sessionGone={sessionGone} />
+          <LoopExecutionResult
+            displayStatus={displayStatus}
+            eof={result.eof}
+            fileName={executionResultFileName(stepName, selected.attempt, isJson)}
+            hasResult={selected.has_result}
+            isError={result.isError}
+            isLoading={result.isLoading}
+            isLoadingNextPage={result.isLoadingNextPage}
+            onCancelSave={result.onCancelSave}
+            onLoadNextPage={result.onLoadNextPage}
+            onRetry={result.onRetry}
+            onSaveToFile={result.onSaveToFile}
+            saveState={result.saveState}
+            shownBytes={result.shownBytes}
+            text={result.text}
+            totalBytes={result.totalBytes}
+          />
+        </div>
+      </ScrollArea>
     </div>
   );
 }
@@ -212,18 +366,12 @@ export function LoopExecutionSheetView({
   nowMs,
   result,
 }: LoopExecutionSheetViewProps) {
-  const supersededBy = buildSupersededByMap(executions);
-  const selected =
-    (selectedId ? executions.find(entry => entry.id === selectedId) : undefined) ??
-    executions[0] ??
-    null;
-  const effectiveTotal = Math.max(total, executions.length);
-  const several = effectiveTotal > 1;
-  const count = several ? ` · ${effectiveTotal} attempts` : "";
-  const displayStatus = selected
-    ? executionDisplayStatus(selected.status, supersededBy.has(selected.id))
-    : null;
-  const isJson = executionResultLanguage(result.text, result.eof) === "json";
+  const { supersededBy, selected, effectiveTotal, several, displayStatus } = selectSheetExecution(
+    executions,
+    selectedId,
+    total
+  );
+  const count = !listPending && several ? ` · ${effectiveTotal} attempts` : "";
 
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
@@ -238,84 +386,28 @@ export function LoopExecutionSheetView({
           <SheetTitle>{stepName}</SheetTitle>
           <SheetDescription>
             Round {round}
-            {listPending ? "" : count}
+            {count}
           </SheetDescription>
         </SheetHeader>
-        {listPending ? (
-          <SkeletonRegion className="flex min-h-0 flex-1 flex-col p-4" label="Loading attempts">
-            <SkeletonRows count={6} />
-          </SkeletonRegion>
-        ) : listError && executions.length === 0 ? (
-          <div className="p-5">
-            <Alert data-testid="loop-execution-list-error" variant="neutral">
-              <AlertTitle>Couldn&apos;t load attempts</AlertTitle>
-              {onRetryList ? (
-                <AlertDescription>
-                  <Button onClick={onRetryList} size="sm" type="button" variant="outline">
-                    Try again
-                  </Button>
-                </AlertDescription>
-              ) : null}
-            </Alert>
-          </div>
-        ) : selected === null || displayStatus === null ? (
-          <Empty title="This attempt is no longer available" />
-        ) : (
-          <div className="flex min-h-0 flex-1">
-            {several ? (
-              <LoopExecutionList
-                executions={executions}
-                hasMore={hasMore}
-                isLoadingMore={isLoadingMore}
-                onLoadMore={onLoadMore}
-                onSelect={onSelect}
-                selectedId={selected.id}
-                supersededBy={supersededBy}
-                total={effectiveTotal}
-              />
-            ) : null}
-            <ScrollArea className="min-h-0 min-w-0 flex-1">
-              <div
-                className="flex flex-col gap-5 px-5 pt-4 pb-4 has-data-[testid=loop-execution-result-paging]:pb-0"
-                key={selected.id}
-              >
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="text-item-title font-medium text-fg-strong"
-                    data-testid="loop-execution-heading"
-                  >
-                    Attempt {selected.attempt}
-                  </span>
-                  <LoopNodeStateChip chip={executionStatusChip(displayStatus)} />
-                </div>
-                <AttemptOutcome
-                  displayStatus={displayStatus}
-                  execution={selected}
-                  onSelect={onSelect}
-                  replacedBy={supersededBy.get(selected.id)}
-                />
-                <AttemptFacts execution={selected} nowMs={nowMs} sessionGone={sessionGone} />
-                <LoopExecutionResult
-                  displayStatus={displayStatus}
-                  eof={result.eof}
-                  fileName={executionResultFileName(stepName, selected.attempt, isJson)}
-                  hasResult={selected.has_result}
-                  isError={result.isError}
-                  isLoading={result.isLoading}
-                  isLoadingNextPage={result.isLoadingNextPage}
-                  onCancelSave={result.onCancelSave}
-                  onLoadNextPage={result.onLoadNextPage}
-                  onRetry={result.onRetry}
-                  onSaveToFile={result.onSaveToFile}
-                  saveState={result.saveState}
-                  shownBytes={result.shownBytes}
-                  text={result.text}
-                  totalBytes={result.totalBytes}
-                />
-              </div>
-            </ScrollArea>
-          </div>
-        )}
+        <ExecutionSheetBody
+          displayStatus={displayStatus}
+          effectiveTotal={effectiveTotal}
+          executions={executions}
+          hasMore={hasMore}
+          isLoadingMore={isLoadingMore}
+          listError={listError}
+          listPending={listPending}
+          nowMs={nowMs}
+          onLoadMore={onLoadMore}
+          onRetryList={onRetryList}
+          onSelect={onSelect}
+          result={result}
+          selected={selected}
+          sessionGone={sessionGone}
+          several={several}
+          stepName={stepName}
+          supersededBy={supersededBy}
+        />
       </SheetContent>
     </Sheet>
   );

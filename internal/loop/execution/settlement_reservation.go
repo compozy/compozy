@@ -80,51 +80,94 @@ func requireSettlementAuthority(principal actor.Context) error {
 	return nil
 }
 
-// SettlementTracker coordinates the shared in-process settlement reservation map and the
-// monotonic lease-recovery version handshake without holding SQLite writer locks during reads.
+// SettlementTracker coordinates the shared in-process settlement reservation map and
+// serializes expired-lease recovery decisions and commits against reservation admission.
 type SettlementTracker struct {
+	recoveryMu      sync.RWMutex
 	mu              sync.Mutex
 	reserved        map[string]string
 	recoveryVersion atomic.Uint64
 }
 
-// Reserve registers one validated lease in the tracker using the recovery-version handshake.
-// Callers supply readLease to reload committed lease state if lease recovery overlapped the read.
+// Reserve registers one validated lease in the tracker while holding a shared recovery lock so
+// expired-lease recovery cannot snapshot reservations or commit a requeue concurrently with
+// lease inspection and registration.
 func (t *SettlementTracker) Reserve(
 	ctx context.Context,
 	admission SettlementAdmission,
 	readLease func(context.Context, Key) (Lease, error),
 ) (func(), error) {
 	for {
-		version := t.recoveryVersion.Load()
-		current, err := readLease(ctx, admission.Key())
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		release, retry, err := t.reserveOnce(ctx, admission, readLease)
 		if err != nil {
 			return nil, err
 		}
-		t.mu.Lock()
-		if version != t.recoveryVersion.Load() {
-			t.mu.Unlock()
+		if retry {
 			continue
 		}
-		if err := admission.Validate(current); err != nil {
-			t.mu.Unlock()
-			return nil, err
-		}
-		if _, exists := t.reserved[current.ExecutionID]; exists {
-			t.mu.Unlock()
-			return nil, ErrSettlementInProgress
-		}
-		if t.reserved == nil {
-			t.reserved = make(map[string]string)
-		}
-		t.reserved[current.ExecutionID] = current.ClaimTokenHash
-		t.mu.Unlock()
-		return sync.OnceFunc(func() {
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			delete(t.reserved, current.ExecutionID)
-		}), nil
+		return release, nil
 	}
+}
+
+func (t *SettlementTracker) reserveOnce(
+	ctx context.Context,
+	admission SettlementAdmission,
+	readLease func(context.Context, Key) (Lease, error),
+) (func(), bool, error) {
+	t.recoveryMu.RLock()
+	defer t.recoveryMu.RUnlock()
+
+	version := t.recoveryVersion.Load()
+	current, err := readLease(ctx, admission.Key())
+	if err != nil {
+		return nil, false, err
+	}
+	t.mu.Lock()
+	if version != t.recoveryVersion.Load() {
+		t.mu.Unlock()
+		return nil, true, nil
+	}
+	if err := admission.Validate(current); err != nil {
+		t.mu.Unlock()
+		return nil, false, err
+	}
+	if _, exists := t.reserved[current.ExecutionID]; exists {
+		t.mu.Unlock()
+		return nil, false, ErrSettlementInProgress
+	}
+	if t.reserved == nil {
+		t.reserved = make(map[string]string)
+	}
+	t.reserved[current.ExecutionID] = current.ClaimTokenHash
+	t.mu.Unlock()
+	return sync.OnceFunc(func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		delete(t.reserved, current.ExecutionID)
+	}), false, nil
+}
+
+// WithRecoveryLock serializes expired-lease recovery decisions and persistence commits against
+// concurrent Reserve admissions. Inside run, SnapshotReserved reflects every reservation
+// admitted before recovery started; when run returns nil, the recovery version advances before
+// releasing the lock.
+func (t *SettlementTracker) WithRecoveryLock(run func(reserved map[string]string) error) error {
+	if run == nil {
+		return nil
+	}
+	t.recoveryMu.Lock()
+	defer t.recoveryMu.Unlock()
+	reserved := t.SnapshotReserved()
+	if err := run(reserved); err != nil {
+		return err
+	}
+	t.AdvanceRecoveryVersion()
+	return nil
 }
 
 // HasActive reports whether executionID is currently reserved for pending settlement under claimHash.

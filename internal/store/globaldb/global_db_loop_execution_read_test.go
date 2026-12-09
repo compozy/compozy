@@ -1,0 +1,382 @@
+package globaldb
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/actor"
+	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+)
+
+func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should translate @user selector and align local-day summary buckets", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openLoopTestGlobalDB(t, "ws-proj")
+		endedAt := time.Date(2026, 6, 15, 18, 30, 0, 0, time.UTC)
+		wantLocalDay := endedAt.In(time.Local).Format("2006-01-02")
+
+		userRun := testLoopRun("run-user-scope", endedAt.Add(-time.Hour), looppkg.StatusRunning)
+		userRun.WorkspaceID = ""
+		if _, err := db.CreateLoopRunForStart(ctx, userRun, dsl.ConcurrencyAllow); err != nil {
+			t.Fatalf("CreateLoopRunForStart(user) error = %v", err)
+		}
+		projRun := testLoopRun("run-proj-scope", endedAt.Add(-time.Hour), looppkg.StatusRunning)
+		projRun.WorkspaceID = "ws-proj"
+		if _, err := db.CreateLoopRunForStart(ctx, projRun, dsl.ConcurrencyAllow); err != nil {
+			t.Fatalf("CreateLoopRunForStart(proj) error = %v", err)
+		}
+
+		nodeA := "step_a"
+		gen := int64(1)
+		idx := int64(0)
+		seedLoopExecutionForTest(ctx, t, db, &execution.Execution{
+			ID: "exec-user-1", ProfileID: store.DefaultProfileID, WorkspaceID: "",
+			LoopRunID: "run-user-scope", Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeA, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusCompleted, QueuedAt: endedAt.Add(-time.Minute), EndedAt: endedAt,
+		})
+		seedLoopExecutionForTest(ctx, t, db, &execution.Execution{
+			ID: "exec-proj-1", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-proj",
+			LoopRunID: "run-proj-scope", Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeA, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusCompleted, QueuedAt: endedAt.Add(-time.Minute), EndedAt: endedAt,
+		})
+
+		// Single-workspace @user selector resolves to empty workspace_id "".
+		userList, err := db.ListLoopExecutions(ctx, execution.Query{
+			Scope: execution.Scope{
+				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: workspaceaccess.UserSelector,
+			},
+			Limit: 10,
+		})
+		if err != nil {
+			t.Fatalf("ListLoopExecutions(@user) error = %v", err)
+		}
+		if len(userList.Executions) != 1 || userList.Executions[0].ID != "exec-user-1" {
+			t.Fatalf("ListLoopExecutions(@user) = %+v, want [exec-user-1]", userList.Executions)
+		}
+
+		// Multi-workspace AllWorkspaces + WorkspaceIDs with @user includes user-scoped rows.
+		multiList, err := db.ListLoopExecutions(ctx, execution.Query{
+			Scope: execution.Scope{
+				ReadScope:     actor.ReadScope{ProfileID: store.DefaultProfileID},
+				AllWorkspaces: true,
+				WorkspaceIDs:  []string{workspaceaccess.UserSelector, "ws-proj"},
+			},
+			Limit: 10,
+		})
+		if err != nil {
+			t.Fatalf("ListLoopExecutions(@user + ws-proj) error = %v", err)
+		}
+		if len(multiList.Executions) != 2 {
+			t.Fatalf("ListLoopExecutions(@user + ws-proj) len = %d, want 2", len(multiList.Executions))
+		}
+
+		// SummarizeLoopExecutions translates @user and buckets by daemon-local day.
+		summary, err := db.SummarizeLoopExecutions(ctx, execution.SummaryQuery{
+			Scope: execution.Scope{
+				ReadScope:     actor.ReadScope{ProfileID: store.DefaultProfileID},
+				AllWorkspaces: true,
+				WorkspaceIDs:  []string{workspaceaccess.UserSelector},
+			},
+			EndedSince: endedAt.Add(-24 * time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("SummarizeLoopExecutions(@user) error = %v", err)
+		}
+		if len(summary.Days) != 1 || summary.Days[0].Date != wantLocalDay || summary.Days[0].Finished != 1 {
+			t.Fatalf("SummarizeLoopExecutions(@user) = %+v, want [{Date:%s Finished:1}]", summary.Days, wantLocalDay)
+		}
+	})
+
+	t.Run("Should project external blob has_result, slice UTF-8 pages, and redact legacy secrets", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openLoopTestGlobalDB(t, "ws-res")
+		now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+
+		run := testLoopRun("run-res", now, looppkg.StatusRunning)
+		run.WorkspaceID = "ws-res"
+		if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+
+		nodeBlob := "node_blob"
+		nodeSecret := "node_secret"
+		gen := int64(1)
+		idx := int64(0)
+		// 1. Blob-only execution (result_json IS NULL, payload > 64 KiB with multi-byte UTF-8).
+		seedLoopExecutionForTest(ctx, t, db, &execution.Execution{
+			ID: "exec-blob-only", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-res",
+			LoopRunID: "run-res", Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeBlob, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusCompleted, QueuedAt: now, EndedAt: now.Add(time.Second),
+		})
+		largePayload := fmt.Sprintf(`{"text":"%s"}`, strings.Repeat("áéíóú🚀", 10000))
+		if _, err := db.DB().ExecContext(
+			ctx,
+			`INSERT INTO loop_output_blobs (output_ref, workspace_id, payload_json, byte_size, created_at)
+			 VALUES ('blob://exec-blob-only', 'ws-res', ?, ?, ?)`,
+			largePayload, len(largePayload), store.FormatTimestamp(now),
+		); err != nil {
+			t.Fatalf("insert loop_output_blobs: %v", err)
+		}
+		if _, err := db.DB().ExecContext(
+			ctx,
+			`INSERT INTO loop_generation_outputs (
+				loop_run_id, generation, node_id, item_index, status, output_ref, execution_id, attempt, epoch
+			) VALUES ('run-res', 1, 'node_blob', 0, 'succeeded', 'blob://exec-blob-only', 'exec-blob-only', 1, 1)`,
+		); err != nil {
+			t.Fatalf("insert loop_generation_outputs: %v", err)
+		}
+
+		// 2. Legacy inline execution containing raw claim token in result_json and error.
+		rawToken, err := actor.NewClaimToken()
+		if err != nil {
+			t.Fatalf("NewClaimToken() error = %v", err)
+		}
+		secretExec := &execution.Execution{
+			ID: "exec-legacy-secret", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-res",
+			LoopRunID: "run-res", Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeSecret, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusFailed, QueuedAt: now.Add(time.Second), EndedAt: now.Add(2 * time.Second),
+			Error: "failed with " + rawToken,
+		}
+		secretExec.SetResult(json.RawMessage(`{"claim_token":"` + rawToken + `","note":"leak ` + rawToken + `"}`))
+		seedLoopExecutionForTest(ctx, t, db, secretExec)
+
+		// ListLoopExecutions reports HasResult=true for blob-only execution and redacts error.
+		listed, err := db.ListLoopExecutions(ctx, execution.Query{
+			Scope: execution.Scope{
+				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: "ws-res",
+			},
+			RunID: "run-res",
+			Limit: 10,
+		})
+		if err != nil {
+			t.Fatalf("ListLoopExecutions() error = %v", err)
+		}
+		byID := make(map[string]execution.Record, len(listed.Executions))
+		for _, rec := range listed.Executions {
+			byID[rec.ID] = rec
+		}
+		if !byID["exec-blob-only"].HasResult {
+			t.Fatal("ListLoopExecutions(exec-blob-only).HasResult = false, want true")
+		}
+		if byID["exec-legacy-secret"].Error == nil ||
+			strings.Contains(*byID["exec-legacy-secret"].Error, rawToken) ||
+			actor.ContainsRawClaimToken(*byID["exec-legacy-secret"].Error) {
+			t.Fatalf("ListLoopExecutions(exec-legacy-secret).Error leaked token: %v", byID["exec-legacy-secret"].Error)
+		}
+
+		// GetLoopExecution also reports HasResult=true for blob-only execution.
+		blobKey := execution.Key{
+			ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: "ws-res",
+			RunID:       "run-res",
+			ExecutionID: "exec-blob-only",
+		}
+		detail, err := db.GetLoopExecution(ctx, blobKey)
+		if err != nil || !detail.HasResult {
+			t.Fatalf("GetLoopExecution(exec-blob-only) = (%+v, %v), want HasResult=true", detail, err)
+		}
+
+		// Multi-page byte-range read reconstructs exact UTF-8 payload across 64 KiB boundary.
+		var assembled bytes.Buffer
+		var offset int64
+		pages := 0
+		for {
+			page, readErr := db.ReadLoopExecutionResult(ctx, blobKey, offset, execution.MaxResultPageBytes)
+			if readErr != nil {
+				t.Fatalf("ReadLoopExecutionResult(offset=%d) error = %v", offset, readErr)
+			}
+			chunk, decErr := base64.StdEncoding.DecodeString(page.DataBase64)
+			if decErr != nil {
+				t.Fatalf("base64 decode page %d: %v", pages, decErr)
+			}
+			assembled.Write(chunk)
+			pages++
+			offset = page.NextOffset
+			if page.EOF {
+				break
+			}
+		}
+		if pages < 2 {
+			t.Fatalf("expected >= 2 pages for >64KiB payload, got %d", pages)
+		}
+		if assembled.String() != largePayload {
+			t.Fatalf("reconstructed payload len=%d differs from original len=%d", assembled.Len(), len(largePayload))
+		}
+
+		// Legacy secret result_json is redacted on public ReadLoopExecutionResult, while DB stays verbatim.
+		secretKey := execution.Key{
+			ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: "ws-res",
+			RunID:       "run-res",
+			ExecutionID: "exec-legacy-secret",
+		}
+		secretPage, err := db.ReadLoopExecutionResult(ctx, secretKey, 0, execution.MaxResultPageBytes)
+		if err != nil {
+			t.Fatalf("ReadLoopExecutionResult(secret) error = %v", err)
+		}
+		decodedSecret, err := base64.StdEncoding.DecodeString(secretPage.DataBase64)
+		if err != nil {
+			t.Fatalf("decode secret page: %v", err)
+		}
+		if strings.Contains(string(decodedSecret), rawToken) || actor.ContainsRawClaimToken(string(decodedSecret)) {
+			t.Fatalf("ReadLoopExecutionResult leaked raw claim token: %s", decodedSecret)
+		}
+		var storedRaw string
+		if err := db.DB().QueryRowContext(
+			ctx, `SELECT result_json FROM loop_executions WHERE id = 'exec-legacy-secret'`,
+		).Scan(&storedRaw); err != nil || !strings.Contains(storedRaw, rawToken) {
+			t.Fatalf("stored DB row was unexpectedly modified: %q (%v)", storedRaw, err)
+		}
+	})
+
+	t.Run("Should guard quarantined node cancellation, paginate by cursor, and expose item_index", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openLoopTestGlobalDB(t, "ws-q")
+		now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+
+		run := testLoopRun("run-q", now, looppkg.StatusRunning)
+		run.WorkspaceID = "ws-q"
+		if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		for i, nodeID := range []looppkg.NodeID{"node_a", "node_b", "node_c"} {
+			entry, err := looppkg.EncodeQuarantineEntry(looppkg.QuarantineEntry{
+				NodeID: nodeID,
+				Reason: looppkg.QuarantineReasonRetiredWatchEvent,
+			})
+			if err != nil {
+				t.Fatalf("EncodeQuarantineEntry(%s): %v", nodeID, err)
+			}
+			if _, err := db.DB().ExecContext(
+				ctx,
+				`INSERT INTO loop_node_controls (
+					loop_run_id, node_id, quarantined, quarantine_entry_json, quarantined_at, revision, updated_at
+				) VALUES (?, ?, 1, ?, ?, 3, ?)`,
+				string(run.ID), string(nodeID), string(entry), now, now,
+			); err != nil {
+				t.Fatalf("insert loop_node_controls(%s): %v", nodeID, err)
+			}
+			if _, err := db.DB().ExecContext(
+				ctx,
+				`INSERT INTO loop_generation_outputs (
+					loop_run_id, generation, node_id, item_index, status, attempt, epoch
+				) VALUES (?, 1, ?, ?, 'quarantined', 1, 1)`,
+				string(run.ID), string(nodeID), i+2,
+			); err != nil {
+				t.Fatalf("insert loop_generation_outputs(%s): %v", nodeID, err)
+			}
+		}
+
+		// Cursor pagination returns page 1 then page 2 with exact item_index values.
+		page1, err := db.ListQuarantinedNodesByReason(ctx, looppkg.QuarantinedNodeQuery{
+			ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: "ws-q",
+			Reason:      looppkg.QuarantineReasonRetiredWatchEvent,
+			Limit:       2,
+		})
+		if err != nil || len(page1) != 2 {
+			t.Fatalf("ListQuarantinedNodesByReason(page1) = (%d, %v), want 2", len(page1), err)
+		}
+		if page1[0].NodeID != "node_a" || page1[0].ItemIndex != 2 ||
+			page1[1].NodeID != "node_b" || page1[1].ItemIndex != 3 {
+			t.Fatalf("page1 = %+v, want node_a(2), node_b(3)", page1)
+		}
+		page2, err := db.ListQuarantinedNodesByReason(ctx, looppkg.QuarantinedNodeQuery{
+			ReadScope:        actor.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID:      "ws-q",
+			Reason:           looppkg.QuarantineReasonRetiredWatchEvent,
+			HasCursor:        true,
+			AfterWorkspaceID: page1[1].WorkspaceID,
+			AfterRunID:       page1[1].RunID,
+			AfterNodeID:      page1[1].NodeID,
+			Limit:            2,
+		})
+		if err != nil || len(page2) != 1 || page2[0].NodeID != "node_c" || page2[0].ItemIndex != 4 {
+			t.Fatalf("page2 = (%+v, %v), want [node_c(4)]", page2, err)
+		}
+
+		// Guarded RequestNodeCancellation rejects stale revision and mismatched reason.
+		staleRev := int64(2)
+		if _, err := db.RequestNodeCancellation(ctx, looppkg.CancellationMutation{
+			WorkspaceID:              "ws-q",
+			RunID:                    run.ID,
+			NodeID:                   "node_a",
+			Reason:                   "bulk cancel",
+			ExpectedRevision:         &staleRev,
+			ExpectedQuarantineReason: looppkg.QuarantineReasonRetiredWatchEvent,
+			Actor:                    operatorActorContextForTest("op"),
+			RequestedAt:              now.Add(time.Minute),
+		}); !errors.Is(err, looppkg.ErrNodeBusy) {
+			t.Fatalf("RequestNodeCancellation(stale rev) error = %v, want ErrNodeBusy", err)
+		}
+
+		exactRev := int64(3)
+		if _, err := db.RequestNodeCancellation(ctx, looppkg.CancellationMutation{
+			WorkspaceID:              "ws-q",
+			RunID:                    run.ID,
+			NodeID:                   "node_a",
+			Reason:                   "bulk cancel",
+			ExpectedRevision:         &exactRev,
+			ExpectedQuarantineReason: "different_reason",
+			Actor:                    operatorActorContextForTest("op"),
+			RequestedAt:              now.Add(time.Minute),
+		}); !errors.Is(err, looppkg.ErrNodeBusy) {
+			t.Fatalf("RequestNodeCancellation(wrong reason) error = %v, want ErrNodeBusy", err)
+		}
+
+		// Matching revision + reason cancels node_a and terminalizes its quarantined output.
+		res, err := db.RequestNodeCancellation(ctx, looppkg.CancellationMutation{
+			WorkspaceID:              "ws-q",
+			RunID:                    run.ID,
+			NodeID:                   "node_a",
+			Reason:                   "bulk cancel",
+			ExpectedRevision:         &exactRev,
+			ExpectedQuarantineReason: looppkg.QuarantineReasonRetiredWatchEvent,
+			Actor:                    operatorActorContextForTest("op"),
+			RequestedAt:              now.Add(time.Minute),
+		})
+		if err != nil || !res.Applied {
+			t.Fatalf("RequestNodeCancellation(matching) = (%+v, %v), want Applied=true", res, err)
+		}
+		var quarantined int
+		var cancelState, outputStatus string
+		if err := db.DB().QueryRowContext(
+			ctx,
+			`SELECT c.quarantined, c.cancel_state, o.status
+			 FROM loop_node_controls AS c
+			 JOIN loop_generation_outputs AS o ON o.loop_run_id = c.loop_run_id AND o.node_id = c.node_id
+			 WHERE c.loop_run_id = ? AND c.node_id = 'node_a'`,
+			string(run.ID),
+		).Scan(&quarantined, &cancelState, &outputStatus); err != nil {
+			t.Fatalf("verify canceled quarantined node: %v", err)
+		}
+		if quarantined != 0 || cancelState != string(looppkg.CancelStateCanceled) || outputStatus != "canceled" {
+			t.Fatalf(
+				"canceled quarantined node = (quarantined=%d, cancel_state=%q, output=%q), want (0, canceled, canceled)",
+				quarantined, cancelState, outputStatus,
+			)
+		}
+	})
+}

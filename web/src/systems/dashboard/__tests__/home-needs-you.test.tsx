@@ -138,6 +138,7 @@ function makeSession(overrides: Partial<SessionPayload> = {}): SessionPayload {
     name: "Refactor API",
     badge: "waiting-for-input",
     workspace_id: "ws-a",
+    pending_interactions: [],
     updated_at: "2026-07-24T10:00:00Z",
     attention_changed_at: "2026-07-24T10:05:00Z",
     ...overrides,

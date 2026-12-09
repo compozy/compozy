@@ -90,6 +90,12 @@ func (m *Manager) syncJobsForSource(ctx context.Context, source JobSource, desir
 	desiredByID := make(map[string]Job, len(desired))
 	synced := 0
 	for _, job := range desired {
+		if job.IsRetiredTaskTarget() {
+			job.MarkRetiredTaskTarget(string(source) + ":" + job.ID)
+			if err := job.ValidateLoaded("job"); err != nil {
+				return 0, 0, err
+			}
+		}
 		if err := m.validateJobLoopTarget(ctx, job); err != nil && !isUnavailableSavedLoopTarget(err) {
 			return 0, 0, err
 		}

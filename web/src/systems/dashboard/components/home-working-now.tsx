@@ -234,30 +234,107 @@ function HomeWorkingNowPartialNote() {
   );
 }
 
+function resolveWorkingNowGroups(props: HomeWorkingNowProps): {
+  sessions: HomeRunCardModel[];
+  loops: HomeRunCardModel[];
+  sessionTotal: number;
+  loopTotal: number;
+  both: boolean;
+  headerLinkTo: "/loop-runs" | "/sessions";
+  headerLinkLabel: string;
+} {
+  const sessions = props.sessions ?? props.cards.filter(card => card.kind === "session");
+  const loops = props.loops ?? props.cards.filter(card => card.kind === "loop_run");
+  const sessionTotal = props.sessionCount ?? sessions.length;
+  const loopTotal = props.loopCount ?? loops.length;
+  const both = sessions.length > 0 && loops.length > 0;
+  const loopsOnly = sessions.length === 0 && loops.length > 0;
+  return {
+    sessions,
+    loops,
+    sessionTotal,
+    loopTotal,
+    both,
+    headerLinkTo: loopsOnly ? "/loop-runs" : "/sessions",
+    headerLinkLabel: loopsOnly ? "Open Loop runs" : "Open sessions",
+  };
+}
+
+function HomeWorkingNowBody({
+  status,
+  errorMessage,
+  cardsLength,
+  sessions,
+  loops,
+  sessionTotal,
+  loopTotal,
+  both,
+  nowSeconds,
+  onStartSession,
+}: {
+  status: HomeWorkingNowStatus;
+  errorMessage?: string | null;
+  cardsLength: number;
+  sessions: readonly HomeRunCardModel[];
+  loops: readonly HomeRunCardModel[];
+  sessionTotal: number;
+  loopTotal: number;
+  both: boolean;
+  nowSeconds: number;
+  onStartSession: () => void;
+}) {
+  if (status === "error") {
+    return (
+      <Empty
+        data-slot="home-working-now-error"
+        description={errorMessage ?? "Try again in a moment."}
+        icon={AlertTriangle}
+        title="Couldn't load live work"
+      />
+    );
+  }
+  if (cardsLength === 0) {
+    return <HomeWorkingNowEmpty onStartSession={onStartSession} />;
+  }
+  return (
+    <>
+      {status === "partial" ? <HomeWorkingNowPartialNote /> : null}
+      <div className={both ? cn(HOME_ZONE_PAIR_CLASS, "items-start") : undefined}>
+        {sessions.length > 0 ? (
+          <HomeWorkingColumn
+            items={sessions}
+            label="Sessions"
+            nowSeconds={nowSeconds}
+            showHead={both}
+            total={sessionTotal}
+            viewAllTo="/sessions"
+          />
+        ) : null}
+        {loops.length > 0 ? (
+          <HomeWorkingColumn
+            items={loops}
+            label="Loops"
+            nowSeconds={nowSeconds}
+            showHead={both}
+            total={loopTotal}
+            viewAllTo="/loop-runs"
+          />
+        ) : null}
+      </div>
+    </>
+  );
+}
+
 /**
  * Zone 3 — live work cards for active sessions and live Loop runs; a single
  * shared ticker keeps every elapsed timer in lockstep. Sessions and Loops sit
  * side by side when both are active, and take full width when only one runs.
  */
-export function HomeWorkingNow({
-  cards,
-  sessions: sessionProp,
-  loops: loopProp,
-  sessionCount,
-  loopCount,
-  total,
-  status,
-  errorMessage,
-  liveEnabled = true,
-}: HomeWorkingNowProps) {
+export function HomeWorkingNow(props: HomeWorkingNowProps) {
+  const { cards, total, status, errorMessage, liveEnabled = true } = props;
   const nowSeconds = useElapsedNowSeconds(liveEnabled);
   const sessionCreate = useSessionCreateActions();
-
-  const sessions = sessionProp ?? cards.filter(card => card.kind === "session");
-  const loops = loopProp ?? cards.filter(card => card.kind === "loop_run");
-  const sessionTotal = sessionCount ?? sessions.length;
-  const loopTotal = loopCount ?? loops.length;
-  const both = sessions.length > 0 && loops.length > 0;
+  const groups = resolveWorkingNowGroups(props);
 
   // Its own read is still out: the zone in its loading shape, not a count of zero.
   if (status === "loading" && cards.length === 0) {
@@ -270,60 +347,34 @@ export function HomeWorkingNow({
 
   return (
     <Section
-      className="flex min-h-full flex-col"
       bodyClassName="flex flex-1 flex-col gap-2.5"
+      className="flex min-h-full flex-col"
       count={total}
       label="Working now"
       right={
-        sessions.length === 0 && loops.length > 0 ? (
-          <Button nativeButton={false} render={<Link to="/loop-runs" />} size="sm" variant="link">
-            Open Loop runs
-            <ChevronRight aria-hidden="true" />
-          </Button>
-        ) : (
-          <Button nativeButton={false} render={<Link to="/sessions" />} size="sm" variant="link">
-            Open sessions
-            <ChevronRight aria-hidden="true" />
-          </Button>
-        )
+        <Button
+          nativeButton={false}
+          render={<Link to={groups.headerLinkTo} />}
+          size="sm"
+          variant="link"
+        >
+          {groups.headerLinkLabel}
+          <ChevronRight aria-hidden="true" />
+        </Button>
       }
     >
-      {status === "error" ? (
-        <Empty
-          data-slot="home-working-now-error"
-          description={errorMessage ?? "Try again in a moment."}
-          icon={AlertTriangle}
-          title="Couldn't load live work"
-        />
-      ) : cards.length === 0 ? (
-        <HomeWorkingNowEmpty onStartSession={() => sessionCreate.openForAgent("")} />
-      ) : (
-        <>
-          {status === "partial" ? <HomeWorkingNowPartialNote /> : null}
-          <div className={both ? cn(HOME_ZONE_PAIR_CLASS, "items-start") : undefined}>
-            {sessions.length > 0 ? (
-              <HomeWorkingColumn
-                items={sessions}
-                label="Sessions"
-                nowSeconds={nowSeconds}
-                showHead={both}
-                total={sessionTotal}
-                viewAllTo="/sessions"
-              />
-            ) : null}
-            {loops.length > 0 ? (
-              <HomeWorkingColumn
-                items={loops}
-                label="Loops"
-                nowSeconds={nowSeconds}
-                showHead={both}
-                total={loopTotal}
-                viewAllTo="/loop-runs"
-              />
-            ) : null}
-          </div>
-        </>
-      )}
+      <HomeWorkingNowBody
+        both={groups.both}
+        cardsLength={cards.length}
+        errorMessage={errorMessage}
+        loopTotal={groups.loopTotal}
+        loops={groups.loops}
+        nowSeconds={nowSeconds}
+        onStartSession={() => sessionCreate.openForAgent("")}
+        sessionTotal={groups.sessionTotal}
+        sessions={groups.sessions}
+        status={status}
+      />
     </Section>
   );
 }

@@ -1,7 +1,23 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LoopExecution } from "../../types";
+
+const mockUseLoopExecutions = vi.fn();
+const mockUseLoopExecutionDetail = vi.fn();
+const mockUseLoopExecutionResult = vi.fn();
+
+vi.mock("../../hooks/use-loop-executions", () => ({
+  useLoopExecutions: (...args: unknown[]) => mockUseLoopExecutions(...args),
+  useLoopExecutionDetail: (...args: unknown[]) => mockUseLoopExecutionDetail(...args),
+  useLoopExecutionResult: (...args: unknown[]) => mockUseLoopExecutionResult(...args),
+}));
+
+vi.mock("../../hooks/use-loop-node-session-availability", () => ({
+  useLoopNodeSessionAvailability: () => "available",
+}));
+
+import { LoopExecutionSheet } from "../run-page/executions/loop-execution-sheet";
 import {
   LoopExecutionSheetView,
   type LoopExecutionSheetViewProps,
@@ -204,5 +220,90 @@ describe("LoopExecutionSheetView", () => {
 
     fireEvent.click(screen.getByTestId("loop-execution-save-retry"));
     expect(onSaveToFile).toHaveBeenCalledWith("review-attempt-1.txt");
+  });
+});
+
+describe("LoopExecutionSheet cell isolation and explicit executionId precedence", () => {
+  beforeEach(() => {
+    mockUseLoopExecutions.mockReset();
+    mockUseLoopExecutionDetail.mockReset();
+    mockUseLoopExecutionResult.mockReset();
+    mockUseLoopExecutionResult.mockReturnValue({
+      text: '{"cell":0}',
+      shownBytes: 10,
+      totalBytes: 10,
+      eof: true,
+      isLoading: false,
+      isLoadingNextPage: false,
+      isError: false,
+      loadNextPage: vi.fn(),
+      retry: vi.fn(),
+      saveState: { status: "idle" },
+      saveToFile: vi.fn(async () => ({ status: "canceled" })),
+      cancelSave: vi.fn(),
+    });
+  });
+
+  it("Should prioritize explicit executionId off-page and never fall back to another fan-out cell", () => {
+    const otherCellExec = makeExecution({
+      id: "exec_cell_1_a1",
+      item_index: 1,
+      generation: 1,
+      attempt: 1,
+      error: "other-cell",
+    });
+    const requestedCellExec = makeExecution({
+      id: "exec_cell_0_a1",
+      item_index: 0,
+      generation: 1,
+      attempt: 1,
+    });
+
+    mockUseLoopExecutions.mockReturnValue({
+      executions: [otherCellExec],
+      total: 2,
+      hasMore: true,
+      isLoading: false,
+      isError: false,
+      isLoadingMore: false,
+      loadMore: vi.fn(),
+      retry: vi.fn(),
+    });
+    mockUseLoopExecutionDetail.mockReturnValue({
+      detail: requestedCellExec,
+      isLoading: false,
+      isError: false,
+    });
+
+    render(
+      <LoopExecutionSheet
+        nowMs={NOW_MS}
+        onOpenChange={vi.fn()}
+        runId="run_1"
+        target={{
+          nodeId: "review",
+          itemIndex: 0,
+          generation: 1,
+          executionId: "exec_cell_0_a1",
+          attempt: 1,
+        }}
+        workspaceId="ws_1"
+      />
+    );
+
+    expect(mockUseLoopExecutionDetail).toHaveBeenCalledWith(
+      "ws_1",
+      "run_1",
+      "exec_cell_0_a1",
+      true
+    );
+    expect(mockUseLoopExecutionResult).toHaveBeenCalledWith(
+      "ws_1",
+      "run_1",
+      "exec_cell_0_a1",
+      true,
+      true
+    );
+    expect(screen.queryByTestId("loop-execution-row-exec_cell_1_a1")).not.toBeInTheDocument();
   });
 });

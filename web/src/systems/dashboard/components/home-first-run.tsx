@@ -3,7 +3,7 @@ import { Home } from "@compozy/ui/icons";
 
 import { CatalogEmptyState } from "@/components/catalog-empty-state";
 import { useSessionCreateActions } from "@/systems/session";
-import { Button } from "@compozy/ui";
+import { Button, buttonVariants } from "@compozy/ui";
 
 export interface HomeFirstRunProps {
   workspaceName?: string | null;
@@ -29,22 +29,20 @@ export function HomeFirstRun({ workspaceName }: HomeFirstRunProps) {
           >
             Start a session
           </Button>
-          <Button
+          <Link
+            className={buttonVariants({ variant: "ghost" })}
             data-testid="home-first-run-loop"
-            nativeButton={false}
-            render={<Link to="/loops" />}
-            variant="ghost"
+            to="/loops"
           >
             Run a Loop
-          </Button>
-          <Button
+          </Link>
+          <Link
+            className={buttonVariants({ variant: "ghost" })}
             data-testid="home-first-run-always-on"
-            nativeButton={false}
-            render={<Link to="/agents" />}
-            variant="ghost"
+            to="/agents"
           >
             Set up an Always-on agent
-          </Button>
+          </Link>
         </>
       }
       data-testid="home-first-run"

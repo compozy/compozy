@@ -210,7 +210,14 @@ describe("buildNodePanel", () => {
     const single = buildNodePanel({
       node: node({
         attempt: 1,
-        attempts: [{ attempt: 1, state: "completed", disposition: "settled" }],
+        attempts: [
+          {
+            attempt: 1,
+            state: "completed",
+            disposition: "settled",
+            started_at: "2026-04-10T10:00:00Z",
+          },
+        ],
       }),
       graph: GRAPH,
     });
@@ -224,6 +231,7 @@ describe("buildNodePanel", () => {
           attempt: n,
           state: n === 6 ? "completed" : "superseded",
           disposition: n === 6 ? "settled" : "retried",
+          started_at: `2026-04-10T10:0${n}:00Z`,
         })),
       }),
       graph: GRAPH,

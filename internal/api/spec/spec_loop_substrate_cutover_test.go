@@ -155,6 +155,7 @@ func updateLoopSubstrateEmbeddedSchemas(baseline map[string]any) {
 				properties["ref"] != nil &&
 				reflect.DeepEqual(kind["enum"], legacyOwnerKinds) {
 				delete(kind, "enum")
+				delete(node, "required")
 			}
 		}
 	}

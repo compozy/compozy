@@ -278,14 +278,22 @@ func (g *LoopRepo) ListQuarantinedNodesByReason(
 	if err != nil {
 		return nil, err
 	}
+	var hasCursor int64
+	if normalized.HasCursor {
+		hasCursor = 1
+	}
 	rows, err := g.readQueries.ListQuarantinedNodesByReason(ctx, sqlcgen.ListQuarantinedNodesByReasonParams{
-		Reason:        sql.NullString{String: normalized.Reason, Valid: true},
-		AllProfiles:   normalized.ReadScope.AllProfiles,
-		ProfileID:     normalized.ReadScope.ProfileID,
-		AllWorkspaces: normalized.AllWorkspaces,
-		WorkspaceID:   string(normalized.WorkspaceID),
-		FilterRunID:   string(normalized.RunID),
-		PageLimit:     int64(normalized.Limit),
+		Reason:           sql.NullString{String: normalized.Reason, Valid: true},
+		AllProfiles:      normalized.ReadScope.AllProfiles,
+		ProfileID:        normalized.ReadScope.ProfileID,
+		AllWorkspaces:    normalized.AllWorkspaces,
+		WorkspaceID:      string(normalized.WorkspaceID),
+		FilterRunID:      string(normalized.RunID),
+		HasCursor:        hasCursor,
+		AfterWorkspaceID: string(normalized.AfterWorkspaceID),
+		AfterRunID:       string(normalized.AfterRunID),
+		AfterNodeID:      string(normalized.AfterNodeID),
+		PageLimit:        int64(normalized.Limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: list quarantined nodes by reason %q: %w", normalized.Reason, err)
@@ -298,6 +306,7 @@ func (g *LoopRepo) ListQuarantinedNodesByReason(
 			ProfileID:       row.ProfileID,
 			RunID:           looppkg.RunID(row.LoopRunID),
 			NodeID:          looppkg.NodeID(row.NodeID),
+			ItemIndex:       int(row.ItemIndex),
 			Reason:          normalized.Reason,
 			Revision:        row.Revision,
 			QuarantineEntry: json.RawMessage(row.QuarantineEntryJson),

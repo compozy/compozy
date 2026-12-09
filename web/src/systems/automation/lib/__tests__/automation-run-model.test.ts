@@ -46,7 +46,8 @@ describe("buildAutomationRunView", () => {
     );
 
     expect(view.link).toBeNull();
-    expect(view.meta).toEqual({ icon: "task", text: "Archived task", monoId: "task_42" });
+    expect(view.icon).toBe("task");
+    expect(view.meta).toEqual({ text: "Archived task", monoId: "task_42" });
     expect(view.drawerLines[0]?.text).toBe(
       "Created a historical task record. Past run details stay readable here."
     );

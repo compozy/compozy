@@ -5,7 +5,8 @@ import { cn, DataSurface, PAGE_CONTENT_GUTTER } from "@compozy/ui";
 
 import { AgentIdentityLabel } from "@/systems/agent/components/agent-identity-mark";
 
-import { useHomeDashboard } from "../hooks/use-home-dashboard";
+import { useHomeDashboard, type HomeDashboardModel } from "../hooks/use-home-dashboard";
+import type { HomeOverview, HomeSurfaceStatus } from "../types";
 import { HomeActivityFeed } from "./home-activity-feed";
 import { HomeAgentsPanel } from "./home-agents-panel";
 import { HomeAttentionZone } from "./home-attention-zone";
@@ -30,6 +31,117 @@ export interface HomeDashboardProps extends ComponentProps<"div"> {
   onOpenActivity?: () => void;
 }
 
+function resolveDashboardMeta(model: HomeDashboardModel): {
+  overviewState: HomeSurfaceStatus;
+  projectName: string | null;
+  workspaceName: string | null;
+  scopeLabel: string;
+  bindItemsToOwner: boolean;
+} {
+  return {
+    overviewState:
+      model.overviewStatus === "ready" && model.overview ? "ready" : model.overviewStatus,
+    projectName: model.scope.dataScope.kind === "project" ? model.activeWorkspaceName : null,
+    workspaceName: model.scope.dataScope.kind === "all" ? null : model.activeWorkspaceName,
+    scopeLabel: model.activeWorkspaceName ?? "Selected project",
+    bindItemsToOwner: model.scope.dataScope.kind === "all",
+  };
+}
+
+function HomeOutcomesAndUsageRow({
+  model,
+  overview,
+}: {
+  model: HomeDashboardModel;
+  overview: HomeOverview;
+}) {
+  const showOutcomes = model.outcomesStatus !== "ready" || model.outcomes.hasData;
+  const usageChart = (
+    <HomeUsageChart
+      onWindowChange={model.setUsageWindow}
+      profileAggregate={model.profileAggregate}
+      usage={overview.usage}
+      window={model.usageWindow}
+    />
+  );
+
+  if (!showOutcomes) {
+    return <div className="grid min-w-0">{usageChart}</div>;
+  }
+
+  return (
+    <div className={HOME_ZONE_PAIR_CLASS}>
+      <HomeOutcomesChart
+        errorMessage={model.outcomesErrorMessage}
+        outcomes={model.outcomes}
+        status={model.outcomesStatus}
+      />
+      {usageChart}
+    </div>
+  );
+}
+
+function HomeDashboardZones({
+  model,
+  overview,
+  liveEnabled,
+  onOpenActivity,
+}: {
+  model: HomeDashboardModel;
+  overview: HomeOverview;
+  liveEnabled: boolean;
+  onOpenActivity?: () => void;
+}) {
+  const { workingNow, needsYou, agents, system } = model;
+  const showEmptyNeedsYou = needsYou.total === 0 && needsYou.status === "ready";
+  const workingNowLoopsOnly = workingNow.sessionCount === 0 && workingNow.loopCount > 0;
+
+  return (
+    <>
+      <HomeKpiStrip
+        finishedToday={model.finishedToday}
+        overview={overview}
+        showEmptyNeedsYou={showEmptyNeedsYou}
+        workingNowDetail={workingNowDetail(workingNow.sessionCount, workingNow.loopCount)}
+        workingNowLoading={workingNow.status === "loading"}
+        workingNowLoopsOnly={workingNowLoopsOnly}
+        workingNowTotal={workingNow.total}
+      />
+      <HomeWorkingNow
+        cards={workingNow.cards}
+        errorMessage={workingNow.errorMessage}
+        liveEnabled={liveEnabled}
+        loopCount={workingNow.loopCount}
+        loops={workingNow.loops}
+        sessionCount={workingNow.sessionCount}
+        sessions={workingNow.sessions}
+        status={workingNow.status}
+        total={workingNow.total}
+      />
+      <HomePulseHeatmap
+        pulse={overview.pulse}
+        renderAgent={name => <AgentIdentityLabel name={name} />}
+      />
+      <HomeOutcomesAndUsageRow model={model} overview={overview} />
+      <div className={HOME_ZONE_PAIR_CLASS}>
+        <HomeAgentsPanel loading={agents.loading} rows={agents.rows} />
+        <HomeActivityFeed
+          errorMessage={model.activityErrorMessage}
+          events={model.activity ?? []}
+          onOpenAll={onOpenActivity}
+          status={model.activityStatus}
+        />
+      </div>
+      <HomeSystemPanel
+        loading={model.systemLoading}
+        onOpenChange={model.setSystemOpen}
+        open={model.systemOpen}
+        system={system}
+      />
+    </>
+  );
+}
+
 export function HomeDashboard({
   className,
   liveEnabled = true,
@@ -37,25 +149,8 @@ export function HomeDashboard({
   ...props
 }: HomeDashboardProps) {
   const model = useHomeDashboard({ liveEnabled });
-  const { workingNow, needsYou, agents, system } = model;
-
+  const meta = resolveDashboardMeta(model);
   const overview = model.overview;
-  const overviewState =
-    model.overviewStatus === "ready" && overview ? "ready" : model.overviewStatus;
-  // The meta line names a project; the first-run title also names User.
-  const projectName = model.scope.dataScope.kind === "project" ? model.activeWorkspaceName : null;
-  const workspaceName = model.scope.dataScope.kind === "all" ? null : model.activeWorkspaceName;
-  const showEmptyNeedsYou = needsYou.total === 0 && needsYou.status === "ready";
-  const showOutcomes = model.outcomesStatus !== "ready" || model.outcomes.hasData;
-
-  const usageChart = overview ? (
-    <HomeUsageChart
-      onWindowChange={model.setUsageWindow}
-      profileAggregate={model.profileAggregate}
-      usage={overview.usage}
-      window={model.usageWindow}
-    />
-  ) : null;
 
   return (
     <div
@@ -63,8 +158,8 @@ export function HomeDashboard({
       data-testid="home-body"
       {...props}
     >
-      <HomePageMeta workspaceName={projectName} />
-      <DataSurface state={overviewState}>
+      <HomePageMeta workspaceName={meta.projectName} />
+      <DataSurface state={meta.overviewState}>
         <DataSurface.Loading className={HOME_ZONE_STACK_CLASS} label="Loading home dashboard">
           <HomeDashboardSkeleton usageWindow={model.usageWindow} />
         </DataSurface.Loading>
@@ -74,77 +169,27 @@ export function HomeDashboard({
           title="Unable to load the home overview"
         />
         <DataSurface.Content>
-          {!overview ? null : (
+          {overview ? (
             <div className={HOME_ZONE_STACK_CLASS}>
               <HomeAttentionZone
                 actions={model.attentionActions}
-                bindItemsToOwner={model.scope.dataScope.kind === "all"}
-                needsYou={needsYou}
+                bindItemsToOwner={meta.bindItemsToOwner}
+                needsYou={model.needsYou}
                 notificationScope={model.notificationScope}
-                scopeLabel={model.activeWorkspaceName ?? "Selected project"}
+                scopeLabel={meta.scopeLabel}
               />
               {model.hasNoWork ? (
-                <HomeFirstRun workspaceName={workspaceName} />
+                <HomeFirstRun workspaceName={meta.workspaceName} />
               ) : (
-                <>
-                  <HomeKpiStrip
-                    finishedToday={model.finishedToday}
-                    overview={overview}
-                    showEmptyNeedsYou={showEmptyNeedsYou}
-                    workingNowDetail={workingNowDetail(
-                      workingNow.sessionCount,
-                      workingNow.loopCount
-                    )}
-                    workingNowLoading={workingNow.status === "loading"}
-                    workingNowLoopsOnly={workingNow.sessionCount === 0 && workingNow.loopCount > 0}
-                    workingNowTotal={workingNow.total}
-                  />
-                  <HomeWorkingNow
-                    cards={workingNow.cards}
-                    errorMessage={workingNow.errorMessage}
-                    liveEnabled={liveEnabled}
-                    loopCount={workingNow.loopCount}
-                    loops={workingNow.loops}
-                    sessionCount={workingNow.sessionCount}
-                    sessions={workingNow.sessions}
-                    status={workingNow.status}
-                    total={workingNow.total}
-                  />
-                  <HomePulseHeatmap
-                    pulse={overview.pulse}
-                    renderAgent={name => <AgentIdentityLabel name={name} />}
-                  />
-                  {showOutcomes ? (
-                    <div className={HOME_ZONE_PAIR_CLASS}>
-                      <HomeOutcomesChart
-                        errorMessage={model.outcomesErrorMessage}
-                        outcomes={model.outcomes}
-                        status={model.outcomesStatus}
-                      />
-                      {usageChart}
-                    </div>
-                  ) : (
-                    <div className="grid min-w-0">{usageChart}</div>
-                  )}
-                  <div className={HOME_ZONE_PAIR_CLASS}>
-                    <HomeAgentsPanel loading={agents.loading} rows={agents.rows} />
-                    <HomeActivityFeed
-                      errorMessage={model.activityErrorMessage}
-                      events={model.activity ?? []}
-                      onOpenAll={onOpenActivity}
-                      status={model.activityStatus}
-                    />
-                  </div>
-                  <HomeSystemPanel
-                    loading={model.systemLoading}
-                    onOpenChange={model.setSystemOpen}
-                    open={model.systemOpen}
-                    system={system}
-                  />
-                </>
+                <HomeDashboardZones
+                  liveEnabled={liveEnabled}
+                  model={model}
+                  onOpenActivity={onOpenActivity}
+                  overview={overview}
+                />
               )}
             </div>
-          )}
+          ) : null}
         </DataSurface.Content>
       </DataSurface>
     </div>

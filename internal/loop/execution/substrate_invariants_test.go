@@ -540,7 +540,7 @@ func (r *invariantActionUsageRecorder) ReportActionLivenessSession(sessionID str
 
 func openInvariantGlobalDB(t *testing.T) *globaldb.GlobalDB {
 	t.Helper()
-	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), globaldb.GlobalDatabaseName))
+	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), store.GlobalDatabaseName))
 	if err != nil {
 		t.Fatalf("OpenGlobalDB() error = %v", err)
 	}

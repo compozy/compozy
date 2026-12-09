@@ -104,11 +104,11 @@ func (h *BaseHandlers) RequeueLoopNode(c *gin.Context) {
 
 // ListLoopNodes returns one stable workspace or aggregate node-state page.
 func (h *BaseHandlers) ListLoopNodes(c *gin.Context) {
-	service, ok := h.requireLoopService(c)
+	breadth, ok := h.loopListBreadth(c)
 	if !ok {
 		return
 	}
-	breadth, ok := h.loopListBreadth(c)
+	service, ok := h.requireLoopService(c)
 	if !ok {
 		return
 	}

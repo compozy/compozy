@@ -22,6 +22,7 @@ const (
 	upgradeRetiredPreClaimEvent   = "task.run.pre_claim"
 	upgradeDanglingReferenceEvent = "upgrade.dangling_reference"
 	upgradeLoopRunEventsTable     = "loop_run_events"
+	upgradeLoopRunIDField         = "loop_run_id"
 )
 
 // archivedTaskFamilyTables lists all 17 Task-family tables archived in migration 00237
@@ -64,6 +65,7 @@ var loopSubstrateNewTables = []string{
 }
 
 var loopSubstrateContextTables = []string{
+	"loop_substrate_migration_context",
 	"loop_substrate_migration_executions",
 	"loop_substrate_migration_cell_state",
 	"loop_substrate_migration_retirement",
@@ -73,6 +75,7 @@ var loopSubstrateContextTables = []string{
 	"loop_substrate_migration_node_pause_cells",
 	"loop_substrate_migration_run_pauses",
 	"loop_substrate_migration_notices",
+	"loop_substrate_migration_terminal_commands",
 }
 
 var loopSubstrateRetiredTriggers = []string{
@@ -108,10 +111,11 @@ func isArchivedTaskTableName(name string) bool {
 }
 
 type upgradeFKViolationKey struct {
-	Table  string
-	RowID  int64
-	Parent string
-	FKID   int64
+	Table      string
+	RowID      int64
+	RowIDValid bool
+	Parent     string
+	FKID       int64
 }
 
 type upgradeSessionQueueBaseline struct {
@@ -206,6 +210,10 @@ type upgradeTaskRunRow struct {
 }
 
 const loopSubstrateMigrationContextDDL = `
+CREATE TABLE IF NOT EXISTS loop_substrate_migration_context (
+	singleton   INTEGER PRIMARY KEY CHECK (singleton = 1),
+	prepared_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS loop_substrate_migration_executions (
 	run_id             TEXT PRIMARY KEY,
 	profile_id         TEXT NOT NULL,
@@ -290,6 +298,11 @@ CREATE TABLE IF NOT EXISTS loop_substrate_migration_notices (
 	payload    TEXT NOT NULL,
 	created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS loop_substrate_migration_terminal_commands (
+	run_id      TEXT PRIMARY KEY,
+	intent_json TEXT NOT NULL CHECK (json_valid(intent_json))
+);
+DELETE FROM loop_substrate_migration_context;
 DELETE FROM loop_substrate_migration_executions;
 DELETE FROM loop_substrate_migration_cell_state;
 DELETE FROM loop_substrate_migration_retirement;
@@ -299,6 +312,7 @@ DELETE FROM loop_substrate_migration_node_pauses;
 DELETE FROM loop_substrate_migration_node_pause_cells;
 DELETE FROM loop_substrate_migration_run_pauses;
 DELETE FROM loop_substrate_migration_notices;
+DELETE FROM loop_substrate_migration_terminal_commands;
 `
 
 func createLoopSubstrateMigrationContextTables(ctx context.Context, tx *sql.Tx) error {

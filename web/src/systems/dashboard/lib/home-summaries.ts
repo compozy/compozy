@@ -9,20 +9,36 @@ import type {
 
 export const HOME_OUTCOMES_WINDOW_DAYS = 14;
 
-function utcDayKey(date: Date): string {
-  return date.toISOString().slice(0, 10);
+export function localDayKey(date: Date): string {
+  const year = String(date.getFullYear()).padStart(4, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Milliseconds until just past the next local midnight, for rolling day-scoped queries. */
+export function msUntilNextLocalMidnight(now: Date = new Date()): number {
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 50);
+  return Math.max(1_000, nextMidnight.getTime() - now.getTime());
 }
 
 /**
- * Start of the UTC 14-day outcomes window (`ended_since` for `GET /api/loop-executions/summary`).
- * Stable for the entire UTC calendar day so preload and mounted queries share one cache entry.
+ * Start of the local 14-day outcomes window (`ended_since` for `GET /api/loop-executions/summary`).
+ * Stable for the entire local calendar day so preload and mounted queries share one cache entry
+ * and match the daemon's local calendar-day bucketing.
  */
 export function homeOutcomesWindowStart(
   now: Date = new Date(),
   windowDays: number = HOME_OUTCOMES_WINDOW_DAYS
 ): string {
   const start = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (windowDays - 1))
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - (windowDays - 1),
+    0,
+    0,
+    0,
+    0
   );
   return start.toISOString();
 }
@@ -35,7 +51,7 @@ export function homeTodayStart(now: Date = new Date()): string {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).toISOString();
 }
 
-/** Projects sparse UTC daily execution counts into a zero-filled 14-day Outcomes model. */
+/** Projects sparse local-day execution counts into a zero-filled 14-day Outcomes model. */
 export function projectLoopExecutionOutcomes(
   summary: HomeLoopExecutionsSummary | undefined,
   now: Date = new Date(),
@@ -49,8 +65,8 @@ export function projectLoopExecutionOutcomes(
   let replaced = 0;
 
   for (let offset = windowDays - 1; offset >= 0; offset -= 1) {
-    const date = utcDayKey(
-      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - offset))
+    const date = localDayKey(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset, 0, 0, 0, 0)
     );
     const match = byDate.get(date);
     const day: HomeOutcomesDay = {
@@ -104,8 +120,9 @@ export function projectOverviewOutcomes(outcomes: HomeOverview["outcomes"]): Hom
 
 /**
  * Combines today's normally-finished sessions (`GET /api/sessions/finished-summary`) and
- * today's finished Loop steps (`GET /api/loop-executions/summary`). Falls back cleanly when
- * a summary read failed, flagging the unavailable half instead of claiming zero.
+ * today's finished Loop steps (`GET /api/loop-executions/summary`) using the same local
+ * calendar-day boundary. Falls back cleanly when a summary read failed, flagging the
+ * unavailable half instead of claiming zero.
  */
 export function projectFinishedToday(input: {
   sessionsSummary?: HomeFinishedSessionsSummary;
@@ -118,7 +135,7 @@ export function projectFinishedToday(input: {
   now?: Date;
 }): HomeFinishedTodayModel {
   const now = input.now ?? new Date();
-  const todayUtc = utcDayKey(now);
+  const todayKey = localDayKey(now);
 
   const sessionsKnown =
     !input.sessionsError &&
@@ -126,7 +143,7 @@ export function projectFinishedToday(input: {
   const sessions = input.sessionsError
     ? 0
     : input.sessionsSummary !== undefined
-      ? input.sessionsSummary.days.reduce((sum, day) => sum + day.finished, 0)
+      ? (input.sessionsSummary.days.find(day => day.date === todayKey)?.finished ?? 0)
       : (input.overviewToday?.sessions_finished ?? 0);
 
   const loopsKnown =
@@ -135,7 +152,7 @@ export function projectFinishedToday(input: {
   let failed = 0;
   if (!input.loopError) {
     if (input.loopSummary !== undefined) {
-      const todayRow = input.loopSummary.days.find(day => day.date === todayUtc);
+      const todayRow = input.loopSummary.days.find(day => day.date === todayKey);
       loopSteps = todayRow?.finished ?? 0;
       failed = todayRow?.failed ?? 0;
     } else if (input.overviewToday !== undefined) {

@@ -224,48 +224,52 @@ func (s *inMemoryStore) RecoverExpiredExecutions(
 	_ context.Context,
 	req ExpiredLeaseRecovery,
 ) ([]ExpiredLeaseRecoveryResult, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var results []ExpiredLeaseRecoveryResult
-	for id, exec := range s.executions {
-		if !exec.Status.ActiveLease() || exec.LeaseUntil.After(req.Now) {
-			continue
+	if err := s.tracker.WithRecoveryLock(func(reserved map[string]string) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for id, exec := range s.executions {
+			if !exec.Status.ActiveLease() || exec.LeaseUntil.After(req.Now) {
+				continue
+			}
+			if hash, ok := reserved[exec.ID]; ok && hash == exec.ClaimTokenHash {
+				continue
+			}
+			prevStatus := exec.Status
+			prevSession := exec.SessionID
+			prevLease := exec.LeaseUntil
+			prevHash := exec.ClaimTokenHash
+			exec.SessionID = ""
+			exec.ClaimTokenHash = ""
+			exec.ClaimedBy = actor.Ref{}
+			exec.LeaseUntil = time.Time{}
+			exhausted := false
+			if exec.Kind.IsCoordinator() {
+				exec.Status = StatusQueued
+			} else if exec.Attempt+exec.RecoveryCount < exec.MaxAttempts {
+				exec.RecoveryCount++
+				exec.Status = StatusQueued
+			} else {
+				exec.Status = StatusNeedsAttention
+				exec.Error = LeaseRecoveryExhaustedReason
+				exec.EndedAt = req.Now
+				exhausted = true
+			}
+			s.executions[id] = exec
+			results = append(results, ExpiredLeaseRecoveryResult{
+				Execution:              exec,
+				PreviousStatus:         prevStatus,
+				PreviousSessionID:      prevSession,
+				PreviousLeaseUntil:     prevLease,
+				PreviousClaimTokenHash: prevHash,
+				Reason:                 req.Reason,
+				Exhausted:              exhausted,
+			})
 		}
-		if s.tracker.HasActive(exec.ID, exec.ClaimTokenHash) {
-			continue
-		}
-		prevStatus := exec.Status
-		prevSession := exec.SessionID
-		prevLease := exec.LeaseUntil
-		prevHash := exec.ClaimTokenHash
-		exec.SessionID = ""
-		exec.ClaimTokenHash = ""
-		exec.ClaimedBy = actor.Ref{}
-		exec.LeaseUntil = time.Time{}
-		exhausted := false
-		if exec.Kind.IsCoordinator() {
-			exec.Status = StatusQueued
-		} else if exec.Attempt+exec.RecoveryCount < exec.MaxAttempts {
-			exec.RecoveryCount++
-			exec.Status = StatusQueued
-		} else {
-			exec.Status = StatusNeedsAttention
-			exec.Error = LeaseRecoveryExhaustedReason
-			exec.EndedAt = req.Now
-			exhausted = true
-		}
-		s.executions[id] = exec
-		results = append(results, ExpiredLeaseRecoveryResult{
-			Execution:              exec,
-			PreviousStatus:         prevStatus,
-			PreviousSessionID:      prevSession,
-			PreviousLeaseUntil:     prevLease,
-			PreviousClaimTokenHash: prevHash,
-			Reason:                 req.Reason,
-			Exhausted:              exhausted,
-		})
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	s.tracker.AdvanceRecoveryVersion()
 	return results, nil
 }
 

@@ -251,21 +251,9 @@ func (c *Client) DrainDaemon(ctx context.Context) (*DrainStatusResponse, error) 
 	return &out, nil
 }
 
-// DrainSchedulerParams carries the path, query, and header parameters.
-type DrainSchedulerParams struct {
-	Profile *string `url:"profile"`
-}
-
 // DrainScheduler Pause the scheduler and wait for active Loop execution claims to drain
-func (c *Client) DrainScheduler(ctx context.Context, params DrainSchedulerParams, body SchedulerDrainRequest) (*SchedulerDrainResponse, error) {
+func (c *Client) DrainScheduler(ctx context.Context, body SchedulerDrainRequest) (*SchedulerDrainResponse, error) {
 	path := "/api/scheduler/drain"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
 	var out SchedulerDrainResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
@@ -446,4 +434,10 @@ func (c *Client) ExecuteWindowManagerCommand(ctx context.Context, params Execute
 		return nil, err
 	}
 	return &out, nil
+}
+
+// ExportWindowManagerLayoutParams carries the path, query, and header parameters.
+type ExportWindowManagerLayoutParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
 }

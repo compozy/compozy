@@ -24,13 +24,18 @@ type schedulerPauseStore interface {
 }
 
 type daemonSchedulerService struct {
-	store schedulerPauseStore
-	now   func() time.Time
+	store    schedulerPauseStore
+	now      func() time.Time
+	onResume func(context.Context)
 }
 
 var _ core.SchedulerService = (*daemonSchedulerService)(nil)
 
-func newDaemonSchedulerService(registry Registry, now func() time.Time) core.SchedulerService {
+func newDaemonSchedulerService(
+	registry Registry,
+	now func() time.Time,
+	onResume func(context.Context),
+) core.SchedulerService {
 	store, ok := any(registry).(schedulerPauseStore)
 	if !ok {
 		return nil
@@ -38,7 +43,7 @@ func newDaemonSchedulerService(registry Registry, now func() time.Time) core.Sch
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	return &daemonSchedulerService{store: store, now: now}
+	return &daemonSchedulerService{store: store, now: now, onResume: onResume}
 }
 
 func (s *daemonSchedulerService) Status(
@@ -81,6 +86,9 @@ func (s *daemonSchedulerService) Resume(
 	pause, err := s.store.SetSchedulerResumed(ctx)
 	if err != nil {
 		return contract.SchedulerStatusPayload{}, err
+	}
+	if s.onResume != nil {
+		s.onResume(ctx)
 	}
 	return s.statusPayload(ctx, pause)
 }

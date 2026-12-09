@@ -1,12 +1,15 @@
 package globaldb
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
+	"io"
+	"math/big"
+	"strconv"
 	"strings"
 )
 
@@ -186,24 +189,27 @@ func evaluateAncestorTaskPauses(task upgradeTaskRow, tasks map[string]upgradeTas
 	return "", mapToRunPause
 }
 
-func parseUpgradeCellIdentity(raw sql.NullString) (upgradeCellIdentity, map[string]any, error) {
+func parseUpgradeCellIdentity(raw sql.NullString) (upgradeCellIdentity, map[string]json.RawMessage, error) {
 	if !raw.Valid || strings.TrimSpace(raw.String) == "" {
 		return upgradeCellIdentity{}, nil, nil
 	}
-	var payload any
-	if err := json.Unmarshal([]byte(raw.String), &payload); err != nil {
-		return upgradeCellIdentity{}, nil, err
+	trimmed := bytes.TrimSpace([]byte(raw.String))
+	if !json.Valid(trimmed) {
+		return upgradeCellIdentity{}, nil, errors.New("invalid JSON metadata")
 	}
-	obj, ok := payload.(map[string]any)
-	if !ok {
+	if trimmed[0] != '{' {
 		return upgradeCellIdentity{}, nil, nil
 	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &obj); err != nil {
+		return upgradeCellIdentity{}, nil, err
+	}
 	var cell upgradeCellIdentity
-	gen, hasGen := jsonInt64Field(obj, "generation")
-	nodeID, hasNode := jsonNonEmptyStringField(obj, "node_id")
-	itemIdx, hasItem := jsonInt64Field(obj, "item_index")
+	gen, hasGen := jsonRawInt64Field(obj, "generation")
+	nodeID, hasNode := jsonRawNonEmptyStringField(obj, "node_id")
+	itemIdx, hasItem := jsonRawInt64Field(obj, "item_index")
 	if !hasItem {
-		itemIdx, hasItem = jsonInt64Field(obj, "index")
+		itemIdx, hasItem = jsonRawInt64Field(obj, "index")
 	}
 	if hasGen && gen >= 1 && hasNode && hasItem && itemIdx >= 0 {
 		cell.Generation = gen
@@ -211,17 +217,21 @@ func parseUpgradeCellIdentity(raw sql.NullString) (upgradeCellIdentity, map[stri
 		cell.ItemIndex = itemIdx
 		cell.HasCell = true
 	}
-	if epoch, ok := jsonInt64Field(obj, "epoch"); ok && epoch >= 0 {
+	if epoch, ok := jsonRawInt64Field(obj, "epoch"); ok && epoch >= 0 {
 		cell.CellEpoch = epoch
 		cell.HasCellEpoch = true
 	}
-	if goalEpoch, ok := jsonInt64Field(obj, "goal_segment_epoch"); ok && goalEpoch >= 1 {
+	if goalEpoch, ok := jsonRawInt64Field(obj, "goal_segment_epoch"); ok && goalEpoch >= 1 {
 		cell.GoalControlEpoch = sql.NullInt64{Int64: goalEpoch, Valid: true}
 	}
 	return cell, obj, nil
 }
 
-func rewriteNonTerminalResumeMetadata(raw sql.NullString, obj map[string]any, isOpen bool) (sql.NullString, error) {
+func rewriteNonTerminalResumeMetadata(
+	raw sql.NullString,
+	obj map[string]json.RawMessage,
+	isOpen bool,
+) (sql.NullString, error) {
 	if !isOpen || !raw.Valid || obj == nil {
 		return raw, nil
 	}
@@ -229,7 +239,7 @@ func rewriteNonTerminalResumeMetadata(raw sql.NullString, obj map[string]any, is
 	if !exists {
 		return raw, nil
 	}
-	cloned := make(map[string]any, len(obj))
+	cloned := make(map[string]json.RawMessage, len(obj))
 	for key, entry := range obj {
 		if key == "resume_from_task_run_id" {
 			continue
@@ -246,25 +256,54 @@ func rewriteNonTerminalResumeMetadata(raw sql.NullString, obj map[string]any, is
 	return sql.NullString{String: string(encoded), Valid: true}, nil
 }
 
-func jsonInt64Field(obj map[string]any, key string) (int64, bool) {
+func jsonRawInt64Field(obj map[string]json.RawMessage, key string) (int64, bool) {
 	raw, ok := obj[key]
-	if !ok || raw == nil {
+	if !ok {
 		return 0, false
 	}
-	num, ok := raw.(float64)
-	if !ok || math.IsNaN(num) || math.IsInf(num, 0) || math.Trunc(num) != num {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || trimmed[0] == '"' {
 		return 0, false
 	}
-	return int64(num), true
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	var val any
+	if err := dec.Decode(&val); err != nil {
+		return 0, false
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return 0, false
+	}
+	num, ok := val.(json.Number)
+	if !ok {
+		return 0, false
+	}
+	text := num.String()
+	if parsed, err := strconv.ParseInt(text, 10, 64); err == nil {
+		return parsed, true
+	}
+	rat, ok := new(big.Rat).SetString(text)
+	if !ok || !rat.IsInt() {
+		return 0, false
+	}
+	intVal := rat.Num()
+	if !intVal.IsInt64() {
+		return 0, false
+	}
+	return intVal.Int64(), true
 }
 
-func jsonNonEmptyStringField(obj map[string]any, key string) (string, bool) {
+func jsonRawNonEmptyStringField(obj map[string]json.RawMessage, key string) (string, bool) {
 	raw, ok := obj[key]
-	if !ok || raw == nil {
+	if !ok {
 		return "", false
 	}
-	str, ok := raw.(string)
-	if !ok {
+	trimmedRaw := bytes.TrimSpace(raw)
+	if len(trimmedRaw) == 0 || trimmedRaw[0] != '"' {
+		return "", false
+	}
+	var str string
+	if err := json.Unmarshal(trimmedRaw, &str); err != nil {
 		return "", false
 	}
 	trimmed := strings.TrimSpace(str)
@@ -346,4 +385,81 @@ func buildUpgradeQuarantineJSON(
 		return "", "", fmt.Errorf("globaldb: encode upgrade quarantine event payload: %w", err)
 	}
 	return string(entryBytes), string(eventBytes), nil
+}
+
+func (c *step3Classifier) validateRunRow(
+	run upgradeTaskRunRow,
+	loopRun upgradeLoopRunRow,
+	task upgradeTaskRow,
+	metaErr error,
+) string {
+	if reason := c.validateRunScope(run, loopRun, task); reason != "" {
+		return reason
+	}
+	return c.validateRunFields(run, loopRun, metaErr)
+}
+
+func (c *step3Classifier) validateRunScope(
+	run upgradeTaskRunRow,
+	loopRun upgradeLoopRunRow,
+	task upgradeTaskRow,
+) string {
+	if strings.TrimSpace(run.ID) == "" {
+		return "empty_run_id"
+	}
+	if !c.snap.profiles[loopRun.ProfileID] {
+		return "missing_profile"
+	}
+	if task.ProfileID != loopRun.ProfileID {
+		return "profile_scope_mismatch"
+	}
+	if normalizeUpgradeWorkspace(task.WorkspaceID) != loopRun.WorkspaceID ||
+		normalizeUpgradeWorkspace(run.WorkspaceID) != loopRun.WorkspaceID {
+		return "workspace_scope_mismatch"
+	}
+	if loopRun.WorkspaceID != "" {
+		if _, exists := c.snap.workspaces[loopRun.WorkspaceID]; !exists {
+			return "missing_workspace"
+		}
+	}
+	return ""
+}
+
+func (c *step3Classifier) validateRunFields(
+	run upgradeTaskRunRow,
+	loopRun upgradeLoopRunRow,
+	metaErr error,
+) string {
+	if !isValidExecutionStatus(run.Status) {
+		return "invalid_status"
+	}
+	if run.Attempt <= 0 || run.RecoveryCount < 0 || run.TokensUsed < 0 {
+		return "invalid_counters"
+	}
+	if run.FailureKind != "" && run.FailureKind != "operator_forced" {
+		return "invalid_failure_kind"
+	}
+	if run.ClaimedByKind.Valid != run.ClaimedByRef.Valid {
+		return "invalid_claimed_by"
+	}
+	if run.ClaimedByKind.Valid && !isValidActorKind(run.ClaimedByKind.String) {
+		return "invalid_claimed_by_kind"
+	}
+	if !isValidOriginKind(run.OriginKind) {
+		return "invalid_origin_kind"
+	}
+	if run.Status == "queued" && run.SessionID.Valid {
+		return "queued_with_session"
+	}
+	if !isValidWorktreeMode(run.ResolvedWorktreeMode) ||
+		(run.ResolvedWorktreeMode == "ref") != (run.ResolvedWorktreeRef != "") {
+		return "invalid_worktree_state"
+	}
+	if run.WorktreeID.Valid && !c.snap.worktrees[loopRun.WorkspaceID+"\x00"+run.WorktreeID.String] {
+		return "invalid_worktree_reference"
+	}
+	if metaErr != nil {
+		return "invalid_metadata_json"
+	}
+	return ""
 }

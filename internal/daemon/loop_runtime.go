@@ -8,6 +8,7 @@ import (
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
@@ -90,6 +91,44 @@ func bootLoopActivation(ctx context.Context, state *bootState) error {
 	state.loops.activation.Store(dispatcher)
 	dispatcher.Recover(ctx)
 	return nil
+}
+
+func activateQueuedLoopExecutions(ctx context.Context, state *bootState) {
+	if state == nil || state.loops == nil || ctx == nil {
+		return
+	}
+	if dispatcher := state.loops.activation.Load(); dispatcher != nil {
+		dispatcher.Recover(ctx)
+	}
+	if state.loops.coordinatorBackstop == nil {
+		return
+	}
+	principal, err := actorpkg.DeriveDaemonContext("loop-scheduler-resume", "loop.scheduler.resume")
+	if err != nil {
+		return
+	}
+	actCtx, cancel := loopExecutionActivationContext(store.WithoutMutationCommitGuard(ctx))
+	defer cancel()
+	if _, err := state.loops.coordinatorBackstop.RunLoopCoordinatorBackstop(
+		actCtx, time.Now().UTC(), principal,
+	); err != nil && state.logger != nil {
+		state.logger.Error("daemon: sweep Loop coordinators on scheduler resume", "error", err)
+	}
+}
+
+func loopNodeResumeActivator(state *bootState) func(context.Context, string, string) {
+	return func(ctx context.Context, runID, nodeID string) {
+		activateQueuedLoopNodeExecutions(ctx, state, runID, nodeID)
+	}
+}
+
+func activateQueuedLoopNodeExecutions(ctx context.Context, state *bootState, runID, nodeID string) {
+	if state == nil || state.loops == nil || ctx == nil {
+		return
+	}
+	if dispatcher := state.loops.activation.Load(); dispatcher != nil {
+		dispatcher.RecoverNode(ctx, runID, nodeID)
+	}
 }
 
 // ExecutionService returns the running Loop execution lifecycle service, if booted.

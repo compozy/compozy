@@ -34,14 +34,14 @@ func finalizeNodeCancellation(
 	FROM loop_generation_outputs AS output
 	LEFT JOIN loop_executions AS exec_row ON exec_row.id = output.execution_id
 	WHERE output.loop_run_id = ? AND output.node_id = ?
-	  AND output.status IN (`+liveCancelOutputStatuses+`)
+	  AND output.status IN (`+nodeCancelOutputStatuses+`)
 	ON CONFLICT(loop_run_id, generation, node_id, item_index, attempt) DO NOTHING`,
 		failureCode, cause, mutation.RequestedAt.UTC(), mutation.RequestedAt.UTC(),
 		mutation.RunID, mutation.NodeID); err != nil {
 		return fmt.Errorf("store: append canceled Loop node attempts: %w", err)
 	}
 	if _, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = 'canceled', next_attempt_at = NULL
-		WHERE loop_run_id = ? AND node_id = ? AND status IN (`+liveCancelOutputStatuses+`)`,
+		WHERE loop_run_id = ? AND node_id = ? AND status IN (`+nodeCancelOutputStatuses+`)`,
 		mutation.RunID, mutation.NodeID); err != nil {
 		return fmt.Errorf("store: terminalize canceled Loop node outputs: %w", err)
 	}

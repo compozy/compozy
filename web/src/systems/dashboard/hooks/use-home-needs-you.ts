@@ -1,16 +1,23 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { loopRequestAttentionOptions } from "@/systems/loops";
-import { attentionNotificationsOptions } from "@/systems/notifications";
+import { loopRequestAttentionOptions, type LoopRequestListResult } from "@/systems/loops";
+import {
+  attentionNotificationsOptions,
+  type AttentionNotifications,
+} from "@/systems/notifications";
 import { useProfileReadScope } from "@/systems/profiles";
-import { useSessions } from "@/systems/session";
+import { useSessions, type SessionPayload } from "@/systems/session";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { projectHomeNeedsYouItems } from "../lib/home-needs-you";
 import type { HomeScope } from "../lib/home-scope";
 import { homeNeedsYouSessionFilters } from "../lib/home-working-now-query";
 import { homeLoopAttentionNodesOptions } from "../lib/query-options";
-import type { HomeNeedsYouModel, HomeWorkingNowStatus } from "../types";
+import type {
+  HomeLoopAttentionNodesResponse,
+  HomeNeedsYouModel,
+  HomeWorkingNowStatus,
+} from "../types";
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
@@ -37,34 +44,42 @@ function firstErrorMessage(...errors: unknown[]): string | null {
   return null;
 }
 
-/**
- * Reads every Home Needs-you source within the active workspace and profile scope:
- * active attention sessions, pending Loop requests, Loop nodes needing action
- * (including quarantined nodes), and retired `task.run.pre_claim` safety hooks.
- */
-export function useHomeNeedsYou(
-  scope: HomeScope,
-  enabled: boolean,
-  workspaceNames: ReadonlyMap<string, string> = NO_NAMES
-): HomeNeedsYouModel {
-  const { params: profileScope, destination } = useProfileReadScope();
+interface NeedsYouQueryBundle {
+  scope: HomeScope;
+  workspaceNames: ReadonlyMap<string, string>;
+  sessionsQuery: {
+    data?: SessionPayload[];
+    total?: number;
+    isLoading: boolean;
+    isError: boolean;
+    error?: unknown;
+  };
+  requestsQuery: {
+    data?: LoopRequestListResult;
+    isLoading: boolean;
+    isError: boolean;
+    error?: unknown;
+  };
+  nodesQuery: {
+    data?: HomeLoopAttentionNodesResponse;
+    isLoading: boolean;
+    isError: boolean;
+    error?: unknown;
+  };
+  bellQuery: {
+    data?: AttentionNotifications;
+    isError: boolean;
+  };
+}
 
-  const sessionsQuery = useSessions(scope.workspaceParam || null, {
-    enabled,
-    filters: homeNeedsYouSessionFilters(),
-  });
-  const requestsQuery = useQuery(
-    loopRequestAttentionOptions(scope.loopTarget, profileScope, enabled)
-  );
-  const nodesQuery = useQuery(
-    homeLoopAttentionNodesOptions(scope.loopTarget, profileScope, enabled)
-  );
-  const bellQuery = useQuery({
-    ...attentionNotificationsOptions(destination),
-    enabled,
-    retry: false,
-  });
-
+function buildNeedsYouModel({
+  scope,
+  workspaceNames,
+  sessionsQuery,
+  requestsQuery,
+  nodesQuery,
+  bellQuery,
+}: NeedsYouQueryBundle): HomeNeedsYouModel {
   const sessions = sessionsQuery.isError ? [] : (sessionsQuery.data ?? []);
   const loopRequests = requestsQuery.isError ? [] : (requestsQuery.data?.items ?? []);
   const loopNodes = nodesQuery.isError ? [] : (nodesQuery.data?.items ?? []);
@@ -111,4 +126,42 @@ export function useHomeNeedsYou(
     status: deriveStatus(projected.items.length > 0, anyLoading, anyError),
     errorMessage,
   };
+}
+
+/**
+ * Reads every Home Needs-you source within the active workspace and profile scope:
+ * active attention sessions, pending Loop requests, Loop nodes needing action
+ * (including quarantined nodes), and retired `task.run.pre_claim` safety hooks.
+ */
+export function useHomeNeedsYou(
+  scope: HomeScope,
+  enabled: boolean,
+  workspaceNames: ReadonlyMap<string, string> = NO_NAMES
+): HomeNeedsYouModel {
+  const { params: profileScope, destination } = useProfileReadScope();
+
+  const sessionsQuery = useSessions(scope.workspaceParam || null, {
+    enabled,
+    filters: homeNeedsYouSessionFilters(),
+  });
+  const requestsQuery = useQuery(
+    loopRequestAttentionOptions(scope.loopTarget, profileScope, enabled)
+  );
+  const nodesQuery = useQuery(
+    homeLoopAttentionNodesOptions(scope.loopTarget, profileScope, enabled)
+  );
+  const bellQuery = useQuery({
+    ...attentionNotificationsOptions(destination),
+    enabled,
+    retry: false,
+  });
+
+  return buildNeedsYouModel({
+    scope,
+    workspaceNames,
+    sessionsQuery,
+    requestsQuery,
+    nodesQuery,
+    bellQuery,
+  });
 }

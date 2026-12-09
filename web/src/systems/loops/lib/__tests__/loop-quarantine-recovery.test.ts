@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { loopNodeLifecycleFixture } from "../../testing/loop-node-lifecycle-fixture";
 import {
+  buildTargetedQuarantineResponse,
   composeWatchFilter,
+  extractNodeWatchContext,
   partitionQuarantinedNodes,
   prefillWatchFilter,
   projectBulkQuarantineReport,
@@ -178,5 +180,33 @@ describe("projectBulkQuarantineReport", () => {
       ["step_skip", "skipped"],
       ["step_ok", "succeeded"],
     ]);
+    expect(report.failedTargets).toEqual([
+      { nodeId: "step_fail", itemIndex: 0, label: "step fail" },
+    ]);
+  });
+
+  it("Should retain fan-out item_index on failedTargets and build targeted responses", () => {
+    const response = buildTargetedQuarantineResponse("amend", "retired_watch_event", [
+      { node_id: "watch_a", item_index: 2, outcome: "amended" },
+      { node_id: "watch_b", item_index: 4, outcome: "failed", code: "node_busy" },
+    ]);
+    const report = projectBulkQuarantineReport(response, "amend", "retired_watch_event", []);
+
+    expect(response.succeeded).toBe(1);
+    expect(response.failed).toBe(1);
+    expect(report.failedTargets).toEqual([{ nodeId: "watch_b", itemIndex: 4, label: "watch b" }]);
+  });
+});
+
+describe("extractNodeWatchContext", () => {
+  it("Should prefill saved watch event and filter from watchEvents.subscriptions when definition lacks them", () => {
+    const node = upgradeNode("watch_events_step", "retired_watch_field");
+    const context = extractNodeWatchContext(undefined, node, {
+      subscriptions: [{ kind: "loop.execution.completed", filter: 'event.task_id == "task_9"' }],
+    });
+
+    expect(context.savedKind).toBe("loop.execution.completed");
+    expect(context.savedFilter).toBe('event.task_id == "task_9"');
+    expect(context.suggestedField).toBe("event.execution_id");
   });
 });

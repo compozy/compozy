@@ -1061,6 +1061,8 @@ func BenchmarkFilterWatchEventsRows(b *testing.B) {
 				output,
 				node,
 				state,
+				SupportedWatchEvents(),
+				false,
 				rows,
 			); err != nil {
 				b.Fatalf("filterWatchEventsRows() error = %v", err)

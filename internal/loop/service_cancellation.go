@@ -80,6 +80,20 @@ func (s *service) cancelNode(
 	reason string,
 	principal actor.Context,
 ) error {
+	return s.cancelNodeWithGuard(ctx, ws, runID, nodeID, itemIndex, reason, nil, "", principal)
+}
+
+func (s *service) cancelNodeWithGuard(
+	ctx context.Context,
+	ws WorkspaceID,
+	runID RunID,
+	nodeID NodeID,
+	itemIndex *int,
+	reason string,
+	expectedRevision *int64,
+	expectedQuarantineReason string,
+	principal actor.Context,
+) error {
 	store, mutation, err := s.prepareCancellation(ctx, ws, runID, nodeID, reason, principal)
 	if err != nil {
 		return err
@@ -90,6 +104,8 @@ func (s *service) cancelNode(
 	}
 	parentCloseActions = parentCloseActionsForNode(parentCloseActions, nodeID, itemIndex)
 	mutation.ItemIndex = cloneIntPointer(itemIndex)
+	mutation.ExpectedRevision = expectedRevision
+	mutation.ExpectedQuarantineReason = strings.TrimSpace(expectedQuarantineReason)
 	mutation.Effects, err = s.renderNodeCanceledEffects(ctx, ws, runID, nodeID, itemIndex)
 	if err != nil {
 		return err

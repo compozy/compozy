@@ -31,4 +31,6 @@ func sqliteUpgradeLinkUnavailable(err error) bool {
 
 func sqliteUpgradeDiskFull(err error) bool { return errors.Is(err, syscall.ENOSPC) }
 
+const sqliteUpgradeCloseBeforeRename = false
+
 func sqliteUpgradeSharingViolation(error) bool { return false }

@@ -13,7 +13,6 @@ const (
 	introspectionLoopObservationPatchValue            = "LoopObservationPatch"
 	introspectionSpawnObservationPatchValue           = "SpawnObservationPatch"
 	introspectionTaskObservationPatchValue            = "TaskObservationPatch"
-	introspectionTaskRunObservationPatchValue         = "TaskRunObservationPatch"
 )
 
 // CatalogFilter narrows the resolved hook catalog for one workspace/agent view.

@@ -20,6 +20,8 @@ import (
 
 	"github.com/compozy/compozy/internal/actor"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/gofrs/flock"
@@ -41,6 +43,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 
 			preSnapshot := capturePreUpgradeProofSnapshot(ctx, t, fixture.DBPath, fixture.ArchiveTables)
 			configBytesBefore := readFileBytesForTest(t, fixture.ConfigPath)
+			sessionHashesBefore := snapshotSessionFilesForTest(t, paths.SessionsDir)
 
 			db, err := openGlobalMigrationUpgradeWithOptions(
 				t,
@@ -57,6 +60,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			}
 			assertUpgradeFixtureIntegrity(t, db.DB())
 			assertConfigBytesUnchanged(t, fixture.ConfigPath, configBytesBefore)
+			assertSessionFilesUnchangedForTest(t, paths.SessionsDir, sessionHashesBefore)
 			assertStableArchiveAndSchedulerPause(ctx, t, db, preSnapshot)
 			assertStableExecutionsAndQuarantine(ctx, t, db, &fixture)
 			assertStableFrozenAndRewrittenFields(ctx, t, db, &fixture)
@@ -103,9 +107,18 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 				t.Fatalf("second boot archived_tasks = %d, want %d", got, archivedTasksBefore)
 			}
 
-			// Backup file is restorable to schema 236 with original Task tables intact (IT-036).
+			// Backup file is restorable to schema 236 with original Task tables, telemetry identity binding,
+			// and untouched session files (IT-036 / ASTRA-N4).
 			backupDBPath := strings.TrimSuffix(backupMarkersBefore[0], upgradeBackupMarkerSuffix)
 			assertBackupRestorableAtVersion(t, backupDBPath, 236)
+			assertRestoredTelemetryIdentityBinding(ctx, t, backupDBPath, telemetrydb.Path(fixture.DBPath))
+			assertSessionFilesUnchangedForTest(t, paths.SessionsDir, sessionHashesBefore)
+
+			// Migrated terminal commands restore cleanly and replay through boot recovery (ASTRA-C2).
+			assertStableTerminalCommandsBootReplay(ctx, t, reopened)
+
+			// Migrated paused node refuses worker claim until resumed, then claims cleanly (ASTRA-C7).
+			assertStablePausedNodeClaimGuard(ctx, t, reopened)
 
 			// Workspace delete after upgrade succeeds even with archived terminal command (IT-038).
 			if _, err := reopened.DB().ExecContext(
@@ -240,6 +253,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ResolveHomePathsFrom(pre-00190) error = %v", err)
 		}
+		sessionsBefore1A := snapshotSessionFilesForTest(t, paths.SessionsDir)
 		db, err := openGlobalMigrationUpgradeWithOptions(
 			t,
 			fixture.DBPath,
@@ -260,6 +274,18 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 		); got != 2 {
 			t.Fatalf("pre-00190 loop_executions count = %d, want 2", got)
 		}
+		// Bucket 1A IT-036 rollback: restore compozy-00189 backup and remove upgrade-created telemetry.db (+ sidecars).
+		markers1A := globBackupMarkersForTest(t, paths.BackupsDir)
+		if len(markers1A) != 1 {
+			t.Fatalf("Bucket 1A backup markers = %v, want 1", markers1A)
+		}
+		assertBucket1ARestoreRemovesCreatedTelemetry(
+			t,
+			strings.TrimSuffix(markers1A[0], upgradeBackupMarkerSuffix),
+			telemetrydb.Path(fixture.DBPath),
+			189,
+		)
+		assertSessionFilesUnchangedForTest(t, paths.SessionsDir, sessionsBefore1A)
 
 		// Bucket 1B: sourceVersion == 190 with preexisting bound telemetry.db -> 237.
 		paths1B := testUpgradeHomePaths(t)
@@ -286,6 +312,10 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 		if len(okMarkers) != 1 {
 			t.Fatalf("Bucket 1B .ok markers = %v, want 1", okMarkers)
 		}
+		// Bucket 1B IT-036 rollback: core and telemetry backups restore as a matched identity-bound pair.
+		coreBackup1B := strings.TrimSuffix(okMarkers[0], upgradeBackupMarkerSuffix)
+		assertBackupRestorableAtVersion(t, coreBackup1B, 190)
+		assertRestoredTelemetryIdentityBinding(ctx, t, coreBackup1B, telBackups[0])
 	})
 }
 
@@ -577,6 +607,167 @@ func TestLoopSubstrateUpgradeCrashSafetyAndGuards(t *testing.T) {
 				t.Fatalf("live plan after non-daemon refusal = %+v, %v; want version 236", plan, err)
 			}
 		})
+
+	t.Run(
+		"Should diff pre-existing live-table FK orphans against baseline and reject new ones",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := globalMigrationTestContext(t)
+
+			// 1. Pre-existing orphan in live table loop_node_controls is tolerated via baseline diff (ASTRA-M1/FABLE-M1).
+			pathsPre := testUpgradeHomePaths(t)
+			seedGlobalPrefixAt(t, pathsPre.DatabaseFile, "00237_loop_executions_and_task_archive.sql")
+			seedGlobalTelemetryAt(t, pathsPre.DatabaseFile, 236)
+			rawPre := openUpgradeFixtureRawSQLite(t, pathsPre.DatabaseFile)
+			if _, err := rawPre.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+				t.Fatalf("disable foreign_keys: %v", err)
+			}
+			if _, err := rawPre.ExecContext(
+				ctx,
+				`INSERT INTO loop_node_controls (loop_run_id, node_id, revision, updated_at)
+				 VALUES ('orphan-missing-loop-run', 'step_orphan', 1, '2026-12-08T08:00:00Z')`,
+			); err != nil {
+				t.Fatalf("seed pre-existing live-table FK orphan: %v", err)
+			}
+			closeUpgradeFixtureDB(t, rawPre)
+
+			upgradedPre, err := openGlobalMigrationUpgradeWithOptions(
+				t, pathsPre.DatabaseFile, WithDaemonUpgradeAuthority(pathsPre),
+			)
+			if err != nil {
+				t.Fatalf("OpenGlobalDB(pre-existing live-table FK orphan) error = %v, want success", err)
+			}
+			defer closeGlobalDBForTest(t, upgradedPre)
+			if got := queryUpgradeFixtureSchemaVersion(t, upgradedPre.DB()); got != loopSubstrateMigrationVersion {
+				t.Fatalf("upgraded version = %d, want %d", got, loopSubstrateMigrationVersion)
+			}
+
+			// 2. A NEW live-table FK violation introduced after baseline MUST still fail Step 5.
+			pathsNew := testUpgradeHomePaths(t)
+			seedGlobalPrefixAt(t, pathsNew.DatabaseFile, "00237_loop_executions_and_task_archive.sql")
+			seedGlobalTelemetryAt(t, pathsNew.DatabaseFile, 236)
+			_, err = openGlobalMigrationUpgradeWithOptions(
+				t,
+				pathsNew.DatabaseFile,
+				WithDaemonUpgradeAuthority(pathsNew),
+				withUpgradeHooks(UpgradeGateHooks{
+					Step3PreMigration: func(
+						stepCtx context.Context,
+						copyDB *sql.DB,
+						homeDir, operatorHomeDir string,
+					) (*UpgradeStep3Baseline, error) {
+						baseline, stepErr := executeLoopSubstratePreMigrationStep3(
+							stepCtx, copyDB, homeDir, operatorHomeDir,
+						)
+						if stepErr != nil {
+							return nil, stepErr
+						}
+						if _, fkErr := copyDB.ExecContext(stepCtx, "PRAGMA foreign_keys = OFF"); fkErr != nil {
+							return nil, fkErr
+						}
+						if _, insErr := copyDB.ExecContext(
+							stepCtx,
+							`INSERT INTO loop_node_controls (loop_run_id, node_id, revision, updated_at)
+							 VALUES ('new-orphan-post-baseline', 'step_bad', 1, '2026-12-08T08:00:00Z')`,
+						); insErr != nil {
+							return nil, insErr
+						}
+						return baseline, nil
+					},
+					Step5PostMigration: executeLoopSubstratePostMigrationStep5,
+				}),
+			)
+			upgradeErr, ok := errors.AsType[*store.SQLiteUpgradeError](err)
+			if !ok || upgradeErr.Code != store.SQLiteUpgradeFailed || upgradeErr.Step != upgradeStepVerify {
+				t.Fatalf("new live-table FK orphan error = (%#v, %v), want failed at verify step", upgradeErr, err)
+			}
+		})
+}
+
+func TestGlobalDBPreflightFailClosedAnd00237Guard(t *testing.T) {
+	ctx := globalMigrationTestContext(t)
+
+	t.Run("Should fail closed on injected preflight probe errors without mutating live DB", func(t *testing.T) {
+		fixture := buildUpgradeFixtureStableV084(t, t.TempDir())
+		paths, err := compozyconfig.ResolveHomePathsFrom(fixture.HomeDir)
+		if err != nil {
+			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+		}
+		hashBefore := fileSHA256ForTest(t, fixture.DBPath)
+
+		origPlan := planGlobalMigrationsAtPath
+		t.Cleanup(func() { planGlobalMigrationsAtPath = origPlan })
+
+		// 1. SQLITE_BUSY without daemon lock -> database_in_use.
+		planGlobalMigrationsAtPath = func(context.Context, string, store.MigrationStream) (
+			store.MigrationPlanSummary, error,
+		) {
+			return store.MigrationPlanSummary{}, errors.New("database is locked (SQLITE_BUSY)")
+		}
+		_, err = OpenGlobalDB(ctx, fixture.DBPath)
+		upgradeErr, ok := errors.AsType[*store.SQLiteUpgradeError](err)
+		if !ok || upgradeErr.Code != store.SQLiteUpgradeInUse {
+			t.Fatalf("SQLITE_BUSY unlocked error = (%#v, %v), want %s", upgradeErr, err, store.SQLiteUpgradeInUse)
+		}
+
+		// 2. SQLITE_BUSY with daemon.lock held (non-daemon opener) -> database_upgrade_in_progress.
+		lock := flock.New(paths.DaemonLock)
+		locked, lockErr := lock.TryLock()
+		if lockErr != nil || !locked {
+			t.Fatalf("lock daemon.lock = %t, %v", locked, lockErr)
+		}
+		t.Cleanup(func() {
+			if relErr := errors.Join(lock.Unlock(), lock.Close()); relErr != nil {
+				t.Errorf("release daemon lock: %v", relErr)
+			}
+		})
+		_, err = OpenGlobalDB(ctx, fixture.DBPath)
+		upgradeErr, ok = errors.AsType[*store.SQLiteUpgradeError](err)
+		if !ok || upgradeErr.Code != store.SQLiteUpgradeInProgress {
+			t.Fatalf(
+				"SQLITE_BUSY locked error = (%#v, %v), want %s",
+				upgradeErr, err, store.SQLiteUpgradeInProgress,
+			)
+		}
+
+		// 3. Transient I/O error -> fails closed with database_upgrade_failed (never falls through).
+		planGlobalMigrationsAtPath = func(context.Context, string, store.MigrationStream) (
+			store.MigrationPlanSummary, error,
+		) {
+			return store.MigrationPlanSummary{}, errors.New("disk I/O error: injected preflight fault")
+		}
+		_, err = OpenGlobalDB(ctx, fixture.DBPath, WithDaemonUpgradeAuthority(paths))
+		upgradeErr, ok = errors.AsType[*store.SQLiteUpgradeError](err)
+		if !ok || upgradeErr.Code != store.SQLiteUpgradeFailed {
+			t.Fatalf("injected I/O error = (%#v, %v), want %s", upgradeErr, err, store.SQLiteUpgradeFailed)
+		}
+		if got := fileSHA256ForTest(t, fixture.DBPath); got != hashBefore {
+			t.Fatal("preflight failure mutated live DB bytes")
+		}
+	})
+
+	t.Run("Should fail closed on existing DB with unknown version and guard direct 00237 apply", func(t *testing.T) {
+		// 1. Existing non-empty SQLite DB without schema_migrations -> ErrUnknownDatabaseVersion.
+		unknownPaths := testUpgradeHomePaths(t)
+		rawUnknown := openUpgradeFixtureRawSQLite(t, unknownPaths.DatabaseFile)
+		if _, err := rawUnknown.ExecContext(ctx, `CREATE TABLE stray_user_table (id TEXT PRIMARY KEY)`); err != nil {
+			t.Fatalf("create stray table: %v", err)
+		}
+		closeUpgradeFixtureDB(t, rawUnknown)
+
+		_, err := OpenGlobalDB(ctx, unknownPaths.DatabaseFile, WithDaemonUpgradeAuthority(unknownPaths))
+		if !errors.Is(err, store.ErrUnknownDatabaseVersion) {
+			t.Fatalf("unknown-version DB error = %v, want ErrUnknownDatabaseVersion", err)
+		}
+
+		// 2. Direct SQL apply of 00237 on non-empty task_runs WITHOUT Step 3 context marker MUST abort.
+		fixture := buildUpgradeFixtureStableV084(t, t.TempDir())
+		rawDirect := openUpgradeFixtureRawSQLite(t, fixture.DBPath)
+		defer closeUpgradeFixtureDB(t, rawDirect)
+		if applyErr := store.Apply(ctx, rawDirect, MigrationStream()); applyErr == nil {
+			t.Fatal("direct store.Apply of 00237 on non-empty task_runs succeeded without Step 3 context marker")
+		}
+	})
 }
 
 type preUpgradeProofSnapshot struct {
@@ -1238,4 +1429,204 @@ func fileSHA256ForTest(t *testing.T, path string) string {
 	t.Helper()
 	sum := sha256.Sum256(readFileBytesForTest(t, path))
 	return hex.EncodeToString(sum[:])
+}
+
+func assertStableTerminalCommandsBootReplay(ctx context.Context, t *testing.T, db *GlobalDB) {
+	t.Helper()
+	commands, err := db.ListTerminalCommands(ctx)
+	if err != nil {
+		t.Fatalf("ListTerminalCommands() after upgrade error = %v", err)
+	}
+	if len(commands) != 2 {
+		t.Fatalf("migrated pending terminal commands = %d, want 2", len(commands))
+	}
+	byID := make(map[string]execution.TerminalCommand, len(commands))
+	for _, cmd := range commands {
+		rec, recErr := cmd.Record()
+		if recErr != nil {
+			t.Fatalf("cmd %q Record() error = %v", cmd.CommandID(), recErr)
+		}
+		for _, legacyKey := range []string{"event_ids", "reconcile_task", `"request"`} {
+			if strings.Contains(string(rec.IntentJSON), legacyKey) {
+				t.Fatalf("migrated terminal command %q still has legacy key %s: %s",
+					cmd.CommandID(), legacyKey, rec.IntentJSON)
+			}
+		}
+		byID[cmd.CommandID()] = cmd
+	}
+	stopCmd, ok := byID["cmd-loop-stop-req"]
+	if !ok || stopCmd.Phase() != execution.TerminalCommandPhaseStopRequested ||
+		stopCmd.Fence().SessionID() != "sess-loop-terminal-cmd" {
+		t.Fatalf("migrated cmd-loop-stop-req = %#v, want stop_requested for sess-loop-terminal-cmd", stopCmd)
+	}
+	coordCmd, ok := byID["cmd-coord-queued-admitted"]
+	if !ok || coordCmd.Phase() != execution.TerminalCommandPhaseAdmitted || coordCmd.StopRequired() {
+		t.Fatalf("migrated cmd-coord-queued-admitted = %#v, want admitted stop_required=false", coordCmd)
+	}
+
+	svc, err := execution.NewService(execution.WithStore(db))
+	if err != nil {
+		t.Fatalf("execution.NewService() error = %v", err)
+	}
+	settled, err := svc.RecoverTerminalCommandOnBoot(ctx, execution.TerminalRecoveryEvidence{
+		ExecutionID: "run-loop-termcmd-stop",
+		SessionID:   "sess-loop-terminal-cmd",
+		State:       "stopped",
+		Disposition: execution.TerminalRecoveryStopObserved,
+	}, coordinatorActorContextForTest())
+	if err != nil || settled == nil || settled.Status != execution.StatusCanceled {
+		t.Fatalf("RecoverTerminalCommandOnBoot(cmd-loop-stop-req) = (%#v, %v), want canceled", settled, err)
+	}
+}
+
+func assertStablePausedNodeClaimGuard(ctx context.Context, t *testing.T, db *GlobalDB) {
+	t.Helper()
+	if _, err := db.SetSchedulerResumed(ctx); err != nil {
+		t.Fatalf("SetSchedulerResumed() error = %v", err)
+	}
+	svc, err := execution.NewService(execution.WithStore(db))
+	if err != nil {
+		t.Fatalf("execution.NewService() error = %v", err)
+	}
+	pausedKey := execution.Key{
+		ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+		WorkspaceID: "ws-alpha",
+		RunID:       "lr-active",
+		ExecutionID: "run-loop-task-paused",
+	}
+	if _, err := svc.Claim(ctx, execution.ClaimRequest{
+		Key:           pausedKey,
+		CellEpoch:     1,
+		LeaseDuration: time.Minute,
+	}, coordinatorActorContextForTest()); !errors.Is(err, execution.ErrNoClaimableExecution) {
+		t.Fatalf("Claim(migrated paused node) error = %v, want ErrNoClaimableExecution", err)
+	}
+
+	resumed, err := db.ResumeNode(ctx, looppkg.NodeResumeMutation{
+		WorkspaceID: "ws-alpha",
+		RunID:       "lr-active",
+		NodeID:      "step_task_paused",
+		Mode:        looppkg.NodeResumePlain,
+		Actor:       operatorActorContextForTest("operator"),
+		RequestedAt: time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC),
+	})
+	if err != nil || !resumed.Applied {
+		t.Fatalf("ResumeNode(step_task_paused) = (%+v, %v), want Applied=true", resumed, err)
+	}
+	foundWorker := false
+	for _, w := range resumed.Workers {
+		if w.ID == "run-loop-task-paused" {
+			foundWorker = true
+			break
+		}
+	}
+	if !foundWorker {
+		t.Fatalf("ResumeNode(step_task_paused).Workers = %+v, want run-loop-task-paused", resumed.Workers)
+	}
+	claimed, err := svc.Claim(ctx, execution.ClaimRequest{
+		Key:           pausedKey,
+		CellEpoch:     1,
+		LeaseDuration: time.Minute,
+	}, coordinatorActorContextForTest())
+	if err != nil || claimed.ClaimToken == "" {
+		t.Fatalf("Claim(resumed paused node) = (%+v, %v), want success", claimed, err)
+	}
+}
+
+func snapshotSessionFilesForTest(t *testing.T, sessionsDir string) map[string]string {
+	t.Helper()
+	hashes := make(map[string]string)
+	err := filepath.WalkDir(sessionsDir, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			if errors.Is(walkErr, os.ErrNotExist) {
+				return nil
+			}
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		rel, relErr := filepath.Rel(sessionsDir, path)
+		if relErr != nil {
+			return relErr
+		}
+		hashes[rel] = fileSHA256ForTest(t, path)
+		return nil
+	})
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("snapshotSessionFilesForTest(%q): %v", sessionsDir, err)
+	}
+	return hashes
+}
+
+func assertSessionFilesUnchangedForTest(t *testing.T, sessionsDir string, want map[string]string) {
+	t.Helper()
+	got := snapshotSessionFilesForTest(t, sessionsDir)
+	if len(got) != len(want) {
+		t.Fatalf("session files count changed: got %d (%v), want %d (%v)", len(got), got, len(want), want)
+	}
+	for rel, wantHash := range want {
+		if got[rel] != wantHash {
+			t.Fatalf("session file %q changed during upgrade/restore: got %s, want %s", rel, got[rel], wantHash)
+		}
+	}
+}
+
+func assertRestoredTelemetryIdentityBinding(
+	ctx context.Context,
+	t *testing.T,
+	coreBackupPath string,
+	telemetryPath string,
+) {
+	t.Helper()
+	identity, err := readTelemetryFileIdentity(ctx, telemetryPath)
+	if err != nil || strings.TrimSpace(identity) == "" {
+		t.Fatalf("readTelemetryFileIdentity(%q) = %q, %v", telemetryPath, identity, err)
+	}
+	matched, err := coreMatchesTelemetryIdentity(ctx, coreBackupPath, identity)
+	if err != nil || !matched {
+		t.Fatalf("coreMatchesTelemetryIdentity(%q, %q) = %t, %v; want true", coreBackupPath, identity, matched, err)
+	}
+}
+
+func assertBucket1ARestoreRemovesCreatedTelemetry(
+	t *testing.T,
+	coreBackupPath string,
+	upgradeCreatedTelemetryPath string,
+	wantVersion int,
+) {
+	t.Helper()
+	restoreDir := t.TempDir()
+	restoredCore := filepath.Join(restoreDir, GlobalDatabaseName)
+	restoredTelemetry := telemetrydb.Path(restoredCore)
+	copyFileForRestoreTest(t, coreBackupPath, restoredCore)
+	copyFileForRestoreTest(t, upgradeCreatedTelemetryPath, restoredTelemetry)
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.WriteFile(restoredTelemetry+suffix, []byte("sidecar"), 0o600); err != nil {
+			t.Fatalf("seed telemetry sidecar %s: %v", suffix, err)
+		}
+	}
+	// Rollback procedure for Bucket 1A removes upgrade-created telemetry.db and its sidecars.
+	for _, candidate := range []string{restoredTelemetry, restoredTelemetry + "-wal", restoredTelemetry + "-shm"} {
+		if err := os.Remove(candidate); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("remove upgrade-created telemetry %q: %v", candidate, err)
+		}
+	}
+	if _, err := os.Stat(restoredTelemetry); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Bucket 1A restored home still has telemetry.db: %v", err)
+	}
+	restored := openUpgradeFixtureRawSQLite(t, restoredCore)
+	defer closeUpgradeFixtureDB(t, restored)
+	assertUpgradeFixtureIntegrity(t, restored)
+	if got := queryUpgradeFixtureSchemaVersion(t, restored); got != wantVersion {
+		t.Fatalf("Bucket 1A restored schema version = %d, want %d", got, wantVersion)
+	}
+}
+
+func copyFileForRestoreTest(t *testing.T, srcPath, dstPath string) {
+	t.Helper()
+	data := readFileBytesForTest(t, srcPath)
+	if err := os.WriteFile(dstPath, data, 0o600); err != nil {
+		t.Fatalf("write restored file %q: %v", dstPath, err)
+	}
 }

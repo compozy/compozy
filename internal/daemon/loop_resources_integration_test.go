@@ -846,7 +846,15 @@ func loopResultViewRegistry(
 						return toolspkg.ToolResult{}, errors.New("single-result call received a selector")
 					}
 					service := &nativeLoopServiceStub{
-						getLoopRequestFn: func(context.Context, string, string, int, string, int) (contract.LoopRequestPayload, error) {
+						getLoopRequestFn: func(
+							context.Context,
+							string,
+							string,
+							int,
+							string,
+							int,
+							actorpkg.ReadScope,
+						) (contract.LoopRequestPayload, error) {
 							return contract.LoopRequestPayload{
 								LoopRunID:   "run-request",
 								Generation:  1,

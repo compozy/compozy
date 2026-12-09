@@ -54,10 +54,6 @@ export type SessionQuietWarningPayload = NonNullable<SessionSupervisionPayload["
 export type AgentMePayload = OperationResponse<"getAgentMe", 200>["me"];
 export type AgentContextPayload = OperationResponse<"getAgentContext", 200>["context"];
 export type AgentSpawnPayload = OperationResponse<"spawnAgentSession", 201>["spawn"];
-export type CoordinatorConfigPayload = OperationResponse<
-  "getAgentCoordinatorConfig",
-  200
->["coordinator"];
 
 export type SessionEventsResponse = OperationResponse<"listSessionEvents", 200>;
 export type SessionEventPayload = SessionEventsResponse["events"][number];

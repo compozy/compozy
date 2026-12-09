@@ -1,4 +1,8 @@
-import type { LoopBulkNodeResponse, LoopWatchEventOverride } from "../types";
+import type {
+  LoopBulkNodeResponse,
+  LoopBulkNodeResultItem,
+  LoopWatchEventOverride,
+} from "../types";
 import type { LoopNodeLifecycle } from "./loop-node-lifecycle";
 import { humanizeLoopNodeId } from "./loop-node-labels";
 import { isWatchQuarantineReason, quarantineEntryNeedsWatchAmend } from "./loop-quarantine-entry";
@@ -189,10 +193,17 @@ export function quarantineReasonCopy(
 export interface BulkResultRow {
   key: string;
   nodeId: string;
+  itemIndex: number;
   label: string;
   outcome: "failed" | "skipped" | "succeeded";
   code: string;
   detail: string;
+}
+
+export interface BulkQuarantineFailedTarget {
+  nodeId: string;
+  itemIndex: number;
+  label: string;
 }
 
 export interface BulkQuarantineReport {
@@ -202,6 +213,8 @@ export interface BulkQuarantineReport {
   skipped: number;
   failed: number;
   rows: BulkResultRow[];
+  /** Exact failed `(nodeId, itemIndex)` targets so repeating only touches remaining failed items. */
+  failedTargets: BulkQuarantineFailedTarget[];
   /** Submitted watch overrides for `amend`, enabling repeat without a second dialog. */
   submittedEvents?: LoopWatchEventOverride[];
 }
@@ -228,6 +241,30 @@ function bulkRowDetail(
   }
 }
 
+/** Builds a bulk-shaped response from targeted single-node recovery attempts. */
+export function buildTargetedQuarantineResponse(
+  action: BulkQuarantineAction,
+  reason: string,
+  results: readonly LoopBulkNodeResultItem[]
+): LoopBulkNodeResponse {
+  let succeeded = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const item of results) {
+    if (item.outcome === "failed") failed += 1;
+    else if (item.outcome === "skipped") skipped += 1;
+    else succeeded += 1;
+  }
+  return {
+    action,
+    reason,
+    succeeded,
+    skipped,
+    failed,
+    results: [...results],
+  };
+}
+
 /** Projects a bulk response into sorted result rows: failed first, then skipped, then done. */
 export function projectBulkQuarantineReport(
   response: LoopBulkNodeResponse,
@@ -243,11 +280,13 @@ export function projectBulkQuarantineReport(
 
   response.results.forEach((item, index) => {
     const label = labelsById.get(item.node_id) ?? humanizeLoopNodeId(item.node_id);
+    const itemIndex = item.item_index ?? 0;
     const kind: BulkResultRow["outcome"] =
       item.outcome === "failed" ? "failed" : item.outcome === "skipped" ? "skipped" : "succeeded";
     const row: BulkResultRow = {
       key: `${item.node_id}:${item.item_index ?? index}`,
       nodeId: item.node_id,
+      itemIndex,
       label,
       outcome: kind,
       code: item.code ?? "",
@@ -265,6 +304,7 @@ export function projectBulkQuarantineReport(
     skipped: response.skipped,
     failed: response.failed,
     rows: [...failed, ...skipped, ...succeeded],
+    failedTargets: failed.map(({ nodeId, itemIndex, label }) => ({ nodeId, itemIndex, label })),
     submittedEvents,
   };
 }

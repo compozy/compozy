@@ -1,5 +1,5 @@
 // Suite: home outcomes, finished-today projections, and KPI strip rules
-// Invariant: Outcomes zero-fills 14 UTC days from loop-executions/summary; Finished today combines
+// Invariant: Outcomes zero-fills 14 local days from loop-executions/summary; Finished today combines
 // sessions and Loop steps without claiming zero on partial failures and omits itself when nothing
 // ended today; the Needs you KPI tile appears only when nothing waits.
 // Boundary IN: home-summaries projections, HomeOutcomesChart, and HomeKpiStrip.
@@ -24,26 +24,29 @@ import { HomeOutcomesChart } from "../components/home-outcomes-chart";
 import {
   homeOutcomesWindowStart,
   homeTodayStart,
+  localDayKey,
+  msUntilNextLocalMidnight,
   projectFinishedToday,
   projectLoopExecutionOutcomes,
 } from "../lib/home-summaries";
 import { makeHomeOverview } from "../mocks/fixtures";
 
 describe("home-summaries projections", () => {
-  it("Should produce calendar-day-stable start timestamps for Outcomes and Finished today", () => {
-    const morning = new Date("2026-07-23T08:15:30Z");
-    const evening = new Date("2026-07-23T22:45:10Z");
+  it("Should produce local calendar-day-stable start timestamps for Outcomes and Finished today", () => {
+    const localMorning = new Date(2026, 6, 23, 8, 15, 30);
+    const localEvening = new Date(2026, 6, 23, 23, 45, 10);
+    const expectedWindowStart = new Date(2026, 6, 10, 0, 0, 0, 0).toISOString();
 
-    expect(homeOutcomesWindowStart(morning)).toBe("2026-07-10T00:00:00.000Z");
-    expect(homeOutcomesWindowStart(evening)).toBe("2026-07-10T00:00:00.000Z");
-
-    const localMorning = new Date(2026, 6, 23, 8, 15, 0);
-    const localEvening = new Date(2026, 6, 23, 21, 55, 0);
+    expect(homeOutcomesWindowStart(localMorning)).toBe(expectedWindowStart);
+    expect(homeOutcomesWindowStart(localEvening)).toBe(expectedWindowStart);
     expect(homeTodayStart(localMorning)).toBe(homeTodayStart(localEvening));
+    expect(localDayKey(localMorning)).toBe("2026-07-23");
+    expect(localDayKey(localEvening)).toBe("2026-07-23");
+    expect(msUntilNextLocalMidnight(new Date(2026, 6, 23, 23, 59, 0, 0))).toBe(60_050);
   });
 
-  it("Should zero-fill 14 UTC days and calculate success percentage excluding replaced retries", () => {
-    const now = new Date("2026-07-23T12:00:00Z");
+  it("Should zero-fill 14 local days and calculate success percentage excluding replaced retries", () => {
+    const now = new Date(2026, 6, 23, 23, 30, 0);
     const outcomes = projectLoopExecutionOutcomes(
       {
         days: [
@@ -65,10 +68,15 @@ describe("home-summaries projections", () => {
     expect(outcomes.hasData).toBe(true);
   });
 
-  it("Should combine today's finished sessions and Loop steps, flagging unavailable halves instead of zero", () => {
-    const now = new Date("2026-07-23T15:00:00Z");
+  it("Should combine today's finished sessions and Loop steps on the same local day, flagging unavailable halves instead of zero", () => {
+    const now = new Date(2026, 6, 23, 23, 30, 0);
     const combined = projectFinishedToday({
-      sessionsSummary: { days: [{ date: "2026-07-23", finished: 3 }] },
+      sessionsSummary: {
+        days: [
+          { date: "2026-07-22", finished: 7 },
+          { date: "2026-07-23", finished: 3 },
+        ],
+      },
       loopSummary: {
         days: [
           { date: "2026-07-22", finished: 10, failed: 2, canceled: 0, replaced: 0 },
@@ -102,9 +110,10 @@ describe("home-summaries projections", () => {
 
 describe("HomeOutcomesChart", () => {
   it("Should render Loop step counts, replaced retry note, empty state, and error state", () => {
+    const now = new Date(2026, 6, 23, 12, 0, 0);
     const populated = projectLoopExecutionOutcomes(
       { days: [{ date: "2026-07-23", finished: 4, failed: 1, canceled: 0, replaced: 2 }] },
-      new Date("2026-07-23T12:00:00Z")
+      now
     );
     const { rerender } = render(<HomeOutcomesChart outcomes={populated} status="ready" />);
 
@@ -114,7 +123,7 @@ describe("HomeOutcomesChart", () => {
       screen.getByText("Each bar counts Loop steps that ended that day. 2 replaced on retry.")
     ).toBeInTheDocument();
 
-    const empty = projectLoopExecutionOutcomes({ days: [] }, new Date("2026-07-23T12:00:00Z"));
+    const empty = projectLoopExecutionOutcomes({ days: [] }, now);
     rerender(<HomeOutcomesChart outcomes={empty} status="ready" />);
     expect(screen.getByText("No Loop steps ended in the last 14 days")).toBeInTheDocument();
 

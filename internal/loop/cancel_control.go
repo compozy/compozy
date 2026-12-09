@@ -12,14 +12,16 @@ import (
 
 // CancellationMutation is the durable first-writer command for a Run or node.
 type CancellationMutation struct {
-	WorkspaceID WorkspaceID
-	RunID       RunID
-	NodeID      NodeID
-	ItemIndex   *int
-	Reason      string
-	Actor       actorpkg.Context
-	RequestedAt time.Time
-	Effects     []RenderedEffectIntent
+	WorkspaceID              WorkspaceID
+	RunID                    RunID
+	NodeID                   NodeID
+	ItemIndex                *int
+	Reason                   string
+	ExpectedRevision         *int64
+	ExpectedQuarantineReason string
+	Actor                    actorpkg.Context
+	RequestedAt              time.Time
+	Effects                  []RenderedEffectIntent
 }
 
 // Validate rejects cancellation commands that cannot preserve ownership and provenance.
@@ -27,6 +29,8 @@ func (m CancellationMutation) Validate(nodeRequired bool) error {
 	if strings.TrimSpace(string(m.WorkspaceID)) == "" || strings.TrimSpace(string(m.RunID)) == "" ||
 		(nodeRequired && strings.TrimSpace(string(m.NodeID)) == "") ||
 		(m.ItemIndex != nil && *m.ItemIndex < 0) ||
+		(m.ExpectedRevision != nil && *m.ExpectedRevision < 0) ||
+		(!nodeRequired && (m.ExpectedRevision != nil || strings.TrimSpace(m.ExpectedQuarantineReason) != "")) ||
 		m.RequestedAt.IsZero() {
 		return fmt.Errorf("%w: cancellation mutation is incomplete", ErrValidation)
 	}

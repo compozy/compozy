@@ -1233,7 +1233,7 @@ func TestGoalCompactionRestart(t *testing.T) {
 		// The managed fixture begins after generation 1 dispatch; persist its live
 		// Goal output so boot sees the same active worker as the checkpoint.
 		_, err = connection.DB().ExecContext(ctx, `INSERT INTO loop_generation_outputs
-		 (loop_run_id, generation, node_id, item_index, status, task_run_id)
+		 (loop_run_id, generation, node_id, item_index, status, execution_id)
 		 VALUES (?, 1, 'converge', 0, 'running', ?)`, string(fixture.run.ID), fixture.taskRunID)
 		if err != nil {
 			t.Fatal(err)

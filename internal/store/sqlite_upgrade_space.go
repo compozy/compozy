@@ -79,16 +79,36 @@ func checkSQLiteUpgradeDiskSpace(
 	if err != nil {
 		return sqliteUpgradeError(sourcePaths[0], sqliteUpgradeDiskPreflightStep, err)
 	}
-	available, err := freeBytes(copyDirectory)
+	if err := checkSQLiteUpgradeDirFreeBytes(copyDirectory, required, freeBytes); err != nil {
+		return err
+	}
+	if filepath.Clean(backupDirectory) != filepath.Clean(copyDirectory) {
+		backupRequired := required
+		if !linked {
+			backupRequired = totalDB
+		}
+		if err := checkSQLiteUpgradeDirFreeBytes(backupDirectory, backupRequired, freeBytes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkSQLiteUpgradeDirFreeBytes(
+	directory string,
+	required int64,
+	freeBytes func(string) (uint64, error),
+) error {
+	available, err := freeBytes(directory)
 	if err == nil && available <= math.MaxInt64 && int64(available) < required {
 		return &SQLiteUpgradeError{
-			Code: SQLiteUpgradeDiskSpace, Path: copyDirectory, Step: sqliteUpgradeDiskPreflightStep,
+			Code: SQLiteUpgradeDiskSpace, Path: directory, Step: sqliteUpgradeDiskPreflightStep,
 			RequiredBytes: required,
 			Cause:         fmt.Errorf("upgrade requires %d free bytes; %d available", required, available),
 		}
 	}
 	if err != nil {
-		failure := sqliteUpgradeError(copyDirectory, sqliteUpgradeDiskPreflightStep, err)
+		failure := sqliteUpgradeError(directory, sqliteUpgradeDiskPreflightStep, err)
 		failure.RequiredBytes = required
 		return failure
 	}

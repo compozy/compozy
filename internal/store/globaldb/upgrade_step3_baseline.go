@@ -8,13 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"io/fs"
-	"log/slog"
-	"os"
-	"path/filepath"
-	"slices"
 	"strconv"
-	"strings"
 )
 
 func captureLoopSubstrateBaseline(
@@ -89,10 +83,11 @@ func capturePreExistingForeignKeys(
 			return errors.Join(fmt.Errorf("globaldb: scan pre-migration foreign_key_check: %w", err), rows.Close())
 		}
 		key := upgradeFKViolationKey{
-			Table:  archivedTaskTableName(table),
-			RowID:  rowID.Int64,
-			Parent: archivedTaskTableName(parent),
-			FKID:   fkID,
+			Table:      archivedTaskTableName(table),
+			RowID:      rowID.Int64,
+			RowIDValid: rowID.Valid,
+			Parent:     archivedTaskTableName(parent),
+			FKID:       fkID,
 		}
 		dst[key]++
 	}
@@ -271,71 +266,4 @@ func captureSessionQueueBaseline(
 		return fmt.Errorf("globaldb: iterate session_input_queue rowids: %w", err)
 	}
 	return nil
-}
-
-// detectRetiredPreClaimHooks scans saved config.toml and AGENT.md files read-only under homeDir and
-// registered workspace roots for retired task.run.pre_claim hook declarations (IT-057).
-func detectRetiredPreClaimHooks(homeDir string, workspaceRoots []string) []string {
-	homeDir = strings.TrimSpace(homeDir)
-	candidates := make([]string, 0, 4+len(workspaceRoots))
-	if homeDir != "" {
-		candidates = append(candidates, filepath.Join(homeDir, "config.toml"))
-		if profileConfigs, err := filepath.Glob(filepath.Join(homeDir, "profiles", "*", "config.toml")); err == nil {
-			candidates = append(candidates, profileConfigs...)
-		}
-		agentsRoot := filepath.Join(homeDir, "agents")
-		if err := filepath.WalkDir(agentsRoot, func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return nil
-			}
-			if !entry.IsDir() && strings.EqualFold(entry.Name(), "AGENT.md") {
-				candidates = append(candidates, path)
-			}
-			return nil
-		}); err != nil && !errors.Is(err, os.ErrNotExist) {
-			slog.Warn("globaldb: scan agents directory for retired pre_claim hooks", "path", agentsRoot, "error", err)
-		}
-	}
-	for _, root := range workspaceRoots {
-		trimmed := strings.TrimSpace(root)
-		if trimmed == "" {
-			continue
-		}
-		candidates = append(candidates, filepath.Join(trimmed, ".compozy", "config.toml"))
-	}
-	seen := make(map[string]bool, len(candidates))
-	matches := make([]string, 0)
-	for _, candidate := range candidates {
-		clean := filepath.Clean(candidate)
-		if seen[clean] {
-			continue
-		}
-		seen[clean] = true
-		// #nosec G304 -- candidate paths are derived from operator homeDir and registered workspace roots.
-		data, err := os.ReadFile(clean)
-		if err != nil {
-			continue
-		}
-		if containsRetiredPreClaimHookDeclaration(string(data)) {
-			matches = append(matches, clean)
-		}
-	}
-	slices.Sort(matches)
-	return matches
-}
-
-func containsRetiredPreClaimHookDeclaration(content string) bool {
-	if !strings.Contains(content, upgradeRetiredPreClaimEvent) {
-		return false
-	}
-	for line := range strings.SplitSeq(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		if strings.Contains(trimmed, upgradeRetiredPreClaimEvent) {
-			return true
-		}
-	}
-	return false
 }

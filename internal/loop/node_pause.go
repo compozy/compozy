@@ -65,10 +65,11 @@ type NodePauseResult struct {
 	Applied    bool
 }
 
-// NodeResumeResult reports committed truth and the coordinator wake, when one was needed.
+// NodeResumeResult reports committed truth, the coordinator wake, and any queued node workers to activate.
 type NodeResumeResult struct {
 	Control     NodeControl
 	Coordinator *execution.Execution
+	Workers     []execution.Execution
 	Applied     bool
 }
 

@@ -50,6 +50,9 @@ func executeLoopSubstratePostMigrationStep5(
 	if err := verifyPreservedRowIDsAndQueue(ctx, readOnlyCopyDB, baseline); err != nil {
 		return failUpgradeVerification(ctx, "rowid_or_queue_drift", err)
 	}
+	if err := verifyMigratedTerminalCommands(ctx, readOnlyCopyDB); err != nil {
+		return failUpgradeVerification(ctx, "terminal_commands_decode", err)
+	}
 	slog.InfoContext(
 		ctx,
 		"upgrade.migration.step",
@@ -151,14 +154,13 @@ func verifyPostMigrationForeignKeys(
 		if err := rows.Scan(&table, &rowID, &parent, &fkID); err != nil {
 			return errors.Join(fmt.Errorf("scan post-migration foreign_key_check: %w", err), rows.Close())
 		}
-		if !isArchivedTaskTableName(table) {
-			return errors.Join(
-				fmt.Errorf("foreign key violation on live table %q (rowid=%d, parent=%q, fkid=%d)",
-					table, rowID.Int64, parent, fkID),
-				rows.Close(),
-			)
+		key := upgradeFKViolationKey{
+			Table:      table,
+			RowID:      rowID.Int64,
+			RowIDValid: rowID.Valid,
+			Parent:     parent,
+			FKID:       fkID,
 		}
-		key := upgradeFKViolationKey{Table: table, RowID: rowID.Int64, Parent: parent, FKID: fkID}
 		observed[key]++
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {

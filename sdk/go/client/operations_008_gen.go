@@ -10,12 +10,6 @@ import (
 	"strings"
 )
 
-// ExportWindowManagerLayoutParams carries the path, query, and header parameters.
-type ExportWindowManagerLayoutParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
 // ExportWindowManagerLayout Export one declarative window layout
 func (c *Client) ExportWindowManagerLayout(ctx context.Context, params ExportWindowManagerLayoutParams) (*WindowManagerLayoutDocument, error) {
 	path := "/api/workspaces/{workspace_id}/window-manager/layout"

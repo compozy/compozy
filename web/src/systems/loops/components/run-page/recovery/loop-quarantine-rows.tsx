@@ -18,6 +18,7 @@ import {
   quarantineReasonCopy,
   type BulkQuarantineAction,
   type QuarantineCauseGroup,
+  type QuarantineReasonCopy,
 } from "../../../lib/loop-quarantine-recovery";
 
 export interface LoopQuarantineGroupAction {
@@ -37,6 +38,12 @@ interface LoopQuarantineRowsProps {
   onSingleNodeVerb?: (verb: "requeue" | "cancel", node: LoopNodeLifecycle) => void;
 }
 
+interface CausePrimaryAction {
+  label: string;
+  onClick: () => void;
+  testId: string;
+}
+
 function nodeRowKey(node: LoopNodeLifecycle): string {
   return `${node.nodeId}${node.itemIndex === null ? "" : `-${node.itemIndex}`}-g${node.generation}`;
 }
@@ -44,6 +51,66 @@ function nodeRowKey(node: LoopNodeLifecycle): string {
 function genericDetail(attempts: number, runEnded: boolean): string {
   const lead = attempts > 0 ? `Needs a decision after ${attempts} tries.` : "Needs a decision.";
   return runEnded ? `${lead} This run has ended.` : `${lead} Retry it once the problem is fixed.`;
+}
+
+function resolveCausePrimaryAction(params: {
+  group: QuarantineCauseGroup;
+  copy: QuarantineReasonCopy;
+  partialChanged: boolean;
+  runEnded: boolean;
+  onGroupAction?: (request: LoopQuarantineGroupAction) => void;
+  onSingleWatchAmend?: (node: LoopNodeLifecycle) => void;
+  onSingleNodeVerb?: (verb: "requeue" | "cancel", node: LoopNodeLifecycle) => void;
+}): CausePrimaryAction | null {
+  const {
+    group,
+    copy,
+    partialChanged,
+    runEnded,
+    onGroupAction,
+    onSingleWatchAmend,
+    onSingleNodeVerb,
+  } = params;
+  if (runEnded) return null;
+  const testId = `loop-quarantine-cause-primary-${group.reason}`;
+  const { singleNode } = group;
+  if (singleNode) {
+    if (group.isWatchReason && group.leftCount > 0) {
+      if (!onSingleWatchAmend) return null;
+      return {
+        label: copy.singleChangeLabel,
+        onClick: () => onSingleWatchAmend(singleNode),
+        testId,
+      };
+    }
+    if (!onSingleNodeVerb) return null;
+    return { label: "Retry…", onClick: () => onSingleNodeVerb("requeue", singleNode), testId };
+  }
+  if (!onGroupAction) return null;
+  if (group.isWatchReason && group.changedCount === 0) {
+    return {
+      label: copy.changeAllLabel,
+      onClick: () => onGroupAction({ action: "amend", group }),
+      testId,
+    };
+  }
+  const label = partialChanged ? `Retry the ${group.changedCount} changed…` : "Retry all…";
+  return { label, onClick: () => onGroupAction({ action: "requeue", group }), testId };
+}
+
+function resolveCauseStatusBadge(
+  group: QuarantineCauseGroup,
+  partialChanged: boolean,
+  allChanged: boolean
+): { label: string; tone: "warning" | "info" } | null {
+  const count = group.nodes.length;
+  if (partialChanged) {
+    return { label: `${group.changedCount} of ${count} changed`, tone: "warning" };
+  }
+  if (group.isWatchReason && allChanged) {
+    return { label: count === 1 ? "Changed" : "All changed", tone: "info" };
+  }
+  return null;
 }
 
 /**
@@ -131,17 +198,7 @@ export function LoopQuarantineRows({
   );
 }
 
-function QuarantineCauseRow({
-  group,
-  borderTop,
-  runEnded,
-  isPending,
-  onOpenQuarantine,
-  onOpenQuarantineGroup,
-  onGroupAction,
-  onSingleWatchAmend,
-  onSingleNodeVerb,
-}: {
+interface QuarantineCauseRowProps {
   group: QuarantineCauseGroup;
   borderTop: boolean;
   runEnded: boolean;
@@ -151,60 +208,48 @@ function QuarantineCauseRow({
   onGroupAction?: (request: LoopQuarantineGroupAction) => void;
   onSingleWatchAmend?: (node: LoopNodeLifecycle) => void;
   onSingleNodeVerb?: (verb: "requeue" | "cancel", node: LoopNodeLifecycle) => void;
-}) {
-  const singleNode = group.singleNode;
-  const count = group.nodes.length;
-  const copy = quarantineReasonCopy(group.reason, count, singleNode?.label);
+}
+
+function resolveCauseRowModel(props: QuarantineCauseRowProps) {
+  const {
+    group,
+    runEnded,
+    onOpenQuarantine,
+    onOpenQuarantineGroup,
+    onGroupAction,
+    onSingleWatchAmend,
+    onSingleNodeVerb,
+  } = props;
+  const { singleNode } = group;
+  const copy = quarantineReasonCopy(group.reason, group.nodes.length, singleNode?.label);
   const partialChanged = group.isWatchReason && group.changedCount > 0 && group.leftCount > 0;
   const allChanged = !group.isWatchReason || group.leftCount === 0;
-
-  const primaryAction = (): { label: string; onClick: () => void; testId: string } | null => {
-    if (runEnded) return null;
-    if (singleNode) {
-      if (group.isWatchReason && group.leftCount > 0) {
-        if (!onSingleWatchAmend) return null;
-        return {
-          label: copy.singleChangeLabel,
-          onClick: () => onSingleWatchAmend(singleNode),
-          testId: `loop-quarantine-cause-primary-${group.reason}`,
-        };
-      }
-      if (!onSingleNodeVerb) return null;
-      return {
-        label: "Retry…",
-        onClick: () => onSingleNodeVerb("requeue", singleNode),
-        testId: `loop-quarantine-cause-primary-${group.reason}`,
-      };
-    }
-    if (!onGroupAction) return null;
-    if (group.isWatchReason && group.changedCount === 0) {
-      return {
-        label: copy.changeAllLabel,
-        onClick: () => onGroupAction({ action: "amend", group }),
-        testId: `loop-quarantine-cause-primary-${group.reason}`,
-      };
-    }
-    if (partialChanged) {
-      return {
-        label: `Retry the ${group.changedCount} changed…`,
-        onClick: () => onGroupAction({ action: "requeue", group }),
-        testId: `loop-quarantine-cause-primary-${group.reason}`,
-      };
-    }
-    return {
-      label: "Retry all…",
-      onClick: () => onGroupAction({ action: "requeue", group }),
-      testId: `loop-quarantine-cause-primary-${group.reason}`,
-    };
-  };
-
-  const primary = primaryAction();
-  const canOpenReview = singleNode ? Boolean(onOpenQuarantine) : Boolean(onOpenQuarantineGroup);
-  const openReview = () => {
-    if (singleNode) onOpenQuarantine?.(singleNode.nodeId);
-    else onOpenQuarantineGroup?.(group.reason);
-  };
+  const primary = resolveCausePrimaryAction({
+    group,
+    copy,
+    partialChanged,
+    runEnded,
+    onGroupAction,
+    onSingleWatchAmend,
+    onSingleNodeVerb,
+  });
+  const badge = resolveCauseStatusBadge(group, partialChanged, allChanged);
+  const reviewAction = singleNode
+    ? onOpenQuarantine
+      ? { label: "Review", onClick: () => onOpenQuarantine(singleNode.nodeId) }
+      : null
+    : onOpenQuarantineGroup
+      ? { label: "Review steps", onClick: () => onOpenQuarantineGroup(group.reason) }
+      : null;
   const showMenu = !runEnded && (singleNode ? Boolean(onSingleNodeVerb) : Boolean(onGroupAction));
+  const detailText = runEnded ? `${copy.detail} This run has ended.` : copy.detail;
+  return { copy, partialChanged, allChanged, primary, badge, reviewAction, showMenu, detailText };
+}
+
+function QuarantineCauseRow(props: QuarantineCauseRowProps) {
+  const { group, borderTop, isPending, onGroupAction, onSingleWatchAmend, onSingleNodeVerb } =
+    props;
+  const model = resolveCauseRowModel(props);
 
   return (
     <div
@@ -214,53 +259,49 @@ function QuarantineCauseRow({
       <StateGlyph className="mt-1" state="attention" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-ws-name font-medium text-fg-strong">{copy.title}</span>
-          {partialChanged ? (
-            <Pill size="xs" tone="warning">
-              {`${group.changedCount} of ${count} changed`}
-            </Pill>
-          ) : group.isWatchReason && allChanged ? (
-            <Pill size="xs" tone="info">
-              {count === 1 ? "Changed" : "All changed"}
+          <span className="text-ws-name font-medium text-fg-strong">{model.copy.title}</span>
+          {model.badge ? (
+            <Pill size="xs" tone={model.badge.tone}>
+              {model.badge.label}
             </Pill>
           ) : null}
         </div>
         <p className="mt-1 max-w-[62ch] text-small-body leading-relaxed text-muted-foreground">
-          {runEnded ? `${copy.detail} This run has ended.` : copy.detail}
+          {model.detailText}
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {primary ? (
+          {model.primary ? (
             <Button
-              data-testid={primary.testId}
+              data-testid={model.primary.testId}
               disabled={isPending}
-              onClick={primary.onClick}
+              onClick={model.primary.onClick}
               size="sm"
               type="button"
               variant="primary"
             >
-              {primary.label}
+              {model.primary.label}
             </Button>
           ) : null}
-          {canOpenReview ? (
+          {model.reviewAction ? (
             <Button
               data-testid={`loop-quarantine-cause-review-${group.reason}`}
-              onClick={openReview}
+              onClick={model.reviewAction.onClick}
               size="sm"
               type="button"
               variant="secondary"
             >
-              {singleNode ? "Review" : "Review steps"}
+              {model.reviewAction.label}
             </Button>
           ) : null}
-          {showMenu ? (
+          {model.showMenu ? (
             <QuarantineCauseMenu
-              allChanged={allChanged}
+              allChanged={model.allChanged}
               group={group}
               isPending={isPending}
               onGroupAction={onGroupAction}
               onSingleNodeVerb={onSingleNodeVerb}
               onSingleWatchAmend={onSingleWatchAmend}
-              partialChanged={partialChanged}
+              partialChanged={model.partialChanged}
             />
           ) : null}
         </div>

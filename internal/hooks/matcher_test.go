@@ -298,31 +298,6 @@ func TestHookMatcherMatchesAutonomyPayloads(t *testing.T) {
 		t.Fatal("MatchesCoordinator() = false, want true")
 	}
 
-	taskRunMatcher := HookMatcher{
-		WorkspaceID: "ws-1",
-		Autonomy: &AutonomyMatcher{
-			TaskID:        "task-1",
-			RunID:         "run-1",
-			ReleaseReason: "timeout",
-		},
-	}
-	if !taskRunMatcher.MatchesTaskRun(TaskRunContext{
-		WorkspaceID:   "ws-1",
-		TaskID:        "task-1",
-		RunID:         "run-1",
-		ReleaseReason: "timeout",
-	}) {
-		t.Fatal("MatchesTaskRun() = false, want true")
-	}
-	if taskRunMatcher.MatchesTaskRun(TaskRunContext{
-		WorkspaceID:   "ws-1",
-		TaskID:        "task-1",
-		RunID:         "run-2",
-		ReleaseReason: "timeout",
-	}) {
-		t.Fatal("MatchesTaskRun() = true, want false for run mismatch")
-	}
-
 	taskMatcher := HookMatcher{
 		WorkspaceID: "ws-1",
 		Autonomy: &AutonomyMatcher{

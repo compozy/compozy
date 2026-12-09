@@ -7,7 +7,7 @@ import (
 	"github.com/compozy/compozy/internal/actor"
 )
 
-func (c TerminalCommand) validate() error {
+func (c *TerminalCommand) validate() error {
 	if c.commandID == "" || c.fence.executionID == "" || c.fence.loopRunID == "" {
 		return fmt.Errorf("%w: terminal command identity is required", ErrValidation)
 	}
@@ -33,7 +33,7 @@ func (c TerminalCommand) validate() error {
 	if err := c.actor.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrValidation, err)
 	}
-	if err := validateTerminalCommandCredentials(c); err != nil {
+	if err := validateTerminalCommandCredentials(*c); err != nil {
 		return err
 	}
 	if c.terminalCommandTimestamps == nil || c.commandAt.IsZero() || c.admittedAt.IsZero() || c.updatedAt.IsZero() {
@@ -45,10 +45,12 @@ func (c TerminalCommand) validate() error {
 	if err := validateTerminalCommandPhase(c.phase); err != nil {
 		return err
 	}
-	if err := validateTerminalCommandIntent(c.kind, c.intent); err != nil {
+	normalizedIntent, err := validateTerminalCommandIntent(c.kind, c.intent)
+	if err != nil {
 		return err
 	}
-	if err := validateTerminalCommandAgainstFence(c); err != nil {
+	c.intent = normalizedIntent
+	if err := validateTerminalCommandAgainstFence(*c); err != nil {
 		return err
 	}
 	if !c.StopRequired() && c.phase != TerminalCommandPhaseAdmitted {
@@ -89,71 +91,126 @@ func validateTerminalCommandPhase(phase TerminalCommandPhase) error {
 	}
 }
 
-func validateTerminalCommandIntent(kind TerminalCommandKind, intent terminalCommandIntent) error {
+func validateTerminalCommandIntent(
+	kind TerminalCommandKind,
+	intent terminalCommandIntent,
+) (terminalCommandIntent, error) {
 	if intent.Version != terminalCommandIntentVersion {
-		return fmt.Errorf("%w: unsupported terminal command intent version %d", ErrValidation, intent.Version)
+		return terminalCommandIntent{}, fmt.Errorf(
+			"%w: unsupported terminal command intent version %d", ErrValidation, intent.Version,
+		)
 	}
 	if err := validateTerminalCommandShape(kind, intent); err != nil {
-		return err
+		return terminalCommandIntent{}, err
 	}
+	normalized := cloneTerminalCommandIntent(intent)
 	switch kind {
 	case TerminalCommandCompleted:
-		if intent.StopReason != StopReasonCompleted {
-			return fmt.Errorf("%w: completion command requires completed stop reason", ErrValidation)
-		}
-		if _, err := normalizeTerminalJSON(intent.Result, MaxActionResultBytes); err != nil {
-			return err
-		}
-		return nil
+		return validateCompletedTerminalIntent(normalized)
 	case TerminalCommandFailed:
-		if intent.StopReason != StopReasonFailed && intent.StopReason != StopReasonRecovery {
-			return fmt.Errorf("%w: failure command requires failed or recovery stop reason", ErrValidation)
-		}
-		if intent.Failure == nil {
-			return fmt.Errorf("%w: terminal failure intent is required", ErrValidation)
-		}
-		if _, err := intent.Failure.normalize(); err != nil {
-			return err
-		}
-		if actor.ContainsRawClaimToken(intent.Failure.Error) || actor.HasRawClaimTokenField(intent.Failure.Metadata) {
-			return fmt.Errorf("%w: terminal failure contains raw lease credentials", ErrValidation)
-		}
-		if intent.RecoveryAudit != nil {
-			return validateTerminalRecoveryAudit(*intent.RecoveryAudit)
-		}
-		return nil
+		return validateFailedTerminalIntent(normalized)
 	case TerminalCommandCanceled:
-		if intent.StopReason != StopReasonCancellation {
-			return fmt.Errorf("%w: cancellation command requires cancellation stop reason", ErrValidation)
-		}
-		if intent.Cancellation == nil {
-			return fmt.Errorf("%w: terminal cancellation intent is required", ErrValidation)
-		}
-		if len(intent.Cancellation.Reason) > maxReleaseReasonBytes {
-			return ErrPayloadTooLarge
-		}
-		if _, err := normalizeTerminalJSON(intent.Cancellation.Metadata, maxFailureBytes); err != nil {
-			return err
-		}
-		if actor.ContainsRawClaimToken(intent.Cancellation.Reason) ||
-			actor.HasRawClaimTokenField(intent.Cancellation.Metadata) {
-			return fmt.Errorf("%w: terminal cancellation contains raw lease credentials", ErrValidation)
-		}
-		return nil
+		return validateCanceledTerminalIntent(normalized)
 	case TerminalCommandNeedsAttention:
-		if intent.StopRequired || intent.StopReason != "" {
-			return fmt.Errorf("%w: needs-attention command cannot stop a session", ErrValidation)
-		}
-		if len(intent.Diagnostic) > maxFailureBytes {
-			return ErrPayloadTooLarge
-		}
-		if actor.ContainsRawClaimToken(intent.Diagnostic) {
-			return fmt.Errorf("%w: terminal diagnostic contains raw lease credentials", ErrValidation)
-		}
-		return nil
+		return validateNeedsAttentionTerminalIntent(normalized)
 	default:
-		return fmt.Errorf("%w: invalid terminal command kind %q", ErrValidation, kind)
+		return terminalCommandIntent{}, fmt.Errorf("%w: invalid terminal command kind %q", ErrValidation, kind)
 	}
+}
+
+func validateCompletedTerminalIntent(normalized terminalCommandIntent) (terminalCommandIntent, error) {
+	if normalized.StopReason != StopReasonCompleted {
+		return terminalCommandIntent{}, fmt.Errorf(
+			"%w: completion command requires completed stop reason", ErrValidation,
+		)
+	}
+	resultJSON, err := normalizeTerminalJSON(normalized.Result, MaxActionResultBytes)
+	if err != nil {
+		return terminalCommandIntent{}, err
+	}
+	if containsRawClaimTokenJSON(resultJSON) {
+		return terminalCommandIntent{}, fmt.Errorf(
+			"%w: terminal completion result contains raw lease credentials", ErrValidation,
+		)
+	}
+	normalized.Result = resultJSON
+	return normalized, nil
+}
+
+func validateFailedTerminalIntent(normalized terminalCommandIntent) (terminalCommandIntent, error) {
+	if normalized.StopReason != StopReasonFailed && normalized.StopReason != StopReasonRecovery {
+		return terminalCommandIntent{}, fmt.Errorf(
+			"%w: failure command requires failed or recovery stop reason", ErrValidation,
+		)
+	}
+	if normalized.Failure == nil {
+		return terminalCommandIntent{}, fmt.Errorf("%w: terminal failure intent is required", ErrValidation)
+	}
+	failure, err := normalized.Failure.normalize()
+	if err != nil {
+		return terminalCommandIntent{}, err
+	}
+	if actor.ContainsRawClaimToken(failure.Error) || containsRawClaimTokenJSON(failure.Metadata) {
+		return terminalCommandIntent{}, fmt.Errorf(
+			"%w: terminal failure contains raw lease credentials", ErrValidation,
+		)
+	}
+	normalized.Failure = &Failure{
+		Error:      failure.Error,
+		Metadata:   failure.Metadata,
+		TokensUsed: failure.TokensUsed,
+	}
+	if normalized.RecoveryAudit != nil {
+		if err := validateTerminalRecoveryAudit(*normalized.RecoveryAudit); err != nil {
+			return terminalCommandIntent{}, err
+		}
+	}
+	return normalized, nil
+}
+
+func validateCanceledTerminalIntent(normalized terminalCommandIntent) (terminalCommandIntent, error) {
+	if normalized.StopReason != StopReasonCancellation {
+		return terminalCommandIntent{}, fmt.Errorf(
+			"%w: cancellation command requires cancellation stop reason", ErrValidation,
+		)
+	}
+	if normalized.Cancellation == nil {
+		return terminalCommandIntent{}, fmt.Errorf("%w: terminal cancellation intent is required", ErrValidation)
+	}
+	reason := actor.RedactClaimTokens(strings.TrimSpace(normalized.Cancellation.Reason))
+	if len(reason) > maxReleaseReasonBytes {
+		return terminalCommandIntent{}, ErrPayloadTooLarge
+	}
+	metadata, err := normalizeTerminalJSON(normalized.Cancellation.Metadata, maxFailureBytes)
+	if err != nil {
+		return terminalCommandIntent{}, err
+	}
+	if actor.ContainsRawClaimToken(reason) || containsRawClaimTokenJSON(metadata) {
+		return terminalCommandIntent{}, fmt.Errorf(
+			"%w: terminal cancellation contains raw lease credentials", ErrValidation,
+		)
+	}
+	normalized.Cancellation = &CancellationIntent{Reason: reason, Metadata: metadata}
+	return normalized, nil
+}
+
+func validateNeedsAttentionTerminalIntent(normalized terminalCommandIntent) (terminalCommandIntent, error) {
+	if normalized.StopRequired || normalized.StopReason != "" {
+		return terminalCommandIntent{}, fmt.Errorf(
+			"%w: needs-attention command cannot stop a session", ErrValidation,
+		)
+	}
+	diagnostic := actor.RedactClaimTokens(strings.TrimSpace(normalized.Diagnostic))
+	if len(diagnostic) > maxFailureBytes {
+		return terminalCommandIntent{}, ErrPayloadTooLarge
+	}
+	if actor.ContainsRawClaimToken(diagnostic) {
+		return terminalCommandIntent{}, fmt.Errorf(
+			"%w: terminal diagnostic contains raw lease credentials", ErrValidation,
+		)
+	}
+	normalized.Diagnostic = diagnostic
+	return normalized, nil
 }
 
 func validateTerminalCommandShape(kind TerminalCommandKind, intent terminalCommandIntent) error {

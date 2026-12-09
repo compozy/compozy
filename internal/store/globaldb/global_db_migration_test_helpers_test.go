@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -63,6 +65,10 @@ func applyGlobalMigrationPrefix(
 	return store.Apply(globalMigrationTestContext(t), db, stream)
 }
 
+func defaultTestDaemonUpgradeAuthority(path string) OpenOption {
+	return WithDaemonUpgradeAuthority(compozyconfig.ResolveHomePathsFrom(filepath.Dir(path)))
+}
+
 func openGlobalMigrationUpgrade(t *testing.T, path string) (*GlobalDB, error) {
 	return openGlobalMigrationUpgradeWithOptions(t, path)
 }
@@ -76,7 +82,10 @@ func openGlobalMigrationUpgradeWithOptions(
 	globalMigrationTestUpgradeSlots <- struct{}{}
 	defer func() { <-globalMigrationTestUpgradeSlots }()
 
-	return OpenGlobalDB(globalMigrationTestContext(t), path, options...)
+	merged := make([]OpenOption, 0, len(options)+1)
+	merged = append(merged, defaultTestDaemonUpgradeAuthority(path))
+	merged = append(merged, options...)
+	return OpenGlobalDB(globalMigrationTestContext(t), path, merged...)
 }
 
 func assertGlobalMigrationIntegrity(ctx context.Context, t *testing.T, db *sql.DB) {

@@ -540,7 +540,6 @@ func TestLoopWatchEventsObserverShouldWakeForTypedWatchEvents(t *testing.T) {
 					WorkspaceID: "ws-1",
 					SessionID:   "sess-auto",
 					Attempt:     1,
-					DurationMS:  42,
 					Error:       "boom",
 				})
 			},
@@ -835,11 +834,11 @@ func (s *recordingLoopWatchEventsStore) ListParkedWatchEventSubscriptions(
 	s.globalListCalls++
 	var page []looppkg.ParkedWatchEventSubscription
 	hasCursor := cursor.WorkspaceID != "" || cursor.LoopRunID != "" || cursor.NodeID != ""
-	for _, entry := range s.parked {
-		if hasCursor && compareParkedCursor(entry, cursor) <= 0 {
+	for i := range s.parked {
+		if hasCursor && compareParkedCursor(s.parked[i], cursor) <= 0 {
 			continue
 		}
-		page = append(page, cloneParkedWatchEventSubscription(entry))
+		page = append(page, cloneParkedWatchEventSubscription(&s.parked[i]))
 		if limit > 0 && len(page) >= limit {
 			break
 		}
@@ -1082,8 +1081,8 @@ func cloneParkedWatchEventSubscriptionsForTest(
 		return nil
 	}
 	cloned := make([]looppkg.ParkedWatchEventSubscription, 0, len(entries))
-	for _, entry := range entries {
-		cloned = append(cloned, cloneParkedWatchEventSubscription(entry))
+	for i := range entries {
+		cloned = append(cloned, cloneParkedWatchEventSubscription(&entries[i]))
 	}
 	return cloned
 }

@@ -104,6 +104,9 @@ func (s *daemonLoopAPIService) ResumeLoopNode(
 	if err != nil {
 		return contract.LoopMutationResponse{}, err
 	}
+	if !result.Control.Paused && s.onNodeResumed != nil {
+		s.onNodeResumed(ctx, string(normalizedRunID), string(normalizedNodeID))
+	}
 	control := loopNodeControlPayload(result.Control)
 	return loopNodeMutationResponse(normalizedRunID, normalizedNodeID, req.ItemIndex, &control), nil
 }

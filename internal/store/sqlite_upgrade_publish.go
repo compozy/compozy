@@ -27,6 +27,7 @@ const (
 	sqliteUpgradeDBSuffix              = ".db"
 	sqliteUpgradeBackupMarkerSuffix    = ".ok"
 	sqliteUpgradeTelemetryBackupSuffix = ".telemetry.db"
+	sqliteUpgradeStepCloseSource       = "close_source"
 )
 
 // SQLiteUpgradeError distinguishes a refused upgrade from a committed publication warning.
@@ -50,6 +51,17 @@ func (e *SQLiteUpgradeError) Error() string {
 
 func (e *SQLiteUpgradeError) Unwrap() error { return e.Cause }
 
+// IsSQLiteUpgradeInUse reports whether err indicates SQLite lock contention or file sharing conflict.
+func IsSQLiteUpgradeInUse(err error) bool {
+	return IsSQLiteBusy(err) || sqliteUpgradeSharingViolation(err)
+}
+
+// SQLiteUpgradeCloseBeforeRename reports whether the host OS requires closing the live SQLite handle
+// before atomic rename over the destination path.
+func SQLiteUpgradeCloseBeforeRename() bool {
+	return sqliteUpgradeCloseBeforeRename
+}
+
 // ClassifySQLiteUpgradeError returns err directly when already classified, or wraps it into a
 // typed SQLiteUpgradeError mapping ENOSPC to disk space and SQLite busy/sharing errors to in-use.
 func ClassifySQLiteUpgradeError(path, step string, err error) *SQLiteUpgradeError {
@@ -63,24 +75,27 @@ func sqliteUpgradeError(path, step string, err error) *SQLiteUpgradeError {
 	code := SQLiteUpgradeFailed
 	if sqliteUpgradeDiskFull(err) {
 		code = SQLiteUpgradeDiskSpace
-	} else if IsSQLiteBusy(err) || sqliteUpgradeSharingViolation(err) {
+	} else if IsSQLiteUpgradeInUse(err) {
 		code = SQLiteUpgradeInUse
 	}
 	return &SQLiteUpgradeError{Code: code, Path: path, Step: step, Cause: err}
 }
 
 type sqliteUpgradePublisher struct {
-	link        func(string, string) error
-	rename      func(string, string) error
-	syncFile    func(string) error
-	syncDir     func(string) error
-	writeMarker func(string) error
+	link              func(string, string) error
+	rename            func(string, string) error
+	syncFile          func(string) error
+	syncDir           func(string) error
+	writeMarker       func(string) error
+	beforeRename      func() error
+	closeBeforeRename bool
 }
 
 func newSQLiteUpgradePublisher() sqliteUpgradePublisher {
 	return sqliteUpgradePublisher{
 		link: os.Link, rename: os.Rename, syncFile: syncSQLiteUpgradeFile, syncDir: syncSQLiteUpgradeDirectory,
-		writeMarker: WriteSQLiteUpgradeBackupMarker,
+		writeMarker:       WriteSQLiteUpgradeBackupMarker,
+		closeBeforeRename: sqliteUpgradeCloseBeforeRename,
 	}
 }
 
@@ -89,28 +104,33 @@ func (s *SQLiteUpgradeSource) Publish(ctx context.Context, copyPath, backupPath 
 	return newSQLiteUpgradePublisher().publish(ctx, s, copyPath, backupPath)
 }
 
+// PublishWithBeforeRename installs a verified, closed copy, running beforeRename after the backup
+// and its directory are durably synced and immediately before the atomic rename.
+func (s *SQLiteUpgradeSource) PublishWithBeforeRename(
+	ctx context.Context,
+	copyPath, backupPath string,
+	beforeRename func() error,
+) error {
+	publisher := newSQLiteUpgradePublisher()
+	publisher.beforeRename = beforeRename
+	return publisher.publish(ctx, s, copyPath, backupPath)
+}
+
 func (p sqliteUpgradePublisher) publish(
 	ctx context.Context,
 	source *SQLiteUpgradeSource,
 	copyPath, backupPath string,
 ) (retErr error) {
-	if err := ctx.Err(); err != nil {
-		return sqliteUpgradeError(source.path, "publish", err)
-	}
-	if err := validateSQLiteUpgradePublication(source.path, copyPath, backupPath); err != nil {
-		return sqliteUpgradeError(source.path, "validate_publication", err)
-	}
-	if err := requireSQLiteUpgradeSidecarsAbsent(copyPath, false); err != nil {
+	defer func() {
+		if !source.IsClosed() {
+			if closeErr := source.Close(); closeErr != nil {
+				retErr = errors.Join(retErr, sqliteUpgradeError(source.path, sqliteUpgradeStepCloseSource, closeErr))
+			}
+		}
+	}()
+	fingerprint, hasFingerprint, err := p.preparePublish(ctx, source, copyPath, backupPath)
+	if err != nil {
 		return err
-	}
-	if err := source.Close(); err != nil {
-		return sqliteUpgradeError(source.path, "close_source", err)
-	}
-	if err := requireSQLiteUpgradeSidecarsAbsent(source.path, true); err != nil {
-		return err
-	}
-	if err := p.syncFile(copyPath); err != nil {
-		return sqliteUpgradeError(copyPath, "sync_copy", err)
 	}
 	if err := p.backup(source.path, backupPath); err != nil {
 		return sqliteUpgradeError(backupPath, "backup", err)
@@ -124,14 +144,94 @@ func (p sqliteUpgradePublisher) publish(
 	if err := p.syncDir(filepath.Dir(backupPath)); err != nil {
 		return sqliteUpgradeError(backupPath, "sync_backup_directory", err)
 	}
-	if err := ctx.Err(); err != nil {
-		return sqliteUpgradeError(source.path, "publish", err)
+	if p.beforeRename != nil {
+		if err := p.beforeRename(); err != nil {
+			return sqliteUpgradeError(source.path, "before_rename", err)
+		}
+	}
+	var commitWarn error
+	if err := p.verifyBeforeRename(ctx, source, fingerprint, hasFingerprint); err != nil {
+		return err
 	}
 	if err := p.rename(copyPath, source.path); err != nil {
 		return sqliteUpgradeError(source.path, "rename", err)
 	}
 	committed = true
-	return p.finish(source.path, backupPath)
+	if closeErr := source.Close(); closeErr != nil {
+		warning := sqliteUpgradeError(source.path, sqliteUpgradeStepCloseSource, closeErr)
+		warning.Committed = true
+		commitWarn = warning
+	}
+	return errors.Join(commitWarn, p.finish(source.path, backupPath))
+}
+
+func (p sqliteUpgradePublisher) preparePublish(
+	ctx context.Context,
+	source *SQLiteUpgradeSource,
+	copyPath, backupPath string,
+) (SQLiteUpgradeSourceFingerprint, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, false, sqliteUpgradeError(source.path, "publish", err)
+	}
+	if err := validateSQLiteUpgradePublication(source.path, copyPath, backupPath); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, false, sqliteUpgradeError(source.path, "validate_publication", err)
+	}
+	if err := requireSQLiteUpgradeSidecarsAbsent(copyPath, false); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, false, err
+	}
+	if source.IsClosed() {
+		if err := requireSQLiteUpgradeSidecarsAbsent(source.path, true); err != nil {
+			return SQLiteUpgradeSourceFingerprint{}, false, err
+		}
+	}
+	if err := p.syncFile(copyPath); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, false, sqliteUpgradeError(copyPath, "sync_copy", err)
+	}
+	if err := source.PrepareForPublish(ctx); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, false, err
+	}
+	if err := requireSQLiteUpgradeSidecarsAbsent(source.path, true); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, false, err
+	}
+	if !p.closeBeforeRename || source.IsClosed() {
+		return SQLiteUpgradeSourceFingerprint{}, false, nil
+	}
+	fingerprint, err := CaptureSQLiteUpgradeFingerprint(source.path)
+	if err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, false, sqliteUpgradeError(source.path, "fingerprint_source", err)
+	}
+	if err := source.Close(); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, false, sqliteUpgradeError(
+			source.path, sqliteUpgradeStepCloseSource, err,
+		)
+	}
+	if err := requireSQLiteUpgradeSidecarsAbsent(source.path, true); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, false, err
+	}
+	if err := VerifySQLiteUpgradeFingerprint(source.path, fingerprint); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, false, err
+	}
+	return fingerprint, true, nil
+}
+
+func (p sqliteUpgradePublisher) verifyBeforeRename(
+	ctx context.Context,
+	source *SQLiteUpgradeSource,
+	fingerprint SQLiteUpgradeSourceFingerprint,
+	hasFingerprint bool,
+) error {
+	if err := ctx.Err(); err != nil {
+		return sqliteUpgradeError(source.path, "publish", err)
+	}
+	if err := requireSQLiteUpgradeSidecarsAbsent(source.path, true); err != nil {
+		return err
+	}
+	if hasFingerprint {
+		if err := VerifySQLiteUpgradeFingerprint(source.path, fingerprint); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (p sqliteUpgradePublisher) finish(livePath, backupPath string) error {

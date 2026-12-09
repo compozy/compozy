@@ -28,10 +28,11 @@ func seedTaskArchiveTestDB(t *testing.T) (compozyconfig.HomePaths, commandDeps) 
 	if err != nil {
 		t.Fatalf("OpenGlobalDB() error = %v", err)
 	}
+	const workProfileID = "01J0000000000000000000WORK"
 	rawDB := gdb.DB()
 	statements := []string{
 		`INSERT INTO profiles (id, name, color, icon, state, created_at)
-		 VALUES ('profile-work', 'work', '#4cb782', 'briefcase', 'active', '2026-12-01T00:00:00Z')`,
+		 VALUES ('` + workProfileID + `', 'work', '#4cb782', 'briefcase', 'active', '2026-12-01T00:00:00Z')`,
 		`INSERT INTO workspaces (id, root_dir, add_dirs, name, default_agent, created_at, updated_at)
 		 VALUES ('ws-alpha', '/tmp/alpha', '[]', 'alpha', 'coder', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
 		`INSERT INTO task_retirement_log
@@ -39,7 +40,7 @@ func seedTaskArchiveTestDB(t *testing.T) (compozyconfig.HomePaths, commandDeps) 
 		 VALUES
 		 ('task', 'task-def', '` + store.DefaultProfileID + `', 'ws-alpha',
 		  'retired_by_upgrade', 'token compozy_claim_TOPSECRET123456', '2026-12-01T00:00:00Z', 'ready'),
-		 ('task_run', 'run-work', 'profile-work', '',
+		 ('task_run', 'run-work', '` + workProfileID + `', '',
 		  'retired_by_upgrade', 'work profile user task', '2026-12-01T00:00:01Z', 'queued')`,
 	}
 	for _, stmt := range statements {

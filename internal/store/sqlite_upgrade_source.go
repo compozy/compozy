@@ -5,14 +5,21 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/fileutil"
+)
+
+const (
+	sqliteHeaderChangeCounterOffset = 24
+	sqliteHeaderChangeCounterSize   = 4
 )
 
 // SQLiteUpgradeSource owns the exclusive source connection until the upgrade publishes or aborts.
@@ -20,6 +27,7 @@ type SQLiteUpgradeSource struct {
 	path      string
 	db        *sql.DB
 	conn      *sql.Conn
+	closed    atomic.Bool
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -128,12 +136,59 @@ func (s *SQLiteUpgradeSource) Copy(ctx context.Context, destination string) (ret
 	return nil
 }
 
+// IsClosed reports whether the exclusive source connection has already been closed.
+func (s *SQLiteUpgradeSource) IsClosed() bool {
+	return s == nil || s.closed.Load()
+}
+
+// PrepareForPublish folds any committed WAL into the main database file and switches to DELETE
+// journal mode while retaining the EXCLUSIVE lock on the main file inode itself.
+func (s *SQLiteUpgradeSource) PrepareForPublish(ctx context.Context) error {
+	if s.IsClosed() {
+		return nil
+	}
+	var busy, logFrames, checkpointed int
+	err := executeSQLiteWithBusyWait(ctx, s.conn, func() error {
+		return s.conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointed)
+	})
+	if err != nil {
+		return sqliteUpgradeError(s.path, "checkpoint_source", err)
+	}
+	if busy != 0 {
+		return &SQLiteUpgradeError{
+			Code:  SQLiteUpgradeInUse,
+			Path:  s.path,
+			Step:  "checkpoint_source",
+			Cause: errors.New("SQLite WAL checkpoint reported busy frames"),
+		}
+	}
+	var mode string
+	err = executeSQLiteWithBusyWait(ctx, s.conn, func() error {
+		return s.conn.QueryRowContext(ctx, "PRAGMA journal_mode = DELETE").Scan(&mode)
+	})
+	if err != nil {
+		return sqliteUpgradeError(s.path, "fold_source_journal", err)
+	}
+	err = executeSQLiteWithBusyWait(ctx, s.conn, func() error {
+		_, txErr := s.conn.ExecContext(ctx, "BEGIN IMMEDIATE")
+		return txErr
+	})
+	if err != nil {
+		return sqliteUpgradeError(s.path, "retain_source_lock", err)
+	}
+	if _, err := s.conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return sqliteUpgradeError(s.path, "retain_source_lock", err)
+	}
+	return nil
+}
+
 // Close releases the exclusive source connection and folds any source WAL into the main file.
 func (s *SQLiteUpgradeSource) Close() error {
 	if s == nil {
 		return nil
 	}
 	s.closeOnce.Do(func() {
+		s.closed.Store(true)
 		connErr := s.conn.Close()
 		if errors.Is(connErr, sql.ErrConnDone) {
 			connErr = nil
@@ -141,4 +196,60 @@ func (s *SQLiteUpgradeSource) Close() error {
 		s.closeErr = errors.Join(connErr, s.db.Close())
 	})
 	return s.closeErr
+}
+
+// SQLiteUpgradeSourceFingerprint captures file metadata and the SQLite header change counter so
+// platforms that must close before rename can detect any intervening writer immediately before swap.
+type SQLiteUpgradeSourceFingerprint struct {
+	size          int64
+	modTimeNano   int64
+	changeCounter [sqliteHeaderChangeCounterSize]byte
+	hasCounter    bool
+}
+
+// CaptureSQLiteUpgradeFingerprint snapshots path's size, mtime, and SQLite header change counter.
+func CaptureSQLiteUpgradeFingerprint(path string) (fp SQLiteUpgradeSourceFingerprint, retErr error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, err
+	}
+	fp.size = info.Size()
+	fp.modTimeNano = info.ModTime().UnixNano()
+	if info.Size() < sqliteHeaderChangeCounterOffset+sqliteHeaderChangeCounterSize {
+		return fp, nil
+	}
+	// #nosec G304 -- path is the internal live database path owned by the upgrade publisher.
+	file, err := os.Open(path)
+	if err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, err
+	}
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
+	if _, err := file.Seek(sqliteHeaderChangeCounterOffset, io.SeekStart); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, err
+	}
+	if _, err := io.ReadFull(file, fp.changeCounter[:]); err != nil {
+		return SQLiteUpgradeSourceFingerprint{}, err
+	}
+	fp.hasCounter = true
+	return fp, nil
+}
+
+// VerifySQLiteUpgradeFingerprint verifies that path has not been modified since expected was captured.
+func VerifySQLiteUpgradeFingerprint(path string, expected SQLiteUpgradeSourceFingerprint) error {
+	actual, err := CaptureSQLiteUpgradeFingerprint(path)
+	if err != nil {
+		return sqliteUpgradeError(path, "verify_source_unchanged", err)
+	}
+	if actual.size != expected.size ||
+		actual.modTimeNano != expected.modTimeNano ||
+		actual.hasCounter != expected.hasCounter ||
+		actual.changeCounter != expected.changeCounter {
+		return &SQLiteUpgradeError{
+			Code:  SQLiteUpgradeInUse,
+			Path:  path,
+			Step:  "verify_source_unchanged",
+			Cause: errors.New("live SQLite database changed concurrently before publish rename"),
+		}
+	}
+	return nil
 }

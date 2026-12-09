@@ -98,21 +98,31 @@ function browserSaveFilePicker(): ShowSaveFilePicker | null {
   return typeof candidate === "function" ? (candidate as ShowSaveFilePicker) : null;
 }
 
+function clickDownloadAnchor(objectUrl: string, fileName: string): void {
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = fileName;
+  anchor.rel = "noopener";
+  anchor.style.display = "none";
+  document.body.append(anchor);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+  }
+}
+
+function triggerObjectUrlDownload(blob: Blob, fileName: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  clickDownloadAnchor(objectUrl, fileName);
+  setTimeout(() => {
+    URL.revokeObjectURL(objectUrl);
+  }, 1_000);
+}
+
 function defaultBlobDownload(blob: Blob, fileName: string): void {
   if (typeof document === "undefined" || typeof URL === "undefined") return;
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement("a");
-    anchor.href = objectUrl;
-    anchor.download = fileName;
-    anchor.rel = "noopener";
-    anchor.style.display = "none";
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 1_000);
-  }
+  triggerObjectUrlDownload(blob, fileName);
 }
 
 function isAbortError(error: unknown): boolean {
@@ -126,11 +136,41 @@ function errorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "Could not read the next page.";
 }
 
+async function abortWritable(writable: SaveFilePickerWritable | null): Promise<void> {
+  if (!writable || typeof writable.abort !== "function") return;
+  await writable.abort().catch(() => undefined);
+}
+
+function validateResultPage(
+  page: LoopExecutionResultPage,
+  offset: number,
+  limit: number,
+  decodedLength: number,
+  expectedTotalBytes: number | null
+): void {
+  if (expectedTotalBytes !== null && page.total_bytes !== expectedTotalBytes) {
+    throw new Error("Execution result size changed during download.");
+  }
+  if (
+    page.offset !== offset ||
+    page.total_bytes < 0 ||
+    page.next_offset < offset ||
+    page.next_offset > page.total_bytes ||
+    page.next_offset - offset !== decodedLength ||
+    decodedLength > limit ||
+    page.eof !== (page.next_offset === page.total_bytes) ||
+    (!page.eof && decodedLength === 0)
+  ) {
+    throw new Error("Invalid execution result page offsets or EOF.");
+  }
+}
+
 /**
  * Streams every 64 KiB page of an execution result from offset 0 to EOF directly to disk
- * (`showSaveFilePicker`) or falls back to a browser Blob download. When a read fails midway,
- * whatever bytes were already received are kept/downloaded and the outcome reports `incomplete`
- * so the UI never claims a truncated file is whole.
+ * (`showSaveFilePicker`) or falls back to a browser Blob download. Explicit cancellation aborts
+ * the picker writable without overwriting the target file; when a read fails midway, whatever
+ * bytes were already received are kept/downloaded and `partialSaved` is reported only after the
+ * save finishes cleanly.
  */
 export async function saveExecutionResultToFile({
   fileName,
@@ -160,21 +200,32 @@ export async function saveExecutionResultToFile({
     }
   }
 
+  if (signal?.aborted) {
+    await abortWritable(writable);
+    return { status: "canceled" };
+  }
+
   const actualVia: "picker" | "download" = writable ? "picker" : "download";
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let offset = 0;
   let bytesWritten = 0;
   let totalBytes: number | null = null;
+  let reachedEof = false;
 
   try {
     for (;;) {
       if (signal?.aborted) {
-        if (writable) await writable.close().catch(() => undefined);
+        await abortWritable(writable);
         return { status: "canceled" };
       }
       const page = await readPage(offset, RESULT_PAGE_BYTES, signal);
-      totalBytes = page.total_bytes;
+      if (signal?.aborted) {
+        await abortWritable(writable);
+        return { status: "canceled" };
+      }
       const chunk = decodeBase64Bytes(page.data_base64);
+      validateResultPage(page, offset, RESULT_PAGE_BYTES, chunk.byteLength, totalBytes);
+      totalBytes = page.total_bytes;
       if (chunk.byteLength > 0) {
         if (writable) {
           await writable.write(chunk);
@@ -184,8 +235,15 @@ export async function saveExecutionResultToFile({
         bytesWritten += chunk.byteLength;
       }
       onProgress?.({ bytesWritten, totalBytes });
-      if (page.eof || page.next_offset <= offset) break;
+      if (page.eof) {
+        reachedEof = true;
+        break;
+      }
       offset = page.next_offset;
+    }
+
+    if (!reachedEof || (totalBytes !== null && bytesWritten !== totalBytes)) {
+      throw new Error("Execution result stream ended before EOF.");
     }
 
     if (writable) {
@@ -202,17 +260,30 @@ export async function saveExecutionResultToFile({
     };
   } catch (error) {
     if (signal?.aborted || isAbortError(error)) {
-      if (writable) await writable.close().catch(() => undefined);
+      await abortWritable(writable);
       return { status: "canceled" };
     }
     let partialSaved = false;
     if (writable) {
-      // Closing keeps the partial file on disk as specified in `_uiux.md` S5.
-      await writable.close().catch(() => undefined);
-      partialSaved = bytesWritten > 0;
+      if (bytesWritten > 0) {
+        // Closing keeps the partial file on disk as specified in `_uiux.md` S5,
+        // and `partialSaved` is reported only when close succeeds.
+        try {
+          await writable.close();
+          partialSaved = true;
+        } catch {
+          partialSaved = false;
+        }
+      } else {
+        await abortWritable(writable);
+      }
     } else if (bytesWritten > 0) {
-      triggerBlobDownload(new Blob(chunks, { type: "text/plain;charset=utf-8" }), chosenName);
-      partialSaved = true;
+      try {
+        triggerBlobDownload(new Blob(chunks, { type: "text/plain;charset=utf-8" }), chosenName);
+        partialSaved = true;
+      } catch {
+        partialSaved = false;
+      }
     }
     return {
       status: "incomplete",

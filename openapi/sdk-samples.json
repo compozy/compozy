@@ -843,7 +843,7 @@
         },
         "drainScheduler": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.scheduler.drainScheduler({ body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DrainScheduler(ctx, client.DrainSchedulerParams{}, client.SchedulerDrainRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DrainScheduler(ctx, client.SchedulerDrainRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "scheduler",
             "app_access": "denied"
@@ -1438,7 +1438,7 @@
         },
         "getScheduler": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.scheduler.getScheduler();",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetScheduler(ctx, client.GetSchedulerParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetScheduler(ctx)\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "scheduler",
             "app_access": "denied"
@@ -2740,7 +2740,7 @@
         },
         "pauseScheduler": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.scheduler.pauseScheduler({ body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PauseScheduler(ctx, client.PauseSchedulerParams{}, client.SchedulerPauseRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PauseScheduler(ctx, client.SchedulerPauseRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "scheduler",
             "app_access": "denied"
@@ -3363,7 +3363,7 @@
         },
         "resumeScheduler": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.scheduler.resumeScheduler({ body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ResumeScheduler(ctx, client.ResumeSchedulerParams{}, client.SchedulerResumeRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ResumeScheduler(ctx, client.SchedulerResumeRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "scheduler",
             "app_access": "denied"

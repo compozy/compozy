@@ -68,6 +68,8 @@ const (
 	HostAPIInvalidParamsCode = -32602
 	// HostAPIMethodNotFoundCode is the JSON-RPC method-not-found code for unknown Host API methods.
 	HostAPIMethodNotFoundCode = -32601
+	// HostAPIRetiredCode is the RPC error code returned when an extension calls a retired Host API method.
+	HostAPIRetiredCode = 410
 
 	defaultHostAPIRateLimit     = 10
 	defaultHostAPIBurst         = 20

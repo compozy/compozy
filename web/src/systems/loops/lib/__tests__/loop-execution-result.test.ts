@@ -203,4 +203,98 @@ describe("saveExecutionResultToFile", () => {
     });
     expect(triggerBlobDownload).not.toHaveBeenCalled();
   });
+
+  it("Should abort the writable instead of closing when canceled mid-stream", async () => {
+    const close = vi.fn(async () => {});
+    const abort = vi.fn(async () => {});
+    const write = vi.fn(async () => {});
+    const showSaveFilePicker = vi.fn(async () => ({
+      name: "existing.txt",
+      createWritable: async () => ({ write, close, abort }),
+    }));
+    const controller = new AbortController();
+    const chunk1 = new TextEncoder().encode("partial");
+    const readPage = vi
+      .fn()
+      .mockResolvedValueOnce(makePage(chunk1, 0, 100, false))
+      .mockImplementationOnce(async () => {
+        controller.abort();
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        throw err;
+      });
+
+    const outcome = await saveExecutionResultToFile({
+      fileName: "existing.txt",
+      readPage,
+      signal: controller.signal,
+      showSaveFilePicker,
+    });
+
+    expect(outcome).toEqual({ status: "canceled" });
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("Should report incomplete when a page stalls without EOF or changes total_bytes", async () => {
+    const close = vi.fn(async () => {});
+    const abort = vi.fn(async () => {});
+    const write = vi.fn(async () => {});
+    const showSaveFilePicker = vi.fn(async () => ({
+      name: "stalled.txt",
+      createWritable: async () => ({ write, close, abort }),
+    }));
+
+    const stalledRead = vi.fn().mockResolvedValueOnce({
+      offset: 0,
+      next_offset: 0,
+      total_bytes: 50,
+      eof: false,
+      data_base64: "",
+    });
+
+    const outcome = await saveExecutionResultToFile({
+      fileName: "stalled.txt",
+      readPage: stalledRead,
+      showSaveFilePicker,
+    });
+
+    expect(outcome).toMatchObject({
+      status: "incomplete",
+      bytesWritten: 0,
+      partialSaved: false,
+    });
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("Should report partialSaved false when closing the partial file fails", async () => {
+    const close = vi.fn(async () => {
+      throw new Error("disk full");
+    });
+    const write = vi.fn(async () => {});
+    const showSaveFilePicker = vi.fn(async () => ({
+      name: "review-attempt-1.txt",
+      createWritable: async () => ({ write, close, abort: vi.fn() }),
+    }));
+    const chunk1 = new TextEncoder().encode("first-page");
+    const readPage = vi
+      .fn()
+      .mockResolvedValueOnce(makePage(chunk1, 0, 100, false))
+      .mockRejectedValueOnce(new Error("connection dropped"));
+
+    const outcome = await saveExecutionResultToFile({
+      fileName: "review-attempt-1.txt",
+      readPage,
+      showSaveFilePicker,
+    });
+
+    expect(outcome).toMatchObject({
+      status: "incomplete",
+      bytesWritten: chunk1.byteLength,
+      partialSaved: false,
+      error: "connection dropped",
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
 });

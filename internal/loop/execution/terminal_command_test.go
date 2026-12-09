@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -264,4 +265,82 @@ func TestTerminalCommandLifecycle(t *testing.T) {
 				t.Fatalf("stopper calls = %d, want 0 for observed-stop replay", len(stopper.calls))
 			}
 		})
+
+	t.Run("Should retain normalized redacted terminal command intent and redact execution errors", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+		principal := mustDaemonActor(t)
+		rawToken, err := actor.NewClaimToken()
+		if err != nil {
+			t.Fatalf("NewClaimToken() error = %v", err)
+		}
+		tokenHash, err := actor.ClaimTokenHash(rawToken)
+		if err != nil {
+			t.Fatalf("ClaimTokenHash() error = %v", err)
+		}
+		exec := Execution{
+			ID: "exec-tc-redact", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopRunID: "run-1",
+			Kind: KindWorker, Status: StatusRunning, SessionID: "sess-tc-redact",
+			ClaimTokenHash: tokenHash, LeaseUntil: now.Add(time.Minute),
+			Error: "boom with " + rawToken,
+		}
+		recView := exec.ToRecord()
+		if recView.Error == nil || strings.Contains(*recView.Error, rawToken) ||
+			actor.ContainsRawClaimToken(*recView.Error) {
+			t.Fatalf("ToRecord().Error = %v, want raw claim token redacted", recView.Error)
+		}
+
+		// Completion command with raw claim token inside result string retains redacted normalized JSON.
+		rawResult := json.RawMessage(`{"summary":"leaked ` + rawToken + `"}`)
+		cmd, err := NewCompletionTerminalCommand("cmd-redact-complete", exec, rawResult, principal, now)
+		if err != nil {
+			t.Fatalf("NewCompletionTerminalCommand() error = %v", err)
+		}
+		persisted, err := cmd.Record()
+		if err != nil {
+			t.Fatalf("Record() error = %v", err)
+		}
+		if strings.Contains(string(persisted.IntentJSON), rawToken) ||
+			actor.ContainsRawClaimToken(string(persisted.IntentJSON)) {
+			t.Fatalf("persisted IntentJSON leaked raw claim token: %s", persisted.IntentJSON)
+		}
+		if strings.Contains(string(cmd.ResultPayload()), rawToken) {
+			t.Fatalf("ResultPayload() leaked raw claim token: %s", cmd.ResultPayload())
+		}
+
+		// Cancellation metadata with raw claim token retains redacted normalized JSON.
+		cancelCmd, err := NewCancellationTerminalCommand(
+			"cmd-redact-cancel",
+			exec,
+			CancellationIntent{
+				Reason:   "cancel " + rawToken,
+				Metadata: json.RawMessage(`{"note":"secret ` + rawToken + `"}`),
+			},
+			principal,
+			now,
+		)
+		if err != nil {
+			t.Fatalf("NewCancellationTerminalCommand() error = %v", err)
+		}
+		cancelRec, err := cancelCmd.Record()
+		if err != nil {
+			t.Fatalf("cancelCmd.Record() error = %v", err)
+		}
+		if strings.Contains(string(cancelRec.IntentJSON), rawToken) ||
+			actor.ContainsRawClaimToken(string(cancelRec.IntentJSON)) {
+			t.Fatalf("cancel IntentJSON leaked raw claim token: %s", cancelRec.IntentJSON)
+		}
+
+		// Explicit claim_token key in completion result is rejected.
+		if _, err := NewCompletionTerminalCommand(
+			"cmd-reject-field",
+			exec,
+			json.RawMessage(`{"claim_token":"`+rawToken+`"}`),
+			principal,
+			now,
+		); !errors.Is(err, ErrValidation) {
+			t.Fatalf("NewCompletionTerminalCommand(claim_token field) error = %v, want ErrValidation", err)
+		}
+	})
 }

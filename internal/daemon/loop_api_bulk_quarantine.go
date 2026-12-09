@@ -127,6 +127,7 @@ func loopBulkNodeResponse(result looppkg.BulkNodeResult) contract.LoopBulkNodeRe
 			WorkspaceID: string(item.WorkspaceID),
 			RunID:       string(item.RunID),
 			NodeID:      string(item.NodeID),
+			ItemIndex:   item.ItemIndex,
 			Outcome:     string(item.Outcome),
 			Code:        item.Code,
 			Message:     item.Message,

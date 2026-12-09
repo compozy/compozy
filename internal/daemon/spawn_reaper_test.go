@@ -296,9 +296,10 @@ func (f *fakeSpawnLeaseReleaser) ReleaseSession(
 	results := make([]execution.Key, 0, count)
 	for range count {
 		results = append(results, execution.Key{
-			ID:        release.SessionID + "-exec",
-			LoopRunID: release.SessionID + "-loop",
-			Kind:      execution.KindWorker,
+			ReadScope:   actorpkg.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: "ws-1",
+			RunID:       release.SessionID + "-loop",
+			ExecutionID: release.SessionID + "-exec",
 		})
 	}
 	return results, nil

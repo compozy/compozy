@@ -32,6 +32,7 @@ import {
   extractNodeWatchContext,
   plainWaitEventLabel,
   quarantineReasonCopy,
+  type NodeWatchContext,
   type QuarantineCauseGroup,
 } from "../../lib/loop-quarantine-recovery";
 import { LoopSection } from "../loop-section";
@@ -59,6 +60,13 @@ interface LoopQuarantineSheetProps {
   children?: ReactNode;
 }
 
+interface QuarantineFactTile {
+  key: string;
+  label: string;
+  value: string | number;
+  detail?: string;
+}
+
 function countGist(attempts: number, episodes: number): string {
   return [
     attempts > 0 ? `${attempts} ${attempts === 1 ? "attempt" : "attempts"}` : null,
@@ -66,6 +74,143 @@ function countGist(attempts: number, episodes: number): string {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+function requeueDetail(requeues: number): string {
+  if (requeues === 0) return "first time";
+  return `after ${requeues} ${requeues === 1 ? "retry" : "retries"}`;
+}
+
+function buildWatchFactTile(
+  watchContext: NodeWatchContext | null,
+  target: string
+): QuarantineFactTile | null {
+  if (watchContext?.amendedKind) {
+    return {
+      key: "watch",
+      label: "Updated wait",
+      value: plainWaitEventLabel(watchContext.amendedKind),
+      detail: watchContext.amendedFilter ?? watchContext.amendedKind,
+    };
+  }
+  if (watchContext?.savedKind) {
+    return {
+      key: "watch",
+      label: "Waiting for",
+      value: watchContext.savedKind,
+      detail: watchContext.savedFilter || undefined,
+    };
+  }
+  if (target) {
+    return { key: "target", label: "Target", value: target };
+  }
+  return null;
+}
+
+function buildQuarantineFactTiles(
+  node: LoopNodeLifecycle,
+  entry: LoopQuarantineEntry,
+  definition: LoopDefinition | undefined,
+  watchEvents: LoopWatchEventsState | null | undefined
+): QuarantineFactTile[] {
+  const isWatch = isWatchQuarantineReason(entry.reason);
+  const watchContext = isWatch ? extractNodeWatchContext(definition, node, watchEvents) : null;
+  const waitingSince = node.quarantinedAt ?? entry.quarantinedAt;
+  const tiles: QuarantineFactTile[] = [];
+
+  if (!entry.reason || entry.attemptCount > 0) {
+    tiles.push({
+      key: "tries",
+      label: "Tries",
+      value: entry.attemptCount,
+      detail: `across ${entry.episodes.length} ${entry.episodes.length === 1 ? "time" : "times"}`,
+    });
+  }
+  if (!entry.reason || entry.episodes.length > 0) {
+    tiles.push({
+      key: "held",
+      label: "Times held",
+      value: entry.episodes.length,
+      detail: requeueDetail(entry.requeues.length),
+    });
+  }
+  const watchTile = buildWatchFactTile(watchContext, entry.target);
+  if (watchTile) tiles.push(watchTile);
+  if (waitingSince) {
+    tiles.push({
+      key: "waiting",
+      label: "Waiting since",
+      value: formatRelativeTime(waitingSince),
+      detail: formatAbsoluteTime(waitingSince),
+    });
+  }
+  return tiles;
+}
+
+function QuarantineSingleNodeView({
+  node,
+  entry,
+  definition,
+  watchEvents,
+  isRequeuePending,
+  runEnded,
+  onAmendWatch,
+  onVerb,
+  children,
+}: {
+  node: LoopNodeLifecycle;
+  entry: LoopQuarantineEntry;
+  definition?: LoopDefinition;
+  watchEvents?: LoopWatchEventsState | null;
+  isRequeuePending?: boolean;
+  runEnded: boolean;
+  onAmendWatch?: (node: LoopNodeLifecycle) => void;
+  onVerb: (verb: LoopNodeVerb, node: LoopNodeLifecycle) => void;
+  children?: ReactNode;
+}) {
+  const showChain = entry.episodes.length > 0 || !entry.reason;
+
+  return (
+    <>
+      <QuarantineSheetHeader entry={entry} node={node} />
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="flex flex-col gap-5 px-5 py-4">
+          {entry.reason ? (
+            <Alert data-testid="loop-quarantine-upgrade-reason" variant="warning">
+              <ShieldAlert aria-hidden="true" />
+              <AlertTitle>What happened</AlertTitle>
+              <AlertDescription>
+                {quarantineReasonCopy(entry.reason, 1, node.label).whatHappened}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {entry.hint ? (
+            <Alert data-testid="loop-quarantine-hint" variant="neutral">
+              <Lightbulb aria-hidden="true" />
+              <AlertTitle>What to try</AlertTitle>
+              <AlertDescription>{entry.hint}</AlertDescription>
+            </Alert>
+          ) : null}
+          <QuarantineFacts
+            definition={definition}
+            entry={entry}
+            node={node}
+            watchEvents={watchEvents}
+          />
+          {showChain ? <QuarantineChainSection entry={entry} /> : null}
+        </div>
+      </ScrollArea>
+      <QuarantineSheetFooter
+        entry={entry}
+        isRequeuePending={isRequeuePending}
+        node={node}
+        onAmendWatch={onAmendWatch}
+        onVerb={onVerb}
+        runEnded={runEnded}
+      />
+      {children}
+    </>
+  );
 }
 
 /**
@@ -111,47 +256,18 @@ export function LoopQuarantineSheet({
             {children}
           </>
         ) : node && entry ? (
-          <>
-            <QuarantineSheetHeader entry={entry} node={node} />
-            <ScrollArea className="min-h-0 flex-1">
-              <div className="flex flex-col gap-5 px-5 py-4">
-                {entry.reason ? (
-                  <Alert data-testid="loop-quarantine-upgrade-reason" variant="warning">
-                    <ShieldAlert aria-hidden="true" />
-                    <AlertTitle>What happened</AlertTitle>
-                    <AlertDescription>
-                      {quarantineReasonCopy(entry.reason, 1, node.label).whatHappened}
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
-                {entry.hint ? (
-                  <Alert data-testid="loop-quarantine-hint" variant="neutral">
-                    <Lightbulb aria-hidden="true" />
-                    <AlertTitle>What to try</AlertTitle>
-                    <AlertDescription>{entry.hint}</AlertDescription>
-                  </Alert>
-                ) : null}
-                <QuarantineFacts
-                  definition={definition}
-                  entry={entry}
-                  node={node}
-                  watchEvents={watchEvents}
-                />
-                {entry.episodes.length > 0 || !entry.reason ? (
-                  <QuarantineChainSection entry={entry} />
-                ) : null}
-              </div>
-            </ScrollArea>
-            <QuarantineSheetFooter
-              entry={entry}
-              isRequeuePending={isRequeuePending}
-              node={node}
-              onAmendWatch={onAmendWatch}
-              onVerb={onVerb}
-              runEnded={runEnded}
-            />
+          <QuarantineSingleNodeView
+            definition={definition}
+            entry={entry}
+            isRequeuePending={isRequeuePending}
+            node={node}
+            onAmendWatch={onAmendWatch}
+            onVerb={onVerb}
+            runEnded={runEnded}
+            watchEvents={watchEvents}
+          >
             {children}
-          </>
+          </QuarantineSingleNodeView>
         ) : (
           <QuarantineSheetEmpty node={node} />
         )}
@@ -204,51 +320,14 @@ function QuarantineFacts({
   definition?: LoopDefinition;
   watchEvents?: LoopWatchEventsState | null;
 }) {
-  const isWatch = isWatchQuarantineReason(entry.reason);
-  const watchContext = isWatch ? extractNodeWatchContext(definition, node, watchEvents) : null;
-  const waitingSince = node.quarantinedAt ?? entry.quarantinedAt;
+  const tiles = buildQuarantineFactTiles(node, entry, definition, watchEvents);
 
   return (
     <LoopSection data-testid="loop-quarantine-facts" icon={<Info />} title="At a glance">
       <div className="grid grid-cols-2 gap-2">
-        {!entry.reason || entry.attemptCount > 0 ? (
-          <MetadataTile
-            label="Tries"
-            value={entry.attemptCount}
-            detail={`across ${entry.episodes.length} ${
-              entry.episodes.length === 1 ? "time" : "times"
-            }`}
-          />
-        ) : null}
-        {!entry.reason || entry.episodes.length > 0 ? (
-          <MetadataTile
-            label="Times held"
-            value={entry.episodes.length}
-            detail={requeueDetail(entry.requeues.length)}
-          />
-        ) : null}
-        {watchContext?.amendedKind ? (
-          <MetadataTile
-            label="Updated wait"
-            value={plainWaitEventLabel(watchContext.amendedKind)}
-            detail={watchContext.amendedFilter ?? watchContext.amendedKind}
-          />
-        ) : watchContext?.savedKind ? (
-          <MetadataTile
-            label="Waiting for"
-            value={watchContext.savedKind}
-            detail={watchContext.savedFilter || undefined}
-          />
-        ) : entry.target ? (
-          <MetadataTile label="Target" value={entry.target} />
-        ) : null}
-        {waitingSince ? (
-          <MetadataTile
-            label="Waiting since"
-            value={formatRelativeTime(waitingSince)}
-            detail={formatAbsoluteTime(waitingSince)}
-          />
-        ) : null}
+        {tiles.map(tile => (
+          <MetadataTile detail={tile.detail} key={tile.key} label={tile.label} value={tile.value} />
+        ))}
       </div>
       {entry.inputRef ? (
         <div className="mt-2 rounded-md bg-sunken px-3 py-2.5">
@@ -258,11 +337,6 @@ function QuarantineFacts({
       ) : null}
     </LoopSection>
   );
-}
-
-function requeueDetail(requeues: number): string {
-  if (requeues === 0) return "first time";
-  return `after ${requeues} ${requeues === 1 ? "retry" : "retries"}`;
 }
 
 function QuarantineChainSection({ entry }: { entry: LoopQuarantineEntry }) {

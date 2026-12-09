@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,7 +206,9 @@ func TestSchedulerCommandsMapRequests(t *testing.T) {
 			t.Fatalf("scheduler resume output = %#v, want paused=false", output)
 		}
 		if _, _, backlogErr := executeRootCommand(t, deps, "scheduler", "backlog"); backlogErr == nil {
-			t.Fatal("scheduler backlog error = nil, want unknown command error")
+			t.Fatal("scheduler backlog error = nil, want retirement error")
+		} else if !strings.Contains(backlogErr.Error(), "compozy loop executions --status queued") {
+			t.Fatalf("scheduler backlog error = %v, want replacement command", backlogErr)
 		}
 	})
 }

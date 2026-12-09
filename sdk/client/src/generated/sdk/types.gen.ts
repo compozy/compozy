@@ -27171,16 +27171,7 @@ export type GetRoleResponse = GetRoleResponses[keyof GetRoleResponses];
 export type GetSchedulerData = {
   body?: never;
   path?: never;
-  query?: {
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
+  query?: never;
   url: "/api/scheduler";
 };
 
@@ -27216,12 +27207,7 @@ export type DrainSchedulerData = {
    */
   body?: SchedulerDrainRequest;
   path?: never;
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
+  query?: never;
   url: "/api/scheduler/drain";
 };
 
@@ -27265,12 +27251,7 @@ export type PauseSchedulerData = {
    */
   body?: SchedulerPauseRequest;
   path?: never;
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
+  query?: never;
   url: "/api/scheduler/pause";
 };
 
@@ -27310,12 +27291,7 @@ export type ResumeSchedulerData = {
    */
   body?: SchedulerResumeRequest;
   path?: never;
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
+  query?: never;
   url: "/api/scheduler/resume";
 };
 

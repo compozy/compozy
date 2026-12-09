@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useProfileReadScope } from "@/systems/profiles";
 
@@ -7,6 +7,7 @@ import type { HomeScope } from "../lib/home-scope";
 import {
   homeOutcomesWindowStart,
   homeTodayStart,
+  msUntilNextLocalMidnight,
   projectFinishedToday,
   projectLoopExecutionOutcomes,
 } from "../lib/home-summaries";
@@ -28,10 +29,22 @@ export interface HomeSummariesModel {
   finishedToday: HomeFinishedTodayModel;
 }
 
+function resolveOutcomesStatus(
+  hasData: boolean,
+  isError: boolean,
+  isLoading: boolean,
+  enabled: boolean
+): HomeSurfaceStatus {
+  if (hasData) return "ready";
+  if (isError) return "error";
+  return isLoading || !enabled ? "loading" : "ready";
+}
+
 /**
  * Reads `GET /api/loop-executions/summary` (14-day outcomes + today's Loop steps)
  * and `GET /api/sessions/finished-summary` (today's finished sessions) within the
- * active workspace and profile scope.
+ * active workspace and profile scope. Automatically rolls day-scoped filters and
+ * query keys across local midnight.
  */
 export function useHomeSummaries(
   scope: HomeScope,
@@ -39,7 +52,13 @@ export function useHomeSummaries(
   overviewToday?: HomeOverview["today"]
 ): HomeSummariesModel {
   const { params: profileScope } = useProfileReadScope();
-  const [now] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setNow(new Date()), msUntilNextLocalMidnight(now));
+    return () => window.clearTimeout(timer);
+  }, [now]);
+
   const outcomesSince = homeOutcomesWindowStart(now);
   const todaySince = homeTodayStart(now);
 
@@ -56,14 +75,12 @@ export function useHomeSummaries(
     )
   );
 
-  const outcomesStatus: HomeSurfaceStatus =
-    loopSummaryQuery.data !== undefined
-      ? "ready"
-      : loopSummaryQuery.isError
-        ? "error"
-        : loopSummaryQuery.isLoading || !enabled
-          ? "loading"
-          : "ready";
+  const outcomesStatus = resolveOutcomesStatus(
+    loopSummaryQuery.data !== undefined,
+    loopSummaryQuery.isError,
+    loopSummaryQuery.isLoading,
+    enabled
+  );
 
   const outcomes = projectLoopExecutionOutcomes(loopSummaryQuery.data, now);
   const finishedToday = projectFinishedToday({

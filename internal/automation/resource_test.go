@@ -1283,43 +1283,54 @@ func TestAutomationResourceSyncManagedDefinitionsPublishesAndPrunesSourceRecords
 func TestAutomationResourceSyncManagedDefinitionsPreservesRetiredTaskJobInert(t *testing.T) {
 	t.Parallel()
 
-	h := newManagerResourceHarness(t)
-	manager := h.newResourceManager(t)
+	for _, source := range []JobSource{JobSourceConfig, JobSourcePackage} {
+		t.Run("Should preserve retired task job inert for "+string(source), func(t *testing.T) {
+			t.Parallel()
 
-	job := testJob(AutomationScopeWorkspace, "task-backed-resource-job", "ws-1")
-	job.AgentName = ""
-	job.Prompt = ""
-	job.Retry = RetryConfig{Strategy: RetryStrategyNone}
-	job.Task = &JobTaskConfig{
-		Title:       "Run task-backed automation",
-		Description: "Exercise retired task target preservation in managed resource sync",
-	}
+			h := newManagerResourceHarness(t)
+			manager := h.newResourceManager(t)
 
-	if _, err := manager.SyncManagedDefinitions(h.ctx, JobSourceConfig, []Job{job}, nil); err != nil {
-		t.Fatalf("SyncManagedDefinitions(first) error = %v", err)
-	}
-	configActor := manager.resourceActorForSource(JobSourceConfig)
-	firstRecord, err := h.jobStore.Get(h.ctx, configActor, job.ID)
-	if err != nil {
-		t.Fatalf("jobStore.Get(first) error = %v", err)
-	}
-	if !firstRecord.Spec.RetiredTarget || firstRecord.Spec.TargetKind != TargetKindRetired || firstRecord.Spec.Enabled {
-		t.Fatalf("retired job resource = %#v, want RetiredTarget=true TargetKind=retired_target Enabled=false", firstRecord.Spec)
-	}
+			job := testJob(AutomationScopeWorkspace, "task-backed-resource-job", "ws-1")
+			job.AgentName = ""
+			job.Prompt = ""
+			job.Retry = RetryConfig{Strategy: RetryStrategyNone}
+			job.Task = &JobTaskConfig{
+				Title:       "Run task-backed automation",
+				Description: "Exercise retired task target preservation in managed resource sync",
+			}
 
-	stats, err := manager.SyncManagedDefinitions(h.ctx, JobSourceConfig, []Job{job}, nil)
-	if err != nil {
-		t.Fatalf("SyncManagedDefinitions(second) error = %v", err)
-	}
-	if stats.JobsSynced != 1 || stats.JobsRemoved != 0 || stats.TriggersSynced != 0 || stats.TriggersRemoved != 0 {
-		t.Fatalf("second sync stats = %#v", stats)
-	}
-	secondRecord, err := h.jobStore.Get(h.ctx, configActor, job.ID)
-	if err != nil {
-		t.Fatalf("jobStore.Get(second) error = %v", err)
-	}
-	if secondRecord.Version != firstRecord.Version {
-		t.Fatalf("unchanged retired task job version = %d, want %d", secondRecord.Version, firstRecord.Version)
+			if _, err := manager.SyncManagedDefinitions(h.ctx, source, []Job{job}, nil); err != nil {
+				t.Fatalf("SyncManagedDefinitions(first) error = %v", err)
+			}
+			managedActor := manager.resourceActorForSource(source)
+			firstRecord, err := h.jobStore.Get(h.ctx, managedActor, job.ID)
+			if err != nil {
+				t.Fatalf("jobStore.Get(first) error = %v", err)
+			}
+			if !firstRecord.Spec.RetiredTarget ||
+				firstRecord.Spec.TargetKind != TargetKindRetired ||
+				firstRecord.Spec.Enabled {
+				t.Fatalf(
+					"retired job resource = %#v, want RetiredTarget=true TargetKind=retired_target Enabled=false",
+					firstRecord.Spec,
+				)
+			}
+
+			stats, err := manager.SyncManagedDefinitions(h.ctx, source, []Job{job}, nil)
+			if err != nil {
+				t.Fatalf("SyncManagedDefinitions(second) error = %v", err)
+			}
+			if stats.JobsSynced != 1 || stats.JobsRemoved != 0 || stats.TriggersSynced != 0 || stats.TriggersRemoved != 0 {
+				t.Fatalf("second sync stats = %#v", stats)
+			}
+			secondRecord, err := h.jobStore.Get(h.ctx, managedActor, job.ID)
+			if err != nil {
+				t.Fatalf("jobStore.Get(second) error = %v", err)
+			}
+			if secondRecord.Version != firstRecord.Version {
+				t.Fatalf("unchanged retired task job version = %d, want %d", secondRecord.Version, firstRecord.Version)
+			}
+		})
 	}
 }
 

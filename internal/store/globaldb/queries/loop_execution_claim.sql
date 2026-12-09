@@ -34,7 +34,27 @@ SELECT EXISTS (
       AND lr.historical = 0
       AND (
           (e.kind = 'coordinator' AND lr.status IN ('running', 'watching'))
-          OR (e.kind IN ('worker', 'goal_segment') AND lr.status = 'running')
+          OR (
+              e.kind IN ('worker', 'goal_segment')
+              AND lr.status = 'running'
+              AND NOT EXISTS (
+                  SELECT 1 FROM loop_node_controls AS lnc
+                  WHERE lnc.loop_run_id = e.loop_run_id
+                    AND lnc.node_id = e.node_id
+                    AND (
+                        lnc.paused = 1
+                        OR lnc.quarantined = 1
+                        OR COALESCE(lnc.cancel_state, '') <> ''
+                    )
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM loop_node_lane_pauses AS lnlp
+                  WHERE lnlp.loop_run_id = e.loop_run_id
+                    AND lnlp.generation = e.generation
+                    AND lnlp.node_id = e.node_id
+                    AND lnlp.item_index = e.item_index
+              )
+          )
       )
 );
 

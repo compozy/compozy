@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -4882,13 +4883,13 @@ func TestDaemonNativeTools(t *testing.T) {
 			toolspkg.Scope{Operator: true},
 			toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDToolSearch,
-				Input:  json.RawMessage(`{"query":"child"}`),
+				Input:  json.RawMessage(`{"query":"execution"}`),
 			},
 		)
 		if err != nil {
 			t.Fatalf("Registry.Call(tool_search) error = %v", err)
 		}
-		requireNativeStructuredContains(t, searchResult, []byte(`"compozy__task_child_create"`))
+		requireNativeStructuredContains(t, searchResult, []byte(`"compozy__loop_executions"`))
 
 		infoResult, err := registry.Call(
 			t.Context(),
@@ -17256,13 +17257,26 @@ func TestNativeCorrectedOutputSchemas(t *testing.T) {
 				listLoopRunsFn: func(context.Context, string, core.LoopRunListQuery) (contract.LoopRunsResponse, error) {
 					return loopRuns, nil
 				},
-				getLoopRunFn: func(context.Context, string, string) (contract.LoopRunResponse, error) {
+				getLoopRunFn: func(
+					context.Context,
+					string,
+					string,
+					actorpkg.ReadScope,
+				) (contract.LoopRunResponse, error) {
 					return loopStatus, nil
 				},
 				listLoopRequestsFn: func(context.Context, string, core.LoopRequestListQuery) (contract.LoopRequestsResponse, error) {
 					return loopRequests, nil
 				},
-				getLoopRequestFn: func(context.Context, string, string, int, string, int) (contract.LoopRequestPayload, error) {
+				getLoopRequestFn: func(
+					context.Context,
+					string,
+					string,
+					int,
+					string,
+					int,
+					actorpkg.ReadScope,
+				) (contract.LoopRequestPayload, error) {
 					return request, nil
 				},
 			}

@@ -1,9 +1,13 @@
 package loop_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,17 +56,87 @@ func (s *bulkQuarantineFakeStore) ListQuarantinedNodesByReason(
 	query loop.QuarantinedNodeQuery,
 ) ([]loop.QuarantinedNodeCandidate, error) {
 	s.lastQuery = new(query)
+	sorted := append([]loop.QuarantinedNodeCandidate(nil), s.candidates...)
+	slices.SortFunc(sorted, func(a, b loop.QuarantinedNodeCandidate) int {
+		if d := cmp.Compare(string(a.WorkspaceID), string(b.WorkspaceID)); d != 0 {
+			return d
+		}
+		if d := cmp.Compare(string(a.RunID), string(b.RunID)); d != 0 {
+			return d
+		}
+		return cmp.Compare(string(a.NodeID), string(b.NodeID))
+	})
 	var out []loop.QuarantinedNodeCandidate
-	for _, c := range s.candidates {
+	for _, c := range sorted {
 		if !query.ReadScope.Matches(c.ProfileID) {
+			continue
+		}
+		if !query.AllWorkspaces && c.WorkspaceID != query.WorkspaceID {
+			continue
+		}
+		if query.RunID != "" && c.RunID != query.RunID {
 			continue
 		}
 		if c.Reason != query.Reason {
 			continue
 		}
+		if query.HasCursor && !candidateAfterCursor(c, query) {
+			continue
+		}
 		out = append(out, c)
+		if query.Limit > 0 && len(out) >= query.Limit {
+			break
+		}
 	}
 	return out, nil
+}
+
+func candidateAfterCursor(c loop.QuarantinedNodeCandidate, q loop.QuarantinedNodeQuery) bool {
+	if c.WorkspaceID != q.AfterWorkspaceID {
+		return c.WorkspaceID > q.AfterWorkspaceID
+	}
+	if c.RunID != q.AfterRunID {
+		return c.RunID > q.AfterRunID
+	}
+	return c.NodeID > q.AfterNodeID
+}
+
+func (s *bulkQuarantineFakeStore) RequestNodeCancellation(
+	ctx context.Context,
+	mutation loop.CancellationMutation,
+) (loop.CancellationResult, error) {
+	if mutation.ExpectedRevision != nil || strings.TrimSpace(mutation.ExpectedQuarantineReason) != "" {
+		key := string(mutation.WorkspaceID) + "/" + string(mutation.RunID)
+		controls := s.controls[key]
+		for idx, c := range controls {
+			if c.NodeID != mutation.NodeID {
+				continue
+			}
+			if !c.Quarantined {
+				return loop.CancellationResult{}, loop.ErrNodeNotQuarantined
+			}
+			if c.CancelState != "" {
+				return loop.CancellationResult{}, loop.ErrNodeBusy
+			}
+			if mutation.ExpectedRevision != nil && c.Revision != *mutation.ExpectedRevision {
+				return loop.CancellationResult{}, loop.ErrNodeBusy
+			}
+			if expectedReason := strings.TrimSpace(mutation.ExpectedQuarantineReason); expectedReason != "" {
+				entry, err := loop.DecodeQuarantineEntry(c.QuarantineEntry)
+				if err != nil || strings.TrimSpace(entry.Reason) != expectedReason {
+					return loop.CancellationResult{}, loop.ErrNodeBusy
+				}
+			}
+			c.Quarantined = false
+			c.CancelState = loop.CancelStateCanceled
+			c.Revision++
+			controls[idx] = c
+			s.controls[key] = controls
+			return loop.CancellationResult{Applied: true}, nil
+		}
+		return loop.CancellationResult{}, loop.ErrNodeNotQuarantined
+	}
+	return s.fakeLoopStore.RequestNodeCancellation(ctx, mutation)
 }
 
 func (s *bulkQuarantineFakeStore) RequeueNode(
@@ -269,11 +343,11 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		store.candidates = []loop.QuarantinedNodeCandidate{
 			{
 				WorkspaceID: "ws-1", ProfileID: "profile-a", RunID: "run-bulk", NodeID: "watch_a",
-				Reason: loop.QuarantineReasonRetiredWatchEvent, Revision: 1, QuarantineEntry: unamended,
+				ItemIndex: 2, Reason: loop.QuarantineReasonRetiredWatchEvent, Revision: 1, QuarantineEntry: unamended,
 			},
 			{
 				WorkspaceID: "ws-1", ProfileID: "profile-a", RunID: "run-bulk", NodeID: "watch_b",
-				Reason: loop.QuarantineReasonRetiredWatchEvent, Revision: 2, QuarantineEntry: amended,
+				ItemIndex: 4, Reason: loop.QuarantineReasonRetiredWatchEvent, Revision: 2, QuarantineEntry: amended,
 			},
 		}
 
@@ -294,11 +368,12 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 			t.Fatalf("RequeueQuarantinedByReason() = %#v, want 1 succeeded / 1 skipped / 0 failed", requeueRes)
 		}
 		if requeueRes.Items[0].Outcome != loop.BulkNodeOutcomeSkipped ||
-			requeueRes.Items[0].Code != string(loop.ReasonCodeNodeAmendRequired) {
-			t.Fatalf("item[0] = %#v, want skipped node_amend_required", requeueRes.Items[0])
+			requeueRes.Items[0].Code != string(loop.ReasonCodeNodeAmendRequired) ||
+			requeueRes.Items[0].ItemIndex != 2 {
+			t.Fatalf("item[0] = %#v, want skipped node_amend_required item_index=2", requeueRes.Items[0])
 		}
-		if requeueRes.Items[1].Outcome != loop.BulkNodeOutcomeRequeued {
-			t.Fatalf("item[1] = %#v, want requeued", requeueRes.Items[1])
+		if requeueRes.Items[1].Outcome != loop.BulkNodeOutcomeRequeued || requeueRes.Items[1].ItemIndex != 4 {
+			t.Fatalf("item[1] = %#v, want requeued item_index=4", requeueRes.Items[1])
 		}
 
 		// Bulk amend updates watch_a and isolates watch_b (no longer quarantined -> node_not_quarantined).
@@ -320,7 +395,28 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 			t.Fatalf("amend items = %#v, want amended + node_not_quarantined", amendRes.Items)
 		}
 
-		// Bulk cancel cancels remaining candidates under profile-a scope.
+		// Bulk cancel with stale candidate snapshot rejects watch_a (revision 1 != 2 -> node_busy)
+		// and skips watch_b (no longer quarantined -> node_not_quarantined).
+		staleCancelRes, err := svc.CancelQuarantinedByReason(t.Context(), loop.BulkNodeReasonInput{
+			WorkspaceID:      "ws-1",
+			QuarantineReason: loop.QuarantineReasonRetiredWatchEvent,
+			Reason:           "retire obsolete",
+			Actor:            actorA,
+		})
+		if err != nil {
+			t.Fatalf("CancelQuarantinedByReason(stale) error = %v", err)
+		}
+		if staleCancelRes.Succeeded != 0 || staleCancelRes.Skipped != 1 || staleCancelRes.Failed != 1 {
+			t.Fatalf("CancelQuarantinedByReason(stale) = %#v, want 0/1/1", staleCancelRes)
+		}
+		if staleCancelRes.Items[0].Code != string(loop.ReasonCodeNodeBusy) ||
+			staleCancelRes.Items[1].Code != string(loop.ReasonCodeNodeNotQuarantined) {
+			t.Fatalf("stale cancel items = %#v, want node_busy + node_not_quarantined", staleCancelRes.Items)
+		}
+
+		// Refresh candidate revision to match watch_a's post-amend revision 2 -> cancel succeeds.
+		store.candidates[0].Revision = 2
+		store.candidates = store.candidates[:1]
 		cancelRes, err := svc.CancelQuarantinedByReason(t.Context(), loop.BulkNodeReasonInput{
 			WorkspaceID:      "ws-1",
 			QuarantineReason: loop.QuarantineReasonRetiredWatchEvent,
@@ -330,8 +426,85 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CancelQuarantinedByReason() error = %v", err)
 		}
-		if cancelRes.Succeeded != 2 || cancelRes.Failed != 0 {
-			t.Fatalf("CancelQuarantinedByReason() = %#v, want 2 canceled", cancelRes)
+		if cancelRes.Succeeded != 1 || cancelRes.Failed != 0 || cancelRes.Items[0].ItemIndex != 2 {
+			t.Fatalf("CancelQuarantinedByReason() = %#v, want 1 canceled with item_index=2", cancelRes)
+		}
+	})
+
+	t.Run("Should cursor-paginate beyond 200 quarantined nodes and preserve item_index", func(t *testing.T) {
+		t.Parallel()
+
+		def := watchDefinitionWithTwoNodes(t)
+		resolved := compileDefinition(t, def)
+		snapshot, digest, err := loop.BuildExecutedDefinitionSnapshot(resolved, loop.EffectiveConfig{})
+		if err != nil {
+			t.Fatalf("BuildExecutedDefinitionSnapshot() error = %v", err)
+		}
+		store := newBulkQuarantineFakeStore()
+		const totalRuns = 235
+		for i := range totalRuns {
+			runID := loop.RunID(fmt.Sprintf("run-%03d", i))
+			run := loop.Run{
+				ID: runID, ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Metadata.Name,
+				Status: loop.StatusRunning, Generation: 1, DefinitionDigest: digest, DefinitionSnapshot: snapshot,
+			}
+			store.seedWithSnapshot(run)
+			entryRaw, encodeErr := loop.EncodeQuarantineEntry(loop.QuarantineEntry{
+				NodeID: "watch_a",
+				Reason: loop.QuarantineReasonRetiredWatchEvent,
+				Episodes: []loop.QuarantineEpisode{{
+					Generation:    1,
+					QuarantinedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC),
+					Attempts:      []loop.NodeAttempt{{NodeID: "watch_a", ItemIndex: i % 7, Attempt: 1}},
+				}},
+			})
+			if encodeErr != nil {
+				t.Fatalf("EncodeQuarantineEntry(%d) error = %v", i, encodeErr)
+			}
+			store.controls["ws-1/"+string(runID)] = []loop.NodeControl{{
+				WorkspaceID: "ws-1", LoopRunID: runID, NodeID: "watch_a",
+				Quarantined: true, Revision: 1, QuarantineEntry: entryRaw,
+			}}
+			store.candidates = append(store.candidates, loop.QuarantinedNodeCandidate{
+				WorkspaceID: "ws-1", ProfileID: "profile-a", RunID: runID, NodeID: "watch_a",
+				Reason: loop.QuarantineReasonRetiredWatchEvent, Revision: 1, QuarantineEntry: entryRaw,
+			})
+		}
+
+		svc := newTestServiceWithOptions(t, store, def).(loop.NodeLifecycleService)
+		actorA := humanActorForProfile(t, "profile-a")
+
+		// Explicit limit caps processing.
+		limited, err := svc.CancelQuarantinedByReason(t.Context(), loop.BulkNodeReasonInput{
+			WorkspaceID:      "ws-1",
+			QuarantineReason: loop.QuarantineReasonRetiredWatchEvent,
+			Reason:           "limited batch",
+			Limit:            12,
+			Actor:            actorA,
+		})
+		if err != nil {
+			t.Fatalf("CancelQuarantinedByReason(limit=12) error = %v", err)
+		}
+		if len(limited.Items) != 12 || limited.Succeeded != 12 {
+			t.Fatalf("limited result = %d items / %d succeeded, want 12/12", len(limited.Items), limited.Succeeded)
+		}
+		if limited.Items[3].ItemIndex != 3 {
+			t.Fatalf("limited.Items[3].ItemIndex = %d, want 3 from quarantine entry fallback", limited.Items[3].ItemIndex)
+		}
+
+		// Zero limit cursor-paginates all 235 candidates (12 already canceled -> skipped, 223 canceled).
+		full, err := svc.CancelQuarantinedByReason(t.Context(), loop.BulkNodeReasonInput{
+			WorkspaceID:      "ws-1",
+			QuarantineReason: loop.QuarantineReasonRetiredWatchEvent,
+			Reason:           "full sweep",
+			Actor:            actorA,
+		})
+		if err != nil {
+			t.Fatalf("CancelQuarantinedByReason(all) error = %v", err)
+		}
+		if len(full.Items) != totalRuns || full.Succeeded != totalRuns-12 || full.Skipped != 12 || full.Failed != 0 {
+			t.Fatalf("full result = %d items (%d/%d/%d), want %d (%d/12/0)",
+				len(full.Items), full.Succeeded, full.Skipped, full.Failed, totalRuns, totalRuns-12)
 		}
 	})
 }

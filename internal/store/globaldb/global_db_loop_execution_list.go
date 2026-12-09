@@ -38,7 +38,7 @@ func (g *LoopExecutionRepo) SummarizeLoopExecutions(
 	}
 	// #nosec G202 -- predicates are fixed templates with bound placeholders only.
 	sqlQuery := `SELECT
-		SUBSTR(e.ended_at, 1, 10) AS day,
+		CAST(date(e.ended_at, 'localtime') AS TEXT) AS day,
 		SUM(CASE WHEN NOT EXISTS (
 			SELECT 1 FROM loop_executions AS succ WHERE succ.previous_execution_id = e.id
 		) AND e.status = 'completed' THEN 1 ELSE 0 END) AS finished_count,
@@ -53,8 +53,8 @@ func (g *LoopExecutionRepo) SummarizeLoopExecutions(
 		) THEN 1 ELSE 0 END) AS replaced_count
 		FROM loop_executions AS e
 		WHERE ` + strings.Join(where, " AND ") + `
-		GROUP BY day
-		ORDER BY day ASC`
+		GROUP BY date(e.ended_at, 'localtime')
+		ORDER BY 1 ASC`
 	rows, err := g.queryRead(ctx, sqlQuery, args...)
 	if err != nil {
 		return execution.Summary{}, fmt.Errorf("store: summarize loop executions: %w", err)

@@ -761,14 +761,14 @@ describe("loop requests + time travel (request construction + error mapping)", (
       executions: [],
       page: { has_more: false, limit: 50, next_cursor: "", total: 0 },
     });
-    await listLoopExecutions(WS, "run_1", { node_id: "review", generation: 1, item_index: 0 });
+    await listLoopExecutions(WS, "run_1", { node_id: "review", status: "completed", limit: 25 });
     await expectFetchRequest({
-      path: "/api/workspaces/ws_1/loop-runs/run_1/executions?profile=default&node_id=review&generation=1&item_index=0",
+      path: "/api/workspaces/ws_1/loop-runs/run_1/executions?node_id=review&status=completed&limit=25&profile=default",
       method: "GET",
     });
 
     mockJsonResponse({ id: "exec_1", status: "completed" });
-    await getLoopExecution(WS, "run_1", "exec_1");
+    await getLoopExecution({ workspaceId: WS, runId: "run_1", executionId: "exec_1" });
     await expectFetchRequest({
       path: "/api/workspaces/ws_1/loop-runs/run_1/executions/exec_1?profile=default",
       method: "GET",
@@ -782,9 +782,12 @@ describe("loop requests + time travel (request construction + error mapping)", (
       eof: true,
       data_base64: "aGVsbG8=",
     });
-    await readLoopExecutionResult(WS, "run_1", "exec_1", { offset: 0, limit: 65536 });
+    await readLoopExecutionResult(
+      { workspaceId: WS, runId: "run_1", executionId: "exec_1" },
+      { offset: 0, limit: 65536 }
+    );
     await expectFetchRequest({
-      path: "/api/workspaces/ws_1/loop-runs/run_1/executions/exec_1/result?profile=default&offset=0&limit=65536",
+      path: "/api/workspaces/ws_1/loop-runs/run_1/executions/exec_1/result?offset=0&limit=65536&profile=default",
       method: "GET",
       callIndex: 2,
     });

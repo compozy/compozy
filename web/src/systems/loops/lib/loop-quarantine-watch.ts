@@ -1,6 +1,6 @@
 import { LOOP_WATCH_EVENT_KINDS } from "@/generated/loop-enums";
 
-import type { LoopDefinition, LoopWatchEventsState } from "../types";
+import type { LoopDefinition, LoopWatchEventSubscription, LoopWatchEventsState } from "../types";
 import type { LoopNodeLifecycle } from "./loop-node-lifecycle";
 
 export interface WaitEventOption {
@@ -129,6 +129,30 @@ function str(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function filterContainsTarget(filter: string | undefined, target: string): boolean {
+  return (filter ?? "").includes(target);
+}
+
+function findMatchingWatchSubscription(
+  subscriptions: readonly LoopWatchEventSubscription[],
+  reason: string,
+  target: string
+): LoopWatchEventSubscription | undefined {
+  if (reason === "retired_watch_event" && target !== "") {
+    const exactKind = subscriptions.find(sub => sub.kind === target);
+    if (exactKind) return exactKind;
+  }
+  if (reason === "retired_watch_field" && target !== "") {
+    const exactField = subscriptions.find(sub => filterContainsTarget(sub.filter, target));
+    if (exactField) return exactField;
+  }
+  return (
+    subscriptions.find(
+      sub => isRetiredWatchEvent(sub.kind) || findRetiredWatchField(sub.filter ?? "") !== null
+    ) ?? subscriptions[0]
+  );
+}
+
 /** Reads the authored watch/wait event kind and filter for one quarantined node. */
 export function extractNodeWatchContext(
   definition: LoopDefinition | undefined,
@@ -136,10 +160,17 @@ export function extractNodeWatchContext(
   watchEvents?: LoopWatchEventsState | null
 ): NodeWatchContext {
   const graphNode = definition?.graph.nodes.find(entry => entry.id === node.nodeId);
+  const rawGraphNode = asRecord(graphNode);
   const params = asRecord(graphNode?.params);
   let isWaitNode = false;
   let savedKind = "";
   let savedFilter = "";
+
+  const rawEvents = Array.isArray(params?.events)
+    ? params.events
+    : Array.isArray(rawGraphNode?.events)
+      ? rawGraphNode.events
+      : null;
 
   if (graphNode?.kind === "wait") {
     const eventSpec = asRecord(params?.event);
@@ -148,8 +179,8 @@ export function extractNodeWatchContext(
       savedKind = str(eventSpec.kind);
       savedFilter = str(eventSpec.filter);
     }
-  } else if (Array.isArray(params?.events)) {
-    const events = params.events
+  } else if (rawEvents) {
+    const events = rawEvents
       .map(asRecord)
       .filter((item): item is Record<string, unknown> => item !== null);
     const matching =
@@ -163,25 +194,27 @@ export function extractNodeWatchContext(
     }
   }
 
+  const reason = node.quarantineEntry?.reason ?? "";
+  const target = node.quarantineEntry?.target ?? "";
+  const canReadRunSubscriptions =
+    graphNode === undefined || graphNode.kind === "watch-events" || graphNode.kind === "wait";
   if (
-    savedKind === "" &&
-    watchEvents?.node_id === node.nodeId &&
+    canReadRunSubscriptions &&
+    (savedKind === "" || savedFilter === "") &&
+    watchEvents &&
     watchEvents.subscriptions.length > 0
   ) {
-    const sub = watchEvents.subscriptions[0];
-    savedKind = sub.kind;
-    savedFilter = sub.filter ?? "";
+    const sub = findMatchingWatchSubscription(watchEvents.subscriptions, reason, target);
+    if (sub) {
+      if (savedKind === "") savedKind = sub.kind;
+      if (savedFilter === "") savedFilter = sub.filter ?? "";
+    }
   }
 
-  const target = node.quarantineEntry?.target ?? "";
-  if (savedKind === "" && node.quarantineEntry?.reason === "retired_watch_event" && target !== "") {
+  if (savedKind === "" && reason === "retired_watch_event" && target !== "") {
     savedKind = target;
   }
-  if (
-    savedFilter === "" &&
-    node.quarantineEntry?.reason === "retired_watch_field" &&
-    target !== ""
-  ) {
+  if (savedFilter === "" && reason === "retired_watch_field" && target !== "") {
     savedFilter = target;
   }
 

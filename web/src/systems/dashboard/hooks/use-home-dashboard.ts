@@ -2,7 +2,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { ConnectionStatus } from "@compozy/ui";
 
 import type { AttentionNotificationScope } from "@/systems/notifications";
-import { useProfileReadScope } from "@/systems/profiles";
+import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import { useDaemonConnectionStatus } from "@/systems/status";
 import { DESTINATION_COPY, useActiveWorkspace } from "@/systems/workspace";
 
@@ -16,6 +16,7 @@ import type {
   HomeNeedsYouModel,
   HomeOutcomesModel,
   HomeOverview,
+  HomeOverviewFilter,
   HomeSurfaceStatus,
   HomeUsageWindow,
   HomeWorkingNowModel,
@@ -75,6 +76,85 @@ function surfaceStatus(isLoading: boolean, isError: boolean, hasData: boolean): 
   return isLoading ? "loading" : "ready";
 }
 
+function queryPresentation(
+  query: Pick<UseQueryResult, "isLoading" | "isError" | "data" | "error">,
+  scopeSettled: boolean
+) {
+  return {
+    status: surfaceStatus(
+      query.isLoading || !scopeSettled,
+      query.isError,
+      query.data !== undefined
+    ),
+    errorMessage: query.error instanceof Error ? query.error.message : null,
+  };
+}
+
+function buildOverviewFilter(
+  scope: HomeScope,
+  usageWindow: HomeUsageWindow,
+  destination: string,
+  profileScope: ProfileScopeParams
+): HomeOverviewFilter {
+  const base = {
+    ...scope.overview,
+    usageWindow,
+    receiptProfile: destination,
+  };
+  // Usage follows the active view: a scoped profile sees only its own
+  // figures, and the aggregate sees every owner labelled (US-013).
+  if ("all_profiles" in profileScope) {
+    return { ...base, allProfiles: true };
+  }
+  return { ...base, profile: profileScope.profile };
+}
+
+function computeHasNoWork(
+  overview: HomeOverview | undefined,
+  workingNow: HomeWorkingNowModel,
+  needsYou: HomeNeedsYouModel,
+  outcomesStatus: HomeSurfaceStatus,
+  outcomes: HomeOutcomesModel,
+  finishedToday: HomeFinishedTodayModel
+): boolean {
+  if (overview === undefined || !hasNoRecordedWork(overview)) return false;
+  if (workingNow.status !== "ready" || needsYou.status !== "ready" || outcomesStatus !== "ready") {
+    return false;
+  }
+  if (finishedToday.loading || !finishedToday.sessionsKnown || !finishedToday.loopsKnown) {
+    return false;
+  }
+  return (
+    workingNow.total === 0 &&
+    needsYou.total === 0 &&
+    !outcomes.hasData &&
+    finishedToday.sessions === 0 &&
+    finishedToday.loopSteps === 0 &&
+    finishedToday.failed === 0
+  );
+}
+
+function resolveActiveWorkspaceName(
+  scope: HomeScope,
+  activeWorkspaceName: string | undefined
+): string | null {
+  if (scope.dataScope.kind === "project") return activeWorkspaceName ?? null;
+  if (scope.dataScope.kind === "user") return DESTINATION_COPY.user;
+  return DESTINATION_COPY.allProjects;
+}
+
+function setUsageWindowPref(nextWindow: HomeUsageWindow): void {
+  homePrefsStore.trigger.usageWindowSelected({ usageWindow: nextWindow });
+}
+
+function setSystemOpenPref(open: boolean): void {
+  if (open) {
+    homePrefsStore.trigger.systemPanelOpened();
+    return;
+  }
+  homePrefsStore.trigger.systemPanelClosed();
+}
+
 // Stable argument for disabled queries while workspace scope is undetermined.
 const UNSETTLED_HOME_SCOPE: HomeScope = {
   dataScope: { kind: "all" },
@@ -96,22 +176,14 @@ export function useHomeDashboard({
   const resolvedScope = homeScopeForActiveWorkspace(dataScope);
   const scopeSettled = resolvedScope !== null;
   const scope = resolvedScope ?? UNSETTLED_HOME_SCOPE;
+  const liveReady = scopeSettled && liveEnabled;
   const workspaceNames = new Map(
     registeredWorkspaces.map(workspace => [workspace.id, workspace.name])
   );
 
   const overviewQuery = useQuery(
     homeOverviewOptions(
-      {
-        ...scope.overview,
-        usageWindow,
-        receiptProfile: destination,
-        // Usage follows the active view: a scoped profile sees only its own
-        // figures, and the aggregate sees every owner labelled (US-013).
-        ...("all_profiles" in profileScope
-          ? { allProfiles: true }
-          : { profile: profileScope.profile }),
-      },
+      buildOverviewFilter(scope, usageWindow, destination, profileScope),
       scopeSettled
     )
   );
@@ -127,23 +199,19 @@ export function useHomeDashboard({
   useHomeLive({
     workspaceId: scope.workspaceParam,
     scope: profileScope,
-    enabled: scopeSettled && liveEnabled,
+    enabled: liveReady,
   });
 
-  const workingNow = useHomeWorkingNow(scope, scopeSettled && liveEnabled, workspaceNames);
-  const needsYou = useHomeNeedsYou(scope, scopeSettled && liveEnabled, workspaceNames);
+  const workingNow = useHomeWorkingNow(scope, liveReady, workspaceNames);
+  const needsYou = useHomeNeedsYou(scope, liveReady, workspaceNames);
 
   const overviewPresentation = queryPresentation(overviewQuery, scopeSettled);
   const activityPresentation = queryPresentation(activityQuery, scopeSettled);
   const overview = overviewQuery.data;
 
-  const { outcomes, outcomesStatus, outcomesErrorMessage, finishedToday } = useHomeSummaries(
-    scope,
-    scopeSettled,
-    overview?.today
-  );
+  const summaries = useHomeSummaries(scope, scopeSettled, overview?.today);
   const agents = useHomeAgents();
-  const { system, loading: systemLoading } = useHomeSystem(
+  const systemState = useHomeSystem(
     overview?.system.hook_runs_today,
     overview?.system.hook_failures_today,
     overview?.system.retention_days
@@ -159,21 +227,14 @@ export function useHomeDashboard({
     scope: scopeSettled ? notificationScope : undefined,
   });
 
-  const hasNoWork =
-    overview !== undefined &&
-    hasNoRecordedWork(overview) &&
-    workingNow.status === "ready" &&
-    needsYou.status === "ready" &&
-    outcomesStatus === "ready" &&
-    !finishedToday.loading &&
-    finishedToday.sessionsKnown &&
-    finishedToday.loopsKnown &&
-    workingNow.total === 0 &&
-    needsYou.total === 0 &&
-    !outcomes.hasData &&
-    finishedToday.sessions === 0 &&
-    finishedToday.loopSteps === 0 &&
-    finishedToday.failed === 0;
+  const hasNoWork = computeHasNoWork(
+    overview,
+    workingNow,
+    needsYou,
+    summaries.outcomesStatus,
+    summaries.outcomes,
+    summaries.finishedToday
+  );
 
   return {
     scope,
@@ -182,51 +243,25 @@ export function useHomeDashboard({
     profileAggregate: aggregate,
     connectionStatus,
     usageWindow,
-    setUsageWindow: nextWindow =>
-      homePrefsStore.trigger.usageWindowSelected({ usageWindow: nextWindow }),
+    setUsageWindow: setUsageWindowPref,
     overview,
     overviewStatus: overviewPresentation.status,
     overviewErrorMessage: overviewPresentation.errorMessage,
     hasNoWork,
     needsYou,
-    outcomes,
-    outcomesStatus,
-    outcomesErrorMessage,
-    finishedToday,
+    outcomes: summaries.outcomes,
+    outcomesStatus: summaries.outcomesStatus,
+    outcomesErrorMessage: summaries.outcomesErrorMessage,
+    finishedToday: summaries.finishedToday,
     activity: activityQuery.data,
     activityStatus: activityPresentation.status,
     activityErrorMessage: activityPresentation.errorMessage,
-    activeWorkspaceName:
-      scope.dataScope.kind === "project"
-        ? (activeWorkspace?.name ?? null)
-        : scope.dataScope.kind === "user"
-          ? DESTINATION_COPY.user
-          : DESTINATION_COPY.allProjects,
+    activeWorkspaceName: resolveActiveWorkspaceName(scope, activeWorkspace?.name),
     workingNow,
     agents,
-    system,
-    systemLoading,
+    system: systemState.system,
+    systemLoading: systemState.loading,
     systemOpen,
-    setSystemOpen: open => {
-      if (open) {
-        homePrefsStore.trigger.systemPanelOpened();
-        return;
-      }
-      homePrefsStore.trigger.systemPanelClosed();
-    },
-  };
-}
-
-function queryPresentation(
-  query: Pick<UseQueryResult, "isLoading" | "isError" | "data" | "error">,
-  scopeSettled: boolean
-) {
-  return {
-    status: surfaceStatus(
-      query.isLoading || !scopeSettled,
-      query.isError,
-      query.data !== undefined
-    ),
-    errorMessage: query.error instanceof Error ? query.error.message : null,
+    setSystemOpen: setSystemOpenPref,
   };
 }

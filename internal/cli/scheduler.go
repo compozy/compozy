@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/retired"
 	"github.com/spf13/cobra"
 )
 
@@ -17,6 +18,7 @@ const (
 	schedulerPauseKey         = "pause"
 	schedulerResumeKey        = "resume"
 	schedulerDrainKey         = "drain"
+	schedulerBacklogKey       = "backlog"
 	schedulerPausedValue      = "Paused"
 	schedulerPausedByValue    = "Paused By"
 	schedulerPausedAtValue    = "Paused At"
@@ -45,6 +47,7 @@ func newSchedulerCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newSchedulerPauseCommand(deps))
 	cmd.AddCommand(newSchedulerResumeCommand(deps))
 	cmd.AddCommand(newSchedulerDrainCommand(deps))
+	cmd.AddCommand(newSchedulerBacklogCommand())
 	return cmd
 }
 
@@ -161,6 +164,21 @@ func newSchedulerDrainCommand(deps commandDeps) *cobra.Command {
 		),
 	)
 	return cmd
+}
+
+func newSchedulerBacklogCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:                schedulerBacklogKey,
+		Short:              "Retired in " + retired.RemovalVersion + " (use compozy loop executions --status queued)",
+		Hidden:             true,
+		DisableFlagParsing: true,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return retiredTaskCommandError(fmt.Sprintf(
+				`compozy scheduler backlog was removed in %s. Use "compozy loop executions --status queued" instead.`,
+				retired.RemovalVersion,
+			))
+		},
+	}
 }
 
 func schedulerStatusBundle(record SchedulerStatusRecord) outputBundle {

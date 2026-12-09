@@ -152,6 +152,84 @@ export function HooksSection({
   );
 }
 
+function HookRowMeta({ row }: { row: HookDisplayRow }) {
+  const matcherSummary = summarizeMatcher(row.matcher);
+  const { retirement } = row;
+  const retirementClass = retirement?.isSafetyHook
+    ? "max-w-[64ch] text-form-hint text-attn"
+    : "max-w-[64ch] text-form-hint text-muted-foreground";
+
+  return (
+    <ListingRow.Main className="flex flex-col gap-1">
+      <ListingRow.Title mono>{row.name}</ListingRow.Title>
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <Pill mono size="xs" tone="neutral">
+          {row.event}
+        </Pill>
+        <span className="font-mono text-mono-id text-muted-foreground">{row.mode}</span>
+        {matcherSummary ? (
+          <span
+            className="truncate font-mono text-mono-id text-subtle"
+            data-testid={`settings-page-hooks-row-${row.name}-matcher`}
+          >
+            {matcherSummary}
+          </span>
+        ) : null}
+        {row.commandLine ? (
+          <span className="truncate font-mono text-mono-id text-subtle">{row.commandLine}</span>
+        ) : null}
+      </span>
+      {retirement ? (
+        <span
+          className={retirementClass}
+          data-testid={`settings-page-hooks-row-${row.name}-retired`}
+        >
+          {retirement.note}
+        </span>
+      ) : null}
+    </ListingRow.Main>
+  );
+}
+
+function HookRowTrail({
+  row,
+  pending,
+  canMutate,
+  onToggle,
+}: {
+  row: HookDisplayRow;
+  pending: boolean;
+  canMutate: boolean;
+  onToggle: (entry: SettingsHookEntry, nextEnabled: boolean) => void;
+}) {
+  const { retirement, settingsEntry } = row;
+  if (retirement) {
+    return (
+      <Pill
+        data-testid={`settings-page-hooks-row-${row.name}-retired-badge`}
+        form="hollow"
+        size="xs"
+        tone={retirement.isSafetyHook ? "attn" : "neutral"}
+      >
+        {retirement.isSafetyHook ? "Safety hook retired" : "Retired"}
+      </Pill>
+    );
+  }
+  if (!settingsEntry) return null;
+  return (
+    <>
+      {pending ? <Spinner className="size-3 text-subtle" /> : null}
+      <Switch
+        aria-label={`Toggle hook ${row.name}`}
+        checked={row.enabled}
+        data-testid={`settings-page-hooks-row-${row.name}-toggle`}
+        disabled={pending || !canMutate}
+        onCheckedChange={checked => onToggle(settingsEntry, checked)}
+      />
+    </>
+  );
+}
+
 function HookRow({
   row,
   pending,
@@ -163,9 +241,6 @@ function HookRow({
   canMutate: boolean;
   onToggle: (entry: SettingsHookEntry, nextEnabled: boolean) => void;
 }) {
-  const matcherSummary = summarizeMatcher(row.matcher);
-  const { retirement, settingsEntry } = row;
-
   return (
     <ListingRow
       className="border-b-0 py-2.5"
@@ -175,60 +250,9 @@ function HookRow({
       <ListingRow.Icon>
         <Webhook className="size-3.5" />
       </ListingRow.Icon>
-      <ListingRow.Main className="flex flex-col gap-1">
-        <ListingRow.Title mono>{row.name}</ListingRow.Title>
-        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <Pill mono size="xs" tone="neutral">
-            {row.event}
-          </Pill>
-          <span className="font-mono text-mono-id text-muted-foreground">{row.mode}</span>
-          {matcherSummary ? (
-            <span
-              className="truncate font-mono text-mono-id text-subtle"
-              data-testid={`settings-page-hooks-row-${row.name}-matcher`}
-            >
-              {matcherSummary}
-            </span>
-          ) : null}
-          {row.commandLine ? (
-            <span className="truncate font-mono text-mono-id text-subtle">{row.commandLine}</span>
-          ) : null}
-        </span>
-        {retirement ? (
-          <span
-            className={
-              retirement.isSafetyHook
-                ? "max-w-[64ch] text-form-hint text-attn"
-                : "max-w-[64ch] text-form-hint text-muted-foreground"
-            }
-            data-testid={`settings-page-hooks-row-${row.name}-retired`}
-          >
-            {retirement.note}
-          </span>
-        ) : null}
-      </ListingRow.Main>
+      <HookRowMeta row={row} />
       <ListingRow.Trail className="justify-end gap-2">
-        {retirement ? (
-          <Pill
-            data-testid={`settings-page-hooks-row-${row.name}-retired-badge`}
-            form="hollow"
-            size="xs"
-            tone={retirement.isSafetyHook ? "attn" : "neutral"}
-          >
-            {retirement.isSafetyHook ? "Safety hook retired" : "Retired"}
-          </Pill>
-        ) : settingsEntry ? (
-          <>
-            {pending ? <Spinner className="size-3 text-subtle" /> : null}
-            <Switch
-              data-testid={`settings-page-hooks-row-${row.name}-toggle`}
-              checked={row.enabled}
-              disabled={pending || !canMutate}
-              onCheckedChange={checked => onToggle(settingsEntry, checked)}
-              aria-label={`Toggle hook ${row.name}`}
-            />
-          </>
-        ) : null}
+        <HookRowTrail canMutate={canMutate} onToggle={onToggle} pending={pending} row={row} />
       </ListingRow.Trail>
     </ListingRow>
   );

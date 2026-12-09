@@ -113,21 +113,74 @@ func foldStagedTelemetryCopy(ctx context.Context, stagedTelemetry string) error 
 	return store.FoldAndCheckSQLiteUpgradeCopy(ctx, db, stagedTelemetry)
 }
 
+type upgradePublishHooks struct {
+	rename      func(string, string) error
+	syncDir     func(string) error
+	writeMarker func(string) error
+}
+
+func defaultUpgradePublishHooks() upgradePublishHooks {
+	return upgradePublishHooks{
+		rename:      os.Rename,
+		syncDir:     store.SyncSQLiteUpgradeDirectory,
+		writeMarker: store.WriteSQLiteUpgradeBackupMarker,
+	}
+}
+
 func publishUpgradeCopies(
 	ctx context.Context,
 	coreSource, telemetrySource *store.SQLiteUpgradeSource,
 	layout upgradeLayout,
 	backupPath string,
 	mode telemetryUpgradeMode,
+	sourceVersion, targetVersion int64,
 	stagedIdentity string,
+) error {
+	return publishUpgradeCopiesWithHooks(
+		ctx,
+		coreSource,
+		telemetrySource,
+		layout,
+		backupPath,
+		mode,
+		sourceVersion,
+		targetVersion,
+		stagedIdentity,
+		defaultUpgradePublishHooks(),
+	)
+}
+
+func publishUpgradeCopiesWithHooks(
+	ctx context.Context,
+	coreSource, telemetrySource *store.SQLiteUpgradeSource,
+	layout upgradeLayout,
+	backupPath string,
+	mode telemetryUpgradeMode,
+	sourceVersion, targetVersion int64,
+	stagedIdentity string,
+	hooks upgradePublishHooks,
 ) error {
 	switch mode {
 	case upgradeTelemetryLiveReadOnly:
-		return coreSource.Publish(ctx, layout.copyPath, backupPath)
+		record := telemetryPublishRecord{
+			Mode:           publishModeCoreOnly,
+			Phase:          publishPhasePrepared,
+			SourceVersion:  sourceVersion,
+			TargetVersion:  targetVersion,
+			LiveCorePath:   layout.livePath,
+			CoreBackupPath: backupPath,
+		}
+		return coreSource.PublishWithBeforeRename(ctx, layout.copyPath, backupPath, func() error {
+			return writeTelemetryPublishRecord(layout.telemetryPublishFile, record)
+		})
 	case upgradeTelemetryStageFresh:
-		return publishFreshTelemetryUpgrade(ctx, coreSource, layout, backupPath, stagedIdentity)
+		return publishFreshTelemetryUpgrade(
+			ctx, coreSource, layout, backupPath, sourceVersion, targetVersion, stagedIdentity, hooks,
+		)
 	case upgradeTelemetryStageCopy:
-		return publishCopiedTelemetryUpgrade(ctx, coreSource, telemetrySource, layout, backupPath)
+		return publishCopiedTelemetryUpgrade(
+			ctx, coreSource, telemetrySource, layout, backupPath, sourceVersion, targetVersion, stagedIdentity, hooks,
+		)
 	default:
 		return store.ClassifySQLiteUpgradeError(
 			layout.livePath,
@@ -135,135 +188,6 @@ func publishUpgradeCopies(
 			fmt.Errorf("unknown telemetry upgrade mode %d", mode),
 		)
 	}
-}
-
-func publishFreshTelemetryUpgrade(
-	ctx context.Context,
-	coreSource *store.SQLiteUpgradeSource,
-	layout upgradeLayout,
-	backupPath string,
-	stagedIdentity string,
-) (retErr error) {
-	if err := ctx.Err(); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepPublish, err)
-	}
-	if err := validateStagedPair(layout, backupPath, false); err != nil {
-		return err
-	}
-	if _, err := os.Lstat(layout.liveTelemetry); !errors.Is(err, os.ErrNotExist) {
-		if err == nil {
-			return store.ClassifySQLiteUpgradeError(
-				layout.liveTelemetry,
-				upgradeStepPublish,
-				fmt.Errorf("live telemetry destination already exists: %w", os.ErrExist),
-			)
-		}
-		return store.ClassifySQLiteUpgradeError(layout.liveTelemetry, upgradeStepPublish, err)
-	}
-	if err := coreSource.Close(); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepPublish, err)
-	}
-	if err := store.RequireSQLiteUpgradeSidecarsAbsent(layout.livePath, true); err != nil {
-		return err
-	}
-	if err := syncStagedPair(layout); err != nil {
-		return err
-	}
-	if err := store.BackupSQLiteUpgradeFile(layout.livePath, backupPath); err != nil {
-		return store.ClassifySQLiteUpgradeError(backupPath, upgradeStepPublish, err)
-	}
-	committed := false
-	telemetryRenamed := false
-	defer func() {
-		if !committed {
-			retErr = errors.Join(retErr, removeFileIfPresent(backupPath))
-			if telemetryRenamed {
-				if removeErr := removeFileIfPresent(layout.liveTelemetry); removeErr != nil {
-					retErr = errors.Join(retErr, removeErr)
-				}
-			}
-		}
-	}()
-	if err := store.SyncSQLiteUpgradeDirectory(filepath.Dir(backupPath)); err != nil {
-		return store.ClassifySQLiteUpgradeError(backupPath, upgradeStepPublish, err)
-	}
-	if err := writeTelemetryPublishRecord(layout.telemetryPublishFile, telemetryPublishRecord{
-		Identity:          stagedIdentity,
-		LiveTelemetryPath: layout.liveTelemetry,
-	}); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.telemetryPublishFile, upgradeStepPublish, err)
-	}
-	if err := ctx.Err(); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepPublish, err)
-	}
-	if err := os.Rename(layout.stagedTelemetry, layout.liveTelemetry); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.liveTelemetry, upgradeStepPublish, err)
-	}
-	telemetryRenamed = true
-	if err := store.SyncSQLiteUpgradeDirectory(layout.homeDir); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.homeDir, upgradeStepPublish, err)
-	}
-	if err := os.Rename(layout.copyPath, layout.livePath); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepPublish, err)
-	}
-	committed = true
-	return finishCommittedPublication(layout.homeDir, backupPath)
-}
-
-func publishCopiedTelemetryUpgrade(
-	ctx context.Context,
-	coreSource, telemetrySource *store.SQLiteUpgradeSource,
-	layout upgradeLayout,
-	backupPath string,
-) (retErr error) {
-	if err := ctx.Err(); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepPublish, err)
-	}
-	if err := validateStagedPair(layout, backupPath, true); err != nil {
-		return err
-	}
-	if err := errors.Join(coreSource.Close(), telemetrySource.Close()); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepPublish, err)
-	}
-	if err := store.RequireSQLiteUpgradeSidecarsAbsent(layout.livePath, true); err != nil {
-		return err
-	}
-	if err := store.RequireSQLiteUpgradeSidecarsAbsent(layout.liveTelemetry, true); err != nil {
-		return err
-	}
-	if err := syncStagedPair(layout); err != nil {
-		return err
-	}
-	telemetryBackupPath := backupPath + upgradeTelemetryBackupSuffix
-	if err := store.BackupSQLiteUpgradeFile(layout.livePath, backupPath); err != nil {
-		return store.ClassifySQLiteUpgradeError(backupPath, upgradeStepPublish, err)
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			retErr = errors.Join(retErr, removeFileIfPresent(backupPath), removeFileIfPresent(telemetryBackupPath))
-		}
-	}()
-	if err := store.BackupSQLiteUpgradeFile(layout.liveTelemetry, telemetryBackupPath); err != nil {
-		return store.ClassifySQLiteUpgradeError(telemetryBackupPath, upgradeStepPublish, err)
-	}
-	if err := store.SyncSQLiteUpgradeDirectory(filepath.Dir(backupPath)); err != nil {
-		return store.ClassifySQLiteUpgradeError(backupPath, upgradeStepPublish, err)
-	}
-	if err := ctx.Err(); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepPublish, err)
-	}
-	if err := os.Rename(layout.stagedTelemetry, layout.liveTelemetry); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.liveTelemetry, upgradeStepPublish, err)
-	}
-	if err := store.SyncSQLiteUpgradeDirectory(layout.homeDir); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.homeDir, upgradeStepPublish, err)
-	}
-	if err := os.Rename(layout.copyPath, layout.livePath); err != nil {
-		return store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepPublish, err)
-	}
-	committed = true
-	return finishCommittedPublication(layout.homeDir, backupPath)
 }
 
 func validateStagedPair(layout upgradeLayout, backupPath string, hasLiveTelemetry bool) error {
@@ -297,15 +221,15 @@ func syncStagedPair(layout upgradeLayout) error {
 	return nil
 }
 
-func finishCommittedPublication(homeDir, backupPath string) error {
+func finishCommittedPublicationWithHooks(homeDir, backupPath string, hooks upgradePublishHooks) error {
 	var errs []error
 	for _, op := range []struct {
 		path string
 		step string
 		run  func(string) error
 	}{
-		{homeDir, "sync_home_directory", store.SyncSQLiteUpgradeDirectory},
-		{backupPath + upgradeBackupMarkerSuffix, "mark_backup", store.WriteSQLiteUpgradeBackupMarker},
+		{homeDir, "sync_home_directory", hooks.syncDir},
+		{backupPath + upgradeBackupMarkerSuffix, "mark_backup", hooks.writeMarker},
 	} {
 		if err := op.run(op.path); err != nil {
 			warning := store.ClassifySQLiteUpgradeError(op.path, op.step, err)
@@ -334,7 +258,7 @@ func allocateUpgradeBackupPath(backupsDir string, sourceVersion int64, now time.
 	return "", fmt.Errorf("globaldb: unable to allocate unique upgrade backup path in %q", backupsDir)
 }
 
-func cleanUpgradeWorkingFiles(upgradeDir, keepStatusFile string) error {
+func cleanUpgradeWorkingFiles(upgradeDir string, keepFiles ...string) error {
 	entries, err := os.ReadDir(upgradeDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -342,13 +266,16 @@ func cleanUpgradeWorkingFiles(upgradeDir, keepStatusFile string) error {
 	if err != nil {
 		return err
 	}
-	keepBase := ""
-	if keepStatusFile != "" && filepath.Clean(filepath.Dir(keepStatusFile)) == filepath.Clean(upgradeDir) {
-		keepBase = filepath.Base(keepStatusFile)
+	keepSet := make(map[string]struct{}, len(keepFiles))
+	cleanDir := filepath.Clean(upgradeDir)
+	for _, keep := range keepFiles {
+		if keep != "" && filepath.Clean(filepath.Dir(keep)) == cleanDir {
+			keepSet[filepath.Base(keep)] = struct{}{}
+		}
 	}
 	var errs []error
 	for _, entry := range entries {
-		if keepBase != "" && entry.Name() == keepBase {
+		if _, ok := keepSet[entry.Name()]; ok {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(upgradeDir, entry.Name())); err != nil {

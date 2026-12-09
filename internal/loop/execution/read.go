@@ -303,7 +303,7 @@ func (e Execution) ToRecord() Record {
 	if !e.EndedAt.IsZero() {
 		rec.EndedAt = new(e.EndedAt.UTC())
 	}
-	if msg := strings.TrimSpace(e.Error); msg != "" {
+	if msg := strings.TrimSpace(actor.RedactClaimTokens(e.Error)); msg != "" {
 		rec.Error = new(msg)
 	}
 	if prev := strings.TrimSpace(e.PreviousExecutionID); prev != "" {

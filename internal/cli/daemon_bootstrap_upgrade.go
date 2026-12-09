@@ -72,11 +72,13 @@ func readBootstrapUpgradeFailure(homePaths compozyconfig.HomePaths, cause error)
 		return nil
 	}
 	return &bootstrapUpgradeFailure{
-		Code:          code,
-		RequiredBytes: status.RequiredBytes,
-		Path:          strings.TrimSpace(status.Path),
-		Step:          strings.TrimSpace(status.Step),
-		cause:         cause,
+		bootstrapUpgradeError: bootstrapUpgradeError{
+			Code:          code,
+			RequiredBytes: status.RequiredBytes,
+			Path:          strings.TrimSpace(status.Path),
+			Step:          strings.TrimSpace(status.Step),
+		},
+		cause: cause,
 	}
 }
 

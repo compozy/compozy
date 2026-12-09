@@ -3,37 +3,46 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
+
+const upgradeTaskRunBatchSize = 500
+
+type upgradeTaskRunBatchCursor struct {
+	Active     bool
+	StatusRank int
+	Attempt    int64
+	QueuedAt   string
+	ID         string
+}
 
 type upgradeSourceSnapshot struct {
 	profiles            map[string]bool
-	workspaces          map[string]string
+	workspaces          map[string]upgradeWorkspaceRootSpec
 	worktrees           map[string]bool
 	sessions            map[string]bool
 	loopRuns            map[string]upgradeLoopRunRow
 	tasks               map[string]upgradeTaskRow
-	taskRuns            []upgradeTaskRunRow
 	gates               upgradeTaskGateInventory
 	existingNodeControl map[string]sql.NullString
-	existingOutputs     map[string]bool
+	existingOpenOutputs map[string]bool
 	maxEventSeqByLoop   map[string]int64
-	existingEventIDs    map[string]bool
 }
 
 func loadUpgradeSourceSnapshot(ctx context.Context, db *sql.DB, now string) (*upgradeSourceSnapshot, error) {
 	snap := &upgradeSourceSnapshot{
 		profiles:            make(map[string]bool),
-		workspaces:          make(map[string]string),
+		workspaces:          make(map[string]upgradeWorkspaceRootSpec),
 		worktrees:           make(map[string]bool),
 		sessions:            make(map[string]bool),
 		loopRuns:            make(map[string]upgradeLoopRunRow),
 		tasks:               make(map[string]upgradeTaskRow),
 		existingNodeControl: make(map[string]sql.NullString),
-		existingOutputs:     make(map[string]bool),
+		existingOpenOutputs: make(map[string]bool),
 		maxEventSeqByLoop:   make(map[string]int64),
-		existingEventIDs:    make(map[string]bool),
 	}
 	if err := loadStringSet(ctx, db, "SELECT id FROM profiles", snap.profiles); err != nil {
 		return nil, fmt.Errorf("globaldb: load profiles for upgrade: %w", err)
@@ -54,9 +63,6 @@ func loadUpgradeSourceSnapshot(ctx context.Context, db *sql.DB, now string) (*up
 		return nil, err
 	}
 	var err error
-	if snap.taskRuns, err = loadUpgradeTaskRuns(ctx, db); err != nil {
-		return nil, err
-	}
 	if snap.gates, err = loadUpgradeTaskGateInventory(ctx, db, now); err != nil {
 		return nil, err
 	}
@@ -66,17 +72,23 @@ func loadUpgradeSourceSnapshot(ctx context.Context, db *sql.DB, now string) (*up
 	return snap, nil
 }
 
-func loadUpgradeWorkspaces(ctx context.Context, db *sql.DB, dst map[string]string) error {
-	rows, err := db.QueryContext(ctx, "SELECT id, root_dir FROM workspaces")
+func loadUpgradeWorkspaces(ctx context.Context, db *sql.DB, dst map[string]upgradeWorkspaceRootSpec) error {
+	rows, err := db.QueryContext(ctx, "SELECT id, root_dir, COALESCE(add_dirs, '[]') FROM workspaces")
 	if err != nil {
 		return fmt.Errorf("globaldb: load workspaces for upgrade: %w", err)
 	}
 	for rows.Next() {
-		var id, rootDir string
-		if err := rows.Scan(&id, &rootDir); err != nil {
+		var id, rootDir, addDirsRaw string
+		if err := rows.Scan(&id, &rootDir, &addDirsRaw); err != nil {
 			return errors.Join(fmt.Errorf("globaldb: scan workspace for upgrade: %w", err), rows.Close())
 		}
-		dst[id] = rootDir
+		var addDirs []string
+		if trimmed := strings.TrimSpace(addDirsRaw); trimmed != "" {
+			if unmarshalErr := json.Unmarshal([]byte(trimmed), &addDirs); unmarshalErr != nil {
+				addDirs = nil
+			}
+		}
+		dst[id] = upgradeWorkspaceRootSpec{RootDir: rootDir, AddDirs: addDirs}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return fmt.Errorf("globaldb: iterate workspaces for upgrade: %w", err)
@@ -149,30 +161,66 @@ func loadUpgradeTasks(ctx context.Context, db *sql.DB, dst map[string]upgradeTas
 	return nil
 }
 
-func loadUpgradeTaskRuns(ctx context.Context, db *sql.DB) ([]upgradeTaskRunRow, error) {
-	rows, err := db.QueryContext(ctx, `
+func upgradeTaskRunStatusRank(status string) int {
+	switch status {
+	case "running":
+		return 0
+	case "starting":
+		return 1
+	case "claimed":
+		return 2
+	case "queued":
+		return 3
+	default:
+		return 4
+	}
+}
+
+func loadUpgradeTaskRunBatch(
+	ctx context.Context,
+	tx *sql.Tx,
+	cursor upgradeTaskRunBatchCursor,
+	limit int,
+) ([]upgradeTaskRunRow, upgradeTaskRunBatchCursor, error) {
+	const rankExpr = `CASE status
+		WHEN 'running' THEN 0
+		WHEN 'starting' THEN 1
+		WHEN 'claimed' THEN 2
+		WHEN 'queued' THEN 3
+		ELSE 4
+	END`
+	query := `
 		SELECT id, task_id, workspace_id, worktree_id, status, attempt, recovery_count,
 		       previous_run_id, failure_kind, claimed_by_kind, claimed_by_ref, session_id,
 		       origin_kind, origin_ref, idempotency_key, designation_group_id,
 		       resolved_worktree_mode, resolved_worktree_ref, queued_at, metadata_json,
 		       claim_token, run_kind, loop_run_id, tokens_used
-		FROM task_runs
-		ORDER BY
-			CASE status
-				WHEN 'running' THEN 0
-				WHEN 'starting' THEN 1
-				WHEN 'claimed' THEN 2
-				WHEN 'queued' THEN 3
-				ELSE 4
-			END ASC,
-			attempt DESC,
-			queued_at DESC,
-			id DESC
-	`)
-	if err != nil {
-		return nil, fmt.Errorf("globaldb: load task_runs for upgrade: %w", err)
+		FROM task_runs`
+	args := make([]any, 0, 11)
+	if cursor.Active {
+		query += `
+		WHERE (
+			(` + rankExpr + ` > ?)
+			OR (` + rankExpr + ` = ? AND attempt < ?)
+			OR (` + rankExpr + ` = ? AND attempt = ? AND queued_at < ?)
+			OR (` + rankExpr + ` = ? AND attempt = ? AND queued_at = ? AND id < ?)
+		)`
+		args = append(args,
+			cursor.StatusRank,
+			cursor.StatusRank, cursor.Attempt,
+			cursor.StatusRank, cursor.Attempt, cursor.QueuedAt,
+			cursor.StatusRank, cursor.Attempt, cursor.QueuedAt, cursor.ID,
+		)
 	}
-	result := make([]upgradeTaskRunRow, 0)
+	query += `
+		ORDER BY ` + rankExpr + ` ASC, attempt DESC, queued_at DESC, id DESC
+		LIMIT ?`
+	args = append(args, limit)
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, upgradeTaskRunBatchCursor{}, fmt.Errorf("globaldb: load task_runs batch for upgrade: %w", err)
+	}
+	result := make([]upgradeTaskRunRow, 0, min(limit, upgradeTaskRunBatchSize))
 	for rows.Next() {
 		var row upgradeTaskRunRow
 		if err := rows.Scan(
@@ -183,14 +231,27 @@ func loadUpgradeTaskRuns(ctx context.Context, db *sql.DB) ([]upgradeTaskRunRow, 
 			&row.ResolvedWorktreeMode, &row.ResolvedWorktreeRef, &row.QueuedAt,
 			&row.MetadataJSON, &row.ClaimToken, &row.RunKind, &row.LoopRunID, &row.TokensUsed,
 		); err != nil {
-			return nil, errors.Join(fmt.Errorf("globaldb: scan task_run for upgrade: %w", err), rows.Close())
+			return nil, upgradeTaskRunBatchCursor{}, errors.Join(
+				fmt.Errorf("globaldb: scan task_run for upgrade: %w", err), rows.Close(),
+			)
 		}
 		result = append(result, row)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return nil, fmt.Errorf("globaldb: iterate task_runs for upgrade: %w", err)
+		return nil, upgradeTaskRunBatchCursor{}, fmt.Errorf("globaldb: iterate task_runs batch for upgrade: %w", err)
 	}
-	return result, nil
+	var next upgradeTaskRunBatchCursor
+	if len(result) > 0 {
+		last := result[len(result)-1]
+		next = upgradeTaskRunBatchCursor{
+			Active:     true,
+			StatusRank: upgradeTaskRunStatusRank(last.Status),
+			Attempt:    last.Attempt,
+			QueuedAt:   last.QueuedAt,
+			ID:         last.ID,
+		}
+	}
+	return result, next, nil
 }
 
 func loadUpgradeLoopNodeState(ctx context.Context, db *sql.DB, snap *upgradeSourceSnapshot) error {
@@ -200,13 +261,7 @@ func loadUpgradeLoopNodeState(ctx context.Context, db *sql.DB, snap *upgradeSour
 	if err := loadUpgradeGenerationOutputs(ctx, db, snap); err != nil {
 		return err
 	}
-	if err := loadUpgradeLoopEventSeqs(ctx, db, snap); err != nil {
-		return err
-	}
-	if err := loadStringSet(ctx, db, "SELECT id FROM loop_run_events", snap.existingEventIDs); err != nil {
-		return fmt.Errorf("globaldb: load loop_run_events IDs for upgrade: %w", err)
-	}
-	return nil
+	return loadUpgradeLoopEventSeqs(ctx, db, snap)
 }
 
 func loadUpgradeNodeControls(ctx context.Context, db *sql.DB, snap *upgradeSourceSnapshot) error {
@@ -233,7 +288,10 @@ func loadUpgradeNodeControls(ctx context.Context, db *sql.DB, snap *upgradeSourc
 
 func loadUpgradeGenerationOutputs(ctx context.Context, db *sql.DB, snap *upgradeSourceSnapshot) error {
 	outRows, err := db.QueryContext(
-		ctx, "SELECT loop_run_id, generation, node_id, item_index FROM loop_generation_outputs",
+		ctx,
+		`SELECT loop_run_id, generation, node_id, item_index
+		 FROM loop_generation_outputs
+		 WHERE status NOT IN ('succeeded', 'failed', 'canceled', 'quarantined')`,
 	)
 	if err != nil {
 		return fmt.Errorf("globaldb: load loop_generation_outputs for upgrade: %w", err)
@@ -247,7 +305,7 @@ func loadUpgradeGenerationOutputs(ctx context.Context, db *sql.DB, snap *upgrade
 				outRows.Close(),
 			)
 		}
-		snap.existingOutputs[fmt.Sprintf("%s\x00%d\x00%s\x00%d", loopRunID, gen, nodeID, idx)] = true
+		snap.existingOpenOutputs[fmt.Sprintf("%s\x00%d\x00%s\x00%d", loopRunID, gen, nodeID, idx)] = true
 	}
 	if err := errors.Join(outRows.Err(), outRows.Close()); err != nil {
 		return fmt.Errorf("globaldb: iterate loop_generation_outputs for upgrade: %w", err)

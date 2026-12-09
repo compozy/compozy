@@ -222,6 +222,91 @@ function HomeAttentionPartialNote() {
   );
 }
 
+function resolveAttentionOpenSearch(
+  item: HomeNeedsYouItem,
+  bindItemsToOwner: boolean
+): { workspace: string } | undefined {
+  if (!bindItemsToOwner) return undefined;
+  if (item.workspaceId !== undefined) return itemBindingSearch(item.workspaceId);
+  return item.project ? { workspace: item.project.binding } : undefined;
+}
+
+function HomeAttentionErrorSection({ errorMessage }: { errorMessage: string | null }) {
+  return (
+    <Section data-slot="home-attention" label="Needs you">
+      <Empty
+        data-slot="home-attention-error"
+        description={errorMessage ?? "Try again in a moment."}
+        icon={AlertTriangle}
+        title="Couldn't load items needing you"
+      />
+    </Section>
+  );
+}
+
+function HomeAttentionClearAllButton({
+  scopeLabel,
+  disabled,
+  pending,
+  onClearAll,
+}: {
+  scopeLabel: string;
+  disabled: boolean;
+  pending: boolean;
+  onClearAll: () => void;
+}) {
+  return (
+    <Button
+      aria-label={`Clear all notifications in ${scopeLabel}`}
+      disabled={disabled}
+      onClick={onClearAll}
+      size="sm"
+      variant="quiet"
+    >
+      {pending ? "Clearing…" : "Clear all"}
+    </Button>
+  );
+}
+
+function HomeAttentionExpandButton({
+  countLabel,
+  showAll,
+  onToggle,
+}: {
+  countLabel: number | string;
+  showAll: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <Button onClick={onToggle} size="sm" variant="link">
+      {showAll ? "Show less" : `Show all ${countLabel}`}
+      <ChevronDown aria-hidden="true" className={showAll ? "rotate-180" : undefined} />
+    </Button>
+  );
+}
+
+function HomeAttentionBanners({
+  partial,
+  acknowledgementError,
+}: {
+  partial: boolean;
+  acknowledgementError: string | null | undefined;
+}) {
+  return (
+    <>
+      {partial ? <HomeAttentionPartialNote /> : null}
+      {acknowledgementError ? (
+        <p
+          className="border-b border-line-soft px-4 py-2 text-small-body text-destructive"
+          role="alert"
+        >
+          {acknowledgementError}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * Zone 1 — everything currently waiting on the person: sessions, Loop requests,
  * Loop nodes needing a decision or attention, and retired safety hooks.
@@ -236,35 +321,16 @@ export function HomeAttentionZone({
   bindItemsToOwner = false,
 }: HomeAttentionZoneProps) {
   const [showAll, setShowAll] = useState(false);
-  const {
-    resolvedById,
-    pendingIds,
-    onRetryNode,
-    onAcknowledge,
-    acknowledgementPending,
-    acknowledgementError,
-  } = actions;
 
-  if (needsYou.items.length === 0 && needsYou.status !== "error") {
-    return null;
-  }
-
-  if (needsYou.items.length === 0 && needsYou.status === "error") {
-    return (
-      <Section data-slot="home-attention" label="Needs you">
-        <Empty
-          data-slot="home-attention-error"
-          description={needsYou.errorMessage ?? "Try again in a moment."}
-          icon={AlertTriangle}
-          title="Couldn't load items needing you"
-        />
-      </Section>
-    );
+  if (needsYou.items.length === 0) {
+    return needsYou.status === "error" ? (
+      <HomeAttentionErrorSection errorMessage={needsYou.errorMessage} />
+    ) : null;
   }
 
   const clearable = hasClearableNeedsYouItems(needsYou.items);
   const acknowledgementDisabled =
-    acknowledgementPending || !needsYou.snapshot || !notificationScope;
+    actions.acknowledgementPending || !needsYou.snapshot || !notificationScope;
   const visible = showAll ? needsYou.items : needsYou.items.slice(0, VISIBLE_NEEDS_YOU);
   const countLabel = needsYou.hasMoreTotal ? `${needsYou.total}+` : needsYou.total;
 
@@ -275,15 +341,12 @@ export function HomeAttentionZone({
       label="Needs you"
       right={
         clearable ? (
-          <Button
-            aria-label={`Clear all notifications in ${scopeLabel}`}
+          <HomeAttentionClearAllButton
             disabled={acknowledgementDisabled}
-            onClick={() => onAcknowledge()}
-            size="sm"
-            variant="quiet"
-          >
-            {acknowledgementPending ? "Clearing…" : "Clear all"}
-          </Button>
+            onClearAll={() => actions.onAcknowledge()}
+            pending={actions.acknowledgementPending}
+            scopeLabel={scopeLabel}
+          />
         ) : undefined
       }
     >
@@ -292,39 +355,29 @@ export function HomeAttentionZone({
         className="overflow-hidden"
         foot={
           needsYou.items.length > VISIBLE_NEEDS_YOU ? (
-            <Button onClick={() => setShowAll(prev => !prev)} size="sm" variant="link">
-              {showAll ? "Show less" : `Show all ${countLabel}`}
-              <ChevronDown aria-hidden="true" className={showAll ? "rotate-180" : undefined} />
-            </Button>
+            <HomeAttentionExpandButton
+              countLabel={countLabel}
+              onToggle={() => setShowAll(prev => !prev)}
+              showAll={showAll}
+            />
           ) : undefined
         }
       >
-        {needsYou.status === "partial" ? <HomeAttentionPartialNote /> : null}
-        {acknowledgementError ? (
-          <p
-            className="border-b border-line-soft px-4 py-2 text-small-body text-destructive"
-            role="alert"
-          >
-            {acknowledgementError}
-          </p>
-        ) : null}
+        <HomeAttentionBanners
+          acknowledgementError={actions.acknowledgementError}
+          partial={needsYou.status === "partial"}
+        />
         <div className="divide-y divide-line-soft">
           {visible.map(item => (
             <HomeAttentionRow
               acknowledgementDisabled={acknowledgementDisabled}
-              isMutating={pendingIds.has(item.id)}
+              isMutating={actions.pendingIds.has(item.id)}
               item={item}
               key={item.id}
-              onAcknowledge={onAcknowledge}
-              onRetryNode={onRetryNode}
-              openSearch={
-                bindItemsToOwner && item.workspaceId !== undefined
-                  ? itemBindingSearch(item.workspaceId)
-                  : bindItemsToOwner && item.project
-                    ? { workspace: item.project.binding }
-                    : undefined
-              }
-              resolved={resolvedById[item.id]}
+              onAcknowledge={actions.onAcknowledge}
+              onRetryNode={actions.onRetryNode}
+              openSearch={resolveAttentionOpenSearch(item, bindItemsToOwner)}
+              resolved={actions.resolvedById[item.id]}
               showProject={bindItemsToOwner}
             />
           ))}

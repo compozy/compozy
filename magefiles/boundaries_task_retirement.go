@@ -22,6 +22,19 @@ var liveTaskTableSQLPattern = regexp.MustCompile(
 	`(?i)\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:tasks|task_runs)\b`,
 )
 
+var retiredTaskHookFiles = []string{
+	"internal/hooks/dispatch_tasks.go",
+	"internal/hooks/dispatch_task_status.go",
+	"internal/hooks/payloads_task_runs.go",
+	"internal/hooks/async_clone_task_run.go",
+	"internal/hooks/task_run_payload_context.go",
+}
+
+var retiredTaskHookSymbolPattern = regexp.MustCompile(
+	`\b(?:DispatchTask(?:Blocked|Unblocked|NeedsAttention|Recovered|StatusChanged|Run[A-Za-z0-9_]*)|` +
+		`taskRunFamilyHookEventDescriptors)\b`,
+)
+
 var taskRetirementScanRoots = []string{"cmd", "internal", "magefiles", "scripts", "sdk", "web/e2e"}
 
 // taskRetirementBoundaryViolations enforces IT-032: internal/task is absent,
@@ -43,6 +56,11 @@ func taskRetirementBoundaryViolations(root string) ([]string, error) {
 		return nil, err
 	}
 	violations = append(violations, sqlViolations...)
+	hookViolations, err := retiredTaskHookViolations(root)
+	if err != nil {
+		return nil, err
+	}
+	violations = append(violations, hookViolations...)
 	slices.Sort(violations)
 	return violations, nil
 }
@@ -174,4 +192,56 @@ func isAllowedTaskSQLPath(slashRel string) bool {
 		return true
 	}
 	return strings.HasPrefix(slashRel, "internal/store/globaldb/upgrade")
+}
+
+func retiredTaskHookViolations(root string) ([]string, error) {
+	var violations []string
+	for _, rel := range retiredTaskHookFiles {
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		_, err := os.Stat(abs)
+		if err == nil {
+			violations = append(violations, fmt.Sprintf("%s must not exist (IT-032)", rel))
+			continue
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("stat retired task hook file %q: %w", abs, err)
+		}
+	}
+	hooksDir := filepath.Join(root, "internal", "hooks")
+	if _, err := os.Stat(hooksDir); errors.Is(err, os.ErrNotExist) {
+		return violations, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("stat hooks directory %q: %w", hooksDir, err)
+	}
+	err := filepath.WalkDir(hooksDir, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			rel = path
+		}
+		slashRel := filepath.ToSlash(rel)
+		if slices.Contains(retiredTaskHookFiles, slashRel) {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read %q: %w", path, err)
+		}
+		if retiredTaskHookSymbolPattern.Match(data) {
+			violations = append(
+				violations,
+				fmt.Sprintf("%s references retired Task hook dispatcher or descriptor (IT-032)", slashRel),
+			)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return violations, nil
 }

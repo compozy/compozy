@@ -183,7 +183,7 @@ func (g *ObserveRepo) queryFinishedSessionSummary(
 		AllProfiles: query.ReadScope.AllProfiles,
 	}
 	where, args := store.BuildClauses(store.ReadScopeClause("sessions.profile_id", readScope))
-	workspaceID := strings.TrimSpace(query.WorkspaceID)
+	workspaceID := normalizeExecutionWorkspaceSelector(query.WorkspaceID)
 	switch {
 	case len(query.WorkspaceIDs) > 0:
 		placeholders, wsArgs := sqlInPlaceholders(uniqueWorkspaceScopeIDs(query.WorkspaceIDs))
@@ -337,7 +337,7 @@ func uniqueWorkspaceScopeIDs(values []string) []string {
 	seen := make(map[string]struct{}, len(values))
 	unique := make([]string, 0, len(values))
 	for _, value := range values {
-		trimmed := strings.TrimSpace(value)
+		trimmed := normalizeExecutionWorkspaceSelector(value)
 		if _, ok := seen[trimmed]; ok {
 			continue
 		}

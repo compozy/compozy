@@ -43,22 +43,22 @@ func (g *LoopExecutionRepo) RecoverExpiredExecutions(
 		return nil, err
 	}
 	recovered := make([]execution.ExpiredLeaseRecoveryResult, 0)
-	if err := g.withImmediateTransaction(
-		ctx,
-		"recover expired loop executions",
-		func(exec globalSQLExecutor) error {
-			reserved := g.settlements.SnapshotReserved()
-			items, txErr := g.recoverExpiredExecutionsWithExecutor(ctx, exec, &normalized, reserved)
-			if txErr != nil {
-				return txErr
-			}
-			recovered = items
-			return nil
-		},
-	); err != nil {
+	if err := g.settlements.WithRecoveryLock(func(reserved map[string]string) error {
+		return g.withImmediateTransaction(
+			ctx,
+			"recover expired loop executions",
+			func(exec globalSQLExecutor) error {
+				items, txErr := g.recoverExpiredExecutionsWithExecutor(ctx, exec, &normalized, reserved)
+				if txErr != nil {
+					return txErr
+				}
+				recovered = items
+				return nil
+			},
+		)
+	}); err != nil {
 		return nil, err
 	}
-	g.settlements.AdvanceRecoveryVersion()
 	return recovered, nil
 }
 

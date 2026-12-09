@@ -1,5 +1,10 @@
 -- +goose Up
 -- Ensure Step-3 classification and baseline context tables exist for both live upgrades and empty-DB Atlas replay.
+CREATE TABLE IF NOT EXISTS loop_substrate_migration_context (
+	singleton   INTEGER PRIMARY KEY CHECK (singleton = 1),
+	prepared_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS loop_substrate_migration_executions (
 	run_id             TEXT PRIMARY KEY,
 	profile_id         TEXT NOT NULL,
@@ -92,6 +97,24 @@ CREATE TABLE IF NOT EXISTS loop_substrate_migration_notices (
 	payload    TEXT NOT NULL,
 	created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS loop_substrate_migration_terminal_commands (
+	run_id      TEXT PRIMARY KEY,
+	intent_json TEXT NOT NULL CHECK (json_valid(intent_json))
+);
+
+-- Fail closed if 00237 is invoked directly on a non-empty database without Step-3 classification context.
+CREATE TABLE loop_substrate_migration_guard (
+	ready INTEGER NOT NULL CHECK (ready = 1)
+);
+INSERT INTO loop_substrate_migration_guard (ready)
+SELECT CASE
+	WHEN EXISTS (SELECT 1 FROM loop_substrate_migration_context WHERE singleton = 1)
+	  OR NOT EXISTS (SELECT 1 FROM task_runs)
+	THEN 1
+	ELSE 0
+END;
+DROP TABLE loop_substrate_migration_guard;
 
 -- Extend loop_runs in place (preserving rowids).
 ALTER TABLE loop_runs ADD COLUMN quarantined_tokens INTEGER NOT NULL DEFAULT 0 CHECK (quarantined_tokens >= 0);
@@ -444,9 +467,10 @@ INSERT INTO loop_execution_terminal_commands (
 SELECT
 	tc.command_id, tc.run_id, e.loop_run_id, e.workspace_id, tc.kind, tc.phase,
 	tc.source_status, tc.source_session_id, tc.source_claim_token_hash, tc.source_lease_until,
-	tc.intent_json, tc.actor_json, tc.command_at, tc.admitted_at, tc.updated_at
+	COALESCE(mtc.intent_json, tc.intent_json), tc.actor_json, tc.command_at, tc.admitted_at, tc.updated_at
 FROM task_run_terminal_commands AS tc
-JOIN loop_executions AS e ON e.id = tc.run_id;
+JOIN loop_executions AS e ON e.id = tc.run_id
+LEFT JOIN loop_substrate_migration_terminal_commands AS mtc ON mtc.run_id = tc.run_id;
 
 INSERT INTO task_retirement_log (
 	subject_kind, subject_id, profile_id, workspace_id, disposition, reason, retired_at, previous_status
@@ -480,7 +504,8 @@ ON CONFLICT(loop_run_id, node_id) DO UPDATE SET
 
 UPDATE loop_generation_outputs
 SET status = 'quarantined'
-WHERE EXISTS (
+WHERE status NOT IN ('succeeded', 'failed', 'canceled', 'quarantined')
+  AND EXISTS (
 	SELECT 1
 	FROM loop_substrate_migration_node_quarantines AS q
 	WHERE q.loop_run_id = loop_generation_outputs.loop_run_id
@@ -856,6 +881,7 @@ END;
 -- +goose StatementEnd
 
 -- Remove temporary Step-3 context tables so the final schema matches definitions cleanly.
+DROP TABLE loop_substrate_migration_context;
 DROP TABLE loop_substrate_migration_executions;
 DROP TABLE loop_substrate_migration_cell_state;
 DROP TABLE loop_substrate_migration_retirement;
@@ -865,6 +891,7 @@ DROP TABLE loop_substrate_migration_node_pauses;
 DROP TABLE loop_substrate_migration_node_pause_cells;
 DROP TABLE loop_substrate_migration_run_pauses;
 DROP TABLE loop_substrate_migration_notices;
+DROP TABLE loop_substrate_migration_terminal_commands;
 
 -- +goose Down
 SELECT 1;

@@ -84,6 +84,25 @@ func scanLoopExecutionRow(scanner interface{ Scan(...any) error }) (loopExecutio
 	return r, err
 }
 
+func scanLoopExecutionListRow(scanner interface{ Scan(...any) error }) (loopExecutionRow, bool, error) {
+	var (
+		r         loopExecutionRow
+		hasResult int
+	)
+	err := scanner.Scan(
+		&r.ID, &r.ProfileID, &r.WorkspaceID, &r.LoopRunID, &r.Kind,
+		&r.Generation, &r.NodeID, &r.ItemIndex, &r.Attempt, &r.CellEpoch, &r.GoalControlEpoch,
+		&r.Status, &r.RecoveryCount, &r.MaxAttempts, &r.PreviousExecutionID, &r.FailureKind,
+		&r.ClaimedByKind, &r.ClaimedByRef, &r.ClaimToken, &r.ClaimTokenHash,
+		&r.LeaseUntil, &r.HeartbeatAt, &r.SessionID, &r.WorktreeID,
+		&r.ResolvedWorktreeMode, &r.ResolvedWorktreeRef, &r.OriginKind, &r.OriginRef,
+		&r.IdempotencyKey, &r.Priority, &r.MetadataJson, &r.ResultJson, &r.Error,
+		&r.TokensUsed, &r.QueuedAt, &r.ClaimedAt, &r.StartedAt, &r.EndedAt, &r.LoopName,
+		&hasResult,
+	)
+	return r, hasResult != 0, err
+}
+
 func executionFromGetByIDRow(row *sqlcgen.GetLoopExecutionByIDRow) (execution.Execution, error) {
 	r := loopExecutionRow(*row)
 	return executionFromRow(&r)

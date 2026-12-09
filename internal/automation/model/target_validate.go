@@ -44,6 +44,9 @@ func (j Job) Validate(path string) error {
 		return errors.New(nestedPath(path, "name") + " is required")
 	}
 	targetKind := normalizedTargetKind(j.TargetKind, j.LoopTarget)
+	if targetKind == TargetKindRetired {
+		return newRetiredTaskTargetError()
+	}
 	if err := targetKind.Validate(nestedPath(path, "target_kind")); err != nil {
 		return err
 	}

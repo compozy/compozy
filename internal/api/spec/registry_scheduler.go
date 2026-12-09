@@ -1,6 +1,10 @@
 package spec
 
-import "github.com/compozy/compozy/internal/api/contract"
+import (
+	"strings"
+
+	"github.com/compozy/compozy/internal/api/contract"
+)
 
 const (
 	specSchedulerKey                         = "scheduler"
@@ -19,6 +23,9 @@ func registrySchedulerAndObserveOperations() []OperationSpec {
 		summarizeFinishedSessionsOperationSpec(),
 	}
 	for index := range operations {
+		if strings.HasPrefix(operations[index].Path, specAPISchedulerPath) {
+			continue
+		}
 		operations[index].Parameters = ensureProfileParameters(
 			operations[index].Parameters,
 			operations[index].Method == httpMethodGet,

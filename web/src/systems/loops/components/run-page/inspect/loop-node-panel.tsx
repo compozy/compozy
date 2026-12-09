@@ -157,6 +157,7 @@ export function LoopNodePanel({ panel, actions, onOpenExecution }: LoopNodePanel
           <div data-testid="loop-node-panel-attempts">
             <ul className="flex flex-col divide-y divide-line-soft">
               {panel.attempts.map(attempt => {
+                const isLatestAttempt = attempt.attempt === panel.attempts[0]?.attempt;
                 const content = (
                   <>
                     <span className="font-mono text-mono-id text-subtle">
@@ -186,7 +187,9 @@ export function LoopNodePanel({ panel, actions, onOpenExecution }: LoopNodePanel
                             nodeId: panel.nodeId,
                             itemIndex: panel.itemIndex,
                             generation: panel.generation,
-                            executionId: panel.latestExecutionId ?? undefined,
+                            executionId: isLatestAttempt
+                              ? (panel.latestExecutionId ?? undefined)
+                              : undefined,
                             attempt: attempt.attempt,
                           })
                         }

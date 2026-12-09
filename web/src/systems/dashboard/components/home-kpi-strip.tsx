@@ -54,10 +54,72 @@ function usageCostDetail(overview: HomeOverview): string {
   return `≈ ${cost.toFixed(2)} ${overview.usage.cost_currency ?? ""} estimated`.trimEnd();
 }
 
+function resolveKpiStripModel(
+  overview: HomeOverview,
+  finishedToday: HomeFinishedTodayModel | undefined,
+  showEmptyNeedsYou: boolean
+) {
+  const finished: HomeFinishedTodayModel = finishedToday ?? {
+    sessions: overview.today.sessions_finished,
+    loopSteps: overview.today.runs_completed,
+    failed: overview.today.runs_failed,
+    sessionsKnown: true,
+    loopsKnown: true,
+    loading: false,
+  };
+  const finishedTotal = finished.sessions + finished.loopSteps;
+  const showFinishedToday =
+    finished.loading ||
+    finishedTotal > 0 ||
+    finished.failed > 0 ||
+    !finished.sessionsKnown ||
+    !finished.loopsKnown;
+  const columns = (2 +
+    (showEmptyNeedsYou ? 1 : 0) +
+    (showFinishedToday ? 1 : 0)) as MetricGridColumns;
+  const finishedTo: "/loop-runs" | "/sessions" =
+    finished.sessions === 0 && (finished.loopSteps > 0 || finished.failed > 0)
+      ? "/loop-runs"
+      : "/sessions";
+  const usageValues = overview.usage.days.map(day => day.tokens);
+
+  return {
+    finished,
+    finishedTotal,
+    showFinishedToday,
+    columns,
+    finishedTo,
+    usageValues,
+    hasUsageSparkline: usageValues.some(value => value > 0),
+  };
+}
+
 // A linked tile lifts its own card on hover — the wrapping link has no fill of its own.
 const KPI_LINK_METRIC = "transition-colors duration-base group-hover/kpi:bg-surface-2";
 const KPI_LINK_CLASS =
   "group/kpi min-w-0 rounded-lg focus-visible:shadow-focus-ring focus-visible:outline-none";
+
+function HomeFinishedTodayTile({
+  finished,
+  total,
+  to,
+}: {
+  finished: HomeFinishedTodayModel;
+  total: number;
+  to: "/loop-runs" | "/sessions";
+}) {
+  return (
+    <Link className={KPI_LINK_CLASS} to={to}>
+      <Metric
+        className={KPI_LINK_METRIC}
+        label={HOME_KPI_LABELS.finishedToday}
+        labelCase="eyebrow"
+        subtext={finished.loading ? <SkeletonText className="w-28" /> : finishedDetail(finished)}
+        value={finished.loading ? <SkeletonText className="w-12" /> : total}
+      />
+    </Link>
+  );
+}
 
 /**
  * Zone 2 — at-a-glance counters. Needs you appears as a tile only while nothing
@@ -74,33 +136,10 @@ export function HomeKpiStrip({
   showEmptyNeedsYou = false,
   finishedToday,
 }: HomeKpiStripProps) {
-  const usageValues = overview.usage.days.map(day => day.tokens);
-  const finished: HomeFinishedTodayModel = finishedToday ?? {
-    sessions: overview.today.sessions_finished,
-    loopSteps: overview.today.runs_completed,
-    failed: overview.today.runs_failed,
-    sessionsKnown: true,
-    loopsKnown: true,
-    loading: false,
-  };
-  const finishedTotal = finished.sessions + finished.loopSteps;
-  const showFinishedToday =
-    finished.loading ||
-    finishedTotal > 0 ||
-    finished.failed > 0 ||
-    !finished.sessionsKnown ||
-    !finished.loopsKnown;
-
-  const columns = (2 +
-    (showEmptyNeedsYou ? 1 : 0) +
-    (showFinishedToday ? 1 : 0)) as MetricGridColumns;
-  const finishedTo =
-    finished.sessions === 0 && (finished.loopSteps > 0 || finished.failed > 0)
-      ? "/loop-runs"
-      : "/sessions";
+  const model = resolveKpiStripModel(overview, finishedToday, showEmptyNeedsYou);
 
   return (
-    <MetricGrid columns={columns} data-slot="home-kpi-strip">
+    <MetricGrid columns={model.columns} data-slot="home-kpi-strip">
       <Link className={KPI_LINK_CLASS} to={workingNowLoopsOnly ? "/loop-runs" : "/sessions"}>
         <Metric
           className={KPI_LINK_METRIC}
@@ -120,18 +159,12 @@ export function HomeKpiStrip({
           />
         </div>
       ) : null}
-      {showFinishedToday ? (
-        <Link className={KPI_LINK_CLASS} to={finishedTo}>
-          <Metric
-            className={KPI_LINK_METRIC}
-            label={HOME_KPI_LABELS.finishedToday}
-            labelCase="eyebrow"
-            subtext={
-              finished.loading ? <SkeletonText className="w-28" /> : finishedDetail(finished)
-            }
-            value={finished.loading ? <SkeletonText className="w-12" /> : finishedTotal}
-          />
-        </Link>
+      {model.showFinishedToday ? (
+        <HomeFinishedTodayTile
+          finished={model.finished}
+          to={model.finishedTo}
+          total={model.finishedTotal}
+        />
       ) : null}
       <div className="min-w-0 rounded-lg" data-slot="home-kpi-usage">
         <Metric
@@ -139,12 +172,12 @@ export function HomeKpiStrip({
           labelCase="eyebrow"
           subtext={usageCostDetail(overview)}
           trailing={
-            usageValues.some(value => value > 0) ? (
+            model.hasUsageSparkline ? (
               <Sparkline
                 ariaLabel={`Tokens per day over the last ${overview.usage.window_days} days`}
                 className="w-16"
                 height={HOME_KPI_SPARKLINE_HEIGHT}
-                values={usageValues}
+                values={model.usageValues}
               />
             ) : undefined
           }

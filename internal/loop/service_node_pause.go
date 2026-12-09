@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 // PauseNode parks one authored node across its live cells.
@@ -75,8 +76,15 @@ func (s *service) ResumeNode(
 	if err != nil {
 		return NodeResumeResult{}, err
 	}
+	activationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), execution.DefaultLeaseDuration)
+	defer cancel()
 	if result.Coordinator != nil && s.coordinatorActivator != nil {
-		s.coordinatorActivator.ActivateCoordinatorRun(context.WithoutCancel(ctx), *result.Coordinator)
+		s.coordinatorActivator.ActivateCoordinatorRun(activationCtx, *result.Coordinator)
+	}
+	if s.workerRunActivator != nil {
+		for _, worker := range result.Workers {
+			s.workerRunActivator.ActivateWorkerRun(activationCtx, worker)
+		}
 	}
 	return result, nil
 }

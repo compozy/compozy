@@ -6,13 +6,40 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 )
 
-// CleanSQLiteUpgradeBackupsBeforeStart removes uncommitted backups lacking .ok markers and unlinks
-// any backup entry sharing an inode with any of livePaths.
+var sqliteUpgradeOwnedBaseDBPattern = regexp.MustCompile(
+	`^compozy-[0-9]{5}-[0-9]{8}T[0-9]{6}Z(?:-[0-9]+)?\.db$`,
+)
+
+// IsSQLiteUpgradeOwnedBackup reports whether filename matches the publisher-owned backup naming
+// scheme (compozy-<schema>-<timestamp>[-<seq>].db with optional .ok or .telemetry.db suffix).
+func IsSQLiteUpgradeOwnedBackup(name string) bool {
+	return isSQLiteUpgradeOwnedEntry(filepath.Base(strings.TrimSpace(name)))
+}
+
+func isSQLiteUpgradeOwnedBaseDB(name string) bool {
+	return sqliteUpgradeOwnedBaseDBPattern.MatchString(name)
+}
+
+func isSQLiteUpgradeOwnedEntry(name string) bool {
+	switch {
+	case strings.HasSuffix(name, sqliteUpgradeBackupMarkerSuffix):
+		return isSQLiteUpgradeOwnedBaseDB(strings.TrimSuffix(name, sqliteUpgradeBackupMarkerSuffix))
+	case strings.HasSuffix(name, sqliteUpgradeTelemetryBackupSuffix):
+		return isSQLiteUpgradeOwnedBaseDB(strings.TrimSuffix(name, sqliteUpgradeTelemetryBackupSuffix))
+	default:
+		return isSQLiteUpgradeOwnedBaseDB(name)
+	}
+}
+
+// CleanSQLiteUpgradeBackupsBeforeStart removes upgrade-owned uncommitted backups lacking .ok
+// markers and unlinks any upgrade-owned backup entry sharing an inode with any of livePaths.
+// Operator-created manual backups that do not match the upgrade naming format are preserved.
 func CleanSQLiteUpgradeBackupsBeforeStart(backupDir string, livePaths ...string) error {
 	entries, err := os.ReadDir(backupDir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -33,6 +60,9 @@ func CleanSQLiteUpgradeBackupsBeforeStart(backupDir string, livePaths ...string)
 	}
 	present := make(map[string]struct{}, len(entries))
 	for _, entry := range entries {
+		if entry.IsDir() || !isSQLiteUpgradeOwnedEntry(entry.Name()) {
+			continue
+		}
 		present[entry.Name()] = struct{}{}
 	}
 	for _, entry := range entries {
@@ -40,6 +70,9 @@ func CleanSQLiteUpgradeBackupsBeforeStart(backupDir string, livePaths ...string)
 			continue
 		}
 		name := entry.Name()
+		if !isSQLiteUpgradeOwnedEntry(name) {
+			continue
+		}
 		fullPath := filepath.Join(backupDir, name)
 		info, statErr := os.Lstat(fullPath)
 		if errors.Is(statErr, os.ErrNotExist) {
@@ -64,6 +97,9 @@ func CleanSQLiteUpgradeBackupsBeforeStart(backupDir string, livePaths ...string)
 
 func cleanUncommittedBackups(backupDir string, present map[string]struct{}) error {
 	for name := range present {
+		if !isSQLiteUpgradeOwnedEntry(name) {
+			continue
+		}
 		switch {
 		case strings.HasSuffix(name, sqliteUpgradeBackupMarkerSuffix):
 			base := strings.TrimSuffix(name, sqliteUpgradeBackupMarkerSuffix)
@@ -79,7 +115,7 @@ func cleanUncommittedBackups(backupDir string, present map[string]struct{}) erro
 					return err
 				}
 			}
-		case strings.HasSuffix(name, sqliteUpgradeDBSuffix):
+		case isSQLiteUpgradeOwnedBaseDB(name):
 			if _, ok := present[name+sqliteUpgradeBackupMarkerSuffix]; !ok {
 				if err := removeIfPresent(filepath.Join(backupDir, name)); err != nil {
 					return err
@@ -95,7 +131,8 @@ func cleanUncommittedBackups(backupDir string, present map[string]struct{}) erro
 	return nil
 }
 
-// PruneSQLiteUpgradeBackups retains the newest keep committed (.ok) backups and removes older ones.
+// PruneSQLiteUpgradeBackups retains the newest keep upgrade-owned committed (.ok) backups and
+// removes older ones while preserving any operator manual backups.
 func PruneSQLiteUpgradeBackups(backupDir string, keep int) error {
 	if keep < 0 {
 		return nil
@@ -113,14 +150,13 @@ func PruneSQLiteUpgradeBackups(backupDir string, keep int) error {
 	}
 	present := make(map[string]struct{}, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() && isSQLiteUpgradeOwnedEntry(entry.Name()) {
 			present[entry.Name()] = struct{}{}
 		}
 	}
-	committed := make([]committedBackup, 0, len(entries))
+	committed := make([]committedBackup, 0, len(present))
 	for name := range present {
-		if !strings.HasSuffix(name, sqliteUpgradeDBSuffix) ||
-			strings.HasSuffix(name, sqliteUpgradeTelemetryBackupSuffix) {
+		if !isSQLiteUpgradeOwnedBaseDB(name) {
 			continue
 		}
 		markerName := name + sqliteUpgradeBackupMarkerSuffix

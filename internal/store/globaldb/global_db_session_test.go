@@ -1277,7 +1277,7 @@ func TestGlobalDBRuntimeMetadataHardCut(t *testing.T) {
 			t.Fatalf("WriteFile(pre-runtime metadata) error = %v", err)
 		}
 
-		if _, err := OpenGlobalDB(testutil.Context(t), path); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
+		if _, err := openGlobalMigrationUpgrade(t, path); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
 			t.Fatalf("OpenGlobalDB(pre-runtime metadata) error = %v, want ErrSessionMetadataSchemaBehind", err)
 		}
 

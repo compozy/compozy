@@ -56,26 +56,34 @@ on an isolated working copy before touching live data:
    atomically renames the upgraded copy over `compozy.db`, syncs the home directory, and writes a
    `.ok` marker beside the backup. The daemon retains the latest two `.ok` backups.
 
-Any failure before the rename cleans up temporary working files, leaves live `compozy.db` (and live
-`telemetry.db` and session databases) byte-untouched, records `<home>/upgrade/status.json`
-(`database_upgrade_disk_space`, `database_in_use`, or `database_upgrade_failed`), and keeps the
-previous release working. While an upgrade is pending or active, non-daemon CLI openers exit with
-`database_upgrade_pending` or `database_upgrade_in_progress`. Diagnostic support bundles exclude
-both `backups/` and `upgrade/`.
+Any failure before the rename cleans up temporary working files, leaves live committed schema and
+user data in `compozy.db` (and live `telemetry.db` and session databases) unchanged (closing SQLite
+may checkpoint an existing WAL into the main file without altering logical state), records
+`<home>/upgrade/status.json` (`database_upgrade_disk_space`, `database_in_use`, or
+`database_upgrade_failed`), and keeps the previous release working. While an upgrade is pending or
+active, non-daemon CLI openers exit with `database_upgrade_pending` or
+`database_upgrade_in_progress`. Diagnostic support bundles exclude both `backups/` and `upgrade/`.
 
 ### Restoring a pre-v0.9.0 backup
 
 If you need to roll back to the last stable v0.8.x release after an upgrade:
 
 1. Stop the daemon with `compozy daemon stop`.
-2. Delete `compozy.db-wal` and `compozy.db-shm` inside your CompozyOS home (and `telemetry.db-wal`
-   / `telemetry.db-shm` if restoring a sibling `.telemetry.db` backup).
+2. Delete `compozy.db-wal` and `compozy.db-shm` inside your CompozyOS home, along with
+   `telemetry.db-wal` and `telemetry.db-shm` if present.
 3. Copy a completed backup `<home>/backups/compozy-<schema>-<timestamp>.db` (matching a `.ok`
-   marker) over `<home>/compozy.db`. If a sibling
-   `compozy-<schema>-<timestamp>.db.telemetry.db` exists, copy it over `<home>/telemetry.db`.
-4. If you added `loops.max_active_executions_per_workspace` to `config.toml`, remove it before
+   marker) over `<home>/compozy.db`.
+4. Reconcile `<home>/telemetry.db` to match the pre-upgrade home:
+   - If a sibling `compozy-<schema>-<timestamp>.db.telemetry.db` backup exists, copy it over
+     `<home>/telemetry.db`.
+   - If no sibling `.telemetry.db` backup exists (the pre-upgrade home had no `telemetry.db`, so the
+     upgrade created a new one with a new telemetry identity), safely remove `<home>/telemetry.db`
+     along with any `telemetry.db-wal` and `telemetry.db-shm` sidecars so `v0.8.4` opens the
+     restored core database and initializes a matching telemetry identity instead of rejecting the
+     upgrade-created file.
+5. If you added `loops.max_active_executions_per_workspace` to `config.toml`, remove it before
    starting the v0.8.x binary, because older releases reject unknown keys.
-5. Start the last stable v0.8.x binary. Sessions created after the upgrade leave the catalog, while
+6. Start the last stable v0.8.x binary. Sessions created after the upgrade leave the catalog, while
    their session directories remain on disk.
 
 Pre-upgrade backups can contain raw claim tokens, Vault secrets, and records deleted after the

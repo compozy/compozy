@@ -71,7 +71,10 @@ func (n *daemonNativeTools) loopExecutions(
 		return toolspkg.ToolResult{}, err
 	}
 	response, err := reader.ListLoopExecutions(ctx, execution.Query{
-		ReadScope: readScope, WorkspaceID: workspaceID,
+		Scope: execution.Scope{
+			ReadScope:   readScope,
+			WorkspaceID: workspaceID,
+		},
 		RunID: strings.TrimSpace(input.RunID), NodeID: strings.TrimSpace(input.NodeID), Kinds: input.Kinds,
 		Status: input.Status, Cursor: strings.TrimSpace(input.Cursor), Limit: input.Limit,
 	})

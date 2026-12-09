@@ -929,7 +929,7 @@ func assertLoopPublicTerminalSettlementForTest(
 	if err != nil {
 		t.Fatalf("GetExecution(live settlement cell) error = %v", err)
 	}
-	if liveExec.Status != execution.StatusCanceled || liveExec.Error != loopTerminalCancelReason {
+	if liveExec.Status != execution.StatusCanceled || liveExec.Error != loopRunTerminalReason {
 		t.Fatalf("live cell execution = %#v, want canceled with terminal reason", liveExec)
 	}
 }

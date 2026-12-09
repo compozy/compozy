@@ -150,13 +150,13 @@ export interface HomeNeedsYouModel {
   errorMessage: string | null;
 }
 
-export interface HomeOutcomesDay {
+export type HomeOutcomesDay = {
   date: string;
   finished: number;
   failed: number;
   canceled: number;
   replaced: number;
-}
+};
 
 export interface HomeOutcomesModel {
   windowDays: number;

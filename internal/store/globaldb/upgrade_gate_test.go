@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -432,6 +433,134 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		}
 		if err := logUserScopeMigrationRows(ctx, db.DB()); err != nil {
 			t.Fatalf("logUserScopeMigrationRows() with dropped/future inventory tables = %v", err)
+		}
+	})
+
+	t.Run("Should restore Bucket 1B telemetry backup when core rename fails after telemetry rename", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00190_freeze_telemetry_export.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 190)
+		ctx := globalMigrationTestContext(t)
+		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.upgradeDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.backupsDir); err != nil {
+			t.Fatal(err)
+		}
+		origID, err := readTelemetryFileIdentity(ctx, layout.liveTelemetry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		coreSource, err := store.OpenSQLiteUpgradeSource(ctx, layout.livePath, defaultUpgradeSourceBusyTimeout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = coreSource.Close() }()
+		telSource, err := store.OpenSQLiteUpgradeSource(ctx, layout.liveTelemetry, defaultUpgradeSourceBusyTimeout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = telSource.Close() }()
+		if err := coreSource.Copy(ctx, layout.copyPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := telSource.Copy(ctx, layout.stagedTelemetry); err != nil {
+			t.Fatal(err)
+		}
+		// Mutate staged telemetry so we can prove rollback restored the original bytes.
+		stagedDB, err := store.OpenSQLiteDatabase(ctx, layout.stagedTelemetry, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := stagedDB.ExecContext(
+			ctx, "UPDATE telemetry_identity SET identity = 'mutated-staged-identity' WHERE singleton = 1",
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.FoldAndCheckSQLiteUpgradeCopy(ctx, stagedDB, layout.stagedTelemetry); err != nil {
+			t.Fatal(err)
+		}
+		backupPath := filepath.Join(layout.backupsDir, "compozy-00190-20261208T120000Z.db")
+		hooks := defaultUpgradePublishHooks()
+		hooks.rename = func(from, to string) error {
+			if to == layout.livePath {
+				return errors.New("injected core rename failure")
+			}
+			return os.Rename(from, to)
+		}
+		err = publishUpgradeCopiesWithHooks(
+			ctx, coreSource, telSource, layout, backupPath,
+			upgradeTelemetryStageCopy, 190, 236, "mutated-staged-identity", hooks,
+		)
+		if err == nil || !strings.Contains(err.Error(), "injected core rename failure") {
+			t.Fatalf("publishCopiedTelemetryUpgrade() error = %v, want injected failure", err)
+		}
+		restoredID, err := readTelemetryFileIdentity(ctx, layout.liveTelemetry)
+		if err != nil {
+			t.Fatalf("read restored live telemetry identity: %v", err)
+		}
+		if restoredID != origID {
+			t.Fatalf("Bucket 1B rollback live telemetry identity = %q, want original %q", restoredID, origID)
+		}
+	})
+
+	t.Run("Should recover missing .ok backup marker on next daemon open at target version", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
+		ctx := globalMigrationTestContext(t)
+
+		db, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
+		markers, err := filepath.Glob(filepath.Join(layout.backupsDir, "compozy-00235-*.db.ok"))
+		if err != nil || len(markers) != 1 {
+			t.Fatalf("markers = %v, %v", markers, err)
+		}
+		backupPath := strings.TrimSuffix(markers[0], upgradeBackupMarkerSuffix)
+		// Simulate crash between core rename and .ok write.
+		if err := os.Remove(markers[0]); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeTelemetryPublishRecord(layout.telemetryPublishFile, telemetryPublishRecord{
+			Mode:           publishModeCoreOnly,
+			Phase:          publishPhaseCoreRenamed,
+			SourceVersion:  235,
+			TargetVersion:  236,
+			LiveCorePath:   layout.livePath,
+			CoreBackupPath: backupPath,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		reopened, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+		)
+		if err != nil {
+			t.Fatalf("reopen daemon after missing .ok crash: %v", err)
+		}
+		defer func() { _ = reopened.Close(context.Background()) }()
+		if _, err := os.Stat(markers[0]); err != nil {
+			t.Fatalf("missing .ok marker was not recovered on next daemon open: %v", err)
+		}
+		if _, err := os.Stat(layout.telemetryPublishFile); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("telemetry-publish.json still exists after reconciliation: %v", err)
 		}
 	})
 }

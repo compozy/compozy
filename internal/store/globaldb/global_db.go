@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +20,11 @@ var _ compozyworkspace.Store = (*WorkspaceRepo)(nil)
 var _ worktree.Store = (*WorktreeRepo)(nil)
 
 const sqliteWALAutocheckpointOffPragma = "wal_autocheckpoint(0)"
+
+var (
+	refuseGlobalLegacyDatabaseAtPath = store.RefuseLegacyDatabaseAtPath
+	planGlobalMigrationsAtPath       = store.PlanMigrationsAtPath
+)
 
 // OpenGlobalDB opens or creates the global Compozy index database.
 func OpenGlobalDB(ctx context.Context, path string, options ...OpenOption) (*GlobalDB, error) {
@@ -165,15 +169,15 @@ func openGlobalSQLite(
 	path string,
 	config *openConfig,
 ) (*sql.DB, error) {
-	if err := store.RefuseLegacyDatabaseAtPath(ctx, path, MigrationStream()); err != nil {
-		return nil, err
+	if err := refuseGlobalLegacyDatabaseAtPath(ctx, path, MigrationStream()); err != nil {
+		return nil, classifyGlobalPreflightError(ctx, path, err, config)
 	}
 	homeDir := filepath.Dir(strings.TrimSpace(path))
-	plan, planErr := store.PlanMigrationsAtPath(ctx, path, MigrationStream())
-	if planErr != nil && shouldFailGlobalMigrationPlan(ctx, planErr) {
-		return nil, planErr
+	plan, planErr := planGlobalMigrationsAtPath(ctx, path, MigrationStream())
+	if planErr != nil {
+		return nil, classifyGlobalPreflightError(ctx, path, planErr, config)
 	}
-	upgradedViaCopy, err := maybeRunGlobalCopyUpgrade(ctx, path, plan, planErr, config)
+	upgradedViaCopy, err := maybeRunGlobalCopyUpgrade(ctx, path, plan, config)
 	if err != nil {
 		return nil, err
 	}
@@ -191,14 +195,18 @@ func maybeRunGlobalCopyUpgrade(
 	ctx context.Context,
 	path string,
 	plan store.MigrationPlanSummary,
-	planErr error,
 	config *openConfig,
 ) (bool, error) {
+	layout := resolveUpgradePaths(path, config)
+	if config.allowCopyUpgrade && plan.DatabaseExists {
+		if err := reconcilePendingUpgradePublication(ctx, layout, plan.Version); err != nil {
+			return false, store.ClassifySQLiteUpgradeError(layout.livePath, "reconcile_publish", err)
+		}
+	}
 	targetVersion := config.effectiveUpgradeTargetVersion()
-	gatePending := planErr == nil && upgradeGateEnabled(plan.HeadVersion, targetVersion) &&
+	gatePending := upgradeGateEnabled(plan.HeadVersion, targetVersion) &&
 		plan.DatabaseExists && plan.Version > 0 && plan.Version < targetVersion
 	if gatePending {
-		layout := resolveUpgradePaths(path, config)
 		if !config.allowCopyUpgrade {
 			return false, checkNonDaemonUpgradeRefusal(path, layout)
 		}
@@ -211,10 +219,7 @@ func maybeRunGlobalCopyUpgrade(
 		return true, nil
 	}
 	if config.allowCopyUpgrade {
-		layout := resolveUpgradePaths(path, config)
-		if err := RemoveUpgradeStatus(layout.statusFile); err != nil {
-			slog.WarnContext(ctx, "globaldb: remove stale upgrade status", "path", layout.statusFile, "error", err)
-		}
+		reconcileSteadyStateUpgradeArtifacts(ctx, layout)
 	}
 	return false, nil
 }
@@ -241,6 +246,19 @@ func initializeGlobalSQLiteSchema(
 	if err != nil {
 		return err
 	}
+	targetVersion := config.effectiveUpgradeTargetVersion()
+	if upgradeGateEnabled(plan.HeadVersion, targetVersion) && before.Version > 0 && before.Version < targetVersion {
+		return &store.SQLiteUpgradeError{
+			Code: store.SQLiteUpgradeFailed,
+			Path: path,
+			Step: "apply_guard",
+			Cause: fmt.Errorf(
+				"globaldb: refusing in-place migration from schema %d to %d outside copy-then-swap gate",
+				before.Version,
+				targetVersion,
+			),
+		}
+	}
 	if err := applyGlobalMigrations(ctx, db, path, homeDir, config.migrationProgress); err != nil {
 		return err
 	}
@@ -251,10 +269,41 @@ func initializeGlobalSQLiteSchema(
 	return nil
 }
 
-func shouldFailGlobalMigrationPlan(ctx context.Context, err error) bool {
-	return ctx.Err() != nil ||
+func classifyGlobalPreflightError(
+	ctx context.Context,
+	path string,
+	err error,
+	config *openConfig,
+) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil ||
 		errors.Is(err, store.ErrLegacyDatabase) ||
 		errors.Is(err, store.ErrSchemaAhead) ||
 		errors.Is(err, store.ErrMigrationPlanInvalid) ||
-		errors.Is(err, store.ErrSQLiteCorrupt)
+		errors.Is(err, store.ErrSQLiteCorrupt) {
+		return err
+	}
+	if existing, ok := errors.AsType[*store.SQLiteUpgradeError](err); ok {
+		return existing
+	}
+	if store.IsSQLiteUpgradeInUse(err) {
+		layout := resolveUpgradePaths(path, config)
+		if !config.allowCopyUpgrade && isDaemonLockHeld(layout.daemonLockFile) {
+			return &store.SQLiteUpgradeError{
+				Code:  store.SQLiteUpgradeInProgress,
+				Path:  path,
+				Step:  upgradeStepPreflight,
+				Cause: err,
+			}
+		}
+		return &store.SQLiteUpgradeError{
+			Code:  store.SQLiteUpgradeInUse,
+			Path:  path,
+			Step:  upgradeStepPreflight,
+			Cause: err,
+		}
+	}
+	return store.ClassifySQLiteUpgradeError(path, upgradeStepPreflight, err)
 }

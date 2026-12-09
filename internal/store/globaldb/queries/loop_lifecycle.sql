@@ -204,6 +204,13 @@ AND kind = 'event' AND claim_state = 'waiting' AND next_escalation_at IS NULL;
 
 -- name: ListQuarantinedNodesByReason :many
 SELECT run.workspace_id, run.profile_id, control.loop_run_id, control.node_id,
+       CAST(COALESCE((
+           SELECT MIN(o.item_index)
+           FROM loop_generation_outputs AS o
+           WHERE o.loop_run_id = control.loop_run_id
+             AND o.node_id = control.node_id
+             AND o.status = 'quarantined'
+       ), 0) AS INTEGER) AS item_index,
        control.revision, COALESCE(control.quarantine_entry_json, '{}') AS quarantine_entry_json
 FROM loop_node_controls AS control
 JOIN loop_runs AS run ON run.id = control.loop_run_id
@@ -213,5 +220,15 @@ WHERE control.quarantined = 1
   AND (CAST(sqlc.arg(all_profiles) AS BOOLEAN) OR run.profile_id = sqlc.arg(profile_id))
   AND (CAST(sqlc.arg(all_workspaces) AS BOOLEAN) OR run.workspace_id = sqlc.arg(workspace_id))
   AND (CAST(sqlc.arg(filter_run_id) AS TEXT) = '' OR control.loop_run_id = CAST(sqlc.arg(filter_run_id) AS TEXT))
+  AND (
+      CAST(sqlc.arg(has_cursor) AS INTEGER) = 0
+      OR run.workspace_id > sqlc.arg(after_workspace_id)
+      OR (run.workspace_id = sqlc.arg(after_workspace_id) AND control.loop_run_id > sqlc.arg(after_run_id))
+      OR (
+          run.workspace_id = sqlc.arg(after_workspace_id)
+          AND control.loop_run_id = sqlc.arg(after_run_id)
+          AND control.node_id > sqlc.arg(after_node_id)
+      )
+  )
 ORDER BY run.workspace_id ASC, control.loop_run_id ASC, control.node_id ASC
 LIMIT sqlc.arg(page_limit);

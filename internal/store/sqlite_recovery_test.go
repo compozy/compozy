@@ -457,6 +457,55 @@ func TestSQLiteUpgradePublication(t *testing.T) {
 			t.Fatalf("canceled backup remains: %v", err)
 		}
 	})
+
+	t.Run("Should exclude a concurrent writer between sidecar check and rename", func(t *testing.T) {
+		t.Parallel()
+		source, copyPath, backupPath := seedSQLiteUpgradePublication(t)
+		publisher := newSQLiteUpgradePublisher()
+		var concurrentErr error
+		publisher.beforeRename = func() error {
+			if sqliteUpgradeCloseBeforeRename {
+				return nil
+			}
+			db, err := sql.Open(sqliteDriverName, sqliteCheckpointDSN(source.path))
+			if err != nil {
+				return err
+			}
+			defer func() { _ = db.Close() }()
+			_, concurrentErr = db.ExecContext(t.Context(), "UPDATE sentinel SET value = 'concurrent writer'")
+			return nil
+		}
+		if err := publisher.publish(t.Context(), source, copyPath, backupPath); err != nil {
+			t.Fatalf("publish() error = %v", err)
+		}
+		if !sqliteUpgradeCloseBeforeRename && (concurrentErr == nil || !IsSQLiteBusy(concurrentErr)) {
+			t.Fatalf("concurrent writer before rename error = %v, want SQLITE_BUSY", concurrentErr)
+		}
+		assertSQLiteUpgradeValue(t, source.path, "upgraded")
+		assertSQLiteUpgradeValue(t, backupPath, "committed WAL")
+	})
+
+	t.Run("Should abort close-before-rename publication if a writer commits before rename", func(t *testing.T) {
+		t.Parallel()
+		source, copyPath, backupPath := seedSQLiteUpgradePublication(t)
+		publisher := newSQLiteUpgradePublisher()
+		publisher.closeBeforeRename = true
+		publisher.beforeRename = func() error {
+			db := openSQLitePathForTest(t, source.path)
+			defer func() { _ = db.Close() }()
+			_, err := db.ExecContext(t.Context(), "UPDATE sentinel SET value = 'raced writer'")
+			return err
+		}
+		err := publisher.publish(t.Context(), source, copyPath, backupPath)
+		failure, ok := errors.AsType[*SQLiteUpgradeError](err)
+		if !ok || failure.Code != SQLiteUpgradeInUse || failure.Committed {
+			t.Fatalf("raced publish error = %#v, %v; want uncommitted database_in_use", failure, err)
+		}
+		assertSQLiteUpgradeValue(t, source.path, "raced writer")
+		if _, statErr := os.Stat(backupPath); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("aborted backup remains: %v", statErr)
+		}
+	})
 }
 
 func TestSQLiteUpgradeDiskSpace(t *testing.T) {
@@ -503,8 +552,8 @@ func TestSQLiteUpgradeDiskSpace(t *testing.T) {
 				link = func(string, string) error { return errors.ErrUnsupported }
 			}
 			err = source.checkDiskSpace(copyPath, backupPath, func(path string) (uint64, error) {
-				if path != filepath.Dir(copyPath) {
-					t.Fatalf("free-space path = %q, want copy filesystem", path)
+				if path != filepath.Dir(copyPath) && path != filepath.Dir(backupPath) {
+					t.Fatalf("free-space path = %q, want copy or backup filesystem", path)
 				}
 				available := required
 				if tc.short {
@@ -594,6 +643,33 @@ func TestSQLiteUpgradeDiskSpace(t *testing.T) {
 			t.Fatalf("multi-source error = %#v, want required=%d", failure, wantRequired)
 		}
 	})
+
+	t.Run("Should check free space on cross-device backups directory", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		corePath := filepath.Join(dir, "compozy.db")
+		if err := os.WriteFile(corePath, bytes.Repeat([]byte("a"), 4096), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		upgradeDir := filepath.Join(dir, "upgrade")
+		backupsDir := filepath.Join(dir, "backups")
+		err := checkSQLiteUpgradeDiskSpace(
+			[]string{corePath},
+			upgradeDir,
+			backupsDir,
+			func(path string) (uint64, error) {
+				if path == backupsDir {
+					return 4095, nil
+				}
+				return 1 << 30, nil
+			},
+			func(string, string) error { return syscall.EXDEV },
+		)
+		failure, ok := errors.AsType[*SQLiteUpgradeError](err)
+		if !ok || failure.Code != SQLiteUpgradeDiskSpace || failure.Path != backupsDir || failure.RequiredBytes != 4096 {
+			t.Fatalf("cross-device backup space error = %#v, %v; want disk_space on backupsDir req=4096", failure, err)
+		}
+	})
 }
 
 func TestSQLiteUpgradeBackupsRetention(t *testing.T) {
@@ -610,19 +686,27 @@ func TestSQLiteUpgradeBackupsRetention(t *testing.T) {
 		if err := os.WriteFile(live, []byte("live"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		linkedBackup := filepath.Join(backups, "compozy-00236-linked.db")
+		linkedBackup := filepath.Join(backups, "compozy-00236-20261201T000000Z.db")
 		if err := os.Link(live, linkedBackup); err != nil {
 			t.Fatal(err)
 		}
-		uncommitted := filepath.Join(backups, "compozy-00236-partial.db")
+		uncommitted := filepath.Join(backups, "compozy-00236-20261202T000000Z.db")
 		if err := os.WriteFile(uncommitted, []byte("partial"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		committed := filepath.Join(backups, "compozy-00235-good.db")
+		committed := filepath.Join(backups, "compozy-00235-20261203T000000Z.db")
 		if err := os.WriteFile(committed, []byte("good"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if err := WriteSQLiteUpgradeBackupMarker(committed + ".ok"); err != nil {
+			t.Fatal(err)
+		}
+		manual := filepath.Join(backups, "antes-do-upgrade.db")
+		if err := os.WriteFile(manual, []byte("operator manual backup"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		manualCustom := filepath.Join(backups, "compozy-manual.db")
+		if err := os.WriteFile(manualCustom, []byte("operator custom backup"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if err := CleanSQLiteUpgradeBackupsBeforeStart(backups, live); err != nil {
@@ -633,17 +717,28 @@ func TestSQLiteUpgradeBackupsRetention(t *testing.T) {
 				t.Fatalf("stale backup %s still exists: %v", filepath.Base(gone), err)
 			}
 		}
-		for _, kept := range []string{committed, committed + ".ok"} {
+		for _, kept := range []string{committed, committed + ".ok", manual, manualCustom} {
 			if _, err := os.Stat(kept); err != nil {
-				t.Fatalf("committed backup %s missing: %v", filepath.Base(kept), err)
+				t.Fatalf("preserved backup %s missing: %v", filepath.Base(kept), err)
 			}
 		}
 	})
 
-	t.Run("Should retain only the two newest committed backups", func(t *testing.T) {
+	t.Run("Should retain only the two newest committed backups while preserving manual backups", func(t *testing.T) {
 		t.Parallel()
 		backups := filepath.Join(t.TempDir(), "backups")
 		if err := os.MkdirAll(backups, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		manual := filepath.Join(backups, "antes-do-upgrade.db")
+		if err := os.WriteFile(manual, []byte("manual"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteSQLiteUpgradeBackupMarker(manual + ".ok"); err != nil {
+			t.Fatal(err)
+		}
+		oldStamp := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+		if err := os.Chtimes(manual+".ok", oldStamp, oldStamp); err != nil {
 			t.Fatal(err)
 		}
 		names := []string{
@@ -681,6 +776,11 @@ func TestSQLiteUpgradeBackupsRetention(t *testing.T) {
 		for _, name := range names[1:] {
 			if _, err := os.Stat(filepath.Join(backups, name+".ok")); err != nil {
 				t.Fatalf("retained backup %s missing: %v", name, err)
+			}
+		}
+		for _, kept := range []string{manual, manual + ".ok"} {
+			if _, err := os.Stat(kept); err != nil {
+				t.Fatalf("operator manual backup %s was pruned: %v", filepath.Base(kept), err)
 			}
 		}
 	})

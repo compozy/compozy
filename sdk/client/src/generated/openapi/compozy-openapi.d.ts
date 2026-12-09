@@ -41531,12 +41531,7 @@ export interface operations {
   };
   getScheduler: {
     parameters: {
-      query?: {
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
+      query?: never;
       header?: never;
       path?: never;
       cookie?: never;
@@ -41583,10 +41578,7 @@ export interface operations {
   };
   drainScheduler: {
     parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
+      query?: never;
       header?: never;
       path?: never;
       cookie?: never;
@@ -41656,10 +41648,7 @@ export interface operations {
   };
   pauseScheduler: {
     parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
+      query?: never;
       header?: never;
       path?: never;
       cookie?: never;
@@ -41720,10 +41709,7 @@ export interface operations {
   };
   resumeScheduler: {
     parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
+      query?: never;
       header?: never;
       path?: never;
       cookie?: never;

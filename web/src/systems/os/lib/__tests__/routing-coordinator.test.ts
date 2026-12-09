@@ -2286,15 +2286,15 @@ describe("RoutingCoordinator", () => {
         const toSettings = coordinator.userActivateWindow(settings.id);
 
         // The Vault filter, as `vault-catalog-location.tsx` changes it: an app's replace.
-        const filtered = route("/vault", { status: "ready" });
-        void router.navigate({ to: "/vault", search: { status: "ready" }, replace: true });
+        const filtered = route("/vault", { q: "ready" });
+        void router.navigate({ to: "/vault", search: { q: "ready" }, replace: true });
         const letsThrough = label.startsWith("lets");
         if (letsThrough) {
-          await vi.waitFor(() => expect(router.history.location.search).toContain("status=ready"));
+          await vi.waitFor(() => expect(router.history.location.search).toContain("q=ready"));
           coordinator.reportRouteMatch(filtered, currentKey());
         } else {
           await Promise.resolve();
-          expect(router.history.location.search).not.toContain("status=ready");
+          expect(router.history.location.search).not.toContain("q=ready");
         }
         releaseVault();
         store.settleLifecycle(true);

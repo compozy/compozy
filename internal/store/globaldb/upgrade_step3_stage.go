@@ -52,7 +52,7 @@ func (c *step3Classifier) quarantineRun(
 		c.ctx,
 		"upgrade.row_quarantined",
 		"run_id", run.ID,
-		"loop_run_id", loopRunID,
+		upgradeLoopRunIDField, loopRunID,
 		"reason", reasonCode,
 		"detail", detail,
 		"tokens_used", run.TokensUsed,
@@ -63,7 +63,7 @@ func (c *step3Classifier) quarantineRun(
 	isOpen := isOpenExecutionStatus(run.Status)
 	if cell.HasCell {
 		outKey := fmt.Sprintf("%s\x00%d\x00%s\x00%d", loopRunID, cell.Generation, cell.NodeID, cell.ItemIndex)
-		if isOpen || c.snap.existingOutputs[outKey] {
+		if isOpen || c.snap.existingOpenOutputs[outKey] {
 			c.recordNodeQuarantine(loopRun, cell, run.Attempt, reasonCode, detail)
 		}
 		return
@@ -91,7 +91,7 @@ func (c *step3Classifier) recordNodeQuarantine(
 		attempt, reasonCode, detail, c.now,
 	)
 	if err != nil {
-		slog.WarnContext(c.ctx, "upgrade.row_quarantined", "loop_run_id", loopRun.ID, "error", err)
+		slog.WarnContext(c.ctx, "upgrade.row_quarantined", upgradeLoopRunIDField, loopRun.ID, "error", err)
 		return
 	}
 	c.snap.existingNodeControl[ctrlKey] = sql.NullString{String: entryJSON, Valid: true}
@@ -199,7 +199,7 @@ func (c *step3Classifier) classifyParkedCellTasks() {
 		if err != nil || obj == nil {
 			continue
 		}
-		loopRunID, hasLoopField := jsonNonEmptyStringField(obj, "loop_run_id")
+		loopRunID, hasLoopField := jsonRawNonEmptyStringField(obj, upgradeLoopRunIDField)
 		if !hasLoopField {
 			continue
 		}
@@ -237,38 +237,44 @@ func (c *step3Classifier) classifyParkedCellTasks() {
 	}
 }
 
-func (c *step3Classifier) logDanglingLogicalReferences() {
-	for _, run := range c.snap.taskRuns {
-		if !c.copiedIDs[run.ID] {
-			continue
-		}
-		if run.SessionID.Valid && strings.TrimSpace(run.SessionID.String) != "" &&
-			!c.snap.sessions[run.SessionID.String] {
+func (c *step3Classifier) logDanglingPreviousRuns() {
+	for _, ref := range c.copiedPrevRefs {
+		if !c.copiedIDs[ref.PreviousRunID] {
 			slog.WarnContext(
 				c.ctx, upgradeDanglingReferenceEvent,
-				"kind", "session_id", "run_id", run.ID, "session_id", run.SessionID.String,
-			)
-		}
-		if run.PreviousRunID.Valid && strings.TrimSpace(run.PreviousRunID.String) != "" &&
-			!c.copiedIDs[run.PreviousRunID.String] {
-			slog.WarnContext(
-				c.ctx, upgradeDanglingReferenceEvent,
-				"kind", "previous_run_id", "run_id", run.ID, "previous_run_id", run.PreviousRunID.String,
+				"kind", "previous_run_id", "run_id", ref.RunID, "previous_run_id", ref.PreviousRunID,
 			)
 		}
 	}
+	c.copiedPrevRefs = nil
 }
 
 func (c *step3Classifier) allocateUniqueEventID(base string) string {
 	candidate := base
-	for suffix := 2; c.snap.existingEventIDs[candidate]; suffix++ {
+	for suffix := 2; c.eventIDExists(candidate); suffix++ {
 		candidate = fmt.Sprintf("%s:%d", base, suffix)
 	}
-	c.snap.existingEventIDs[candidate] = true
+	c.allocatedEventIDs[candidate] = true
 	return candidate
 }
 
-func (c *step3Classifier) persistContextTables(ctx context.Context, db *sql.DB) (retErr error) {
+func (c *step3Classifier) eventIDExists(id string) bool {
+	if c.allocatedEventIDs[id] {
+		return true
+	}
+	if c.tx == nil {
+		return false
+	}
+	var exists int
+	if err := c.tx.QueryRowContext(
+		c.ctx, "SELECT EXISTS(SELECT 1 FROM loop_run_events WHERE id = ?)", id,
+	).Scan(&exists); err != nil {
+		return false
+	}
+	return exists == 1
+}
+
+func (c *step3Classifier) classifyAndPersistContextTables(ctx context.Context, db *sql.DB) (retErr error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("globaldb: begin Step 3 context transaction: %w", err)
@@ -278,10 +284,24 @@ func (c *step3Classifier) persistContextTables(ctx context.Context, db *sql.DB) 
 			retErr = errors.Join(retErr, err)
 		}
 	}()
+	c.tx = tx
 	if err := createLoopSubstrateMigrationContextTables(ctx, tx); err != nil {
 		return err
 	}
-	if err := c.insertStagedRows(ctx, tx); err != nil {
+	if _, err := tx.ExecContext(
+		ctx,
+		`INSERT INTO loop_substrate_migration_context (singleton, prepared_at) VALUES (1, ?)`,
+		c.now,
+	); err != nil {
+		return fmt.Errorf("globaldb: write Step 3 context marker: %w", err)
+	}
+	if err := c.classifyTaskRunsBatched(ctx, tx); err != nil {
+		return err
+	}
+	if err := c.insertRemainingStagedRows(ctx, tx); err != nil {
+		return err
+	}
+	if err := translateAndStageTerminalCommands(ctx, tx); err != nil {
 		return err
 	}
 	if err := c.captureStagedSideTableCounts(ctx, tx); err != nil {
@@ -290,17 +310,7 @@ func (c *step3Classifier) persistContextTables(ctx context.Context, db *sql.DB) 
 	return tx.Commit()
 }
 
-func (c *step3Classifier) insertStagedRows(ctx context.Context, tx *sql.Tx) error {
-	if err := c.insertStagedExecutionRows(ctx, tx); err != nil {
-		return err
-	}
-	if err := c.insertStagedQuarantineAndPauseRows(ctx, tx); err != nil {
-		return err
-	}
-	return c.insertStagedRetiredPreClaimNotice(ctx, tx)
-}
-
-func (c *step3Classifier) insertStagedExecutionRows(ctx context.Context, tx *sql.Tx) error {
+func (c *step3Classifier) flushBatchExecutionAndRetirementRows(ctx context.Context, tx *sql.Tx) error {
 	for _, row := range c.executions {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO loop_substrate_migration_executions (
@@ -315,17 +325,7 @@ func (c *step3Classifier) insertStagedExecutionRows(ctx context.Context, tx *sql
 			return fmt.Errorf("globaldb: stage migrated execution %q: %w", row.RunID, err)
 		}
 	}
-	for _, cell := range c.cellStates {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO loop_substrate_migration_cell_state (
-				loop_run_id, generation, node_id, item_index, label, metadata_json, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			cell.LoopRunID, cell.Generation, cell.NodeID, cell.ItemIndex,
-			cell.Label, cell.MetadataJSON, cell.UpdatedAt,
-		); err != nil {
-			return fmt.Errorf("globaldb: stage cell state %q/%s: %w", cell.LoopRunID, cell.NodeID, err)
-		}
-	}
+	c.executions = c.executions[:0]
 	for _, row := range c.retirements {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO loop_substrate_migration_retirement (
@@ -335,6 +335,25 @@ func (c *step3Classifier) insertStagedExecutionRows(ctx context.Context, tx *sql
 			row.Disposition, row.Reason, row.RetiredAt, row.PreviousStatus,
 		); err != nil {
 			return fmt.Errorf("globaldb: stage retirement %s/%q: %w", row.SubjectKind, row.SubjectID, err)
+		}
+	}
+	c.retirements = c.retirements[:0]
+	return nil
+}
+
+func (c *step3Classifier) insertRemainingStagedRows(ctx context.Context, tx *sql.Tx) error {
+	if err := c.flushBatchExecutionAndRetirementRows(ctx, tx); err != nil {
+		return err
+	}
+	for _, cell := range c.cellStates {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO loop_substrate_migration_cell_state (
+				loop_run_id, generation, node_id, item_index, label, metadata_json, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			cell.LoopRunID, cell.Generation, cell.NodeID, cell.ItemIndex,
+			cell.Label, cell.MetadataJSON, cell.UpdatedAt,
+		); err != nil {
+			return fmt.Errorf("globaldb: stage cell state %q/%s: %w", cell.LoopRunID, cell.NodeID, err)
 		}
 	}
 	for loopRunID, tokens := range c.baseline.QuarantinedTokenSums {
@@ -348,7 +367,10 @@ func (c *step3Classifier) insertStagedExecutionRows(ctx context.Context, tx *sql
 			return fmt.Errorf("globaldb: stage quarantined tokens for %q: %w", loopRunID, err)
 		}
 	}
-	return nil
+	if err := c.insertStagedQuarantineAndPauseRows(ctx, tx); err != nil {
+		return err
+	}
+	return c.insertStagedRetiredPreClaimNotice(ctx, tx)
 }
 
 func (c *step3Classifier) insertStagedQuarantineAndPauseRows(ctx context.Context, tx *sql.Tx) error {
