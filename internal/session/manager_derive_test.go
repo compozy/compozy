@@ -2048,6 +2048,55 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		}
 	})
 
+	// Invariant: archive applies a pre-stop patch only while the source can still stop for archive.
+	// Owner: daemon guarded stop. Suite: TestDeriveCommitBoundaries.
+	t.Run("Should discard an archive hook patch when replacement commits during the hook", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var replace func() error
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if replace == nil {
+					return payload, nil
+				}
+				commit := replace
+				replace = nil
+				payload.SessionName = "Archive hook title"
+				return payload, commit()
+			},
+		}
+		const key = "replace-during-archive-hook"
+		fault := &deriveAdmissionFault{failKey: deriveFirstAdmissionKey(key)}
+		h := newDeriveHarness(t,
+			func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) },
+			func(db *globaldb.GlobalDB) Option {
+				fault.GlobalDB = db
+				return WithSessionPromptAdmissionStore(fault)
+			},
+		)
+		source := h.newDeriveSource(t)
+		name := source.Info().Name
+		var successor string
+		replace = func() error {
+			opts := h.continueOpts(source, key)
+			opts.ReplaceSource, opts.Message = true, "Continue here"
+			result, err := h.manager.ContinueSession(ctx, opts)
+			if !errors.Is(err, errDeriveInjectedCrash) || result.Child == nil {
+				return fmt.Errorf("ContinueSession() = %+v, %v, want committed child and failed admission", result, err)
+			}
+			successor = result.Child.ID
+			return nil
+		}
+		_, err := h.manager.ArchiveWithStop(ctx, h.workspaceID, source.ID)
+		replaced, ok := errors.AsType[*store.SessionReplacedError](err)
+		if !ok || successor == "" || replaced.SuccessorID != successor {
+			t.Fatalf("ArchiveWithStop() = %v, want replacement refusal naming %s", err, successor)
+		}
+		if info := source.Info(); info.Name != name || info.State != StateActive {
+			t.Fatalf("source = %+v, want live with its original name %q", info, name)
+		}
+	})
+
 	// Invariant: a verified stop can finish its durable receipt after the stopped row commits.
 	// Owner: daemon stop settlement. Suite: TestDeriveCommitBoundaries.
 	t.Run("Should settle a stopped predecessor on the next eligible sweep", func(t *testing.T) {
@@ -2114,6 +2163,8 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		ctx := testutil.Context(t)
 		var sourceID, childID string
 		var beforeStop func() error
+		var restoredPromptErr error
+		var restoredPromptDone bool
 		hooks := &spyHookDispatcher{
 			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
 				if payload.SessionID == sourceID && beforeStop != nil {
@@ -2142,8 +2193,9 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 				return err
 			}
 			events, err := h.manager.Prompt(ctx, sourceID, "work after restoration")
+			restoredPromptErr = err
 			if err == nil {
-				collectEvents(t, events)
+				restoredPromptDone = countAgentEvents(collectEvents(t, events), acp.EventTypeDone) == 1
 			}
 			return err
 		}
@@ -2154,6 +2206,9 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		status, err := h.manager.Status(ctx, sourceID)
 		if err != nil || status.State != StateActive || status.ReplacedBySessionID != "" {
 			t.Fatalf("source after deleting the child = %+v, %v, want restored active session", status, err)
+		}
+		if restoredPromptErr != nil || !restoredPromptDone {
+			t.Fatalf("restored source prompt completed = %t, error = %v", restoredPromptDone, restoredPromptErr)
 		}
 	})
 
@@ -2451,7 +2506,9 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		}
 	})
 
-	t.Run("Should leave the first message staged after a crash before admission and send it once on retry",
+	// Invariant: replacement stop waits for durable first-message admission, including during a sweep.
+	// Owner: daemon derive commit and stop recovery. Suite: TestDeriveCommitBoundaries.
+	t.Run("Should keep a replaced source live until a retry admits the first message",
 		func(t *testing.T) {
 			t.Parallel()
 			admission := &deriveAdmissionFault{failKey: "idem_first_crash:first"}
@@ -2462,8 +2519,10 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 			source := h.newDeriveSource(t)
 			opts := h.continueOpts(source, "idem_first_crash")
 			opts.Message = "go"
+			opts.ReplaceSource = true
+			ctx := t.Context()
 			promptsBefore := len(h.promptMessages())
-			result, err := h.manager.ContinueSession(testutil.Context(t), opts)
+			result, err := h.manager.ContinueSession(ctx, opts)
 			if !errors.Is(err, errDeriveInjectedCrash) || result.Child == nil {
 				t.Fatalf("ContinueSession(crash before admission) = %+v, %v, want the child and the crash", result, err)
 			}
@@ -2472,9 +2531,20 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 				store.SessionDerivationFirstPromptStaged {
 				t.Fatalf("child first_prompt = %q, want staged before admission", state)
 			}
-			retry, err := h.manager.ContinueSession(testutil.Context(t), opts)
+			if err := h.manager.SweepReplacementStops(ctx, h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+			before, err := h.manager.Status(ctx, source.ID)
+			if err != nil || before.State != StateActive || before.ReplacedBySessionID != childID {
+				t.Fatalf("source before admission = %+v, %v, want live with successor %s", before, err, childID)
+			}
+			retry, err := h.manager.ContinueSession(ctx, opts)
 			if err != nil || !retry.Replayed || retry.ChildSessionID != childID {
 				t.Fatalf("ContinueSession(retry) = %+v, %v, want the recorded child", retry, err)
+			}
+			after, err := h.manager.Status(ctx, source.ID)
+			if err != nil || after.State != StateStopped {
+				t.Fatalf("source after admission = %+v, %v, want stopped", after, err)
 			}
 			prompts := h.waitForPromptCount(t, promptsBefore+1)
 			if !strings.HasSuffix(prompts[promptsBefore], "User request:\n\ngo") {
@@ -4448,6 +4518,43 @@ func TestOpenSideContext(t *testing.T) {
 
 func TestOpenSideIdentityAndGuards(t *testing.T) {
 	t.Parallel()
+
+	// Invariant: a replaced source refuses new side chats and keeps past receipts replayable.
+	// Owner: daemon side admission. Suite: TestOpenSideIdentityAndGuards.
+	t.Run("Should refuse new side chats after replacement and replay an existing side", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		sideOpts := h.sideOpts(source, "side-before-replacement")
+		side, err := h.manager.OpenSide(ctx, sideOpts)
+		if err != nil || side.Child == nil {
+			t.Fatalf("OpenSide() = %+v, %v", side, err)
+		}
+		waitForDeriveConsumption(t, h, side.Child.ID)
+		if err := h.manager.Stop(ctx, side.Child.ID); err != nil {
+			t.Fatal(err)
+		}
+		opts := h.continueOpts(source, "replace-before-side")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", replacement, err)
+		}
+		replay, err := h.manager.OpenSide(ctx, sideOpts)
+		if err != nil || !replay.Replayed || replay.ChildSessionID != side.Child.ID {
+			t.Fatalf("OpenSide(replay) = %+v, %v, want the previously recorded side", replay, err)
+		}
+		sideOpts.IdempotencyKey = "side-after-replacement"
+		_, err = h.manager.OpenSide(ctx, sideOpts)
+		if refused, ok := errors.AsType[*store.SessionReplacedError](
+			err,
+		); !ok ||
+			refused.SuccessorID != replacement.Child.ID {
+			t.Fatalf("OpenSide(new) = %v, want successor %s", err, replacement.Child.ID)
+		}
+	})
+
 	t.Run("Should preserve runtime permissions and immutable side lineage", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)

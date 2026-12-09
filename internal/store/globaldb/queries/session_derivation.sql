@@ -114,7 +114,22 @@ SELECT source_session_id FROM session_replacements WHERE child_session_id = ?;
 SELECT replacement.source_session_id, replacement.child_session_id
 FROM session_replacements AS replacement
 JOIN sessions AS source ON source.id = replacement.source_session_id
-WHERE source.state IN ('starting', 'active', 'stopping')
+WHERE (replacement.source_session_id = sqlc.arg(source_id)
+  OR (sqlc.arg(source_id) = '' AND source.state IN ('starting', 'active', 'stopping')))
+AND NOT EXISTS (
+  SELECT 1 FROM session_derivations AS receipt
+  WHERE receipt.child_session_id = replacement.child_session_id
+    AND receipt.source_session_id = replacement.source_session_id
+    AND receipt.child_deleted_at IS NULL
+    AND COALESCE(receipt.outcome_json ->> '$.first_admission_key', '') <> ''
+    AND NOT EXISTS (
+      SELECT 1 FROM session_prompt_admissions AS admission
+      WHERE admission.workspace_id = receipt.workspace_id
+        AND admission.session_id = receipt.child_session_id
+        AND admission.idempotency_key = receipt.outcome_json ->> '$.first_admission_key'
+        AND admission.operation = 'prompt'
+    )
+)
 ORDER BY replacement.source_session_id;
 
 -- name: ListReplacementDisplayParents :many

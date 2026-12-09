@@ -693,6 +693,22 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		record.Monitor.ID, record.Monitor.Status = "mon-after-replacement", monitor.StatusActive
 		expectReplaced(globalDB.SaveMonitor(ctx, record))
 		expectReplaced(globalDB.RegisterSession(ctx, &spawn))
+		// Invariant: side registration and its receipt roll back if the source was replaced.
+		// Owner: catalog write transactions. Suite: TestGlobalDBSessionDerivationReceipts.
+		side := receiptFor("side-after-replacement")
+		side.IdempotencyKey, side.Kind = "side-after-replacement", store.LineageKindSide
+		sideInfo := derivedInfo(side.ChildSessionID)
+		sideInfo.Lineage.Kind = store.LineageKindSide
+		expectReplaced(globalDB.RegisterDerivedSession(ctx, &sideInfo, identity, side))
+		if _, found, err := globalDB.SessionDerivationReceipt(
+			ctx,
+			workspaceID,
+			side.IdempotencyKey,
+			source.ProfileID,
+		); err != nil ||
+			found {
+			t.Fatalf("refused side receipt = %t, %v, want no receipt", found, err)
+		}
 		if receipt, created, err := globalDB.ReserveSubagent(
 			ctx,
 			reserved,

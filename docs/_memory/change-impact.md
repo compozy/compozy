@@ -7383,7 +7383,7 @@ Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#220
 - **Storage.** Additive migration `00238_schema.sql` adds `session_replacements`. Deleting the
   successor removes its edge and restores the predecessor. Existing rows are unchanged (SD-013).
 - **Lifecycle.** A replaced source is frozen, read-only history. Prompts, Clear, Rewind, Goal
-  start and replace, Task Run binding, monitors, reply watches, new children, Later, recursive
+  start and replace, Task Run binding, monitors, reply watches, new children and side chats, Later, recursive
   delete, attachment writes, lineage edits, pin changes, placement moves, renames, runtime selection,
   and worktree binding refuse it with the current successor id. Automatic titles and pre-stop hook
   patches preserve its name. Mark-seen continues to update the operator's read state.
@@ -7392,9 +7392,9 @@ Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#220
   Its existing children keep their lineage, can resume, and follow the successor as their
   displayed parent in archive, Later, Pinned and Kanban. A running child under any predecessor
   blocks another switch. Cleanup retains the structural parent of an archived worker. A dedicated
-  daemon worker retries an
-  unfinished source stop with per-edge backoff (5 s to 5 min). Boot recovers each pending stop
-  independently.
+  daemon worker retries an unfinished source stop with per-edge backoff (5 s to 5 min).
+  When the request includes a first message, stop eligibility starts after its durable admission.
+  Boot uses the same eligibility rule for each pending stop.
 - **Extensibility and hooks.** Replacement runs the existing stop lifecycle and its hooks. The
   extension `sessions.list` hides replaced sources. No new hook event or config key.
 - **Workspace, profile and computer isolation.** Remote agent catalog, Continue, provider options,

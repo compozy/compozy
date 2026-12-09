@@ -272,16 +272,10 @@ func (m *Manager) prepareStopHooks(ctx context.Context, session *Session, run *s
 	if !dispatch {
 		return nil
 	}
-	info := session.Info()
-	if info.State != StateActive {
+	if session.Info().State != StateActive {
 		return nil
 	}
-	if run != nil && run.guard != nil && run.guard.checkBeforeHooks {
-		if err := run.guard.check(ctx, info); err != nil {
-			return err
-		}
-	}
-	if err := m.dispatchSessionPreStop(ctx, session); err != nil {
+	if err := m.dispatchSessionPreStop(ctx, session, run); err != nil {
 		return fmt.Errorf("session: prepare stop pre-stop hooks for %q: %w", session.ID, err)
 	}
 	return nil

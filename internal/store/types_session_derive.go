@@ -139,6 +139,8 @@ type SessionDerivationStore interface {
 	SessionReplacements(ctx context.Context) (map[string]string, error)
 	SessionReplacementSource(ctx context.Context, childID string) (string, error)
 	PendingReplacementStops(ctx context.Context) ([]SessionReplacementEdge, error)
+	// ReplacementStopEligible checks the edge and any required durable prompt admission.
+	ReplacementStopEligible(ctx context.Context, sourceID, childID string) (bool, error)
 	CurrentSessionReplacement(ctx context.Context, sessionID string) (string, error)
 	// RegisterDerivedSession writes the child, its identity, its receipt, and any
 	// replacement in one transaction. A duplicate key returns ErrSessionDerivationExists.

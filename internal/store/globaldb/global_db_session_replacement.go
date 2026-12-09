@@ -165,7 +165,7 @@ func (g *SessionRepo) PendingReplacementStops(ctx context.Context) ([]store.Sess
 	if err := g.checkReady(ctx, "list pending replacement stops"); err != nil {
 		return nil, err
 	}
-	rows, err := g.readQueries.ListPendingReplacementStops(ctx)
+	rows, err := g.readQueries.ListPendingReplacementStops(ctx, "")
 	if err != nil {
 		return nil, fmt.Errorf("store: list pending replacement stops: %w", err)
 	}
@@ -174,4 +174,15 @@ func (g *SessionRepo) PendingReplacementStops(ctx context.Context) ([]store.Sess
 		edges = append(edges, store.SessionReplacementEdge{SourceID: row.SourceSessionID, ChildID: row.ChildSessionID})
 	}
 	return edges, nil
+}
+
+func (g *SessionRepo) ReplacementStopEligible(ctx context.Context, sourceID, childID string) (bool, error) {
+	if err := g.checkReady(ctx, "check replacement stop eligibility"); err != nil {
+		return false, err
+	}
+	rows, err := g.readQueries.ListPendingReplacementStops(ctx, sourceID)
+	if err != nil {
+		return false, fmt.Errorf("store: check replacement stop eligibility for %q: %w", sourceID, err)
+	}
+	return len(rows) == 1 && rows[0].ChildSessionID == childID, nil
 }

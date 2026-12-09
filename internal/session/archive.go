@@ -102,7 +102,7 @@ func (m *Manager) archiveStoppingLiveMembers(
 		stopped[refusal.member] = true
 		// A member that finalized after the archive attempt is no longer live, so
 		// its missing runtime is not a stop failure; the next attempt decides.
-		guard := &stopGuard{check: m.archiveStopGuard, checkBeforeHooks: true, tryRecoveredConversation: true}
+		guard := &stopGuard{check: m.archiveStopGuard, guardHookPatch: true, tryRecoveredConversation: true}
 		_, stopErr := m.guardedStopWithCauseReceipt(ctx, refusal.member, CauseUserRequested, "", guard, nil)
 		if _, replaced := errors.AsType[*store.SessionReplacedError](stopErr); replaced && refusal.member != sessionID {
 			continue
@@ -207,7 +207,7 @@ func (m *Manager) archiveIdleSubagent(
 		return err
 	}
 	guard := &stopGuard{
-		idleOnly: true, checkBeforeHooks: true, tryRecoveredConversation: true,
+		idleOnly: true, guardHookPatch: true, tryRecoveredConversation: true,
 		check: func(ctx context.Context, info *Info) error {
 			if !isSubagentLineage(info.Lineage) || info.WorkspaceID != strings.TrimSpace(workspaceID) {
 				return ErrSessionNotFound

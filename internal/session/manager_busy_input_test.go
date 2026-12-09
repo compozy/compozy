@@ -1401,6 +1401,45 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 		}
 	})
 
+	// Invariant: completed empty interrupts replay, while a new stale interrupt names the successor.
+	// Owner: daemon prompt admission. Suite: TestManagerPromptAdmissionReplay.
+	t.Run("Should refuse a new empty interrupt before checking the predecessor turn fence", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var sourceID string
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID == sourceID {
+					return payload, errDeriveInjectedCrash
+				}
+				return payload, nil
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		source := h.newDeriveSource(t)
+		sourceID = source.ID
+		input := SendPromptOpts{Mode: BusyInputModeInterrupt, MessageID: "interrupt", IdempotencyKey: "interrupt"}
+		if result, err := h.manager.SendPrompt(ctx, sourceID, input); err != nil ||
+			result.Status != store.SessionPromptResultStatusCanceled {
+			t.Fatalf("SendPrompt(interrupt) = %+v, %v, want a completed cancel", result, err)
+		}
+		opts := h.continueOpts(source, "replace-before-interrupt")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil || source.Info().State != StateActive {
+			t.Fatalf("ContinueSession() = %+v, %v, want a replacement with a live source", replacement, err)
+		}
+		if result, err := h.manager.SendPrompt(ctx, sourceID, input); err != nil || !result.Replayed {
+			t.Fatalf("SendPrompt(interrupt replay) = %+v, %v, want the recorded result", result, err)
+		}
+		input.MessageID, input.IdempotencyKey, input.ExpectedTurnID = "new-interrupt", "new-interrupt", "old-turn"
+		_, err = h.manager.SendPrompt(ctx, sourceID, input)
+		if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok ||
+			replaced.SuccessorID != replacement.Child.ID {
+			t.Fatalf("SendPrompt(new interrupt) = %v, want successor %s", err, replacement.Child.ID)
+		}
+	})
+
 	// Invariant: completed receipts replay before dead runtime checks, and new input names the successor.
 	// Owner: daemon prompt and Goal admission. Suite: TestManagerPromptAdmissionReplay.
 	t.Run("Should replay a completed admission after a process failure and replacement", func(t *testing.T) {

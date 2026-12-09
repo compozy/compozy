@@ -144,8 +144,7 @@ func (m *Manager) lockUnreplacedSession(ctx context.Context, id string) (context
 	return ctx, unlock, nil
 }
 
-// settleDerivedReplacement runs after the first-message attempt. Its failure leaves
-// the committed child usable. The durable edge lets replay or daemon boot retry.
+// settleDerivedReplacement stops the source once the child has any required prompt admission.
 func (m *Manager) settleDerivedReplacement(ctx context.Context, spec deriveSpec, childID string) {
 	if !spec.replaceSource || childID == "" {
 		return
@@ -160,6 +159,14 @@ func (m *Manager) stopReplacedSource(ctx context.Context, sourceID, childID stri
 	budget := TerminationBudget(m.stopConfig) + defaultLifecycleTimeout
 	stopCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	derivations, err := m.derivationStore()
+	if err != nil {
+		return err
+	}
+	eligible, err := derivations.ReplacementStopEligible(stopCtx, sourceID, childID)
+	if err != nil || !eligible {
+		return err
+	}
 	guard := &stopGuard{
 		idleOnly: true, settleUnbound: true, sourceOnly: true,
 		check: func(ctx context.Context, info *Info) error {
@@ -176,7 +183,7 @@ func (m *Manager) stopReplacedSource(ctx context.Context, sourceID, childID stri
 			return nil
 		},
 	}
-	_, err := m.guardedStopWithCauseReceipt(stopCtx, sourceID, CauseUserRequested, "", guard, nil)
+	_, err = m.guardedStopWithCauseReceipt(stopCtx, sourceID, CauseUserRequested, "", guard, nil)
 	if errors.Is(err, errStopDeclined) || errors.Is(err, ErrSessionNotFound) {
 		return nil
 	}

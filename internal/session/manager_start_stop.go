@@ -90,10 +90,8 @@ func (m *Manager) prepareStartingSessionStop(
 			run.stopJoined.Store(true)
 			return session, run, true, nil
 		}
-		if session.Info().State == StateActive {
-			if err := m.dispatchSessionPreStop(ctx, session); err != nil {
-				return session, run, true, err
-			}
+		if err := m.prepareStopHooks(ctx, session, stopRun, true); err != nil {
+			return session, run, true, err
 		}
 	}
 

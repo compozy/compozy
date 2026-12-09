@@ -38,6 +38,8 @@ Planning 2026-09-28 (session-continue-fork task_03): new behavior.
    `runtime.failure` on that child. Repeating the same request returns `422 derive_first_prompt_failed`
    with the same `child_session_id` and creates no new session. For a failure before admission, the
    response can still report a provider diagnosis with the committed child ID.
+   With `--replace-source`, confirm the source stays live while admission is pending.
+   Retry with the same key. Confirm the child admits the message once and the source stops.
 9. Round 2 (review round 2 #1–#3): after step 8's refusal, change the agent in the web dialog and
    submit again: the `idempotency_conflict` refusal shows and **Open new session** stays offered and
    opens the first child. A model refusal (`model_unavailable`) prints `model_unavailable: …` in the
