@@ -273,6 +273,9 @@ func startManagedCommand(
 		Args: commandArgs,
 	}
 	configureManagedCommand(cmd)
+	// On Windows, .cmd/.bat files need explicit cmd.exe shaping so that spaces
+	// in the batch path or in arguments survive cmd.exe's quote handling.
+	applyWindowsBatchShaping(cmd, commandPath, commandArgs[1:])
 	cmd.Dir = cfg.Dir
 	cmd.Env = environment
 
