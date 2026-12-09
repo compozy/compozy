@@ -1,4 +1,4 @@
-import type { ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { use } from "react";
 
 import {
@@ -51,7 +51,9 @@ export function useSessionDisplayTitle(session: TitledSession): string {
   const identity = useAgentIdentityView(agentName, {
     enabled: sessionTitleNamesAgent(session),
     ...(session.computerId ? { computerId: session.computerId } : {}),
-    workspace: session.workspace_id,
+    workspace: isRemoteComputerId(session.computerId)
+      ? (session.workspace_id ?? null)
+      : session.workspace_id,
     profile: session.profile_name,
   });
   return getSessionDisplayTitle(session, () => knownLabel(identity));

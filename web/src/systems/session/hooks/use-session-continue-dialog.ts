@@ -257,8 +257,7 @@ export function useSessionContinueDialog({
   const profile = remote ? source.profile_name : undefined;
   const scope = { computerId, profile };
   const agentsQuery = useAgents(workspaceId, { enabled: open, ...scope });
-  const catalog = agentsQuery.data ?? [];
-  const agents = remote ? catalog.filter(agent => agent.kind !== "always_on") : catalog;
+  const agents = agentsQuery.data ?? [];
   const [chosenAgent, setChosenAgent] = useState<string | null>(null);
   const [runtime, setRuntime] = useState<RuntimeOverride | null>(null);
   const [route, setRoute] = useState(SESSION_CONTINUE_DEFAULT_ROUTE);
@@ -284,7 +283,7 @@ export function useSessionContinueDialog({
   const selectedRoute = routes.some(option => option.route === route)
     ? route
     : SESSION_CONTINUE_DEFAULT_ROUTE;
-  const runtimeOptions = useSessionContinueRuntimeOptions(workspaceId, open, computerId);
+  const runtimeOptions = useSessionContinueRuntimeOptions(workspaceId, open, scope);
   const agentRuntime = resolveAgentSessionRuntimeValue(agent);
   const requestedValue = runtime?.value ?? agentRuntime;
   const selectedModel = runtimeOptions.models.find(
@@ -382,6 +381,7 @@ export function useSessionContinueDialog({
   return {
     agents,
     agentsLoading: agentsQuery.isLoading,
+    agentsError: agentsQuery.error?.message ?? null,
     agentName,
     selectAgent,
     runtimeSelectorValue: requestedValue,

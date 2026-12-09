@@ -128,7 +128,7 @@ export function useSessionRowMenuTree(
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
   const agentLabelOf = useSessionAgentLabelOf({
-    workspace: session.workspace_id,
+    workspace: remote ? (session.workspace_id ?? null) : session.workspace_id,
     profile: session.profile_name,
     ...(remote ? { computerId } : {}),
   });

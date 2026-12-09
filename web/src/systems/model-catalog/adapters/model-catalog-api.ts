@@ -12,6 +12,7 @@ import type {
   AllModelsQuery,
   AllModelsRefreshInput,
   AllModelsRefreshResponse,
+  ModelCatalogScope,
   ProviderModelsListResponse,
   ProviderModelsQuery,
   ProviderModelsRefreshInput,
@@ -84,7 +85,8 @@ export async function listAllModels(
 export async function refreshAllModels(
   input: AllModelsRefreshInput,
   signal?: AbortSignal,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  scope?: ModelCatalogScope
 ): Promise<AllModelsRefreshResponse> {
   const body = buildAllModelsRefreshBody(input);
   const { data, error, response } = await apiClientFor(computerId).POST(
@@ -92,6 +94,7 @@ export async function refreshAllModels(
     {
       body,
       signal,
+      ...modelCatalogScopeQuery(scope),
     }
   );
   if (apiRequestFailed(response, error)) {
@@ -106,12 +109,14 @@ export async function refreshAllModels(
 
 export async function getModelSourceStatus(
   signal?: AbortSignal,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  scope?: ModelCatalogScope
 ): Promise<ProviderModelStatusResponse> {
   const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/model-catalog/sources/status",
     {
       signal,
+      ...modelCatalogScopeQuery(scope),
     }
   );
   if (apiRequestFailed(response, error)) {
@@ -194,12 +199,22 @@ function buildListQuery(input: ProviderModelsQuery): {
   return query;
 }
 
+function modelCatalogScopeQuery(scope?: ModelCatalogScope) {
+  if (!scope) return {};
+  const params = new URLSearchParams();
+  if (scope.profile) params.set("profile", scope.profile);
+  if (scope.workspaceId) params.set("workspace_id", scope.workspaceId);
+  return { querySerializer: () => params.toString() };
+}
+
 function buildAllModelsQuery(input: AllModelsQuery): {
   provider_id?: string;
   source_id?: string;
   include_stale?: boolean;
   refresh?: boolean;
   view?: "curated" | "all";
+  profile?: string;
+  workspace_id?: string;
 } {
   const query: {
     provider_id?: string;
@@ -207,7 +222,11 @@ function buildAllModelsQuery(input: AllModelsQuery): {
     include_stale?: boolean;
     refresh?: boolean;
     view?: "curated" | "all";
+    profile?: string;
+    workspace_id?: string;
   } = {};
+  if (input.profile) query.profile = input.profile;
+  if (input.workspaceId) query.workspace_id = input.workspaceId;
   const providerId = input.providerId?.trim();
   if (providerId) {
     query.provider_id = providerId;

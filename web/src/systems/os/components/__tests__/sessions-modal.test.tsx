@@ -6,12 +6,17 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, useState, type ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+
+import { AgentIdentityProvider } from "@/systems/agent";
+import { createMswFetch } from "@/test/msw-fetch";
 
 import {
   SessionDeriveContext,
   SessionForkContext,
   SessionSameSetupContext,
+  SessionRowActions,
   type SessionLifecycleActionHandlers,
   type SessionListGroupSpec,
   type SessionListViewModel,
@@ -19,7 +24,7 @@ import {
   type UseSessionLifecycleActionsResult,
 } from "@/systems/session";
 import { sessionListViewFixture } from "@/systems/session/mocks";
-import { workspaceBadgeIdentity } from "@/systems/workspace";
+import { setActiveWorkspaceId, workspaceBadgeIdentity } from "@/systems/workspace";
 
 import { OsShellContext, type OsShellHandle } from "../../contexts/os-shell-context";
 import { WindowManagerRuntime } from "../../runtime/window-manager-runtime";
@@ -670,6 +675,47 @@ describe("OsSessionsModal", () => {
     fireEvent.click(remoteContinue);
     expect(requestContinue).toHaveBeenCalledTimes(2);
     expect(requestContinue).toHaveBeenLastCalledWith(rows[1]);
+  });
+
+  it("Should resolve the menu title of a remote User row without the selected local project", async () => {
+    const row = session({
+      id: "sess-user",
+      name: undefined,
+      scope: "user",
+      instance_id: "inst-remote",
+      workspace_id: undefined,
+      computerId: "cmp_remote",
+      profile_name: "remote-profile",
+    });
+    const readCatalog = vi.fn<(url: URL) => void>();
+    setActiveWorkspaceId("ws-local");
+    vi.stubGlobal(
+      "fetch",
+      createMswFetch(() => [
+        http.get("*/c/cmp_remote/api/agents", ({ request }) => {
+          readCatalog(new URL(request.url));
+          return HttpResponse.json({ agents: [] });
+        }),
+      ])
+    );
+    onTestFinished(() => {
+      setActiveWorkspaceId(null);
+      vi.unstubAllGlobals();
+    });
+
+    render(
+      <TestShell value={createShell()}>
+        <AgentIdentityProvider>
+          <SessionRowActions session={row} actions={SESSION_ACTIONS} />
+        </AgentIdentityProvider>
+      </TestShell>
+    );
+    fireEvent.click(screen.getByTestId("session-row-actions-sess-user"));
+    await waitFor(() => expect(readCatalog).toHaveBeenCalled());
+    for (const [url] of readCatalog.mock.calls) {
+      expect(url.searchParams.get("profile")).toBe(row.profile_name);
+      expect(url.searchParams.has("workspace")).toBe(false);
+    }
   });
 
   it("Should start a session from the toolbar instead of a footer action", async () => {

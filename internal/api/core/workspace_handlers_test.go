@@ -305,6 +305,16 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 		fixture.Handlers.Workspaces = testutil.StubWorkspaceService{
 			ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) { return resolved, nil },
 			GetFn:     func(context.Context, string) (workspacepkg.Workspace, error) { return workspace, nil },
+			ResolveForProfileFn: func(_ context.Context, id, profile string) (workspacepkg.ResolvedWorkspace, error) {
+				if id != workspace.ID || profile != "marketing" {
+					t.Fatalf("resolve provider scope = %q, %q", id, profile)
+				}
+				profileWorkspace := resolved
+				profileWorkspace.Config.Providers = map[string]compozyconfig.ProviderConfig{
+					"marketing-runtime": {Command: "marketing-runtime --acp"},
+				}
+				return profileWorkspace, nil
+			},
 		}
 		fixture.Handlers.Profiles = sessionProfileServiceStub{}
 		fixture.Handlers.Sessions = &testutil.StubSessionManager{
@@ -321,11 +331,12 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 			},
 		}
 		for _, scope := range []struct {
-			name, query string
-			want        []string
+			name, query  string
+			want         []string
+			wantProvider string
 		}{
-			{"Should include all profile owners", "?all_profiles=true", []string{"other-profile", "own"}},
-			{"Should select only the named profile", "?profile=marketing", []string{"other-profile"}},
+			{"Should include all profile owners", "?all_profiles=true", []string{"other-profile", "own"}, "alpha"},
+			{"Should select only the named profile", "?profile=marketing", []string{"other-profile"}, "marketing-runtime"},
 		} {
 			t.Run(scope.name, func(t *testing.T) {
 				response := performRequest(
@@ -340,6 +351,14 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				}
 				var payload contract.WorkspaceDetailPayload
 				testutil.DecodeJSONResponse(t, response, &payload)
+				hasProvider := func(name string) bool {
+					return slices.ContainsFunc(payload.Providers, func(provider contract.SessionProviderOptionPayload) bool {
+						return provider.Name == name
+					})
+				}
+				if !hasProvider(scope.wantProvider) || hasProvider("alpha") == hasProvider("marketing-runtime") {
+					t.Fatalf("provider options = %#v, want %s", payload.Providers, scope.wantProvider)
+				}
 				ids := make([]string, 0, len(payload.Sessions))
 				for _, item := range payload.Sessions {
 					ids = append(ids, item.ID)

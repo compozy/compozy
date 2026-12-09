@@ -252,6 +252,7 @@ export function SessionWindowContent({
     successorId,
     alwaysOnMain,
     alwaysOnMainKnown,
+    alwaysOnMainReadFailed,
     remoteOfflineComputerName,
     remoteEntitlementPausedComputerName,
   } = page;
@@ -275,6 +276,7 @@ export function SessionWindowContent({
     workspaceId,
     computerId,
     alwaysOnMain: alwaysOnMainKnown ? alwaysOnMain : null,
+    alwaysOnMainReadFailed,
     sideChatInterceptor: sideChat.submitInterceptor,
     openInThisWindow: sidebar.onSelectSession,
   });

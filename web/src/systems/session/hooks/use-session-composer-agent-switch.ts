@@ -27,6 +27,7 @@ import {
   peekSessionTerminalQuote,
 } from "../lib/session-terminal-quote";
 import { composeSessionPromptWithTerminalQuote } from "../lib/session-terminal-quote-prompt";
+import { sessionRowKeyFor } from "../lib/session-row-ref";
 import { sessionComposerAgentSwitchLogic } from "../stores/session-composer-agent-switch-store";
 import type { SessionPayload } from "../types";
 import {
@@ -41,6 +42,7 @@ export interface UseSessionComposerAgentSwitchInput {
   computerId?: ComputerId;
   /** False where the composer cannot switch: the hook then lists nothing and claims nothing. */
   offered: boolean;
+  availabilityError?: string | null;
   /** The host's in-place landing: the new session replaces this one in the window. */
   openInThisWindow: (child: SessionPayload) => void;
 }
@@ -66,9 +68,11 @@ export function useSessionComposerAgentSwitch({
   workspaceId,
   computerId = session.computerId,
   offered,
+  availabilityError = null,
   openInThisWindow,
 }: UseSessionComposerAgentSwitchInput) {
   const owner = use(AgentIdentityScopeContext);
+  const sessionKey = sessionRowKeyFor(session, computerId);
   const remote = isRemoteComputerId(computerId);
   const profile = remote ? session.profile_name : (owner.profile ?? undefined);
   const catalog = useAgents(workspaceId, {
@@ -81,6 +85,7 @@ export function useSessionComposerAgentSwitch({
   const queryClient = useQueryClient();
   const mutation = useSessionContinue();
   const abort = useSessionDeriveAbort();
+  const agentsError = availabilityError ?? catalog.error?.message ?? null;
 
   // A chosen agent keeps its claim on sends even while the switch is not offered (for example,
   // while a failed instances read leaves the always-on check unknown): those sends are refused,
@@ -95,8 +100,8 @@ export function useSessionComposerAgentSwitch({
    */
   const land = (child: SessionPayload, sentQuote: TerminalQuote | null) => {
     store.trigger.switchLanded();
-    if (sentQuote && peekSessionTerminalQuote(session.id) === sentQuote) {
-      discardSessionTerminalQuote(session.id);
+    if (sentQuote && peekSessionTerminalQuote(sessionKey) === sentQuote) {
+      discardSessionTerminalQuote(sessionKey);
     }
     openInThisWindow(child);
   };
@@ -171,8 +176,8 @@ export function useSessionComposerAgentSwitch({
       report(SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED, committed);
       return false;
     }
-    const sentQuote = peekSessionTerminalQuote(session.id);
-    const message = composeSessionPromptWithTerminalQuote(session.id, text.trim()).trim();
+    const sentQuote = peekSessionTerminalQuote(sessionKey);
+    const message = composeSessionPromptWithTerminalQuote(sessionKey, text.trim()).trim();
     if (message === "") return false;
     const request: ContinueSessionRequest = {
       agent_name: target,
@@ -206,7 +211,8 @@ export function useSessionComposerAgentSwitch({
     offered,
     agents,
     agentsLoading: catalog.isLoading,
-    agentsError: catalog.error ? catalog.error.message : null,
+    agentsError,
+    remoteError: remote && (offered || availabilityError) ? agentsError : null,
     /** The picker's value: the armed agent, else this session's own. */
     agentName: target ?? session.agent_name,
     /** The agent the next send continues with; null sends to this session. */

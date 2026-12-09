@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, type ReactNode } from "react";
 
-import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useProfiles } from "@/systems/profiles";
 
+import { sessionDeriveWorkspaceId } from "../adapters/session-workspace-path";
 import { SessionDeriveContext } from "../contexts/session-derive-context-value";
 import { SessionForkContext } from "../contexts/session-fork-context-value";
 import { SessionMenuSourceContext } from "../contexts/session-menu-source-context-value";
@@ -54,10 +54,7 @@ export function SessionDeriveHost({
   const sameSetup = useSessionSameSetup();
   const { target } = host;
   const placement = { openInNewWindow, openInThisWindow };
-  const sourceWorkspace = target?.source.workspace_id?.trim() ?? "";
-  const remoteContinue =
-    target?.kind === "continue" && isRemoteComputerId(target.source.computerId);
-  const workspaceId = remoteContinue ? sourceWorkspace : sourceWorkspace || host.workspaceId;
+  const workspaceId = sessionDeriveWorkspaceId(target?.source, host.workspaceId);
   const profiles = useProfiles();
   const targets: SessionProfileMoveTarget[] = [];
   for (const profile of profiles.data ?? []) {

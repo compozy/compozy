@@ -43,6 +43,7 @@ export {
   type SessionComposerAgentSwitch,
 } from "./hooks/use-session-composer-agent-switch";
 export { sessionComposerAgentSwitchOffered } from "./lib/session-composer-agent-switch";
+export { sessionDeriveWorkspaceId } from "./adapters/session-workspace-path";
 export {
   landDerivedSession,
   type SessionDerivePlacement,

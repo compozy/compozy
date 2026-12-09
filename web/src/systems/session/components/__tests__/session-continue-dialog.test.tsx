@@ -11,10 +11,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse, type HttpHandler } from "msw";
+import { use } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 import { agentKeys, type AgentPayload } from "@/systems/agent";
+import { modelCatalogAllModelsFixture } from "@/systems/model-catalog/mocks/handlers";
+import { useSessionWindowDerive } from "@/systems/os/apps/session/use-session-window-derive";
+import { OsSessionsDeriveHost } from "@/systems/os/components/os-sessions-derive-host";
+import { ProfilePinContext } from "@/systems/profiles/lib/profile-pin-context";
 import type {
   RuntimeACPOption,
   RuntimeModelOption,
@@ -23,6 +28,7 @@ import type {
 import { createMswFetch } from "@/test/msw-fetch";
 
 import type { ContinueSessionRequest } from "../../adapters/session-derive-api";
+import { SessionDeriveContext } from "../../contexts/session-derive-context-value";
 import { SESSION_DERIVE_TIMED_OUT } from "../../hooks/use-session-derive";
 import {
   continuedSessionFixture,
@@ -39,6 +45,7 @@ import {
 } from "../../mocks/derive-handlers";
 import type { SessionPayload } from "../../types";
 import { SessionContinueDialog } from "../session-continue-dialog";
+import { SessionDeriveHost } from "../session-derive-host";
 
 const agents = vi.hoisted(() => ({ data: [] as AgentPayload[] }));
 const deadlines = vi.hoisted(() => ({ submit: 60_000 }));
@@ -53,29 +60,77 @@ const runtimeCatalog = vi.hoisted(() => ({
   models: [] as RuntimeModelOption[],
 }));
 
-vi.mock("../../hooks/use-session-continue-runtime-options", () => ({
-  useSessionContinueRuntimeOptions: () => ({
-    providers: runtimeCatalog.providers,
-    models: runtimeCatalog.models,
-    loading: false,
-    refreshing: false,
-    refresh: () => undefined,
-    catalogError: null,
-  }),
+const jumpToSession = vi.hoisted(() => vi.fn());
+vi.mock("@/systems/os/hooks/use-attention-jump", () => ({
+  useAttentionJump: () => jumpToSession,
 }));
+
+vi.mock("../../hooks/use-session-continue-runtime-options", async importOriginal => {
+  const actual =
+    await importOriginal<typeof import("../../hooks/use-session-continue-runtime-options")>();
+  return {
+    useSessionContinueRuntimeOptions: (
+      ...[workspace, enabled, scope]: Parameters<typeof actual.useSessionContinueRuntimeOptions>
+    ) => {
+      const remote = scope.computerId === "cmp_remote";
+      const live = actual.useSessionContinueRuntimeOptions(workspace, enabled && remote, scope);
+      return remote
+        ? live
+        : {
+            providers: runtimeCatalog.providers,
+            models: runtimeCatalog.models,
+            loading: false,
+            refreshing: false,
+            refresh: () => undefined,
+            catalogError: null,
+          };
+    },
+  };
+});
 
 const source = deriveSourceSessionFixture;
 const workspaceId = source.workspace_id ?? "";
+const localProfile = "local-profile";
 let handlers: HttpHandler[] = [];
 
 interface RenderDialogOptions extends SessionDeriveHandlerOptions {
   session?: SessionPayload;
   extraHandlers?: HttpHandler[];
+  host?: "window" | "list";
+}
+
+function RequestContinue({ session }: { session: SessionPayload }) {
+  const request = use(SessionDeriveContext);
+  return (
+    <button type="button" onClick={() => request?.(session)}>
+      Open Continue
+    </button>
+  );
+}
+
+function TestSessionWindowDerive({
+  session,
+  openInThisWindow,
+}: {
+  session: SessionPayload;
+  openInThisWindow: (child: SessionPayload) => void;
+}) {
+  const { deriveHost, openInNewWindow } = useSessionWindowDerive({ session, workspaceId });
+  return (
+    <SessionDeriveHost
+      host={deriveHost}
+      openInNewWindow={openInNewWindow}
+      openInThisWindow={openInThisWindow}
+    >
+      <RequestContinue session={session} />
+    </SessionDeriveHost>
+  );
 }
 
 function renderDialog({
   session = source,
   extraHandlers = [],
+  host,
   ...options
 }: RenderDialogOptions = {}) {
   handlers = [
@@ -88,26 +143,37 @@ function renderDialog({
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  queryClient.setQueryData(agentKeys.list(workspaceId), agents.data);
+  queryClient.setQueryData(agentKeys.list(workspaceId, localProfile), agents.data);
+  const view =
+    host === "window" ? (
+      <TestSessionWindowDerive session={session} openInThisWindow={openInThisWindow} />
+    ) : host === "list" ? (
+      <OsSessionsDeriveHost workspaceId={workspaceId}>
+        {() => <RequestContinue session={session} />}
+      </OsSessionsDeriveHost>
+    ) : (
+      <SessionContinueDialog
+        onOpenChange={onOpenChange}
+        open
+        placement={{ openInNewWindow, openInThisWindow }}
+        source={session}
+        workspaceId={session.workspace_id ?? ""}
+      />
+    );
   render(
     <QueryClientProvider client={queryClient}>
       <UIProvider reducedMotion="never" skipAnimations>
-        <SessionContinueDialog
-          onOpenChange={onOpenChange}
-          open
-          placement={{ openInNewWindow, openInThisWindow }}
-          source={session}
-          workspaceId={session.workspace_id ?? ""}
-        />
+        <ProfilePinContext value={localProfile}>{view}</ProfilePinContext>
       </UIProvider>
     </QueryClientProvider>
   );
-  return { openInNewWindow, openInThisWindow, onOpenChange };
+  return { openInNewWindow, openInThisWindow, onOpenChange, queryClient };
 }
 
 describe("SessionContinueDialog", () => {
   beforeEach(() => {
     agents.data = deriveAgentsFixture;
+    jumpToSession.mockClear();
     runtimeCatalog.providers = [];
     runtimeCatalog.models = [];
     vi.stubGlobal(
@@ -141,60 +207,135 @@ describe("SessionContinueDialog", () => {
     );
   });
 
-  it("Should use the remote User session's profile and open the child after a committed refusal", async () => {
-    const user = userEvent.setup();
-    const computerId = "cmp_remote";
-    const profile = "remote-work";
-    const session = { ...source, scope: "user", workspace_id: undefined, profile_name: profile };
-    const remoteAgent = { ...deriveAgentsFixture[1]!, name: "remote-coder", label: "Remote coder" };
-    const child = continuedSessionFixture(session, remoteAgent.name);
-    const remoteSourcePath = `/c/${computerId}/api/workspaces/%40user/sessions/${session.id}`;
-    const onContinue = vi.fn<(request: ContinueSessionRequest, url: URL) => void>();
-    const readCatalog = vi.fn<(profile: string | null) => void>();
-    const measure = vi.fn<(profile: string | null) => void>();
-    const { openInNewWindow, openInThisWindow } = renderDialog({
-      session: { ...session, computerId },
+  it.each(["window", "list"] as const)(
+    "Should open a remote User child in a new window from the %s host after refusal",
+    async host => {
+      const user = userEvent.setup();
+      const computerId = "cmp_remote";
+      const profile = "remote-work";
+      const session = { ...source, scope: "user", workspace_id: undefined, profile_name: profile };
+      const remoteAgent = {
+        ...deriveAgentsFixture[1]!,
+        name: "remote-coder",
+        label: "Remote coder",
+        kind: "always_on",
+      };
+      const child = continuedSessionFixture(session, remoteAgent.name);
+      const remoteSourcePath = `/c/${computerId}/api/workspaces/%40user/sessions/${session.id}`;
+      const onContinue = vi.fn<(request: ContinueSessionRequest, url: URL) => void>();
+      const readCatalog = vi.fn<(profile: string | null) => void>();
+      const measure = vi.fn<(profile: string | null) => void>();
+      const { openInThisWindow } = renderDialog({
+        session: { ...session, computerId },
+        host,
+        extraHandlers: [
+          http.get("*/c/cmp_remote/api/agents", ({ request }) => {
+            readCatalog(new URL(request.url).searchParams.get("profile"));
+            return HttpResponse.json({ agents: [deriveAgentsFixture[0], remoteAgent] });
+          }),
+          http.get(
+            "*/c/cmp_remote/api/workspaces/:workspaceId/sessions/:sessionId/derive/preview",
+            ({ params, request }) => {
+              expect(params.workspaceId).toBe("@user");
+              expect(params.sessionId).toBe(session.id);
+              measure(new URL(request.url).searchParams.get("profile"));
+              return HttpResponse.json(derivePreviewFixture);
+            }
+          ),
+        ],
+        onContinue,
+        result: { status: 422, error: "Prompt refused", child_session_id: child.id },
+        committedChild: child,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Open Continue" }));
+      await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+      expect(readCatalog).toHaveBeenCalledExactlyOnceWith(profile);
+      expect(measure).toHaveBeenCalledExactlyOnceWith(profile);
+      expect(screen.getByTestId("session-continue-agent-select")).toHaveTextContent("Remote coder");
+      await user.click(screen.getByTestId("session-continue-submit"));
+
+      const openChild = await screen.findByTestId("session-continue-open-committed-child");
+      expect(onContinue).toHaveBeenCalledOnce();
+      const [body, url] = onContinue.mock.calls[0]!;
+      expect(decodeURIComponent(url.pathname)).toBe(
+        `${decodeURIComponent(remoteSourcePath)}/continue`
+      );
+      expect(url.searchParams.get("profile")).toBe(profile);
+      expect(body.agent_name).toBe(remoteAgent.name);
+      await user.click(openChild);
+
+      await waitFor(() =>
+        expect(jumpToSession).toHaveBeenCalledExactlyOnceWith({
+          sessionId: child.id,
+          agentName: child.agent_name,
+          computerId,
+          workspaceId: "",
+          placement: "split",
+        })
+      );
+      expect(openInThisWindow).not.toHaveBeenCalled();
+    }
+  );
+
+  it("Should explain a refused remote agent catalog", async () => {
+    renderDialog({
+      session: { ...source, computerId: "cmp_remote" },
       extraHandlers: [
-        http.get("*/c/cmp_remote/api/agents", ({ request }) => {
-          readCatalog(new URL(request.url).searchParams.get("profile"));
-          return HttpResponse.json({ agents: [deriveAgentsFixture[0], remoteAgent] });
-        }),
-        http.get(
-          "*/c/cmp_remote/api/workspaces/:workspaceId/sessions/:sessionId/derive/preview",
-          ({ params, request }) => {
-            expect(params.workspaceId).toBe("@user");
-            expect(params.sessionId).toBe(session.id);
-            measure(new URL(request.url).searchParams.get("profile"));
-            return HttpResponse.json(derivePreviewFixture);
-          }
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json({ error: "This device needs settings access." }, { status: 403 })
         ),
       ],
-      onContinue,
-      result: { status: 422, error: "Prompt refused", child_session_id: child.id },
-      committedChild: child,
     });
 
-    await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
-    expect(readCatalog).toHaveBeenCalledExactlyOnceWith(profile);
-    expect(measure).toHaveBeenCalledExactlyOnceWith(profile);
-    expect(screen.getByTestId("session-continue-agent-select")).toHaveTextContent("Remote coder");
-    await user.click(screen.getByTestId("session-continue-submit"));
-
-    const openChild = await screen.findByTestId("session-continue-open-committed-child");
-    expect(onContinue).toHaveBeenCalledOnce();
-    const [body, url] = onContinue.mock.calls[0]!;
-    expect(decodeURIComponent(url.pathname)).toBe(
-      `${decodeURIComponent(remoteSourcePath)}/continue`
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This device needs settings access."
     );
-    expect(url.searchParams.get("profile")).toBe(profile);
-    expect(body.agent_name).toBe(remoteAgent.name);
-    await user.click(openChild);
-
-    await waitFor(() =>
-      expect(openInNewWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId })
-    );
-    expect(openInThisWindow).not.toHaveBeenCalled();
+    expect(screen.getByTestId("session-continue-submit")).toBeDisabled();
   });
+
+  it.each(["user", "project"])(
+    "Should resolve the remote %s runtime from the source profile",
+    async scope => {
+      const profile = "remote-work";
+      const computerId = "cmp_remote";
+      const workspace = scope === "user" ? undefined : workspaceId;
+      const providerPath = scope === "user" ? "/api/providers" : `/api/workspaces/${workspace}`;
+      const readProviders = vi.fn<(url: URL) => void>();
+      const readModels = vi.fn<(url: URL) => void>();
+      renderDialog({
+        session: { ...source, computerId, profile_name: profile, workspace_id: workspace, scope },
+        extraHandlers: [
+          http.get("*/c/cmp_remote/api/agents", () =>
+            HttpResponse.json({ agents: deriveAgentsFixture })
+          ),
+          http.get(`*/c/cmp_remote${providerPath}`, ({ request }) => {
+            readProviders(new URL(request.url));
+            return HttpResponse.json({
+              providers: [{ name: "codex", enabled: true, display_name: "Remote Codex" }],
+            });
+          }),
+          http.get("*/c/cmp_remote/api/model-catalog/models", ({ request }) => {
+            readModels(new URL(request.url));
+            return HttpResponse.json({ models: modelCatalogAllModelsFixture });
+          }),
+          http.get("*/c/cmp_remote/api/model-catalog/sources/status", () =>
+            HttpResponse.json({ sources: [] })
+          ),
+        ],
+      });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("session-continue-runtime-select")).toBeEnabled()
+      );
+      await waitFor(() => expect(readModels).toHaveBeenCalledOnce());
+      expect(readProviders.mock.calls[0]?.[0].searchParams.get("profile")).toBe(profile);
+      expect(readModels.mock.calls[0]?.[0].searchParams.get("profile")).toBe(profile);
+      expect(readModels.mock.calls[0]?.[0].searchParams.get("workspace_id")).toBe(
+        workspace ?? null
+      );
+    }
+  );
 
   it("Should keep Continue available with Try again when the preview cannot be measured", async () => {
     const user = userEvent.setup();

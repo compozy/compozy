@@ -1,5 +1,5 @@
 import type { SessionComposerSubmitInterceptor } from "@/components/assistant-ui/session-composer";
-import type { ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import {
   type SessionPayload,
   sessionComposerAgentSwitchOffered,
@@ -15,6 +15,7 @@ export function useSessionWindowAgentSwitch({
   workspaceId,
   computerId,
   alwaysOnMain,
+  alwaysOnMainReadFailed = false,
   sideChatInterceptor,
   openInThisWindow,
 }: {
@@ -23,14 +24,21 @@ export function useSessionWindowAgentSwitch({
   computerId: ComputerId;
   /** Null until the always-on instances read settles. */
   alwaysOnMain: boolean | null;
+  alwaysOnMainReadFailed?: boolean;
   sideChatInterceptor: SessionComposerSubmitInterceptor;
   openInThisWindow: (child: SessionPayload) => void;
 }) {
+  const eligible = sessionComposerAgentSwitchOffered(session, { alwaysOnMain: false });
+  const remote = isRemoteComputerId(computerId);
   const agentSwitch = useSessionComposerAgentSwitch({
     session,
     workspaceId,
     computerId,
-    offered: sessionComposerAgentSwitchOffered(session, { alwaysOnMain }),
+    offered: eligible && alwaysOnMain === false,
+    availabilityError:
+      remote && eligible && alwaysOnMain === null && alwaysOnMainReadFailed
+        ? "Could not check always-on agents on this computer."
+        : null,
     openInThisWindow,
   });
   const switchInterceptor = agentSwitch.submitInterceptor;

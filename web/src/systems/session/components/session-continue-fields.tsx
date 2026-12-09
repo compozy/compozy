@@ -40,6 +40,7 @@ export function SessionContinueFields({ model, runtimeOptions }: SessionContinue
         <AgentCommandSelect
           agents={model.agents}
           disabled={disabled}
+          error={model.agentsError}
           loading={model.agentsLoading}
           onChange={next => {
             if (next) model.selectAgent(next);
@@ -48,6 +49,9 @@ export function SessionContinueFields({ model, runtimeOptions }: SessionContinue
           triggerTestId="session-continue-agent-select"
           value={model.agentName || null}
         />
+        {model.agentsError ? (
+          <FieldDescription role="alert">{model.agentsError}</FieldDescription>
+        ) : null}
       </Field>
 
       {routeSelected ? null : (

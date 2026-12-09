@@ -1,6 +1,7 @@
 import {
   type SessionOriginContextValue,
   type SessionPayload,
+  sessionDeriveWorkspaceId,
   sessionInheritedView,
   useSessionDeriveHost,
   useSessionOrigin,
@@ -35,9 +36,7 @@ export function useSessionWindowDerive({
     jump({
       sessionId: child.id,
       agentName: child.agent_name,
-      workspaceId: isRemoteComputerId(child.computerId)
-        ? (child.workspace_id?.trim() ?? "")
-        : child.workspace_id?.trim() || workspaceId,
+      workspaceId: sessionDeriveWorkspaceId(child, workspaceId),
       placement: "split",
       ...(isRemoteComputerId(child.computerId) ? { computerId: child.computerId } : {}),
     });

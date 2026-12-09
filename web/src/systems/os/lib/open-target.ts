@@ -33,6 +33,8 @@ export interface OpenContext {
   coordinator: Pick<RoutingCoordinator, "userOpen" | "userOpenCreatedSession">;
   /** The menubar destination; `null` while unsettled. */
   dataScope: DataScope | null;
+  /** The active desktop partition; `null` while the destination resolves. */
+  desktopWorkspaceId: string | null;
   /** The partition whose window manager accepts commands right now, if any. */
   commandPartition: string | null;
   /** Focus another project or User; the open waits for its desktop (project mode). */
@@ -43,7 +45,8 @@ export interface OpenContext {
 
 /** An open waiting for its partition's window manager to become live. */
 export interface PendingOpen {
-  partition: string;
+  /** Null opens on the active desktop when its manager accepts commands. */
+  partition: string | null;
   target: OsOpenTarget & { route: OsWindowRoute };
   reuseSessionWindow: boolean;
 }
@@ -96,10 +99,16 @@ export function openTarget(target: OpenTarget, ctx: OpenContext): Promise<void> 
   const reuseSessionWindow = target.reuseSessionWindow === true;
   if (target.app === "session" && isRemoteComputerId(sessionWindowRouteComputer(target.route))) {
     // The active desktop hosts remote sessions. Their projects do not select a local desktop.
-    return runOpen(ctx.coordinator, {
+    const pending = {
+      partition: null,
       target: osTarget(target, boundRoute(target)),
       reuseSessionWindow,
-    }).then(() => undefined);
+    };
+    if (ctx.desktopWorkspaceId === null || ctx.commandPartition !== ctx.desktopWorkspaceId) {
+      ctx.defer(pending);
+      return Promise.resolve();
+    }
+    return runOpen(ctx.coordinator, pending).then(() => undefined);
   }
   let partition: string;
   let route = target.route;

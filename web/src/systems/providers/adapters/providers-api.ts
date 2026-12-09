@@ -35,10 +35,13 @@ function throwProvidersError(response: Response, error: unknown, fallback: strin
 
 export async function listProviders(
   signal?: AbortSignal,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  profile?: string
 ): Promise<ProviderListResponse> {
   const { data, error, response } = await apiClientFor(computerId).GET("/api/providers", {
     signal,
+    // The handler accepts the existing profile selector. The generated route omits it.
+    ...(profile ? { querySerializer: () => new URLSearchParams({ profile }).toString() } : {}),
   });
   if (apiRequestFailed(response, error)) {
     throwProvidersError(response, error, "Failed to load providers");

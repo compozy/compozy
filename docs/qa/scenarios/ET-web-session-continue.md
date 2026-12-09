@@ -88,8 +88,16 @@ commands:
     - Confirm the child's first message includes the excerpt. Confirm the source transcript stays unchanged.
     - Open **Continue with another agent** from the remote session's menu. Confirm the agent list and preview use the remote profile.
     - Choose **New window** and continue. Confirm the child opens on the active desktop with the remote computer selected.
+    - Open a remote session from the sessions modal or a notification while a local project is active.
+    - Confirm the open waits for the active desktop to load. Confirm the local project stays selected.
     - Repeat from a remote User session. Confirm the same profile owns the child.
+    - Open Continue in both scopes. Confirm the runtime selector uses the source profile's providers.
+    - Use a device with `sessions:operate` and without `settings:write`. Confirm the composer and dialog show the refused catalog read.
     - Check that an always-on main, an archived session, and a spawned session have no picker.
+
+Automated evidence for the remote cases: `use-session-window-agent-switch.test.tsx`,
+`session-continue-dialog.test.tsx`, `sessions-modal.test.tsx`, `use-attention-jump.test.tsx`,
+`use-os-palette-root.test.tsx`, and the workspace detail suite in `workspace_handlers_test.go`.
 
 Automated evidence at authoring time: `session-continue-dialog.test.tsx`, `use-session-derive.test.ts`,
 `runtime-activity-notice.test.tsx`, `session-status-line.test.tsx`, `session-thread.test.tsx`,

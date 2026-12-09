@@ -15,6 +15,7 @@ export function useSessionWindowReplacements({
   workspaceId,
   computerId,
   alwaysOnMain,
+  alwaysOnMainReadFailed,
   sideChatInterceptor,
   openInThisWindow,
 }: {
@@ -24,6 +25,7 @@ export function useSessionWindowReplacements({
   computerId: ComputerId;
   /** Null until the always-on instances read settles. */
   alwaysOnMain: boolean | null;
+  alwaysOnMainReadFailed: boolean;
   sideChatInterceptor: SessionComposerSubmitInterceptor;
   openInThisWindow: (next: SessionPayload) => void;
 }) {
@@ -33,6 +35,7 @@ export function useSessionWindowReplacements({
     workspaceId,
     computerId,
     alwaysOnMain,
+    alwaysOnMainReadFailed,
     sideChatInterceptor,
     openInThisWindow,
   });

@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@compozy/ui";
 import type { ComputerId } from "@/lib/computer-scope";
 import { agentKeys, type AgentPayload } from "@/systems/agent";
+import { ProfilePinContext } from "@/systems/profiles/lib/profile-pin-context";
 import { createMswFetch } from "@/test/msw-fetch";
 import type { ContinueSessionRequest } from "@/systems/session/adapters/session-derive-api";
 import {
@@ -40,11 +41,14 @@ import {
   type SessionDeriveHandlerOptions,
 } from "@/systems/session/mocks/derive-handlers";
 import type { SessionPayload } from "@/systems/session";
+import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 
 import { useSessionWindowAgentSwitch } from "../use-session-window-agent-switch";
 
 const source = deriveSourceSessionFixture;
 const workspaceId = source.workspace_id ?? "";
+const localProfile = "local-profile";
+const remoteSourceKey = sessionRowKey({ sessionId: source.id, computerId: "cmp_remote" });
 const alwaysOnAgent: AgentPayload = {
   ...(deriveAgentsFixture[1] as AgentPayload),
   name: "secretary",
@@ -56,6 +60,7 @@ let handlers: HttpHandler[] = [];
 interface RenderOptions extends SessionDeriveHandlerOptions {
   session?: SessionPayload;
   alwaysOnMain?: boolean | null;
+  alwaysOnMainReadFailed?: boolean;
   sideClaims?: (text: string) => boolean;
   catalogHandlers?: HttpHandler[];
 }
@@ -64,6 +69,7 @@ function renderSwitch({
   session = source,
   computerId = "local" as ComputerId,
   alwaysOnMain = false,
+  alwaysOnMainReadFailed = false,
   sideClaims = text => text.startsWith("/side"),
   catalogHandlers = [],
   ...deriveOptions
@@ -74,9 +80,14 @@ function renderSwitch({
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  queryClient.setQueryData(agentKeys.list(workspaceId), [...deriveAgentsFixture, alwaysOnAgent]);
+  queryClient.setQueryData(agentKeys.list(workspaceId, localProfile), [
+    ...deriveAgentsFixture,
+    alwaysOnAgent,
+  ]);
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <ProfilePinContext value={localProfile}>{children}</ProfilePinContext>
+    </QueryClientProvider>
   );
   const hook = renderHook(
     ({ alwaysOnMain: main }: { alwaysOnMain: boolean | null }) =>
@@ -85,6 +96,7 @@ function renderSwitch({
         workspaceId,
         computerId,
         alwaysOnMain: main,
+        alwaysOnMainReadFailed,
         sideChatInterceptor: { claims: sideClaims, submit: sideSubmit },
         openInThisWindow,
       }),
@@ -104,6 +116,7 @@ describe("useSessionWindowAgentSwitch", () => {
 
   afterEach(() => {
     discardSessionTerminalQuote(source.id);
+    discardSessionTerminalQuote(remoteSourceKey);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -168,6 +181,18 @@ describe("useSessionWindowAgentSwitch", () => {
       result: deriveResultFixture(child),
       onContinue,
     });
+    const localQuote = stageSessionTerminalQuote({
+      sessionId: source.id,
+      terminalId: "term-local",
+      fromLine: 1,
+      lines: ["local excerpt"],
+    });
+    const remoteQuote = stageSessionTerminalQuote({
+      sessionId: remoteSourceKey,
+      terminalId: "term-remote",
+      fromLine: 1,
+      lines: ["remote excerpt"],
+    });
 
     expect(result.current.agentSwitch.offered).toBe(true);
     await waitFor(() => {
@@ -196,10 +221,12 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(url.searchParams.get("profile")).toBe(session.profile_name);
     expect(body).toMatchObject({
       agent_name: targetAgent.name,
-      message: "Implement",
+      message: `${remoteQuote.text}\n\nImplement`,
       idempotency_key: expect.stringMatching(/^web-composer-switch-/),
     });
     expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId });
+    expect(peekSessionTerminalQuote(remoteSourceKey)).toBeNull();
+    expect(peekSessionTerminalQuote(source.id)).toBe(localQuote);
     expect(
       queryClient.getQueryData(
         sessionScopedDetailOptions(child.id, { all_profiles: true }, { computerId }).queryKey
@@ -213,6 +240,36 @@ describe("useSessionWindowAgentSwitch", () => {
         sessionScopedDetailOptions(child.id, { profile: child.profile_name }).queryKey
       )
     ).toBeUndefined();
+  });
+
+  it("Should expose a remote instance read failure without enabling the switch", () => {
+    const { result } = renderSwitch({
+      computerId: "cmp_remote",
+      alwaysOnMain: null,
+      alwaysOnMainReadFailed: true,
+    });
+
+    expect(result.current.agentSwitch.remoteError).toBe(
+      "Could not check always-on agents on this computer."
+    );
+    expect(result.current.agentSwitch.offered).toBe(false);
+    expect(result.current.submitInterceptor.claims("Keep working")).toBe(false);
+  });
+
+  it("Should expose a refused remote agent catalog", async () => {
+    const { result } = renderSwitch({
+      computerId: "cmp_remote",
+      catalogHandlers: [
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json({ error: "This device needs settings access." }, { status: 403 })
+        ),
+      ],
+    });
+
+    await waitFor(() =>
+      expect(result.current.agentSwitch.remoteError).toContain("This device needs settings access.")
+    );
+    expect(result.current.agentSwitch.agents).toEqual([]);
   });
 
   it("Should disarm the switch when the session's own agent is chosen again", () => {

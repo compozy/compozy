@@ -55,8 +55,13 @@ export interface ProviderModelsRefreshInput {
   requestId?: string;
 }
 
+export interface ModelCatalogScope {
+  profile?: string;
+  workspaceId?: string;
+}
+
 /** Aggregate list query across every provider (`GET /api/model-catalog/models`). */
-export interface AllModelsQuery {
+export interface AllModelsQuery extends ModelCatalogScope {
   /** Optional single-provider narrowing; omitted returns every provider's rows. */
   providerId?: string;
   sourceId?: string;
