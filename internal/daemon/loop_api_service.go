@@ -193,6 +193,11 @@ func loopAPIServiceOptions(
 		looppkg.WithCoordinatorInterrupter(loopCoordinatorInterrupter{state: state}),
 		looppkg.WithResponderPolicy(responderPolicy),
 	}
+	if state.workspaceDatabases != nil {
+		options = append(options, looppkg.WithAutonomyEventRecorder(loopAutonomyRecorder{
+			workspaceAutonomyRecorder{databases: state.workspaceDatabases},
+		}))
+	}
 	if revoker, ok := state.sessions.(loopManagedInputLeaseRevoker); ok {
 		var judges *loopGateJudgeRunner
 		if state.tasks != nil {

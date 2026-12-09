@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/gate"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	taskpkg "github.com/compozy/compozy/internal/task"
@@ -40,6 +41,26 @@ func (r workspaceAutonomyRecorder) AppendGateAutonomyEvent(ctx context.Context, 
 		"",
 		event.RunID,
 		event.SourceID,
+		event.Kind,
+		event.At,
+	)
+}
+
+// loopAutonomyRecorder records the loop-level autonomy facts the gate
+// evaluator never sees, such as a rejected human gate.
+type loopAutonomyRecorder struct {
+	workspaceAutonomyRecorder
+}
+
+func (r loopAutonomyRecorder) AppendAutonomyEvent(ctx context.Context, event looppkg.AutonomyEvent) error {
+	return r.append(
+		ctx,
+		event.ID,
+		event.WorkspaceID,
+		event.ProfileID,
+		"",
+		event.RunID,
+		event.GateID,
 		event.Kind,
 		event.At,
 	)

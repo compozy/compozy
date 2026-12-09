@@ -46,6 +46,7 @@ type service struct {
 	responderPolicy       ResponderPolicy
 	runtimeCatalog        WorkspaceRuntimeCatalog
 	inputEntities         InputEntityCatalog
+	autonomyRecorder      AutonomyEventRecorder
 	logger                *slog.Logger
 	now                   func() time.Time
 	newRunID              func() (RunID, error)

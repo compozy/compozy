@@ -81,6 +81,14 @@ func WithHookDispatcher(hooks HookDispatcher) Option {
 	}
 }
 
+// WithAutonomyEventRecorder injects optional best-effort autonomy history
+// recording for the outcomes the gate evaluator never sees.
+func WithAutonomyEventRecorder(recorder AutonomyEventRecorder) Option {
+	return func(s *service) {
+		s.autonomyRecorder = recorder
+	}
+}
+
 // WithGoalRunActivator injects the post-commit activation path for Goal successor workers.
 func WithGoalRunActivator(activator GoalRunActivator) Option {
 	return func(s *service) {

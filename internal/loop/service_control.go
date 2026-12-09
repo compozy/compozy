@@ -150,6 +150,10 @@ func (s *service) Approve(
 		if err := s.recordGateDecision(ctx, run, gateID, decision, actor); err != nil {
 			return err
 		}
+		// A rejected human gate never reaches the gate evaluator, so the
+		// evaluator cannot record the blocked outcome. Record it here, after
+		// the decision is recorded, so the blocked rate counts it.
+		s.recordBlockedAutonomyEvent(ctx, run, gateID)
 		return s.Transition(ctx, runID, StatusBlocked, TransitionCauseGateRejected)
 	default:
 		return fmt.Errorf("%w: gate decision is invalid: %q", ErrValidation, decision)
