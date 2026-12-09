@@ -6,12 +6,29 @@ import (
 	"errors"
 
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
 var (
 	transcriptFrameTextFields = redact.NewJSONFieldSet([]string{"content", "message", "props", "url"})
 	errTranscriptRedaction    = errors.New("transcript view: frame could not be redacted")
 )
+
+// RedactTranscriptBlock removes registered secrets from a transcript block.
+// Previews, saved cards, and live frames leave the daemon, so they share this redaction.
+// It keeps keys, protocol strings, and ordinary numbers so that the block stays valid.
+// The flag is true when the returned block differs from the input block.
+func RedactTranscriptBlock(
+	block transcriptblock.Block, secrets *redact.SecretSnapshot,
+) (transcriptblock.Block, bool, error) {
+	changed, err := redactTranscriptValue(
+		&block, secrets, transcriptblock.ProtectProtocolString, transcriptblock.ClearSensitiveArray,
+	)
+	if err != nil {
+		return transcriptblock.Block{}, false, err
+	}
+	return block, changed, nil
+}
 
 func redactTranscriptValue[T any](
 	value *T,

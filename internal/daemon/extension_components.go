@@ -11,6 +11,7 @@ import (
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/cmdpalette"
 	"github.com/compozy/compozy/internal/components"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/redact"
@@ -70,7 +71,7 @@ func (s *daemonExtensionService) RenderExtensionComponent(
 			return response, previewRenderError(err)
 		}
 		// Previews leave the daemon like saved cards and live frames, so bound secrets must not reach them.
-		block, _, err := transcriptblock.RedactBlock(snapshot.Block, redact.RegisteredSecretSnapshot())
+		block, _, err := cmdpalette.RedactTranscriptBlock(snapshot.Block, redact.RegisteredSecretSnapshot())
 		if err != nil {
 			return response, fmt.Errorf("redact preview block: %w", err)
 		}

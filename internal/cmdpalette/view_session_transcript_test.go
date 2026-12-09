@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -460,4 +461,60 @@ func assertLiveRequestError(t *testing.T, s *Service, token SessionToken, want e
 	if err := s.CloseSession(t.Context(), token, liveTestCloseReason); !errors.Is(err, want) {
 		t.Errorf("transcript close = %v, want %v", err, want)
 	}
+}
+
+// Previews, saved cards, and live frames leave the daemon, so they share one block redaction.
+func TestRedactTranscriptBlock(t *testing.T) {
+	t.Parallel()
+
+	const secret = "sk-preview-4f9c2a7e1b3d5f60"
+	t.Cleanup(redact.RegisterRequiredSecret(secret))
+	secrets := redact.RegisteredSecretSnapshot()
+	node := func(kind transcriptblock.NodeType, props string, children ...transcriptblock.Node) transcriptblock.Node {
+		return transcriptblock.Node{Type: kind, Props: json.RawMessage(props), Children: children}
+	}
+	card := func(root transcriptblock.Node) transcriptblock.Block {
+		return transcriptblock.Block{Block: transcriptblock.Version, Root: root}
+	}
+
+	t.Run("Should remove a bound secret and keep the block protocol", func(t *testing.T) {
+		t.Parallel()
+		input := card(node(
+			transcriptblock.NodeCard,
+			`{"title":"Deploy `+secret+`"}`,
+			node(transcriptblock.NodeBadge, `{"label":"Ready","tone":"success"}`),
+			node(transcriptblock.NodeText, `{"content":"token `+secret+`"}`),
+		))
+		safe, changed, err := RedactTranscriptBlock(input, secrets)
+		if err != nil {
+			t.Fatalf("RedactTranscriptBlock() error = %v", err)
+		}
+		wire, err := json.Marshal(safe)
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		if !changed || strings.Contains(string(wire), secret) {
+			t.Fatalf("RedactTranscriptBlock() = %s, changed %v, want the secret removed", wire, changed)
+		}
+		badge := safe.Root.Children[0]
+		if safe.Block != transcriptblock.Version || safe.Root.Type != transcriptblock.NodeCard ||
+			badge.Type != transcriptblock.NodeBadge || !strings.Contains(string(badge.Props), `"tone":"success"`) {
+			t.Fatalf("RedactTranscriptBlock() = %s, want version, node types, and tone kept", wire)
+		}
+	})
+
+	t.Run("Should return a block without secrets unchanged", func(t *testing.T) {
+		t.Parallel()
+		input := card(node(transcriptblock.NodeCard, `{"title":"Issue"}`,
+			node(transcriptblock.NodeText, `{"content":"ENG-42"}`)))
+		safe, changed, err := RedactTranscriptBlock(input, secrets)
+		if err != nil || changed || !reflect.DeepEqual(safe, input) {
+			t.Fatalf(
+				"RedactTranscriptBlock() = %#v, changed %v, error %v, want the input unchanged",
+				safe,
+				changed,
+				err,
+			)
+		}
+	})
 }

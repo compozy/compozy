@@ -58,9 +58,9 @@ func applyTranscriptFrameLocked(v *viewSession, frame *ViewFrame) error {
 		full = normalized || v.blockRedacted
 	}
 	secrets := redact.RegisteredSecretSnapshot()
-	published, blockRedacted, err := transcriptblock.RedactBlock(*block, secrets)
+	published, blockRedacted, err := RedactTranscriptBlock(*block, secrets)
 	if err != nil {
-		return errors.Join(errTranscriptRedaction, err)
+		return err
 	}
 	if err := redactTranscriptFrameEnvelope(frame, secrets); err != nil {
 		return err
