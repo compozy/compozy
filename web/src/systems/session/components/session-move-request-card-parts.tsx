@@ -14,7 +14,6 @@ import { ComputerPlatformIcon } from "@/systems/computers/components/computer-pl
 
 import type {
   SessionMoveComputer,
-  SessionMoveRequestStatus,
   SessionMoveTargetRow,
   SessionMoveWriter,
   SessionMoveWritersNotice,
@@ -24,16 +23,6 @@ import type { SessionMoveRequestCardViewProps } from "./session-move-request-car
 
 const RECEIPT_SURFACE =
   "rounded-md border border-line-soft bg-surface-2/60 px-3 py-1.5 text-muted-foreground";
-
-export const SETTLED_REQUEST_STATUSES: ReadonlySet<SessionMoveRequestStatus> = new Set([
-  "dismissed",
-  "dismissed-by-message",
-  "superseded",
-  "closed",
-  "failed",
-  "expired",
-  "moved",
-]);
 
 export function SettledMoveReceipt({
   status,

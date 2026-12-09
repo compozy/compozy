@@ -8,25 +8,12 @@ import { Ellipsis } from "@compozy/ui/icons";
 import { Button } from "@compozy/ui";
 
 import { sessionMenuTree, type SessionMenuMoved } from "@/systems/session/lib/session-menu-tree";
-import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
-import { MOVE_SESSION_TITLE } from "@/systems/session/mocks/session-move-fixtures";
 import type { SessionPayload } from "@/systems/session/types";
 
 import { SessionDropdownMenu } from "../session-menus/session-menu";
-import { HANDOFF_SESSION_ID } from "./handoff-fixtures";
+import { HANDOFF_SESSION_PAYLOAD } from "./handoff-fixtures";
 
 const ignore = () => undefined;
-
-export const HANDOFF_SESSION_PAYLOAD: SessionPayload = {
-  ...primarySessionFixture,
-  id: HANDOFF_SESSION_ID,
-  name: MOVE_SESSION_TITLE,
-  type: "user",
-  state: "active",
-  archived_at: null,
-  pinned_at: null,
-  lineage: undefined,
-};
 
 export interface HandoffSessionMenuProps {
   /** Starts expanded, with Move ▸ open, for the gallery state. */

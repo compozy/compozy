@@ -202,6 +202,24 @@ function SessionRemoteComposerBanner({
   );
 }
 
+function sessionWindowThreadAccess(input: {
+  session: SessionPayload;
+  liveDataEnabled: boolean;
+  successorId: string | null;
+  offlineComputerName: string | null;
+  entitlementPausedComputerName: string | null;
+  canPrompt: boolean;
+}) {
+  const sealed = sessionMoveIsSealed(input.session.computer_move);
+  const remoteBlocked =
+    input.offlineComputerName !== null || input.entitlementPausedComputerName !== null;
+  return {
+    liveDataEnabled: input.liveDataEnabled && !remoteBlocked,
+    readOnly: input.successorId !== null || remoteBlocked || sealed,
+    canPrompt: input.canPrompt && !remoteBlocked && !sealed,
+  };
+}
+
 /** Compose the active session window and the sidebar-owned single or batch lifecycle dialogs. */
 export function SessionWindowContent({
   windowId,
@@ -258,10 +276,14 @@ export function SessionWindowContent({
     remoteOfflineComputerName,
     remoteEntitlementPausedComputerName,
   } = page;
-  // A moved copy is sealed: its composer gives way to the moved banner (session-machine-handoff S5).
-  const moveSealed = sessionMoveIsSealed(session.computer_move);
-  const remoteComposerBlocked =
-    remoteOfflineComputerName !== null || remoteEntitlementPausedComputerName !== null;
+  const threadAccess = sessionWindowThreadAccess({
+    session,
+    liveDataEnabled,
+    successorId,
+    offlineComputerName: remoteOfflineComputerName,
+    entitlementPausedComputerName: remoteEntitlementPausedComputerName,
+    canPrompt: controls.canPrompt,
+  });
   const environmentControl = useRef<SessionEnvironmentControlHandle>(null);
   const promptImageCapability = sessionPromptCapability(
     session,
@@ -345,8 +367,7 @@ export function SessionWindowContent({
                       />
                       <SessionReportSendContext value={successorId ? null : onSendPrompt}>
                         <SessionThread
-                          liveDataEnabled={liveDataEnabled && !remoteComposerBlocked}
-                          readOnly={successorId !== null || remoteComposerBlocked || moveSealed}
+                          {...threadAccess}
                           sessionId={sessionId}
                           workspaceId={workspaceId}
                           agentName={agentName}
@@ -355,7 +376,6 @@ export function SessionWindowContent({
                           failure={session.failure}
                           statusSession={session}
                           stopCompletionNote={controls.stopCompletionNote}
-                          canPrompt={controls.canPrompt && !remoteComposerBlocked && !moveSealed}
                           onCancelPrompt={controls.handleCancelPrompt}
                           onQueuePrompt={controls.handleQueuePrompt}
                           onSteerPrompt={controls.handleSteerPrompt}

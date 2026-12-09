@@ -32,13 +32,13 @@ import { goToState } from "../always-on-agents-shared/go-to-state";
 import {
   handoffSession,
   handoffSidebarLocalOnly,
-  HandoffPalette,
-  HandoffTranscript,
-  HandoffWindow,
   SOURCE_TURNS,
   SOURCE_TURNS_SETTLED,
   SOURCE_TURNS_WORKING,
-} from "../session-machine-handoff-shared";
+} from "../session-machine-handoff-shared/handoff-fixtures";
+import { HandoffPalette } from "../session-machine-handoff-shared/handoff-palette";
+import { HandoffTranscript } from "../session-machine-handoff-shared/handoff-transcript";
+import { HandoffWindow } from "../session-machine-handoff-shared/handoff-window";
 
 export const meta = definePrototype({
   title: "Continue on another computer",
@@ -188,7 +188,8 @@ const DIALOGS: Record<string, DialogScene> = {
 
 /** The dialog for one scene, with live selection, profile and message. */
 function MoveDialog({ scene }: { scene: DialogScene }) {
-  const [selectedId, setSelectedId] = useState(scene.selected);
+  const [selection, setSelectedId] = useState<string>();
+  const selectedId = selection ?? scene.selected;
   const [profile, setProfile] = useState<string>(MOVE_PROFILES[0]);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(true);
@@ -260,6 +261,27 @@ const FAILED_MARKER = (
   </Marker>
 );
 
+function sourceSessionFor(state: string, isWorking: boolean) {
+  if (state === "writers-changed") {
+    return { ...handoffSession("attention"), needsYouPhrase: "Move needs review" };
+  }
+  if (state === "progress") return handoffSession("idle");
+  return handoffSession(isWorking ? "running" : "done");
+}
+
+function overlayFor(state: string, scene: DialogScene | undefined): ReactNode {
+  if (scene) return <MoveDialog key={state} scene={scene} />;
+  if (state === "palette") return <HandoffPalette onMoveToComputer={openDialog} />;
+  if (state === "dialog-pro") return <ProDialog />;
+  return null;
+}
+
+function moveComposer(pending: boolean, phase: SessionStatusMove["phase"] | undefined) {
+  if (pending) return { placeholder: "Sending a message cancels the move to devbox" };
+  if (phase === "moving") return { placeholder: "Moving to devbox…", disabled: true };
+  return undefined;
+}
+
 export default function MoveFromSessionPrototype({ state }: PrototypeProps) {
   const pending = state === "pending-after-turn";
   const scene = DIALOGS[state];
@@ -269,12 +291,7 @@ export default function MoveFromSessionPrototype({ state }: PrototypeProps) {
     state === "writers-changed" || state === "progress" || state === "failed";
   const localOnlySidebar = state === "dialog-pro" || Boolean(scene?.localOnlySidebar);
 
-  const active =
-    state === "writers-changed"
-      ? { ...handoffSession("attention"), needsYouPhrase: "Move needs review" }
-      : state === "progress"
-        ? handoffSession("idle")
-        : handoffSession(isWorking ? "running" : "done");
+  const active = sourceSessionFor(state, isWorking);
 
   const turns = isWorking
     ? SOURCE_TURNS_WORKING
@@ -282,21 +299,12 @@ export default function MoveFromSessionPrototype({ state }: PrototypeProps) {
       ? SOURCE_TURNS_SETTLED
       : SOURCE_TURNS;
 
-  let overlay: ReactNode = null;
-  if (scene) overlay = <MoveDialog key={state} scene={scene} />;
-  else if (state === "palette") overlay = <HandoffPalette onMoveToComputer={openDialog} />;
-  else if (state === "dialog-pro") overlay = <ProDialog />;
+  const overlay = overlayFor(state, scene);
 
   return (
     <HandoffWindow
       active={active}
-      composer={
-        pending
-          ? { placeholder: "Sending a message cancels the move to devbox" }
-          : movePhase === "moving"
-            ? { placeholder: "Moving to devbox…", disabled: true }
-            : undefined
-      }
+      composer={moveComposer(pending, movePhase)}
       key={state}
       move={
         movePhase

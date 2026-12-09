@@ -10,11 +10,6 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
-func RegisterSessionReleaseRoutes(routes gin.IRouter, h *BaseHandlers) {
-	routes.GET("/sessions/:session_id/release-checkout/preview", h.PreviewReleaseCheckout)
-	routes.POST("/sessions/:session_id/release-checkout", h.ReleaseCheckout)
-}
-
 func (h *BaseHandlers) PreviewReleaseCheckout(c *gin.Context) {
 	if !h.releaseCheckoutPrincipal(c, remoteproto.ScopeFilesR) || !h.moveReady(c) {
 		return

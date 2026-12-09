@@ -28,6 +28,11 @@ func RegisterSessionMoveRoutes(routes gin.IRouter, h *BaseHandlers) {
 	routes.POST("/requests/:request_id/dismiss", h.DismissComputerMove)
 }
 
+func RegisterSessionReleaseRoutes(routes gin.IRouter, h *BaseHandlers) {
+	routes.GET("/sessions/:session_id/release-checkout/preview", h.PreviewReleaseCheckout)
+	routes.POST("/sessions/:session_id/release-checkout", h.ReleaseCheckout)
+}
+
 func (h *BaseHandlers) StartComputerMove(c *gin.Context) {
 	if !h.moveOperator(c) || !h.moveReady(c) {
 		return

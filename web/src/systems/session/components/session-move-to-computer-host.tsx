@@ -31,7 +31,7 @@ export function SessionMoveToComputerHost({
   openInThisWindow,
   children,
 }: SessionMoveToComputerHostProps) {
-  const host = useSessionMoveToComputerHost(openInThisWindow);
+  const host = useSessionMoveToComputerHost();
   const { target, open, setOpen, request } = host;
   const hosted = isHostedBrowserMode();
   return (
@@ -53,8 +53,7 @@ export function SessionMoveToComputerHost({
       {target && !target.access ? (
         <SessionMoveToComputerDialog
           key={target.nonce}
-          onAccess={host.showAccess}
-          onMoved={host.moved}
+          openInThisWindow={openInThisWindow}
           onOpenChange={setOpen}
           onOpenComputers={host.openComputers}
           open={open}

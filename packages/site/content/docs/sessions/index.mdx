@@ -671,7 +671,7 @@ HTTP and UDS expose the same operations: `POST /api/session-moves/preflight`,
 `POST /api/session-moves/{move_id}/confirm`, `POST /api/session-moves/{move_id}/cancel`,
 `POST /api/session-moves/requests/{request_id}/dismiss`, and on the computer that keeps a worktree,
 `GET /api/sessions/{id}/release-checkout/preview` and `POST /api/sessions/{id}/release-checkout`.
-The `/api/session-moves/peer/*` routes are `experimental` and can change between releases.
+The peer protocol for session moves is experimental and can change between releases.
 
 Native tools are in the `sessions` toolset. `compozy__session_computer_move_status` reads a move
 or the open moves. `compozy__session_computer_move_propose` records an agent's suggestion. Start,

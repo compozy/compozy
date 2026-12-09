@@ -11,7 +11,8 @@ import { ProviderErrorNotice } from "./provider-error-notice";
 import type { AgentEventPayload, RuntimeActivityPayload, TranscriptMarkerPayload } from "../types";
 import { isMCPReloadEventData, parseMCPReloadEvent } from "../lib/session-mcp-reload-event";
 import { SessionMCPReloadMarker } from "./session-mcp-reload-marker";
-import { isSessionMoveMarker, SessionMoveMarker } from "./session-move-marker";
+import { isSessionMoveMarker } from "../lib/session-move-arrival";
+import { SessionMoveMarker } from "./session-move-marker";
 import {
   hasText,
   isOperationalStatusEvent,

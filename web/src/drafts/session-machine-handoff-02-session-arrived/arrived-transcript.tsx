@@ -25,7 +25,7 @@ import {
 } from "@/systems/session/mocks/session-move-fixtures";
 
 import { UserTurn } from "../always-on-agents-shared/transcript";
-import { AgentBlock, type HandoffTurn } from "../session-machine-handoff-shared";
+import { AgentBlock, type HandoffTurn } from "../session-machine-handoff-shared/handoff-transcript";
 import { DEVBOX, DEVBOX_CWD } from "./arrived-fixtures";
 
 export interface EarlierConversationProps {

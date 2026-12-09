@@ -5,8 +5,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -191,6 +194,52 @@ func startCloudWith(
 		return remotetest.StartLocalReplicaOnWithHandler(f, host, cfg, nil, wrap)
 	}
 	return remotetest.StartLocalReplicaOn(f, host, cfg, nil)
+}
+
+// moveDirectoryHandler adds each account computer's public link key to `GET /v1/computers`. The
+// Cloud rollout of signing keys is external, as in the S4 multi-daemon suite.
+func moveDirectoryHandler(app *cloud.App) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet || req.URL.Path != "/v1/computers" {
+			app.ServeHTTP(w, req)
+			return
+		}
+		response := httptest.NewRecorder()
+		app.ServeHTTP(response, req)
+		for name, values := range response.Header() {
+			for _, value := range values {
+				w.Header().Add(name, value)
+			}
+		}
+		if response.Code != http.StatusOK {
+			w.WriteHeader(response.Code)
+			_, _ = io.Copy(w, response.Body)
+			return
+		}
+		var list struct {
+			Computers []remoteproto.AccountComputer `json:"computers"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil {
+			http.Error(w, "decode account computers", http.StatusInternalServerError)
+			return
+		}
+		for i := range list.Computers {
+			computer := &list.Computers[i]
+			pc, err := app.Store.ControlComputer(req.Context(), computer.ID)
+			if err != nil {
+				http.Error(w, "load account computer", http.StatusInternalServerError)
+				return
+			}
+			kid, err := pc.Key.Thumbprint()
+			if err != nil {
+				http.Error(w, "read signing key id", http.StatusInternalServerError)
+				return
+			}
+			computer.SigningJWK, computer.SigningKID = &pc.Key, kid
+		}
+		w.Header().Del("Content-Length")
+		_ = json.MarshalWrite(w, list)
+	})
 }
 
 func prepareSSH(

@@ -152,27 +152,11 @@ function RemoteSessionRowMeta({
   return (
     <span className={SESSION_ROW_META_FRAME}>
       <span className={SESSION_ROW_WHO_FRAME}>
-        {!hideProject && (
-          <WorkspaceBadge
-            className="max-w-24 shrink-[1000]"
-            identity={{ kind: "project", name: entry.project }}
-          />
-        )}
-        {showComputer && (
-          <>
-            {!hideProject && separator}
-            <ComputerMetaLabel
-              className="shrink-0"
-              iconKind={entry.iconKind}
-              name={entry.computerName}
-              offline={isOffline}
-              platform={entry.platform}
-            />
-          </>
-        )}
-        {isOffline && hideComputer && (
-          <span className="shrink-0 text-micro text-faint">Offline</span>
-        )}
+        <RemoteSessionLocation
+          entry={entry}
+          hideComputer={hideComputer}
+          hideProject={hideProject}
+        />
         {attention && (
           <>
             {hasLeading && separator}
@@ -196,6 +180,46 @@ function RemoteSessionRowMeta({
         )}
       </span>
     </span>
+  );
+}
+
+function RemoteSessionLocation({
+  entry,
+  hideComputer,
+  hideProject,
+}: {
+  entry: RemoteSessionRowEntry;
+  hideComputer: boolean;
+  hideProject: boolean;
+}) {
+  const isOffline = Boolean(entry.computerOffline);
+  const showComputer = !entry.isLocal && !hideComputer;
+  return (
+    <>
+      {!hideProject && (
+        <WorkspaceBadge
+          className="max-w-24 shrink-[1000]"
+          identity={{ kind: "project", name: entry.project }}
+        />
+      )}
+      {showComputer && (
+        <>
+          {!hideProject && (
+            <span aria-hidden="true" className="text-faint">
+              ·
+            </span>
+          )}
+          <ComputerMetaLabel
+            className="shrink-0"
+            iconKind={entry.iconKind}
+            name={entry.computerName}
+            offline={isOffline}
+            platform={entry.platform}
+          />
+        </>
+      )}
+      {isOffline && hideComputer && <span className="shrink-0 text-micro text-faint">Offline</span>}
+    </>
   );
 }
 

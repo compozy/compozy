@@ -1,5 +1,6 @@
 export {
   HANDOFF_SESSION_ID,
+  HANDOFF_SESSION_PAYLOAD,
   handoffSession,
   handoffSessionOnDevbox,
   handoffSidebar,
@@ -9,7 +10,7 @@ export {
   SOURCE_TURNS_WORKING,
 } from "./handoff-fixtures";
 export { HandoffPalette } from "./handoff-palette";
-export { HANDOFF_SESSION_PAYLOAD, HandoffSessionMenu } from "./handoff-session-menu";
+export { HandoffSessionMenu } from "./handoff-session-menu";
 export {
   AgentBlock,
   HandoffToolRow,

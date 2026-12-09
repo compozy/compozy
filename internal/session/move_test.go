@@ -459,14 +459,11 @@ func TestSessionMoveNotice(t *testing.T) {
 			ContinuationPrompt: "Continue.",
 		}
 		row := &store.SessionMove{MoveID: moveTestID, SessionID: "target-session"}
-		monitors := service.recreateMoveMonitors(t.Context(), row, manifest)
+		resources := &moveTargetResources{CheckoutPath: "/project", SetupError: "failed"}
+		monitors := service.recreateMoveMonitors(t.Context(), row, manifest, resources)
 		requireMoveEqual(t, int64(1), recreated.Load())
 		requireMoveContains(t, monitors[0], "Watching PR #123")
-		prompt := formatMoveArrival(
-			manifest,
-			&moveTargetResources{CheckoutPath: "/project", SetupError: "failed"},
-			monitors,
-		)
+		prompt := formatMoveArrival(manifest, resources, monitors)
 		for _, fragment := range []string{"MacBook to devbox", "/project", "topic-moved-1234", "2 unpushed commits", "1 staged", "3 unstaged",
 			"Ignored files such as .env were not copied", "Setup failed on devbox", "Model old", "Lunch", "Continue."} {
 			requireMoveContains(t, prompt, fragment)
@@ -478,7 +475,7 @@ func TestSessionMoveNotice(t *testing.T) {
 		requireMoveEqual(
 			t,
 			"Couldn't watch PR #123 on devbox.",
-			service.recreateMoveMonitors(t.Context(), row, manifest)[0],
+			service.recreateMoveMonitors(t.Context(), row, manifest, &moveTargetResources{})[0],
 		)
 	})
 }

@@ -1,5 +1,5 @@
 import { ChevronRight, Search } from "@compozy/ui/icons";
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
 
 import {
   cn,
@@ -30,9 +30,7 @@ export interface SessionMoveTargetListProps {
 }
 
 /** Rows that can take the session come first; rows that cannot stay visible after them. */
-export function orderSessionMoveTargets(
-  targets: readonly SessionMoveTargetRow[]
-): SessionMoveTargetRow[] {
+function orderSessionMoveTargets(targets: readonly SessionMoveTargetRow[]): SessionMoveTargetRow[] {
   return [...targets].sort((a, b) => Number(a.refusal !== null) - Number(b.refusal !== null));
 }
 
@@ -87,23 +85,21 @@ export function SessionMoveTargetList({
   const [query, setQuery] = useState("");
   const [unavailableOpen, setUnavailableOpen] = useState(defaultUnavailableOpen);
 
-  const ordered = useMemo(() => orderSessionMoveTargets(targets), [targets]);
-  const eligible = useMemo(() => ordered.filter(row => row.refusal === null), [ordered]);
-  const unavailable = useMemo(() => ordered.filter(row => row.refusal !== null), [ordered]);
+  const ordered = orderSessionMoveTargets(targets);
+  const eligible = ordered.filter(row => row.refusal === null);
+  const unavailable = ordered.filter(row => row.refusal !== null);
 
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredEligible = useMemo(() => {
-    if (!normalizedQuery) return eligible;
-    return eligible.filter(row =>
-      `${row.name} ${row.projectPath ?? ""}`.toLowerCase().includes(normalizedQuery)
-    );
-  }, [eligible, normalizedQuery]);
-  const filteredUnavailable = useMemo(() => {
-    if (!normalizedQuery) return unavailable;
-    return unavailable.filter(row =>
-      `${row.name} ${row.status} ${row.refusal ?? ""}`.toLowerCase().includes(normalizedQuery)
-    );
-  }, [unavailable, normalizedQuery]);
+  const filteredEligible = normalizedQuery
+    ? eligible.filter(row =>
+        `${row.name} ${row.projectPath ?? ""}`.toLowerCase().includes(normalizedQuery)
+      )
+    : eligible;
+  const filteredUnavailable = normalizedQuery
+    ? unavailable.filter(row =>
+        `${row.name} ${row.status} ${row.refusal ?? ""}`.toLowerCase().includes(normalizedQuery)
+      )
+    : unavailable;
 
   const showSearch = targets.length > 4;
   const showUnavailable =

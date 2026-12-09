@@ -8,7 +8,6 @@ import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
 import { useSessionMoveAccess } from "./use-session-move-access";
 import { useSessionMoveComputers } from "./use-session-move-computers";
-import { useSessionMoveRetarget } from "./use-session-move-retarget";
 
 export interface SessionMoveHostTarget {
   source: SessionPayload;
@@ -24,12 +23,11 @@ export interface SessionMoveHostTarget {
  * the upgrade prompt, on an unlinked computer the link prompt, else the dialog. A preflight that
  * refuses for the same reasons switches the open dialog to that prompt.
  */
-export function useSessionMoveToComputerHost(openInThisWindow?: (session: SessionPayload) => void) {
+export function useSessionMoveToComputerHost() {
   const [target, setTarget] = useState<SessionMoveHostTarget | null>(null);
   const [open, setOpen] = useState(false);
   const computers = useSessionMoveComputers();
   const access = useSessionMoveAccess();
-  const retarget = useSessionMoveRetarget(openInThisWindow);
   const request: SessionMoveToComputerRequest = source => {
     const entry = computers.entry;
     setTarget(previous => ({
@@ -45,16 +43,10 @@ export function useSessionMoveToComputerHost(openInThisWindow?: (session: Sessio
     open,
     setOpen,
     request,
-    showAccess: (reason: SessionMoveAccessReason) =>
-      setTarget(previous => (previous ? { ...previous, access: reason } : previous)),
     accessAction: () => {
       setOpen(false);
       if (target?.access === "upgrade") access.upgrade();
       else access.openComputers();
-    },
-    moved: (moved: { computerId: ComputerId; sessionId: string }) => {
-      setOpen(false);
-      void retarget(moved);
     },
     openComputers: () => {
       setOpen(false);

@@ -19,12 +19,8 @@ import {
   RemoteSessionsWindow,
   type RemoteSessionComposerOverrides,
 } from "../remote-computers-shared-sessions/remote-sessions-window";
-import { handoffSidebar } from "./handoff-fixtures";
-import {
-  HANDOFF_SESSION_PAYLOAD,
-  HandoffSessionMenu,
-  type HandoffSessionMenuProps,
-} from "./handoff-session-menu";
+import { HANDOFF_SESSION_PAYLOAD, handoffSidebar } from "./handoff-fixtures";
+import { HandoffSessionMenu, type HandoffSessionMenuProps } from "./handoff-session-menu";
 
 const DEV_SERVER_TREES = singleProcessTrees([
   sessionProcessFixture({

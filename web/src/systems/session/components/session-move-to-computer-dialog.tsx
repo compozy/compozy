@@ -1,8 +1,12 @@
 import type { ComputerId } from "@/lib/computer-scope";
 
-import { useSessionMoveDialog } from "../hooks/use-session-move-dialog";
-import type { SessionMoveAccessReason } from "../lib/session-move-preflight-view";
+import { useSessionMoveAccess } from "../hooks/use-session-move-access";
+import {
+  useSessionMoveDialog,
+  type SessionMoveDialogState,
+} from "../hooks/use-session-move-dialog";
 import type { SessionPayload } from "../types";
+import { SessionMoveAccessDialogView } from "./session-move-access-dialog-view";
 import { SessionMoveReleaseBlock } from "./session-move-release-block";
 import { SessionMoveToComputerDialogView } from "./session-move-to-computer-dialog-view";
 
@@ -11,8 +15,7 @@ export interface SessionMoveToComputerDialogProps {
   onOpenChange: (open: boolean) => void;
   source: SessionPayload;
   sourceComputer: ComputerId;
-  onAccess: (reason: SessionMoveAccessReason) => void;
-  onMoved: (moved: { computerId: ComputerId; sessionId: string }) => void;
+  openInThisWindow?: (session: SessionPayload) => void;
   onOpenComputers: () => void;
 }
 
@@ -27,34 +30,66 @@ export function SessionMoveToComputerDialog({
   onOpenChange,
   source,
   sourceComputer,
-  onAccess,
-  onMoved,
+  openInThisWindow,
   onOpenComputers,
 }: SessionMoveToComputerDialogProps) {
   const dialog = useSessionMoveDialog({
     source,
     sourceComputer,
     onClose: () => onOpenChange(false),
-    onAccess,
-    onMoved,
+    openInThisWindow,
   });
+  const access = useSessionMoveAccess();
+  if (dialog.accessReason) {
+    return (
+      <SessionMoveAccessDialogView
+        onAction={() => {
+          onOpenChange(false);
+          if (dialog.accessReason === "upgrade") access.upgrade();
+          else access.openComputers();
+        }}
+        onOpenChange={onOpenChange}
+        open={open}
+        pending={false}
+        reason={dialog.accessReason}
+      />
+    );
+  }
+  return (
+    <MoveDialogContent
+      dialog={dialog}
+      open={open && !dialog.progress?.moved}
+      onOpenChange={onOpenChange}
+      onOpenComputers={onOpenComputers}
+    />
+  );
+}
+
+function moveDialogSubmit(dialog: SessionMoveDialogState) {
+  switch (dialog.phase) {
+    case "writers-changed":
+      return { label: "Stop and move", submit: dialog.confirmWriters };
+    case "failed":
+      return { label: "Try again", submit: dialog.retry };
+    case "progress":
+      return { label: `Move to ${dialog.targetName}`, submit: dialog.submit };
+    default:
+      return { label: dialog.model.primaryLabel, submit: dialog.submit };
+  }
+}
+
+function MoveDialogContent({
+  dialog,
+  open,
+  onOpenChange,
+  onOpenComputers,
+}: Pick<SessionMoveToComputerDialogProps, "open" | "onOpenChange" | "onOpenComputers"> & {
+  dialog: SessionMoveDialogState;
+}) {
   const { model, phase, progress } = dialog;
   const hold = model.releaseHold;
   const profile = model.defaultProfile;
-  const primaryLabel =
-    phase === "writers-changed"
-      ? "Stop and move"
-      : phase === "failed"
-        ? "Try again"
-        : phase === "progress"
-          ? `Move to ${dialog.targetName}`
-          : model.primaryLabel;
-  const onSubmit =
-    phase === "writers-changed"
-      ? dialog.confirmWriters
-      : phase === "failed"
-        ? dialog.retry
-        : dialog.submit;
+  const { label, submit } = moveDialogSubmit(dialog);
   const refusal =
     dialog.sessionRefusal ?? (dialog.preflightError ? { message: dialog.preflightError } : null);
   return (
@@ -70,11 +105,11 @@ export function SessionMoveToComputerDialog({
       onOpenChange={onOpenChange}
       onOpenComputers={onOpenComputers}
       onSelect={dialog.select}
-      onSubmit={onSubmit}
+      onSubmit={submit}
       open={open}
       pending={dialog.pending}
       phase={phase}
-      primaryLabel={primaryLabel}
+      primaryLabel={label}
       profile={profile ? { value: profile, options: [profile], onChange: NO_PROFILE_CHANGE } : null}
       releaseBlock={
         hold && model.target ? (
@@ -88,7 +123,7 @@ export function SessionMoveToComputerDialog({
         ) : null
       }
       selectedId={dialog.selectedId}
-      sessionRefusal={dialog.accessReason ? null : refusal}
+      sessionRefusal={refusal}
       source={dialog.source}
       steps={progress?.steps}
       stepsNote={

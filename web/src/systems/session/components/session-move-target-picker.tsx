@@ -1,5 +1,5 @@
 import { ChevronRight } from "@compozy/ui/icons";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import {
   cn,
@@ -97,16 +97,15 @@ export function SessionMoveTargetPicker({
   const [unavailableOpen, setUnavailableOpen] = useState(defaultUnavailableOpen);
 
   const selected = targets.find(row => row.computerId === selectedId) ?? null;
-  const eligible = useMemo(() => targets.filter(row => row.refusal === null), [targets]);
-  const unavailable = useMemo(() => targets.filter(row => row.refusal !== null), [targets]);
+  const eligible = targets.filter(row => row.refusal === null);
+  const unavailable = targets.filter(row => row.refusal !== null);
 
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredUnavailable = useMemo(() => {
-    if (!normalizedQuery) return unavailable;
-    return unavailable.filter(row =>
-      `${row.name} ${row.status} ${row.refusal ?? ""}`.toLowerCase().includes(normalizedQuery)
-    );
-  }, [unavailable, normalizedQuery]);
+  const filteredUnavailable = normalizedQuery
+    ? unavailable.filter(row =>
+        `${row.name} ${row.status} ${row.refusal ?? ""}`.toLowerCase().includes(normalizedQuery)
+      )
+    : unavailable;
 
   const showUnavailable =
     unavailableOpen || (normalizedQuery.length > 0 && filteredUnavailable.length > 0);
@@ -129,24 +128,7 @@ export function SessionMoveTargetPicker({
         disabled={disabled}
         selected={selected !== null}
       >
-        {selected ? (
-          <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
-            <ComputerPlatformIcon
-              className="size-4 shrink-0"
-              iconKind={selected.iconKind}
-              platform={selected.platform}
-              size="sm"
-              tone="muted"
-            />
-            <span className="truncate font-medium text-fg">{selected.name}</span>
-            {selected.isThisComputer ? (
-              <span className="shrink-0 text-micro text-subtle">This computer</span>
-            ) : null}
-            <StatusDot className="ms-auto shrink-0" size="sm" tone="success" />
-          </span>
-        ) : (
-          <span className="truncate text-small-body text-subtle">Choose computer…</span>
-        )}
+        <MoveTargetPickerLabel selected={selected} />
       </CommandSelectTrigger>
 
       <CommandSelectShell
@@ -174,53 +156,14 @@ export function SessionMoveTargetPicker({
         <CommandList className="min-h-0 max-h-72 flex-1 overflow-y-auto p-1">
           <CommandEmpty>No matching computer.</CommandEmpty>
 
-          {eligible.length > 0 ? (
-            <CommandSelectGroup
-              heading={eligible.length > 1 ? `Available (${eligible.length})` : "Available"}
-            >
-              {eligible.map(target => {
-                const isSelected = target.computerId === selectedId;
-                return (
-                  <CommandItem
-                    className={cn(
-                      "min-h-10 items-center gap-2.5 px-2.5 py-2",
-                      isSelected && "bg-selected font-medium data-selected:bg-selected"
-                    )}
-                    data-checked={isSelected ? "true" : "false"}
-                    data-testid={`session-move-target-${target.computerId}`}
-                    key={target.computerId}
-                    onSelect={() => {
-                      onSelect(target.computerId);
-                      handleOpenChange(false);
-                    }}
-                    value={`${target.name} ${target.projectPath ?? "clone"}`}
-                  >
-                    <ComputerPlatformIcon
-                      className="size-4 shrink-0"
-                      iconKind={target.iconKind}
-                      platform={target.platform}
-                      size="sm"
-                      tone="muted"
-                    />
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-small-body text-fg">{target.name}</span>
-                        {target.isThisComputer ? (
-                          <span className="shrink-0 text-micro font-normal text-subtle">
-                            This computer
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="truncate font-mono text-mono-id font-normal text-subtle">
-                        {target.projectPath ?? "No project yet · clones from origin"}
-                      </span>
-                    </span>
-                    <StatusDot className="shrink-0" size="sm" tone="success" />
-                  </CommandItem>
-                );
-              })}
-            </CommandSelectGroup>
-          ) : null}
+          <AvailableMoveTargets
+            onSelect={computerId => {
+              onSelect(computerId);
+              handleOpenChange(false);
+            }}
+            rows={eligible}
+            selectedId={selectedId}
+          />
 
           {filteredUnavailable.length > 0 ? (
             <>
@@ -251,5 +194,80 @@ export function SessionMoveTargetPicker({
         </CommandList>
       </CommandSelectShell>
     </CommandSelect>
+  );
+}
+
+function MoveTargetPickerLabel({ selected }: { selected: SessionMoveTargetRow | null }) {
+  return selected ? (
+    <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+      <ComputerPlatformIcon
+        className="size-4 shrink-0"
+        iconKind={selected.iconKind}
+        platform={selected.platform}
+        size="sm"
+        tone="muted"
+      />
+      <span className="truncate font-medium text-fg">{selected.name}</span>
+      {selected.isThisComputer ? (
+        <span className="shrink-0 text-micro text-subtle">This computer</span>
+      ) : null}
+      <StatusDot className="ms-auto shrink-0" size="sm" tone="success" />
+    </span>
+  ) : (
+    <span className="truncate text-small-body text-subtle">Choose computer…</span>
+  );
+}
+
+function AvailableMoveTargets({
+  rows,
+  selectedId,
+  onSelect,
+}: {
+  rows: readonly SessionMoveTargetRow[];
+  selectedId: string | null;
+  onSelect: (computerId: string) => void;
+}) {
+  if (!rows.length) return null;
+  return (
+    <CommandSelectGroup heading={rows.length > 1 ? `Available (${rows.length})` : "Available"}>
+      {rows.map(target => {
+        const isSelected = target.computerId === selectedId;
+        return (
+          <CommandItem
+            className={cn(
+              "min-h-10 items-center gap-2.5 px-2.5 py-2",
+              isSelected && "bg-selected font-medium data-selected:bg-selected"
+            )}
+            data-checked={isSelected ? "true" : "false"}
+            data-testid={`session-move-target-${target.computerId}`}
+            key={target.computerId}
+            onSelect={() => {
+              onSelect(target.computerId);
+            }}
+            value={`${target.name} ${target.projectPath ?? "clone"}`}
+          >
+            <ComputerPlatformIcon
+              className="size-4 shrink-0"
+              iconKind={target.iconKind}
+              platform={target.platform}
+              size="sm"
+              tone="muted"
+            />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-small-body text-fg">{target.name}</span>
+                {target.isThisComputer ? (
+                  <span className="shrink-0 text-micro font-normal text-subtle">This computer</span>
+                ) : null}
+              </span>
+              <span className="truncate font-mono text-mono-id font-normal text-subtle">
+                {target.projectPath ?? "No project yet · clones from origin"}
+              </span>
+            </span>
+            <StatusDot className="shrink-0" size="sm" tone="success" />
+          </CommandItem>
+        );
+      })}
+    </CommandSelectGroup>
   );
 }

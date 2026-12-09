@@ -6,7 +6,7 @@ import {
   SquareTerminal,
   TriangleAlert,
 } from "@compozy/ui/icons";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   Button,
@@ -30,6 +30,7 @@ import { SessionPrimaryAction } from "@/systems/session/components/session-prima
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
 import { DraftShell } from "../always-on-agents-shared/draft-shell";
+import { useMediaQuery } from "../always-on-agents-shared/hooks/use-media-query";
 import { DraftComposer } from "../always-on-agents-shared/transcript";
 import {
   RemoteSessionsSidebar,
@@ -41,24 +42,10 @@ import {
 import {
   RemoteSessionComposerBanner,
   RemoteSessionTranscript,
+  RemoteSessionsRail,
 } from "./remote-sessions-window-parts";
 
 const DRAWER_MEDIA_QUERY = "(max-width: 879.98px)";
-
-function useDrawerViewport(): boolean {
-  const [drawer, setDrawer] = useState(() =>
-    typeof window !== "undefined" ? window.matchMedia(DRAWER_MEDIA_QUERY).matches : false
-  );
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mql = window.matchMedia(DRAWER_MEDIA_QUERY);
-    setDrawer(mql.matches);
-    const onChange = (event: MediaQueryListEvent) => setDrawer(event.matches);
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, []);
-  return drawer;
-}
 
 export interface RemoteSessionsWindowProps {
   sessions: readonly RemoteSessionRowEntry[];
@@ -286,6 +273,82 @@ function RemoteSessionComposer({
   );
 }
 
+function remoteSessionTopbar({
+  activeSession,
+  activeComputer,
+  isOffline,
+  isDrawer,
+  composerDisabled,
+  topbarContext,
+  topbarStatus,
+  computerChipOpen,
+  entitlementPaused,
+  reconnect,
+  reconnecting,
+  canOperateTerminal,
+  toggleRail,
+  railOpen,
+  onViewChange,
+}: Pick<
+  RemoteSessionsWindowProps,
+  | "activeSession"
+  | "activeComputer"
+  | "topbarContext"
+  | "topbarStatus"
+  | "computerChipOpen"
+  | "entitlementPaused"
+  | "canOperateTerminal"
+  | "onViewChange"
+> & {
+  isOffline: boolean;
+  isDrawer: boolean;
+  composerDisabled: boolean;
+  reconnect: () => void;
+  reconnecting: boolean;
+  toggleRail: () => void;
+  railOpen: boolean;
+}): TopbarSlotValue {
+  const topbarGlyph = activeSession.movedTo ? (
+    <ArrowRight aria-hidden="true" className="size-3.5 text-subtle" />
+  ) : activeSession.state === "attention" && !isOffline ? (
+    <TriangleAlert aria-hidden="true" className="size-3.5 text-attn" />
+  ) : (
+    <StateGlyph size="sm" state={isOffline ? "idle" : TOPBAR_STATES[activeSession.state]} />
+  );
+
+  return {
+    glyph: topbarGlyph,
+    glyphPresentation: "state",
+    crumb: activeSession.title,
+    status: topbarStatus,
+    context:
+      topbarContext ??
+      (activeComputer ? (
+        <RemoteSessionComputerChip
+          computer={activeComputer}
+          defaultOpen={computerChipOpen}
+          entitlementPaused={entitlementPaused}
+          onReconnect={isOffline ? reconnect : undefined}
+          reconnecting={reconnecting}
+        />
+      ) : undefined),
+    actions: (
+      <RemoteSessionActions
+        canOperateTerminal={canOperateTerminal}
+        compact={isDrawer}
+        computer={activeComputer}
+        disabled={composerDisabled}
+        isRunning={activeSession.state === "running"}
+        onToggleRail={toggleRail}
+        railOpen={railOpen}
+      />
+    ),
+    overflow: isDrawer ? undefined : (
+      <SessionViewToggle onValueChange={next => onViewChange?.(next)} value="list" />
+    ),
+  };
+}
+
 /**
  * Full CompozyOS Sessions window for remote-computer and move review:
  * - Composes `DraftShell`, `RemoteSessionsSidebar`, real window `Topbar` with `ComputerChip`
@@ -319,7 +382,7 @@ export function RemoteSessionsWindow({
   renderRowEnd,
   sidebarShelf,
 }: RemoteSessionsWindowProps) {
-  const isDrawer = useDrawerViewport();
+  const isDrawer = useMediaQuery(DRAWER_MEDIA_QUERY);
   const [desktopRailOpen, setDesktopRailOpen] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -342,45 +405,23 @@ export function RemoteSessionsWindow({
     entry => !entry.computerOffline && !entry.movedTo && entry.state === "attention"
   ).length;
 
-  const topbarGlyph = activeSession.movedTo ? (
-    <ArrowRight aria-hidden="true" className="size-3.5 text-subtle" />
-  ) : activeSession.state === "attention" && !isOffline ? (
-    <TriangleAlert aria-hidden="true" className="size-3.5 text-attn" />
-  ) : (
-    <StateGlyph size="sm" state={isOffline ? "idle" : TOPBAR_STATES[activeSession.state]} />
-  );
-
-  const topbar: TopbarSlotValue = {
-    glyph: topbarGlyph,
-    glyphPresentation: "state",
-    crumb: activeSession.title,
-    status: topbarStatus,
-    context:
-      topbarContext ??
-      (activeComputer ? (
-        <RemoteSessionComputerChip
-          computer={activeComputer}
-          defaultOpen={computerChipOpen}
-          entitlementPaused={entitlementPaused}
-          onReconnect={isOffline ? reconnect : undefined}
-          reconnecting={reconnecting}
-        />
-      ) : undefined),
-    actions: (
-      <RemoteSessionActions
-        canOperateTerminal={canOperateTerminal}
-        compact={isDrawer}
-        computer={activeComputer}
-        disabled={composerDisabled}
-        isRunning={activeSession.state === "running"}
-        onToggleRail={toggleRail}
-        railOpen={railOpen}
-      />
-    ),
-    overflow: isDrawer ? undefined : (
-      <SessionViewToggle onValueChange={next => onViewChange?.(next)} value="list" />
-    ),
-  };
+  const topbar = remoteSessionTopbar({
+    activeSession,
+    activeComputer,
+    isOffline,
+    isDrawer,
+    composerDisabled,
+    topbarContext,
+    topbarStatus,
+    computerChipOpen,
+    entitlementPaused,
+    reconnect,
+    reconnecting,
+    canOperateTerminal,
+    toggleRail,
+    railOpen,
+    onViewChange,
+  });
 
   const sidebarNode = (
     <RemoteSessionsSidebar
@@ -422,20 +463,9 @@ export function RemoteSessionsWindow({
       topbar={topbar}
     >
       <div className="relative flex min-h-0 min-w-0 flex-1">
-        {!isDrawer && railOpen ? sidebarNode : null}
-        {isDrawer && railOpen ? (
-          <>
-            <button
-              aria-label="Close sessions drawer"
-              className="absolute inset-0 z-20 bg-overlay/50"
-              onClick={() => setDrawerOpen(false)}
-              type="button"
-            />
-            <div className="absolute inset-y-0 left-0 z-30 max-w-[min(20rem,88vw)] border-r border-line shadow-floating">
-              {sidebarNode}
-            </div>
-          </>
-        ) : null}
+        <RemoteSessionsRail drawer={isDrawer} open={railOpen} onClose={() => setDrawerOpen(false)}>
+          {sidebarNode}
+        </RemoteSessionsRail>
 
         <div
           className={cn(

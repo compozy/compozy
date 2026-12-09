@@ -232,9 +232,6 @@ function ChooseBody(
   }
   const targetName = target?.name ?? "the other computer";
   const notes = props.notes ?? [];
-  const hasIgnoredNote = notes.some(note => note.kind === "ignored-not-copied");
-  const hasWriters = Boolean(props.writers && props.writers.length > 0);
-  const showTransferBlock = Boolean(props.capture) || hasWriters;
 
   return (
     <div className="flex flex-col gap-4">
@@ -246,51 +243,7 @@ function ChooseBody(
         <SessionMoveHeadsUp notes={notes} sourceName={props.source.name} targetName={targetName} />
       ) : null}
 
-      {showTransferBlock ? (
-        <div className="flex flex-col gap-4 border-t border-line-soft pt-4">
-          {props.capture ? (
-            <SessionMoveSection
-              data-testid="session-move-what-moves"
-              helpContent={
-                <>
-                  Moves the conversation, unpushed commits, and uncommitted changes. This copy on{" "}
-                  {props.source.name} becomes read-only.
-                  {hasIgnoredNote ? " Ignored files such as .env are not copied." : ""}
-                </>
-              }
-              helpLabel="About what moves"
-              label="What moves"
-            >
-              <SessionMoveLedger capture={props.capture} />
-              {target ? (
-                <SessionMoveNotes
-                  notes={notes}
-                  sourceName={props.source.name}
-                  targetName={targetName}
-                />
-              ) : null}
-            </SessionMoveSection>
-          ) : null}
-
-          {hasWriters ? (
-            <SessionMoveSection
-              helpContent={`These stop on ${props.source.name} before the copy and do not start automatically on ${targetName}.`}
-              helpLabel="About stopped processes"
-              label="Stops before copy"
-            >
-              {props.writersNotice === "changed" ? (
-                <Alert data-testid="session-move-writers-changed" role="status" variant="warning">
-                  <TriangleAlert aria-hidden="true" />
-                  <AlertDescription>
-                    The running processes changed. Review them again.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              <SessionMoveWriterList writers={props.writers!} />
-            </SessionMoveSection>
-          ) : null}
-        </div>
-      ) : null}
+      <MoveTransferDetails {...props} target={target} />
 
       {props.onMessageChange ? (
         <div className="border-t border-line-soft pt-3">
@@ -303,6 +256,62 @@ function ChooseBody(
       ) : null}
     </div>
   );
+}
+
+function MoveTransferDetails(
+  props: SessionMoveToComputerDialogViewProps & {
+    target: SessionMoveTargetRow | null;
+  }
+) {
+  const { target } = props;
+  const targetName = target?.name ?? "the other computer";
+  const notes = props.notes ?? [];
+  const hasIgnoredNote = notes.some(note => note.kind === "ignored-not-copied");
+  const hasWriters = Boolean(props.writers && props.writers.length > 0);
+  const showTransferBlock = Boolean(props.capture) || hasWriters;
+  return showTransferBlock ? (
+    <div className="flex flex-col gap-4 border-t border-line-soft pt-4">
+      {props.capture ? (
+        <SessionMoveSection
+          data-testid="session-move-what-moves"
+          helpContent={
+            <>
+              Moves the conversation, unpushed commits, and uncommitted changes. This copy on{" "}
+              {props.source.name} becomes read-only.
+              {hasIgnoredNote ? " Ignored files such as .env are not copied." : ""}
+            </>
+          }
+          helpLabel="About what moves"
+          label="What moves"
+        >
+          <SessionMoveLedger capture={props.capture} />
+          {target ? (
+            <SessionMoveNotes
+              notes={notes}
+              sourceName={props.source.name}
+              targetName={targetName}
+            />
+          ) : null}
+        </SessionMoveSection>
+      ) : null}
+
+      {hasWriters ? (
+        <SessionMoveSection
+          helpContent={`These stop on ${props.source.name} before the copy and do not start automatically on ${targetName}.`}
+          helpLabel="About stopped processes"
+          label="Stops before copy"
+        >
+          {props.writersNotice === "changed" ? (
+            <Alert data-testid="session-move-writers-changed" role="status" variant="warning">
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription>The running processes changed. Review them again.</AlertDescription>
+            </Alert>
+          ) : null}
+          <SessionMoveWriterList writers={props.writers!} />
+        </SessionMoveSection>
+      ) : null}
+    </div>
+  ) : null;
 }
 
 /**
@@ -340,75 +349,104 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
         <EntityDialogHeader
           icon={MonitorUp}
           onClose={pending ? undefined : () => handleOpenChange(false)}
-          title={
-            phase === "progress"
-              ? `Moving to ${target?.name ?? "the other computer"}`
-              : phase === "failed"
-                ? `Move to ${target?.name ?? "the other computer"} failed`
-                : "Continue on another computer"
-          }
+          title={moveDialogTitle(phase, target?.name)}
         />
         <form className="contents" onSubmit={handleSubmit}>
           <EntityDialogBody className="flex flex-col gap-4 pb-5">
-            {phase !== "choose" ? <SessionMoveRoute source={props.source} target={target} /> : null}
-            {phase === "choose" ? <ChooseBody {...props} target={target} /> : null}
-            {phase === "writers-changed" ? (
-              <SessionMoveWritersReview
-                notice={props.writersNotice ?? "changed"}
-                writers={props.writers ?? []}
-              />
-            ) : null}
-            {phase === "progress" || phase === "failed" ? (
-              <div className="flex flex-col gap-4">
-                <StepProgressList data-testid="session-move-steps" steps={props.steps ?? []} />
-                {props.stepsNote ? (
-                  <p className="text-small-body text-muted-foreground">{props.stepsNote}</p>
-                ) : null}
-              </div>
-            ) : null}
+            <MoveDialogPhaseContent props={props} target={target} />
             {error ? (
               <p className="text-small-body text-destructive" role="alert">
                 {error}
               </p>
             ) : null}
           </EntityDialogBody>
-          {running ? (
-            <DialogFooter className="min-h-editor-footer items-center gap-3" variant="ruled">
-              <span className="min-w-0 flex-1 text-form-hint text-muted-foreground">
-                {props.committed
-                  ? "The move is committed. It finishes on its own."
-                  : "You can close this. The move keeps going."}
-              </span>
-              {props.committed ? null : (
-                <Button onClick={props.onCancelMove} type="button" variant="outline">
-                  Cancel move
-                </Button>
-              )}
-            </DialogFooter>
-          ) : (
-            <EntityDialogFooter
-              cancelDisabled={pending}
-              cancelLabel={
-                phase === "writers-changed"
-                  ? "Cancel move"
-                  : phase === "failed"
-                    ? "Close"
-                    : "Cancel"
-              }
-              isSaving={pending}
-              onCancel={
-                phase === "writers-changed" && props.onCancelMove
-                  ? props.onCancelMove
-                  : () => handleOpenChange(false)
-              }
-              primaryDisabled={blocked || pending}
-              primaryLabel={props.primaryLabel}
-              primaryTestId="session-move-submit"
-              primaryType="submit"
-            />
-          )}
+          <MoveDialogFooter
+            blocked={blocked}
+            onClose={() => handleOpenChange(false)}
+            props={props}
+          />
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function moveDialogTitle(phase: SessionMoveDialogPhase, target = "the other computer") {
+  switch (phase) {
+    case "progress":
+      return `Moving to ${target}`;
+    case "failed":
+      return `Move to ${target} failed`;
+    default:
+      return "Continue on another computer";
+  }
+}
+
+function MoveDialogPhaseContent({
+  props,
+  target,
+}: {
+  props: SessionMoveToComputerDialogViewProps;
+  target: SessionMoveTargetRow | null;
+}) {
+  const { phase } = props;
+  if (phase === "choose") return <ChooseBody {...props} target={target} />;
+  return (
+    <>
+      <SessionMoveRoute source={props.source} target={target} />
+      {phase === "writers-changed" ? (
+        <SessionMoveWritersReview
+          notice={props.writersNotice ?? "changed"}
+          writers={props.writers ?? []}
+        />
+      ) : null}
+      {phase === "progress" || phase === "failed" ? (
+        <div className="flex flex-col gap-4">
+          <StepProgressList data-testid="session-move-steps" steps={props.steps ?? []} />
+          {props.stepsNote ? (
+            <p className="text-small-body text-muted-foreground">{props.stepsNote}</p>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function MoveDialogFooter({
+  props,
+  blocked,
+  onClose,
+}: {
+  props: SessionMoveToComputerDialogViewProps;
+  blocked: boolean;
+  onClose: () => void;
+}) {
+  const { phase, pending = false } = props;
+  return phase === "progress" ? (
+    <DialogFooter className="min-h-editor-footer items-center gap-3" variant="ruled">
+      <span className="min-w-0 flex-1 text-form-hint text-muted-foreground">
+        {props.committed
+          ? "The move is committed. It finishes on its own."
+          : "You can close this. The move keeps going."}
+      </span>
+      {props.committed ? null : (
+        <Button onClick={props.onCancelMove} type="button" variant="outline">
+          Cancel move
+        </Button>
+      )}
+    </DialogFooter>
+  ) : (
+    <EntityDialogFooter
+      cancelDisabled={pending}
+      cancelLabel={
+        phase === "writers-changed" ? "Cancel move" : phase === "failed" ? "Close" : "Cancel"
+      }
+      isSaving={pending}
+      onCancel={phase === "writers-changed" && props.onCancelMove ? props.onCancelMove : onClose}
+      primaryDisabled={blocked || pending}
+      primaryLabel={props.primaryLabel}
+      primaryTestId="session-move-submit"
+      primaryType="submit"
+    />
   );
 }

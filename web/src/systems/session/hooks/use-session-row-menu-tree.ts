@@ -109,6 +109,26 @@ function linkedWorkMenu(
   };
 }
 
+function useLocalSessionRowMenuActions(remote: boolean, actions: SessionLifecycleActionHandlers) {
+  const requestContinue = use(SessionDeriveContext);
+  const requestFork = use(SessionForkContext);
+  const requestSameSetup = use(SessionSameSetupContext);
+  const profileMove = use(SessionProfileMoveContext);
+  if (remote) return {};
+  return {
+    ...(requestContinue ? { onContinue: (source: SessionPayload) => requestContinue(source) } : {}),
+    ...(requestFork ? { onFork: (source: SessionPayload) => requestFork(source) } : {}),
+    ...(requestSameSetup ? { onSameSetup: requestSameSetup } : {}),
+    ...(profileMove
+      ? { profileTargets: profileMove.targets, onMoveToProfile: profileMove.request }
+      : {}),
+    // One picker, hosted by the shell, serves local rows, cards and the palette.
+    ...(actions.onAdopt
+      ? { onMoveUnder: (source: SessionPayload) => requestSessionParentPicker(source.id) }
+      : {}),
+  };
+}
+
 /**
  * One session's menu tree for its row or card, `…` or right-click: the session's verbs, plus the
  * Continue, Fork, New session with same setup, Move to profile and Clear conversation entries the surrounding host provides,
@@ -119,16 +139,13 @@ export function useSessionRowMenuTree(
   actions: SessionLifecycleActionHandlers,
   options: SessionRowMenuOptions
 ): MenuTreeNode[] {
-  const requestContinue = use(SessionDeriveContext);
-  const requestFork = use(SessionForkContext);
-  const requestSameSetup = use(SessionSameSetupContext);
-  const clear = use(SessionClearContext);
   const parentArchived = useParentArchived(session, options.parentArchived);
-  const profileMove = use(SessionProfileMoveContext);
   const moveToComputer = use(SessionMoveToComputerContext);
   const openSession = use(SessionMenuOpenContext);
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
+  const localActions = useLocalSessionRowMenuActions(remote, actions);
+  const clear = use(SessionClearContext);
   const agentLabelOf = useSessionAgentLabelOf({
     workspace: session.workspace_id,
     profile: session.profile_name,
@@ -138,21 +155,10 @@ export function useSessionRowMenuTree(
     agentLabelOf,
     actions,
     testIdPrefix: options.testIdPrefix,
-    ...(!remote && requestContinue
-      ? { onContinue: (source: SessionPayload) => requestContinue(source) }
-      : {}),
-    ...(!remote && requestFork ? { onFork: (source: SessionPayload) => requestFork(source) } : {}),
-    ...(!remote && requestSameSetup ? { onSameSetup: requestSameSetup } : {}),
-    ...(!remote && profileMove
-      ? { profileTargets: profileMove.targets, onMoveToProfile: profileMove.request }
-      : {}),
+    ...localActions,
     // Moves run on the controller, so remote rows offer it too (`_uiux.md` S1).
     ...(moveToComputer ? { onMoveToComputer: moveToComputer } : {}),
     clear: !remote && clear?.sessionId === session.id ? clear : null,
-    // One picker, hosted by the shell, serves local rows, cards and the palette.
-    ...(!remote && actions.onAdopt
-      ? { onMoveUnder: (source: SessionPayload) => requestSessionParentPicker(source.id) }
-      : {}),
     ...(options.layout ? { layout: options.layout } : {}),
     ...(parentArchived ? { parentArchived: true } : {}),
     linkedWork: linkedWorkMenu(session, options, openSession, computerId),

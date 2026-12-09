@@ -18,7 +18,8 @@ import {
 } from "@/systems/session/mocks/session-move-fixtures";
 
 import { AgentTurn, UserTurn } from "../always-on-agents-shared/transcript";
-import { HandoffToolRow, SOURCE_TURNS_SETTLED } from "../session-machine-handoff-shared";
+import { HandoffToolRow } from "../session-machine-handoff-shared/handoff-transcript";
+import { SOURCE_TURNS_SETTLED } from "../session-machine-handoff-shared/handoff-fixtures";
 import { FORK_COMMITTED_CHILD, FORK_PREVIEW } from "./moved-copy-scenes";
 
 /** US-013 AC-3: the fork names its source as a moved session. */

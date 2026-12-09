@@ -39,7 +39,6 @@ import {
   ConfirmRouteBar,
   MoveRefusalNotice,
   MovingRequestLine,
-  SETTLED_REQUEST_STATUSES,
   SettledMoveReceipt,
   WritersReviewCard,
 } from "./session-move-request-card-parts";
@@ -88,6 +87,16 @@ export interface SessionMoveRequestCardViewProps {
   onOpenMoved?: () => void;
 }
 
+const SETTLED_REQUEST_STATUSES: ReadonlySet<SessionMoveRequestStatus> = new Set([
+  "dismissed",
+  "dismissed-by-message",
+  "superseded",
+  "closed",
+  "failed",
+  "expired",
+  "moved",
+]);
+
 /**
  * The agent's move proposal, docked above the composer like a clarification (`_uiux.md` S6):
  * flat computer rows (never nested cards), a compact transfer ledger with contextual HelpTip,
@@ -96,7 +105,6 @@ export interface SessionMoveRequestCardViewProps {
  */
 export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProps) {
   const { status, targets, selectedId } = props;
-  const [nextOpen, setNextOpen] = useState(false);
   if (SETTLED_REQUEST_STATUSES.has(status)) {
     return <SettledMoveReceipt {...props} />;
   }
@@ -121,6 +129,17 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
       />
     );
   }
+  return <OpenMoveRequestCard props={props} target={target} />;
+}
+
+function OpenMoveRequestCard({
+  props,
+  target,
+}: {
+  props: SessionMoveRequestCardViewProps;
+  target: SessionMoveTargetRow | null;
+}) {
+  const { status, targets, selectedId } = props;
   const confirming = status === "confirming" && target !== null;
   const pending = status === "pending-after-turn";
   const canMove = target !== null && target.refusal === null && status !== "refused";
@@ -156,58 +175,7 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
         <p className="text-small-body text-muted-foreground">{props.reason}</p>
 
         {confirming ? (
-          <>
-            <ConfirmRouteBar
-              onBack={props.onBack}
-              source={props.source}
-              sourceName={props.sourceName}
-              target={target}
-            />
-            {props.profile && props.profile.options.length > 1 ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-small-body">
-                <span className="text-muted-foreground">Profile on {target.name}</span>
-                <Select
-                  onValueChange={v => {
-                    if (v) props.profile?.onChange(v);
-                  }}
-                  value={props.profile.value}
-                >
-                  <SelectTrigger
-                    aria-label={`Profile on ${target.name}`}
-                    className="h-7 w-auto min-w-32 text-small-body"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {props.profile.options.map(option => (
-                      <SelectItem key={option} value={option}>
-                        {option}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
-            <SessionMoveHeadsUp
-              notes={props.notes ?? []}
-              sourceName={props.sourceName}
-              targetName={target.name}
-            />
-            {props.writers && props.writers.length > 0 ? (
-              <SessionMoveSection
-                helpContent={`Running processes stop cleanly on ${props.sourceName} before copying. They do not restart automatically.`}
-                helpLabel="About stopping processes"
-                label="Stops before copy"
-              >
-                <SessionMoveWriterList writers={props.writers} />
-              </SessionMoveSection>
-            ) : null}
-            <SessionMoveNotes
-              notes={props.notes ?? []}
-              sourceName={props.sourceName}
-              targetName={target.name}
-            />
-          </>
+          <MoveRequestConfirmation props={props} target={target} />
         ) : (
           <SessionMoveTargetList
             disabled={pending || status === "refused"}
@@ -217,84 +185,178 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
           />
         )}
 
-        <Collapsible className="flex flex-col gap-2" onOpenChange={setNextOpen} open={nextOpen}>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-line-soft pt-2.5">
-            {props.capture ? (
-              <div className="flex min-w-0 items-center gap-1.5">
-                <SessionMoveLedger capture={props.capture} />
-                <HelpTip label="About what moves">
-                  Ignored files such as <code className="font-mono text-mono-id">.env</code> stay on{" "}
-                  {props.sourceName}. Your copy on {props.sourceName} stays readable.
-                </HelpTip>
-              </div>
-            ) : (
-              <span />
-            )}
-            <CollapsibleTrigger
-              render={
-                <Button
-                  className="h-6 shrink-0 gap-1 px-1.5 text-meta text-muted-foreground hover:text-fg"
-                  size="xs"
-                  type="button"
-                  variant="ghost"
-                />
-              }
-            >
-              <ChevronRight
-                aria-hidden="true"
-                className={cn("size-3 transition-transform duration-base", nextOpen && "rotate-90")}
-              />
-              What {props.agentName} does next
-            </CollapsibleTrigger>
-          </div>
-          <CollapsibleContent>
-            <Dock.Pre>{props.continuationPrompt}</Dock.Pre>
-          </CollapsibleContent>
-        </Collapsible>
+        <MoveRequestDetails {...props} />
       </Dock.Body>
 
-      {pending ? (
-        <Dock.Status
-          className="flex items-center gap-2 border-t border-line-soft pt-2.5"
-          role="status"
+      <MoveRequestActions
+        props={props}
+        target={target}
+        confirming={confirming}
+        pending={pending}
+        canMove={canMove}
+      />
+    </Dock>
+  );
+}
+
+function MoveRequestConfirmation({
+  props,
+  target,
+}: {
+  props: SessionMoveRequestCardViewProps;
+  target: SessionMoveTargetRow;
+}) {
+  return (
+    <>
+      <ConfirmRouteBar
+        onBack={props.onBack}
+        source={props.source}
+        sourceName={props.sourceName}
+        target={target}
+      />
+      {props.profile && props.profile.options.length > 1 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-small-body">
+          <span className="text-muted-foreground">Profile on {target.name}</span>
+          <Select
+            onValueChange={v => {
+              if (v) props.profile?.onChange(v);
+            }}
+            value={props.profile.value}
+          >
+            <SelectTrigger
+              aria-label={`Profile on ${target.name}`}
+              className="h-7 w-auto min-w-32 text-small-body"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {props.profile.options.map(option => (
+                <SelectItem key={option} value={option}>
+                  {option}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
+      <SessionMoveHeadsUp
+        notes={props.notes ?? []}
+        sourceName={props.sourceName}
+        targetName={target.name}
+      />
+      {props.writers && props.writers.length > 0 ? (
+        <SessionMoveSection
+          helpContent={`Running processes stop cleanly on ${props.sourceName} before copying. They do not restart automatically.`}
+          helpLabel="About stopping processes"
+          label="Stops before copy"
         >
-          <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1">Moves to {target?.name} after this turn.</span>
-          {props.onCancelPending ? (
+          <SessionMoveWriterList writers={props.writers} />
+        </SessionMoveSection>
+      ) : null}
+      <SessionMoveNotes
+        notes={props.notes ?? []}
+        sourceName={props.sourceName}
+        targetName={target.name}
+      />
+    </>
+  );
+}
+
+function MoveRequestDetails(
+  props: Pick<
+    SessionMoveRequestCardViewProps,
+    "agentName" | "capture" | "sourceName" | "continuationPrompt"
+  >
+) {
+  const [nextOpen, setNextOpen] = useState(false);
+  return (
+    <Collapsible className="flex flex-col gap-2" onOpenChange={setNextOpen} open={nextOpen}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-line-soft pt-2.5">
+        {props.capture ? (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <SessionMoveLedger capture={props.capture} />
+            <HelpTip label="About what moves">
+              Ignored files such as <code className="font-mono text-mono-id">.env</code> stay on{" "}
+              {props.sourceName}. Your copy on {props.sourceName} stays readable.
+            </HelpTip>
+          </div>
+        ) : (
+          <span />
+        )}
+        <CollapsibleTrigger
+          render={
             <Button
-              className="h-auto px-0"
-              onClick={props.onCancelPending}
+              className="h-6 shrink-0 gap-1 px-1.5 text-meta text-muted-foreground hover:text-fg"
               size="xs"
               type="button"
-              variant="link"
-            >
-              Cancel
-            </Button>
-          ) : null}
-        </Dock.Status>
-      ) : (
-        <Dock.Actions className="justify-end border-t border-line-soft pt-3">
-          {confirming && props.onBack ? (
-            <Button
-              className="mr-auto text-muted-foreground"
-              onClick={props.onBack}
-              size="sm"
-              type="button"
               variant="ghost"
-            >
-              Back
-            </Button>
-          ) : null}
-          <Button onClick={props.onDismiss} size="sm" type="button" variant="ghost">
-            Dismiss
-            <Dock.Key>Esc</Dock.Key>
-          </Button>
-          <Button disabled={!canMove} onClick={props.onConfirm} size="sm" type="button">
-            {target ? `Move to ${target.name}` : "Move"}
-            <Dock.Key>⏎</Dock.Key>
-          </Button>
-        </Dock.Actions>
-      )}
-    </Dock>
+            />
+          }
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={cn("size-3 transition-transform duration-base", nextOpen && "rotate-90")}
+          />
+          What {props.agentName} does next
+        </CollapsibleTrigger>
+      </div>
+      <CollapsibleContent>
+        <Dock.Pre>{props.continuationPrompt}</Dock.Pre>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function MoveRequestActions({
+  props,
+  target,
+  confirming,
+  pending,
+  canMove,
+}: {
+  props: SessionMoveRequestCardViewProps;
+  target: SessionMoveTargetRow | null;
+  confirming: boolean;
+  pending: boolean;
+  canMove: boolean;
+}) {
+  return pending ? (
+    <Dock.Status className="flex items-center gap-2 border-t border-line-soft pt-2.5" role="status">
+      <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1">Moves to {target?.name} after this turn.</span>
+      {props.onCancelPending ? (
+        <Button
+          className="h-auto px-0"
+          onClick={props.onCancelPending}
+          size="xs"
+          type="button"
+          variant="link"
+        >
+          Cancel
+        </Button>
+      ) : null}
+    </Dock.Status>
+  ) : (
+    <Dock.Actions className="justify-end border-t border-line-soft pt-3">
+      {confirming && props.onBack ? (
+        <Button
+          className="mr-auto text-muted-foreground"
+          onClick={props.onBack}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          Back
+        </Button>
+      ) : null}
+      <Button onClick={props.onDismiss} size="sm" type="button" variant="ghost">
+        Dismiss
+        <Dock.Key>Esc</Dock.Key>
+      </Button>
+      <Button disabled={!canMove} onClick={props.onConfirm} size="sm" type="button">
+        {target ? `Move to ${target.name}` : "Move"}
+        <Dock.Key>⏎</Dock.Key>
+      </Button>
+    </Dock.Actions>
   );
 }

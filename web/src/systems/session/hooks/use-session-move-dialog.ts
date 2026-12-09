@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState, type Dispatch, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
@@ -10,6 +10,7 @@ import {
   sessionMoveChangedRevision,
   sessionMoveChangedWriters,
   type SessionMovePreflightResponse,
+  type SessionMoveStatusResponse,
 } from "../adapters/session-move-api";
 import { sessionMoveDialogModel, sessionMoveInitialTarget } from "../lib/session-move-dialog-model";
 import {
@@ -21,7 +22,6 @@ import {
   sessionMovePreflightWriters,
   sessionMovePullRequestLabel,
   sessionMoveTargetRows,
-  type SessionMoveAccessReason,
 } from "../lib/session-move-preflight-view";
 import { sessionMoveProgressView } from "../lib/session-move-progress-view";
 import {
@@ -33,6 +33,7 @@ import type { SessionMoveDialogPhase, SessionMoveWritersNotice } from "../lib/se
 import { hasActivePrompt } from "../lib/session-running";
 import type { ComputerMoveWriterPayload, SessionPayload } from "../types";
 import { useSessionMoveComputers } from "./use-session-move-computers";
+import { useSessionMoveRetarget } from "./use-session-move-retarget";
 import { useSessionMoveRun } from "./use-session-move-run";
 
 export interface UseSessionMoveDialogInput {
@@ -42,10 +43,7 @@ export interface UseSessionMoveDialogInput {
   requestId?: string | null;
   preferredTarget?: string | null;
   onClose: () => void;
-  /** Preflight refused for Pro or link: the host shows that prompt instead (`_uiux.md` S11). */
-  onAccess: (reason: SessionMoveAccessReason) => void;
-  /** The move reached `moved`: the host retargets the window to the new copy (`_uiux.md` S8). */
-  onMoved: (moved: { computerId: ComputerId; sessionId: string }) => void;
+  openInThisWindow?: (session: SessionPayload) => void;
 }
 
 interface DialogDraft {
@@ -83,21 +81,16 @@ function releaseInput(response: SessionMovePreflightResponse | undefined, target
     : null;
 }
 
-/**
- * The move dialog's container state (`_uiux.md` S2, S3): the preflight read, the chosen computer,
- * the start request with its refusals, the step list while the move runs, the writers review, and
- * the retarget once the move lands.
- */
-export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
-  const { source, sourceComputer } = input;
-  const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<DialogDraft>(EMPTY_DRAFT);
-  const computers = useSessionMoveComputers();
-  const preflight = useQuery(sessionMovePreflightOptions(sourceComputer, source.id));
-  const moveId = draft.moveId ?? openSourceMoveId(source);
-  const run = useSessionMoveRun(moveId);
-
-  const response = preflight.data;
+function moveDialogModel(
+  input: UseSessionMoveDialogInput,
+  draft: DialogDraft,
+  computers: ReturnType<typeof useSessionMoveComputers>,
+  preflight: SessionMovePreflightResponse | undefined,
+  moveId: string | null,
+  status: SessionMoveStatusResponse | undefined
+) {
+  const { source } = input;
+  const response = preflight;
   const accessReason = sessionMoveAccessReason(response?.refusal?.code);
   const rows = response ? sessionMoveTargetRows(response, computers.mark) : [];
   const preferred = input.preferredTarget ?? null;
@@ -112,7 +105,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   });
   const preflightWriters = response?.writers ?? [];
   const startWriters = draft.writers ?? preflightWriters;
-  const progress = run.status.data ? sessionMoveProgressView(run.status.data) : null;
+  const progress = status ? sessionMoveProgressView(status) : null;
   const sourceMove = source.computer_move;
   const reviewWriters =
     draft.review?.writers ??
@@ -120,38 +113,87 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
       ? (sourceMove.writers?.current ?? null)
       : null);
   const reviewRevision = draft.review?.revision ?? sourceMove?.writers?.revision ?? 0;
-  const statusPending = run.status.data?.phase === "pending" || run.status.data === undefined;
+  const statusPending = status?.phase === "pending" || status === undefined;
   let phase: SessionMoveDialogPhase = "choose";
   if (moveId && reviewWriters && statusPending) phase = "writers-changed";
   else if (moveId && progress?.failed) phase = "failed";
   else if (moveId) phase = "progress";
 
-  const moved = progress?.moved === true ? run.status.data : undefined;
-  const onMoved = useEffectEvent(() => {
-    if (!moved) return;
+  const writerRows =
+    phase === "writers-changed" && reviewWriters
+      ? sessionMoveWriters({
+          revision: reviewRevision,
+          current: [...reviewWriters],
+          confirmed: sourceMove?.writers?.confirmed ?? [],
+        })
+      : sessionMovePreflightWriters(
+          startWriters,
+          draft.writers ? preflightWriters.map(writer => writer.id) : null
+        );
+  return {
+    accessReason,
+    rows,
+    selectedId,
+    model,
+    startWriters,
+    progress,
+    reviewWriters,
+    reviewRevision,
+    phase,
+    writerRows,
+  };
+}
+
+function useMoveArrival(
+  input: UseSessionMoveDialogInput,
+  move: SessionMoveStatusResponse | undefined,
+  scopeComputer: (id: string) => ComputerId,
+  queryClient: ReturnType<typeof useQueryClient>
+) {
+  const retarget = useSessionMoveRetarget(input.openInThisWindow);
+  const onArrival = useEffectEvent(() => {
+    if (!move) return;
     const target = {
-      computerId: computers.scope(moved.target.computer_id),
-      sessionId: moved.target.session_id,
+      computerId: scopeComputer(move.target.computer_id),
+      sessionId: move.target.session_id,
     };
     void invalidateSessionMoveQueries(
       queryClient,
-      { computerId: sourceComputer, sessionId: source.id, workspaceId: source.workspace_id },
+      {
+        computerId: input.sourceComputer,
+        sessionId: input.source.id,
+        workspaceId: input.source.workspace_id,
+      },
       target
     );
-    input.onMoved(target);
+    void retarget(target);
   });
   useEffect(() => {
-    if (moved?.move_id) onMoved();
-  }, [moved?.move_id]);
+    if (move?.move_id) onArrival();
+  }, [move?.move_id]);
+}
 
-  const onAccess = useEffectEvent(() => {
-    if (accessReason) input.onAccess(accessReason);
-  });
-  useEffect(() => {
-    if (accessReason) onAccess();
-  }, [accessReason]);
-
-  const targetName = model.target?.name ?? "";
+function moveDialogActions({
+  input,
+  draft,
+  setDraft,
+  moveId,
+  preflight,
+  run,
+  view,
+  queryClient,
+}: {
+  input: UseSessionMoveDialogInput;
+  draft: DialogDraft;
+  setDraft: Dispatch<SetStateAction<DialogDraft>>;
+  moveId: string | null;
+  preflight: { data: SessionMovePreflightResponse | undefined; refetch: () => unknown };
+  run: ReturnType<typeof useSessionMoveRun>;
+  view: ReturnType<typeof moveDialogModel>;
+  queryClient: ReturnType<typeof useQueryClient>;
+}) {
+  const { source, sourceComputer } = input;
+  const { model, startWriters, reviewWriters, reviewRevision } = view;
   const startFailed = (error: unknown) => {
     const writers = sessionMoveChangedWriters(error);
     if (
@@ -174,7 +216,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
         target: { computer: target.computerId, profile: "" },
         message: draft.message.trim(),
         add_project: target.clone ? true : undefined,
-        release_retained: releaseInput(response, target.computerId),
+        release_retained: releaseInput(preflight.data, target.computerId),
         confirmed_writers: startWriters.map(writer => writer.id),
         ...(input.requestId ? { request_id: input.requestId } : {}),
         idempotency_key: `web-${createClientId()}`,
@@ -232,53 +274,76 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   const retry = () =>
     setDraft(previous => ({ ...EMPTY_DRAFT, choice: previous.choice, message: previous.message }));
 
-  const writerRows =
-    phase === "writers-changed"
-      ? sessionMoveWriters({
-          revision: reviewRevision,
-          current: [...(reviewWriters ?? [])],
-          confirmed: sourceMove?.writers?.confirmed ?? [],
-        })
-      : sessionMovePreflightWriters(
-          startWriters,
-          draft.writers ? preflightWriters.map(writer => writer.id) : null
-        );
-  const startError = run.start.error;
-  const showStartError =
-    startError instanceof Error &&
-    !(
-      startError instanceof SessionMoveApiError &&
-      (startError.code === "move_writers_changed" || startError.code === "release_preview_stale")
-    );
+  return { submit, confirmWriters, cancelMove, retry };
+}
+
+function startErrorView(startError: unknown) {
+  const code = startError instanceof SessionMoveApiError ? startError.code : null;
+  return {
+    releaseStale: code === "release_preview_stale",
+    message:
+      startError instanceof Error &&
+      code !== "move_writers_changed" &&
+      code !== "release_preview_stale"
+        ? startError.message
+        : null,
+  };
+}
+
+/**
+ * The move dialog's container state (`_uiux.md` S2, S3): the preflight read, the chosen computer,
+ * the start request with its refusals, the step list while the move runs, the writers review, and
+ * the retarget once the move lands.
+ */
+export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
+  const { source, sourceComputer } = input;
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<DialogDraft>(EMPTY_DRAFT);
+  const computers = useSessionMoveComputers();
+  const preflight = useQuery(sessionMovePreflightOptions(sourceComputer, source.id));
+  const moveId = draft.moveId ?? openSourceMoveId(source);
+  const run = useSessionMoveRun(moveId);
+
+  const response = preflight.data;
+  const status = run.status.data;
+  const view = moveDialogModel(input, draft, computers, response, moveId, status);
+  const { accessReason, selectedId, progress } = view;
+  useMoveArrival(input, progress?.moved ? status : undefined, computers.scope, queryClient);
+  const actions = moveDialogActions({
+    input,
+    draft,
+    setDraft,
+    moveId,
+    preflight,
+    run,
+    view,
+    queryClient,
+  });
+  const startError = startErrorView(run.start.error);
+  const refusal = response?.refusal;
 
   return {
-    phase,
+    phase: view.phase,
     loading: preflight.isPending,
     accessReason,
-    sessionRefusal:
-      response?.refusal && !accessReason ? { message: response.refusal.message } : null,
+    sessionRefusal: accessReason ? null : (refusal ?? null),
     preflightError: preflight.error instanceof Error ? preflight.error.message : null,
     source: computers.computer(sourceComputer, response?.source_name),
-    targets: rows,
+    targets: view.rows,
     selectedId,
     select: (computerId: string) => setDraft(previous => ({ ...previous, choice: computerId })),
-    model,
+    model: view.model,
     capture: sessionMoveCaptureView(response?.capture),
-    writers: writerRows,
+    writers: view.writerRows,
     writersNotice: draft.notice,
-    releaseStale:
-      run.start.error instanceof SessionMoveApiError &&
-      run.start.error.code === "release_preview_stale",
+    releaseStale: startError.releaseStale,
     message: draft.message,
     setMessage: (message: string) => setDraft(previous => ({ ...previous, message })),
     progress,
-    targetName: run.status.data?.target.computer_name || targetName,
-    error: showStartError ? startError.message : (progress?.error ?? null),
+    targetName: status?.target.computer_name || view.model.target?.name || "",
+    error: startError.message ?? progress?.error ?? null,
     pending: run.start.isPending || run.confirm.isPending || run.cancel.isPending,
-    submit,
-    confirmWriters,
-    cancelMove,
-    retry,
+    ...actions,
   };
 }
 

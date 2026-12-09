@@ -3,6 +3,8 @@
  * (MacBook and devbox sections) and the transcript scenes. Computers, rows and move facts come
  * from `@/systems/session/mocks/session-move-fixtures` and the Remote Computers mocks.
  */
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import type { SessionPayload } from "@/systems/session/types";
 import { REMOTE_SESSION_ENTRIES } from "@/systems/computers/mocks/remote-computers-fixtures-sessions";
 import type { RemoteSessionRowEntry } from "@/systems/computers/mocks/remote-computers-fixtures-sessions";
 import {
@@ -15,6 +17,17 @@ import {
 import type { HandoffTurn } from "./handoff-transcript";
 
 export const HANDOFF_SESSION_ID = "sess-checkout-flake";
+
+export const HANDOFF_SESSION_PAYLOAD: SessionPayload = {
+  ...primarySessionFixture,
+  id: HANDOFF_SESSION_ID,
+  name: MOVE_SESSION_TITLE,
+  type: "user",
+  state: "active",
+  archived_at: null,
+  pinned_at: null,
+  lineage: undefined,
+};
 
 /** "Fix flaky checkout spec" on the MacBook. `state` follows the screen. */
 export function handoffSession(

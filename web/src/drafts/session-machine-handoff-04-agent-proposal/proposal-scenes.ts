@@ -10,11 +10,11 @@ import {
 } from "@/systems/session/mocks/session-move-fixtures";
 import type { SessionMoveTargetRow } from "@/systems/session/lib/session-move-view";
 
+import { SOURCE_TURNS } from "../session-machine-handoff-shared/handoff-fixtures";
 import {
-  SOURCE_TURNS,
   type HandoffTool,
   type HandoffTurn,
-} from "../session-machine-handoff-shared";
+} from "../session-machine-handoff-shared/handoff-transcript";
 
 export const PROPOSE_TURN_ID = "propose";
 

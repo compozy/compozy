@@ -32,10 +32,12 @@ import {
   handoffSessionOnDevbox,
   handoffSidebar,
   handoffSidebarLocalOnly,
+} from "../session-machine-handoff-shared/handoff-fixtures";
+import {
   HandoffTranscript,
-  HandoffWindow,
   type HandoffTurn,
-} from "../session-machine-handoff-shared";
+} from "../session-machine-handoff-shared/handoff-transcript";
+import { HandoffWindow } from "../session-machine-handoff-shared/handoff-window";
 import {
   CONTINUATION_PROMPT,
   PROPOSAL_REASON,
@@ -184,7 +186,8 @@ const openOnDevbox = () => goToState("moved");
 
 /** The docked card. Choosing a computer and confirming checks both happen inline in the card. */
 function ProposalCard({ scene }: { scene: CardScene }) {
-  const [selectedId, setSelectedId] = useState(scene.selected);
+  const [selection, setSelectedId] = useState<string>();
+  const selectedId = selection ?? scene.selected;
   const [profile, setProfile] = useState<string>(MOVE_PROFILES[0]);
   const status = scene.status;
   return (
@@ -271,18 +274,28 @@ function composerFor(state: string, card: ReactNode) {
   return { above: card };
 }
 
+function proposalSession(state: string, scene: (typeof SCENES)[string]) {
+  if (state === "moved") {
+    return {
+      ...handoffSession("idle"),
+      column: "done" as const,
+      movedTo: "devbox",
+      updatedLabel: "now",
+    };
+  }
+  if (scene.attentionPhrase) {
+    return { ...handoffSession("attention"), needsYouPhrase: scene.attentionPhrase };
+  }
+  if (state === "moving") return handoffSession("idle");
+  return handoffSession(scene.working ? "running" : "done");
+}
+
 export default function AgentProposalPrototype({ state }: PrototypeProps) {
   const scene = SCENES[state] ?? SCENES.proposed!;
   const isMoved = state === "moved";
   const card = scene.card ? <ProposalCard scene={scene.card} /> : null;
 
-  const active = isMoved
-    ? { ...handoffSession("idle"), column: "done" as const, movedTo: "devbox", updatedLabel: "now" }
-    : scene.attentionPhrase
-      ? { ...handoffSession("attention"), needsYouPhrase: scene.attentionPhrase }
-      : state === "moving"
-        ? handoffSession("idle")
-        : handoffSession(scene.working ? "running" : "done");
+  const active = proposalSession(state, scene);
 
   const sessions = isMoved
     ? handoffSidebar(handoffSessionOnDevbox("running"))

@@ -5,7 +5,7 @@
  * and the vertical dock swaps to `OsDockTabBar` at the bottom so narrow viewports keep full width.
  */
 import { Settings } from "@compozy/ui/icons";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { Icon, Kbd, Pill, ThemeToggle, useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
 
@@ -19,6 +19,7 @@ import type { OsDockItemData } from "@/systems/os/lib/os-dock-model";
 import { OS_COMPACT_BREAKPOINT } from "@/systems/os/lib/os-types";
 import { applyTheme } from "@/systems/theme/lib/apply-theme";
 
+import { useMediaQuery } from "./hooks/use-media-query";
 import { useCanvasTheme } from "./use-canvas-theme";
 
 export type DraftApp = "sessions" | "agents" | "dashboard";
@@ -45,21 +46,6 @@ const MENUS = ["Session", "Go", "Window", "Help"];
 
 const COMPACT_MEDIA_QUERY = `(max-width: ${OS_COMPACT_BREAKPOINT - 0.02}px)`;
 const PHONE_MEDIA_QUERY = "(max-width: 639.98px)";
-
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(() =>
-    typeof window !== "undefined" ? window.matchMedia(query).matches : false
-  );
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mql = window.matchMedia(query);
-    setMatches(mql.matches);
-    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, [query]);
-  return matches;
-}
 
 function dockItems(app: DraftApp, sessionBadge: number): OsDockItemData[] {
   return DOCK.map(item => ({

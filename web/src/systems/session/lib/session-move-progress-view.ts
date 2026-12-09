@@ -12,8 +12,10 @@ type StepId = "stop" | "copy" | "prepare" | "setup" | "start";
 
 const ORDER: readonly StepId[] = ["stop", "copy", "prepare", "setup", "start"];
 
+type SessionMoveStep = StepProgressItem & { title: string };
+
 export interface SessionMoveProgressView {
-  steps: StepProgressItem[];
+  steps: SessionMoveStep[];
   /** The move committed: Cancel is gone and the source waits for the target. */
   committed: boolean;
   /** The move aborted before its commit: the session stays on the source. */
@@ -87,7 +89,7 @@ export function sessionMoveProgressView(move: SessionMoveStatusResponse): Sessio
   const active = failed ? failedStep(move) : activeStep(move);
   const activeIndex = active === "done" ? ORDER.length : active ? ORDER.indexOf(active) : -1;
   const names = writerNames(move);
-  const steps = ORDER.map((id, index): StepProgressItem => {
+  const steps = ORDER.map((id, index): SessionMoveStep => {
     const done = index < activeIndex;
     let status: StepProgressItem["status"] = "pending";
     if (done) status = "done";

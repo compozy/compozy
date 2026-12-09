@@ -18,11 +18,13 @@ import { goToState } from "../always-on-agents-shared/go-to-state";
 import {
   handoffSessionOnDevbox,
   handoffSidebar,
-  HandoffTranscript,
-  HandoffWindow,
   SOURCE_TURNS_SETTLED,
+} from "../session-machine-handoff-shared/handoff-fixtures";
+import {
+  HandoffTranscript,
   type HandoffTurn,
-} from "../session-machine-handoff-shared";
+} from "../session-machine-handoff-shared/handoff-transcript";
+import { HandoffWindow } from "../session-machine-handoff-shared/handoff-window";
 import {
   arrivalTurns,
   ARRIVAL_TURNS_DONE,

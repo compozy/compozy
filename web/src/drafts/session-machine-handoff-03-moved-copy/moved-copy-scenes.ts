@@ -13,8 +13,11 @@ import {
   MOVE_TARGET_STUDIO,
 } from "@/systems/session/mocks/session-move-fixtures";
 
-import type { HandoffTurn } from "../session-machine-handoff-shared";
-import { handoffSession, handoffSessionOnDevbox } from "../session-machine-handoff-shared";
+import type { HandoffTurn } from "../session-machine-handoff-shared/handoff-transcript";
+import {
+  handoffSession,
+  handoffSessionOnDevbox,
+} from "../session-machine-handoff-shared/handoff-fixtures";
 
 const DEVBOX_ID = MOVE_DEVBOX_COMPUTER.id;
 

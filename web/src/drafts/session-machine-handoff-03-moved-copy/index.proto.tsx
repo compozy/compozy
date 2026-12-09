@@ -26,11 +26,9 @@ import {
 } from "@/systems/session/mocks/session-move-fixtures";
 
 import { goToState } from "../always-on-agents-shared/go-to-state";
-import {
-  HandoffTranscript,
-  HandoffWindow,
-  SOURCE_TURNS_SETTLED,
-} from "../session-machine-handoff-shared";
+import { HandoffTranscript } from "../session-machine-handoff-shared/handoff-transcript";
+import { HandoffWindow } from "../session-machine-handoff-shared/handoff-window";
+import { SOURCE_TURNS_SETTLED } from "../session-machine-handoff-shared/handoff-fixtures";
 import { ForkEarlierConversation, MovedForkDialog } from "./moved-copy-parts";
 import {
   ARCHIVED_SHELF,

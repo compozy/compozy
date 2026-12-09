@@ -1,16 +1,16 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import { dismissSessionMoveRequest } from "../adapters/session-move-api";
+import { sessionKeys } from "../lib/query-keys";
 import { sessionMoveRequestStatus } from "../lib/session-move-state";
 import type { SessionMoveRequestStatus } from "../lib/session-move-view";
 import type { ComputerMoveRequestPayload, SessionPayload } from "../types";
 import { useSessionMoveAccess } from "./use-session-move-access";
 import { useSessionMoveDialog } from "./use-session-move-dialog";
-import { useSessionMoveRetarget } from "./use-session-move-retarget";
 
 const ACCESS_ACTION = {
   upgrade: { error: "Moving sessions needs Compozy Pro.", label: "Upgrade" },
@@ -34,16 +34,14 @@ export function useSessionMoveRequestDock(input: {
   const { session, request, computerId } = input;
   const [confirming, setConfirming] = useState(false);
   const access = useSessionMoveAccess();
-  const retarget = useSessionMoveRetarget(input.openInThisWindow);
+  const queryClient = useQueryClient();
   const dialog = useSessionMoveDialog({
     source: session,
     sourceComputer: computerId,
     requestId: request.request_id,
     preferredTarget: request.computer?.id ?? null,
     onClose: () => setConfirming(false),
-    // The card shows Pro and link refusals itself; no second prompt opens.
-    onAccess: () => undefined,
-    onMoved: moved => void retarget(moved),
+    openInThisWindow: input.openInThisWindow,
   });
   const dismiss = useMutation({
     mutationFn: () =>
@@ -51,6 +49,11 @@ export function useSessionMoveRequestDock(input: {
         computer: computerId,
         session_id: session.id,
       }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: sessionKeys.forComputer(computerId).byIdRoot(session.id),
+      });
+    },
     onError: error =>
       toast.error(error instanceof Error ? error.message : "Couldn't dismiss the move request."),
   });

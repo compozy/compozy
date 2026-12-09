@@ -115,3 +115,11 @@ export function sessionMoveMarkerView(
   }
   return null;
 }
+
+/** The move markers render as the divider instead of the generic marker row. */
+export function isSessionMoveMarker(
+  kind: string | undefined,
+  summary: string | undefined
+): boolean {
+  return sessionMoveMarkerView(kind ?? "", summary ?? "") !== null;
+}

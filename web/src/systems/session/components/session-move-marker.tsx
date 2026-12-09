@@ -21,11 +21,3 @@ export function SessionMoveMarker({ kind, summary }: SessionMoveMarkerProps) {
   const from = view.from ? computers.named(view.from) : computers.computer(computerId);
   return <SessionMoveDivider from={from} state={view.state} to={computers.named(view.to)} />;
 }
-
-/** The move markers render as the divider instead of the generic marker row. */
-export function isSessionMoveMarker(
-  kind: string | undefined,
-  summary: string | undefined
-): boolean {
-  return sessionMoveMarkerView(kind ?? "", summary ?? "") !== null;
-}

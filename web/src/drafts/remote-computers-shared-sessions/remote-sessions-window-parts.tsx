@@ -1,4 +1,5 @@
 import { RefreshCw, Sparkles, TriangleAlert, WifiOff } from "@compozy/ui/icons";
+import type { ReactNode } from "react";
 
 import { Button, Spinner, StateGlyph } from "@compozy/ui";
 
@@ -104,5 +105,33 @@ export function RemoteSessionTranscript({
       )}
       {workingLabel && <WorkingLine who={workingLabel} />}
     </TranscriptColumn>
+  );
+}
+
+export function RemoteSessionsRail({
+  drawer,
+  open,
+  onClose,
+  children,
+}: {
+  drawer: boolean;
+  open: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  if (!open) return null;
+  if (!drawer) return children;
+  return (
+    <>
+      <button
+        aria-label="Close sessions drawer"
+        className="absolute inset-0 z-20 bg-overlay/50"
+        onClick={onClose}
+        type="button"
+      />
+      <div className="absolute inset-y-0 left-0 z-30 max-w-[min(20rem,88vw)] border-r border-line shadow-floating">
+        {children}
+      </div>
+    </>
   );
 }
