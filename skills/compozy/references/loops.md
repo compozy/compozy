@@ -297,6 +297,11 @@ plus closure; reseed grants `reseed/rotate-binding`; pause grants `plain-resume/
 `compozy__goal_get` follows an active moved-binding alias and remains readable for terminal state until
 clear. `compozy__goal_report` accepts `complete` or `blocked`; blocked requires evidence. It is
 available to the current bound prompt for session-, catalog-, HTTP-, and native-tool-origin Runs.
+The session's callable projection follows the prompt: binding a Goal prompt adds both
+`compozy__goal_report` and `compozy__goal_get`, and settling or cancelling it removes them, so the
+hosted tool list matches `compozy tool info`. A provider that lists tools only at session start must
+re-list at the next turn boundary; the daemon advances the projection epoch at each of those
+transitions and wakes a live `tools/list_changed` subscription.
 Evidence is limited to 16 KiB, and the daemon revalidates workspace, Run, prompt, control, and
 binding identity. It records a durable boundary intent, not immediate completion or proof of
 provider-side effect uniqueness. Retry of the same intent deduplicates; conflict or revoke fails

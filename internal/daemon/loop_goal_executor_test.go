@@ -1018,13 +1018,14 @@ func (inertActionToolRegistry) Call(context.Context, tools.Scope, tools.CallRequ
 	return tools.ToolResult{}, nil
 }
 
-// Invariant: goal_report availability follows Goal prompt state, so every binding and prompt
-// transition advances the tool projection epoch, including failed transitions that may have
-// persisted partial state. Owner: daemon Goal runtime composition.
-func TestGoalToolProjectionRuntimeShouldInvalidateOnGoalPromptTransitions(t *testing.T) {
+// Invariant: goal_report availability follows Goal binding and prompt state. The runtime decorator
+// owns binding transitions, and the managed binder owns prompt bind, settle, and cancellation so
+// each transition advances the epoch once (internal/daemon/loop_managed_prompt_test.go).
+// Owner: daemon Goal runtime composition.
+func TestGoalToolProjectionRuntimeShouldInvalidateOnGoalBindingTransitions(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should invalidate after binding, prompt preparation, and prompt completion", func(t *testing.T) {
+	t.Run("Should invalidate once after a binding transition", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t)
@@ -1035,16 +1036,8 @@ func TestGoalToolProjectionRuntimeShouldInvalidateOnGoalPromptTransitions(t *tes
 		if _, err := decorated.BindActionSession(ctx, looppkg.ActionSessionBindRequest{}); err == nil {
 			t.Fatal("BindActionSession() error = nil, want missing session runtime")
 		}
-		if _, err := decorated.PrepareActionPrompt(
-			ctx, looppkg.ActionSessionBinding{}, looppkg.ActionPromptRequest{},
-		); err == nil {
-			t.Fatal("PrepareActionPrompt() error = nil, want missing prompt runtime")
-		}
-		if _, err := decorated.AwaitActionPrompt(ctx, looppkg.ActionPromptTicket{}); err == nil {
-			t.Fatal("AwaitActionPrompt() error = nil, want missing prompt store")
-		}
-		if invalidations != 3 {
-			t.Fatalf("projection invalidations = %d, want 3", invalidations)
+		if invalidations != 1 {
+			t.Fatalf("projection invalidations = %d, want 1", invalidations)
 		}
 		if undecorated := withGoalToolProjection(runtime, nil); undecorated != loopGoalBinderRuntime(runtime) {
 			t.Fatal("withGoalToolProjection(nil) wrapped the runtime, want it unchanged")

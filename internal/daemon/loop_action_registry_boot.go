@@ -66,6 +66,9 @@ func newBootLoopActionRegistry(
 		if manager, ok := state.sessions.(*session.Manager); ok {
 			productionRuntime.waitSources = &sessionWorkSources{state: state, manager: manager, now: time.Now}
 		}
+		// Prompt bind, settle, and cancellation advance the epoch at the transition itself, before
+		// the managed-input wake can be read by a provider listing its callable tools.
+		productionRuntime.setGoalToolInvalidator(goalToolProjectionInvalidator(state))
 		goalRuntime := withGoalToolProjection(productionRuntime, goalToolProjectionInvalidator(state))
 		installGoalToolProjectionObserver(state)
 		actionOptions[1] = looppkg.WithActionSessionBinder(goalRuntime)

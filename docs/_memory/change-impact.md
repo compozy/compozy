@@ -1,3 +1,21 @@
+## Goal tool projection follows the bound prompt
+
+- **Native tools and hosted MCP.** `compozy__goal_report` and `compozy__goal_get` now enter the
+  session's callable tool projection while a Goal prompt is bound and leave it when that prompt
+  settles or is cancelled. The managed Goal binder advances the daemon tool projection epoch inside
+  the prompt bind (after the prompt is durable, before the managed-input wake), on settle, and after
+  a cancellation drains the lease. Binding transitions keep advancing it in the Goal runtime
+  decorator. `compozy tool list` and `compozy tool info` are unchanged; the fix makes the hosted
+  callable list agree with them. No `compozy__*` ID, tool input, or report contract changes.
+- **Extensibility, config, and isolation.** No hook, extension SDK, config key, route, DTO, or
+  SQLite shape changes. Goal availability stays fail-closed: without a live bound prompt both tools
+  remain `goal_not_active`, and the report target still validates workspace, Run, prompt, control,
+  and binding identity before recording.
+- **Web, docs, official skill, and QA.** No Web change. `packages/site/content/docs/loops/goals.mdx`
+  and `skills/compozy/references/loops.md` state that the callable projection follows the prompt
+  bind, settle, and cancellation; `LP-goal-command-judge` gains the QA impact note and its live
+  rewalk remains pending.
+
 ## Outside-collaborator bug batch (#2154, #2147, #2139, #2135, #2134, #2125, #2091, #2087, #2086, #1969; Refs #1813, #2012)
 
 - **HTTP / UDS & OpenAPI contracts (additive only):**

@@ -86,3 +86,16 @@ The focused automated boundary checks are
 `TestExecutorShouldRecoverWithoutAnAdvertisedCompactionCommand` and
 `TestValidatePinnedRuntimeShouldRejectRuntimeDivergence`; the managed runtime integration suite
 owns durable binding creation/retry. These checks do not establish live-provider acceptance.
+
+### Callable Goal tools inside the bound prompt
+
+2026-12-09 impact: the bound catalog-origin Goal session already recorded `compozy__goal_report` on
+turn 1, but other providers reported the tool as listed yet not callable because the session
+projection stayed on its session-start epoch. The managed binder now advances the tool projection
+epoch at prompt bind (before the managed-input wake), settle, and cancellation, so the callable list
+matches `compozy tool info` for both `compozy__goal_report` and `compozy__goal_get`.
+
+Unit evidence: `TestLoopManagedPromptShouldInvalidateGoalToolProjection` covers the three
+transitions and their ordering, and `TestGoalToolProjectionShouldFollowBoundGoalPrompt` covers the
+projection matrix. A live provider walk of the first Goal turn with the `compozy__loops` toolset is
+still pending.

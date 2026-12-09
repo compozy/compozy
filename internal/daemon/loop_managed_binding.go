@@ -26,9 +26,20 @@ type loopActionSessionBinder struct {
 	usageReporters   managedGoalUsageReporters
 	traces           *looppkg.RunTraces
 
+	// goalToolsChanged advances the tool projection epoch when a Goal prompt binds or settles, so
+	// the callable Goal tools match goal_report availability inside the prompt window.
+	goalToolsChanged func()
+
 	policyGate *loopSessionPolicyGate
 	worktrees  loopActionWorktrees
 	now        func() time.Time
+}
+
+// notifyGoalToolsChanged advances the Goal tool projection after a bound prompt transition.
+func (b *loopActionSessionBinder) notifyGoalToolsChanged() {
+	if b != nil && b.goalToolsChanged != nil {
+		b.goalToolsChanged()
+	}
 }
 
 type loopManagedSessionManager interface {

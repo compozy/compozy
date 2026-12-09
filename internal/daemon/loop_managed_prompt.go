@@ -71,6 +71,9 @@ func (b *loopActionSessionBinder) PrepareActionPrompt(
 		rollbackReporter()
 		return looppkg.ActionPromptTicket{}, err
 	}
+	// Advance before waking the queue: the provider may read its callable tool list as soon as the
+	// notification lands, and the Goal prompt must already be part of that projection.
+	b.notifyGoalToolsChanged()
 	b.managedInputs.NotifyManagedInputReady(binding.SessionID)
 	return looppkg.ActionPromptTicket{
 		QueueEntryID: ticket.QueueEntryID,
@@ -107,12 +110,16 @@ func (b *loopActionSessionBinder) AwaitActionPrompt(
 			return looppkg.ActionPromptResult{}, err
 		}
 		if entry.PromptID != promptID || entry.OwnerKind != loopManagedGoalKind {
+			b.notifyGoalToolsChanged()
 			return looppkg.ActionPromptResult{}, fmt.Errorf(
 				"%w: managed Goal prompt ticket identity changed",
 				looppkg.ErrTransitionConflict,
 			)
 		}
 		if managedGoalPromptSettled(&entry) {
+			// The prompt is no longer bound, so goal_report leaves the callable projection before
+			// the executor observes the settled turn.
+			b.notifyGoalToolsChanged()
 			result, resultErr := b.managedGoalPromptResult(ctx, &entry)
 			if resultErr == nil {
 				b.usageReporters.remove(queueEntryID)
@@ -159,6 +166,8 @@ func (b *loopActionSessionBinder) CancelActionPrompts(
 	if err := b.managedInputs.WaitManagedInputLease(ctx, managedOwner); err != nil {
 		return fmt.Errorf("daemon: drain managed Goal prompt: %w", err)
 	}
+	// Cancellation fenced the prompt: refresh the projection so goal_report stops being callable.
+	b.notifyGoalToolsChanged()
 	return nil
 }
 
