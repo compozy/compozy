@@ -70,8 +70,9 @@ type stubClient struct {
 	observeOverviewFn             func(context.Context, ObserveOverviewQuery) (contract.ObserveOverviewResponse, error)
 	doctorFn                      func(context.Context, DoctorQuery) (DoctorRecord, error)
 	daemonStatusFn                func(context.Context) (DaemonStatus, error)
-	drainFn                       func(context.Context) (DrainStatusRecord, error)
-	undrainFn                     func(context.Context) (DrainStatusRecord, error)
+	getDrainStatusFn              func(context.Context) (DrainStatusRecord, error)
+	drainFn                       func(context.Context, string) (DrainStatusRecord, error)
+	undrainFn                     func(context.Context, string) (DrainStatusRecord, error)
 	triggerSettingsRestartFn      func(context.Context) (SettingsRestartActionRecord, error)
 	getSettingsRestartStatusFn    func(context.Context, string) (SettingsRestartStatusRecord, error)
 	createSupportBundleFn         func(context.Context, CreateSupportBundleRequest) (SupportBundleOperationRecord, error)
@@ -620,16 +621,23 @@ func (s *stubClient) DaemonStatus(ctx context.Context) (DaemonStatus, error) {
 	return DaemonStatus{}, errors.New("unexpected DaemonStatus call")
 }
 
-func (s *stubClient) Drain(ctx context.Context) (DrainStatusRecord, error) {
+func (s *stubClient) GetDrainStatus(ctx context.Context) (DrainStatusRecord, error) {
+	if s.getDrainStatusFn != nil {
+		return s.getDrainStatusFn(ctx)
+	}
+	return DrainStatusRecord{}, errors.New("unexpected GetDrainStatus call")
+}
+
+func (s *stubClient) Drain(ctx context.Context, owner string) (DrainStatusRecord, error) {
 	if s.drainFn != nil {
-		return s.drainFn(ctx)
+		return s.drainFn(ctx, owner)
 	}
 	return DrainStatusRecord{}, errors.New("unexpected Drain call")
 }
 
-func (s *stubClient) Undrain(ctx context.Context) (DrainStatusRecord, error) {
+func (s *stubClient) Undrain(ctx context.Context, owner string) (DrainStatusRecord, error) {
 	if s.undrainFn != nil {
-		return s.undrainFn(ctx)
+		return s.undrainFn(ctx, owner)
 	}
 	return DrainStatusRecord{}, errors.New("unexpected Undrain call")
 }

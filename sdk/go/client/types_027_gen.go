@@ -4,6 +4,62 @@ package client
 
 import "time"
 
+// SupervisionState is a daemon API value.
+type SupervisionState struct {
+	WorkSignals  []WorkSignal        `json:"work_signals"`
+	Sources      []SignalSourceState `json:"sources"`
+	QuietWarning *QuietWarning       `json:"quiet_warning"`
+}
+
+// SupportBundleManifestArtifactPayload is a daemon API value.
+type SupportBundleManifestArtifactPayload struct {
+	Path             string `json:"path"`
+	Included         bool   `json:"included"`
+	OmittedReason    string `json:"omitted_reason,omitempty"`
+	Bytes            int64  `json:"bytes"`
+	Truncated        bool   `json:"truncated"`
+	RedactionVersion string `json:"redaction_version,omitempty"`
+}
+
+// SupportBundleManifestPayload is a daemon API value.
+type SupportBundleManifestPayload struct {
+	SchemaVersion        string                                 `json:"schema_version"`
+	OperationID          string                                 `json:"operation_id"`
+	CreatedAt            time.Time                              `json:"created_at"`
+	BundleMaxBytes       int64                                  `json:"bundle_max_bytes"`
+	ArtifactMaxBytes     int64                                  `json:"artifact_max_bytes"`
+	LogTailMaxBytes      int64                                  `json:"log_tail_max_bytes"`
+	EventSummaryMaxBytes int64                                  `json:"event_summary_max_bytes"`
+	RedactionVersion     string                                 `json:"redaction_version"`
+	Artifacts            []SupportBundleManifestArtifactPayload `json:"artifacts"`
+}
+
+// SupportBundleOperationPayload is a daemon API value.
+type SupportBundleOperationPayload struct {
+	OperationID   string                        `json:"operation_id"`
+	Status        string                        `json:"status"`
+	StatusURL     string                        `json:"status_url"`
+	DownloadURL   string                        `json:"download_url,omitempty"`
+	FileName      string                        `json:"file_name,omitempty"`
+	SizeBytes     int64                         `json:"size_bytes,omitzero"`
+	Manifest      *SupportBundleManifestPayload `json:"manifest,omitzero"`
+	FailureReason string                        `json:"failure_reason,omitempty"`
+	CreatedAt     time.Time                     `json:"created_at"`
+	UpdatedAt     time.Time                     `json:"updated_at"`
+	CompletedAt   *time.Time                    `json:"completed_at,omitempty"`
+}
+
+// SupportBundleOperationResponse is a daemon API value.
+type SupportBundleOperationResponse struct {
+	Operation SupportBundleOperationPayload `json:"operation"`
+}
+
+// TabID is a daemon API value.
+type TabID string
+
+// TargetKind is a daemon API value.
+type TargetKind string
+
 // TerminalActorKind is a daemon API value.
 type TerminalActorKind string
 
@@ -379,68 +435,4 @@ type TimelinePage struct {
 type ToastEffect struct {
 	Tone    string `json:"tone"`
 	Message string `json:"message"`
-}
-
-// TokenUsagePayload is a daemon API value.
-type TokenUsagePayload struct {
-	Meta             map[string]any `json:"meta,omitempty"`
-	Sequence         *int64         `json:"sequence,omitzero"`
-	TurnID           string         `json:"turn_id,omitempty"`
-	InputTokens      *int64         `json:"input_tokens,omitzero"`
-	OutputTokens     *int64         `json:"output_tokens,omitzero"`
-	TotalTokens      *int64         `json:"total_tokens,omitzero"`
-	ThoughtTokens    *int64         `json:"thought_tokens,omitzero"`
-	CacheReadTokens  *int64         `json:"cache_read_tokens,omitzero"`
-	CacheWriteTokens *int64         `json:"cache_write_tokens,omitzero"`
-	ContextUsed      *int64         `json:"context_used,omitzero"`
-	ContextSize      *int64         `json:"context_size,omitzero"`
-	CostAmount       *float64       `json:"cost_amount,omitzero"`
-	CostCurrency     *string        `json:"cost_currency,omitzero"`
-	Timestamp        time.Time      `json:"timestamp"`
-}
-
-// ToolApprovalGrantListResponse is a daemon API value.
-type ToolApprovalGrantListResponse struct {
-	Grants []ToolApprovalGrantPayload `json:"grants"`
-	Total  int                        `json:"total"`
-}
-
-// ToolApprovalGrantPayload is a daemon API value.
-type ToolApprovalGrantPayload struct {
-	ID              string                `json:"id"`
-	ProfileID       string                `json:"profile_id"`
-	ProfileName     string                `json:"profile_name"`
-	ProfileColor    string                `json:"profile_color"`
-	ProfileIcon     string                `json:"profile_icon,omitempty"`
-	ProfileEmoji    string                `json:"profile_emoji,omitempty"`
-	ProfileArchived bool                  `json:"profile_archived"`
-	WorkspaceID     string                `json:"workspace_id"`
-	AgentName       string                `json:"agent_name,omitempty"`
-	ToolID          ToolID                `json:"tool_id"`
-	InputDigest     string                `json:"input_digest,omitempty"`
-	AccessScope     string                `json:"access_scope,omitempty"`
-	Decision        ApprovalGrantDecision `json:"decision"`
-	CreatedAt       time.Time             `json:"created_at"`
-	LastUsedAt      time.Time             `json:"last_used_at"`
-}
-
-// ToolApprovalGrantResponse is a daemon API value.
-type ToolApprovalGrantResponse struct {
-	Grant ToolApprovalGrantPayload `json:"grant"`
-}
-
-// ToolApprovalGrantSetRequest is a daemon API value.
-type ToolApprovalGrantSetRequest struct {
-	ToolID    ToolID                       `json:"tool_id"`
-	Decision  ApprovalGrantDecision        `json:"decision"`
-	Scope     ApprovalGrantManagementScope `json:"scope"`
-	AgentName string                       `json:"agent_name,omitempty"`
-}
-
-// ToolApprovalPayload is a daemon API value.
-type ToolApprovalPayload struct {
-	ApprovalToken string    `json:"approval_token"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	ToolID        ToolID    `json:"tool_id"`
-	InputDigest   string    `json:"input_digest"`
 }

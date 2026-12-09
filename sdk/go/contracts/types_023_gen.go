@@ -4,6 +4,33 @@ package contracts
 
 import "time"
 
+type ViewFrame struct {
+	ViewSession string       `json:"view_session"`
+	Revision    string       `json:"revision"`
+	InReplyTo   int64        `json:"in_reply_to,omitempty"`
+	Generation  uint64       `json:"generation"`
+	Payload     *ViewPayload `json:"payload,omitempty"`
+	Patch       *ViewPatch   `json:"patch,omitempty"`
+	Effects     []Effect     `json:"effects,omitempty"`
+	Handlers    []string     `json:"handlers"`
+}
+
+type ViewOpenRequest struct {
+	ViewSession string         `json:"view_session"`
+	View        string         `json:"view"`
+	ProfileLens ProfileLens    `json:"profile_lens"`
+	Workspace   WorkspaceID    `json:"workspace"`
+	Client      ClientID       `json:"client"`
+	Args        map[string]any `json:"args,omitempty"`
+}
+
+type ViewPatch struct {
+	ViewID string    `json:"view_id"`
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	Ops    []PatchOp `json:"ops"`
+}
+
 type ViewPayload struct {
 	View     string      `json:"view"`
 	Chrome   *ViewChrome `json:"chrome,omitempty"`
@@ -189,43 +216,3 @@ type WorktreeControlPatch struct {
 }
 
 type WorktreeObservationPatch struct{}
-
-type WorktreeObservationPayload struct {
-	Event         HookEvent `json:"event"`
-	Timestamp     time.Time `json:"timestamp"`
-	ProfileID     string    `json:"profile_id,omitempty"`
-	WorktreeID    string    `json:"worktree_id"`
-	WorkspaceID   string    `json:"workspace_id"`
-	WorkspaceRoot string    `json:"workspace_root,omitempty"`
-	Name          string    `json:"name"`
-	Branch        string    `json:"branch"`
-	Path          string    `json:"path"`
-	Origin        string    `json:"origin"`
-	RunID         string    `json:"run_id,omitempty"`
-}
-
-type WorktreePreCreatePayload struct {
-	Event         HookEvent `json:"event"`
-	Timestamp     time.Time `json:"timestamp"`
-	ProfileID     string    `json:"profile_id,omitempty"`
-	WorktreeID    string    `json:"worktree_id"`
-	WorkspaceID   string    `json:"workspace_id"`
-	WorkspaceRoot string    `json:"workspace_root,omitempty"`
-	Name          string    `json:"name"`
-	Branch        string    `json:"branch"`
-	Path          string    `json:"path"`
-	Origin        string    `json:"origin"`
-	RunID         string    `json:"run_id,omitempty"`
-	Denied        bool      `json:"denied,omitempty"`
-	DenyReason    string    `json:"deny_reason,omitempty"`
-}
-
-type WorktreePreRemovePayload struct {
-	Event      HookEvent       `json:"event"`
-	Timestamp  time.Time       `json:"timestamp"`
-	Worktree   WorktreeContext `json:"worktree"`
-	Force      bool            `json:"force"`
-	Risk       WorktreeRisk    `json:"risk"`
-	Denied     bool            `json:"denied,omitempty"`
-	DenyReason string          `json:"deny_reason,omitempty"`
-}

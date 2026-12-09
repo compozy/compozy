@@ -36,7 +36,7 @@ const (
 	loopRunEventPayloadKeyCode         = "code"
 )
 
-// archivedTaskFamilyTables lists all 17 Task-family tables archived in migration 00237
+// archivedTaskFamilyTables lists all 17 Task-family tables archived in migration 00239
 // (excluding scheduler_pause, which remains live).
 var archivedTaskFamilyTables = []string{
 	"tasks",

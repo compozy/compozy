@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// PromptOriginMeta is a daemon API value.
+type PromptOriginMeta struct {
+	Kind             string `json:"kind"`
+	SessionID        string `json:"session_id"`
+	WorkspaceID      string `json:"workspace_id"`
+	AgentName        string `json:"agent_name,omitempty"`
+	TitleAtSend      string `json:"title_at_send,omitempty"`
+	Hop              int    `json:"hop"`
+	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
+	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
+	InReplyTo        string `json:"in_reply_to,omitempty"`
+}
+
+// PromptRuntimeSelectionPayload is a daemon API value.
+type PromptRuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+// ProtocolRange is a daemon API value.
+type ProtocolRange struct {
+	Min int `json:"min"`
+	Max int `json:"max"`
+}
+
 // ProvenancePayload is a daemon API value.
 type ProvenancePayload struct {
 	Slug                   string                    `json:"slug,omitempty"`
@@ -407,42 +435,4 @@ type RecapSnapshotPayload struct {
 	TranscriptCursor int64     `json:"transcript_cursor"`
 	QueueGeneration  int64     `json:"queue_generation"`
 	Consistency      string    `json:"consistency"`
-}
-
-// Record is a daemon API value.
-type Record struct {
-	ProfileID           string          `json:"profile_id"`
-	WorkspaceID         string          `json:"workspace_id"`
-	ID                  string          `json:"id"`
-	LoopRunID           string          `json:"loop_run_id"`
-	Kind                Kind            `json:"kind"`
-	Generation          *int64          `json:"generation"`
-	NodeID              *string         `json:"node_id"`
-	ItemIndex           *int64          `json:"item_index"`
-	Attempt             int64           `json:"attempt"`
-	Status              ExecutionStatus `json:"status"`
-	SessionID           *string         `json:"session_id"`
-	TokensUsed          int64           `json:"tokens_used"`
-	QueuedAt            time.Time       `json:"queued_at"`
-	StartedAt           *time.Time      `json:"started_at"`
-	EndedAt             *time.Time      `json:"ended_at"`
-	FailureKind         string          `json:"failure_kind"`
-	Error               *string         `json:"error"`
-	HasResult           bool            `json:"has_result"`
-	PreviousExecutionID *string         `json:"previous_execution_id"`
-}
-
-// Redaction is a daemon API value.
-type Redaction struct {
-	Path   string     `json:"path"`
-	Reason ReasonCode `json:"reason"`
-	Bytes  int64      `json:"bytes,omitempty"`
-}
-
-// Ref is a daemon API value.
-type Ref struct {
-	ID     string          `json:"id"`
-	Kind   string          `json:"kind,omitempty"`
-	Script string          `json:"script,omitempty"`
-	With   json.RawMessage `json:"with,omitempty"`
 }

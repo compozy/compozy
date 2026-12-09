@@ -315,13 +315,17 @@ required check passes on its current head.
 
 ## Contributing
 
-Contributions are welcome. Open an issue or a pull request, and keep public behavior manageable
-by agents through the CLI, HTTP, and UDS surfaces. [Security reports](SECURITY.md) belong in the
-repository's private security channel, not a public issue.
+Contributions are welcome. Read the [contributing guide](.github/CONTRIBUTING.md), then open an
+issue or a pull request. Keep public behavior manageable by agents through the CLI, HTTP, and UDS
+surfaces. [Security reports](SECURITY.md) belong in the repository's private security channel, not
+a public issue.
 
 <a href="https://github.com/compozy/compozy/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=compozy/compozy" alt="Contributors to CompozyOS">
 </a>
+
+The image shows commit authors only. Commits credit bug reporters and idea authors with the
+[credit trailers](.github/CONTRIBUTING.md#credit-trailers) of the contributing guide.
 
 ## License
 

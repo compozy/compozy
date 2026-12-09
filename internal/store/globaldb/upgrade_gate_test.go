@@ -85,7 +85,7 @@ func withUpgradeTargetVersion(version int64) OpenOption {
 func TestCopyThenSwapUpgradeGate(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should keep the gate inactive on 00236 databases until migration 00237 exists", func(t *testing.T) {
+	t.Run("Should keep the gate inactive on 00236 databases until migration 00239 exists", func(t *testing.T) {
 		t.Parallel()
 		paths := testUpgradeHomePaths(t)
 		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")

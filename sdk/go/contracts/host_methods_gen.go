@@ -19,6 +19,7 @@ const (
 	HostAPIMethodSessionsUnarchive        HostAPIMethod = "sessions/unarchive"
 	HostAPIMethodSessionsStatus           HostAPIMethod = "sessions/status"
 	HostAPIMethodSessionsEvents           HostAPIMethod = "sessions/events"
+	HostAPIMethodSessionsRead             HostAPIMethod = "sessions/read"
 	HostAPIMethodSessionsSoulRefresh      HostAPIMethod = "sessions/soul/refresh"
 	HostAPIMethodSessionsHealthGet        HostAPIMethod = "sessions/health/get"
 	HostAPIMethodSessionsStatusGet        HostAPIMethod = "sessions/status/get"

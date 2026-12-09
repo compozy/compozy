@@ -7,6 +7,70 @@ import (
 	"time"
 )
 
+// WindowManagerLayoutNode is a daemon API value.
+type WindowManagerLayoutNode struct {
+	ID       WindowmanagerNodeID       `json:"id"`
+	Kind     NodeKind                  `json:"kind"`
+	WindowID *WindowID                 `json:"window_id,omitzero"`
+	Axis     *Axis                     `json:"axis,omitzero"`
+	Children []WindowManagerLayoutNode `json:"children,omitempty"`
+	Weights  []float64                 `json:"weights,omitempty"`
+}
+
+// WindowManagerLayoutReplaceRequest is a daemon API value.
+type WindowManagerLayoutReplaceRequest struct {
+	WorkspaceID      WindowmanagerWorkspaceID    `json:"workspace_id"`
+	ExpectedRevision *WindowManagerRevision      `json:"expected_revision"`
+	ClientID         *WindowmanagerClientID      `json:"client_id,omitzero"`
+	Actor            WindowManagerActor          `json:"actor"`
+	Origin           string                      `json:"origin"`
+	Document         WindowManagerLayoutDocument `json:"document"`
+}
+
+// WindowManagerLayoutValidationRequest is a daemon API value.
+type WindowManagerLayoutValidationRequest struct {
+	WorkspaceID WindowmanagerWorkspaceID    `json:"workspace_id"`
+	Document    WindowManagerLayoutDocument `json:"document"`
+}
+
+// WindowManagerLayoutValidationResponse is a daemon API value.
+type WindowManagerLayoutValidationResponse struct {
+	Document    *WindowManagerLayoutDocument `json:"document,omitzero"`
+	WorkspaceID WindowmanagerWorkspaceID     `json:"workspace_id"`
+	Valid       bool                         `json:"valid"`
+	Diagnostics []Diagnostic                 `json:"diagnostics,omitempty"`
+}
+
+// WindowManagerMigrationRequest is a daemon API value.
+type WindowManagerMigrationRequest struct {
+	Action  string `json:"action"`
+	Replace bool   `json:"replace,omitempty"`
+}
+
+// WindowManagerPaletteContext is a daemon API value.
+type WindowManagerPaletteContext struct {
+	WindowFocused       bool         `json:"window_focused"`
+	WindowFloating      bool         `json:"window_floating"`
+	WindowInSplit       bool         `json:"window_in_split"`
+	WindowStacked       bool         `json:"window_stacked"`
+	DesktopWindowCount  int          `json:"desktop_window_count"`
+	ScopeGlobal         bool         `json:"scope_global"`
+	ShellDesktop        bool         `json:"shell_desktop"`
+	FocusedSessionState string       `json:"focused_session_state,omitempty"`
+	WorkspaceTrusted    bool         `json:"workspace_trusted"`
+	DestinationIntent   *RouteIntent `json:"destination_intent,omitzero"`
+}
+
+// WindowManagerPreview is a daemon API value.
+type WindowManagerPreview struct {
+	Deprecations []Deprecation            `json:"deprecations"`
+	Snapshot     WindowManagerSnapshot    `json:"snapshot"`
+	Changed      bool                     `json:"changed"`
+	Changes      ChangeSet                `json:"changes"`
+	Diagnostics  []Diagnostic             `json:"diagnostics,omitempty"`
+	Client       *WindowManagerClientView `json:"client,omitzero"`
+}
+
 // WindowManagerRebaseGuard is a daemon API value.
 type WindowManagerRebaseGuard struct {
 	TabID         *TabID               `json:"tab_id,omitzero"`
@@ -140,12 +204,14 @@ type WorkspaceConfig struct {
 
 // WorkspaceDetailPayload is a daemon API value.
 type WorkspaceDetailPayload struct {
-	Workspace    WorkspacePayload               `json:"workspace"`
-	Sessions     []SessionPayload               `json:"sessions,omitempty"`
-	Agents       []AgentPayload                 `json:"agents,omitempty"`
-	Skills       []WorkspaceSkillPayload        `json:"skills,omitempty"`
-	Providers    []SessionProviderOptionPayload `json:"providers,omitempty"`
-	ProfileHints []WorkspaceProfileHintPayload  `json:"profile_hints,omitempty"`
+	Workspace                   WorkspacePayload                `json:"workspace"`
+	Sessions                    []SessionPayload                `json:"sessions,omitempty"`
+	Agents                      []AgentPayload                  `json:"agents,omitempty"`
+	Skills                      []WorkspaceSkillPayload         `json:"skills,omitempty"`
+	Providers                   []SessionProviderOptionPayload  `json:"providers,omitempty"`
+	ProfileProviders            *[]SessionProviderOptionPayload `json:"profile_providers,omitzero"`
+	ProfileProvidersUnavailable bool                            `json:"profile_providers_unavailable,omitempty"`
+	ProfileHints                []WorkspaceProfileHintPayload   `json:"profile_hints,omitempty"`
 }
 
 // WorkspaceFolderPayload is a daemon API value.
@@ -377,74 +443,4 @@ type WorktreePayload struct {
 	AgentActivity   string    `json:"agent_activity"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
-}
-
-// WorktreeRemovalResult is a daemon API value.
-type WorktreeRemovalResult struct {
-	Target     WorktreeRemovalTarget         `json:"target"`
-	WorktreeID string                        `json:"worktree_id,omitempty"`
-	State      string                        `json:"state"`
-	Risk       *WorktreeRemovalRiskPayload   `json:"risk,omitempty"`
-	Code       string                        `json:"code,omitempty"`
-	Error      string                        `json:"error,omitempty"`
-	Branch     *WorktreeBranchOutcomePayload `json:"branch,omitempty"`
-}
-
-// WorktreeRemovalRiskPayload is a daemon API value.
-type WorktreeRemovalRiskPayload struct {
-	ChangedFiles    int  `json:"changed_files"`
-	Insertions      int  `json:"insertions"`
-	Deletions       int  `json:"deletions"`
-	UnpushedCommits int  `json:"unpushed_commits"`
-	ExistsOnRemote  bool `json:"exists_on_remote"`
-	LeftoverFiles   int  `json:"leftover_files"`
-}
-
-// WorktreeRemovalTarget is a daemon API value.
-type WorktreeRemovalTarget struct {
-	Ref         string `json:"ref,omitempty"`
-	Path        string `json:"path,omitempty"`
-	ExpectStale bool   `json:"expect_stale,omitempty"`
-}
-
-// WorktreeRepoPayload is a daemon API value.
-type WorktreeRepoPayload struct {
-	GitBacked    bool   `json:"git_backed"`
-	GitAvailable bool   `json:"git_available"`
-	Diagnostic   string `json:"diagnostic,omitempty"`
-}
-
-// WorktreeResponse is a daemon API value.
-type WorktreeResponse struct {
-	Worktree WorktreePayload `json:"worktree"`
-}
-
-// WorktreeStatusPayload is a daemon API value.
-type WorktreeStatusPayload struct {
-	Branch      *string    `json:"branch"`
-	Detached    *bool      `json:"detached"`
-	HeadSHA     *string    `json:"head_sha"`
-	DirtyFiles  *int       `json:"dirty_files"`
-	Insertions  *int       `json:"insertions"`
-	Deletions   *int       `json:"deletions"`
-	HasUpstream *bool      `json:"has_upstream"`
-	Ahead       *int       `json:"ahead"`
-	AheadOfBase *int       `json:"ahead_of_base"`
-	Behind      *int       `json:"behind"`
-	ReadError   string     `json:"read_error,omitempty"`
-	RefreshedAt *time.Time `json:"refreshed_at"`
-}
-
-// WorktreeStatusResponse is a daemon API value.
-type WorktreeStatusResponse struct {
-	WorktreeID string                      `json:"worktree_id"`
-	Status     WorktreeStatusPayload       `json:"status"`
-	Forge      *WorktreeForgeStatusPayload `json:"forge"`
-}
-
-// WorktreesResponse is a daemon API value.
-type WorktreesResponse struct {
-	Worktrees  []WorktreePayload           `json:"worktrees"`
-	Discovered []DiscoveredWorktreePayload `json:"discovered"`
-	Repo       WorktreeRepoPayload         `json:"repo"`
 }

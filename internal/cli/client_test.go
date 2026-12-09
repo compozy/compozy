@@ -2660,6 +2660,7 @@ func TestSessionPullRequestClient(t *testing.T) {
 }
 
 func TestUnixSocketClientMethods(t *testing.T) {
+	const drainOwner = "update-owner"
 	t.Parallel()
 
 	workspacePathRoot := t.TempDir()
@@ -2979,9 +2980,17 @@ func TestUnixSocketClientMethods(t *testing.T) {
 						http.StatusOK,
 						`{"schema_version":"2026-10-07","generated_at":"2026-04-03T12:00:00Z","daemon":{"status":"running","pid":10,"started_at":"2026-04-03T12:00:00Z","socket":"/tmp/compozy.sock","http_host":"localhost","http_port":2123,"active_sessions":1,"total_sessions":1,"version":"dev"},"health":{"status":"ok","uptime_seconds":10,"active_sessions":1,"active_agents":1,"global_db_size_bytes":100,"session_db_size_bytes":200,"version":"dev"}}`,
 					), nil
+				case req.Method == http.MethodGet && req.URL.Path == "/api/drain":
+					return newHTTPResponse(http.StatusOK, `{"state":"draining","safe_to_stop":true}`), nil
 				case req.Method == http.MethodPost && req.URL.Path == "/api/drain":
+					if got := req.Header.Get(contract.DrainOwnerHeader); got != drainOwner {
+						t.Fatalf("drain owner = %q, want %q", got, drainOwner)
+					}
 					return newHTTPResponse(http.StatusOK, `{"state":"draining"}`), nil
 				case req.Method == http.MethodPost && req.URL.Path == "/api/undrain":
+					if got := req.Header.Get(contract.DrainOwnerHeader); got != drainOwner {
+						t.Fatalf("undrain owner = %q, want %q", got, drainOwner)
+					}
 					return newHTTPResponse(http.StatusOK, `{"state":"active"}`), nil
 				case req.Method == http.MethodGet && req.URL.Path == "/api/doctor":
 					if got := req.URL.Query()["only"]; len(got) != 1 || got[0] != "provider" {
@@ -3010,11 +3019,15 @@ func TestUnixSocketClientMethods(t *testing.T) {
 	if err != nil || status.Status != "running" {
 		t.Fatalf("DaemonStatus() = %#v, %v", status, err)
 	}
-	drainStatus, err := client.Drain(ctx)
+	drainStatus, err := client.Drain(ctx, drainOwner)
 	if err != nil || drainStatus.State != contract.DrainStateDraining {
 		t.Fatalf("Drain() = %#v, %v", drainStatus, err)
 	}
-	activeStatus, err := client.Undrain(ctx)
+	readout, err := client.GetDrainStatus(ctx)
+	if err != nil || readout.State != contract.DrainStateDraining || !readout.SafeToStop {
+		t.Fatalf("GetDrainStatus() = %#v, %v, want safe draining status", readout, err)
+	}
+	activeStatus, err := client.Undrain(ctx, drainOwner)
 	if err != nil || activeStatus.State != contract.DrainStateActive {
 		t.Fatalf("Undrain() = %#v, %v", activeStatus, err)
 	}

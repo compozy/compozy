@@ -520,6 +520,30 @@ export type LoopRunEventPayload = {
   workspace_id: string;
 };
 
+export type MCPAuthGrantRejectedEventPayload = {
+  at: string;
+  body: string;
+  mcp_auth: MCPAuthNoticePayload;
+  occurrence_id: string;
+  profile_id: string;
+  profile_name: string;
+  title: string;
+  workspace_id: string;
+};
+
+export type MCPAuthNoticePayload = {
+  http_status: number;
+  oauth_error: string;
+  target: MCPAuthNoticeTarget;
+};
+
+export type MCPAuthNoticeTarget = {
+  owner: string;
+  scope: string;
+  scope_id?: string;
+  server_name: string;
+};
+
 export type MetaField = {
   fallback?: string;
   label: string;
@@ -1571,7 +1595,8 @@ export type StreamSessionCatalogResponses = {
     | SessionCatalogEventPayload
     | SessionAttentionEventPayload
     | OperatorNotificationEventPayload
-    | AgentInstancePayload;
+    | AgentInstancePayload
+    | MCPAuthGrantRejectedEventPayload;
 };
 
 export type StreamSessionCatalogResponse =

@@ -21,6 +21,52 @@ import (
 func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: no inline Goal can bind to a predecessor, even before its stop commits.
+	// Owner: inline Goal store transaction. Suite: TestGlobalDBInlineGoalStartAndReplaceIntegration.
+	t.Run("Should refuse Goal start and replace on a replaced origin", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		const workspaceID = "ws-replaced-goal"
+		db := openLoopTestGlobalDB(t, workspaceID)
+		now := time.Date(2026, 7, 11, 0, 0, 0, 0, time.UTC)
+		origin := inlineGoalOriginForTest("goal-source")
+		registerGoalSessionIdentityForTest(t, db, new(goalSessionInfoForTest(origin.SessionID, workspaceID, now)),
+			store.SessionCreationIdentity{
+				CreationProfileRef: origin.CreationProfileRef, PolicySpecDigest: origin.PolicySpecDigest, CreationDigest: origin.CreationDigest,
+			})
+		if err := db.RegisterSession(ctx, new(goalSessionInfoForTest("goal-successor", workspaceID, now))); err != nil {
+			t.Fatal(err)
+		}
+		first := inlineGoalRunForTest(t, "goal-first", workspaceID, origin, now)
+		if _, err := db.CreateInlineLoopRunForStart(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, ?)`, origin.SessionID, "goal-successor"); err != nil {
+			t.Fatal(err)
+		}
+		next := inlineGoalRunForTest(t, "goal-next", workspaceID, origin, now.Add(time.Second))
+		actorCtx, err := actor.DeriveHumanContext("operator", actor.OriginKindHTTP, "goal.replace")
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertReplaced := func(err error) {
+			t.Helper()
+			if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != "goal-successor" {
+				t.Fatalf("Goal error = %v, want current successor", err)
+			}
+		}
+		_, err = db.CreateInlineLoopRunForStart(ctx, next)
+		assertReplaced(err)
+		_, err = db.ReplaceInlineLoopRun(ctx, looppkg.InlineReplaceStoreRequest{
+			ExpectedRunID: first.ID, Run: &next, Actor: actorCtx, ReplacedAt: now.Add(time.Second),
+		})
+		assertReplaced(err)
+		current, err := db.GetSessionGoalProjection(ctx, workspaceID, origin.SessionID)
+		if err != nil || !current.Found || current.RunID != first.ID {
+			t.Fatalf("Goal changed after refusal: %+v, %v", current, err)
+		}
+	})
+
 	t.Run("Should serialize same-session starts while allowing different sessions", func(t *testing.T) {
 		t.Parallel()
 

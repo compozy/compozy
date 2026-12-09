@@ -45,6 +45,8 @@ import (
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/telemetry"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -275,6 +277,61 @@ func (m *treeSessionManager) DeleteWithChildren(ctx context.Context, ws, id stri
 	return m.remove(ctx, ws, id)
 }
 
+func newReplacedRouteManager(
+	t *testing.T, workspaceID, sourceID string,
+) (*session.Manager, *globaldb.GlobalDB, compozyconfig.HomePaths) {
+	t.Helper()
+	ctx := t.Context()
+	home := testutil.NewTestHomePaths(t)
+	db, err := globaldb.OpenGlobalDB(ctx, home.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := db.InsertWorkspace(
+		ctx,
+		workspacepkg.Workspace{ID: workspaceID, Name: "project", RootDir: t.TempDir()},
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{sourceID, "sess-current"} {
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID, AgentName: "coder",
+			Provider: "claude", State: "stopped", RuntimeStatus: store.SessionRuntimeUnbound,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.DB().
+		ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, 'sess-current')`, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := session.NewManager(session.WithHomePaths(home), session.WithSessionCatalog(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := manager.Shutdown(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	return manager, db, home
+}
+
+func assertReplacedRouteResponse(t *testing.T, response *httptest.ResponseRecorder) {
+	t.Helper()
+	var payload contract.ErrorPayload
+	testutil.DecodeJSONResponse(t, response, &payload)
+	if response.Code != http.StatusConflict || payload.Code != "session_replaced" ||
+		payload.Details["successor_session_id"] != "sess-current" {
+		t.Fatalf("replacement refusal = %d %s", response.Code, response.Body.String())
+	}
+}
+
 func TestBaseHandlersSessionTree(t *testing.T) {
 	t.Parallel()
 
@@ -414,6 +471,59 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 		if response.Code != http.StatusConflict ||
 			!strings.Contains(response.Body.String(), "session_archive_stop_failed") {
 			t.Fatalf("status = %d body = %s, want session_archive_stop_failed", response.Code, response.Body.String())
+		}
+	})
+
+	// Invariant: recursive deletion refuses a frozen root before stopping or deleting a child.
+	// Owner: HTTP tree delete with the daemon Manager. Suite: TestBaseHandlersSessionTree.
+	t.Run("Should preserve a carried worker when recursive deletion targets the predecessor", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		const workspaceID = "ws-workspace"
+		runtime, db, home := newReplacedRouteManager(t, workspaceID, "sess-a")
+		now := time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)
+		lineage := &store.SessionLineage{
+			Kind: store.LineageKindProvenance, ParentSessionID: "sess-a", RootSessionID: "sess-a", SpawnDepth: 1,
+		}
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: child.ID, WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID, AgentName: "coder",
+			Provider: "claude", SessionType: "user", State: "stopped", RuntimeStatus: store.SessionRuntimeUnbound,
+			Lineage: lineage, CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(home.SessionsDir, child.ID)
+		if err := store.WriteSessionMeta(store.SessionMetaFile(dir), &store.SessionMeta{
+			ID: child.ID, WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID, AgentName: "coder",
+			Provider: "claude", SessionType: "user", State: "stopped", RuntimeStatus: store.SessionRuntimeUnbound,
+			Lineage: lineage, CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		owner := store.SessionDBOwner{SessionID: child.ID, WorkspaceID: workspaceID}
+		dbPath := store.SessionDBFile(dir)
+		history, err := sessiondb.OpenSessionDB(ctx, owner, dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recordErr := history.Record(ctx, store.SessionEvent{
+			ID: "worker-message", TurnID: "worker-turn", Type: acp.EventTypeUserMessage, AgentName: "coder",
+			Content: `{"text":"Worker history"}`, Timestamp: now,
+		})
+		if err := errors.Join(recordErr, history.Close(ctx)); err != nil {
+			t.Fatal(err)
+		}
+		fixture := treeFixture(t, &treeSessionManager{remove: runtime.DeleteWithChildren})
+		response := performRequest(t, fixture.Engine, http.MethodDelete,
+			"/workspaces/ws-workspace/sessions/sess-a?with_children=true", nil)
+		assertReplacedRouteResponse(t, response)
+		retained, err := runtime.Events(ctx, child.ID, store.EventQuery{})
+		if err != nil ||
+			!slices.ContainsFunc(
+				retained,
+				func(event store.SessionEvent) bool { return event.ID == "worker-message" },
+			) {
+			t.Fatalf("worker history after refusal = %+v, %v", retained, err)
 		}
 	})
 
@@ -7354,6 +7464,41 @@ func (m *subprocessHealthSessionManager) SubprocessHealthSnapshots() []session.S
 func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should report drain status without changing admission", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newHandlerFixture(
+			t, &testutil.StubSessionManager{}, testutil.StubObserver{}, testutil.StubWorkspaceService{},
+		)
+		missing := performRequest(t, fixture.Engine, http.MethodGet, "/drain", nil)
+		if missing.Code != http.StatusServiceUnavailable ||
+			!strings.Contains(missing.Body.String(), "controller is unavailable") {
+			t.Fatalf("missing controller response = %d %s", missing.Code, missing.Body.String())
+		}
+		controller := &testDrainController{}
+		controller.settled.Store(true)
+		fixture.Handlers.DrainController = controller
+
+		for _, draining := range []bool{false, true} {
+			controller.draining.Store(draining)
+			want, err := controller.DrainStatus(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := performRequest(t, fixture.Engine, http.MethodGet, "/drain", nil)
+			var got contract.DrainStatusResponse
+			decodeJSON(t, response.Body.Bytes(), &got)
+			if response.Code != http.StatusOK || got != want || controller.draining.Load() != draining {
+				t.Fatalf(
+					"read-only drain response = %d %#v, want %#v with no admission change",
+					response.Code,
+					got,
+					want,
+				)
+			}
+		}
+	})
+
 	// Invariant: bounded identity reports the same lifecycle readiness without invoking diagnostics.
 	// Owner: shared API core; canonical suite: daemon drain/status.
 	t.Run("Should report readiness through bounded identity without aggregation", func(t *testing.T) {
@@ -7493,7 +7638,7 @@ type testDrainController struct {
 	settled  atomic.Bool
 }
 
-func (c *testDrainController) Drain(ctx context.Context) error {
+func (c *testDrainController) DrainFor(ctx context.Context, _ string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -7501,7 +7646,7 @@ func (c *testDrainController) Drain(ctx context.Context) error {
 	return nil
 }
 
-func (c *testDrainController) Undrain(ctx context.Context) error {
+func (c *testDrainController) UndrainFor(ctx context.Context, _ string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

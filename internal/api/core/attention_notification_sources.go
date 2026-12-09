@@ -60,6 +60,11 @@ func (h *BaseHandlers) bellNotificationItems(
 		return nil, nil, err
 	}
 	items = append(items, failures...)
+	mcpAuthGrants, err := h.mcpAuthGrantNotificationItems(ctx, labels)
+	if err != nil {
+		return nil, nil, err
+	}
+	items = append(items, mcpAuthGrants...)
 	safetyItems, err := h.safetyHookMigrationNotificationItems(ctx)
 	if err != nil {
 		return nil, nil, err

@@ -170,6 +170,7 @@ export class AppStatePublisher {
   readonly #startupMarker: string | null;
   readonly #previousCrash: StartupMarker | null;
   readonly #onPublished: (snapshot: ShellSnapshot) => void;
+  readonly #onApplied: (snapshot: ShellSnapshot) => void;
   #snapshot: ShellSnapshot = { state: "resolving" };
   #operation: UpdateOperation | null = null;
   #runtimeVersion: string | null = null;
@@ -188,6 +189,8 @@ export class AppStatePublisher {
     previousCrash?: StartupMarker | null;
     readProcessToken?: () => Promise<string | undefined>;
     onPublished?: (snapshot: ShellSnapshot) => void;
+    /** Receives every snapshot as it becomes current in memory, even when its write fails. */
+    onApplied?: (snapshot: ShellSnapshot) => void;
   }) {
     this.#path = options.path;
     this.#readProcessToken = options.readProcessToken ?? readProcessToken;
@@ -198,6 +201,7 @@ export class AppStatePublisher {
     this.#startupMarker = options.startupMarker ?? null;
     this.#previousCrash = options.previousCrash ?? null;
     this.#onPublished = options.onPublished ?? (() => undefined);
+    this.#onApplied = options.onApplied ?? (() => undefined);
   }
 
   static async create(options: {
@@ -208,6 +212,7 @@ export class AppStatePublisher {
     bootId?: string;
     startupMarker: string;
     onPublished?: (snapshot: ShellSnapshot) => void;
+    onApplied?: (snapshot: ShellSnapshot) => void;
   }): Promise<AppStatePublisher> {
     const previousCrash = await readStartupMarker(options.startupMarker);
     const publisher = new AppStatePublisher({ ...options, previousCrash });
@@ -247,6 +252,7 @@ export class AppStatePublisher {
       snapshot.state === "starting"
         ? { ...snapshot, attempt: snapshot.attempt ?? previousAttempt ?? 1 }
         : snapshot;
+    this.#onApplied(this.#snapshot);
     await this.#persist();
   }
 

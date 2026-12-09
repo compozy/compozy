@@ -342,7 +342,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 		)
 		assertSessionFilesUnchangedForTest(t, paths.SessionsDir, sessionsBefore1A)
 
-		// Bucket 1B: sourceVersion == 190 with preexisting bound telemetry.db -> 237.
+		// Bucket 1B: sourceVersion == 190 with preexisting bound telemetry.db -> 239.
 		paths1B := testUpgradeHomePaths(t)
 		seedGlobalPrefixAt(t, paths1B.DatabaseFile, "00190_freeze_telemetry_export.sql")
 		seedGlobalTelemetryAt(t, paths1B.DatabaseFile, 190)
@@ -373,7 +373,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			WithDaemonUpgradeAuthority(paths1B),
 		)
 		if err != nil {
-			t.Fatalf("OpenGlobalDB(Bucket 1B 190->237) error = %v", err)
+			t.Fatalf("OpenGlobalDB(Bucket 1B 190->239) error = %v", err)
 		}
 		defer closeGlobalDBForTest(t, db1B)
 
@@ -395,7 +395,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 	})
 
 	t.Run(
-		"Should guard direct 00237 Apply on parked Tasks with zero task_runs and migrate via copy-then-swap",
+		"Should guard direct 00239 Apply on parked Tasks with zero task_runs and migrate via copy-then-swap",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := globalMigrationTestContext(t)
@@ -442,7 +442,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			directErr := store.Apply(ctx, directDB, MigrationStream())
 			closeUpgradeFixtureDB(t, directDB)
 			if directErr == nil {
-				t.Fatal("direct store.Apply(00237) on DB with parked Tasks and zero task_runs succeeded, want guard error")
+				t.Fatal("direct store.Apply(00239) on DB with parked Tasks and zero task_runs succeeded, want guard error")
 			}
 
 			// Copy-then-swap upgrade via OpenGlobalDB succeeds and archives + retires the parked task.
@@ -842,7 +842,7 @@ func TestLoopSubstrateUpgradeCrashSafetyAndGuards(t *testing.T) {
 
 			// 1. Pre-existing orphan in live table loop_node_controls is tolerated via baseline diff (ASTRA-M1/FABLE-M1).
 			pathsPre := testUpgradeHomePaths(t)
-			seedGlobalPrefixAt(t, pathsPre.DatabaseFile, "00237_loop_executions_and_task_archive.sql")
+			seedGlobalPrefixAt(t, pathsPre.DatabaseFile, "00239_loop_executions_and_task_archive.sql")
 			seedGlobalTelemetryAt(t, pathsPre.DatabaseFile, 236)
 			rawPre := openUpgradeFixtureRawSQLite(t, pathsPre.DatabaseFile)
 			if _, err := rawPre.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
@@ -870,7 +870,7 @@ func TestLoopSubstrateUpgradeCrashSafetyAndGuards(t *testing.T) {
 
 			// 2. A NEW live-table FK violation introduced after baseline MUST still fail Step 5.
 			pathsNew := testUpgradeHomePaths(t)
-			seedGlobalPrefixAt(t, pathsNew.DatabaseFile, "00237_loop_executions_and_task_archive.sql")
+			seedGlobalPrefixAt(t, pathsNew.DatabaseFile, "00239_loop_executions_and_task_archive.sql")
 			seedGlobalTelemetryAt(t, pathsNew.DatabaseFile, 236)
 			_, err = openGlobalMigrationUpgradeWithOptions(
 				t,
@@ -910,7 +910,7 @@ func TestLoopSubstrateUpgradeCrashSafetyAndGuards(t *testing.T) {
 		})
 }
 
-func TestGlobalDBPreflightFailClosedAnd00237Guard(t *testing.T) {
+func TestGlobalDBPreflightFailClosedAnd00239Guard(t *testing.T) {
 	ctx := globalMigrationTestContext(t)
 
 	t.Run("Should fail closed on injected preflight probe errors without mutating live DB", func(t *testing.T) {
@@ -972,7 +972,7 @@ func TestGlobalDBPreflightFailClosedAnd00237Guard(t *testing.T) {
 		}
 	})
 
-	t.Run("Should fail closed on existing DB with unknown version and guard direct 00237 apply", func(t *testing.T) {
+	t.Run("Should fail closed on existing DB with unknown version and guard direct 00239 apply", func(t *testing.T) {
 		// 1. Existing non-empty SQLite DB without schema_migrations -> ErrUnknownDatabaseVersion.
 		unknownPaths := testUpgradeHomePaths(t)
 		rawUnknown := openUpgradeFixtureRawSQLite(t, unknownPaths.DatabaseFile)
@@ -986,12 +986,12 @@ func TestGlobalDBPreflightFailClosedAnd00237Guard(t *testing.T) {
 			t.Fatalf("unknown-version DB error = %v, want ErrUnknownDatabaseVersion", err)
 		}
 
-		// 2. Direct SQL apply of 00237 on non-empty task_runs WITHOUT Step 3 context marker MUST abort.
+		// 2. Direct SQL apply of 00239 on non-empty task_runs WITHOUT Step 3 context marker MUST abort.
 		fixture := buildUpgradeFixtureStableV084(t, t.TempDir())
 		rawDirect := openUpgradeFixtureRawSQLite(t, fixture.DBPath)
 		defer closeUpgradeFixtureDB(t, rawDirect)
 		if applyErr := store.Apply(ctx, rawDirect, MigrationStream()); applyErr == nil {
-			t.Fatal("direct store.Apply of 00237 on non-empty task_runs succeeded without Step 3 context marker")
+			t.Fatal("direct store.Apply of 00239 on non-empty task_runs succeeded without Step 3 context marker")
 		}
 	})
 }

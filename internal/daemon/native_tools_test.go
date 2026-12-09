@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -7868,6 +7869,11 @@ func TestDaemonNativeTools(t *testing.T) {
 						ChildSessionID: "sess-committed", Kind: store.LineageKindContinue,
 						SourceSessionID: opts.SourceSessionID,
 					}, &acp.FailureError{Kind: store.FailureProviderAuth, Summary: "not authenticated"}
+				case "idem-native-child-replaced":
+					return session.DeriveResult{
+						ChildSessionID: "sess-committed", Kind: store.LineageKindContinue,
+						SourceSessionID: opts.SourceSessionID,
+					}, &store.SessionReplacedError{SuccessorID: "sess-current"}
 				case "idem-native-model":
 					modelErr := diagnostics.NewStructuredError(
 						diagnostics.NewItem(diagnostics.ItemSpec{
@@ -8430,6 +8436,44 @@ func TestDaemonNativeTools(t *testing.T) {
 			)
 		}
 
+		// Invariant: the native prompt wait ends when the caller cancels an open stream.
+		// Owner: daemon native prompt response. Suite: TestDaemonNativeTools.
+		promptEvents = make(chan acp.AgentEvent)
+		promptAccepted = make(chan struct{})
+		waitCtx, cancelWait := context.WithCancel(t.Context())
+		defer cancelWait()
+		waitDone := make(chan error, 1)
+		var waitWorker sync.WaitGroup
+		defer waitWorker.Wait()
+		defer close(promptEvents)
+		waitWorker.Go(func() {
+			_, callErr := registry.Call(
+				waitCtx,
+				toolspkg.Scope{Operator: true},
+				toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDSessionPrompt,
+					Input: json.RawMessage(
+						`{"workspace":"ws-stable","session_id":"sess-1","message":"wait","message_id":"msg-native-canceled","idempotency_key":"idem-native-canceled","wait":true}`,
+					),
+				},
+			)
+			waitDone <- callErr
+		})
+		select {
+		case <-promptAccepted:
+		case callErr := <-waitDone:
+			t.Fatalf("session_prompt returned before admission: %v", callErr)
+		case <-time.After(10 * time.Second):
+			t.Fatal("session_prompt did not reach admission")
+		}
+		cancelWait()
+		select {
+		case callErr := <-waitDone:
+			requireToolCode(t, callErr, toolspkg.ErrorCodeCanceled)
+		case <-time.After(10 * time.Second):
+			t.Fatal("session_prompt waited for the open stream after cancellation")
+		}
+
 		rewindResult, err := registry.Call(
 			t.Context(),
 			toolspkg.Scope{Operator: true},
@@ -8456,6 +8500,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			t.Fatalf("RewindConversation calls = %d, want 1", rewindSubmitCalls)
 		}
 
+		// Invariant: native Continue forwards replacement to the daemon. Suite: native tool dispatch.
 		continueResult, err := registry.Call(
 			t.Context(),
 			toolspkg.Scope{Operator: true},
@@ -8463,7 +8508,7 @@ func TestDaemonNativeTools(t *testing.T) {
 				ToolID: toolspkg.ToolIDSessionContinue,
 				Input: json.RawMessage(
 					`{"workspace":"ws-stable","session_id":"sess-1","agent":"codex","route":2,` +
-						`"message":"carry on","idempotency_key":"idem-native-continue"}`,
+						`"message":"carry on","replace_source":true,"idempotency_key":"idem-native-continue"}`,
 				),
 			},
 		)
@@ -8471,7 +8516,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			t.Fatalf("Registry.Call(session_continue) error = %v", err)
 		}
 		if submittedContinue.SourceSessionID != "sess-1" || submittedContinue.AgentName != "codex" ||
-			submittedContinue.Route != 2 || submittedContinue.Runtime != nil ||
+			!submittedContinue.ReplaceSource || submittedContinue.Route != 2 || submittedContinue.Runtime != nil ||
 			submittedContinue.Message != "carry on" || submittedContinue.IdempotencyKey != "idem-native-continue" {
 			t.Fatalf("session_continue opts = %#v", submittedContinue)
 		}
@@ -8510,6 +8555,18 @@ func TestDaemonNativeTools(t *testing.T) {
 			},
 		)
 		requireNativeDerivePartial(t, err, `"child_session_id":"sess-committed"`)
+		// Invariant: registry remapping preserves the first derive receipt and the successor.
+		_, err = registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionContinue,
+			Input: json.RawMessage(`{"workspace":"ws-stable","session_id":"sess-1","agent":"codex","message":"go",` +
+				`"idempotency_key":"idem-native-child-replaced"}`),
+		})
+		requireNativeDerivePartial(t, err, `"child_session_id":"sess-committed"`)
+		requireNativeDerivePartial(t, err, `"successor_session_id":"sess-current"`)
+		if refusal, ok := errors.AsType[*toolspkg.ToolError](err); !ok || refusal.PartialResult == nil ||
+			!strings.Contains(refusal.PartialResult.Preview, "retry the same idempotency_key") {
+			t.Fatalf("native replacement refusal lost retry guidance: %v", err)
+		}
 		for _, tc := range []struct{ key, want, message string }{
 			{
 				"idem-native-model", `"code":"model_unavailable"`,
@@ -13842,6 +13899,45 @@ func TestNativeSessionPromptOrigin(t *testing.T) {
 // Owner: native session_prompt suite.
 func TestNativeSessionPromptMessageGuards(t *testing.T) {
 	t.Parallel()
+	// Invariant: the native refusal carries the successor in its serialized error details.
+	// Owner: daemon session_prompt boundary. Suite: TestNativeSessionPromptMessageGuards.
+	t.Run("Should serialize the current successor when a source refuses new work", func(t *testing.T) {
+		t.Parallel()
+		base := nativeTestSessionManager("ws-origin")
+		base.SendPromptFn = func(context.Context, string, session.SendPromptOpts) (session.SendPromptResult, error) {
+			return session.SendPromptResult{}, &store.SessionReplacedError{SuccessorID: "sess-current"}
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Sessions: base, Workspaces: nativeTestWorkspaceService(t),
+		}, nativeApproveAllPolicyInputs())
+		_, err := registry.Call(
+			t.Context(),
+			toolspkg.Scope{Operator: true, WorkspaceID: "ws-origin"},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionPrompt,
+				Input: json.RawMessage(
+					`{"workspace":"ws-origin","session_id":"target","message":"Hello","idempotency_key":"replacement","message_id":"replacement"}`,
+				),
+			},
+		)
+		requireToolCode(t, err, "session_replaced")
+		body, err := json.Marshal(core.ToolErrorResponseForError(err, 409, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var response struct {
+			Error struct {
+				Details map[string]string `json:"details"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(
+			body,
+			&response,
+		); err != nil ||
+			response.Error.Details["successor_session_id"] != "sess-current" {
+			t.Fatalf("native error = %s, %v", body, err)
+		}
+	})
 	for _, tc := range []struct {
 		name        string
 		operator    bool

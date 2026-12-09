@@ -4860,6 +4860,7 @@ func TestSessionContinueCommand(t *testing.T) {
 			t.Fatalf("session continue error = %v", err)
 		}
 		if captured.AgentName != "b" || captured.Message != "go" || captured.Runtime != nil || captured.Route != 0 ||
+			captured.ReplaceSource ||
 			!strings.HasPrefix(captured.IdempotencyKey, "idem") || captured.ExpectedEpoch == nil ||
 			*captured.ExpectedEpoch != 3 || *captured.ExpectedGeneration != 12 || *captured.ExpectedMaxSequence != 418 {
 			t.Fatalf("ContinueSession() request = %#v", captured)
@@ -4873,7 +4874,8 @@ func TestSessionContinueCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("Should send a route without a runtime", func(t *testing.T) {
+	// Invariant: the CLI forwards the explicit replacement flag. Suite: session continue command.
+	t.Run("Should send replacement and a route without a runtime", func(t *testing.T) {
 		t.Parallel()
 
 		var captured SessionContinueRequest
@@ -4884,9 +4886,28 @@ func TestSessionContinueCommand(t *testing.T) {
 				return continuedRecord(false), nil
 			},
 		})
-		_, _, err := executeRootCommand(t, deps, "session", "continue", "sess-src", "--agent", "b", "--route", "2",
-			"--expected-epoch", "1", "--expected-generation", "2", "--expected-max-sequence", "3", "-o", "json")
-		if err != nil || captured.Route != 2 || captured.Runtime != nil || *captured.ExpectedMaxSequence != 3 {
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"session",
+			"continue",
+			"sess-src",
+			"--agent",
+			"b",
+			"--route",
+			"2",
+			"--replace-source",
+			"--expected-epoch",
+			"1",
+			"--expected-generation",
+			"2",
+			"--expected-max-sequence",
+			"3",
+			"-o",
+			"json",
+		)
+		if err != nil || !captured.ReplaceSource || captured.Route != 2 || captured.Runtime != nil ||
+			*captured.ExpectedMaxSequence != 3 {
 			t.Fatalf("session continue --route error = %v request = %#v", err, captured)
 		}
 	})

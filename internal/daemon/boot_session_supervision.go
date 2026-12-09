@@ -117,6 +117,15 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 	}
 	cleanup.add(worker.Shutdown)
 	state.runtimeWorkers.supervision = worker
+
+	replacementStops := retention.NewPeriodicWorker("replacement stop settlement", func(ctx context.Context) error {
+		return manager.SweepReplacementStops(ctx, d.currentTime())
+	}, interval, func(err error) { state.logger.Error("replacement stop settlement failed", "error", err) })
+	if err := replacementStops.Start(ctx); err != nil {
+		return fmt.Errorf("daemon: start replacement stop settlement: %w", err)
+	}
+	cleanup.add(replacementStops.Shutdown)
+	state.runtimeWorkers.replacementStops = replacementStops
 	return d.bootInstanceMaintenance(ctx, state, cleanup, interval)
 }
 

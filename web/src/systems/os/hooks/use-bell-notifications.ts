@@ -10,6 +10,7 @@ import {
   type AttentionNotification,
 } from "@/systems/notifications";
 import { useProfileReadScope } from "@/systems/profiles";
+import { mcpAuthNoticeFailure } from "@/systems/settings";
 import {
   getSessionDisplayTitle,
   toSessionBadge,
@@ -198,8 +199,18 @@ function notificationRow(
         occurredAt: item.occurred_at,
         stale,
       };
-    default:
-      // Retired Task notification kinds and unknown kinds are ignored without clearing seen state.
-      return null;
+    case "mcp-auth-grant-rejected":
+      if (!item.mcp_auth) break;
+      return {
+        ...common,
+        kind: "mcp-auth",
+        id: item.id,
+        reason: `Sign in again · ${mcpAuthNoticeFailure(item.mcp_auth)}`,
+        occurredAt: item.occurred_at,
+        stale,
+        target: item.mcp_auth.target,
+      };
   }
+  // Retired Task notification kinds and unknown kinds are ignored without clearing seen state.
+  return null;
 }

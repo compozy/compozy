@@ -330,7 +330,8 @@ func normalizeInlineLoopRun(run looppkg.Run) (looppkg.Run, []byte, []byte, error
 }
 
 func validateInlineRunOrigin(ctx context.Context, exec globalSQLExecutor, run looppkg.Run) error {
-	row, err := sqlcgen.New(exec).GetInlineGoalOriginSession(ctx, run.Origin.SessionID)
+	queries := sqlcgen.New(exec)
+	row, err := queries.GetInlineGoalOriginSession(ctx, run.Origin.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return inlineOriginReasonError(looppkg.ReasonCodeGoalOriginInvalid, store.ErrSessionNotFound)
 	}
@@ -339,6 +340,9 @@ func validateInlineRunOrigin(ctx context.Context, exec globalSQLExecutor, run lo
 	}
 	if strings.TrimSpace(row.WorkspaceID) != strings.TrimSpace(string(run.WorkspaceID)) {
 		return inlineOriginReasonError(looppkg.ReasonCodeGoalOriginWorkspaceMismatch, looppkg.ErrValidation)
+	}
+	if err := guardSessionReplacement(ctx, queries, run.Origin.SessionID, false); err != nil {
+		return err
 	}
 	if strings.TrimSpace(row.State) != globalDBSessionStateActive {
 		return inlineOriginReasonError(looppkg.ReasonCodeGoalOriginInvalid, looppkg.ErrInvalidTransition)

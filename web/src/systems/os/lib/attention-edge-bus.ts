@@ -1,4 +1,5 @@
 import type {
+  MCPAuthGrantRejectedEventPayload,
   OperatorNotificationEventPayload,
   SessionAttentionEventPayload,
 } from "@/systems/session";
@@ -19,9 +20,11 @@ import type {
 
 export type AttentionEdgeListener = (edge: SessionAttentionEventPayload) => void;
 export type OperatorNotificationListener = (notification: OperatorNotificationEventPayload) => void;
+export type MCPAuthGrantRejectionListener = (notice: MCPAuthGrantRejectedEventPayload) => void;
 
 const edgeListeners = new Set<AttentionEdgeListener>();
 const notificationListeners = new Set<OperatorNotificationListener>();
+const mcpAuthListeners = new Set<MCPAuthGrantRejectionListener>();
 
 export function subscribeAttentionEdges(listener: AttentionEdgeListener): () => void {
   edgeListeners.add(listener);
@@ -37,10 +40,23 @@ export function subscribeOperatorNotifications(listener: OperatorNotificationLis
   };
 }
 
+export function subscribeMCPAuthGrantRejections(
+  listener: MCPAuthGrantRejectionListener
+): () => void {
+  mcpAuthListeners.add(listener);
+  return () => {
+    mcpAuthListeners.delete(listener);
+  };
+}
+
 export function publishAttentionEdge(edge: SessionAttentionEventPayload): void {
   for (const listener of edgeListeners) listener(edge);
 }
 
 export function publishOperatorNotification(notification: OperatorNotificationEventPayload): void {
   for (const listener of notificationListeners) listener(notification);
+}
+
+export function publishMCPAuthGrantRejection(notice: MCPAuthGrantRejectedEventPayload): void {
+  for (const listener of mcpAuthListeners) listener(notice);
 }

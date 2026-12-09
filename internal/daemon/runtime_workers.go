@@ -26,6 +26,7 @@ type daemonRuntimeWorkers struct {
 	loopMaintenance       *retention.PeriodicWorker
 	instanceMaintenance   *retention.PeriodicWorker
 	supervision           *retention.PeriodicWorker
+	replacementStops      *retention.PeriodicWorker
 	autoTitle             *autoTitleRuntime
 	runtimeMemory         *runtimeMemoryMonitor
 	hostLoad              *admission.LoadMonitor
@@ -68,6 +69,9 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 		stopOwnedWorker(ctx, providerAuthStartupLabel, w.providerAuthStartup))
 	if w.instanceMaintenance != nil {
 		appendWrappedError(errs, "daemon: shutdown instance maintenance", w.instanceMaintenance.Shutdown(ctx))
+	}
+	if w.replacementStops != nil {
+		appendWrappedError(errs, "daemon: stop replacement settlement", w.replacementStops.Shutdown(ctx))
 	}
 	if w.supervision != nil {
 		appendWrappedError(errs, "daemon: shutdown supervision", w.supervision.Shutdown(ctx))

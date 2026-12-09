@@ -2,10 +2,28 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+type SourceKind string
+
+type SourceRef struct {
+	Kind            SourceKind `json:"kind"`
+	Owner           string     `json:"owner"`
+	RawServerName   string     `json:"raw_server_name,omitempty"`
+	RawToolName     string     `json:"raw_tool_name,omitempty"`
+	ResourceID      string     `json:"resource_id,omitempty"`
+	ResourceVersion string     `json:"resource_version,omitempty"`
+	ProfileID       string     `json:"profile_id,omitempty"`
+	WorkspaceID     string     `json:"workspace_id,omitempty"`
+	Scope           string     `json:"scope,omitempty"`
+}
+
+type SpawnBudgetPayload struct {
+	MaxChildren           int   `json:"max_children"`
+	MaxDepth              int   `json:"max_depth"`
+	TTLSeconds            int64 `json:"ttl_seconds"`
+	MaxActivePerWorkspace int   `json:"max_active_per_workspace,omitempty"`
+}
 
 type SpawnContext struct {
 	ProfileID        string `json:"profile_id,omitempty"`
@@ -288,48 +306,4 @@ type SubagentWorktreePayload struct {
 	ObservedAt        *time.Time                  `json:"observed_at,omitempty"`
 	PullRequestStatus string                      `json:"pull_request_status,omitempty"`
 	PullRequest       *SubagentPullRequestPayload `json:"pull_request,omitempty"`
-}
-
-type TargetKind string
-
-type TaskBlockedPayload struct {
-	Event          HookEvent       `json:"event"`
-	Timestamp      time.Time       `json:"timestamp"`
-	ProfileID      string          `json:"profile_id,omitempty"`
-	TaskID         string          `json:"task_id,omitempty"`
-	ParentTaskID   string          `json:"parent_task_id,omitempty"`
-	WorkspaceID    string          `json:"workspace_id,omitempty"`
-	WorkflowID     string          `json:"workflow_id,omitempty"`
-	AgentName      string          `json:"agent_name,omitempty"`
-	ActorKind      string          `json:"actor_kind,omitempty"`
-	ActorID        string          `json:"actor_id,omitempty"`
-	OriginKind     string          `json:"origin_kind,omitempty"`
-	OriginRef      string          `json:"origin_ref,omitempty"`
-	TaskStatus     string          `json:"task_status,omitempty"`
-	RunID          string          `json:"run_id,omitempty"`
-	ReleaseReason  string          `json:"release_reason,omitempty"`
-	ClaimTokenHash string          `json:"claim_token_hash,omitempty"`
-	BlockID        string          `json:"block_id,omitempty"`
-	Kind           string          `json:"kind,omitempty"`
-	Reason         string          `json:"reason,omitempty"`
-	Details        json.RawMessage `json:"details,omitempty"`
-	ClearedAt      time.Time       `json:"cleared_at,omitzero"`
-	ClearNote      string          `json:"clear_note,omitempty"`
-}
-
-type TaskContext struct {
-	ProfileID      string `json:"profile_id,omitempty"`
-	TaskID         string `json:"task_id,omitempty"`
-	ParentTaskID   string `json:"parent_task_id,omitempty"`
-	WorkspaceID    string `json:"workspace_id,omitempty"`
-	WorkflowID     string `json:"workflow_id,omitempty"`
-	AgentName      string `json:"agent_name,omitempty"`
-	ActorKind      string `json:"actor_kind,omitempty"`
-	ActorID        string `json:"actor_id,omitempty"`
-	OriginKind     string `json:"origin_kind,omitempty"`
-	OriginRef      string `json:"origin_ref,omitempty"`
-	TaskStatus     string `json:"task_status,omitempty"`
-	RunID          string `json:"run_id,omitempty"`
-	ReleaseReason  string `json:"release_reason,omitempty"`
-	ClaimTokenHash string `json:"claim_token_hash,omitempty"`
 }

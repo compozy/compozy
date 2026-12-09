@@ -19,7 +19,7 @@ func TestDaemonBootstrapUpgrade(t *testing.T) {
 	t.Run("Should emit proactive upgrade phase without counts when database upgrade is pending", func(t *testing.T) {
 		original := probeBootstrapUpgradePending
 		probeBootstrapUpgradePending = func(context.Context, string) (bool, store.MigrationPlanSummary, error) {
-			return true, store.MigrationPlanSummary{DatabaseExists: true, Version: 236, HeadVersion: 237}, nil
+			return true, store.MigrationPlanSummary{DatabaseExists: true, Version: 236, HeadVersion: 239}, nil
 		}
 		t.Cleanup(func() { probeBootstrapUpgradePending = original })
 

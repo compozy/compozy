@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/hooks"
 )
 
@@ -77,6 +78,7 @@ func (s *Service) Claim(ctx context.Context, request ClaimRequest, principal act
 	if request.LeaseDuration < 0 || request.LeaseDuration > MaxLeaseDuration {
 		return nil, fmt.Errorf("%w: claim lease must be positive and at most 24 hours", ErrValidation)
 	}
+	defer admission.Track(s.workAdmission)()
 	if s.workAdmission != nil {
 		if err := s.workAdmission.Check(ctx); err != nil {
 			return nil, err

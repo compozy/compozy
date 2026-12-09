@@ -32,6 +32,13 @@ operation. The HTTP/UDS apply body is `{"targets":["runtime","app"]}` with runti
 unavailable or managed tracks. Read or control the same host-global operation through `GET /api/settings/update`,
 `POST /api/settings/update/apply`, and `POST /api/settings/update/cancel` over HTTP or UDS.
 
+Use `compozy update --if-idle -o json` when the local daemon already reports `safe_to_stop: true`.
+It exits non-zero if the daemon is unsafe to stop. Use `compozy update --drain --drain-timeout 5m`
+to close admission and wait before applying an available update. The default wait is two minutes.
+If the wait fails, the command restores admission if it still owns the drain. A manual drain stays
+in effect, including one requested during the wait. Choose one guard, and run `--check` and
+`--cancel` separately.
+
 After an update, `GET /api/status` can report `daemon.runtime_restart` when the daemon still
 runs the previous executable. The Web app offers **Restart daemon** if a replacement is available.
 If the requested runtime version is already installed, the apply response has
@@ -44,6 +51,12 @@ manual replacement recommendation. The same release cannot succeed through anoth
 ## Daemon Drain
 
 Use `compozy drain -o json` (or `POST /api/drain` over HTTP/UDS) to close daemon-global new-work admission while admitted prompts and claimed Loop executions finish. The stable response is `{"state":"draining"}`; repeated calls are no-ops. New session/prompt and Loop execution enqueue or dispatch attempts return 503 with `daemon is draining; new work admission is closed`, while cancellation, terminal transitions, and teardown remain available.
+
+Use `compozy drain --status -o json` or `GET /api/drain` over HTTP or UDS to read the same snapshot
+without changing admission. `safe_to_stop` requires completed boot recovery, closed admission,
+and settled work, including operations preparing to start. An active daemon with no work can
+still accept new work.
+Queued prompts remain queued until admission reopens.
 
 Confirm drain through `.daemon.status == "draining"` in `compozy status -o json` or the informational `daemon_draining` item in `compozy doctor -o json`. Use `compozy undrain -o json` or `POST /api/undrain` to restore `{"state":"active"}`. Drain is in-memory, applies across every workspace, and clears on daemon restart.
 

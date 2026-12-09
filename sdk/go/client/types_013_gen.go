@@ -213,6 +213,33 @@ type MCP struct {
 	RuntimeServers     RuntimeMCP       `json:"runtime_servers"`
 }
 
+// MCPAuthGrantRejectedEventPayload is a daemon API value.
+type MCPAuthGrantRejectedEventPayload struct {
+	OccurrenceID string               `json:"occurrence_id"`
+	ProfileID    string               `json:"profile_id"`
+	ProfileName  string               `json:"profile_name"`
+	WorkspaceID  string               `json:"workspace_id"`
+	Title        string               `json:"title"`
+	Body         string               `json:"body"`
+	At           time.Time            `json:"at"`
+	MCPAuth      MCPAuthNoticePayload `json:"mcp_auth"`
+}
+
+// MCPAuthNoticePayload is a daemon API value.
+type MCPAuthNoticePayload struct {
+	Target     MCPAuthNoticeTarget `json:"target"`
+	HTTPStatus int                 `json:"http_status"`
+	OAuthError string              `json:"oauth_error"`
+}
+
+// MCPAuthNoticeTarget is a daemon API value.
+type MCPAuthNoticeTarget struct {
+	Owner      string `json:"owner"`
+	ServerName string `json:"server_name"`
+	Scope      string `json:"scope"`
+	ScopeID    string `json:"scope_id,omitempty"`
+}
+
 // MCPAuthSummary is a daemon API value.
 type MCPAuthSummary struct {
 	Method       string   `json:"method"`
@@ -415,23 +442,4 @@ type MarketplaceRefreshSourcePayload struct {
 	EntryCount int    `json:"entry_count"`
 	Stale      bool   `json:"stale"`
 	ErrorClass string `json:"error_class,omitempty"`
-}
-
-// MarketplaceSection is a daemon API value.
-type MarketplaceSection struct {
-	ID    string                      `json:"id"`
-	Label string                      `json:"label"`
-	Total int                         `json:"total"`
-	Items []MarketplaceListingPayload `json:"items"`
-}
-
-// MarketplaceSectionsResponse is a daemon API value.
-type MarketplaceSectionsResponse struct {
-	Sections   []MarketplaceSection       `json:"sections"`
-	Revision   string                     `json:"revision"`
-	Stale      bool                       `json:"stale"`
-	Refreshing bool                       `json:"refreshing,omitzero"`
-	ErrorClass string                     `json:"error_class,omitempty"`
-	Error      string                     `json:"error,omitempty"`
-	Sources    []MarketplaceSourceSummary `json:"sources"`
 }

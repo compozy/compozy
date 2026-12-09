@@ -4,6 +4,7 @@ import {
   apiErrorQueueCap,
   defaultApiErrorMessage,
 } from "@/lib/api-client";
+import { apiErrorDetails } from "@/lib/remote-error-copy";
 import { describeGoalCommandFailure } from "../lib/session-goal-chat-transport";
 import type { SessionGoalCommandResult } from "../types";
 
@@ -14,12 +15,14 @@ export interface SessionApiErrorDetail {
   currentTurnId?: string;
   /** The queue cap named by a `queue_full` refusal. */
   queueCap?: number;
+  work?: string;
 }
 
 export class SessionApiError extends Error {
   readonly code: string | null;
   readonly currentTurnId: string | null;
   readonly queueCap: number | null;
+  readonly work: string | null;
 
   constructor(
     message: string,
@@ -32,6 +35,7 @@ export class SessionApiError extends Error {
     this.code = detail.code ?? null;
     this.currentTurnId = detail.currentTurnId ?? null;
     this.queueCap = detail.queueCap ?? null;
+    this.work = detail.work ?? null;
   }
 }
 
@@ -76,6 +80,7 @@ export function throwSessionRequestError(
       code: apiErrorCode(error),
       currentTurnId: apiErrorCurrentTurnId(error),
       queueCap: apiErrorQueueCap(error),
+      work: apiErrorDetails(error)?.work,
     }
   );
 }

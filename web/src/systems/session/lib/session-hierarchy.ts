@@ -46,9 +46,8 @@ export function sessionTreeParentId(session: SessionPayload): string {
  * top-level sessions and forks stay roots; the source remains the origin pill.
  */
 export function sessionListParentId(session: SessionPayload): string {
-  if (sessionOriginKind(session) === "continue") {
-    return session.tree_parent_session_id?.trim() ?? "";
-  }
+  const displayParent = session.tree_parent_session_id?.trim();
+  if (displayParent || sessionOriginKind(session) === "continue") return displayParent ?? "";
   return sessionTreeParentId(session);
 }
 

@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// GetHookEventsParams carries the path, query, and header parameters.
+type GetHookEventsParams struct {
+	Family   *string `url:"family"`
+	SyncOnly *bool   `url:"sync_only"`
+}
+
 // GetHookEvents List supported hook taxonomy metadata
 func (c *Client) GetHookEvents(ctx context.Context, params GetHookEventsParams) (*HookEventsResponse, error) {
 	path := "/api/hooks/events"
@@ -437,14 +443,4 @@ func (c *Client) GetLoopRunTimeline(ctx context.Context, params GetLoopRunTimeli
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetMarketplaceCatalogEntryParams carries the path, query, and header parameters.
-type GetMarketplaceCatalogEntryParams struct {
-	Source        *string `url:"source"`
-	EntryID       string  `url:"entry_id"`
-	InstalledName *string `url:"installed_name"`
-	Scope         *string `url:"scope"`
-	Profile       *string `url:"profile"`
-	WorkspaceID   *string `url:"workspace_id"`
 }

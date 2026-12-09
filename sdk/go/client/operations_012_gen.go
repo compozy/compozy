@@ -11,6 +11,16 @@ import (
 	"strings"
 )
 
+// GetMarketplaceCatalogEntryParams carries the path, query, and header parameters.
+type GetMarketplaceCatalogEntryParams struct {
+	Source        *string `url:"source"`
+	EntryID       string  `url:"entry_id"`
+	InstalledName *string `url:"installed_name"`
+	Scope         *string `url:"scope"`
+	Profile       *string `url:"profile"`
+	WorkspaceID   *string `url:"workspace_id"`
+}
+
 // GetMarketplaceCatalogEntry Get a catalog entry or an explicitly selected installed extension
 func (c *Client) GetMarketplaceCatalogEntry(ctx context.Context, params GetMarketplaceCatalogEntryParams) (*MarketplaceEntryResponse, error) {
 	path := "/api/marketplace/entries/{entry_id}"
@@ -424,16 +434,6 @@ func (c *Client) GetRole(ctx context.Context, params GetRoleParams) (*RoleStatus
 		path += "?" + query.Encode()
 	}
 	var out RoleStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetRuntimeIdentity Get the bounded runtime identity
-func (c *Client) GetRuntimeIdentity(ctx context.Context) (*RuntimeIdentityPayload, error) {
-	path := "/api/status/identity"
-	var out RuntimeIdentityPayload
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

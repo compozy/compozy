@@ -19,6 +19,7 @@ const (
 	HostAPIMethodSessionsUnarchive        = extensionprotocol.HostAPIMethodSessionsUnarchive
 	HostAPIMethodSessionsStatus           = extensionprotocol.HostAPIMethodSessionsStatus
 	HostAPIMethodSessionsEvents           = extensionprotocol.HostAPIMethodSessionsEvents
+	HostAPIMethodSessionsRead             = extensionprotocol.HostAPIMethodSessionsRead
 	HostAPIMethodSessionsSoulRefresh      = extensionprotocol.HostAPIMethodSessionsSoulRefresh
 	HostAPIMethodSessionsHealthGet        = extensionprotocol.HostAPIMethodSessionsHealthGet
 	HostAPIMethodSessionsStatusGet        = extensionprotocol.HostAPIMethodSessionsStatusGet

@@ -1,7 +1,7 @@
 -- Pre-00190 upgrade fixture seed at schema 00189 (< 190, post-00152).
 -- event_summaries still lives inside compozy.db with no sibling telemetry.db yet,
 -- plus pending 00199 usage_cost_repair_state and active Loop/Task rows so upgrading
--- crosses 00190-00191 (staged telemetry.db relocation) + 00199 + 00237.
+-- crosses 00190-00191 (staged telemetry.db relocation) + 00199 + 00239.
 
 INSERT INTO workspaces (id, root_dir, add_dirs, name, default_agent, created_at, updated_at) VALUES
 	('ws-pre190', '__WS_PRE190_ROOT__', '[]', 'pre190-app', 'coder', '2026-10-20T00:00:00Z', '2026-10-20T00:00:00Z');

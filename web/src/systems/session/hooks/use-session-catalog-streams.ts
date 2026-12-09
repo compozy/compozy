@@ -28,6 +28,7 @@ import {
   createSessionReadReconciler,
 } from "./session-catalog-reconciliation";
 import type {
+  MCPAuthGrantRejectedEventPayload,
   OperatorNotificationEventPayload,
   SessionAttentionEventPayload,
   SessionCatalogEventPayload,
@@ -47,6 +48,8 @@ const AGENT_INSTANCE_UPDATED_EVENT = "agent_instance.updated";
 const SESSION_ATTENTION_CHANGED_EVENT = "session_attention_changed";
 /** Sanitized agent-sent notifications riding the same stream. */
 const OPERATOR_NOTIFICATION_EVENT = "operator_notification";
+/** A provider ended an MCP sign-in: no session, never replayed (the bell keeps it). */
+const MCP_AUTH_GRANT_REJECTED_EVENT = "mcp_auth_grant_rejected";
 /** A side chat of `session_id` was created, changed, closed or deleted (`_dx.md`). */
 const SESSION_SIDE_CHANGED_EVENT = "session_side_changed";
 
@@ -123,6 +126,7 @@ function parseNamedEvent<T extends object>(
 export interface SessionCatalogStreamHandlers {
   onAttentionEdge?: (edge: SessionAttentionEventPayload) => void;
   onOperatorNotification?: (notification: OperatorNotificationEventPayload) => void;
+  onMCPAuthGrantRejected?: (notice: MCPAuthGrantRejectedEventPayload) => void;
 }
 
 /** Trailing window for a parent's cold subagent list re-read. */
@@ -312,6 +316,16 @@ function openSessionCatalogStream(
     markLive();
     handlers.onOperatorNotification?.(payload);
   };
+  const handleMCPAuthGrantRejected: EventListener = event => {
+    const payload = parseNamedEvent<MCPAuthGrantRejectedEventPayload>(event, [
+      "occurrence_id",
+      "title",
+      "at",
+    ]);
+    if (!payload || typeof payload.mcp_auth?.target?.server_name !== "string") return;
+    markLive();
+    handlers.onMCPAuthGrantRejected?.(payload);
+  };
   const handleSideChange: EventListener = event => {
     const payload = parseNamedEvent<SessionSideChangedPayload>(event, [
       "session_id",
@@ -336,6 +350,7 @@ function openSessionCatalogStream(
     [SESSION_CATALOG_CHANGED_EVENT, handleCatalogChange],
     [SESSION_ATTENTION_CHANGED_EVENT, handleAttentionEdge],
     [OPERATOR_NOTIFICATION_EVENT, handleOperatorNotification],
+    [MCP_AUTH_GRANT_REJECTED_EVENT, handleMCPAuthGrantRejected],
     [SESSION_SIDE_CHANGED_EVENT, handleSideChange],
     [AGENT_INSTANCE_UPDATED_EVENT, handleInstanceUpdate],
   ];
@@ -367,6 +382,7 @@ export function useSessionCatalogStreams({
   eventSourceFactory,
   onAttentionEdge,
   onOperatorNotification,
+  onMCPAuthGrantRejected,
 }: UseSessionCatalogStreamsOptions = {}) {
   const queryClient = useQueryClient();
   // Handlers ride a ref so a re-rendering consumer never reopens the stream.
@@ -374,7 +390,7 @@ export function useSessionCatalogStreams({
   // point the live stream at a handler that never reached the screen.
   const handlersRef = useRef<SessionCatalogStreamHandlers>({});
   useEffect(() => {
-    handlersRef.current = { onAttentionEdge, onOperatorNotification };
+    handlersRef.current = { onAttentionEdge, onOperatorNotification, onMCPAuthGrantRejected };
   });
   const canConnect =
     enabled &&
@@ -410,6 +426,7 @@ export function useSessionCatalogStreams({
             onAttentionEdge: edge => handlersRef.current.onAttentionEdge?.(edge),
             onOperatorNotification: notification =>
               handlersRef.current.onOperatorNotification?.(notification),
+            onMCPAuthGrantRejected: notice => handlersRef.current.onMCPAuthGrantRejected?.(notice),
           },
           streamUrl
         );

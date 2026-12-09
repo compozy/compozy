@@ -60,6 +60,7 @@ func registerStatusRoutes(api operatorRouteGroups, handlers *Handlers) {
 	diagnostics := api.group("", remoteproto.ScopeSettings)
 	diagnostics.GET("/doctor", handlers.GetDoctor)
 	privileged := handlers.privilegedMutationGuard()
+	diagnostics.GET("/drain", privileged, handlers.GetDrainStatus)
 	diagnostics.POST("/drain", privileged, handlers.DrainDaemon)
 	diagnostics.POST("/undrain", privileged, handlers.UndrainDaemon)
 }

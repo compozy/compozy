@@ -4,7 +4,8 @@
 // destination never changes. With a project focused, a foreign item focuses its destination first
 // and opens only once that partition's window manager is live. A retired safety-hook row opens
 // Settings → Hooks. A session or operator-notice row jumps through the shared attention jump
-// asking to reuse a Session window (#1927).
+// asking to reuse a Session window (#1927). An ended MCP sign-in opens Settings › MCP servers on
+// its exact server: name, owner and credential scope (#2141).
 // Owning layer: OS navigation hook. No prior suite owned bell row selection.
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +27,11 @@ vi.mock("@/lib/user-feedback", () => ({ notifyUser }));
 
 // Only the Loop request and terminal route builders; neither barrel's hook graph is exercised.
 vi.mock("@/systems/loops", async () => await import("@/systems/loops/lib/loop-request-location"));
+// Only the Settings deep-link builder; the barrel's hook graph is not exercised.
+vi.mock(
+  "@/systems/settings",
+  async () => await import("@/systems/settings/lib/mcp-auth-notice-target")
+);
 vi.mock("@/systems/terminal", () => ({
   terminalAttentionLocation: (terminalId: string) => ({
     pathname: `/terminal/${terminalId}`,
@@ -176,6 +182,48 @@ describe("useMenubarAttentionSelection", () => {
         search: { from_bell: true },
       },
     });
+  });
+
+  it("Should open an ended MCP sign-in on its exact server in Settings", () => {
+    const onOverlayOpenChange = vi.fn();
+    const { result } = renderHook(() => useMenubarAttentionSelection(onOverlayOpenChange));
+
+    act(() =>
+      result.current({
+        kind: "mcp-auth",
+        id: "mcp-occ-1",
+        notificationId: "mcp-occ-1",
+        title: "linear sign-in ended",
+        workspaceId: "ws-beta",
+        workspaceLabel: "Beta",
+        reason: "Sign in again · HTTP 400 invalid_grant",
+        occurredAt: "2026-12-09T12:00:00Z",
+        stale: false,
+        target: {
+          server_name: "linear",
+          owner: "extension:linear",
+          scope: "workspace_profile",
+          scope_id: "ws-beta@pf:work",
+        },
+      })
+    );
+
+    expect(onOverlayOpenChange).toHaveBeenCalledWith("bell", false);
+    expect(userOpen).toHaveBeenCalledExactlyOnceWith({
+      app: "settings",
+      route: {
+        pathname: "/settings/mcp",
+        search: {
+          server: "linear",
+          owner: "extension:linear",
+          scope: "workspace_profile",
+          scope_id: "ws-beta@pf:work",
+          notice: "mcp-occ-1",
+        },
+      },
+    });
+    expect(focusDestination).not.toHaveBeenCalled();
+    expect(jumpToSession).not.toHaveBeenCalled();
   });
 
   it("Should open a terminal input request in place bound to its terminal's scope", () => {

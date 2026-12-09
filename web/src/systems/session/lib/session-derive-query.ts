@@ -1,6 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { fetchSessionDerivePreview } from "../adapters/session-derive-api";
+import { isRemoteComputerId } from "@/lib/computer-scope";
+
+import {
+  fetchSessionDerivePreview,
+  type SessionDerivePreviewParams,
+} from "../adapters/session-derive-api";
 import {
   SESSION_DERIVE_PREVIEW_TIMEOUT_MS,
   sessionDeriveDeadline,
@@ -16,21 +21,25 @@ import { sessionKeys } from "./query-keys";
 export function sessionDerivePreviewOptions(
   workspaceId: string,
   sessionId: string,
-  messageId?: string
+  params: SessionDerivePreviewParams = {}
 ) {
+  const { computerId, messageId, profile } = params;
   return queryOptions({
-    queryKey: sessionKeys.derivePreview(workspaceId, sessionId, messageId),
+    queryKey: sessionKeys
+      .forComputer(computerId)
+      .derivePreview(workspaceId, sessionId, messageId, profile),
     queryFn: ({ signal }) =>
       fetchSessionDerivePreview(
         workspaceId,
         sessionId,
-        { messageId },
+        params,
         sessionDeriveDeadline(SESSION_DERIVE_PREVIEW_TIMEOUT_MS, signal)
       ),
     staleTime: 0,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
-    enabled: workspaceId.trim() !== "" && sessionId.trim() !== "",
+    enabled:
+      sessionId.trim() !== "" && (workspaceId.trim() !== "" || isRemoteComputerId(computerId)),
   });
 }

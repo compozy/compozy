@@ -201,6 +201,7 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 		mcpAuthRenewal:      newMCPAuthRenewalQueue(),
 		toolProjectionEpoch: mcppkg.NewProjectionEpoch(),
 	}
+	state.mcpAuthGeneration.SetGrantRejectionNotifier(state.publishMCPAuthGrantRejected)
 	cleanup := &bootCleanup{}
 	defer cleanup.run(ctx, &err)
 	defer func() {
@@ -238,6 +239,9 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 
 	d.finishServiceRestartBoot(ctx, nil)
 	d.publishBootState(state)
+	if !d.IsDraining() {
+		resumeQueuedInputDispatch(state.sessions)
+	}
 	// The discovery record names ready only once boot has committed; until then it carries the phase
 	// that was current when it was written. A failed rewrite leaves the conservative earlier phase.
 	readyInfo := state.info

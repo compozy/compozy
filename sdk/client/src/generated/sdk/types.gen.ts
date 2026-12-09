@@ -1284,6 +1284,7 @@ export type AttentionNotificationPayload = {
   item_index: number;
   kind: string;
   loop_name?: string;
+  mcp_auth?: MCPAuthNoticePayload | null;
   node_id?: string;
   occurred_at: string;
   redacted: boolean;
@@ -1973,6 +1974,7 @@ export type ContinueSessionRequest = {
   idempotency_key: string;
   message?: string;
   name?: string;
+  replace_source?: boolean;
   route?: number;
   runtime?: PromptRuntimeSelectionPayload | null;
 };
@@ -5716,6 +5718,19 @@ export type LoopsResponse = {
   page: CountedCursorPagePayload;
 };
 
+export type MCPAuthNoticePayload = {
+  http_status: number;
+  oauth_error: string;
+  target: MCPAuthNoticeTarget;
+};
+
+export type MCPAuthNoticeTarget = {
+  owner: string;
+  scope: string;
+  scope_id?: string;
+  server_name: string;
+};
+
 export type MCPAuthSummary = {
   issuer_url?: string;
   method: string;
@@ -8167,6 +8182,7 @@ export type SessionDerivationPayload = {
   kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
   native_fork_error?: string;
   native_state?: string;
+  replace_source?: boolean;
   replay_message_count?: number | null;
   replay_omitted_count?: number | null;
   seed: string;
@@ -8707,6 +8723,7 @@ export type SessionPayload = {
   pull_request: SessionPullRequestPayload | null;
   pull_request_lookup: SessionPullRequestLookupPayload | null;
   queue?: SessionQueueSummaryPayload | null;
+  replaced_by_session_id?: string;
   reply_watches?: Array<ReplyWatchPayload>;
   returned_from_later_at?: string | null;
   runtime: SessionRuntimePayload;
@@ -8728,6 +8745,7 @@ export type SessionPayload = {
     | "shutdown";
   subagent_summary?: SubagentSummaryPayload | null;
   supervision: SupervisionState | null;
+  supports_source_replacement?: boolean;
   transcript_epoch?: number;
   tree_parent_session_id?: string;
   type?: "user" | "system" | "coordinator" | "spawned";
@@ -13152,6 +13170,8 @@ export type WorkspaceConfig = {
 export type WorkspaceDetailPayload = {
   agents?: Array<AgentPayload>;
   profile_hints?: Array<WorkspaceProfileHintPayload>;
+  profile_providers?: Array<SessionProviderOptionPayload> | null;
+  profile_providers_unavailable?: boolean;
   providers?: Array<SessionProviderOptionPayload>;
   sessions?: Array<SessionPayload>;
   skills?: Array<WorkspaceSkillPayload>;
@@ -21716,6 +21736,35 @@ export type GetDoctorResponses = {
 };
 
 export type GetDoctorResponse = GetDoctorResponses[keyof GetDoctorResponses];
+
+export type GetDrainStatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/drain";
+};
+
+export type GetDrainStatusErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Daemon drain controller is unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetDrainStatusError = GetDrainStatusErrors[keyof GetDrainStatusErrors];
+
+export type GetDrainStatusResponses = {
+  /**
+   * OK
+   */
+  200: DrainStatusResponse;
+};
+
+export type GetDrainStatusResponse = GetDrainStatusResponses[keyof GetDrainStatusResponses];
 
 export type DrainDaemonData = {
   body?: never;
@@ -33525,6 +33574,10 @@ export type GetWorkspaceData = {
      */
     registration_only?: boolean;
     /**
+     * Include providers resolved for the selected profile
+     */
+    include_profile_providers?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -38097,6 +38150,10 @@ export type UploadSessionAttachmentErrors = {
    */
   404: ErrorPayload;
   /**
+   * The session has a replacement
+   */
+  409: ErrorPayload;
+  /**
    * Attachment exceeds configured size limit
    */
   413: ErrorPayload;
@@ -38161,6 +38218,10 @@ export type DeleteSessionAttachmentErrors = {
    * Session not found
    */
   404: ErrorPayload;
+  /**
+   * The current conversation uses this session's attachments
+   */
+  409: ErrorPayload;
   /**
    * Internal server error
    */

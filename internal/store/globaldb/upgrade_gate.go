@@ -18,9 +18,9 @@ import (
 
 const (
 	// loopSubstrateMigrationVersion is the global migration version guarded by the copy-then-swap
-	// upgrade gate. Phase 1 checks headVersion >= loopSubstrateMigrationVersion so 00236 stays
-	// unaffected until Phase 3 adds migration 00237.
-	loopSubstrateMigrationVersion int64 = 237
+	// upgrade gate. Phase 1 checks headVersion >= loopSubstrateMigrationVersion so 00238 stays
+	// unaffected until Phase 3 adds migration 00239.
+	loopSubstrateMigrationVersion int64 = 239
 
 	// MigrationStageDatabaseUpgrade names the indeterminate copy-then-swap upgrade stage.
 	MigrationStageDatabaseUpgrade = "database_upgrade"

@@ -10,7 +10,6 @@ import {
   sameDataScope,
   useDataScope,
   useWindowDataWorkspace,
-  windowBindingValue,
 } from "@/systems/workspace";
 
 import { useAttentionJump } from "../../hooks/use-attention-jump";
@@ -76,16 +75,16 @@ export function useSessionWindowOpenSession({
     )
       return;
     if (isRemoteComputerId(target.computerId)) {
-      const remoteRoute = {
-        pathname: `/agents/${encodeURIComponent(target.agentName || "general")}/sessions/${encodeURIComponent(target.sessionId)}`,
-        search: {
-          computer: target.computerId,
-          ...(drawer ? { [SESSION_BOARD_DRAWER_SEARCH_KEY]: SESSION_BOARD_DRAWER_OPEN } : {}),
-          ...(target.workspaceId
-            ? { workspace: windowBindingValue(ownerDataScope(target.workspaceId)) }
-            : {}),
+      const remoteRoute = boundRoute({
+        binding: ownerDataScope(target.workspaceId),
+        route: {
+          pathname: `/agents/${encodeURIComponent(target.agentName || "general")}/sessions/${encodeURIComponent(target.sessionId)}`,
+          search: {
+            computer: target.computerId,
+            ...(drawer ? { [SESSION_BOARD_DRAWER_SEARCH_KEY]: SESSION_BOARD_DRAWER_OPEN } : {}),
+          },
         },
-      };
+      });
       const windowTarget = {
         app: "session" as const,
         instanceKey: sessionWindowInstanceKey(

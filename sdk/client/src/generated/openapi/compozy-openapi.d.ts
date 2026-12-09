@@ -1882,7 +1882,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** Get daemon drain status without changing admission */
+    get: operations["getDrainStatus"];
     put?: never;
     /** Stop admitting new work */
     post: operations["drainDaemon"];
@@ -9513,6 +9514,7 @@ export interface components {
       item_index: number;
       kind: string;
       loop_name?: string;
+      mcp_auth?: components["schemas"]["MCPAuthNoticePayload"] | null;
       node_id?: string;
       /** Format: date-time */
       occurred_at: string;
@@ -10224,6 +10226,7 @@ export interface components {
       idempotency_key: string;
       message?: string;
       name?: string;
+      replace_source?: boolean;
       route?: number;
       runtime?: components["schemas"]["PromptRuntimeSelectionPayload"] | null;
     };
@@ -14100,6 +14103,28 @@ export interface components {
       loops: components["schemas"]["LoopCatalogEntryPayload"][];
       page: components["schemas"]["CountedCursorPagePayload"];
     };
+    MCPAuthGrantRejectedEventPayload: {
+      /** Format: date-time */
+      at: string;
+      body: string;
+      mcp_auth: components["schemas"]["MCPAuthNoticePayload"];
+      occurrence_id: string;
+      profile_id: string;
+      profile_name: string;
+      title: string;
+      workspace_id: string;
+    };
+    MCPAuthNoticePayload: {
+      http_status: number;
+      oauth_error: string;
+      target: components["schemas"]["MCPAuthNoticeTarget"];
+    };
+    MCPAuthNoticeTarget: {
+      owner: string;
+      scope: string;
+      scope_id?: string;
+      server_name: string;
+    };
     MCPAuthSummary: {
       issuer_url?: string;
       method: string;
@@ -16603,6 +16628,7 @@ export interface components {
       kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
       native_fork_error?: string;
       native_state?: string;
+      replace_source?: boolean;
       replay_message_count?: number | null;
       replay_omitted_count?: number | null;
       seed: string;
@@ -17138,6 +17164,7 @@ export interface components {
       pull_request: components["schemas"]["SessionPullRequestPayload"] | null;
       pull_request_lookup: components["schemas"]["SessionPullRequestLookupPayload"] | null;
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
+      replaced_by_session_id?: string;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
       /** Format: date-time */
       returned_from_later_at?: string | null;
@@ -17162,6 +17189,7 @@ export interface components {
         | "shutdown";
       subagent_summary?: components["schemas"]["SubagentSummaryPayload"] | null;
       supervision: components["schemas"]["SupervisionState"] | null;
+      supports_source_replacement?: boolean;
       /** Format: int64 */
       transcript_epoch?: number;
       tree_parent_session_id?: string;
@@ -22322,6 +22350,8 @@ export interface components {
     WorkspaceDetailPayload: {
       agents?: components["schemas"]["AgentPayload"][];
       profile_hints?: components["schemas"]["WorkspaceProfileHintPayload"][];
+      profile_providers?: components["schemas"]["SessionProviderOptionPayload"][] | null;
+      profile_providers_unavailable?: boolean;
       providers?: components["schemas"]["SessionProviderOptionPayload"][];
       sessions?: components["schemas"]["SessionPayload"][];
       skills?: components["schemas"]["WorkspaceSkillPayload"][];
@@ -34320,6 +34350,44 @@ export interface operations {
       };
     };
   };
+  getDrainStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DrainStatusResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Daemon drain controller is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   drainDaemon: {
     parameters: {
       query?: never;
@@ -42158,7 +42226,8 @@ export interface operations {
             | components["schemas"]["SessionCatalogEventPayload"]
             | components["schemas"]["SessionAttentionEventPayload"]
             | components["schemas"]["OperatorNotificationEventPayload"]
-            | components["schemas"]["AgentInstancePayload"];
+            | components["schemas"]["AgentInstancePayload"]
+            | components["schemas"]["MCPAuthGrantRejectedEventPayload"];
         };
       };
       /** @description Internal server error */
@@ -49761,6 +49830,8 @@ export interface operations {
       query?: {
         /** @description Return the workspace registration without related collections */
         registration_only?: boolean;
+        /** @description Include providers resolved for the selected profile */
+        include_profile_providers?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -55506,6 +55577,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description The session has a replacement */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Attachment exceeds configured size limit */
       413: {
         headers: {
@@ -55581,6 +55661,15 @@ export interface operations {
       };
       /** @description Session not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The current conversation uses this session's attachments */
+      409: {
         headers: {
           [name: string]: unknown;
         };

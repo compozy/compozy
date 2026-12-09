@@ -193,3 +193,14 @@ func isSessionArchiveStoppedPreview(d Descriptor, input json.RawMessage) bool {
 	}
 	return json.Unmarshal(input, &call) == nil && call.DryRun
 }
+
+// SessionContinueReplacesSource reports a builtin Continue call that stops its source.
+func SessionContinueReplacesSource(d Descriptor, input json.RawMessage) bool {
+	if d.ID != ToolIDSessionContinue || d.Source.Kind != SourceBuiltin {
+		return false
+	}
+	var args struct {
+		ReplaceSource bool `json:"replace_source"`
+	}
+	return json.Unmarshal(input, &args) == nil && args.ReplaceSource
+}

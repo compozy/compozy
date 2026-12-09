@@ -15,6 +15,9 @@ import (
 const recoveredStopPollInterval = 100 * time.Millisecond
 
 func (m *Manager) recoveredTerminationTarget(meta *store.SessionMeta) (*AgentProcess, terminationTarget) {
+	if unboundRuntimeWithoutProcess(meta) {
+		return nil, terminationTarget{}
+	}
 	proc := NewAgentProcess(AgentProcessOptions{Done: make(chan struct{})})
 	if meta.Liveness != nil {
 		proc.PID = meta.Liveness.SubprocessPID

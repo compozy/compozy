@@ -54,6 +54,7 @@ export type HostAPIMethod =
   | "sessions/inputs/replace"
   | "sessions/list"
   | "sessions/prompt"
+  | "sessions/read"
   | "sessions/runtime/clear"
   | "sessions/runtime/set"
   | "sessions/soul/refresh"
@@ -4193,6 +4194,26 @@ export interface SessionPromptResult {
   canceled_queued_entries?: number;
 }
 
+export interface SessionReadParams {
+  workspace_id?: string;
+  session_id: string;
+}
+
+export interface SessionReadMessage {
+  role: string;
+  text: string;
+}
+
+export interface SessionReadResult {
+  session_id: string;
+  title: string;
+  started_at: ISODateTime;
+  updated_at: ISODateTime;
+  message_count: number;
+  messages: SessionReadMessage[];
+  has_older: boolean;
+}
+
 export interface SessionRuntimeClearParams {
   workspace_id: string;
   session_id: string;
@@ -4496,6 +4517,7 @@ export interface SessionLineagePayload {
 export interface SessionDerivationPayload {
   kind: LineageKind;
   source_session_id: string;
+  replace_source?: boolean;
   seed: string;
   native_state?: string;
   native_fork_error?: string;
@@ -6240,6 +6262,10 @@ export interface HostAPIMethodMap {
   "sessions/events": {
     params: SessionEventsParams;
     result: SessionEvent[];
+  };
+  "sessions/read": {
+    params: SessionReadParams;
+    result: SessionReadResult;
   };
   "sessions/soul/refresh": {
     params: SessionSoulRefreshParams;

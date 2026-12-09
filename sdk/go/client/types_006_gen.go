@@ -70,6 +70,7 @@ type ContinueSessionRequest struct {
 	Name                string                         `json:"name,omitempty"`
 	Message             string                         `json:"message,omitempty"`
 	IdempotencyKey      string                         `json:"idempotency_key"`
+	ReplaceSource       bool                           `json:"replace_source,omitempty"`
 	ExpectedEpoch       *int64                         `json:"expected_epoch,omitzero"`
 	ExpectedGeneration  *int64                         `json:"expected_generation,omitzero"`
 	ExpectedMaxSequence *int64                         `json:"expected_max_sequence,omitzero"`

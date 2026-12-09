@@ -1,7 +1,7 @@
 -- Pre-00152 upgrade fixture seed at schema 00150 (< 152).
 -- Covers home-root workspace registration ('ws-home-legacy' with reserved name 'user'),
 -- profiles whose state lives ONLY in sibling workspace/user-* journals or clientstate.db (IT-052),
--- and legacy Task/Loop/Event/Cost rows crossing 00152 + 00190-00191 + 00199 + 00237.
+-- and legacy Task/Loop/Event/Cost rows crossing 00152 + 00190-00191 + 00199 + 00239.
 
 -- Three extra profiles with ZERO rows in sessions/tasks/loop_runs in compozy.db:
 -- prf_journal_only exists only in workspaces/ws-home-legacy/compozy.db

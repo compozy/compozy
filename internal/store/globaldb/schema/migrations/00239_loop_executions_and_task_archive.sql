@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS loop_substrate_migration_terminal_commands (
 	intent_json TEXT NOT NULL CHECK (json_valid(intent_json))
 );
 
--- Fail closed if 00237 is invoked directly on a non-empty database without Step-3 classification context.
+-- Fail closed if 00239 is invoked directly on a non-empty database without Step-3 classification context.
 CREATE TABLE loop_substrate_migration_guard (
 	ready INTEGER NOT NULL CHECK (ready = 1)
 );

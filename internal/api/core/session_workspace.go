@@ -297,6 +297,7 @@ func statusForSessionConflictError(err error) (int, bool) {
 		errors.Is(err, workspacepkg.ErrWorkspaceNameTaken),
 		errors.Is(err, workspacepkg.ErrWorkspacePathTaken),
 		errors.Is(err, store.ErrSessionSuperseded),
+		sessionWasReplaced(err),
 		errors.Is(err, store.ErrSessionPromptAdmissionInProgress),
 		errors.Is(err, store.ErrDailyBudgetTurnBlocked),
 		errors.Is(err, store.ErrSessionPromptIdempotencyConflict),

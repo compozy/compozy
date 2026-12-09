@@ -2,7 +2,9 @@
 SELECT f.id, f.profile_id, f.workspace_id, f.name, f.position, f.created_at, f.updated_at,
 	(SELECT COUNT(1) FROM session_placements AS p
 		JOIN sessions AS s ON s.id = p.session_id
-		WHERE p.folder_id = f.id AND s.archived_at IS NULL) AS session_count
+		WHERE p.folder_id = f.id AND s.archived_at IS NULL
+			AND NOT EXISTS (SELECT 1 FROM session_replacements AS replacement WHERE replacement.source_session_id = s.id)
+	) AS session_count
 FROM session_folders AS f
 WHERE f.profile_id = sqlc.arg(profile_id) AND f.workspace_id = sqlc.arg(workspace_id)
 ORDER BY f.position ASC, f.created_at ASC, f.id ASC;
@@ -39,6 +41,8 @@ WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id);
 SELECT session_id FROM session_placements
 WHERE profile_id = sqlc.arg(profile_id) AND workspace_id = sqlc.arg(workspace_id)
 	AND folder_id IS sqlc.narg(folder_id)
+	AND NOT EXISTS (SELECT 1 FROM session_replacements AS replacement
+		WHERE replacement.source_session_id = session_placements.session_id)
 ORDER BY position ASC, session_id DESC;
 
 -- name: UpsertSessionPlacement :exec

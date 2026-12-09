@@ -2,6 +2,7 @@
 // Invariant: ledger notifications remain independent of the scoped modal page;
 // exact session/terminal counters come from authoritative projections rather
 // than hydrated history or page lengths, and keep their workspace/profile scope.
+// Each bell item kind maps to the row that names what it opens.
 // Owning layer: OS attention query adapter. Canonical suite: this hook test.
 import { act, renderHook as renderReactHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -556,6 +557,52 @@ describe("useOsAttention", () => {
         notificationId: "failure-occurrence",
         workspaceId: "ws-other",
         reason: "Run failed",
+      }),
+    ]);
+  });
+
+  it("Should show an ended MCP sign-in as an occurrence that names its server target", () => {
+    notificationResponse = {
+      snapshot: "snapshot",
+      total: 1,
+      needs_you: 1,
+      finished: 0,
+      items: [
+        {
+          id: "mcp-occurrence",
+          kind: "mcp-auth-grant-rejected",
+          source_id: "mcp-occurrence",
+          workspace_id: "",
+          workspace_label: "",
+          title: "linear sign-in ended",
+          detail:
+            "The provider ended this sign-in for manual (HTTP 400 invalid_grant). Sign in again.",
+          occurred_at: "2026-12-09T12:00:00Z",
+          item_index: 0,
+          generation: 0,
+          redacted: false,
+          finished: false,
+          mcp_auth: {
+            target: { server_name: "linear", owner: "manual", scope: "user" },
+            http_status: 400,
+            oauth_error: "invalid_grant",
+          },
+        },
+      ],
+    };
+
+    const { result } = renderHook(() => useOsAttention(workspace, "live", false));
+
+    expect(result.current.notificationCount).toBe(1);
+    expect(result.current.sections.finished).toEqual([]);
+    expect(result.current.sections.needsYou).toEqual([
+      expect.objectContaining({
+        kind: "mcp-auth",
+        id: "mcp-occurrence",
+        notificationId: "mcp-occurrence",
+        title: "linear sign-in ended",
+        reason: "Sign in again · HTTP 400 invalid_grant",
+        target: { server_name: "linear", owner: "manual", scope: "user" },
       }),
     ]);
   });

@@ -47,6 +47,7 @@ type sessionContinueFlags struct {
 	route                                          int
 	name, message, idempotencyKey                  string
 	epoch, generation, maxSequence                 int64
+	replaceSource                                  bool
 }
 
 func newSessionContinueCommand(deps commandDeps) *cobra.Command {
@@ -55,7 +56,7 @@ func newSessionContinueCommand(deps commandDeps) *cobra.Command {
 		Use:   "continue <session-id>",
 		Short: "Continue a session with another agent, runtime, or declared route",
 		Long: "Start a new session for another agent with the source conversation carried over as " +
-			"historical context. The source session is never changed. Re-running with the same " +
+			"historical context. Use --replace-source to stop and hide the source. Re-running with the same " +
 			"--idempotency-key and arguments prints the recorded result instead of creating a second session.",
 		Args: exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -90,6 +91,8 @@ func newSessionContinueCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&flags.name, "name", "", "Name of the new session (defaults to the source title)")
 	cmd.Flags().StringVar(&flags.message, "message", "", "First message for the new session")
 	addDeriveFenceFlags(cmd, &flags.epoch, &flags.generation, &flags.maxSequence)
+	const replaceSourceHelp = "Stop and hide the source after the new session takes its place"
+	cmd.Flags().BoolVar(&flags.replaceSource, "replace-source", false, replaceSourceHelp)
 	cmd.Flags().StringVar(&flags.idempotencyKey, "idempotency-key", "", "Stable retry key (generated when omitted)")
 	return cmd
 }
@@ -119,6 +122,7 @@ func buildSessionContinueRequest(cmd *cobra.Command, flags *sessionContinueFlags
 	}
 	request := SessionContinueRequest{
 		AgentName: agent, Route: flags.route, Name: strings.TrimSpace(flags.name), Message: flags.message,
+		ReplaceSource: flags.replaceSource,
 	}
 	if runtimeChanged {
 		runtime, err := sessionContinueRuntime(flags)

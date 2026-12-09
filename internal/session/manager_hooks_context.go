@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -75,20 +76,32 @@ func hookSessionSoulContext(snapshotID string, digest string) *hookspkg.SessionS
 	}
 }
 
-func (s *Session) applyHookSessionContext(payload hookspkg.SessionContext, now time.Time) {
+func (s *Session) applyHookSessionContext(
+	ctx context.Context, payload hookspkg.SessionContext, now time.Time, check func(context.Context, *Info) error,
+) error {
 	if s == nil {
-		return
+		return nil
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Replacement takes this mutex to reserve the source before it writes the edge.
+	if check != nil {
+		if err := check(ctx, s.infoLocked()); err != nil {
+			return err
+		}
+	}
+	if s.replacementReserved || s.replacedBySessionID != "" {
+		return nil
+	}
 	s.Name = strings.TrimSpace(payload.SessionName)
 	s.AgentName = strings.TrimSpace(payload.AgentName)
 	s.Type = normalizeSessionType(Type(strings.TrimSpace(payload.SessionType)))
 	if !now.IsZero() {
 		s.UpdatedAt = now
 	}
+	return nil
 }
 
 func validateImmutableSessionWorkspace(expected, actual hookspkg.SessionContext) error {

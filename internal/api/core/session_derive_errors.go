@@ -143,6 +143,9 @@ func DeriveErrorPayload(err error) contract.SessionDeriveErrorPayload {
 func deriveErrorPayload(payload contract.ErrorPayload, err error) contract.SessionDeriveErrorPayload {
 	if errors.Is(err, session.ErrDeriveSourceBusy) {
 		payload.Retryable = true
+		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); ok {
+			payload.Details = map[string]string{"work": blocked.Work}
+		}
 	}
 	if payload.Code == "" && payload.Diagnostic != nil {
 		payload.Code = strings.TrimSpace(payload.Diagnostic.Code)

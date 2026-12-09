@@ -166,7 +166,7 @@ func buildUpgradeFixtureDirtyPost00152(t *testing.T, homeDir string) upgradeFixt
 // buildUpgradeFixturePre00152 materializes Fixture 3 (schema 00150, < 152) with
 // a home-root workspace registration, sibling workspace and user-* terminal
 // journals, clientstate.db layout profiles, in-core event_summaries, and legacy
-// Loop/Task/Cost rows crossing 00152 + 00190-00191 + 00199 + 00237.
+// Loop/Task/Cost rows crossing 00152 + 00190-00191 + 00199 + 00239.
 func buildUpgradeFixturePre00152(t *testing.T, homeDir string) upgradeFixturePre00152 {
 	t.Helper()
 

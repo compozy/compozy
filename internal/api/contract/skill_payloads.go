@@ -120,12 +120,16 @@ type SkillActionResponse struct {
 
 // WorkspaceDetailPayload is the shared resolved workspace detail response payload.
 type WorkspaceDetailPayload struct {
-	Workspace    WorkspacePayload               `json:"workspace"`
-	Sessions     []SessionPayload               `json:"sessions,omitempty"`
-	Agents       []AgentPayload                 `json:"agents,omitempty"`
-	Skills       []WorkspaceSkillPayload        `json:"skills,omitempty"`
-	Providers    []SessionProviderOptionPayload `json:"providers,omitempty"`
-	ProfileHints []WorkspaceProfileHintPayload  `json:"profile_hints,omitempty"`
+	Workspace WorkspacePayload               `json:"workspace"`
+	Sessions  []SessionPayload               `json:"sessions,omitempty"`
+	Agents    []AgentPayload                 `json:"agents,omitempty"`
+	Skills    []WorkspaceSkillPayload        `json:"skills,omitempty"`
+	Providers []SessionProviderOptionPayload `json:"providers,omitempty"`
+	// ProfileProviders is present when the requested profile provider projection succeeds.
+	ProfileProviders *[]SessionProviderOptionPayload `json:"profile_providers,omitzero"`
+	// ProfileProvidersUnavailable reports a failed opt-in projection.
+	ProfileProvidersUnavailable bool                          `json:"profile_providers_unavailable,omitempty"`
+	ProfileHints                []WorkspaceProfileHintPayload `json:"profile_hints,omitempty"`
 }
 
 // WorkspaceProfileHintPayload reports dormant repository content for an absent profile name.

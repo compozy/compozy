@@ -6,6 +6,7 @@ import {
   MessageCircleQuestionMark,
   PanelsTopLeft,
   TriangleAlert,
+  Unplug,
   type LucideIcon,
 } from "@compozy/ui/icons";
 
@@ -52,6 +53,11 @@ export function LayoutUpgradeMark() {
   return <NonSessionMark icon={PanelsTopLeft} tone={INFO_TONE} />;
 }
 
+/** An ended MCP sign-in went wrong: the server's tools stop until the operator signs in again. */
+export function McpAuthMark() {
+  return <NonSessionMark icon={Unplug} tone="bg-warning-tint text-warning" />;
+}
+
 function RowMark({ row }: { row: OsAttentionRow }) {
   switch (row.kind) {
     case "session":
@@ -81,6 +87,8 @@ function RowMark({ row }: { row: OsAttentionRow }) {
       return <NonSessionMark icon={TriangleAlert} tone="bg-warning-tint text-warning" />;
     case "operator-notice":
       return <NonSessionMark icon={Bell} tone={INFO_TONE} />;
+    case "mcp-auth":
+      return <McpAuthMark />;
   }
 }
 
@@ -123,6 +131,7 @@ function rowReason(row: OsAttentionRow): ReactNode {
     case "operator-notice":
     case "layout-upgrade":
     case "retired-hook":
+    case "mcp-auth":
       return row.reason;
   }
 }
@@ -136,6 +145,7 @@ function rowWorkspace(row: OsAttentionRow): string | null {
     case "operator-notice":
     case "layout-upgrade":
     case "retired-hook":
+    case "mcp-auth":
       return row.workspaceLabel;
     case "loop-node":
       return row.workspaceLabel ?? null;
@@ -151,6 +161,7 @@ function rowIsStale(row: OsAttentionRow): boolean {
     case "operator-notice":
     case "layout-upgrade":
     case "retired-hook":
+    case "mcp-auth":
       return row.stale;
     case "loop-node":
       return false;

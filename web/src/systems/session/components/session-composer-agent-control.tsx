@@ -14,8 +14,8 @@ export interface SessionComposerAgentControlProps {
 
 /** What the next send does once another agent is chosen; the model picker belongs to this session. */
 function SwitchNote({ switching, held = false }: { switching: boolean; held?: boolean }) {
-  let note = "Send continues in a new session";
-  if (switching) note = "Starting the new session…";
+  let note = "Send to switch agents";
+  if (switching) note = "Switching agents…";
   else if (held) note = SESSION_COMPOSER_SWITCH_HELD;
   return (
     <p
@@ -57,16 +57,23 @@ export function SessionComposerAgentControl({
   canPrompt,
 }: SessionComposerAgentControlProps) {
   const triggerId = useId();
+  const remoteError = agentSwitch.remoteError ? (
+    <p className="text-form-hint text-destructive" role="status">
+      {agentSwitch.remoteError}
+    </p>
+  ) : null;
   if (agentSwitch.held) {
     // A request already in flight can't be called back, so Cancel waits for it, as below.
     return (
       <div className="flex min-w-0 items-center gap-1">
         <SwitchNote switching={agentSwitch.isSwitching} held />
         {agentSwitch.isSwitching ? null : <CancelSwitch onCancel={agentSwitch.cancelSwitch} />}
+        {remoteError}
       </div>
     );
   }
-  if (!agentSwitch.offered) return <SessionPromptRuntimeSelector canPrompt={canPrompt} />;
+  if (!agentSwitch.offered && !remoteError)
+    return <SessionPromptRuntimeSelector canPrompt={canPrompt} />;
   return (
     <div className="flex min-w-0 items-center gap-1">
       <AgentCommandSelect
@@ -80,6 +87,7 @@ export function SessionComposerAgentControl({
         value={agentSwitch.agentName}
         variant="composer"
       />
+      {remoteError}
       {agentSwitch.target ? (
         <>
           <SwitchNote switching={agentSwitch.isSwitching} />

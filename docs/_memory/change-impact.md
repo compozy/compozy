@@ -7399,3 +7399,45 @@ Owner: [#2123](https://github.com/compozy/compozy/pull/2123).
 - **Web, docs and QA.** No web change. `RT-extension-verdict-sessions` covers degraded teardown,
   typed codes, user-scope usage, runtime policy, and invocation provenance. The boot reaper retries
   archive only for host-visible verdicts, leaving stopped Loop judge records visible.
+
+## Agent switch on remote computers and in-place source replacement — 2026-12-09
+
+Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#2202](https://github.com/compozy/compozy/issues/2202).
+
+- **HTTP, UDS, CLI and native tools (additive).** `ContinueSessionRequest` accepts optional
+  `replace_source`. `compozy session continue --replace-source` and `compozy__session_continue`
+  input `replace_source` expose it. Omitted or false keeps the previous behavior and receipt
+  fingerprint. A replacement uses stop-class approval and refuses a caller it would stop. Session
+  payloads add the current successor id and `supports_source_replacement`. Workspace detail keeps
+  `providers` and adds opt-in `profile_providers` with an unavailable indicator. New refusals:
+  `session_replaced` with `details.successor_session_id`, and `derive_source_busy` with
+  `details.work`. OpenAPI and the Go and TypeScript SDKs co-ship through `make codegen`.
+- **Storage.** Additive migration `00238_schema.sql` adds `session_replacements`. Deleting the
+  successor removes its edge and restores the predecessor. Existing rows are unchanged (SD-013).
+- **Lifecycle.** A replaced source is frozen, read-only history. Prompts, Clear, Rewind, Goal
+  start and replace, Task Run binding, monitors, reply watches, new children and side chats, Later, recursive
+  delete, attachment writes, lineage edits, pin changes, placement moves, renames, runtime selection,
+  and worktree binding refuse it with the current successor id. Automatic titles and pre-stop hook
+  patches preserve its name. Mark-seen continues to update the operator's read state.
+  Completed prompt receipts preserve their resolved runtime defaults. Exact retries recover the
+  original result after a model change or replacement. A Goal response completes its transcript turn.
+  Its existing children keep their lineage, can resume, and follow the successor as their
+  displayed parent in archive, Later, Pinned and Kanban. A running child under any predecessor
+  blocks another switch. Cleanup retains the structural parent of an archived worker. A dedicated
+  daemon worker retries an unfinished source stop with per-edge backoff (5 s to 5 min).
+  When the request includes a first message, stop eligibility starts after its durable admission.
+  Boot uses the same eligibility rule for each pending stop.
+- **Extensibility and hooks.** Replacement runs the existing stop lifecycle and its hooks. The
+  extension `sessions.list` hides replaced sources. No new hook event or config key.
+- **Workspace, profile and computer isolation.** Remote agent catalog, Continue, provider options,
+  terminal quotes, detail reads and window landing use the source computer and profile. Public
+  lists exclude replaced sources before pagination, totals and facets. Internal inventory keeps
+  them. The remote agent and instance catalogs still require `settings:write` (#2202).
+- **Web, docs, official skill and QA.** The composer picker and "Continue with another agent…"
+  work for remote sessions and replace the source in its window. The child keeps the folder, pin,
+  position and the earlier conversation across replacement, Continue and Fork links. On an older
+  remote daemon, Continue opens the child in the same window and keeps the source in the list.
+  `COPY.md`, the glossary,
+  `sessions/index.mdx`, the CLI reference, `skills/compozy/references/native-tools.md` and
+  `ET-web-session-continue` describe the behavior. This supersedes the 2026-12-05 entry's "source
+  is never mutated" and "remote computers get no picker".

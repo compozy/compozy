@@ -329,6 +329,64 @@ func TestMessagePersistedLineageUsesSessionTypeForActorKind(t *testing.T) {
 	})
 }
 
+func TestPromptMessageHooksAcrossUsage(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep one message open across a usage update", func(t *testing.T) {
+		t.Parallel()
+		var starts, deltas []string
+		var ends []hookspkg.MessageEndPayload
+		dispatcher := &spyHookDispatcher{
+			dispatchMessageStartFn: func(
+				_ context.Context, payload hookspkg.MessageStartPayload,
+			) (hookspkg.MessageStartPayload, error) {
+				starts = append(starts, payload.MessageID)
+				return payload, nil
+			},
+			dispatchMessageDeltaFn: func(
+				_ context.Context, payload hookspkg.MessageDeltaPayload,
+			) (hookspkg.MessageDeltaPayload, error) {
+				deltas = append(deltas, payload.MessageID)
+				return payload, nil
+			},
+			dispatchMessageEndFn: func(
+				_ context.Context, payload hookspkg.MessageEndPayload,
+			) (hookspkg.MessageEndPayload, error) {
+				ends = append(ends, payload)
+				return payload, nil
+			},
+		}
+		h := newHarness(t, WithHookSet(fullHookSet(dispatcher)))
+		cleanupTestManager(t, h.manager)
+		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			events := make(chan acp.AgentEvent, 4)
+			events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "Hello "}
+			events <- acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{OutputTokens: new(int64(1))}}
+			events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "world"}
+			events <- acp.AgentEvent{Type: acp.EventTypeDone}
+			close(events)
+			return events, nil
+		}
+		target := createSession(t, h)
+		stream, err := h.manager.Prompt(t.Context(), target.ID, "Greet the user")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if events := collectEvents(t, stream); countAgentEvents(events, acp.EventTypeUsage) != 1 {
+			t.Fatal("expected the usage update in the prompt stream")
+		}
+
+		if len(starts) != 1 || starts[0] == "" || len(ends) != 1 {
+			t.Fatalf("message lifecycle has %d starts and %d ends, want one of each", len(starts), len(ends))
+		}
+		if !slices.Equal(deltas, []string{starts[0], starts[0]}) {
+			t.Fatalf("message deltas = %q, want two for %q", deltas, starts[0])
+		}
+		if ends[0].MessageID != starts[0] || ends[0].Text != "Hello world" {
+			t.Fatalf("message.end = %q %q, want %q and the complete reply", ends[0].MessageID, ends[0].Text, starts[0])
+		}
+	})
+}
+
 func TestPromptDispatchesTurnAndMessageHooksAtACPBoundaries(t *testing.T) {
 	t.Parallel()
 

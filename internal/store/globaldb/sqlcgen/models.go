@@ -1759,6 +1759,23 @@ type MarketplaceCatalogState struct {
 	Generation      int64          `json:"generation"`
 }
 
+type McpAuthGrantRejection struct {
+	ID                    string         `json:"id"`
+	Scope                 string         `json:"scope"`
+	ScopeID               string         `json:"scope_id"`
+	Owner                 string         `json:"owner"`
+	ServerName            string         `json:"server_name"`
+	DefinitionFingerprint string         `json:"definition_fingerprint"`
+	ProfileID             sql.NullString `json:"profile_id"`
+	WorkspaceID           string         `json:"workspace_id"`
+	Notify                bool           `json:"notify"`
+	FailureClass          string         `json:"failure_class"`
+	HttpStatus            int64          `json:"http_status"`
+	OauthError            string         `json:"oauth_error"`
+	Attempts              int64          `json:"attempts"`
+	OccurredAt            string         `json:"occurred_at"`
+}
+
 type McpAuthToken struct {
 	Scope                 string         `json:"scope"`
 	WorkspaceID           string         `json:"workspace_id"`
@@ -2491,6 +2508,11 @@ type SessionPromptReplyWatch struct {
 	DeliveredAt       sql.NullString `json:"delivered_at"`
 	FollowUpAfter     int64          `json:"follow_up_after"`
 	InterimWait       sql.NullString `json:"interim_wait"`
+}
+
+type SessionReplacement struct {
+	SourceSessionID string `json:"source_session_id"`
+	ChildSessionID  string `json:"child_session_id"`
 }
 
 type SessionSubagent struct {

@@ -75,6 +75,7 @@ type ContinueSessionOpts struct {
 	Message        string
 	IdempotencyKey string
 	Fences         DeriveFences
+	ReplaceSource  bool
 }
 
 // ForkSessionOpts forks a user session with the same agent, runtime, and account; the

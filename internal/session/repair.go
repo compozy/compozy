@@ -153,6 +153,9 @@ func (m *Manager) RepairSession(
 		return result, nil
 	}
 
+	if err := m.refuseReplacedSession(ctx, target, false); err != nil {
+		return result, err
+	}
 	persisted, err := m.persistRepairActions(ctx, recorder, &meta, actions)
 	if err != nil {
 		return result, err

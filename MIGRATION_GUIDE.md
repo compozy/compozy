@@ -33,7 +33,7 @@ window snapshots are recognized permanently at load boundaries without rewriting
 
 ### Automatic copy-then-swap SQLite upgrade
 
-On the first start of a pre-v0.9.0 home (schema below `00237`), the daemon runs the entire upgrade
+On the first start of a pre-v0.9.0 home (schema below `00239`), the daemon runs the entire upgrade
 on an isolated working copy before touching live data:
 
 1. **Exclusive lock and copy.** The daemon locks live `compozy.db` exclusively, verifies free disk
@@ -41,8 +41,8 @@ on an isolated working copy before touching live data:
    unavailable), and copies the database with `VACUUM INTO` into an owner-only working file at
    `<home>/upgrade/compozy.db` (`0700` directory, `0600` file). Homes below schema `00191` also
    stage `<home>/upgrade/compozy.db.telemetry.db` so live telemetry is never modified before commit.
-2. **Convert and verify.** On the copy, the daemon advances to schema `00236`, classifies and
-   baselines Loop vs Task records, applies migration `00237_loop_executions_and_task_archive.sql`,
+2. **Convert and verify.** On the copy, the daemon advances to schema `00238`, classifies and
+   baselines Loop vs Task records, applies migration `00239_loop_executions_and_task_archive.sql`,
    folds the WAL (`wal_checkpoint(TRUNCATE)`), and checks `PRAGMA quick_check`, foreign keys,
    copied plus quarantined row counts, and per-Loop token totals.
 3. **Backup and atomic swap.** Once verification passes, the daemon full-syncs the copy, saves the
@@ -100,7 +100,7 @@ rollback.
 
 ### Archived Task tables and `compozy tasks-archive export`
 
-Migration `00237` renames all 17 Task-family tables with an `archived_` prefix and drops their
+Migration `00239` renames all 17 Task-family tables with an `archived_` prefix and drops their
 terminal-command guards and profile triggers (`tasks`, `task_events`, `task_blocks`,
 `task_block_recurrences`, `task_dependencies`, `task_designation_rollups`, `task_triage_state`,
 `task_execution_profiles`, `task_profile_agents`, `task_profile_capabilities`, `task_runs`,
