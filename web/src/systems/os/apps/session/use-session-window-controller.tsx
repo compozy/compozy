@@ -29,6 +29,7 @@ import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { findComputerById, useComputers } from "@/systems/computers";
 import { alwaysOnMainInstance, useAgentInstancesState } from "@/systems/agent";
+import { useSessionPanelToggleShortcut } from "@/systems/session-panels/right-region";
 import type { WorktreePayload } from "@/systems/workspace";
 
 function toInspectorUsage(
@@ -114,6 +115,8 @@ function alwaysOnClassificationKnown(
   return read.readProfiles.includes(profile) && !read.unreadProfiles.includes(profile);
 }
 
+const NO_PANELS: readonly string[] = [];
+
 /** Coordinates session window reads and projects query state into inspector view models. */
 export function useSessionWindowController(input: {
   windowId: string;
@@ -128,6 +131,10 @@ export function useSessionWindowController(input: {
   onOpenOriginSource?: (sessionId: string) => void;
   /** The side chats head toggle, owned by the window's side chat host. */
   sideChatsControl?: React.ReactNode;
+  /** The extension panel toggles, after Side chats; owned by the panel host. */
+  panelsControl?: React.ReactNode;
+  /** The extension panels active on the session, in display order (`session.panel.toggle`). */
+  activePanelIds?: readonly string[];
 }) {
   const {
     windowId,
@@ -140,6 +147,8 @@ export function useSessionWindowController(input: {
     origin,
     onOpenOriginSource,
     sideChatsControl,
+    panelsControl,
+    activePanelIds = NO_PANELS,
   } = input;
   const promptRuntime = useSessionPromptRuntimeContext();
   const promptRuntimeSnapshot = useSelector(
@@ -154,6 +163,7 @@ export function useSessionWindowController(input: {
   });
   const inspector = useSessionInspectorState(sessionId);
   const review = useSessionReviewPanelState(sessionId);
+  useSessionPanelToggleShortcut({ windowId, sessionId, activePanelIds });
   const usageEnabled = liveDataEnabled || inspector.open;
   const sessionContext = useSessionContext(sessionId, workspaceId, session.state, {
     enabled: usageEnabled,
@@ -237,6 +247,7 @@ export function useSessionWindowController(input: {
     reviewOpen: review.open,
     onReviewToggle: review.toggle,
     sideChatsControl,
+    panelsControl,
     sidebarOpen: sidebar.open,
     onSidebarToggle: sidebar.toggle,
     transportChip: <SessionTransportChip windowLive={liveDataEnabled} />,

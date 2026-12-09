@@ -165,7 +165,7 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 
 import { SessionWindowContent } from "../session-window-content";
 import { sessionInspectorFocusStore } from "@/systems/session/hooks/use-session-inspector-focus";
-import { sessionInspectorStore } from "@/systems/session/hooks/use-session-inspector-state";
+import { sessionRightRegion, sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
 const deadSession: SessionPayload = {
@@ -483,7 +483,7 @@ describe("SessionWindowContent", () => {
   it("Should open and close the Context rail from the composer's context control (#1487)", async () => {
     const session = { ...quietSession, id: "sess-context-toggle" } satisfies SessionPayload;
     // The per-session preference is a module store: start closed even on a retried attempt.
-    sessionInspectorStore.trigger.inspectorClosed({ sessionId: session.id });
+    sessionRightRegionStore.trigger.closed({ sessionId: session.id });
     render(renderContent(session));
 
     const control = await screen.findByTestId("composer-context-button");
@@ -497,6 +497,32 @@ describe("SessionWindowContent", () => {
     fireEvent.click(control);
     await waitFor(() => expect(control).toHaveAttribute("aria-pressed", "false"));
     expect(screen.queryByTestId("session-context-rail")).toBeNull();
+  });
+
+  // UT-041 (US-019.EC-3). Invariant: Escape closes the extension panel only while focus is inside
+  // it; Escape in the session pane (the composer) leaves the panel open.
+  it("Should close the extension panel on Escape only when focus is inside it", async () => {
+    const session = { ...quietSession, id: "sess-panel-escape" } satisfies SessionPayload;
+    sessionRightRegionStore.trigger.opened({
+      sessionId: session.id,
+      kind: "extension",
+      panel: "ext.swarm.swarm",
+    });
+    render(renderContent(session));
+
+    const slot = await screen.findByTestId("session-extension-panel-slot");
+    expect(slot).toHaveAttribute("data-panel", "ext.swarm.swarm");
+
+    fireEvent.keyDown(await screen.findByTestId("composer-context-button"), { key: "Escape" });
+    expect(sessionRightRegion(session.id).kind).toBe("extension");
+    expect(screen.getByTestId("session-extension-panel-slot")).toBeInTheDocument();
+
+    fireEvent.keyDown(slot, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("session-extension-panel-slot")).toBeNull());
+    expect(sessionRightRegion(session.id)).toMatchObject({
+      kind: "none",
+      panel: "ext.swarm.swarm",
+    });
   });
 
   it("Should restart a dead session as a recovery child in its workspace and select it", async () => {

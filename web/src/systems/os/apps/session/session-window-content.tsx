@@ -9,12 +9,11 @@ import {
   subagentNavigationTarget,
   type SessionInspectorProps,
 } from "@/systems/session";
-import { use, useRef } from "react";
+import { useRef } from "react";
 
-import { ThreadContentRail } from "@/components/assistant-ui/session-thread-content-rail";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import { SESSION_THREAD_CONTENT_INSET_DEFAULT } from "@/components/assistant-ui/session-thread-content-rail-constants";
 import { SessionThread } from "./session-thread-lazy";
+import { SessionRemoteComposerBanner, SessionWindowNotice } from "./session-window-notices";
 import { SessionWindowRightRegion } from "./session-window-right-panel";
 import { SessionPullRequestExitSurface } from "./session-pull-request-exit-surface";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
@@ -25,11 +24,6 @@ import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-deri
 import { useSessionWindowReplacements } from "./hooks/use-session-window-replacements";
 import { useSessionWindowWorktreeDialogs } from "./hooks/use-session-window-worktree-dialogs";
 import type { useSessionWindowDerive } from "./use-session-window-derive";
-import { useQueryClient } from "@tanstack/react-query";
-import { OsShellContext } from "../../contexts/os-shell-context";
-import { computerRegistryKeys } from "@/systems/computers";
-import { RemoteEntitlementPausedBanner } from "@/systems/session/components/remote-entitlement-paused-banner";
-import { RemoteOfflineComposerBanner } from "@/systems/session/components/remote-offline-composer-banner";
 import { sessionPromptCapability } from "@/systems/session/lib/session-prompt-capability";
 import { requestSessionInspectorSection } from "@/systems/session/hooks/use-session-inspector-focus";
 import {
@@ -42,14 +36,8 @@ import {
   SessionLinkDialogHost,
   SessionOriginContext,
   SessionReportSendContext,
-  SessionResumeFailure,
-  SessionRuntimeRecoveryNotice,
-  SessionStopAttentionNotice,
   SupersededNotice,
-  hasUnrecoverableRuntime,
 } from "@/systems/session";
-
-type SessionWindowControls = ReturnType<typeof useSessionWindowController>["controls"];
 
 /** Drill-in from a subagent row (S1 rule): this window, or a new one with ⌘/Ctrl. */
 function subagentOpener(
@@ -61,78 +49,6 @@ function subagentOpener(
     const target = subagentNavigationTarget(subagent, workspaceId, computerId);
     if (target) openSession(target, options);
   };
-}
-
-/**
- * The one session-level notice above the transcript, on the transcript's inset
- * rail so it aligns with the messages below instead of running edge to edge.
- * Precedence: a recovering runtime, then an unverified stop, then an attach
- * failure, then a runtime that can only be forked. A turn that went quiet is
- * not a session-level notice: the working status line under the transcript
- * says so, and the composer and topbar Stop stay the action.
- */
-type SessionWindowNoticeProps = {
-  agentName: string;
-  controls: SessionWindowControls;
-  isForking: boolean;
-  onFork: () => void;
-  session: SessionPayload;
-  sessionId: string;
-};
-
-function SessionWindowNotice(props: SessionWindowNoticeProps) {
-  return (
-    <ThreadContentRail
-      data-testid="session-window-notice-rail"
-      inset={SESSION_THREAD_CONTENT_INSET_DEFAULT}
-    >
-      <SessionWindowNoticeContent {...props} />
-    </ThreadContentRail>
-  );
-}
-
-function SessionWindowNoticeContent({
-  agentName,
-  controls,
-  isForking,
-  onFork,
-  session,
-  sessionId,
-}: SessionWindowNoticeProps) {
-  if (session.runtime.status === "recovering") {
-    return (
-      <SessionRuntimeRecoveryNotice
-        attempt={session.runtime.recovery?.attempt}
-        maxAttempts={session.runtime.recovery?.max_attempts}
-        reason={session.runtime.recovery?.reason}
-      />
-    );
-  }
-  if (controls.stopAttention !== null) {
-    return (
-      <SessionStopAttentionNotice
-        isRetrying={controls.isStopRetrying}
-        onRetry={controls.canRetryStop ? () => controls.handleStop() : undefined}
-      />
-    );
-  }
-  if (hasUnrecoverableRuntime(session)) {
-    return (
-      <SessionResumeFailure
-        agentName={agentName}
-        isRetrying={isForking}
-        message="This session can't continue. Start a new session to keep working — the history stays here."
-        missingProvider={null}
-        onDismiss={() => undefined}
-        onRetry={onFork}
-        retryLabel="Restart in a new session"
-        sessionId={sessionId}
-        showDismiss={false}
-        title="Session ended"
-      />
-    );
-  }
-  return null;
 }
 
 type SessionWindowPage = ReturnType<typeof useSessionWindowController>;
@@ -157,46 +73,6 @@ function subagentOriginProps(
           )
       : undefined,
   };
-}
-
-/** Remote offline / Pro-plan pause banner rendered directly below the session composer. */
-function SessionRemoteComposerBanner({
-  offlineComputerName,
-  entitlementPausedComputerName,
-}: {
-  offlineComputerName: string | null;
-  entitlementPausedComputerName: string | null;
-}) {
-  const shell = use(OsShellContext);
-  const queryClient = useQueryClient();
-
-  if (offlineComputerName) {
-    return (
-      <RemoteOfflineComposerBanner
-        computerName={offlineComputerName}
-        onReconnect={() =>
-          void queryClient.invalidateQueries({
-            queryKey: computerRegistryKeys.all,
-          })
-        }
-      />
-    );
-  }
-  if (!entitlementPausedComputerName) return null;
-  return (
-    <RemoteEntitlementPausedBanner
-      computerName={entitlementPausedComputerName}
-      onUpgrade={
-        shell
-          ? () =>
-              void shell.coordinator.userOpen({
-                app: "settings",
-                route: { pathname: "/settings/account", search: {} },
-              })
-          : undefined
-      }
-    />
-  );
 }
 
 /** Compose the active session window and the sidebar-owned single or batch lifecycle dialogs. */

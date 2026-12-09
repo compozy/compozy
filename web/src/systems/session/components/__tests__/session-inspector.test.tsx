@@ -9,6 +9,7 @@ import { SessionContextControl } from "../session-context-control";
 import { SessionContextMeterSection } from "../session-context-meter-section";
 import { deriveSessionContext } from "../../lib/session-context";
 import { useSessionInspectorState } from "../../hooks/use-session-inspector-state";
+import { SESSION_RIGHT_REGION_STORAGE_KEY } from "@/systems/session-panels/right-region";
 import { useSubagentRoster } from "../../hooks/use-subagent-roster";
 import { sessionKeys } from "../../lib/query-keys";
 import { subagentViewFromPayload } from "../../lib/subagent-payload";
@@ -26,6 +27,12 @@ beforeEach(() => {
 });
 
 const ORIGINAL_MATCH_MEDIA = window.matchMedia;
+
+/** The persisted right-region kind of one session (ADR-011). */
+function storedRightRegionKind(sessionId: string): unknown {
+  const stored = JSON.parse(window.localStorage.getItem(SESSION_RIGHT_REGION_STORAGE_KEY) ?? "{}");
+  return stored.context?.bySession?.[sessionId]?.kind;
+}
 
 function installMatchMedia(matches: boolean): void {
   Object.defineProperty(window, "matchMedia", {
@@ -273,17 +280,13 @@ describe("Session context", () => {
       "session-context-turns",
       "session-context-activity",
     ]);
-    expect(window.localStorage.getItem("compozy:session:inspector:v2")).toContain(
-      '"context-journey":true'
-    );
+    expect(storedRightRegionKind("context-journey")).toBe("inspector");
     expect(button).toHaveAttribute("aria-pressed", "true");
 
     await user.keyboard("{Enter}");
     expect(screen.queryByRole("complementary", { name: "Context" })).toBeNull();
     expect(button).toHaveAttribute("aria-pressed", "false");
-    expect(window.localStorage.getItem("compozy:session:inspector:v2")).toContain(
-      '"context-journey":false'
-    );
+    expect(storedRightRegionKind("context-journey")).toBe("none");
   });
 
   it.each([

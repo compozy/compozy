@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-operate-desktop-shell
 expected: The keyboard reference opens from either live binding and immediately shows daemon defaults, overrides, alternates, compact numbered ranges, disables, and locked surface-local controls without duplicate rows.
 entry_points: Help › Keyboard shortcuts; question mark; Command slash
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status: pass
@@ -23,3 +23,8 @@ QA 2026-08-16 Herdr parity: The full Web E2E, daemon settings contract suites, a
 
 QA impact 2026-08-20: aggregate daemon commands and their numbered families now collapse into one
 cheatsheet row. Reset to verify unique rows against the live command catalog.
+
+2026-12-09 swarm S18 impact flag: the Sessions section gains `session.panel.toggle` "Toggle
+session panel" (⌘⌥P, Ctrl+Alt+P off macOS) from the daemon catalog. Retest: the row shows once with
+both chords, and the chord toggles the extension panel of the focused session window only. Reset to
+untested.
