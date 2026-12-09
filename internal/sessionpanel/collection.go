@@ -35,7 +35,7 @@ func applyCollection(
 		return nil, fmt.Errorf("collection.block: expected one block with id %q", collection.Block)
 	}
 	switch target.Type {
-	case "feed":
+	case feedBlockType:
 		err = updateFeed(target, collection)
 	case "list":
 		err = updateList(target, collection)

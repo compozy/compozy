@@ -49,8 +49,16 @@ func TestProviderAbsorption(t *testing.T) {
 			title string
 			want  windowmanager.ShortcutBinding
 		}{
-			{"session.side.toggle", "Toggle side chats", windowmanager.ShortcutBinding{"meta+alt+KeyS", "control+alt+KeyS"}},
-			{"session.panel.toggle", "Toggle session panel", windowmanager.ShortcutBinding{"meta+alt+KeyP", "control+alt+KeyP"}},
+			{
+				"session.side.toggle",
+				"Toggle side chats",
+				windowmanager.ShortcutBinding{"meta+alt+KeyS", "control+alt+KeyS"},
+			},
+			{
+				"session.panel.toggle",
+				"Toggle session panel",
+				windowmanager.ShortcutBinding{"meta+alt+KeyP", "control+alt+KeyP"},
+			},
 		}
 		for _, tc := range cases {
 			index := slices.IndexFunc(

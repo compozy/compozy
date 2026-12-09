@@ -178,6 +178,49 @@ func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (b
 	return id != "", err
 }
 
+func (m *Manager) checkPromptAdmissionGuards(
+	ctx context.Context,
+	target *promptAdmissionTarget,
+	sessionID, sender string,
+	found bool,
+) error {
+	if err := checkPromptStopActor(
+		ctx,
+		State(target.meta.State),
+		target.meta.StopActor,
+		target.meta.PendingStopActor,
+	); err != nil {
+		return err
+	}
+	if !found && sender != "" {
+		if err := m.checkSessionMessageBudget(ctx, sender, sessionID); err != nil {
+			return err
+		}
+	}
+	return m.checkPromptAdmissionTarget(ctx, sessionID, target)
+}
+
+func (m *Manager) preparePromptAdmissionDelivery(
+	ctx context.Context,
+	target *promptAdmissionTarget,
+	request *promptRequest,
+	admission *store.SessionPromptAdmissionRequest,
+	found bool,
+) error {
+	if !found {
+		if err := m.canonicalizeAdmissionPromptAttachments(
+			ctx,
+			target.workspaceID,
+			request.target,
+			request,
+			admission,
+		); err != nil {
+			return err
+		}
+	}
+	return m.validateRuntimeModelAtAdmission(ctx, target.session, *target.runtime, &target.meta)
+}
+
 func (m *Manager) checkPromptAdmissionTarget(ctx context.Context, id string, target *promptAdmissionTarget) error {
 	if err := m.checkPromptAdmissionSuperseded(ctx, id); err != nil {
 		return err

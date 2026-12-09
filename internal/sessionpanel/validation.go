@@ -13,9 +13,11 @@ import (
 
 const ProtocolVersion = 1
 
+const feedBlockType = "feed"
+
 var blockTypes = []string{
 	"header", "tabs", "section", "banner", "split", "metric_grid", "progress", "list",
-	"feed", "timeline", "graph", "media_strip", "compare", "text", "form", "action",
+	feedBlockType, "timeline", "graph", "media_strip", "compare", "text", "form", "action",
 	"menu", "composer", "attention", "empty",
 }
 
@@ -142,7 +144,7 @@ func validateBlockContent(block *extensionprotocol.PanelBlock, path string) erro
 	if len(block.Items) > 200 || len(block.Sessions) > 200 {
 		return fmt.Errorf("%s: window exceeds 200 items or session bindings", path)
 	}
-	if block.Type == "feed" && (block.ID == "" || block.Window == nil) {
+	if block.Type == feedBlockType && (block.ID == "" || block.Window == nil) {
 		return fmt.Errorf("%s: feed requires id and window", path)
 	}
 	if err := validateSpans(block.Spans, path+".spans"); err != nil {

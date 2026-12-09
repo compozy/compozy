@@ -36,7 +36,8 @@ func (m *Manager) SessionPanels(workspaceID string, profile ProfileLens) ([]Sess
 			return nil, err
 		}
 		visible := make(map[string]bool)
-		for _, tool := range tools {
+		for i := range tools {
+			tool := &tools[i]
 			if tool.Profile == "" || tool.Profile == profile.Name {
 				visible[tool.Tool.ID.String()] = tool.Tool.Destructive
 			}

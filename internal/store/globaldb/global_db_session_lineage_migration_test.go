@@ -631,6 +631,9 @@ func TestGlobalDBSessionToolGrantMigration(t *testing.T) {
 		if err != nil || len(rows) != 1 || rows[0].ID != id {
 			t.Fatalf("migrated sessions = %+v, %v; want %s", rows, err, id)
 		}
+		assertTableColumns(t, db.DB(), "session_tool_grants", []string{
+			"id", "session_id", "publisher", "tool_pattern", "source", "receipt_id", "created_at", "revoked_at",
+		})
 		seedHumanSessionToolGrant(t, db, id, now)
 		if grants, err := db.ListSessionToolGrants(ctx, id, false); err != nil || len(grants) != 1 {
 			t.Fatalf("grants before session deletion = %+v, %v", grants, err)

@@ -5224,7 +5224,8 @@ func testCatalogAnnotationRollup(t *testing.T) {
 		target := &Session{
 			ID: fixture.id, AgentName: "coder", Provider: "codex", WorkspaceID: fixture.workspace,
 			ProfileID: store.DefaultProfileID, State: fixture.state, Type: SessionTypeUser,
-			CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+			RuntimeStatus: store.SessionRuntimeReady,
+			CreatedAt:     benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
 		}
 		if fixture.parent != "" {
 			target.Lineage = &store.SessionLineage{

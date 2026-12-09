@@ -112,7 +112,7 @@ func (h *BaseHandlers) sessionPanelScope(c *gin.Context) (sessionpanel.Scope, bo
 	if err != nil {
 		status := statusForWorkspaceScopedResourceError(err)
 		respondSessionPanel(c, 0, nil, &sessionpanel.PanelError{
-			Status: status, Code: "session_not_found", Message: "session not found",
+			Status: status, Code: sessionNotFoundCode, Message: sessionNotFoundMessage,
 		})
 		return sessionpanel.Scope{}, false
 	}
@@ -125,7 +125,7 @@ func (h *BaseHandlers) sessionPanelScope(c *gin.Context) (sessionpanel.Scope, bo
 		(workspace.Resolved.Scope == workspacepkg.ScopeUser && !workspace.AllUserProfiles &&
 			workspace.Resolved.ProfileID != info.ProfileID) {
 		respondSessionPanel(c, 0, nil, &sessionpanel.PanelError{
-			Status: http.StatusNotFound, Code: "session_not_found", Message: "session not found",
+			Status: http.StatusNotFound, Code: sessionNotFoundCode, Message: sessionNotFoundMessage,
 		})
 		return sessionpanel.Scope{}, false
 	}

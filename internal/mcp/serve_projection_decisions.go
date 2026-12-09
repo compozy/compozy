@@ -61,6 +61,12 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 	extensionprotocol.HostAPIMethodAgentsHeartbeatRollback: {Reason: projectionReasonAgentsExcluded},
 	extensionprotocol.HostAPIMethodAgentsHeartbeatStatus:   {Reason: projectionReasonAgentsExcluded},
 	extensionprotocol.HostAPIMethodAgentsHeartbeatWake:     {Reason: projectionReasonAgentsExcluded},
+	extensionprotocol.HostAPIMethodPanelsBadge: {
+		Reason: "badge updates require an extension-owned session panel",
+	},
+	extensionprotocol.HostAPIMethodAssetsRegister: {
+		Reason: "asset registration requires extension-owned data scoped to a workspace and profile",
+	},
 	extensionprotocol.HostAPIMethodViewPatch: {
 		Reason: "method requires an extension-owned view session",
 	},

@@ -78,25 +78,24 @@ type SessionCatalogPageQuery struct {
 	// operator has not prompted, whatever its state.
 	ExcludeAutomation bool
 	SkipTotal         bool
-	// AttentionOnly and Resumable sit with the other flags so the query packs
-	// below the by-value size budget.
-	AttentionOnly   bool
-	Resumable       bool
-	Subagents       string
-	ReadScope       ReadScope
-	WorkspaceIDs    []string
-	WorkspaceID     string
-	WorktreeID      string
-	Folder          string
-	State           string
-	SessionType     string
-	AgentName       string
-	ParentSessionID string
-	RootSessionID   string
+	// SearchTitleAgent selects the visible-title and agent search instead of the default fields.
+	SearchTitleAgent bool
+	AttentionOnly    bool
+	Resumable        bool
+	Subagents        string
+	ReadScope        ReadScope
+	WorkspaceIDs     []string
+	WorkspaceID      string
+	WorktreeID       string
+	Folder           string
+	State            string
+	SessionType      string
+	AgentName        string
+	ParentSessionID  string
+	RootSessionID    string
 	// ExcludeRootSessionID leaves out that session and every session rooted at it.
 	ExcludeRootSessionID string
 	LineageKind          LineageKind
-	SearchFields         string
 	Search               string
 	Badges               []string
 	Archive              SessionArchiveFilter
@@ -129,9 +128,6 @@ func (q SessionCatalogPageQuery) Validate() error {
 	}
 	if q.Folder != "" && (q.WorkspaceID == "" || q.ReadScope.AllProfiles) {
 		return fmt.Errorf("store: session catalog folder requires one workspace and profile")
-	}
-	if q.SearchFields != "" && q.SearchFields != "title_agent" {
-		return fmt.Errorf("store: unsupported session catalog search_fields %q", q.SearchFields)
 	}
 	if q.Limit <= 0 {
 		return fmt.Errorf("store: session catalog page limit must be positive")

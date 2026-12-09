@@ -6120,6 +6120,14 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"failure_seen_at",
 				"pinned_at",
 				"pin_position",
+				"annotation_namespace",
+				"annotation_key",
+				"annotation_kind",
+				"annotation_name",
+				"annotation_fold",
+				"annotation_intent",
+				"stop_actor",
+				"stop_seq",
 			},
 		)
 	})

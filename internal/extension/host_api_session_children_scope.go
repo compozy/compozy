@@ -58,7 +58,11 @@ func annotationConflictRPCError() error {
 func (h *HostAPIHandler) invocationSession(ctx context.Context, id string) (*session.Info, error) {
 	inv, ok := h.activeToolInvocation(ctx, id)
 	if !ok {
-		return nil, childSessionRPCError(HostAPINotFoundCode, "invocation_not_found", "Active tool invocation not found")
+		return nil, childSessionRPCError(
+			HostAPINotFoundCode,
+			"invocation_not_found",
+			"Active tool invocation not found",
+		)
 	}
 	if inv.sessionID == "" {
 		return nil, childSessionRPCError(HostAPIInvalidParamsCode, "parent_required", "The invocation needs a session")
@@ -84,7 +88,10 @@ func requireInvocationWorkspace(ctx context.Context, info *session.Info) error {
 	if err != nil {
 		return err
 	}
-	if key, ok := hostAPIInstanceKeyFromContext(ctx); ok && key.WorkspaceID != "" && key.WorkspaceID != info.WorkspaceID {
+	if key, ok := hostAPIInstanceKeyFromContext(
+		ctx,
+	); ok && key.WorkspaceID != "" &&
+		key.WorkspaceID != info.WorkspaceID {
 		return notFoundRPCError("session", info.ID, session.ErrSessionNotFound)
 	}
 	if bound && info.WorkspaceID != boundID {

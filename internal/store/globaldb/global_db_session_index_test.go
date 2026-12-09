@@ -822,14 +822,14 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			}
 		}
 		query := store.SessionCatalogPageQuery{
-			ReadScope:    store.ReadScope{AllProfiles: true},
-			WorkspaceID:  workspaceID,
-			Archive:      store.SessionArchiveExclude,
-			Sort:         sessionCatalogSortRecent,
-			Limit:        1,
-			SkipTotal:    true,
-			SearchFields: "title_agent",
-			Search:       "New session",
+			ReadScope:        store.ReadScope{AllProfiles: true},
+			WorkspaceID:      workspaceID,
+			Archive:          store.SessionArchiveExclude,
+			Sort:             sessionCatalogSortRecent,
+			Limit:            1,
+			SkipTotal:        true,
+			SearchTitleAgent: true,
+			Search:           "New session",
 		}
 		page, err := globalDB.PageSessions(ctx, query)
 		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID == "session-title" {
@@ -847,7 +847,7 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		if err != nil || len(page.Sessions) != 0 {
 			t.Fatalf("hidden identity search=%#v error=%v", page, err)
 		}
-		query.SearchFields = ""
+		query.SearchTitleAgent = false
 		page, err = globalDB.PageSessions(ctx, query)
 		if err != nil || len(page.Sessions) != 1 {
 			t.Fatalf("legacy identity search=%#v error=%v", page, err)

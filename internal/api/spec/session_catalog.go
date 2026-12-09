@@ -148,8 +148,6 @@ func sessionCatalogListParameters() []ParameterSpec {
 			Description: "Repeatable board column filter: needs_you, working, waiting, in_review, done",
 		},
 		queryParam("badge", "Filter by comma-separated exact session badges", false),
-	}
-	return withProfileScope(append(params,
 		enumQueryParam(
 			"archive",
 			"Archived session visibility",
@@ -173,7 +171,8 @@ func sessionCatalogListParameters() []ParameterSpec {
 		),
 		queryParam("cursor", "Opaque next_cursor from the previous page", false),
 		intQueryParam("limit", "Sessions per page (1-100)"),
-	)...)
+	}
+	return withProfileScope(params...)
 }
 
 func sessionPresenceOperation() OperationSpec {

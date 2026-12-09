@@ -24,6 +24,7 @@ var expectedCompozyReferences = []string{
 	"references/native-tools.md",
 	"references/profiles.md",
 	"references/runtime-operations.md",
+	"references/session-panels.md",
 	"references/skill-authoring.md",
 	"references/tasks-and-orchestration.md",
 	"references/terminal.md",

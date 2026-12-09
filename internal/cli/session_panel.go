@@ -26,7 +26,7 @@ type sessionPanelClient interface {
 func newSessionPanelCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: "panel", Short: "Read extension session panels (experimental)"}
 	cmd.AddCommand(&cobra.Command{
-		Use: "list <session-id>", Short: "List a session's panels", Args: exactOneNonBlankArg(),
+		Use: sessionIDListUsage, Short: "List a session's panels", Args: exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := panelClient(deps)
 			if err != nil {
@@ -41,7 +41,7 @@ func newSessionPanelCommand(deps commandDeps) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, listBundle(value, value.Panels, "Session Panels",
 				[]string{"ID", "TITLE", "EXTENSION", "HEALTHY"}, "panels",
-				[]string{"id", "title", "extension", "healthy"}, row, row))
+				[]string{"id", cliOutputTitleKey, "extension", "healthy"}, row, row))
 		},
 	})
 	cmd.AddCommand(newSessionPanelReadCommand(deps))
@@ -106,7 +106,7 @@ func (c *daemonClient) ReadSessionPanel(
 		return value, err
 	}
 	params := url.Values{
-		"tab": {query.Tab}, "after": {strconv.FormatInt(query.After, 10)}, "limit": {strconv.Itoa(query.Limit)},
+		"tab": {query.Tab}, "after": {strconv.FormatInt(query.After, 10)}, listLimitField: {strconv.Itoa(query.Limit)},
 	}
 	err = c.doJSON(ctx, http.MethodGet, path, params, nil, &value)
 	return value, err

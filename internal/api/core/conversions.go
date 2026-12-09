@@ -23,18 +23,16 @@ func SessionPayloadFromInfo(info *session.Info) contract.SessionPayload {
 }
 
 func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.SessionPayload {
+	if info == nil {
+		return contract.SessionPayload{Scope: workspaceScopeValue}
+	}
 	scope := workspaceScopeValue
-	if info != nil && info.WorkspaceID == "" {
+	if info.WorkspaceID == "" {
 		scope = userScopeValue
 	}
-	payload := contract.SessionPayload{
-		Scope: scope}
-	if info == nil {
-		return payload
-	}
-
 	ref := workref.NewPath(info.WorkspaceID, info.Workspace)
-	payload = contract.SessionPayload{
+	badge := session.BadgeForInfo(info)
+	payload := contract.SessionPayload{
 		SupportsSourceReplacement: true,
 		ReplacedBySessionID:       info.ReplacedBySessionID,
 		EffectiveWorkspaceAccess:  info.EffectiveWorkspaceAccess,
@@ -54,9 +52,9 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 		WorktreeID:                strings.TrimSpace(info.WorktreeID),
 		Type:                      info.Type,
 		State:                     info.State,
-		Badge:                     session.BadgeForInfo(info),
-		BoardColumn:               session.BoardColumnFor(session.BadgeForInfo(info), ""),
-		WaitingOn:                 sessionPayloadWaitingOn(info, session.BadgeForInfo(info)),
+		Badge:                     badge,
+		BoardColumn:               session.BoardColumnFor(badge, ""),
+		WaitingOn:                 sessionPayloadWaitingOn(info, badge),
 		Attachable:                session.AttachableForInfo(info, now),
 		AttachedTo:                strings.TrimSpace(info.AttachedTo),
 		AttachExpiresAt:           cloneTimePtr(info.AttachExpiresAt),
@@ -81,6 +79,7 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 		Lineage:                   contract.SessionLineagePayloadFromStore(info.Lineage),
 		Annotation:                contract.SessionAnnotationPayloadFromStore(info.Annotation),
 		Annotated:                 contract.SessionAnnotatedPayloadFromStore(info.Annotated),
+		Children:                  sessionChildrenPayload(info.Children),
 		CreatedAt:                 info.CreatedAt,
 		UpdatedAt:                 info.UpdatedAt,
 	}
@@ -91,21 +90,24 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 	payload.Derivation = sessionDerivationPayload(info.Derivation)
 	payload.ParentTitle = info.ParentTitle
 	payload.TreeParentSessionID = info.TreeParentSessionID
-	if info.Children != nil {
-		counts := info.Children
-		payload.Children = &contract.SessionChildrenPayload{
-			Total:    counts.Total(),
-			NeedsYou: counts.NeedsYou,
-			Working:  counts.Working,
-			Waiting:  counts.Waiting,
-			InReview: counts.InReview,
-			Done:     counts.Done,
-		}
-	}
 	if info.BoardColumn != "" {
 		payload.BoardColumn = info.BoardColumn
 	}
 	return payload
+}
+
+func sessionChildrenPayload(counts *store.SessionBoardCounts) *contract.SessionChildrenPayload {
+	if counts == nil {
+		return nil
+	}
+	return &contract.SessionChildrenPayload{
+		Total:    counts.Total(),
+		NeedsYou: counts.NeedsYou,
+		Working:  counts.Working,
+		Waiting:  counts.Waiting,
+		InReview: counts.InReview,
+		Done:     counts.Done,
+	}
 }
 
 func populateSessionRuntimePayload(payload *contract.SessionPayload, info *session.Info) {

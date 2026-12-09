@@ -90,18 +90,7 @@ func (m *Manager) submitAdmittedGoalByTarget(
 	if err := m.checkPromptAdmissionTarget(ctx, preparation.request.target, &target); err != nil {
 		return SendPromptResult{}, err
 	}
-	if !found {
-		if err := m.canonicalizeAdmissionPromptAttachments(
-			ctx,
-			target.workspaceID,
-			preparation.request.target,
-			&preparation.request,
-			&admissionReq,
-		); err != nil {
-			return SendPromptResult{}, err
-		}
-	}
-	if err := m.validateRuntimeModelAtAdmission(ctx, target.session, *target.runtime, &target.meta); err != nil {
+	if err := m.preparePromptAdmissionDelivery(ctx, &target, &preparation.request, &admissionReq, found); err != nil {
 		return SendPromptResult{}, err
 	}
 	return m.submitAdmittedGoalPrompt(ctx, target.session, preparation, opts, admissionReq)
@@ -155,35 +144,11 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
 		return *replayed, nil
 	}
-	if err := checkPromptStopActor(
-		ctx,
-		State(target.meta.State),
-		target.meta.StopActor,
-		target.meta.PendingStopActor,
-	); err != nil {
-		return SendPromptResult{}, err
-	}
-	if !found && sender != "" {
-		if err := m.checkSessionMessageBudget(ctx, sender, req.target); err != nil {
-			return SendPromptResult{}, err
-		}
-	}
-	if err := m.checkPromptAdmissionTarget(ctx, preparation.request.target, &target); err != nil {
+	if err := m.checkPromptAdmissionGuards(ctx, &target, preparation.request.target, sender, found); err != nil {
 		return SendPromptResult{}, err
 	}
 
-	if !found {
-		if err := m.canonicalizeAdmissionPromptAttachments(
-			ctx,
-			target.workspaceID,
-			preparation.request.target,
-			&preparation.request,
-			&admissionReq,
-		); err != nil {
-			return SendPromptResult{}, err
-		}
-	}
-	if err := m.validateRuntimeModelAtAdmission(ctx, target.session, *target.runtime, &target.meta); err != nil {
+	if err := m.preparePromptAdmissionDelivery(ctx, &target, &preparation.request, &admissionReq, found); err != nil {
 		return SendPromptResult{}, err
 	}
 	if parked {

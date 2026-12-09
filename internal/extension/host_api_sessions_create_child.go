@@ -140,7 +140,8 @@ func (h *HostAPIHandler) replayChildCreation(
 	if err != nil {
 		return nil, err
 	}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Annotation == nil || row.Annotation.Name != annotation.Name || row.WorkspaceID != workspaceID {
 			continue
 		}

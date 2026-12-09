@@ -33,7 +33,8 @@ func (d *Daemon) configureSessionPanels(state *bootState, views *cmdpalette.Serv
 				return nil, err
 			}
 			result := make([]sessionpanel.Contribution, 0, len(items))
-			for _, item := range items {
+			for i := range items {
+				item := &items[i]
 				result = append(result, sessionpanel.Contribution{
 					Manifest: item.Panel, Extension: item.Extension, Healthy: item.Healthy, Tools: item.Tools,
 				})

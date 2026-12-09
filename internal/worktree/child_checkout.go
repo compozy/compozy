@@ -72,7 +72,12 @@ func (s *Service) CreateOrAdoptChild(
 func (s *Service) createChildUnderLock(
 	ctx context.Context, workspace Workspace, commonDir string, options CreateOptions,
 ) (*Worktree, bool, error) {
-	if _, stderr, err := s.runner.Run(ctx, workspace.Root, "check-ref-format", "refs/heads/"+options.Branch); err != nil {
+	if _, stderr, err := s.runner.Run(
+		ctx,
+		workspace.Root,
+		"check-ref-format",
+		"refs/heads/"+options.Branch,
+	); err != nil {
 		return nil, false, refusal(ErrRefInvalid, diagnostics.RedactAndBound(string(stderr), setupDiagnosticLimit))
 	}
 	item, err := s.prepareCreate(ctx, workspace, options)
@@ -87,9 +92,7 @@ func (s *Service) createChildUnderLock(
 func (s *Service) adoptChildUnderLock(
 	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
 ) (*Worktree, bool, error) {
-	if item.ID != options.ID || item.ProfileID != options.ProfileID || item.Origin != OriginManual ||
-		item.Name != DeriveNames(options.Name).Directory || item.Branch != options.Branch ||
-		item.BaseRef != options.BaseRef || !item.CreatedBranch {
+	if !childCheckoutMatches(item, options) {
 		return nil, false, refusal(ErrNameTaken, "worktree id belongs to a different creation")
 	}
 	if item.State == StateReady {
@@ -127,6 +130,12 @@ func (s *Service) adoptChildUnderLock(
 		}
 		return s.createChildUnderLock(ctx, workspace, commonDir, options)
 	}
+}
+
+func childCheckoutMatches(item Worktree, options CreateOptions) bool {
+	return item.ID == options.ID && item.ProfileID == options.ProfileID && item.Origin == OriginManual &&
+		item.Name == DeriveNames(options.Name).Directory && item.Branch == options.Branch &&
+		item.BaseRef == options.BaseRef && item.CreatedBranch
 }
 
 // UndoChildCreation releases the exact creation that a failed session accept owns.

@@ -328,7 +328,7 @@ func sessionCatalogPageQuery(
 		ParentSessionID:      normalized.ParentSessionID,
 		RootSessionID:        normalized.RootSessionID,
 		ExcludeRootSessionID: normalized.ExcludeRootSessionID,
-		SearchFields:         normalized.SearchFields,
+		SearchTitleAgent:     normalized.SearchFields == sessionCatalogSearchTitleAgent,
 		Search:               normalized.Search,
 		AttentionOnly:        normalized.AttentionOnly,
 		Badges:               badgeStrings(normalized.Badges),

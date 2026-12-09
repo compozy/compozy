@@ -3578,6 +3578,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// #2154 & #2135: daemon status/identity add optional os; settings endpoints and error payloads
 		// add optional revision, expected_revision, and current_revision.
 		addDaemonOSAndSettingsRevisionSchemas(t, baseline, newComponents)
+		addSwarmSessionSchemaFields(t, baseline, oldComponents)
+		assertExtensionAssetDocument(t, doc)
 		assertAlwaysOnHardeningFields(t, current)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {

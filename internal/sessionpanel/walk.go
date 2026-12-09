@@ -2,11 +2,13 @@ package sessionpanel
 
 import extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 
-func walkPanel(tree *extensionprotocol.Panel, visit func(*extensionprotocol.PanelBlock) bool) bool {
+func walkPanel(tree *extensionprotocol.Panel, visit func(*extensionprotocol.PanelBlock) bool) {
 	if tree.Header != nil && !walkBlock(tree.Header, visit) {
-		return false
+		return
 	}
-	return walkTabs(tree.Tabs, visit) && walkBlocks(tree.Blocks, visit)
+	if walkTabs(tree.Tabs, visit) {
+		walkBlocks(tree.Blocks, visit)
+	}
 }
 
 func walkTabs(tabs []extensionprotocol.PanelTab, visit func(*extensionprotocol.PanelBlock) bool) bool {

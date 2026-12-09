@@ -26,7 +26,10 @@ func (d *Daemon) extensionManagerDeps(
 	if reader, ok := any(state.registry).(extensionLoopRunReader); ok {
 		loopRuns = reader
 	}
-	annotations, _ := state.registry.(hostAPISessionAnnotationStore)
+	var annotations hostAPISessionAnnotationStore
+	if store, ok := state.registry.(hostAPISessionAnnotationStore); ok {
+		annotations = store
+	}
 	return extensionManagerDeps{
 		Registry:    extRegistry,
 		HomePaths:   d.homePaths,

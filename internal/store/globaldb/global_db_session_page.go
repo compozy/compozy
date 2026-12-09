@@ -346,29 +346,27 @@ func sessionCatalogPageFilters(
 	where, args = appendSessionArchiveFilter(where, args, query.Archive)
 	where = appendSessionLaterFilter(where, query.Later)
 	where = appendSessionPinnedFilter(where, query.Pinned)
-	where, args, err = appendSessionCatalogExclusion(where, args, "id", query.ExcludeIDs)
-	if err != nil {
-		return nil, nil, err
-	}
-	where, args, err = appendSessionCatalogExclusion(
+	return appendSessionCatalogExclusions(
 		where,
 		args,
-		sessionCatalogSessionTypeColumn,
+		query.ExcludeIDs,
 		query.ExcludeSessionTypes,
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	where, args, err = appendSessionCatalogExclusion(
-		where,
-		args,
-		sessionCatalogSpawnRoleColumn,
 		query.ExcludeSpawnRoles,
 	)
+}
+
+func appendSessionCatalogExclusions(
+	where []string, args []any, ids, types, roles []string,
+) ([]string, []any, error) {
+	where, args, err := appendSessionCatalogExclusion(where, args, "id", ids)
 	if err != nil {
 		return nil, nil, err
 	}
-	return where, args, nil
+	where, args, err = appendSessionCatalogExclusion(where, args, sessionCatalogSessionTypeColumn, types)
+	if err != nil {
+		return nil, nil, err
+	}
+	return appendSessionCatalogExclusion(where, args, sessionCatalogSpawnRoleColumn, roles)
 }
 
 func appendSessionArchiveFilter(

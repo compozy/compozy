@@ -33,8 +33,9 @@ func (s *Service) applyViewControlEventLocked(session *viewSession, control stri
 	case ViewEventResync:
 		session.resyncGeneration = event.Generation
 	case ViewEventVisibility:
-		visible := event.Args[0].(bool)
-		s.setViewVisibilityLocked(session, visible)
+		if visible, ok := event.Args[0].(bool); ok {
+			s.setViewVisibilityLocked(session, visible)
+		}
 	}
 }
 

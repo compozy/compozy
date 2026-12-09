@@ -54,7 +54,6 @@ func udsCoreHandlerConfig(cfg *handlerConfig) *core.BaseHandlerConfig {
 		ApprovalGrants:               cfg.approvalGrants,
 		ApprovalCoordinator:          cfg.approvalCoordinator,
 		CmdPalette:                   cfg.cmdPalette,
-		SessionPanels:                cfg.sessionPanels,
 		Clarify:                      cfg.clarify,
 		Settings:                     cfg.settings,
 		SettingsRestart:              cfg.settingsRestart,
@@ -107,6 +106,7 @@ func udsCoreHandlerConfig(cfg *handlerConfig) *core.BaseHandlerConfig {
 
 func withHandlerServices(cfg *handlerConfig, base *core.BaseHandlerConfig) *core.BaseHandlerConfig {
 	base.SessionChanges = cfg.sessionChanges
+	base.SessionPanels = cfg.sessionPanels
 	base.TelemetryStatus = cfg.telemetryStatus
 	base.Ingress = cfg.ingress
 	base.MigrationNotices = cfg.migrationNotices

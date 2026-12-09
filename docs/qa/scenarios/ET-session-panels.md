@@ -18,8 +18,9 @@ can use to exercise unavailable bound rows.
 
 ## Walk
 
-1. Set an attention badge through `panels/badge`. List panels from HTTP, UDS, the
-   CLI and the native tool. Verify the badge, health and owning extension.
+1. Confirm that the extension's `panels/badge` permission appears under Panels in consent.
+   Set an attention badge through `panels/badge`. List panels from HTTP, UDS, the CLI
+   and the native tool. Verify the badge, health and owning extension.
    Check that unannotated sessions and inactive contributions yield empty lists.
 2. Read the panel with `tab`, `after` and `limit`. Compare the first and next
    collection windows and their text rendering. Check that the daemon fills

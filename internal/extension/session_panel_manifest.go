@@ -29,8 +29,9 @@ func validateManifestSessionPanels(manifest *Manifest) error {
 		return err
 	}
 	byID := make(map[string]toolspkg.Tool, len(tools))
-	for _, tool := range tools {
-		byID[tool.Tool.ID.String()] = tool.Tool
+	for i := range tools {
+		tool := &tools[i].Tool
+		byID[tool.ID.String()] = *tool
 	}
 	seen := make(map[string]struct{})
 	for i, panel := range manifest.Resources.SessionPanels {

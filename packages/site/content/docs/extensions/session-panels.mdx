@@ -139,6 +139,8 @@ inside an event callback so the host can correlate it with the triggering event.
 - Declare the `view/patch` permission for live updates. The host validates frames before delivery.
   Keep each frame within 256 KiB and each feed or list window within 200 items. A panel can have
   up to 1,500 blocks and eight tabs. A view session accepts up to ten frames per second.
+- Declare `panels/badge` in `permissions.requires` to update your extension's panel badge. The
+  permission appears under Panels in extension consent.
 
 A panel action identifies a tool owned by the extension. Bind the input in the tree and declare
 which values a form or composer may add. CompozyOS handles confirmation and invokes a tool against

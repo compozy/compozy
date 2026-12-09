@@ -31,16 +31,7 @@ func (d *Daemon) bootCmdPalette(
 	if err != nil {
 		return fmt.Errorf("daemon: build core command palette provider: %w", err)
 	}
-	extensionProvider := &extensionCmdPaletteProvider{
-		runtime: state.currentExtensionRuntime,
-		tools:   state.toolRegistry,
-		patches: newViewPatchHub(),
-	}
-	state.viewPatches = extensionProvider
-	cleanup.add(func(context.Context) error {
-		extensionProvider.CloseViewPatches()
-		return nil
-	})
+	extensionProvider := bootExtensionCmdPaletteProvider(state, cleanup)
 	executor := &cmdPaletteActionExecutor{
 		tools: state.toolRegistry, approvalTokens: state.toolApprovals,
 		windowManagers: state.windowManagers, approvalTTL: state.cfg.Tools.Policy.ApprovalTimeout(),
@@ -93,4 +84,18 @@ func (d *Daemon) bootCmdPalette(
 	d.configureSessionPanels(state, registry)
 	state.deps.ApprovalCoordinator = coordinator
 	return nil
+}
+
+func bootExtensionCmdPaletteProvider(state *bootState, cleanup *bootCleanup) *extensionCmdPaletteProvider {
+	provider := &extensionCmdPaletteProvider{
+		runtime: state.currentExtensionRuntime,
+		tools:   state.toolRegistry,
+		patches: newViewPatchHub(),
+	}
+	state.viewPatches = provider
+	cleanup.add(func(context.Context) error {
+		provider.CloseViewPatches()
+		return nil
+	})
+	return provider
 }

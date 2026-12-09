@@ -18,7 +18,7 @@ func sessionPanelDescriptors() []toolspkg.Descriptor {
 		false,
 		false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{"session", "panel"},
+		[]string{descriptorKeywordSession, "panel"},
 		[]string{"session panels"},
 	)
 	list.OutputSchema = json.RawMessage(`{"type":"object","required":["panels"],"properties":{
@@ -33,7 +33,7 @@ func sessionPanelDescriptors() []toolspkg.Descriptor {
 			"limit":{"type":"integer","minimum":1,"maximum":200}
 		},"additionalProperties":false}`,
 		toolspkg.RiskRead, true, false, false, []toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{"session", "panel"}, []string{"read session panel"},
+		[]string{descriptorKeywordSession, "panel"}, []string{"read session panel"},
 	)
 	read.SetMaxResultBytes(256 << 10)
 	read.OutputSchema = json.RawMessage(

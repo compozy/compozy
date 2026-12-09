@@ -21,7 +21,7 @@ type sessionToolGrantClient interface {
 func newSessionToolGrantCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: "tool-grant", Short: "Manage a session's tool grants"}
 	cmd.AddCommand(&cobra.Command{
-		Use: "list <session-id>", Short: "List active and revoked tool grants", Args: exactOneNonBlankArg(),
+		Use: sessionIDListUsage, Short: "List active and revoked tool grants", Args: exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := sessionToolGrantClientFromDeps(deps)
 			if err != nil {

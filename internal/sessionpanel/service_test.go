@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -53,7 +54,8 @@ func TestPanelTreeValidation(t *testing.T) {
 		t.Parallel()
 		var tree protocol.Panel
 		err := json.Unmarshal([]byte(`{"blocks":[{"type":"feed","items":"invalid"}]}`), &tree)
-		if err == nil || !strings.Contains(err.Error(), "blocks.items") {
+		typeErr, ok := errors.AsType[*json.UnmarshalTypeError](err)
+		if !ok || typeErr.Field != "blocks.0.items" || typeErr.Type != reflect.TypeFor[[]protocol.PanelItem]() {
 			t.Fatalf("decode error = %v", err)
 		}
 	})

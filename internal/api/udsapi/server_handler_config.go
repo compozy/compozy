@@ -3,6 +3,7 @@ package udsapi
 func (s *Server) handlerConfig() *handlerConfig {
 	config := s.handlerDependencies()
 	config.sessionChanges = s.sessionChanges
+	config.sessionPanels = s.sessionPanels
 	config.telemetryStatus = s.telemetryStatus
 	config.ingress = s.ingress
 	config.migrationNotices = s.migrationNotices
@@ -40,7 +41,6 @@ func (s *Server) handlerDependencies() *handlerConfig {
 		approvalGrants:        s.approvalGrants,
 		approvalCoordinator:   s.approvalCoordinator,
 		cmdPalette:            s.cmdPalette,
-		sessionPanels:         s.sessionPanels,
 		clarify:               s.clarify,
 		settings:              s.settings,
 		settingsRestart:       s.settingsRestart,

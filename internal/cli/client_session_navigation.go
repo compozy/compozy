@@ -27,7 +27,7 @@ func (c *daemonClient) SearchSessionTranscript(
 	if err != nil {
 		return result, err
 	}
-	values := url.Values{"q": {query.Query}, "limit": {strconv.Itoa(query.Limit)}}
+	values := url.Values{"q": {query.Query}, listLimitField: {strconv.Itoa(query.Limit)}}
 	err = c.doJSON(ctx, http.MethodGet, path, values, nil, &result)
 	return result, err
 }
