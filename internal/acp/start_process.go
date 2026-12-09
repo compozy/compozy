@@ -166,42 +166,43 @@ func (d *Driver) newAgentProcess(
 		modeProvider = normalized.ProviderConfig.RuntimeProviderName(normalized.ProviderName)
 	}
 	return &AgentProcess{
-		logger:                 d.logger,
-		discardedProbe:         newAgyProbeFiles(normalized),
-		caps:                   Caps{SteerCapability: steerCapabilityForStart(normalized)},
-		PID:                    handle.PID(),
-		AgentName:              normalized.AgentName,
-		providerName:           normalized.ProviderName,
-		reviewerMode:           reviewerMode,
-		modeProviderName:       modeProvider,
-		permissionDenials:      denials,
-		providerAuthMode:       providerAuthMode,
-		Command:                command,
-		Args:                   append([]string(nil), args...),
-		Cwd:                    normalized.Cwd,
-		StartedAt:              timeNowUTC(),
-		KernelToken:            procutil.CreationProcessToken(handle.PID()),
-		handle:                 handle,
-		toolHost:               toolHost,
-		toolGateway:            normalized.ToolGateway,
-		processCtx:             procCtx,
-		cancelProcess:          cancelProcess,
-		permissions:            policy,
-		terminalCore:           d.terminals,
-		terminalScope:          terminalScope,
-		done:                   make(chan struct{}),
-		pendingPermissions:     make(map[string]*pendingPermission),
-		permissionTimeout:      d.permissionWait,
-		permissionWaitResolver: d.permissionWaitResolver,
-		permissionEventHandler: normalized.PermissionEventHandler,
-		elicitationAsker:       startElicitationAsker(normalized),
-		compozySessionID:       normalized.CompozySessionID,
-		controlTimeout:         d.controlTimeout,
-		systemPrompt:           normalized.SystemPrompt,
-		startupManifest:        CloneStartupManifest(normalized.StartupManifest),
-		systemPromptDelivery:   normalized.SystemPromptDelivery,
-		promptCacheControl:     promptCacheControlForStartOpts(normalized),
-		executionPolicy:        normalized.ExecutionPolicyValue(),
+		logger:                   d.logger,
+		discardedProbe:           newAgyProbeFiles(normalized),
+		caps:                     Caps{SteerCapability: steerCapabilityForStart(normalized)},
+		PID:                      handle.PID(),
+		AgentName:                normalized.AgentName,
+		providerName:             normalized.ProviderName,
+		reviewerMode:             reviewerMode,
+		modeProviderName:         modeProvider,
+		permissionDenials:        denials,
+		providerAuthMode:         providerAuthMode,
+		Command:                  command,
+		Args:                     append([]string(nil), args...),
+		Cwd:                      normalized.Cwd,
+		StartedAt:                timeNowUTC(),
+		KernelToken:              procutil.CreationProcessToken(handle.PID()),
+		handle:                   handle,
+		toolHost:                 toolHost,
+		toolGateway:              normalized.ToolGateway,
+		processCtx:               procCtx,
+		cancelProcess:            cancelProcess,
+		permissions:              policy,
+		terminalCore:             d.terminals,
+		terminalScope:            terminalScope,
+		done:                     make(chan struct{}),
+		pendingPermissions:       make(map[string]*pendingPermission),
+		permissionTimeout:        d.permissionWait,
+		permissionWaitResolver:   d.permissionWaitResolver,
+		permissionEventHandler:   normalized.PermissionEventHandler,
+		elicitationAsker:         startElicitationAsker(normalized),
+		asyncElicitationResolved: startAsyncElicitationResolved(normalized),
+		compozySessionID:         normalized.CompozySessionID,
+		controlTimeout:           d.controlTimeout,
+		systemPrompt:             normalized.SystemPrompt,
+		startupManifest:          CloneStartupManifest(normalized.StartupManifest),
+		systemPromptDelivery:     normalized.SystemPromptDelivery,
+		promptCacheControl:       promptCacheControlForStartOpts(normalized),
+		executionPolicy:          normalized.ExecutionPolicyValue(),
 	}
 }
 
@@ -212,6 +213,15 @@ func startElicitationAsker(opts StartOpts) ElicitationAsker {
 		return nil
 	}
 	return opts.PermissionPolicy.ElicitationAsker
+}
+
+// startAsyncElicitationResolved reads the optional resume-turn hook that rides
+// with the approval policy bound to this launch.
+func startAsyncElicitationResolved(opts StartOpts) func(context.Context, *AgentProcess) error {
+	if opts.PermissionPolicy == nil {
+		return nil
+	}
+	return opts.PermissionPolicy.AsyncElicitationResolved
 }
 
 func (d *Driver) registerAgentProcess(ctx context.Context, process *AgentProcess) error {

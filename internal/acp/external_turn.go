@@ -1,0 +1,82 @@
+package acp
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	"go.opentelemetry.io/otel/trace"
+)
+
+// externalTurnEventBuffer sizes the event channel for a provider-started turn
+// that Compozy attaches to without sending a session/prompt. The session pump
+// consumes the channel continuously; the ingest gate carries the larger
+// backlog, so the default prompt buffer is sufficient.
+const externalTurnEventBuffer = defaultPromptBufSize
+
+// BeginExternalTurn publishes an active prompt sink for a turn the provider
+// starts on the bound ACP session on its own. Today this is the Codex async
+// clarify reply: after the operator answers a request_user_input_async card,
+// codex-acp steers a new Codex turn inside its app-server from the elicitation
+// response instead of continuing the original prompt turn.
+//
+// It mirrors Driver.Prompt's sink lifecycle (beginPromptForRun plus the ingest
+// forwarder) but never sends a session/prompt request — the resumed turn is
+// already running adapter-side. Without this sink, emitPromptEvent drops the
+// resumed turn's session/update events (so they never reach the transcript)
+// and the hosted MCP bind has no run identity for its terminal tools.
+//
+// The returned channel carries translated AgentEvents exactly like a Prompt
+// turn's channel. The caller owns consumption and must invoke the returned
+// finish once the terminal event has been processed (or on abandonment).
+// Finish is idempotent, tears the sink down, and closes the channel.
+func (p *AgentProcess) BeginExternalTurn(
+	ctx context.Context,
+	turnID string,
+	runID string,
+	generation int64,
+) (<-chan AgentEvent, func(), error) {
+	return p.beginExternalTurn(ctx, turnID, runID, generation, defaultExternalBoundaryConfig())
+}
+
+// beginExternalTurn is BeginExternalTurn with tunable boundary timing; tests
+// use it to keep the terminal-boundary cases fast and deterministic.
+func (p *AgentProcess) beginExternalTurn(
+	ctx context.Context,
+	turnID string,
+	runID string,
+	generation int64,
+	cfg externalBoundaryConfig,
+) (<-chan AgentEvent, func(), error) {
+	if p == nil {
+		return nil, nil, errors.New("acp: agent process is required")
+	}
+	if ctx == nil {
+		return nil, nil, errors.New("acp: context is required")
+	}
+	promptCtx, cancel := context.WithCancel(ctx)
+	active, err := p.beginPromptForRun(
+		promptCtx,
+		turnID,
+		runID,
+		generation,
+		trace.SpanContextFromContext(ctx),
+		externalTurnEventBuffer,
+		cancel,
+	)
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	boundary := newExternalTurnBoundary(p, active, cfg)
+	active.externalBoundary.Store(boundary)
+	go boundary.run(promptCtx)
+	var finishOnce sync.Once
+	finish := func() {
+		finishOnce.Do(func() {
+			p.endPrompt(active)
+			cancel()
+		})
+	}
+	return active.events, finish, nil
+}

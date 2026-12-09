@@ -1,0 +1,297 @@
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	acpsdk "github.com/coder/acp-go-sdk"
+)
+
+// Timing for the host-synthesized terminal boundary of an adapter-started
+// external turn (#2170).
+//
+// codex-acp 2.x maps the app-server thread/status/changed notification to a
+// session_info_update carrying _meta.codex.threadStatus; on ACP v1 the idle
+// status is the deterministic end-of-turn report (the v2-only stopReason state
+// update is not sent). Once that idle status is seen, wait a short quiet settle
+// so trailing tool results / usage updates are admitted before Done.
+const (
+	externalTurnIdleSettle = time.Second
+	// externalTurnQuietFallback covers adapters/versions that do not emit the
+	// codex threadStatus idle report. It is deliberately long and requires real
+	// turn activity plus no open tool call: a slow first token or a long
+	// model reasoning gap must not be mistaken for the end of the turn. The
+	// codex target always takes the deterministic idle fast path, so this is
+	// only a last-resort safety net.
+	externalTurnQuietFallback = 5 * time.Minute
+	// externalTurnStartTimeout bounds a resume attachment that never shows any
+	// sign of starting (the accept was delivered but codex did not steer a
+	// turn). Without it such a sink would pin the session slot and run bind
+	// until process/session teardown. The codex "active" status arms the
+	// detector within seconds of steering, so this is only for a dead start.
+	externalTurnStartTimeout = 2 * time.Minute
+	externalTurnBoundaryTick = 50 * time.Millisecond
+)
+
+// externalBoundaryConfig tunes the boundary detector. Production uses
+// defaultExternalBoundaryConfig; tests shrink the windows for fast, deterministic
+// cases.
+type externalBoundaryConfig struct {
+	settle   time.Duration
+	fallback time.Duration
+	startup  time.Duration
+	tick     time.Duration
+	now      func() time.Time
+}
+
+func defaultExternalBoundaryConfig() externalBoundaryConfig {
+	return externalBoundaryConfig{
+		settle:   externalTurnIdleSettle,
+		fallback: externalTurnQuietFallback,
+		startup:  externalTurnStartTimeout,
+		tick:     externalTurnBoundaryTick,
+		now:      time.Now,
+	}
+}
+
+func (c externalBoundaryConfig) normalized() externalBoundaryConfig {
+	if c.settle <= 0 {
+		c.settle = externalTurnIdleSettle
+	}
+	if c.fallback <= 0 {
+		c.fallback = externalTurnQuietFallback
+	}
+	if c.startup <= 0 {
+		c.startup = externalTurnStartTimeout
+	}
+	if c.tick <= 0 {
+		c.tick = externalTurnBoundaryTick
+	}
+	if c.now == nil {
+		c.now = time.Now
+	}
+	return c
+}
+
+// externalTurnBoundary decides when an adapter-started turn with no client
+// session/prompt RPC has ended. It is installed only on external-turn sinks;
+// ordinary Prompt turns synthesize Done from the prompt RPC response.
+type externalTurnBoundary struct {
+	proc   *AgentProcess
+	active *activePromptState
+	cfg    externalBoundaryConfig
+
+	lastActivityNano atomic.Int64
+	armed            atomic.Bool
+	idleSeen         atomic.Bool
+	finished         atomic.Bool
+}
+
+func newExternalTurnBoundary(
+	proc *AgentProcess,
+	active *activePromptState,
+	cfg externalBoundaryConfig,
+) *externalTurnBoundary {
+	cfg = cfg.normalized()
+	b := &externalTurnBoundary{proc: proc, active: active, cfg: cfg}
+	b.lastActivityNano.Store(cfg.now().UnixNano())
+	return b
+}
+
+// noteEvent records an admitted event for the quiet window and the idle state
+// machine. Every event renews the quiet timer.
+//
+// The codex thread status is the authoritative end-of-turn signal. An idle
+// status observed before the resume turn has produced any progress is treated
+// as a stale status left by the originating turn and ignored. An "active"
+// status proves the steered turn is running and arms the detector. Real
+// content/tool progress arms as well; a new tool call/content after a confirmed
+// idle invalidates it (more work), while a tool result is merely the
+// completion of an outstanding call and does not invalidate a terminal idle.
+func (b *externalTurnBoundary) noteEvent(event AgentEvent) {
+	if b == nil {
+		return
+	}
+	b.lastActivityNano.Store(b.cfg.now().UnixNano())
+	if status := codexThreadStatusType(event.Raw); status != "" {
+		switch status {
+		case "idle":
+			if b.armed.Load() {
+				b.idleSeen.Store(true)
+			}
+		case "active":
+			b.armed.Store(true)
+			b.idleSeen.Store(false)
+		}
+		return
+	}
+	if !isExternalTurnProgressEvent(event.Type) {
+		return
+	}
+	b.armed.Store(true)
+	if event.Type != EventTypeToolResult {
+		b.idleSeen.Store(false)
+	}
+}
+
+func isExternalTurnProgressEvent(t string) bool {
+	switch t {
+	case EventTypeAgentMessage, EventTypeThought, EventTypeToolCall, EventTypeToolResult,
+		EventTypePlan, EventTypePermission, EventTypeClarify:
+		return true
+	default:
+		return false
+	}
+}
+
+// signalIdle records a deterministic provider idle report from the inbound
+// handler before the event is admitted. It honors the same armed gate as
+// noteEvent so a stale idle cannot arm the terminal state early.
+func (b *externalTurnBoundary) signalIdle() {
+	if b == nil || !b.armed.Load() {
+		return
+	}
+	b.idleSeen.Store(true)
+}
+
+func (b *externalTurnBoundary) run(ctx context.Context) {
+	ticker := time.NewTicker(b.cfg.tick)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-b.active.detached:
+			return
+		case <-ticker.C:
+			if b.evaluate(b.cfg.now()) && b.complete() {
+				return
+			}
+		}
+	}
+}
+
+// evaluate reports whether the terminal boundary has been reached.
+//
+// The idle branch treats the codex idle status as authoritative once the turn
+// is armed and the settle window elapsed. It deliberately does not block on
+// outstanding tool projections: codex-acp v1 silently clears unmatched tool
+// calls at turn/completed instead of emitting results, so waiting on them
+// could leak the run slot forever. The settle/quiet window still lets trailing
+// results land first.
+//
+// The fallback branch is for adapters without the idle report: it needs real
+// activity, no open tool call, and the long quiet window.
+func (b *externalTurnBoundary) evaluate(now time.Time) bool {
+	if b == nil || b.finished.Load() {
+		return false
+	}
+	last := time.Unix(0, b.lastActivityNano.Load())
+	quiet := now.Sub(last)
+	if b.idleSeen.Load() && b.armed.Load() && quiet >= b.cfg.settle {
+		return true
+	}
+	if !b.armed.Load() && quiet >= b.cfg.startup {
+		// Nothing ever started (steer failed or was dropped): release the slot
+		// instead of pinning it until session teardown.
+		return true
+	}
+	if b.armed.Load() && !b.idleSeen.Load() &&
+		b.active.openToolCallCount() == 0 && quiet >= b.cfg.fallback {
+		return true
+	}
+	return false
+}
+
+// complete injects the terminal Done into the same sink the pump consumes,
+// then tears the sink down exactly as runPrompt does after its Done. It
+// returns false when a fallback decision was invalidated by a tool call racing
+// the check, so the loop re-evaluates; the session goroutine's finish is
+// idempotent and re-enters endPrompt.
+func (b *externalTurnBoundary) complete() bool {
+	if !b.idleSeen.Load() && b.active.openToolCallCount() > 0 {
+		return false
+	}
+	if !b.finished.CompareAndSwap(false, true) {
+		return true
+	}
+	active := b.active
+	done := AgentEvent{
+		Type:             EventTypeDone,
+		SessionID:        b.proc.SessionID,
+		TurnID:           active.turnID,
+		Timestamp:        b.cfg.now().UTC(),
+		StopReason:       string(acpsdk.StopReasonEndTurn),
+		PromptStopReason: PromptStopReasonEndTurn,
+	}
+	// Mirror runPrompt's terminal event: carry merged usage when the adapter
+	// reported it and otherwise mark the missing evidence so budget accounting
+	// treats this synthetic boundary the same as a prompt RPC completion.
+	if usage := active.snapshotUsage(); !usage.IsZero() {
+		done.Usage = &usage
+	} else {
+		done = done.WithDailyBudgetUsageEvidence(false, true)
+	}
+	b.proc.emitPromptEvent(done)
+	b.proc.endPrompt(active)
+	return true
+}
+
+// openToolCallCount returns tool calls that have not yet received a result.
+// seenToolCalls is guarded by active.sendMu, the same lock every projection
+// update takes.
+func (a *activePromptState) openToolCallCount() int {
+	if a == nil {
+		return 0
+	}
+	a.sendMu.Lock()
+	defer a.sendMu.Unlock()
+	open := 0
+	for _, projection := range a.seenToolCalls {
+		if !projection.hasResult {
+			open++
+		}
+	}
+	return open
+}
+
+// codexThreadStatusType extracts the codex app-server thread status type
+// ("idle", "active", "systemError", ...) from a session_info_update update
+// payload. The shape is produced by codex-acp's
+// createCodexSessionInfoUpdate({ threadStatus }) on every protocol version.
+func codexThreadStatusType(rawUpdate json.RawMessage) string {
+	var envelope struct {
+		Meta *struct {
+			Codex *struct {
+				ThreadStatus *struct {
+					Type string `json:"type"`
+				} `json:"threadStatus"`
+			} `json:"codex"`
+		} `json:"_meta"`
+	}
+	if err := json.Unmarshal(rawUpdate, &envelope); err != nil || envelope.Meta == nil ||
+		envelope.Meta.Codex == nil || envelope.Meta.Codex.ThreadStatus == nil {
+		return ""
+	}
+	return strings.TrimSpace(envelope.Meta.Codex.ThreadStatus.Type)
+}
+
+// observeCodexThreadStatus feeds a codex thread status update to the active
+// external-turn boundary, if any. Ordinary prompt turns have no boundary and
+// ignore it; their termination already comes from the prompt RPC response.
+func (p *AgentProcess) observeCodexThreadStatus(rawUpdate json.RawMessage) {
+	if codexThreadStatusType(rawUpdate) != "idle" {
+		return
+	}
+	p.promptMu.RLock()
+	active := p.activePrompt
+	p.promptMu.RUnlock()
+	if active != nil {
+		if boundary := active.externalBoundary.Load(); boundary != nil {
+			boundary.signalIdle()
+		}
+	}
+}

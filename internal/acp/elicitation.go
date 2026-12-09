@@ -100,6 +100,13 @@ func (p *AgentProcess) handleCreateElicitation(
 	if err != nil {
 		return p.declineElicitation(ctx, "invalid_answer", err), nil
 	}
+	// The answer is a valid Accept. Attach the resumed turn only now, so a
+	// content-construction failure that turns into a decline cannot leave an
+	// orphaned resume sink/bind behind. This still runs before the Accept
+	// response is written, so the sink exists before the adapter steers.
+	if elicitationIsAsync(request.Meta) {
+		p.notifyAsyncElicitationResolved(ctx)
+	}
 	return acpsdk.UnstableCreateElicitationResponse{
 		Accept: &acpsdk.UnstableCreateElicitationAccept{Action: elicitationOutcomeAccept, Content: content},
 	}, nil
@@ -236,4 +243,27 @@ func (p *AgentProcess) logElicitationDeclined(ctx context.Context, reason string
 		"acp_session_id", string(p.boundSessionRoute()),
 		"reason", reason,
 	}, attrs...)...)
+}
+
+// notifyAsyncElicitationResolved lets the session layer attach a run binding
+// and event sink for the turn the provider starts on its own after an async
+// clarify answer (Codex request_user_input_async steers a new codex-acp turn
+// from the elicitation response). The hook runs before the response is sent.
+// A hook failure is logged but never blocks the answer: dropping the answer
+// would regress the delivery the async elicitation contract exists to preserve.
+func (p *AgentProcess) notifyAsyncElicitationResolved(ctx context.Context) {
+	if p.asyncElicitationResolved == nil {
+		return
+	}
+	if err := p.asyncElicitationResolved(ctx, p); err != nil {
+		logger := p.logger
+		if logger == nil {
+			logger = slog.Default()
+		}
+		logger.Log(ctx, slog.LevelWarn, "elicitation.async_resume_attach_failed",
+			"session_id", p.compozySessionID,
+			"acp_session_id", string(p.boundSessionRoute()),
+			"error", err.Error(),
+		)
+	}
 }

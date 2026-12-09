@@ -104,10 +104,16 @@ type AgentProcess struct {
 	sessionStateHandler    atomic.Pointer[func(*AgentProcess)]
 	idleUpdatesDropped     atomic.Uint64
 	elicitationAsker       ElicitationAsker
-	hostedApprovals        hostedApprovals
-	hostedAnnounced        hostedAnnouncements
-	compozySessionID       string
-	controlTimeout         time.Duration
+	// asyncElicitationResolved is invoked after an async codex clarify answer
+	// is accepted, before the elicitation response is returned. It receives
+	// this process so the session layer can open the resumed turn's event
+	// sink. Nil keeps the legacy behavior where the resumed turn has no
+	// host-owned sink (compozy/compozy#2170).
+	asyncElicitationResolved func(context.Context, *AgentProcess) error
+	hostedApprovals          hostedApprovals
+	hostedAnnounced          hostedAnnouncements
+	compozySessionID         string
+	controlTimeout           time.Duration
 
 	systemPromptMu       sync.Mutex
 	systemPrompt         string

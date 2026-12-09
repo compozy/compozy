@@ -1,0 +1,261 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+)
+
+// asyncResumeSlotWait bounds how long the async-clarify hook waits for the
+// originating prompt turn's teardown to release the session/ACP turn slots.
+// Teardown is pumped from the terminal event and normally finishes within
+// milliseconds; the wait only covers scheduling lag between the provider's
+// turn-end and the operator's answer.
+const asyncResumeSlotWait = time.Second
+
+// externalTurnStarter is the ACP process capability needed to open the
+// adapter-owned resume turn's event sink without sending a session/prompt.
+// *acp.AgentProcess implements it via BeginExternalTurn; tests supply a fake.
+type externalTurnStarter interface {
+	BeginExternalTurn(
+		ctx context.Context,
+		turnID, runID string,
+		generation int64,
+	) (<-chan acp.AgentEvent, func(), error)
+}
+
+// handleAsyncClarifyResume attaches a host-owned turn to the adapter-started
+// Codex turn that follows an async clarify answer (compozy/compozy#2170).
+//
+// For a Codex request_user_input_async card, codex-acp returns the answer to
+// the elicitation response and then steers a new Codex turn inside its
+// app-server on the same ACP session. That resumed turn is not a Compozy
+// prompt: without this attachment the ACP event sink has no active prompt and
+// drops the resumed session/update events (so they never reach the transcript),
+// and the hosted MCP bind record has no run identity (so terminal tools fail
+// with hosted_mcp_run_required).
+//
+// This method registers a synthetic resume run, opens an ACP external-turn
+// sink (which sends no session/prompt), and feeds its events through the
+// normal prompt pump so persistence and terminal cleanup are reused. It is
+// invoked from the ACP elicitation hook before the accept response is returned;
+// a failure is reported to the hook's logger but must not block the answer.
+func (m *Manager) handleAsyncClarifyResume(
+	ctx context.Context,
+	sessionID string,
+	starter externalTurnStarter,
+) error {
+	if m == nil {
+		return errors.New("session: manager is required")
+	}
+	target := strings.TrimSpace(sessionID)
+	if target == "" {
+		return errors.New("session: session id is required")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if starter == nil {
+		return errors.New("session: external turn starter is not bound")
+	}
+
+	sess, err := m.lookupPromptSession(ctx, target)
+	if err != nil {
+		return err
+	}
+	if err := waitForAsyncResumeSlot(ctx, sess); err != nil {
+		return err
+	}
+
+	turnState, lifeCtx, cancelExecution, finishSetup, err := m.prepareAsyncResumeTurn(sess)
+	if err != nil {
+		return err
+	}
+	// Balance the setup critical-section counter. The turn itself stays owned
+	// via currentTurnID until the pump finalizer calls clearPromptState.
+	defer finishSetup()
+
+	rollback := m.asyncResumeRollback(sess, turnState, cancelExecution)
+	boundRun, err := m.bindAndPublishAsyncResume(ctx, sess, turnState, rollback)
+	if err != nil {
+		return err
+	}
+
+	source, finishSink, err := starter.BeginExternalTurn(
+		lifeCtx, turnState.turnID, turnState.runID, turnState.generation,
+	)
+	if err != nil {
+		rollback(boundRun)
+		return err
+	}
+
+	m.startAsyncResumePump(lifeCtx, sess, turnState, source, finishSink, cancelExecution)
+	return nil
+}
+
+// prepareAsyncResumeTurn allocates the synthetic turn identity and owns the
+// exclusive setup critical section. The returned finishSetup balances that
+// section; the lifecycle context outlives the elicitation request context and
+// is canceled by the pump finalizer or the rollback path.
+func (m *Manager) prepareAsyncResumeTurn(
+	sess *Session,
+) (*promptTurnDispatchState, context.Context, context.CancelFunc, func(), error) {
+	turnID, err := m.newPromptTurnID()
+	if err != nil {
+		return nil, nil, nil, func() {}, err
+	}
+	runID, err := m.newPromptRunID()
+	if err != nil {
+		return nil, nil, nil, func() {}, err
+	}
+	generation := sess.Info().RuntimeGeneration
+	if generation <= 0 {
+		generation = 1
+	}
+
+	lifeCtx, cancelExecution := context.WithCancel(m.fallbackLifecycleContext())
+	req := promptRequest{
+		target:     sess.ID,
+		turnID:     turnID,
+		runID:      runID,
+		turnSource: TurnSourceSynthetic,
+		delivery:   PromptDeliveryNormal,
+	}
+	if _, err := sess.beginExclusivePromptSetupForRequest(req, cancelExecution); err != nil {
+		cancelExecution()
+		return nil, nil, nil, func() {}, err
+	}
+
+	// recovery carries the run identity that releaseHostedPromptRun matches
+	// against the hosted bind record during pump finalization, plus the
+	// execution context and ready channel the recovery path expects.
+	recovery := &promptRecoveryState{
+		authReady:    make(chan struct{}, 1),
+		executionCtx: lifeCtx,
+		request:      acp.PromptRequest{TurnID: turnID, RunID: runID, Generation: generation},
+	}
+	turnState := &promptTurnDispatchState{
+		session:          sess,
+		turnID:           turnID,
+		runID:            runID,
+		generation:       generation,
+		turnSource:       TurnSourceSynthetic,
+		inputClass:       inputClassForTurnSource(TurnSourceSynthetic),
+		reportMessageIDs: []string{},
+		recovery:         recovery,
+	}
+	sess.mu.Lock()
+	sess.currentPromptRecovery = recovery
+	sess.mu.Unlock()
+
+	return turnState, lifeCtx, cancelExecution, sess.finishPromptSetup, nil
+}
+
+// bindAndPublishAsyncResume binds the hosted MCP run and publishes the
+// authoritative Manager-level run identity the native terminal actor rechecks.
+// Any failure invokes rollback (releasing the bind when it was acquired) and
+// returns the error. The bool reports whether the hosted bind was acquired.
+func (m *Manager) bindAndPublishAsyncResume(
+	ctx context.Context,
+	sess *Session,
+	turnState *promptTurnDispatchState,
+	rollback func(releaseBound bool),
+) (bool, error) {
+	boundRun := false
+	if m.hostedMCP != nil {
+		if err := m.hostedMCP.BindRun(ctx, sess.ID, turnState.runID, turnState.generation); err != nil {
+			rollback(false)
+			return false, err
+		}
+		boundRun = true
+	}
+	if err := m.publishOrReplaceActivePromptRun(sess, turnState); err != nil {
+		rollback(boundRun)
+		return boundRun, err
+	}
+	return boundRun, nil
+}
+
+// asyncResumeRollback undoes the identity/binding/turn claims made before the
+// pump owns finalization. clearActivePromptRun only removes the published run
+// when its identity matches, so a concurrent newer run is untouched.
+func (m *Manager) asyncResumeRollback(
+	sess *Session,
+	turnState *promptTurnDispatchState,
+	cancelExecution context.CancelFunc,
+) func(releaseBound bool) {
+	return func(releaseBound bool) {
+		if releaseBound && m.hostedMCP != nil {
+			m.hostedMCP.ReleaseRun(sess.ID, turnState.runID, turnState.generation)
+		}
+		m.clearActivePromptRunForState(sess, turnState)
+		clearPromptState(sess, turnState.turnID)
+		cancelExecution()
+	}
+}
+
+// startAsyncResumePump feeds the external-turn events through the normal prompt
+// pump so persistence and terminal cleanup are reused. The sink is closed after
+// the pump finalizer releases the hosted run and clears prompt state.
+func (m *Manager) startAsyncResumePump(
+	lifeCtx context.Context,
+	sess *Session,
+	turnState *promptTurnDispatchState,
+	source <-chan acp.AgentEvent,
+	finishSink func(),
+	cancelExecution context.CancelFunc,
+) {
+	activity := newPromptActivitySupervisor(lifeCtx, m, sess, turnState, m.supervision)
+	activity.start()
+	m.startTrackedPromptTask(func() {
+		m.pumpPrompt(
+			lifeCtx,
+			nil,
+			sess,
+			turnState,
+			source,
+			activity.eventsChannel(),
+			nil,
+			activity,
+			cancelExecution,
+		)
+		finishSink()
+	})
+}
+
+// asyncElicitationResolved builds the launch-policy hook that attaches the
+// adapter-started resume turn when an async clarify answer is accepted.
+func (m *Manager) asyncElicitationResolved(
+	sessionID string,
+) func(context.Context, *acp.AgentProcess) error {
+	return func(ctx context.Context, proc *acp.AgentProcess) error {
+		return m.handleAsyncClarifyResume(ctx, sessionID, proc)
+	}
+}
+
+// waitForAsyncResumeSlot waits for the originating prompt turn to clear the
+// session turn ownership. The ACP process slot is checked implicitly by
+// BeginExternalTurn, which rejects a second active sink; the session ownership
+// is the authoritative admission gate for beginExclusivePromptSetupForRequest.
+func waitForAsyncResumeSlot(ctx context.Context, sess *Session) error {
+	if sess == nil {
+		return errors.New("session: session is required")
+	}
+	deadline := time.Now().Add(asyncResumeSlotWait)
+	for {
+		if sess.CurrentTurnID() == "" {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return errors.New("session: previous prompt turn still owns the slot; skip async clarify resume attachment")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}

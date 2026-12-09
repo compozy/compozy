@@ -42,6 +42,11 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 	if envelope.SessionUpdate == "compaction_update" || envelope.SessionUpdate == "compaction_summary_chunk" {
 		return p.handleCompactionUpdate(raw, envelope.SessionUpdate)
 	}
+	if envelope.SessionUpdate == sessionUpdateSessionInfo {
+		// Feed the codex thread idle report to an adapter-started external turn
+		// so it can synthesize its missing terminal Done on ACP v1 (#2170).
+		p.observeCodexThreadStatus(raw.Update)
+	}
 	if !knownSessionUpdate(envelope.SessionUpdate) {
 		p.emitUnknownSessionUpdate(raw, envelope.SessionUpdate)
 		return nil
@@ -111,7 +116,7 @@ func sessionStateUpdate(kind string) bool {
 	case EventTypeAvailableCommands,
 		sessionUpdateCurrentMode,
 		sessionUpdateConfigOption,
-		"session_info_update",
+		sessionUpdateSessionInfo,
 		sessionUpdateUsage:
 		return true
 	default:

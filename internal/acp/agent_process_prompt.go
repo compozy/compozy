@@ -38,6 +38,12 @@ type activePromptState struct {
 	pendingToolResults   []AgentEvent
 	pendingToolResultIDs map[string]struct{}
 
+	// externalBoundary is set only for adapter-started external turns and
+	// synthesizes their missing terminal Done on ACP v1 (#2170). It is an
+	// atomic pointer because the active sink is published before the boundary
+	// is installed and SDK events can read it concurrently.
+	externalBoundary atomic.Pointer[externalTurnBoundary]
+
 	usageMu sync.Mutex
 	usage   TokenUsage
 
@@ -396,6 +402,9 @@ func (a *activePromptState) sendEventLocked(event AgentEvent) bool {
 		projection.hasResult = true
 		a.seenToolCalls[id] = projection
 	}
+	if boundary := a.externalBoundary.Load(); boundary != nil {
+		boundary.noteEvent(event)
+	}
 	select {
 	case a.activity <- struct{}{}:
 	default:
@@ -458,4 +467,13 @@ func (p *AgentProcess) mergePromptUsage(update TokenUsage) TokenUsage {
 	}
 	active.usage = active.usage.Merge(update)
 	return active.usage
+}
+
+func (a *activePromptState) snapshotUsage() TokenUsage {
+	if a == nil {
+		return TokenUsage{}
+	}
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+	return a.usage
 }
