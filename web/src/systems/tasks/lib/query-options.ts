@@ -86,10 +86,8 @@ function taskRunDetailRefetchInterval(detail: TaskRunDetailView | undefined): nu
  * reveal reads from nothing, so one scope's tasks never stand in for another's.
  */
 function keepWithinPopulation(population: string) {
-  return <TData>(
-    previousData: TData | undefined,
-    previousQuery: Pick<Query, "meta"> | undefined
-  ) => (previousQuery?.meta?.population === population ? previousData : undefined);
+  return <TData>(previousData: TData | undefined, previousQuery: Pick<Query, "meta"> | undefined) =>
+    previousQuery?.meta?.population === population ? previousData : undefined;
 }
 
 export function tasksListOptions(filters: TaskListFilter = {}, enabled = true) {
