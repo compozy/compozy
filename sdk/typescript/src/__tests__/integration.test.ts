@@ -107,6 +107,7 @@ describe("SDK integration", () => {
       "heartbeat.source",
       "loop.watch_source",
       "model.source",
+      "session.subscriber",
       "tool.provider",
       "view.provider",
     ]);

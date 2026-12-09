@@ -847,6 +847,7 @@ describe("Extension", () => {
     const extension = new Extension({
       name: "activity",
       version: "0.1.0",
+      subprocess: { command: "node", args: ["index.js"] },
       resources: { session_panels: [declaration] },
       permissions: { requires: ["view/patch"] },
     });

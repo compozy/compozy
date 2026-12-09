@@ -131,10 +131,23 @@ func sdkPanelTree(word string) contracts.Panel {
 			Before: &contracts.PanelMedia{Asset: "before.png"}, After: &contracts.PanelMedia{Asset: "after.png"},
 		}),
 		panel.Text(contracts.PanelBlock{Spans: []contracts.PanelSpan{{Type: "text", Text: "Update"}}}),
-		panel.Form(contracts.PanelBlock{}),
+		panel.Form(contracts.PanelBlock{
+			Fields: []contracts.PanelField{{ID: "title", Type: "text", Label: "Title"}},
+			Submit: &contracts.PanelSubmit{Action: contracts.PanelAction{
+				ID: "plan", Label: "Save", Tool: "ext__swarm__plan", Fields: []string{"title"},
+			}},
+		}),
 		panel.Action(contracts.PanelBlock{Action: &action}),
 		panel.Menu(contracts.PanelBlock{}),
-		panel.Composer(contracts.PanelBlock{Placeholder: "Add a note"}),
+		panel.Composer(contracts.PanelBlock{
+			Placeholder: "Add a note",
+			Submit: &contracts.PanelSubmit{
+				Action: contracts.PanelAction{
+					ID: "post", Label: "Post", Tool: "ext__swarm__post", Fields: []string{"text"},
+				},
+				Field: "text",
+			},
+		}),
 		panel.Attention(contracts.PanelBlock{Sessions: []string{"sess_lead"}}),
 		panel.Empty(contracts.PanelBlock{Text: "No pending work"}),
 	)

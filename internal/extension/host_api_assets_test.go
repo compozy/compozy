@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/config"
@@ -62,16 +61,14 @@ func TestHostAPIAssetsRegister(t *testing.T) {
 			{link, "outside the extension data directory"},
 			{text, "PNG, JPEG, WebP or GIF"},
 		} {
-			if _, err := callRegisterAsset(ctx, handler, name, assetTestWorkspace, item.path); err == nil ||
-				!strings.Contains(err.Error(), item.message) {
-				t.Fatalf("register %s = %v, want %q", item.path, err, item.message)
-			}
+			_, err := callRegisterAsset(ctx, handler, name, assetTestWorkspace, item.path)
+			assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+			assertErrorContains(t, err, item.message)
 		}
 		bound := withHostAPIInstanceKey(ctx, InstanceKey{Name: name, WorkspaceID: assetTestWorkspace})
-		if _, err := callRegisterAsset(bound, handler, name, "ws-foreign", valid); err == nil ||
-			!strings.Contains(err.Error(), "must match the extension scope") {
-			t.Fatalf("foreign workspace result = %v", err)
-		}
+		_, err := callRegisterAsset(bound, handler, name, "ws-foreign", valid)
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+		assertErrorContains(t, err, "must match the extension scope")
 		if _, err := os.Stat(filepath.Join(dir, "assets")); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("rejected registration created asset storage: %v", err)
 		}

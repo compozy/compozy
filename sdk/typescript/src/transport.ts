@@ -14,6 +14,7 @@ import type { JSONRPCID, JSONRPCRequestEnvelope, JSONRPCResponseEnvelope } from 
 export const DEFAULT_MAX_MESSAGE_BYTES = 10 * 1024 * 1024;
 export const JSON_RPC_VERSION = "2.0";
 export const JSON_RPC_CANCEL_METHOD = "$/cancelRequest";
+export const SESSION_CHANGED_METHOD = "sessions/changed";
 
 export type TransportHandler = (
   params: unknown,
@@ -250,8 +251,10 @@ export class StdioTransport implements TransportLike {
         this.cancelInbound(parsed.params);
         return;
       }
-      if (!("id" in parsed) || parsed.id === undefined || parsed.id === null) {
-        void this.dispatchNotification(parsed);
+      if (parsed.id === undefined || parsed.id === null) {
+        if (parsed.id === undefined && parsed.method === SESSION_CHANGED_METHOD) {
+          void this.dispatchNotification(parsed);
+        }
         return;
       }
       this.startRequest(parsed);

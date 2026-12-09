@@ -12,13 +12,18 @@ const (
 
 // Every Host API method must appear here. This table is deliberately explicit so registry drift fails closed.
 var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionDecision{
-	extensionprotocol.HostAPIMethodWorktreesGet:          {Reason: "checkout ownership is scoped to extensions"},
-	extensionprotocol.HostAPIMethodWorktreesRemove:       {Reason: "checkout ownership is scoped to extensions"},
-	extensionprotocol.HostAPIMethodSessionsVerdict:       {Reason: projectionReasonVerdictExcluded},
-	extensionprotocol.HostAPIMethodSessionsUsage:         {Publish: true},
-	extensionprotocol.HostAPIMethodSessionsList:          {Publish: true},
-	extensionprotocol.HostAPIMethodSessionsChildCreate:   {Reason: "requires an active extension tool invocation"},
-	extensionprotocol.HostAPIMethodSessionsAnnotate:      {Reason: "requires an active extension tool invocation"},
+	extensionprotocol.HostAPIMethodWorktreesGet:    {Reason: "checkout ownership is scoped to extensions"},
+	extensionprotocol.HostAPIMethodWorktreesRemove: {Reason: "checkout ownership is scoped to extensions"},
+	extensionprotocol.HostAPIMethodSessionsVerdict: {Reason: projectionReasonVerdictExcluded},
+	extensionprotocol.HostAPIMethodSessionsUsage:   {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsUsageSummary: {
+		Reason: "usage groups require an extension-owned annotation namespace",
+	},
+	extensionprotocol.HostAPIMethodSessionsList:        {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsChildCreate: {Reason: "requires an active extension tool invocation"},
+	extensionprotocol.HostAPIMethodSessionsAnnotate: {
+		Reason: "annotation writes require an extension-owned namespace",
+	},
 	extensionprotocol.HostAPIMethodSessionsCreate:        {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsArchive:       {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsUnarchive:     {Publish: true},

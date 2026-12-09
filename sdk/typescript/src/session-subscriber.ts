@@ -3,10 +3,11 @@ import type { ExtensionContext, ExtensionHandler } from "./extension-contract.js
 import { registerProvideSurface } from "./extension-provide-surface.js";
 import type { Extension } from "./extension.js";
 import { requestRecord, requiredString } from "./protocol-params.js";
+import { SESSION_CHANGED_METHOD } from "./transport.js";
 import type { SessionChangedNotification } from "./types.js";
 
+export { SESSION_CHANGED_METHOD };
 export const SESSION_SUBSCRIBER_CAPABILITY = "session.subscriber";
-export const SESSION_CHANGED_METHOD = "sessions/changed";
 
 const notify = Symbol("sessionChangedNotification");
 
