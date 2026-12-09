@@ -232,8 +232,11 @@ func TestWindowsBatchLaunchDeliversExactChildArgv(t *testing.T) {
 				}
 
 				argvFile := filepath.Join(dir, "argv.json")
+				helperExe, err := os.Executable()
+				if err != nil {
+					t.Fatalf("os.Executable() error = %v", err)
+				}
 				cmdPath := filepath.Join(spaceDir, "argv.CMD")
-				helperExe := os.Args[0]
 				// The helper flag comes before the "--" terminator; %* forwards
 				// the single shaped argument as the only positional value.
 				script := "@echo off\r\n" +
@@ -285,6 +288,98 @@ func TestWindowsBatchLaunchDeliversExactChildArgv(t *testing.T) {
 				want := []string{argument}
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("child argv mismatch for %q:\n got: %#v\nwant: %#v", argument, got, want)
+				}
+			})
+		}
+	})
+}
+
+// TestWindowsBatchLaunchDeliversMultipleArgumentsVerbatim locks cross-argument
+// quoting for the argument shapes Compozy actually passes (flags, package
+// specs, paths and URL queries without literal quote characters): every argv
+// element must survive as its own element in the child even when earlier
+// arguments contain spaces and later arguments contain cmd metacharacters.
+func TestWindowsBatchLaunchDeliversMultipleArgumentsVerbatim(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve every argument of a multi-argument launch", func(t *testing.T) {
+		t.Parallel()
+
+		vectors := [][]string{
+			{
+				"-y",
+				"--package=@agentclientprotocol/claude-agent-acp@latest",
+				"--call",
+				"exit 0",
+			},
+			{"first", "--url=https://host/?a=1&b=2", "last"},
+			{`C:\Program Files\nodejs\npx.CMD`, "-y", "a|b&c<d>"},
+		}
+
+		for _, want := range vectors {
+			want := want
+			t.Run("Should round-trip "+strings.Join(want, " "), func(t *testing.T) {
+				t.Parallel()
+
+				dir := t.TempDir()
+				spaceDir := filepath.Join(dir, "Program Files")
+				if err := os.MkdirAll(spaceDir, 0o755); err != nil {
+					t.Fatalf("create spaced directory: %v", err)
+				}
+
+				argvFile := filepath.Join(dir, "argv.json")
+				helperExe, err := os.Executable()
+				if err != nil {
+					t.Fatalf("os.Executable() error = %v", err)
+				}
+				cmdPath := filepath.Join(spaceDir, "multi.CMD")
+				script := "@echo off\r\n" +
+					`"` + helperExe + `" -test.run=` + windowsArgvHelperTest + ` -- %*` + "\r\n" +
+					"exit /b %ERRORLEVEL%\r\n"
+				if err := os.WriteFile(cmdPath, []byte(script), 0o755); err != nil {
+					t.Fatalf("write multi-arg batch fixture: %v", err)
+				}
+
+				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				defer cancel()
+				env := append(os.Environ(),
+					windowsArgvHelperEnv+"=1",
+					windowsArgvFileEnv+"="+argvFile,
+				)
+				proc, err := Launch(ctx, LaunchConfig{
+					Command:          cmdPath,
+					Executable:       cmdPath,
+					Args:             want,
+					Dir:              spaceDir,
+					Env:              env,
+					DisableTransport: true,
+				})
+				if err != nil {
+					t.Fatalf("Launch(.CMD) returned error: %v", err)
+				}
+
+				select {
+				case <-proc.Done():
+				case <-time.After(45 * time.Second):
+					if shutdownErr := proc.Shutdown(ctx); shutdownErr != nil {
+						t.Logf("shutdown after timeout: %v", shutdownErr)
+					}
+					t.Fatal("multi-arg batch process did not exit within 45s")
+				}
+				if waitErr := proc.Wait(); waitErr != nil {
+					t.Fatalf("multi-arg batch process exited with error: %v", waitErr)
+				}
+
+				raw, err := os.ReadFile(argvFile)
+				if err != nil {
+					t.Fatalf("read child argv marker: %v", err)
+				}
+				var got []string
+				if err := json.Unmarshal(raw, &got); err != nil {
+					t.Fatalf("decode child argv %q: %v", string(raw), err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("multi-arg child argv mismatch:\n got: %#v\nwant: %#v", got, want)
 				}
 			})
 		}

@@ -57,6 +57,18 @@ func isWindowsBatchFile(path string) bool {
 //
 // cmd's batch variable expansion (%VAR%) is a separate mechanism that quoting
 // does not suppress and is intentionally left to cmd.
+//
+// One residual grammar limit applies to arbitrary multi-argument vectors: cmd
+// keeps a single quote state for the whole line, while CRT represents each
+// literal quote with one raw '"' in \" . An argument with an odd number of
+// literal quotes therefore leaves cmd in the quoted state, and a later
+// argument that itself contains a metacharacter can expose it. No per-argument
+// encoding can make such an odd-quote token parity-even for cmd without adding
+// a raw quote that CRT treats as an unmatched delimiter across the following
+// separator; the same double-parser hazard is why Node disallows directly
+// spawning .bat/.cmd files (CVE-2024-27980). Compozy's own arguments (flags,
+// package specs, paths and URL queries) contain no literal quote characters,
+// and the multi-argument Windows regression locks those shapes.
 func quoteWindowsCommandToken(s string) string {
 	if s == "" {
 		return `""`
