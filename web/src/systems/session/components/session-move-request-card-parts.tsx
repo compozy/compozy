@@ -8,28 +8,19 @@ import {
   X,
 } from "@compozy/ui/icons";
 
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  Dock,
-  KindIcon,
-  Receipt,
-  Spinner,
-} from "@compozy/ui";
+import { Alert, AlertDescription, Button, Dock, KindIcon, Receipt, Spinner } from "@compozy/ui";
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 
 import type {
   SessionMoveComputer,
+  SessionMoveRequestStatus,
   SessionMoveTargetRow,
   SessionMoveWriter,
+  SessionMoveWritersNotice,
 } from "../lib/session-move-view";
 import { SessionMoveWritersReview } from "./session-move-dialog-parts";
-import type {
-  SessionMoveRequestCardViewProps,
-  SessionMoveRequestStatus,
-} from "./session-move-request-card-view";
+import type { SessionMoveRequestCardViewProps } from "./session-move-request-card-view";
 
 const RECEIPT_SURFACE =
   "rounded-md border border-line-soft bg-surface-2/60 px-3 py-1.5 text-muted-foreground";
@@ -155,12 +146,14 @@ export function MovingRequestLine({
 export function WritersReviewCard({
   targetName,
   writers,
+  notice = "changed",
   countLabel,
   onConfirm,
   onCancel,
 }: {
   targetName: string;
   writers: readonly SessionMoveWriter[];
+  notice?: SessionMoveWritersNotice;
   countLabel?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
@@ -179,7 +172,7 @@ export function WritersReviewCard({
         {countLabel ? <Dock.Count>{countLabel}</Dock.Count> : null}
       </Dock.Head>
       <Dock.Body className="min-h-0 flex-1 overflow-y-auto">
-        <SessionMoveWritersReview writers={writers} />
+        <SessionMoveWritersReview notice={notice} writers={writers} />
       </Dock.Body>
       <Dock.Actions className="justify-end border-t border-line-soft pt-3">
         <Button onClick={onCancel} size="sm" type="button" variant="ghost">

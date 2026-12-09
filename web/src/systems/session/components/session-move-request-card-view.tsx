@@ -23,8 +23,10 @@ import type {
   SessionMoveComputer,
   SessionMoveNote,
   SessionMoveProfileChoice,
+  SessionMoveRequestStatus,
   SessionMoveTargetRow,
   SessionMoveWriter,
+  SessionMoveWritersNotice,
 } from "../lib/session-move-view";
 import {
   SessionMoveHeadsUp,
@@ -43,22 +45,6 @@ import {
 } from "./session-move-request-card-parts";
 import { SessionMoveTargetList } from "./session-move-target-list";
 
-/** Live statuses render the dock card; settled statuses leave a receipt row in the transcript. */
-export type SessionMoveRequestStatus =
-  | "proposed"
-  | "confirming"
-  | "pending-after-turn"
-  | "writers-changed"
-  | "moving"
-  | "refused"
-  | "dismissed"
-  | "dismissed-by-message"
-  | "superseded"
-  | "closed"
-  | "failed"
-  | "expired"
-  | "moved";
-
 export interface SessionMoveRequestCardViewProps {
   status: SessionMoveRequestStatus;
   /** Who proposes, for the title ("Claude"). */
@@ -72,6 +58,8 @@ export interface SessionMoveRequestCardViewProps {
   onSelect: (computerId: string) => void;
   /** Shown while confirming: what stops and the notes that apply (the dialog's checks). */
   writers?: readonly SessionMoveWriter[];
+  /** `writers-changed`: `changed-again` after a stale confirm (`409 move_writers_changed`). */
+  writersNotice?: SessionMoveWritersNotice | null;
   notes?: readonly SessionMoveNote[];
   /** Optional target profile selector shown inline while confirming. */
   profile?: SessionMoveProfileChoice | null;
@@ -98,8 +86,6 @@ export interface SessionMoveRequestCardViewProps {
   onBack?: () => void;
   onCancelPending?: () => void;
   onOpenMoved?: () => void;
-  /** Retained for caller compatibility; confirmation runs inline in this card. */
-  onOpenDialog?: () => void;
 }
 
 /**
@@ -128,6 +114,7 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
       <WritersReviewCard
         countLabel={props.countLabel}
         onCancel={props.onCancelPending ?? props.onDismiss}
+        notice={props.writersNotice ?? "changed"}
         onConfirm={props.onConfirm}
         targetName={target?.name ?? "the other computer"}
         writers={props.writers ?? []}
@@ -255,10 +242,7 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
             >
               <ChevronRight
                 aria-hidden="true"
-                className={cn(
-                  "size-3 transition-transform duration-base",
-                  nextOpen && "rotate-90"
-                )}
+                className={cn("size-3 transition-transform duration-base", nextOpen && "rotate-90")}
               />
               What {props.agentName} does next
             </CollapsibleTrigger>
@@ -270,7 +254,10 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
       </Dock.Body>
 
       {pending ? (
-        <Dock.Status className="flex items-center gap-2 border-t border-line-soft pt-2.5" role="status">
+        <Dock.Status
+          className="flex items-center gap-2 border-t border-line-soft pt-2.5"
+          role="status"
+        >
           <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1">Moves to {target?.name} after this turn.</span>
           {props.onCancelPending ? (

@@ -12,6 +12,8 @@ import {
 import { SessionReleaseCheckoutDialogView } from "@/systems/session/components/session-release-checkout-dialog-view";
 import {
   MOVE_MACBOOK,
+  MOVE_RELEASE_DIGEST,
+  MOVE_RELEASE_DIGEST_STALE,
   MOVE_RELEASE_FILES,
   MOVE_RELEASE_FILES_STALE,
   MOVE_RELEASE_IGNORED,
@@ -148,6 +150,7 @@ function ReleaseDialog({ stale }: { stale: boolean }) {
       open
       path={MOVE_RELEASE_PATH}
       pending={false}
+      previewDigest={stale ? MOVE_RELEASE_DIGEST_STALE : MOVE_RELEASE_DIGEST}
       regenerableFolders={MOVE_RELEASE_REGENERABLE}
       sizeLabel={MOVE_RELEASE_SIZE}
       state={stale ? "stale" : "differs"}

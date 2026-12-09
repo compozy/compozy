@@ -186,6 +186,14 @@ func StartLocalReplicaWithHandler(t *testing.T, cfg cloud.Config, register func(
 	return startReplica(t, cfg, register, true, "", wrap)
 }
 
+// StartLocalReplicaOnWithHandler wraps selected endpoint responses for a non-test fixture process.
+func StartLocalReplicaOnWithHandler(
+	t Fixture, host string, cfg cloud.Config, register func(*cloud.App), wrap func(*cloud.App) http.Handler,
+) *Replica {
+	t.Helper()
+	return startReplica(t, cfg, register, true, host, wrap)
+}
+
 func startReplica(t Fixture, cfg cloud.Config, register func(*cloud.App), localOrigin bool, host string, wrap func(*cloud.App) http.Handler) *Replica {
 	t.Helper()
 	if cfg.Keys == nil {

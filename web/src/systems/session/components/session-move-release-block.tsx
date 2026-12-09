@@ -2,10 +2,8 @@ import { FolderGit2 } from "@compozy/ui/icons";
 
 import { Alert, AlertDescription, AlertTitle, HelpTip } from "@compozy/ui";
 
-import {
-  SessionReleaseFileList,
-  type SessionReleaseCheckoutFile,
-} from "./session-release-checkout-dialog-view";
+import type { SessionReleaseCheckoutFile } from "../lib/session-move-view";
+import { SessionReleaseFileList } from "./session-release-checkout-dialog-view";
 
 export interface SessionMoveReleaseBlockProps {
   branch: string;
@@ -15,6 +13,8 @@ export interface SessionMoveReleaseBlockProps {
   files: readonly SessionReleaseCheckoutFile[];
   /** Ignored items that go with the worktree. */
   ignoredCount?: number;
+  /** Start answered `409 release_preview_stale`: the list is the fresh preview. */
+  stale?: boolean;
 }
 
 /**
@@ -28,9 +28,15 @@ export function SessionMoveReleaseBlock({
   targetName,
   files,
   ignoredCount = 0,
+  stale = false,
 }: SessionMoveReleaseBlockProps) {
   return (
-    <Alert data-testid="session-move-release-block" role="status" variant="warning">
+    <Alert
+      data-stale={stale ? "true" : undefined}
+      data-testid="session-move-release-block"
+      role="status"
+      variant="warning"
+    >
       <FolderGit2 aria-hidden="true" />
       <AlertTitle className="flex flex-wrap items-center gap-1.5">
         <span>
@@ -43,9 +49,16 @@ export function SessionMoveReleaseBlock({
         </HelpTip>
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2">
+        {stale ? (
+          <span className="font-medium text-fg" data-testid="session-move-release-stale">
+            The worktree on {targetName} changed. Review it again.
+          </span>
+        ) : null}
         {files.length > 0 ? (
           <>
-            <span>Files in this worktree were not part of the move and are deleted once it succeeds:</span>
+            <span>
+              Files in this worktree were not part of the move and are deleted once it succeeds:
+            </span>
             <SessionReleaseFileList
               files={files}
               maxHeightClassName="max-h-32"

@@ -18,7 +18,6 @@ import {
   MOVE_NOTES_PROJECT_MISSING,
   MOVE_NOTES_WARNINGS,
   MOVE_PROFILES,
-  MOVE_SESSION_TITLE,
   MOVE_STEPS_FAILED,
   MOVE_STEPS_PREPARING,
   MOVE_TARGET_DEVBOX,
@@ -51,7 +50,10 @@ export const meta = definePrototype({
     { id: "menu-move", label: "Session menu · Move ▸ Continue on another computer" },
     { id: "palette", label: "Command palette · Continue on another computer" },
     { id: "dialog-devbox", label: "Dialog · devbox chosen, what moves and what stops" },
-    { id: "dialog-unavailable", label: "Dialog · 11 computers with searchable picker and unavailable list" },
+    {
+      id: "dialog-unavailable",
+      label: "Dialog · 11 computers with searchable picker and unavailable list",
+    },
     { id: "dialog-project-missing", label: "Dialog · devbox has no copy of the project" },
     { id: "dialog-warnings", label: "Dialog · Ignored files deleted and a new branch name" },
     { id: "dialog-refusal", label: "Dialog · Changes too large to move" },
@@ -221,7 +223,6 @@ function MoveDialog({ scene }: { scene: DialogScene }) {
       steps={scene.steps}
       stepsNote={scene.stepsNote}
       targets={scene.targets}
-      title={MOVE_SESSION_TITLE}
       writers={scene.writers}
     />
   );

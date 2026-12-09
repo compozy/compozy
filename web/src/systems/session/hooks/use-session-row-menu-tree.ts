@@ -10,6 +10,7 @@ import { SessionForkContext } from "../contexts/session-fork-context-value";
 import { SessionMenuOpenContext } from "../contexts/session-menu-open-context-value";
 import type { SessionMenuSourceData } from "../contexts/session-menu-source-context-value";
 import { SessionSameSetupContext } from "../contexts/session-same-setup-context-value";
+import { SessionMoveToComputerContext } from "../contexts/session-move-to-computer-context-value";
 import { SessionProfileMoveContext } from "../contexts/session-profile-move-context-value";
 import { isSessionUnavailable } from "../adapters/session-api-errors";
 import { sessionDetailOptions } from "../lib/query-options";
@@ -124,6 +125,7 @@ export function useSessionRowMenuTree(
   const clear = use(SessionClearContext);
   const parentArchived = useParentArchived(session, options.parentArchived);
   const profileMove = use(SessionProfileMoveContext);
+  const moveToComputer = use(SessionMoveToComputerContext);
   const openSession = use(SessionMenuOpenContext);
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
@@ -144,6 +146,8 @@ export function useSessionRowMenuTree(
     ...(!remote && profileMove
       ? { profileTargets: profileMove.targets, onMoveToProfile: profileMove.request }
       : {}),
+    // Moves run on the controller, so remote rows offer it too (`_uiux.md` S1).
+    ...(moveToComputer ? { onMoveToComputer: moveToComputer } : {}),
     clear: !remote && clear?.sessionId === session.id ? clear : null,
     // One picker, hosted by the shell, serves local rows, cards and the palette.
     ...(!remote && actions.onAdopt

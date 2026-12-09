@@ -11,7 +11,6 @@ import {
   MOVE_BRANCH,
   MOVE_DEVBOX_COMPUTER,
   MOVE_PROFILES,
-  MOVE_SESSION_TITLE,
   MOVE_TARGET_STUDIO,
 } from "@/systems/session/mocks/session-move-fixtures";
 
@@ -57,7 +56,10 @@ export const meta = definePrototype({
     { id: "derived-branch", label: "Branch continues as fix/checkout-flake-moved-3f9a" },
     { id: "first-turn-failed", label: "First turn failed · Try again" },
     { id: "pr-watch", label: "PR #412 watched again on devbox" },
-    { id: "sidebar-after-move", label: "Sidebar · the session runs under devbox, moved copy archived" },
+    {
+      id: "sidebar-after-move",
+      label: "Sidebar · the session runs under devbox, moved copy archived",
+    },
     { id: "move-back", label: "Move back · MacBook is This computer" },
     { id: "move-back-release", label: "Move back · Release and move the kept worktree" },
     { id: "move-back-diverged", label: "Move back · branch differs on MacBook" },
@@ -93,7 +95,9 @@ const SCENES: Record<string, Scene> = {
   },
   "setup-failed": {
     turns: ARRIVAL_TURNS_SETUP_FAILED,
-    lines: [{ kind: "setup-failed", error: "npm ci exited with code 1 (ERESOLVE in @playwright/test)." }],
+    lines: [
+      { kind: "setup-failed", error: "npm ci exited with code 1 (ERESOLVE in @playwright/test)." },
+    ],
     working: true,
   },
   "derived-branch": {
@@ -104,10 +108,7 @@ const SCENES: Record<string, Scene> = {
   "first-turn-failed": { turns: [], state: "attention" },
   "pr-watch": {
     turns: arrivalTurns(),
-    lines: [
-      PR_LINE,
-      { kind: "monitors-cancelled", names: ["the 30-minute CI timer"] },
-    ],
+    lines: [PR_LINE, { kind: "monitors-cancelled", names: ["the 30-minute CI timer"] }],
     working: true,
   },
   "sidebar-after-move": { turns: ARRIVAL_TURNS_DONE, lines: [PR_LINE], state: "done" },
@@ -179,7 +180,6 @@ function MoveBackDialog({ phase }: { phase: MoveBackPhase }) {
       selectedId={selectedId}
       source={DEVBOX}
       targets={scene.targets}
-      title={MOVE_SESSION_TITLE}
     />
   );
 }

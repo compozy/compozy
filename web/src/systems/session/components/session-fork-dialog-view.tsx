@@ -15,18 +15,14 @@ import {
   Spinner,
 } from "@compozy/ui";
 
+import type { SessionForkCodeSource } from "../adapters/session-move-pending-api";
 import type { SessionDeriveCommittedChildModel } from "../hooks/use-session-derive-committed-child";
 import type { SessionDerivePreviewView } from "../lib/session-derive-view";
 import { SessionDeriveSubmitOutcome } from "./session-derive-committed-child";
 import { SessionDerivePreviewLine } from "./session-derive-preview";
 import { SessionForkAgentField } from "./session-fork-agent-field";
 
-/**
- * Where the fork of a moved copy takes its code (`_uiux.md` S9): the saved changes as of the
- * move, a kept worktree that matches them, a kept worktree that changed after the move, or only
- * the branch tip once the saved changes expired.
- */
-export type SessionForkCodeSource = "bundle" | "retained_matching" | "retained_changed" | "branch_tip";
+export type { SessionForkCodeSource };
 
 const CODE_SOURCE_TEXT: Record<SessionForkCodeSource, string> = {
   bundle: "Code: changes as of the move",
@@ -98,8 +94,8 @@ function MovedCopyLines({ moved }: { moved: SessionForkMovedCopy }) {
         <AlertDescription className="flex flex-col gap-1">
           {moved.waiting ? <span>The move to {moved.targetName} has not finished.</span> : null}
           <span>
-            This creates a separate session on {moved.sourceName}. The session on{" "}
-            {moved.targetName} keeps going. The two can diverge.
+            This creates a separate session on {moved.sourceName}. The session on {moved.targetName}{" "}
+            keeps going. The two can diverge.
           </span>
         </AlertDescription>
       </Alert>

@@ -11,6 +11,7 @@ import {
   linkNumber,
   useRemoteSessionsFanout,
   useSessionCatalog,
+  useSessionMoveToComputerOffered,
   useSessionSameSetupOffered,
   type SessionPayload,
 } from "@/systems/session";
@@ -35,6 +36,12 @@ import {
   windowSlotSnapshot,
 } from "../lib/window-slot-registry";
 import { composePaletteSessionPage, keepServerSessions } from "../lib/palette-session-filters";
+import {
+  LINK_COMMAND,
+  MOVE_TO_COMPUTER_COMMAND,
+  MOVE_UNDER_COMMAND,
+  SAME_SETUP_COMMAND,
+} from "../lib/palette-session-commands";
 import {
   groupWorktreeAggregate,
   mergeRemotePaletteSessions,
@@ -159,19 +166,6 @@ function rankEntityRows<T>(
   };
 }
 
-const LINK_COMMAND = {
-  label: "Link a pull request or branch",
-  keywords: ["pull request", "branch", "link"],
-};
-const MOVE_UNDER_COMMAND = {
-  label: "Move under another session",
-  keywords: ["parent", "nest", "move", "top-level"],
-};
-const SAME_SETUP_COMMAND = {
-  label: "New session with same setup",
-  keywords: ["new", "clear", "clean", "fresh", "empty", "same agent", "same worktree"],
-};
-
 /** The session the focused window shows, for commands that act on it. */
 function focusedSessionId(state: Pick<OsDesktopRuntimeStore, "focusedId" | "windows">) {
   const focused = state.focusedId === null ? undefined : state.windows[state.focusedId];
@@ -291,6 +285,10 @@ export function useOsPaletteEntities({
   const sameSetupCandidate = focus?.remote ? null : focusedCommand(SAME_SETUP_COMMAND);
   const sameSetupOffered = useSessionSameSetupOffered(sameSetupCandidate);
   const sameSetupSessionId = sameSetupOffered ? sameSetupCandidate : null;
+  // Only a focused window whose host can start the move listens (`_uiux.md` S1).
+  const moveToComputerCandidate = focusedCommand(MOVE_TO_COMPUTER_COMMAND);
+  const moveToComputerOffered = useSessionMoveToComputerOffered(moveToComputerCandidate);
+  const moveToComputerSessionId = moveToComputerOffered ? moveToComputerCandidate : null;
   const tabs = usePaletteTabs(open, destinationWindowId, sessions.sessions);
 
   const worktrees = projectPaletteWorktrees(
@@ -339,6 +337,7 @@ export function useOsPaletteEntities({
     linkSessionId,
     moveSessionId,
     sameSetupSessionId,
+    moveToComputerSessionId,
     selectWorktree: entry =>
       applyPaletteWorktreeSelection({
         worktreeScopeId,

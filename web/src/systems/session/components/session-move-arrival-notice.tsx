@@ -19,18 +19,13 @@ import { Button, HelpTip, Marker } from "@compozy/ui";
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 
 import type {
+  SessionMoveArrivalLine,
   SessionMoveCapture,
   SessionMoveComputer,
   SessionMoveWriter,
 } from "../lib/session-move-view";
 
-/** A notice line that applies only to this arrival. */
-export type SessionMoveArrivalLine =
-  | { kind: "derived-branch"; branch: string; derived: string }
-  | { kind: "setup-failed"; error: string }
-  | { kind: "runtime-fallback"; model: string; fallback: string }
-  | { kind: "pull-request"; label: string; watched: boolean }
-  | { kind: "monitors-cancelled"; names: readonly string[] };
+export type { SessionMoveArrivalLine } from "../lib/session-move-view";
 
 export interface SessionMoveArrivalNoticeProps {
   /** The computer the session left, for example "MacBook". */
@@ -213,7 +208,7 @@ export function SessionMoveArrivalDetail({
         <dt className="text-meta text-subtle">Changes</dt>
         <dd className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-fg-2 tabular-nums">
           <span>{changeParts.length > 0 ? changeParts.join(" · ") : "Clean tree"}</span>
-          {hasFiles ? (
+          {hasFiles && capture.additions !== undefined && capture.deletions !== undefined ? (
             <span className="font-mono text-mono-id">
               <span className="text-success">+{capture.additions}</span>{" "}
               <span className="text-destructive">−{capture.deletions}</span>

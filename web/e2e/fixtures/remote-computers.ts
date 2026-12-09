@@ -25,7 +25,8 @@ type Scenario =
   | "free-upgrade"
   | "sign-in-first-run"
   | "sign-in-sign-out"
-  | "account-delete-pro";
+  | "account-delete-pro"
+  | "session-move";
 
 const CONTROLLER_ONLY_SCENARIOS: ReadonlySet<Scenario> = new Set([
   "browser-purchase",
@@ -50,7 +51,7 @@ interface Computer {
   container?: string;
 }
 
-interface RemoteComputersLab {
+export interface RemoteComputersLab {
   scenario: Scenario;
   cloud_url: string;
   controller: Daemon;
@@ -66,6 +67,9 @@ interface RemoteComputersLab {
   edge_port?: number;
   hosted_url?: string;
   stripe_url?: string;
+  source_computer?: string;
+  source_worktree?: string;
+  target_project?: string;
 }
 
 export const test = base.extend<{ scenario: Scenario; lab: RemoteComputersLab }>({

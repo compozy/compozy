@@ -23,6 +23,7 @@ import type { SessionPayload } from "../types";
 import { SessionContinueDialog } from "./session-continue-dialog";
 import { SessionForkDialog } from "./session-fork-dialog";
 import { SessionMenuSource } from "./session-menu-source";
+import { SessionMoveToComputerHost } from "./session-move-to-computer-host";
 import { SessionProfileMoveDialog } from "./session-profile-move-dialog";
 
 export interface SessionDeriveHostProps extends SessionDerivePlacementHandlers {
@@ -32,11 +33,16 @@ export interface SessionDeriveHostProps extends SessionDerivePlacementHandlers {
    * reaches it. Absent where the host is not a focused session window.
    */
   paletteSession?: SessionPayload | null;
+  /**
+   * The focused window's session for the palette's "Continue on another computer…". Unlike same
+   * setup, a move also starts from a remote window. Defaults to `paletteSession`.
+   */
+  paletteMoveSession?: SessionPayload | null;
   children?: ReactNode;
 }
 
 /**
- * Mounts the Continue, Fork, and Move to profile dialogs once for a surface and
+ * Mounts the Continue, Fork, Move to profile and Continue on another computer dialogs once for a surface and
  * hands their entry points (row menus, the provider-error marker, "Fork from
  * here") the request functions through context. Placement stays with the host:
  * only it knows which window "this" one is. Session menus under it read their
@@ -48,6 +54,7 @@ export function SessionDeriveHost({
   openInNewWindow,
   openInThisWindow,
   paletteSession,
+  paletteMoveSession = paletteSession,
   children,
 }: SessionDeriveHostProps) {
   const sameSetup = useSessionSameSetup();
@@ -73,7 +80,12 @@ export function SessionDeriveHost({
         profileMove={profileMove}
         workspaceId={workspaceId}
       >
-        {children}
+        <SessionMoveToComputerHost
+          openInThisWindow={openInThisWindow}
+          paletteSession={paletteMoveSession}
+        >
+          {children}
+        </SessionMoveToComputerHost>
       </SessionDeriveDialogs>
     </SessionSameSetupContext>
   );

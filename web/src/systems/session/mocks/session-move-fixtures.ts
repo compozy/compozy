@@ -11,14 +11,18 @@ import {
   type ComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 
-import type { SessionReleaseCheckoutFile } from "../components/session-release-checkout-dialog-view";
+import type { SessionDeriveCommittedChildModel } from "../hooks/use-session-derive-committed-child";
+import type { SessionDerivePreviewView } from "../lib/session-derive-view";
 import type {
   SessionMoveCapture,
   SessionMoveComputer,
+  SessionMoveIgnoredFacts,
   SessionMoveNote,
   SessionMoveTargetRow,
   SessionMoveWriter,
+  SessionReleaseCheckoutFile,
 } from "../lib/session-move-view";
+import type { ComputerMovePayload, ComputerMoveWritersPayload } from "../types";
 
 const STUDIO = COMPUTERS_PRO[1]!;
 const DEVBOX = COMPUTERS_PRO[2]!;
@@ -193,7 +197,13 @@ export const MOVE_PROFILES = ["Work", "Personal"] as const;
 
 /** The five spec steps (`_uiux.md` S3), identical across progress and failure states. */
 export const MOVE_STEPS_COPYING: readonly StepProgressItem[] = [
-  { id: "stop", title: "Stopped processes", status: "done", detail: "0.4 s", caption: "dev server" },
+  {
+    id: "stop",
+    title: "Stopped processes",
+    status: "done",
+    detail: "0.4 s",
+    caption: "dev server",
+  },
   { id: "copy", title: "Copying 2.6 of 4.2 MB", status: "running", detail: "0:06" },
   { id: "prepare", title: "Preparing on devbox", status: "pending" },
   { id: "setup", title: "Running setup on devbox", status: "pending" },
@@ -202,7 +212,13 @@ export const MOVE_STEPS_COPYING: readonly StepProgressItem[] = [
 
 /** A slow step: the setup on devbox runs long, so it carries its elapsed time. */
 export const MOVE_STEPS_PREPARING: readonly StepProgressItem[] = [
-  { id: "stop", title: "Stopped processes", status: "done", detail: "0.4 s", caption: "dev server" },
+  {
+    id: "stop",
+    title: "Stopped processes",
+    status: "done",
+    detail: "0.4 s",
+    caption: "dev server",
+  },
   { id: "copy", title: "Copied 4.2 MB", status: "done", detail: "3.2 s" },
   { id: "prepare", title: "Prepared on devbox", status: "done", detail: "1.1 s" },
   {
@@ -217,7 +233,13 @@ export const MOVE_STEPS_PREPARING: readonly StepProgressItem[] = [
 
 /** `move_branch_race`: the branch moved on devbox while it prepared. Same five spec steps. */
 export const MOVE_STEPS_FAILED: readonly StepProgressItem[] = [
-  { id: "stop", title: "Stopped processes", status: "done", detail: "0.4 s", caption: "dev server" },
+  {
+    id: "stop",
+    title: "Stopped processes",
+    status: "done",
+    detail: "0.4 s",
+    caption: "dev server",
+  },
   { id: "copy", title: "Copied 4.2 MB", status: "done", detail: "3.2 s" },
   {
     id: "prepare",
@@ -268,3 +290,174 @@ export const MOVE_RELEASE_REGENERABLE: readonly string[] = ["node_modules", ".tu
 
 /** The branch a fork of the moved copy checks out. */
 export const MOVE_FORK_BRANCH = `${MOVE_BRANCH}-fork-3fa1`;
+
+/** Writers as the daemon reports them: a process and an integrated terminal. */
+export const MOVE_WRITERS_WITH_TERMINAL: readonly SessionMoveWriter[] = [
+  { id: "proc_31a", name: "dev server", command: "npm run dev", kind: "process" },
+  { id: "term_2", name: "Terminal 2", command: "npm test -- --watch", kind: "terminal" },
+];
+
+/** The same writers as a `computer_move.writers` payload after a watcher started (Q21). */
+export const MOVE_WRITERS_PAYLOAD: ComputerMoveWritersPayload = {
+  revision: 2,
+  confirmed: [{ id: "proc_31a", kind: "process", name: "dev server", command: "npm run dev" }],
+  current: [
+    { id: "proc_31a", kind: "process", name: "dev server", command: "npm run dev" },
+    { id: "term_2", kind: "terminal", name: "Terminal 2", command: "npm test -- --watch" },
+  ],
+};
+
+/** A managed worktree with four counted ignored items; `node_modules` is left out (D-R1-2). */
+export const MOVE_IGNORED_WORKTREE: SessionMoveIgnoredFacts = {
+  runsInWorkspaceRoot: false,
+  entries: 4,
+  sizeLabel: "312 MB",
+  partial: false,
+  regenerablePresent: ["node_modules"],
+};
+
+/** A session in the project root: nothing is deleted on the source, so no warning. */
+export const MOVE_IGNORED_WORKSPACE_ROOT: SessionMoveIgnoredFacts = {
+  ...MOVE_IGNORED_WORKTREE,
+  runsInWorkspaceRoot: true,
+};
+
+/** devbox with the preflight facts the dialog reads for it. */
+export const MOVE_TARGET_DEVBOX_DEFAULT: SessionMoveTargetRow = {
+  ...MOVE_TARGET_DEVBOX,
+  defaultProfile: "Work",
+};
+
+/** Q20: the branch is checked out in devbox's project root. */
+export const MOVE_TARGET_DEVBOX_DERIVED: SessionMoveTargetRow = {
+  ...MOVE_TARGET_DEVBOX_DEFAULT,
+  derivedBranch: { branch: MOVE_BRANCH, derived: `${MOVE_BRANCH}-moved-3f9a` },
+};
+
+/** US-003.EC-5: the session's model is not available on devbox. */
+export const MOVE_TARGET_DEVBOX_FALLBACK: SessionMoveTargetRow = {
+  ...MOVE_TARGET_DEVBOX_DEFAULT,
+  runtimeFallback: { model: "claude-opus-5-5", fallback: "claude-sonnet-5-5" },
+};
+
+/** US-008: devbox has no copy of the project and clones the origin. */
+export const MOVE_TARGET_DEVBOX_CLONE: SessionMoveTargetRow = {
+  ...MOVE_TARGET_DEVBOX_DEFAULT,
+  projectPath: null,
+  clone: { originUrl: MOVE_ORIGIN_URL, path: "/home/pedro/code/storefront" },
+};
+
+/** US-009.EC-2: this session's kept worktree on devbox holds the branch. */
+export const MOVE_TARGET_DEVBOX_RELEASE: SessionMoveTargetRow = {
+  ...MOVE_TARGET_DEVBOX_DEFAULT,
+  releaseHold: { branch: MOVE_BRANCH, files: MOVE_RELEASE_FILES, ignoredCount: 4 },
+};
+
+/** Row refusals the dialog shows on unavailable computers (`_dx.md` §Errors). */
+export const MOVE_TARGETS_REFUSED: readonly SessionMoveTargetRow[] = [
+  MOVE_TARGET_DEVBOX_DEFAULT,
+  MOVE_TARGET_OFFLINE,
+  MOVE_TARGET_OLD_VERSION,
+  MOVE_TARGET_UNLINKED,
+  row(
+    MAC_MINI,
+    "/Users/lab/Code/storefront",
+    `mac-mini-lab doesn't run agents. Turn on "Run agents here" there.`
+  ),
+  row(
+    BUILD_EU,
+    "/srv/code/storefront",
+    "build-eu isn't ready for new work. Try again in a moment."
+  ),
+  row(
+    CI_RUNNER,
+    "/home/ci/storefront",
+    `${MOVE_BRANCH} differs on ci-runner-02 (9c1e2f0) and here (4ab77d1). Reconcile the branch, then try again.`
+  ),
+  row(
+    STAGING_BOX,
+    "/srv/storefront",
+    `${MOVE_BRANCH} is checked out at /srv/storefront on staging-box.`
+  ),
+];
+
+/** `_uiux.md` S3: the source freezes and stops its writers. */
+export const MOVE_STEPS_FREEZING: readonly StepProgressItem[] = [
+  { id: "stop", title: "Stopping processes", status: "running", caption: "dev server" },
+  { id: "copy", title: "Copying changes", status: "pending" },
+  { id: "prepare", title: "Preparing on devbox", status: "pending" },
+  { id: "setup", title: "Running setup on devbox", status: "pending" },
+  { id: "start", title: "Starting on devbox", status: "pending" },
+];
+
+/** Prepared, set up and committed: the source waits for devbox to start the session. */
+export const MOVE_STEPS_WAITING: readonly StepProgressItem[] = [
+  {
+    id: "stop",
+    title: "Stopped processes",
+    status: "done",
+    detail: "0.4 s",
+    caption: "dev server",
+  },
+  { id: "copy", title: "Copied 4.2 MB", status: "done", detail: "3.2 s" },
+  { id: "prepare", title: "Prepared on devbox", status: "done", detail: "1.1 s" },
+  { id: "setup", title: "Ran setup on devbox", status: "done", detail: "48 s" },
+  { id: "start", title: "Starting on devbox", status: "running", detail: "0:12" },
+];
+
+/** Post-freeze oversize (US-002.EC-1): the changes grew past the limit during the copy. */
+export const MOVE_STEPS_OVERSIZE: readonly StepProgressItem[] = [
+  {
+    id: "stop",
+    title: "Stopped processes",
+    status: "done",
+    detail: "0.4 s",
+    caption: "dev server",
+  },
+  {
+    id: "copy",
+    title: "Copying changes",
+    status: "failed",
+    caption: "The changes grew to 612 MB. The limit is 500 MB.",
+  },
+  { id: "prepare", title: "Preparing on devbox", status: "skipped" },
+  { id: "setup", title: "Running setup on devbox", status: "skipped" },
+  { id: "start", title: "Starting on devbox", status: "skipped" },
+];
+
+export const MOVE_RELEASE_DIGEST = "sha256:4f1c9a0e";
+export const MOVE_RELEASE_DIGEST_STALE = "sha256:b27d33c1";
+
+/** The fork dialog's preview of a moved copy: the whole conversation. */
+export const MOVE_FORK_PREVIEW: SessionDerivePreviewView = {
+  state: "ready",
+  headline: "Carries over 6 messages",
+  size: "24 KB",
+  omitted: null,
+  turnInProgress: false,
+};
+
+export const MOVE_FORK_COMMITTED_CHILD: SessionDeriveCommittedChildModel = {
+  childSessionId: null,
+  isOpening: false,
+  openError: null,
+  open: async () => undefined,
+  noteFailure: () => undefined,
+};
+
+/** A `computer_move` hop as the session payload carries it; the default is a finished source. */
+export function computerMoveFixture(
+  overrides: Partial<ComputerMovePayload> = {}
+): ComputerMovePayload {
+  return {
+    move_id: "mv_01JF8Q2Z7K4T",
+    role: "source",
+    phase: "moved",
+    generation: 1,
+    source: { computer_id: LOCAL_COMPUTER.id, computer_name: "MacBook", session_id: "sess-9f3a1c" },
+    target: { computer_id: DEVBOX.id, computer_name: DEVBOX.name, session_id: "sess-41bd07" },
+    worktree: { disposition: "removed" },
+    updated_at: "2026-12-08T21:30:14Z",
+    ...overrides,
+  };
+}

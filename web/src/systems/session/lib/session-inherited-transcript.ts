@@ -33,6 +33,11 @@ export interface SessionInheritedView {
   agentLine: string | null;
   /** The agent holds a native copy of the source, not the replayed carry. */
   nativeClone: boolean;
+  /**
+   * A moved copy over the transcript budget: `{n} earlier items were not copied.` (`_uiux.md` S7).
+   * Its rows come from the copy itself, so the block always loads.
+   */
+  notCopiedLine?: string | null;
 }
 
 function messages(count: number): string {
@@ -61,6 +66,33 @@ function agentLine(derivation: NonNullable<SessionPayload["derivation"]>): strin
     : `The agent gets all ${messages(received)}.`;
 }
 
+function items(count: number): string {
+  return count === 1 ? "1 earlier item was" : `${count.toLocaleString()} earlier items were`;
+}
+
+/**
+ * The earlier conversation of a moved copy (lineage `move`): the transcript the move copied into
+ * this session. The omitted count is what the copy left out to stay within the transcript budget.
+ */
+function movedInheritedView(
+  session: SessionPayload,
+  workspaceId: string
+): SessionInheritedView | null {
+  const derivation = session.derivation;
+  if (session.lineage?.kind !== "move" || !derivation) return null;
+  const count = nonNegative(derivation.inherited_message_count);
+  if (count === 0) return null;
+  const omitted = nonNegative(derivation.replay_omitted_count) ?? 0;
+  return {
+    sessionId: session.id,
+    workspaceId,
+    label: count === null ? "Earlier conversation" : `Earlier conversation · ${messages(count)}`,
+    agentLine: agentLine(derivation),
+    nativeClone: false,
+    notCopiedLine: omitted > 0 ? `${items(omitted)} not copied.` : null,
+  };
+}
+
 /**
  * The inherited block of a continued or forked child, or `null` for every other
  * session and for a derive that carried nothing (a fork cut before any message).
@@ -71,6 +103,7 @@ export function sessionInheritedView(
   workspaceId: string
 ): SessionInheritedView | null {
   const derivation = session.derivation;
+  if (session.lineage?.kind === "move") return movedInheritedView(session, workspaceId);
   if (sessionOriginKind(session) === null || !derivation) return null;
   const count = nonNegative(derivation.inherited_message_count);
   if (count === 0) return null;

@@ -40,6 +40,7 @@ import {
   type SessionMoveComputer,
   type SessionMoveNote,
   type SessionMoveWriter,
+  type SessionMoveWritersNotice,
 } from "../lib/session-move-view";
 
 /** A titled flat section inside the dialog or card, with optional (?) explanatory tooltip. */
@@ -142,10 +143,12 @@ export function SessionMoveLedger({ capture }: { capture: SessionMoveCapture }) 
       {dot}
       <span className="inline-flex items-center gap-1.5">
         {capture.changedFiles} {capture.changedFiles === 1 ? "file" : "files"}
-        <span className="font-mono text-mono-id tabular-nums">
-          <span className="text-success">+{capture.additions}</span>{" "}
-          <span className="text-destructive">−{capture.deletions}</span>
-        </span>
+        {capture.additions !== undefined && capture.deletions !== undefined ? (
+          <span className="font-mono text-mono-id tabular-nums">
+            <span className="text-success">+{capture.additions}</span>{" "}
+            <span className="text-destructive">−{capture.deletions}</span>
+          </span>
+        ) : null}
       </span>
       {dot}
       <span className="font-mono text-mono-id text-muted-foreground tabular-nums">
@@ -163,7 +166,7 @@ export function SessionMoveWriterList({ writers }: { writers: readonly SessionMo
       data-testid="session-move-writers"
     >
       {writers.map(writer => {
-        const Icon = writer.name.startsWith("Terminal") ? SquareTerminal : Cpu;
+        const Icon = writer.kind === "terminal" ? SquareTerminal : Cpu;
         return (
           <li
             className="flex min-w-0 items-center gap-2.5 px-3 py-2 text-small-body"
@@ -186,26 +189,32 @@ export function SessionMoveWriterList({ writers }: { writers: readonly SessionMo
   );
 }
 
-/** Shared Q21 writers-changed review block used identically by the dialog and agent card. */
+/**
+ * Shared Q21 writers-changed review block used identically by the dialog and agent card. New
+ * writers carry a "New" pill. Nothing stops until the operator confirms the list again.
+ */
 export function SessionMoveWritersReview({
   writers,
-  stale = false,
+  notice = "changed",
 }: {
   writers: readonly SessionMoveWriter[];
-  stale?: boolean;
+  notice?: SessionMoveWritersNotice;
 }) {
+  const again = notice === "changed-again";
   return (
-    <div className="flex flex-col gap-3" data-testid="session-move-writers-review">
+    <div
+      className="flex flex-col gap-3"
+      data-notice={notice}
+      data-testid="session-move-writers-review"
+    >
       <Alert role="status" variant="warning">
         <TriangleAlert aria-hidden="true" />
         <AlertTitle>
-          {stale ? "The running processes changed again." : "The running processes changed."}
+          {again
+            ? "The running processes changed again. Review them again."
+            : "The running processes changed."}
         </AlertTitle>
-        <AlertDescription>
-          {stale
-            ? "Nothing has stopped yet. Review them again before continuing:"
-            : "Nothing has stopped yet. These stop before the copy:"}
-        </AlertDescription>
+        <AlertDescription>Nothing has stopped yet. These stop before the copy:</AlertDescription>
       </Alert>
       <SessionMoveWriterList writers={writers} />
     </div>
@@ -337,7 +346,9 @@ export function SessionMoveNotes({
             key={note.kind}
           >
             <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            <span className="min-w-0 truncate">{sessionMoveNoteText(note, sourceName, targetName)}</span>
+            <span className="min-w-0 truncate">
+              {sessionMoveNoteText(note, sourceName, targetName)}
+            </span>
           </li>
         );
       })}

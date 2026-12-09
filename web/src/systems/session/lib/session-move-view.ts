@@ -26,6 +26,32 @@ export interface SessionMoveTargetRow extends SessionMoveComputer {
   refusal: string | null;
   /** The computer this client runs on (a move back from a remote computer). */
   isThisComputer?: boolean;
+  /** The computer has no copy of the project: it clones the origin first (US-008). */
+  clone?: { originUrl: string; path: string } | null;
+  /** The branch is checked out in the project root there, so the session uses a new name (Q20). */
+  derivedBranch?: { branch: string; derived: string } | null;
+  /** The session's model is not available there (US-003.EC-5). */
+  runtimeFallback?: { model: string; fallback: string } | null;
+  /** This session's kept worktree there holds the branch: "Release and move" (US-009.EC-2). */
+  releaseHold?: SessionMoveReleaseHold | null;
+  /** The profile the session gets there when the operator picks none (BR-12). */
+  defaultProfile?: string | null;
+}
+
+/** A file in a kept worktree that the move did not carry. */
+export interface SessionReleaseCheckoutFile {
+  path: string;
+  additions?: number;
+  deletions?: number;
+}
+
+/** The kept worktree on the target that holds the session's branch. */
+export interface SessionMoveReleaseHold {
+  branch: string;
+  /** Files in that worktree that the move does not bring. They are deleted after the move. */
+  files: readonly SessionReleaseCheckoutFile[];
+  /** Ignored items deleted with that worktree. */
+  ignoredCount: number;
 }
 
 /** A process or terminal that stops before the copy. */
@@ -34,6 +60,8 @@ export interface SessionMoveWriter {
   /** Short name, for example "dev server" or "Terminal 2". */
   name: string;
   command: string;
+  /** A process or an integrated terminal; it picks the row icon. */
+  kind?: "process" | "terminal";
   /** Started after the operator confirmed (Q21). */
   isNew?: boolean;
 }
@@ -43,8 +71,9 @@ export interface SessionMoveCapture {
   branch: string;
   unpushedCommits: number;
   changedFiles: number;
-  additions: number;
-  deletions: number;
+  /** Line counts, when the source reported them. The preflight reports files only. */
+  additions?: number;
+  deletions?: number;
   /** Size of the copy, for example "4.2 MB". */
   sizeLabel: string;
 }
@@ -94,9 +123,112 @@ export function sessionMoveNoteText(note: SessionMoveNote, source: string, targe
   }
 }
 
+/**
+ * The ignored files of the session's checkout, from the preflight capture (Q19, D-R1-2). The
+ * count and size leave out top-level folders the project setup makes again, such as
+ * `node_modules`. `regenerablePresent` names those that exist.
+ */
+export interface SessionMoveIgnoredFacts {
+  runsInWorkspaceRoot: boolean;
+  entries: number;
+  sizeLabel: string;
+  /** The size is a lower bound: the scan stopped early. */
+  partial: boolean;
+  regenerablePresent: readonly string[];
+}
+
+/**
+ * The capture notes (`_uiux.md` S2). Ignored files are never copied. A managed worktree warns
+ * that its counted ignored items go when the worktree is removed. A workspace-root session keeps
+ * its checkout and gets no warning (UT-066).
+ */
+export function sessionMoveIgnoredNotes(facts: SessionMoveIgnoredFacts): SessionMoveNote[] {
+  const notes: SessionMoveNote[] = [];
+  if (facts.runsInWorkspaceRoot) notes.push({ kind: "checkout-keeps-changes" });
+  else if (facts.entries > 0) {
+    notes.push({
+      kind: "ignored-deleted",
+      count: facts.entries,
+      sizeLabel: facts.sizeLabel,
+      partial: facts.partial,
+    });
+  }
+  if (facts.entries > 0 || facts.regenerablePresent.length > 0) {
+    notes.push({ kind: "ignored-not-copied" });
+  }
+  return notes;
+}
+
+/**
+ * A move the session status line shows: `after-turn` waits for the running turn, `review` asks
+ * again because the writers changed (Q21), `moving` runs, and `waiting` is committed and waits
+ * for the target to start the session.
+ */
+export type SessionMoveStatusPhase = "after-turn" | "review" | "moving" | "waiting";
+
+/**
+ * The agent's move card (ADR-007 §1). Live statuses render the dock card. Settled statuses leave
+ * a receipt row in the transcript.
+ */
+export type SessionMoveRequestStatus =
+  | "proposed"
+  | "confirming"
+  | "pending-after-turn"
+  | "writers-changed"
+  | "moving"
+  | "refused"
+  | "dismissed"
+  | "dismissed-by-message"
+  | "superseded"
+  | "closed"
+  | "failed"
+  | "expired"
+  | "moved";
+
+/** Why the source kept its worktree after the move (`worktree.reason`). */
+export type SessionMovedWorktreeReason =
+  | "changed_after_move"
+  | "shared"
+  | "cleanup_failed"
+  | "changed_after_release_preview";
+
+/** The kept-worktree sentence of the moved banner (`_uiux.md` S5). */
+export function sessionMovedWorktreeText(
+  reason: SessionMovedWorktreeReason,
+  source: string
+): string {
+  switch (reason) {
+    case "changed_after_move":
+      return `Worktree kept on ${source}: files changed after the move.`;
+    case "shared":
+      return `Worktree kept on ${source}: another session uses it.`;
+    case "cleanup_failed":
+      return `Worktree kept on ${source}: it could not be removed.`;
+    case "changed_after_release_preview":
+      return `Worktree kept on ${source}: it changed after you reviewed it. It was not removed.`;
+  }
+}
+
 /** How the target profile line reads and changes. */
 export interface SessionMoveProfileChoice {
   value: string;
   options: readonly string[];
   onChange: (value: string) => void;
 }
+
+/** `choose` picks a computer; `writers-changed` asks again (Q21); `progress` and `failed` run it. */
+export type SessionMoveDialogPhase = "choose" | "writers-changed" | "progress" | "failed";
+
+/**
+ * Why the writer list on screen is new: `changed` after `409 move_writers_changed` at start or at
+ * the first review, `changed-again` when the review itself went stale.
+ */
+export type SessionMoveWritersNotice = "changed" | "changed-again";
+
+/** A notice line that applies only to this arrival (`_uiux.md` S4). */
+export type SessionMoveArrivalLine =
+  | { kind: "derived-branch"; branch: string; derived: string }
+  | { kind: "setup-failed"; error: string }
+  | { kind: "runtime-fallback"; model: string; fallback: string }
+  | { kind: "pull-request"; label: string; watched: boolean }
+  | { kind: "monitors-cancelled"; names: readonly string[] };

@@ -5,16 +5,11 @@ import { Button } from "@compozy/ui";
 import { ComputerStatusChip } from "@/systems/computers/components/computer-status-chip";
 import type { ComputerStatus } from "@/systems/computers/mocks/remote-computers-types";
 
-import type { SessionMoveComputer } from "../lib/session-move-view";
-
-/** Why the source kept its worktree after the move. */
-export type SessionMovedWorktreeReason = "changed_after_move" | "shared" | "cleanup_failed";
-
-const WORKTREE_REASON: Record<SessionMovedWorktreeReason, string> = {
-  changed_after_move: "files changed after the move",
-  shared: "another session uses it",
-  cleanup_failed: "it could not be removed",
-};
+import {
+  sessionMovedWorktreeText,
+  type SessionMovedWorktreeReason,
+  type SessionMoveComputer,
+} from "../lib/session-move-view";
 
 export interface SessionMovedBannerProps {
   target: SessionMoveComputer & {
@@ -32,9 +27,14 @@ export interface SessionMovedBannerProps {
   worktree?: { reason: SessionMovedWorktreeReason; onRemove: () => void } | null;
   /** A quiet line about what Fork starts from, when the saved changes expired. */
   forkNote?: string | null;
+  /** The move committed, but the target has not started the session yet. Only Fork is offered. */
+  waiting?: boolean;
 }
 
-function headline(target: SessionMovedBannerProps["target"]): string {
+function headline(target: SessionMovedBannerProps["target"], waiting: boolean): string {
+  if (waiting) {
+    return `This session is moving to ${target.name}. Waiting for ${target.name} to start it.`;
+  }
   if (target.status === "unlinked") {
     return `This session moved to ${target.name}, which is no longer linked.`;
   }
@@ -53,13 +53,15 @@ export function SessionMovedBanner({
   onFork,
   worktree = null,
   forkNote = null,
+  waiting = false,
 }: SessionMovedBannerProps) {
   const offline = target.status === "offline";
-  const canOpen = target.status !== "unlinked" && onOpen !== undefined;
+  const canOpen = !waiting && target.status !== "unlinked" && onOpen !== undefined;
   const openName = target.lastSeen?.name ?? target.name;
   return (
     <div
       className="mx-auto flex w-full max-w-3xl px-3 pt-2 pb-4 sm:px-6 sm:pb-5"
+      data-state={waiting ? "waiting" : "moved"}
       data-testid="session-moved-banner"
       role="status"
     >
@@ -71,12 +73,12 @@ export function SessionMovedBanner({
               className="mt-0.5 size-4 shrink-0 text-muted-foreground sm:mt-0"
             />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-small-body text-fg">{headline(target)}</span>
+              <span className="text-small-body text-fg">{headline(target, waiting)}</span>
               {target.lastSeen ? (
                 <span className="text-meta text-muted-foreground">
                   Last seen on {target.lastSeen.name}
                 </span>
-              ) : offline ? (
+              ) : offline && !waiting ? (
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted-foreground">
                   <span>
                     {target.name} is offline.
@@ -115,7 +117,7 @@ export function SessionMovedBanner({
                 className="mt-0.5 size-4 shrink-0 text-subtle sm:mt-0"
               />
               <span className="min-w-0 flex-1 text-small-body text-muted-foreground">
-                Worktree kept on {sourceName}: {WORKTREE_REASON[worktree.reason]}.
+                {sessionMovedWorktreeText(worktree.reason, sourceName)}
               </span>
             </div>
             <Button

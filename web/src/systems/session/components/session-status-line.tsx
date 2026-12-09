@@ -5,6 +5,7 @@ import { Button, cn, StateGlyph } from "@compozy/ui";
 
 import { sessionBadgeOf, sessionBadgeSignal } from "../lib/session-badge";
 import { SESSION_TONE_WORD_CLASS, sessionBadgeWordClass } from "../lib/session-badge-classes";
+import type { SessionMoveStatusPhase } from "../lib/session-move-view";
 import type { SessionOriginView } from "../lib/session-origin";
 import { sessionWaitingOn } from "../lib/session-pull-request";
 import { SessionBadgeGlyph } from "./session-badge-mark";
@@ -24,12 +25,9 @@ export interface SessionStatusLineProps extends Omit<React.ComponentProps<"span"
   movedTo?: string | null;
 }
 
-/**
- * `after-turn` waits for the running turn; `review` asks again because the writers changed (Q21);
- * `moving` runs; `waiting` is committed and waits for the target to start the session.
- */
+/** A move to another computer that has not finished (`sessionMoveStatusPhase`). */
 export interface SessionStatusMove {
-  phase: "after-turn" | "review" | "moving" | "waiting";
+  phase: SessionMoveStatusPhase;
   targetName: string;
   /** Cancel (`after-turn`) or Review (`review`). */
   onAction?: () => void;
@@ -61,10 +59,7 @@ function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
       {isReview ? (
         <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-attn" />
       ) : (
-        <StateGlyph
-          size="sm"
-          state={move.phase === "moving" ? "running" : "queued"}
-        />
+        <StateGlyph size="sm" state={move.phase === "moving" ? "running" : "queued"} />
       )}
       <span
         className={cn(

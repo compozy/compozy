@@ -1,7 +1,9 @@
-import { ArrowRight, CircleSlash, MonitorUp } from "@compozy/ui/icons";
+import { ArrowRight, CircleSlash, MonitorUp, TriangleAlert } from "@compozy/ui/icons";
 import type { FormEvent, ReactNode } from "react";
 
 import {
+  Alert,
+  AlertDescription,
   Button,
   Dialog,
   DialogContent,
@@ -32,6 +34,8 @@ import type {
   SessionMoveProfileChoice,
   SessionMoveTargetRow,
   SessionMoveWriter,
+  SessionMoveDialogPhase,
+  SessionMoveWritersNotice,
 } from "../lib/session-move-view";
 import {
   SessionMoveHeadsUp,
@@ -45,9 +49,6 @@ import {
 } from "./session-move-dialog-parts";
 import { SessionMoveTargetPicker } from "./session-move-target-picker";
 
-/** `choose` picks a computer; `writers-changed` asks again (Q21); `progress` and `failed` run it. */
-export type SessionMoveDialogPhase = "choose" | "writers-changed" | "progress" | "failed";
-
 /** One reason the whole session cannot move, with the action that fixes it when one exists. */
 export interface SessionMoveRefusal {
   message: string;
@@ -59,8 +60,6 @@ export interface SessionMoveRefusal {
 export interface SessionMoveToComputerDialogViewProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The session's display title (accessible context; not repeated in the footer). */
-  title: string;
   source: SessionMoveComputer;
   phase: SessionMoveDialogPhase;
   targets: readonly SessionMoveTargetRow[];
@@ -79,6 +78,11 @@ export interface SessionMoveToComputerDialogViewProps {
   profile?: SessionMoveProfileChoice | null;
   capture?: SessionMoveCapture | null;
   writers?: readonly SessionMoveWriter[];
+  /**
+   * The writer list on screen is a refresh after `409 move_writers_changed`. In `choose` the start
+   * found a new list. In `writers-changed`, `changed-again` means the review itself went stale.
+   */
+  writersNotice?: SessionMoveWritersNotice | null;
   notes?: readonly SessionMoveNote[];
   message?: string;
   onMessageChange?: (value: string) => void;
@@ -274,6 +278,14 @@ function ChooseBody(
               helpLabel="About stopped processes"
               label="Stops before copy"
             >
+              {props.writersNotice === "changed" ? (
+                <Alert data-testid="session-move-writers-changed" role="status" variant="warning">
+                  <TriangleAlert aria-hidden="true" />
+                  <AlertDescription>
+                    The running processes changed. Review them again.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
               <SessionMoveWriterList writers={props.writers!} />
             </SessionMoveSection>
           ) : null}
@@ -341,7 +353,10 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
             {phase !== "choose" ? <SessionMoveRoute source={props.source} target={target} /> : null}
             {phase === "choose" ? <ChooseBody {...props} target={target} /> : null}
             {phase === "writers-changed" ? (
-              <SessionMoveWritersReview writers={props.writers ?? []} />
+              <SessionMoveWritersReview
+                notice={props.writersNotice ?? "changed"}
+                writers={props.writers ?? []}
+              />
             ) : null}
             {phase === "progress" || phase === "failed" ? (
               <div className="flex flex-col gap-4">
@@ -374,7 +389,11 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
             <EntityDialogFooter
               cancelDisabled={pending}
               cancelLabel={
-                phase === "writers-changed" ? "Cancel move" : phase === "failed" ? "Close" : "Cancel"
+                phase === "writers-changed"
+                  ? "Cancel move"
+                  : phase === "failed"
+                    ? "Close"
+                    : "Cancel"
               }
               isSaving={pending}
               onCancel={

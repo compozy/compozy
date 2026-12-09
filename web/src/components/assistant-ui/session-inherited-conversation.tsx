@@ -68,6 +68,11 @@ export function SessionInheritedConversation({
               {inherited.agentLine}
             </p>
           ) : null}
+          {inherited.notCopiedLine ? (
+            <p className={META_CLASS} data-testid="session-inherited-not-copied">
+              {inherited.notCopiedLine}
+            </p>
+          ) : null}
           <InheritedBody
             messageComponents={messageComponents}
             sourceSessionId={sourceSessionId}

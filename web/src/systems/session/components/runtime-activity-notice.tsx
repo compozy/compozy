@@ -11,6 +11,7 @@ import { ProviderErrorNotice } from "./provider-error-notice";
 import type { AgentEventPayload, RuntimeActivityPayload, TranscriptMarkerPayload } from "../types";
 import { isMCPReloadEventData, parseMCPReloadEvent } from "../lib/session-mcp-reload-event";
 import { SessionMCPReloadMarker } from "./session-mcp-reload-marker";
+import { isSessionMoveMarker, SessionMoveMarker } from "./session-move-marker";
 import {
   hasText,
   isOperationalStatusEvent,
@@ -233,6 +234,9 @@ function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; co
   }
   if (isSilentTranscriptMarker(event)) {
     return null;
+  }
+  if (marker && isSessionMoveMarker(marker.kind, marker.summary)) {
+    return <SessionMoveMarker kind={marker.kind} summary={marker.summary ?? ""} />;
   }
   if (marker?.kind === POST_STOP_MARKER) {
     return <PostStopMarkerNotice label={markerLabel(marker, event)} count={count} />;

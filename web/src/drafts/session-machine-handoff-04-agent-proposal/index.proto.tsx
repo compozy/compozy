@@ -6,11 +6,14 @@ import { SessionMoveDivider } from "@/systems/session/components/session-move-di
 import {
   SessionMoveRequestCardView,
   type SessionMoveRequestCardViewProps,
-  type SessionMoveRequestStatus,
 } from "@/systems/session/components/session-move-request-card-view";
 import { SessionMovedBanner } from "@/systems/session/components/session-moved-banner";
 import type { SessionStatusMove } from "@/systems/session/components/session-status-line";
-import type { SessionMoveNote, SessionMoveTargetRow } from "@/systems/session/lib/session-move-view";
+import type {
+  SessionMoveNote,
+  SessionMoveRequestStatus,
+  SessionMoveTargetRow,
+} from "@/systems/session/lib/session-move-view";
 import {
   MOVE_CAPTURE,
   MOVE_DEVBOX_COMPUTER,

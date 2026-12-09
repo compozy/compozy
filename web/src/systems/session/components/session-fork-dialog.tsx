@@ -64,6 +64,7 @@ export function SessionForkDialog({
       provider={model.provider}
       sourceTitle={titleOf(source)}
       submitError={model.submitError}
+      moved={model.moved}
     />
   );
 }

@@ -1,14 +1,9 @@
 import { CheckCircle2, File, FileDiff, FolderGit2, TriangleAlert } from "@compozy/ui/icons";
 
-import {
-  Alert,
-  AlertDescription,
-  cn,
-  ConfirmDialog,
-  HelpTip,
-  Pill,
-  Skeleton,
-} from "@compozy/ui";
+import { Alert, AlertDescription, cn, ConfirmDialog, HelpTip, Pill, Skeleton } from "@compozy/ui";
+
+import { useReleaseConfirmArmed } from "../hooks/use-release-confirm-armed";
+import type { SessionReleaseCheckoutFile } from "../lib/session-move-view";
 
 /** The release preview as the dialog reads it (`GET …/release-checkout/preview`). */
 export type SessionReleaseCheckoutState =
@@ -18,12 +13,6 @@ export type SessionReleaseCheckoutState =
   | "stale"
   | "in-use"
   | "error";
-
-export interface SessionReleaseCheckoutFile {
-  path: string;
-  additions?: number;
-  deletions?: number;
-}
 
 export interface SessionReleaseCheckoutDialogViewProps {
   open: boolean;
@@ -47,8 +36,13 @@ export interface SessionReleaseCheckoutDialogViewProps {
   inUseBy?: string;
   /** The read or remove failure (`error`). */
   error?: string | null;
+  /**
+   * The digest of the preview on screen. Remove worktree sends it, so the daemon removes only
+   * what the operator reviewed (`409 release_preview_stale` otherwise). Null while it loads.
+   */
+  previewDigest: string | null;
   pending: boolean;
-  onConfirm: () => void;
+  onConfirm: (previewDigest: string) => void;
 }
 
 const MAX_FILES = 20;
@@ -236,13 +230,19 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
 /**
  * Remove the worktree a moved session kept on its source (`_uiux.md` S10). It compares the
  * worktree with what moved, so the operator sees exactly which files would be lost. The safe
- * exit, Keep worktree, sits next to the destructive action; stale previews keep Remove disabled
- * until refreshed.
+ * exit, Keep worktree, sits next to the destructive action. Remove sends the digest of the list
+ * on screen. After a stale refresh, the fresh list shows with the stale note and Remove re-arms
+ * after a short pause.
  */
 export function SessionReleaseCheckoutDialogView(props: SessionReleaseCheckoutDialogViewProps) {
-  const { state, pending } = props;
+  const { state, pending, previewDigest } = props;
+  const armed = useReleaseConfirmArmed(state === "stale" ? previewDigest : null);
   const blocked =
-    state === "loading" || state === "stale" || state === "in-use" || state === "error";
+    previewDigest === null ||
+    !armed ||
+    state === "loading" ||
+    state === "in-use" ||
+    state === "error";
   const error =
     state === "in-use" && props.inUseBy
       ? `${props.inUseBy} uses this worktree.`
@@ -267,7 +267,9 @@ export function SessionReleaseCheckoutDialogView(props: SessionReleaseCheckoutDi
       error={error}
       icon={FolderGit2}
       isPending={pending}
-      onConfirm={props.onConfirm}
+      onConfirm={() => {
+        if (!blocked && previewDigest !== null) props.onConfirm(previewDigest);
+      }}
       onOpenChange={props.onOpenChange}
       open={props.open}
       title="Remove the kept worktree?"

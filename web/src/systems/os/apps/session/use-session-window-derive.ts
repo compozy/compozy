@@ -45,13 +45,12 @@ export function useSessionWindowDerive({
       workspaceId,
       ...(isRemoteComputerId(session.computerId) ? { computerId: session.computerId } : {}),
     });
-  const originContext: SessionOriginContextValue | null = origin
-    ? {
-        origin,
-        onOpenSource: onOpenOriginSource,
-        inherited: sessionInheritedView(session, workspaceId),
-      }
-    : null;
+  const inherited = sessionInheritedView(session, workspaceId);
+  // A moved copy has no origin divider, only the earlier conversation it carried.
+  const originContext: SessionOriginContextValue | null =
+    origin || inherited
+      ? { origin: origin ?? null, onOpenSource: onOpenOriginSource, inherited }
+      : null;
 
   return {
     deriveHost,

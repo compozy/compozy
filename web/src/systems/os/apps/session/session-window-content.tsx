@@ -40,6 +40,8 @@ import {
   SessionClearContext,
   SessionDeriveHost,
   SessionLinkDialogHost,
+  SessionMoveComposerSlot,
+  SessionMoveRequestDock,
   SessionOriginContext,
   SessionReportSendContext,
   SessionResumeFailure,
@@ -47,6 +49,7 @@ import {
   SessionStopAttentionNotice,
   SupersededNotice,
   hasUnrecoverableRuntime,
+  sessionMoveIsSealed,
 } from "@/systems/session";
 
 type SessionWindowControls = ReturnType<typeof useSessionWindowController>["controls"];
@@ -255,6 +258,8 @@ export function SessionWindowContent({
     remoteOfflineComputerName,
     remoteEntitlementPausedComputerName,
   } = page;
+  // A moved copy is sealed: its composer gives way to the moved banner (session-machine-handoff S5).
+  const moveSealed = sessionMoveIsSealed(session.computer_move);
   const remoteComposerBlocked =
     remoteOfflineComputerName !== null || remoteEntitlementPausedComputerName !== null;
   const environmentControl = useRef<SessionEnvironmentControlHandle>(null);
@@ -288,6 +293,7 @@ export function SessionWindowContent({
       openInThisWindow={sidebar.onSelectSession}
       // Like Fork, the palette's same-setup session starts on this computer only.
       paletteSession={focused && !isRemoteComputerId(computerId) ? session : null}
+      paletteMoveSession={focused ? session : null}
     >
       <SessionOriginContext value={derive.originContext}>
         <SessionClearContext
@@ -340,7 +346,7 @@ export function SessionWindowContent({
                       <SessionReportSendContext value={successorId ? null : onSendPrompt}>
                         <SessionThread
                           liveDataEnabled={liveDataEnabled && !remoteComposerBlocked}
-                          readOnly={successorId !== null || remoteComposerBlocked}
+                          readOnly={successorId !== null || remoteComposerBlocked || moveSealed}
                           sessionId={sessionId}
                           workspaceId={workspaceId}
                           agentName={agentName}
@@ -349,7 +355,7 @@ export function SessionWindowContent({
                           failure={session.failure}
                           statusSession={session}
                           stopCompletionNote={controls.stopCompletionNote}
-                          canPrompt={controls.canPrompt && !remoteComposerBlocked}
+                          canPrompt={controls.canPrompt && !remoteComposerBlocked && !moveSealed}
                           onCancelPrompt={controls.handleCancelPrompt}
                           onQueuePrompt={controls.handleQueuePrompt}
                           onSteerPrompt={controls.handleSteerPrompt}
@@ -368,6 +374,14 @@ export function SessionWindowContent({
                           onRetryUnconfirmedSend={controls.handleRetryUnconfirmedSend}
                           onDiscardUnconfirmedSend={controls.handleDiscardUnconfirmedSend}
                           messageTrail={!alwaysOnMain}
+                          moveDock={
+                            <SessionMoveRequestDock
+                              agentName={agentName}
+                              computerId={computerId}
+                              openInThisWindow={sidebar.onSelectSession}
+                              session={session}
+                            />
+                          }
                           contextControl={
                             // The daemon rotates an always-on main when its context runs out and files a report.
                             alwaysOnMain ? undefined : (
@@ -426,6 +440,11 @@ export function SessionWindowContent({
                           )}
                         />
                       </SessionReportSendContext>
+                      <SessionMoveComposerSlot
+                        computerId={computerId}
+                        openInThisWindow={sidebar.onSelectSession}
+                        session={session}
+                      />
                       <SessionRemoteComposerBanner
                         entitlementPausedComputerName={remoteEntitlementPausedComputerName}
                         offlineComputerName={remoteOfflineComputerName}

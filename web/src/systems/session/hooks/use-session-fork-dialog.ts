@@ -15,6 +15,8 @@ import {
   useSessionFork,
 } from "./use-session-derive";
 import { useSessionDeriveCommittedChild } from "./use-session-derive-committed-child";
+import { forkMovedPreviewOf } from "../adapters/session-move-pending-api";
+import { sessionForkMovedCopy } from "../lib/session-move-fork";
 
 export const SESSION_FORK_TURN_UNSETTLED = "That turn hasn't settled yet.";
 export const SESSION_FORK_FENCE_CONFLICT =
@@ -160,6 +162,7 @@ export function useSessionForkDialog({
     submit,
     cancel,
     committedChild,
+    moved: sessionForkMovedCopy(source, forkMovedPreviewOf(preview.preview)),
   };
 }
 

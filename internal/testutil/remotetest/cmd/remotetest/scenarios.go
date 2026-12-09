@@ -61,6 +61,10 @@ type scenarioManifest struct {
 	EdgePort           int              `json:"edge_port,omitempty"`
 	HostedURL          string           `json:"hosted_url,omitempty"`
 	StripeURL          string           `json:"stripe_url,omitempty"`
+	// Session move fixtures: the source session's managed worktree and its project on the target.
+	SourceComputer string `json:"source_computer,omitempty"`
+	SourceWorktree string `json:"source_worktree,omitempty"`
+	TargetProject  string `json:"target_project,omitempty"`
 }
 
 type computerTarget struct {
@@ -74,7 +78,8 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	f.Helper()
 	if name != sshAdd && name != accountAdd && name != revokeDevice && name != remoteSession &&
 		name != browserPurchase && name != hostedPurchase && name != hostedBrowser && name != freeUpgrade &&
-		name != signInFirstRun && name != signInSignOut && name != accountDeletePro && name != gatewayUpgrade {
+		name != signInFirstRun && name != signInSignOut && name != accountDeletePro && name != gatewayUpgrade &&
+		name != sessionMove {
 		f.Fatalf("unknown remotetest scenario %q", name)
 	}
 	const pgEnv = "COMPOZY_CLOUD_TEST_POSTGRES"
@@ -118,6 +123,9 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	if name == accountDeletePro {
 		return prepareAccountDeletePro(f, db)
 	}
+	if name == sessionMove {
+		return prepareSessionMove(f, db)
+	}
 	cloudURL := startCloud(f, db, listenHost, nil).Server.URL
 	controller := prepareDaemon(f, false)
 	mock := filepath.Join(f.TempDir(), "echo.json")
@@ -141,6 +149,15 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 
 func startCloud(
 	f *fixture, db *remotetest.Database, host string, configure func(*cloud.Config, *remotetest.IdentityProvider),
+) *remotetest.Replica {
+	f.Helper()
+	return startCloudWith(f, db, host, configure, nil)
+}
+
+// startCloudWith wraps selected cloud endpoints, such as the account computer directory.
+func startCloudWith(
+	f *fixture, db *remotetest.Database, host string, configure func(*cloud.Config, *remotetest.IdentityProvider),
+	wrap func(*cloud.App) http.Handler,
 ) *remotetest.Replica {
 	f.Helper()
 	hostname := host
@@ -169,6 +186,9 @@ func startCloud(
 	}
 	if configure != nil {
 		configure(&cfg, idp)
+	}
+	if wrap != nil {
+		return remotetest.StartLocalReplicaOnWithHandler(f, host, cfg, nil, wrap)
 	}
 	return remotetest.StartLocalReplicaOn(f, host, cfg, nil)
 }

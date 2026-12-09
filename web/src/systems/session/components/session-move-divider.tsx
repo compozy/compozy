@@ -31,6 +31,13 @@ const LEAD: Record<SessionMoveDividerState, string> = {
   failed: "Move failed",
 };
 
+/** The divider reads as one sentence to assistive tech (UT-063); the arrow is visual only. */
+const ACCESSIBLE_NAME: Record<SessionMoveDividerState, (from: string, to: string) => string> = {
+  moved: (from, to) => `Session moved from ${from} to ${to}`,
+  waiting: (from, to) => `Session moving from ${from} to ${to}`,
+  failed: (from, to) => `Move from ${from} to ${to} failed`,
+};
+
 function Side({
   computer,
   side,
@@ -85,7 +92,7 @@ export function SessionMoveDivider({
   detail,
   detailOpen = false,
 }: SessionMoveDividerProps) {
-  const label = `${LEAD[state]} · ${from.name} → ${to.name}`;
+  const label = ACCESSIBLE_NAME[state](from.name, to.name);
   return (
     <Separator
       aria-label={label}

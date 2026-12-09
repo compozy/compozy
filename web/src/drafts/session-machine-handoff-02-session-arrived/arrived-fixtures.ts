@@ -9,8 +9,8 @@ import type {
   SessionMoveComputer,
   SessionMoveNote,
   SessionMoveTargetRow,
+  SessionReleaseCheckoutFile,
 } from "@/systems/session/lib/session-move-view";
-import type { SessionReleaseCheckoutFile } from "@/systems/session/components/session-release-checkout-dialog-view";
 import {
   MOVE_BRANCH,
   MOVE_DEVBOX_COMPUTER,
@@ -52,9 +52,27 @@ export function arrivalTurns(branch: string = MOVE_BRANCH): readonly HandoffTurn
       id: "arrival-check",
       role: "agent",
       tools: [
-        { id: "status", kind: "run", verb: "Ran", object: "git status --short --branch", status: "success" },
-        { id: "log", kind: "run", verb: "Ran", object: `git log --oneline origin/main..${branch}`, status: "success" },
-        { id: "suite", kind: "run", verb: "Running", object: "npx playwright test --workers=16", status: "running" },
+        {
+          id: "status",
+          kind: "run",
+          verb: "Ran",
+          object: "git status --short --branch",
+          status: "success",
+        },
+        {
+          id: "log",
+          kind: "run",
+          verb: "Ran",
+          object: `git log --oneline origin/main..${branch}`,
+          status: "success",
+        },
+        {
+          id: "suite",
+          kind: "run",
+          verb: "Running",
+          object: "npx playwright test --workers=16",
+          status: "running",
+        },
       ],
       text: CHECK_TEXT,
     },
@@ -68,7 +86,13 @@ export const ARRIVAL_TURNS_SETUP_FAILED: readonly HandoffTurn[] = [
     id: "arrival-check",
     role: "agent",
     tools: [
-      { id: "status", kind: "run", verb: "Ran", object: "git status --short --branch", status: "success" },
+      {
+        id: "status",
+        kind: "run",
+        verb: "Ran",
+        object: "git status --short --branch",
+        status: "success",
+      },
       { id: "install", kind: "run", verb: "Running", object: "npm ci", status: "running" },
     ],
     text: "The changes are all here. The project setup failed on devbox, so I'm installing the dependencies before the suite.",
@@ -83,9 +107,27 @@ export const ARRIVAL_TURNS_DONE: readonly HandoffTurn[] = [
     role: "agent",
     worked: "Worked for 4m 12s",
     tools: [
-      { id: "status", kind: "run", verb: "Ran", object: "git status --short --branch", status: "success" },
-      { id: "suite", kind: "run", verb: "Ran", object: "npx playwright test --workers=16", status: "success" },
-      { id: "commit", kind: "run", verb: "Ran", object: "git commit -am \"fix: wait for cart save before coupon\"", status: "success" },
+      {
+        id: "status",
+        kind: "run",
+        verb: "Ran",
+        object: "git status --short --branch",
+        status: "success",
+      },
+      {
+        id: "suite",
+        kind: "run",
+        verb: "Ran",
+        object: "npx playwright test --workers=16",
+        status: "success",
+      },
+      {
+        id: "commit",
+        kind: "run",
+        verb: "Ran",
+        object: 'git commit -am "fix: wait for cart save before coupon"',
+        status: "success",
+      },
     ],
     text: "All 214 e2e specs pass on devbox, including 20 repeats of the checkout spec. I committed the fix. The branch has 3 unpushed commits.",
   },

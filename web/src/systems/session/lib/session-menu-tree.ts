@@ -39,6 +39,7 @@ import {
   sessionLinkedWorkNode,
   type SessionMenuLinkedWork,
 } from "./session-menu-linked-work";
+import { sessionCanMoveToComputer } from "./session-move-state";
 import { sessionCanTakeOver } from "./session-reparent";
 import { isUserControllableSession } from "./session-running";
 
@@ -96,8 +97,9 @@ export interface SessionMenuInput {
   profileTargets?: readonly SessionMenuProfileTarget[];
   onMoveToProfile?: (session: SessionPayload, target: SessionMenuProfileTarget) => void;
   /**
-   * Opens the Continue on another computer dialog. The dialog owns Pro, linking and preflight,
-   * so the item shows for every live top-level user session the host can move.
+   * Opens Continue on another computer. The host routes it to the Pro or link prompt or to the
+   * dialog (`sessionMoveEntry`), so the item shows for every session `sessionCanMoveToComputer`
+   * accepts. A browser on a hosted route passes no handler: moves start only on the controller.
    */
   onMoveToComputer?: (session: SessionPayload) => void;
   /** Opens the Move under… parent picker; absent where the host cannot move lineage. */
@@ -348,7 +350,7 @@ function moveNode(input: SessionMenuInput): MenuTreeNode {
             } as const,
           ]
         : []),
-      ...(onMoveToComputer && live && isTopLevel(session)
+      ...(onMoveToComputer && sessionCanMoveToComputer(session)
         ? [verbNode(input, "move-to-computer", () => onMoveToComputer(session))]
         : []),
       separator("move-order"),
