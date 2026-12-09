@@ -19,6 +19,7 @@ import { SessionPullRequestExitSurface } from "./session-pull-request-exit-surfa
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { SessionWindowRailLayout, SessionWindowSidebarRail } from "./session-window-rail";
 import { SessionWindowClearDialog, SessionWindowRowDialogs } from "./session-window-row-dialogs";
+import type { useSessionWindowController } from "./use-session-window-controller";
 import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
 import { useSessionWindowReplacements } from "./hooks/use-session-window-replacements";
 import { useSessionWindowPage } from "./hooks/use-session-window-page";

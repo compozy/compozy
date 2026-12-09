@@ -218,7 +218,6 @@ function MemberAvatar({ name }: { name: string }) {
       quietIdle
       size={28}
       state="idle"
-      still
     />
   );
 }

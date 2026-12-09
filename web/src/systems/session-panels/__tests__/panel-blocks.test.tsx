@@ -319,12 +319,12 @@ describe("media blocks (US-034)", () => {
     );
 
     const billing = screen.getByRole("region", { name: "Billing, 2 images" });
-    expect(screen.getAllByRole("button", { name: "Compare", exact: true })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Compare$/ })).toHaveLength(1);
     expect(within(billing).getByRole("img", { name: "After" })).toHaveAttribute(
       "src",
       "/assets/after-thumb.png"
     );
-    fireEvent.click(within(billing).getByRole("button", { name: "Compare", exact: true }));
+    fireEvent.click(within(billing).getByRole("button", { name: /^Compare$/ }));
     expect(within(billing).getByRole("slider")).toBeInTheDocument();
     expect(
       within(billing)

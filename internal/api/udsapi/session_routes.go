@@ -6,7 +6,7 @@ import (
 )
 
 func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
-	api.GET(core.ExtensionAssetRoute, handlers.ReadExtensionAsset)
+	core.RegisterExtensionAssetRoutes(api, handlers.BaseHandlers)
 	registerSessionProcessRoutes(api, handlers)
 	sessions := api.Group("/sessions")
 	{

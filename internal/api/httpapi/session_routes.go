@@ -8,7 +8,7 @@ import (
 
 func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	sessionOperations := api.group("", remoteproto.ScopeSessions)
-	sessionOperations.GET(core.ExtensionAssetRoute, handlers.ReadExtensionAsset)
+	core.RegisterExtensionAssetRoutes(sessionOperations, handlers.BaseHandlers)
 	registerSessionProcessRoutes(sessionOperations, handlers)
 	sessions := sessionOperations.Group("/sessions")
 	sessions.GET("", handlers.ListSessions)

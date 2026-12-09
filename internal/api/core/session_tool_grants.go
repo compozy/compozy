@@ -11,11 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterSessionToolGrantRoutes(sessions gin.IRouter, handlers *BaseHandlers) {
-	sessions.GET("/:session_id/tool-grants", handlers.listSessionToolGrants)
-	sessions.DELETE("/:session_id/tool-grants/:grant", handlers.revokeSessionToolGrant)
-}
-
 func (h *BaseHandlers) sessionToolGrantAccess(c *gin.Context) (store.SessionToolGrantStore, string, bool) {
 	caller, err := h.PromptCallerForWorkspace(c, c.Param("workspace_id"))
 	if err != nil || caller.Kind != "human" || caller.AppIngress {

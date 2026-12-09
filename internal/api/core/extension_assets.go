@@ -14,8 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const ExtensionAssetRoute = "/workspaces/:workspace_id/extensions/:extension/assets/:asset"
-
 func (h *BaseHandlers) ReadExtensionAsset(c *gin.Context) {
 	switch strings.ToLower(strings.TrimSpace(c.GetHeader("Sec-Fetch-Site"))) {
 	case "cross-site", "same-site":
