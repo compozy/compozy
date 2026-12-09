@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// PanelRowGroup is a daemon API value.
+type PanelRowGroup struct {
+	Title     string     `json:"title"`
+	Count     int        `json:"count"`
+	Collapsed bool       `json:"collapsed,omitzero"`
+	Rows      []PanelRow `json:"rows"`
+}
+
 // PanelRowSession is a daemon API value.
 type PanelRowSession struct {
 	Available    bool   `json:"available"`

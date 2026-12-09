@@ -3516,6 +3516,7 @@ export interface PanelMedia {
   caption?: string;
   meta?: string;
   ref?: string;
+  time?: string;
 }
 
 export interface PanelItem {
@@ -3564,6 +3565,7 @@ export interface PanelMediaSeries {
   id: string;
   title: string;
   items: PanelMedia[];
+  originals?: string[];
 }
 
 export interface PanelField {
@@ -3616,6 +3618,7 @@ export interface PanelBlock {
   marks?: PanelMark[];
   range?: PanelRange;
   replay?: boolean;
+  playhead?: number;
   nodes?: PanelNode[];
   edges?: PanelEdge[];
   table_label?: string;
@@ -3629,12 +3632,18 @@ export interface PanelBlock {
   sessions?: string[];
 }
 
+export interface PanelFocus {
+  tab: string;
+  ref: number;
+}
+
 export interface Panel {
   protocol_version?: number;
   requires?: string[];
   header?: PanelBlock;
   tabs?: PanelTab[];
   blocks?: PanelBlock[];
+  focus?: PanelFocus;
 }
 
 export interface PanelSourceResult {

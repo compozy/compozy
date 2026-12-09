@@ -84,6 +84,7 @@ export type {
   PanelEdge,
   PanelField,
   PanelFilter,
+  PanelFocus,
   PanelItem,
   PanelMark,
   PanelMedia,

@@ -50,6 +50,31 @@ func TestPanelTreeValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("Should validate original assets with the same rules as thumbnails", func(t *testing.T) {
+		t.Parallel()
+		series := protocol.PanelMediaSeries{
+			ID: "billing", Title: "Billing", Items: []protocol.PanelMedia{{Asset: "thumb.png"}},
+			Originals: []string{"original.png"},
+		}
+		tree := &protocol.Panel{Blocks: []protocol.PanelBlock{{
+			Type: "media_strip", Series: []protocol.PanelMediaSeries{series},
+		}}}
+		if _, err := validateTree(tree, "swarm"); err != nil {
+			t.Fatal(err)
+		}
+		tree.Blocks[0].Series[0].Originals = []string{"https://example.com/original.png"}
+		if _, err := validateTree(tree, "swarm"); err == nil || !strings.Contains(err.Error(), ".series.originals") {
+			t.Fatalf("remote original error = %v", err)
+		}
+		tree.Blocks[0].Series[0].Originals = []string{"original.png", "extra.png"}
+		if _, err := validateTree(
+			tree,
+			"swarm",
+		); err == nil ||
+			!strings.Contains(err.Error(), "match the media items") {
+			t.Fatalf("mismatched series error = %v", err)
+		}
+	})
 	t.Run("Should identify malformed feed items [UT-026]", func(t *testing.T) {
 		t.Parallel()
 		var tree protocol.Panel

@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+type SteerDeliveryMode string
+
+const (
+	SteerDeliveryModeInjected          SteerDeliveryMode = "injected"
+	SteerDeliveryModePendingInjection  SteerDeliveryMode = "pending_injection"
+	SteerDeliveryModePendingBoundary   SteerDeliveryMode = "pending_boundary"
+	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
+	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
+)
+
 type StopReason string
 
 type StuckLoopExecution struct {
@@ -324,5 +334,3 @@ type TerminalLimitRejectedPayload struct {
 	Current     int       `json:"current"`
 	Max         int       `json:"max"`
 }
-
-type TerminalObservationPatch struct{}

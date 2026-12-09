@@ -9,6 +9,8 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
 - `ext__swarm__list` lists swarms in the current workspace and profile.
 - `ext__swarm__panel_read` returns the experimental panel tree for a lead or member `session_id`.
   Supply `swarm_id` to select an earlier swarm of that session. A finished swarm's tree is read-only.
+  Activity shows stored turn spans and mention counts. Progress groups captures
+  by series and links each capture to its numbered message.
 - `ext__swarm__settings` gets or sets operator defaults for future swarms.
 - `ext__swarm__pause` holds wakes and lets current turns finish. `ext__swarm__resume` delivers held wakes. `ext__swarm__stop` also ends running member turns.
 - `ext__swarm__stop_member` stops one member's running turn. `ext__swarm__set_runtime` saves the member's runtime selection.

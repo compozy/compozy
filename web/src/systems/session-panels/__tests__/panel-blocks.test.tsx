@@ -10,7 +10,7 @@
 
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -228,6 +228,69 @@ describe("graph block [UT-049]", () => {
 });
 
 describe("media blocks (US-034)", () => {
+  it("Should compare only a multi-image series and use originals in the viewer [UT-055]", () => {
+    const sendEvent = vi.fn();
+    renderBlocks(
+      [
+        {
+          type: "media_strip",
+          id: "captures",
+          series: [
+            {
+              id: "billing",
+              title: "Billing",
+              items: [
+                { asset: "before-thumb.png", caption: "Before", ref: "1" },
+                { asset: "after-thumb.png", caption: "After", ref: "2" },
+              ],
+              originals: ["before.png", "after.png"],
+            },
+            {
+              id: "receipts",
+              title: "Receipts",
+              items: [{ asset: "receipts-thumb.png", caption: "Receipts" }],
+              originals: ["receipts.png"],
+            },
+          ],
+        },
+      ],
+      { assetUrl: asset => (asset ? `/assets/${asset}` : null), sendEvent }
+    );
+
+    const billing = screen.getByRole("region", { name: "Billing, 2 images" });
+    expect(screen.getAllByRole("button", { name: "Compare", exact: true })).toHaveLength(1);
+    expect(within(billing).getByRole("img", { name: "After" })).toHaveAttribute(
+      "src",
+      "/assets/after-thumb.png"
+    );
+    fireEvent.click(within(billing).getByRole("button", { name: "Compare", exact: true }));
+    expect(within(billing).getByRole("slider")).toBeInTheDocument();
+    expect(
+      within(billing)
+        .getAllByRole("img", { name: "Before" })
+        .some(image => image.getAttribute("src") === "/assets/before.png")
+    ).toBe(true);
+    fireEvent.click(
+      within(billing).getByRole("button", { name: "Swap before and after captures" })
+    );
+    expect(within(billing).getByRole("button", { name: "Before capture" })).toHaveTextContent(
+      "After"
+    );
+    fireEvent.click(within(billing).getByRole("button", { name: "Full size" }));
+    const viewer = screen.getByRole("dialog");
+    expect(within(viewer).getByRole("img", { name: "After" })).toHaveAttribute(
+      "src",
+      "/assets/after.png"
+    );
+    fireEvent.click(within(viewer).getByRole("button", { name: "Previous" }));
+    expect(within(viewer).getByRole("img", { name: "Before" })).toHaveAttribute(
+      "src",
+      "/assets/before.png"
+    );
+    fireEvent.click(within(viewer).getByRole("button", { name: "Go to #1" }));
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [{ block: "captures", ref: "1" }]);
+  });
+
   it("Should load images only through the asset route of the panel's extension", () => {
     const scope = { workspaceId: "ws-alpha", sessionId: "sess-media" };
     renderBlocks(

@@ -56,8 +56,6 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    start another swarm in that lead session and select the finished swarm by
    its title. Verify that the summary and assignments remain readable and that
    live controls are absent.
-
-
 10. Open Messages while members post. Verify the day divider and message
     numbers, then combine a member filter, a kind filter, and a search.
     Inspect a citation outside the loaded window, load earlier messages to
@@ -72,5 +70,17 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     roster. Change its runtime and verify the next turn uses the selection
     and that Messages records the change. Retire the member, then verify
     it appears under the folded Previous members group.
+
+12. In an open swarm, have one member complete two turns between reconciliation
+    checks and mention another member in each turn. In **Activity**, verify
+    that the lead is first, both turn spans are present, and the graph and
+    table count two mentions in that direction. Scrub between the mentions,
+    verify the count drops to one, and select the link to inspect the matching
+    messages. Clear the selection and return to **Live**.
+13. Post two different-sized captures in one series and a single capture in a
+    second series. In **Progress**, verify oldest-to-newest order, compare the
+    two images with the pointer and arrow keys, and check the size notice.
+    Verify the single capture has no Compare control. Open **Full size**,
+    step to the earlier image, and follow its message number into **Messages**.
 
 S26 owns the integrated walk and evidence.

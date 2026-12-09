@@ -6431,6 +6431,7 @@ export type Pagination = {
 
 export type Panel = {
   blocks?: Array<PanelBlock>;
+  focus?: PanelFocus | null;
   header?: PanelBlock;
   protocol_version?: number;
   requires?: Array<string>;
@@ -6496,6 +6497,7 @@ export type PanelBlock = {
   metrics?: Array<PanelMetric>;
   nodes?: Array<PanelNode>;
   placeholder?: string;
+  playhead?: number | null;
   primary?: Array<PanelBlock>;
   range?: PanelRange | null;
   replay?: boolean;
@@ -6564,6 +6566,11 @@ export type PanelFilter = {
   label: string;
 };
 
+export type PanelFocus = {
+  ref: number;
+  tab: string;
+};
+
 export type PanelHostCapabilities = {
   blocks: Array<string>;
   capabilities: Array<string>;
@@ -6599,11 +6606,13 @@ export type PanelMedia = {
   caption?: string;
   meta?: string;
   ref?: string;
+  time?: string;
 };
 
 export type PanelMediaSeries = {
   id: string;
   items: Array<PanelMedia>;
+  originals?: Array<string>;
   title: string;
 };
 

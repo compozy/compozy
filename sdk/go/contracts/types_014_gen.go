@@ -21,6 +21,7 @@ type Panel struct {
 	Header          *PanelBlock  `json:"header,omitempty"`
 	Tabs            []PanelTab   `json:"tabs,omitempty"`
 	Blocks          []PanelBlock `json:"blocks,omitempty"`
+	Focus           *PanelFocus  `json:"focus,omitempty"`
 }
 
 type PanelAction struct {
@@ -86,6 +87,7 @@ type PanelBlock struct {
 	Marks       []PanelMark                `json:"marks,omitempty"`
 	Range       *PanelRange                `json:"range,omitempty"`
 	Replay      bool                       `json:"replay,omitzero"`
+	Playhead    *int64                     `json:"playhead,omitempty"`
 	Nodes       []PanelNode                `json:"nodes,omitempty"`
 	Edges       []PanelEdge                `json:"edges,omitempty"`
 	TableLabel  string                     `json:"table_label,omitempty"`
@@ -125,6 +127,11 @@ type PanelFilter struct {
 	Label string `json:"label"`
 }
 
+type PanelFocus struct {
+	Tab string `json:"tab"`
+	Ref int64  `json:"ref"`
+}
+
 type PanelHostCapabilities struct {
 	ProtocolVersion int      `json:"protocol_version"`
 	Blocks          []string `json:"blocks"`
@@ -156,12 +163,14 @@ type PanelMedia struct {
 	Caption string `json:"caption,omitempty"`
 	Meta    string `json:"meta,omitempty"`
 	Ref     string `json:"ref,omitempty"`
+	Time    string `json:"time,omitempty"`
 }
 
 type PanelMediaSeries struct {
-	ID    string       `json:"id"`
-	Title string       `json:"title"`
-	Items []PanelMedia `json:"items"`
+	ID        string       `json:"id"`
+	Title     string       `json:"title"`
+	Items     []PanelMedia `json:"items"`
+	Originals []string     `json:"originals,omitempty"`
 }
 
 type PanelMetric struct {
@@ -199,13 +208,4 @@ type PanelRowGroup struct {
 	Count     int        `json:"count"`
 	Collapsed bool       `json:"collapsed,omitzero"`
 	Rows      []PanelRow `json:"rows"`
-}
-
-type PanelRowSession struct {
-	Available    bool   `json:"available"`
-	State        string `json:"state,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	Model        string `json:"model,omitempty"`
-	WorktreeID   string `json:"worktree_id,omitempty"`
-	LastActivity string `json:"last_activity,omitempty"`
 }

@@ -1,0 +1,183 @@
+package swarm
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+var panelFixtureStart = time.Date(2026, 12, 9, 20, 0, 0, 0, time.UTC)
+
+func testPanelActivity(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	applySQL(t, c.db, "UPDATE swarms SET created_at = ? WHERE id = ?", panelFixtureStart.Format(time.RFC3339Nano), id)
+	storePanelFixtureActivity(t, c, id, host)
+	view := openActivityView(t, p, c)
+	live := view.tree
+	timeline := findSwarmPanelBlock(live.Tabs, activityLanes)
+	graph := findSwarmPanelBlock(live.Tabs, activityGraph)
+	if timeline == nil || len(timeline.Lanes) != 2 || timeline.Lanes[0].ID != roleLead ||
+		len(timeline.Spans) != 2 || timeline.Spans[0].ID != "first" || timeline.Spans[1].ID != "second" ||
+		len(timeline.Marks) != 2 || !timeline.Replay {
+		t.Fatalf("live timeline = %+v", timeline)
+	}
+	edge := contracts.PanelEdge{From: "api", To: roleLead, Weight: 2}
+	if graph == nil || len(graph.Nodes) != 2 || !slices.Equal(graph.Edges, []contracts.PanelEdge{edge}) {
+		t.Fatalf("live mention graph = %+v", graph)
+	}
+
+	at := panelFixtureStart.Add(5 * time.Second).UnixMilli()
+	sendPanelFixtureEvent(t, p, "replay", map[string]any{"block": activityLanes, "at": at, "live": false})
+	timeline = findSwarmPanelBlock(view.tree.Tabs, activityLanes)
+	graph = findSwarmPanelBlock(view.tree.Tabs, activityGraph)
+	edge.Weight = 1
+	if timeline == nil || timeline.Playhead == nil || *timeline.Playhead != at ||
+		len(timeline.Spans) != 2 || timeline.Spans[1].To != at || timeline.Spans[1].Tone != "working" ||
+		len(timeline.Marks) != 1 || graph == nil || !slices.Equal(graph.Edges, []contracts.PanelEdge{edge}) {
+		t.Fatalf("replay timeline = %+v, graph = %+v", timeline, graph)
+	}
+	sendPanelFixtureEvent(t, p, "focus", map[string]any{"block": activityGraph, "node": "api"})
+	if view.input.selection.node != "api" {
+		t.Fatalf("node focus = %+v", view.input.selection)
+	}
+	assertFocusedPanelMessages(t, view.tree, 1, 2, 4)
+	sendPanelFixtureEvent(t, p, "focus", map[string]any{
+		"block": activityGraph, "edge": map[string]any{"from": "api", "to": roleLead},
+	})
+	if view.input.selection.edge != (panelMention{From: "api", To: roleLead}) {
+		t.Fatalf("edge focus = %+v", view.input.selection)
+	}
+	assertFocusedPanelMessages(t, view.tree, 1, 2)
+	sendPanelFixtureEvent(t, p, "focus", map[string]any{"block": activityGraph})
+	if view.input.selection.node != "" || view.input.selection.edge.From != "" {
+		t.Fatalf("focus was not cleared: %+v", view.input.selection)
+	}
+	assertFocusedPanelMessages(t, view.tree, 1, 2, 3, 4)
+
+	sendPanelFixtureEvent(t, p, "replay", map[string]any{"block": activityLanes, "at": at, "live": true})
+	if timeline := findSwarmPanelBlock(view.tree.Tabs, activityLanes); timeline.Playhead != nil ||
+		timeline.Spans[1].To != panelFixtureStart.Add(7*time.Second).UnixMilli() {
+		t.Fatalf("timeline did not return to live: %+v", timeline)
+	}
+}
+
+func storePanelFixtureActivity(t *testing.T, c call, id string, host *testHost) {
+	t.Helper()
+	applySQL(t, c.db, "DELETE FROM messages WHERE swarm_id = ?", id)
+	applySQL(
+		t,
+		c.db,
+		`INSERT INTO members (swarm_id, name, kind, state) VALUES (?, 'retired', 'member', 'retired')`,
+		id,
+	)
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text, mentions_json)
+		VALUES (?, 1, '2026-12-09T20:00:02Z', 'api', 'member', 'note', 'First', '["lead"]'),
+			(?, 2, '2026-12-09T20:00:06Z', 'api', 'member', 'note', 'Second', '["lead","retired"]'),
+			(?, 3, '2026-12-09T20:00:07Z', 'retired', 'member', 'note', 'Last', '["lead"]'),
+			(?, 4, '2026-12-09T20:00:08Z', 'operator', 'operator', 'note', 'Review', '["api"]')`, id, id, id, id)
+	host.onRequest = func(method sdk.HostAPIMethod, _, result any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsEvents {
+			return false, nil
+		}
+		*(result.(*[]contracts.SessionEvent)) = []contracts.SessionEvent{
+			{Sequence: 1, TurnID: "first", Type: "user_message", Timestamp: panelFixtureStart.Add(time.Second)},
+			{Sequence: 2, TurnID: "first", Type: "done", Timestamp: panelFixtureStart.Add(3 * time.Second)},
+			{Sequence: 3, TurnID: "second", Type: "user_message", Timestamp: panelFixtureStart.Add(4 * time.Second)},
+			{Sequence: 4, TurnID: "second", Type: "done", Timestamp: panelFixtureStart.Add(7 * time.Second)},
+		}
+		return true, nil
+	}
+	member := memberCheck{name: "api", sessionID: "sess-api"}
+	turn := &contracts.ExtensionSessionTurn{ID: "second"}
+	if err := catchUpTurnSpans(t.Context(), c, id, member, turn); err != nil {
+		t.Fatal(err)
+	}
+	if number(t, c.db, "SELECT events_cursor FROM members WHERE swarm_id = ? AND name = 'api'", id) != 4 {
+		t.Fatal("the event cursor did not cover both turns")
+	}
+}
+
+func testPanelProgress(t *testing.T) {
+	t.Parallel()
+	p, c, id, _ := reconciliationFixture(t)
+	applySQL(t, c.db, "DELETE FROM messages WHERE swarm_id = ?", id)
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 1, 'lead', 'lead', 'note', 'Before'), (?, 2, 'api', 'member', 'note', 'After')`, id, id)
+	applySQL(t, c.db, `INSERT INTO captures
+		(id, swarm_id, seq, author_name, series, caption, content_type, bytes, width, height,
+			asset_id, thumb_asset_id, created_at)
+		VALUES ('late', ?, 2, 'api', 'Billing', 'After', 'image/png', 10, 100, 100,
+				'late.png', 'late-thumb.png', '2026-12-09T20:01:00Z'),
+			('one', ?, 2, 'api', 'Receipts', 'Saved', 'image/png', 10, 100, 100,
+				'one.png', 'one-thumb.png', '2026-12-09T20:02:00Z'),
+			('early', ?, 1, 'lead', 'Billing', 'Before', 'image/png', 10, 100, 100,
+				'early.png', 'early-thumb.png', '2026-12-09T20:00:00Z')`, id, id, id)
+	view := openActivityView(t, p, c)
+	block := findSwarmPanelBlock(view.tree.Tabs, progressCaptures)
+	if block == nil || len(block.Series) != 2 || len(block.Series[1].Items) != 1 {
+		t.Fatalf("progress series = %+v", block)
+	}
+	billing := block.Series[0]
+	want := []contracts.PanelMedia{
+		{Asset: "early-thumb.png", Caption: "Before", Meta: "lead", Ref: "1", Time: "2026-12-09T20:00:00Z"},
+		{Asset: "late-thumb.png", Caption: "After", Meta: "api", Ref: "2", Time: "2026-12-09T20:01:00Z"},
+	}
+	if billing.Title != "Billing" || !slices.Equal(billing.Items, want) ||
+		!slices.Equal(billing.Originals, []string{"early.png", "late.png"}) {
+		t.Fatalf("billing series = %+v", billing)
+	}
+	sendPanelFixtureEvent(t, p, "focus", map[string]any{"block": progressCaptures, "ref": "#1"})
+	focus := view.tree.Focus
+	if focus == nil || focus.Tab != messagesTab || focus.Ref != 1 {
+		t.Fatalf("capture jump = %+v", focus)
+	}
+	assertFocusedPanelMessages(t, view.tree, 1, 2)
+}
+
+func assertFocusedPanelMessages(t *testing.T, tree contracts.Panel, want ...int64) {
+	t.Helper()
+	feed := messagesBlock(tree)
+	if feed == nil || feed.Window == nil || len(feed.Items) != len(want) {
+		t.Fatalf("messages feed = %+v, want %v", feed, want)
+	}
+	for i, seq := range want {
+		if item := feed.Items[i]; item.Number == nil || *item.Number != seq {
+			t.Fatalf("messages feed = %+v, want %v", feed.Items, want)
+		}
+	}
+}
+
+type panelTestUpdates struct{ sdk.PanelSession }
+
+func (panelTestUpdates) Patch(...contracts.PatchOp) error { return nil }
+
+func openActivityView(t *testing.T, p *provider, c call) *swarmPanelView {
+	t.Helper()
+	_, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
+		ViewSession: "view", Session: sdk.PanelSessionContext{ID: c.caller.SessionID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, ok := p.panelViews.Load("view")
+	if !ok {
+		t.Fatal("panel view was not registered")
+	}
+	return value.(*swarmPanelView)
+}
+
+func sendPanelFixtureEvent(t *testing.T, p *provider, name string, payload map[string]any) {
+	t.Helper()
+	event := sdk.PanelEvent{
+		Name: name, Updates: panelTestUpdates{},
+		ViewEvent: contracts.ViewEvent{ViewSession: "view", Args: []any{payload}},
+	}
+	if err := p.panelEvent(t.Context(), event); err != nil {
+		t.Fatal(err)
+	}
+}

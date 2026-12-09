@@ -23208,6 +23208,19 @@
             },
             "type": "array"
           },
+          "focus": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelFocus"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "header": {
             "$ref": "#/components/schemas/PanelBlock"
           },
@@ -23483,6 +23496,11 @@
           },
           "placeholder": {
             "type": "string"
+          },
+          "playhead": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
           },
           "primary": {
             "items": {
@@ -23762,6 +23780,22 @@
         ],
         "type": "object"
       },
+      "PanelFocus": {
+        "properties": {
+          "ref": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tab": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "tab"
+        ],
+        "type": "object"
+      },
       "PanelHostCapabilities": {
         "properties": {
           "blocks": {
@@ -23883,6 +23917,9 @@
           },
           "ref": {
             "type": "string"
+          },
+          "time": {
+            "type": "string"
           }
         },
         "required": [
@@ -23898,6 +23935,12 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/PanelMedia"
+            },
+            "type": "array"
+          },
+          "originals": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },

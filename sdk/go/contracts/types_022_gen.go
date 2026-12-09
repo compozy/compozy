@@ -4,6 +4,17 @@ package contracts
 
 import "time"
 
+type SessionsVerdictParams struct {
+	Workspace    string                         `json:"workspace,omitempty"`
+	Agent        string                         `json:"agent"`
+	Prompt       string                         `json:"prompt"`
+	Contract     string                         `json:"contract,omitempty"`
+	Runtime      *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	TimeoutMS    int64                          `json:"timeout_ms,omitempty"`
+	MaxTokens    int64                          `json:"max_tokens,omitempty"`
+	InvocationID string                         `json:"invocation_id,omitempty"`
+}
+
 type SessionsVerdictResult struct {
 	SessionID      string `json:"session_id"`
 	Text           string `json:"text"`
@@ -279,13 +290,3 @@ type SpawnTTLExpiredPayload struct {
 type Speed string
 
 type State string
-
-type SteerDeliveryMode string
-
-const (
-	SteerDeliveryModeInjected          SteerDeliveryMode = "injected"
-	SteerDeliveryModePendingInjection  SteerDeliveryMode = "pending_injection"
-	SteerDeliveryModePendingBoundary   SteerDeliveryMode = "pending_boundary"
-	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
-	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
-)

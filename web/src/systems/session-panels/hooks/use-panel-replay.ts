@@ -23,12 +23,12 @@ function clampRatio(value: number): number {
  * motion it moves in larger steps, without animation (EC-3). `onChange` hears every new position
  * after the first.
  */
-export function usePanelReplay(onChange?: (ratio: number) => void) {
+export function usePanelReplay(onChange?: (ratio: number) => void, initialRatio = 1) {
   const reducedMotion = useReducedMotionConfig();
-  const [ratio, setRatio] = useState(1);
+  const [ratio, setRatio] = useState(() => clampRatio(initialRatio));
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
-  const reported = useRef(1);
+  const reported = useRef(clampRatio(initialRatio));
 
   useEffect(() => {
     if (!playing) return;

@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+type PersistenceHealth struct {
+	Status             string `json:"status"`
+	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
+	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
+}
+
 type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
 }
@@ -153,10 +159,4 @@ type ReplyWatchPayload struct {
 	MessageID       string    `json:"message_id"`
 	State           string    `json:"state"`
 	CreatedAt       time.Time `json:"created_at"`
-}
-
-type Resolution struct {
-	Requested Speed            `json:"requested"`
-	Status    ResolutionStatus `json:"status"`
-	Reason    ResolutionReason `json:"reason,omitempty"`
 }

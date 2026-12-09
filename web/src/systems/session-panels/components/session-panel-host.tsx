@@ -1,6 +1,6 @@
 import { ConfirmDialog } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { use, useState, type ReactNode } from "react";
+import { use, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
@@ -139,12 +139,26 @@ export function SessionPanelHost({
   const tree = state.snapshot?.tree;
   const tabs = tree?.tabs ?? [];
   const currentTab = currentTabOf(tabs, activeTab);
+  const focusTab = tree?.focus?.tab;
+  const focusRef = tree?.focus?.ref;
+  const focusAvailable = tabs.some(tab => tab.id === focusTab);
+  const handledFocus = useRef<string | null>(null);
+  useEffect(() => {
+    const key = focusAvailable && focusRef ? `${focusTab}:${focusRef}` : null;
+    if (key === handledFocus.current) return;
+    handledFocus.current = key;
+    if (focusTab && key !== null) onSelectTab(focusTab);
+  }, [focusAvailable, focusTab, focusRef, onSelectTab]);
   const selectTab = (tab: string) => {
     setFeedCitation(undefined);
     onSelectTab(tab);
     connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab]);
   };
 
+  const focusFeed =
+    currentTab?.id === focusTab
+      ? currentTab?.blocks.find(block => block.type === "feed")?.id
+      : undefined;
   const host: PanelBlockHost = {
     extensionName: descriptor.extension,
     workspaceId: scope.workspaceId,
@@ -152,7 +166,7 @@ export function SessionPanelHost({
     runAction: actions.run,
     renderBlocks: (blocks: readonly PanelBlock[] | undefined) => <PanelBlockList blocks={blocks} />,
     headerCondensed: headerCondensedFor(tabs, currentTab),
-    feedCitation,
+    feedCitation: focusFeed && focusRef ? { block: focusFeed, number: focusRef } : feedCitation,
     onTabLink: (id, ref) => {
       const tab = tabs.find(tab => tab.id === id);
       if (!tab) return undefined;
@@ -212,7 +226,7 @@ export function SessionPanelHost({
       {currentTab ? (
         <PanelBlockList
           blocks={currentTab.blocks}
-          key={`${tree.header?.id ?? ""}:${currentTab.id}`}
+          key={`${tree.header?.id ?? ""}:${currentTab.id}:${focusFeed ? focusRef : ""}`}
         />
       ) : null}
       <PanelBlockList blocks={tree.blocks} />

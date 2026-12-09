@@ -19,6 +19,8 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
+	t.Run("Should replay stored turns and count mentions [UT-055]", testPanelActivity)
+	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
 }
 
 func testPanelAttention(t *testing.T) {

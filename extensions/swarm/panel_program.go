@@ -61,6 +61,9 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	view := value.(*swarmPanelView)
 	view.mu.Lock()
 	defer view.mu.Unlock()
+	if handled, err := view.activityProgressEvent(ctx, event); handled {
+		return err
+	}
 	switch event.Name {
 	case "filter":
 		if len(event.Args) == 2 && event.Args[0] == panelHistoryFilter {
@@ -102,6 +105,7 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 	}
 	input := v.input
 	input.SwarmID = id
+	input.selection = swarmPanelSelection{}
 	input.messages, input.member = panelMessageQuery{}, ""
 	// The first option follows the session's latest swarm as new swarms start.
 	if header := v.tree.Header; header != nil && len(header.Filters) > 0 && header.Filters[0].ID == id {
@@ -124,6 +128,10 @@ func (v *swarmPanelView) update(ctx context.Context, input panelReadInput, updat
 	if err != nil {
 		return err
 	}
+	return v.patchTree(next, updates)
+}
+
+func (v *swarmPanelView) patchTree(next contracts.Panel, updates sdk.PanelSession) error {
 	ops, err := panel.Diff(v.tree, next)
 	if err != nil || len(ops) == 0 {
 		return err

@@ -2625,6 +2625,7 @@ export type {
   PanelError,
   PanelField,
   PanelFilter,
+  PanelFocus,
   PanelHostCapabilities,
   PanelItem,
   PanelListResponse,

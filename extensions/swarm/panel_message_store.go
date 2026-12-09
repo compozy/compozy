@@ -19,6 +19,8 @@ type panelMessageQuery struct {
 	limit       int
 	filters     []string
 	search      string
+	node        string
+	edge        panelMention
 }
 
 type panelMessagePage struct {
@@ -33,7 +35,9 @@ const panelMessageWhere = `m.swarm_id = ?1
 	AND (?2 IS NULL OR m.author_name IN (SELECT value FROM json_each(?2)))
 	AND (?3 IS NULL OR m.kind IN (SELECT value FROM json_each(?3)))
 	AND (NOT ?4 OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) WHERE value = 'operator'))
-	AND (?5 = '' OR instr(lower(m.text), lower(?5)) > 0)`
+	AND (?5 = '' OR instr(lower(m.text), lower(?5)) > 0)
+	AND (?6 = '' OR m.author_name = ?6 OR ?6 IN (SELECT value FROM json_each(m.mentions_json)))
+	AND (?7 = '' OR m.author_name = ?7 AND ?8 IN (SELECT value FROM json_each(m.mentions_json)))`
 
 func panelMessageArgs(id string, q panelMessageQuery) []any {
 	var authors, kinds []string
@@ -56,7 +60,7 @@ func panelMessageArgs(id string, q panelMessageQuery) []any {
 	if len(kinds) > 0 {
 		kindFilter = string(panelJSON(kinds))
 	}
-	return []any{id, authorFilter, kindFilter, mentions, q.search}
+	return []any{id, authorFilter, kindFilter, mentions, q.search, q.node, q.edge.From, q.edge.To}
 }
 
 func readPanelMessages(
@@ -111,10 +115,10 @@ func readPanelMessageItems(
 		(SELECT json_group_array(json_object('asset', c.asset_id, 'caption',
 			COALESCE(NULLIF(c.caption, ''), c.series)) ORDER BY c.rowid)
 		FROM captures c WHERE c.swarm_id = m.swarm_id AND c.seq = m.seq)
-		FROM messages m WHERE ` + panelMessageWhere + " AND m.seq >= ?6 AND (?7 = 0 OR m.seq <= ?7)"
-	query := selectMessage + " ORDER BY m.seq DESC LIMIT ?8"
+		FROM messages m WHERE ` + panelMessageWhere + " AND m.seq >= ?9 AND (?10 = 0 OR m.seq <= ?10)"
+	query := selectMessage + " ORDER BY m.seq DESC LIMIT ?11"
 	if q.first > 0 {
-		query = selectMessage + " ORDER BY m.seq ASC LIMIT ?8"
+		query = selectMessage + " ORDER BY m.seq ASC LIMIT ?11"
 	}
 	limit := q.limit
 	if limit == 0 {

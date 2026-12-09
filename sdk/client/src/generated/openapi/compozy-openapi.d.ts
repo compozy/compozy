@@ -14939,6 +14939,7 @@ export interface components {
     };
     Panel: {
       blocks?: components["schemas"]["PanelBlock"][];
+      focus?: components["schemas"]["PanelFocus"] | null;
       header?: components["schemas"]["PanelBlock"];
       protocol_version?: number;
       requires?: string[];
@@ -14999,6 +15000,8 @@ export interface components {
       metrics?: components["schemas"]["PanelMetric"][];
       nodes?: components["schemas"]["PanelNode"][];
       placeholder?: string;
+      /** Format: int64 */
+      playhead?: number | null;
       primary?: components["schemas"]["PanelBlock"][];
       range?: components["schemas"]["PanelRange"] | null;
       replay?: boolean;
@@ -15063,6 +15066,11 @@ export interface components {
       id: string;
       label: string;
     };
+    PanelFocus: {
+      /** Format: int64 */
+      ref: number;
+      tab: string;
+    };
     PanelHostCapabilities: {
       blocks: string[];
       capabilities: string[];
@@ -15096,10 +15104,12 @@ export interface components {
       caption?: string;
       meta?: string;
       ref?: string;
+      time?: string;
     };
     PanelMediaSeries: {
       id: string;
       items: components["schemas"]["PanelMedia"][];
+      originals?: string[];
       title: string;
     };
     PanelMetric: {

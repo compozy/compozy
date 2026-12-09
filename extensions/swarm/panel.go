@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -17,9 +18,10 @@ const overviewTab = "overview"
 
 type panelReadInput struct {
 	sdk.PanelReadRequest
-	SwarmID  string `json:"swarm_id,omitempty"`
-	messages panelMessageQuery
-	member   string
+	SwarmID   string `json:"swarm_id,omitempty"`
+	messages  panelMessageQuery
+	member    string
+	selection swarmPanelSelection
 }
 
 func swarmPanelManifest() contracts.SessionPanelManifest {
@@ -103,7 +105,14 @@ func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts
 		return contracts.Panel{}, panelMessagePage{}, err
 	}
 	attention := operatorAttention(r)
-	page, err := readPanelMessages(ctx, c.db, id, in.messages)
+	selection := in.selection
+	if selection.swarmID != id {
+		if selection.swarmID != "" {
+			in.messages = panelMessageQuery{}
+		}
+		selection = swarmPanelSelection{}
+	}
+	page, err := readPanelMessages(ctx, c.db, id, selection.messageQuery(in.messages))
 	if err != nil {
 		return contracts.Panel{}, page, err
 	}
@@ -115,18 +124,37 @@ func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts
 		}
 		roster.loadWorktree(ctx, c)
 	}
-	tabs := swarmPanelTabs(r, attention, page, roster)
-	return panel.New(panelHeader(r, attention.count, history), panel.Tabs(tabs...)), page, nil
+	tabs, err := swarmPanelTabs(ctx, c.db, attention, page, roster, selection)
+	if err != nil {
+		return contracts.Panel{}, page, err
+	}
+	tree := panel.New(panelHeader(r, attention.count, history), panel.Tabs(tabs...))
+	if selection.ref > 0 && slices.ContainsFunc(page.items, func(item contracts.PanelItem) bool {
+		return item.Number != nil && *item.Number == selection.ref
+	}) {
+		tree.Focus = &contracts.PanelFocus{Tab: messagesTab, Ref: selection.ref}
+	}
+	return tree, page, nil
 }
 
 func swarmPanelTabs(
-	r statusResult, attention swarmAttention, page panelMessagePage, roster *panelRoster,
-) []contracts.PanelTab {
-	overview := panel.Tab(overviewTab, "Overview", panelOverview(r, attention)...)
+	ctx context.Context, db *swarmStore, attention swarmAttention, page panelMessagePage,
+	roster *panelRoster, selection swarmPanelSelection,
+) ([]contracts.PanelTab, error) {
+	r := &roster.statusResult
+	overview := panel.Tab(overviewTab, "Overview", panelOverview(*r, attention)...)
 	if attention.count > 0 {
 		overview.Badge = &attention.count
 	}
-	return []contracts.PanelTab{overview, panelMessages(r, page), roster.tab()}
+	activity, err := panelActivityTab(ctx, db, r, selection)
+	if err != nil {
+		return nil, err
+	}
+	progress, err := panelProgressTab(ctx, db, r.SwarmID)
+	if err != nil {
+		return nil, err
+	}
+	return []contracts.PanelTab{overview, panelMessages(*r, page), roster.tab(), activity, progress}, nil
 }
 
 func selectPanelSwarm(ctx context.Context, db *swarmStore, sessionID, requested string) (string, error) {

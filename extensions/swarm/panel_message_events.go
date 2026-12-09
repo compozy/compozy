@@ -61,6 +61,7 @@ func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) er
 		query.search = strings.TrimSpace(*payload.Query)
 	}
 	query.first, query.last = 0, 0
+	input.selection.clearMessageFocus()
 	return v.updateInput(ctx, input, event.Updates)
 }
 
@@ -99,6 +100,7 @@ func (v *swarmPanelView) focusMessages(
 	}
 	if event.Newest {
 		input.messages.first, input.messages.last = 0, 0
+		input.selection.ref = 0
 	}
 	return v.updateInput(ctx, input, updates)
 }
@@ -110,14 +112,21 @@ func (v *swarmPanelView) messageRange(
 		return nil
 	}
 	query := v.input.messages
+	selection := v.panelSelectionInput().selection
 	query.first, query.last = event.First, event.Last
 	if event.Citation {
 		query = panelMessageQuery{first: event.First, last: event.Last}
-	} else if event.First == 1 && (len(query.filters) > 0 || query.search != "") {
+		if selection.graphFocused() || selection.ref != 0 {
+			input := v.input
+			input.messages = query
+			input.selection.clearMessageFocus()
+			return v.updateInput(ctx, input, updates)
+		}
+	} else if selection.graphFocused() || event.First == 1 && (len(query.filters) > 0 || query.search != "") {
 		// A filtered window can span sparse message numbers. Query backward from its edge.
 		query.first = 0
 	}
-	page, err := readPanelMessages(ctx, v.scope.db, v.tree.Header.ID, query)
+	page, err := readPanelMessages(ctx, v.scope.db, v.tree.Header.ID, selection.messageQuery(query))
 	if err != nil {
 		return err
 	}

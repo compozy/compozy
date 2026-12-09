@@ -169,9 +169,7 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
     setSelection(next);
     sendEvent?.(PANEL_FOCUS_HANDLER, panelFocusArgs(block.id, target));
   };
-  const clear = () => {
-    if (selection.nodeId || selection.edgeKey) focus(NO_SELECTION, null);
-  };
+  const clear = () => focus(NO_SELECTION, null);
   const selectLink = (link: PanelGraphLink) => {
     if (selection.edgeKey === link.key) clear();
     else focus({ ...NO_SELECTION, edgeKey: link.key }, { edge: { from: link.from, to: link.to } });
@@ -189,7 +187,7 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
   if (layout.links.length === 0) {
     return (
       <div data-slot="panel-graph-block">
-        <Empty icon={Network} size="compact" title="No links yet." />
+        <Empty icon={Network} size="compact" title={block.text || "No links yet."} />
       </div>
     );
   }

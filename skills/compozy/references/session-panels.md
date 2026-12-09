@@ -61,8 +61,14 @@ Timeline times are Unix milliseconds. The web host sends program events for
 operator choices: `replay` with `[{block, at, live}]` when the timeline replay
 moves, and `focus` with `[{block, node}]`, `[{block, edge: {from, to}}]` or
 `[{block, ref}]` when the operator selects a graph node, a graph edge or a media
-reference. Media and compare blocks load only registered assets of the panel's
-extension; the host shows a placeholder for any other reference.
+reference. Answer replay with the lanes and graph at that time and set the
+timeline's `playhead` to restore the paused position on remount. To jump to a
+media reference, include its message in the target tab's feed and return
+`focus: {tab, ref}` at the tree root with the numeric message number.
+Media and compare blocks load only registered assets of the panel's extension.
+Use thumbnail IDs in `series[].items` and list the original asset IDs in
+`series[].originals` in the same order. The viewer and comparison use those
+originals. An item can include a `time` in ISO 8601.
 
 A web `feed` sends `range` `{block, first, last}`, `filter` `{block, filters}`,
 `search` `{block, query}` and `focus` `{block, read_through}` events. Answer a

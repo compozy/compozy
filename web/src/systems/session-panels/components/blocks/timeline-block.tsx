@@ -180,11 +180,15 @@ function ReplayControls({ replay }: { replay: ReturnType<typeof usePanelReplay> 
 export function TimelineBlock({ block }: { block: PanelBlock }) {
   const { sendEvent } = usePanelBlockHost();
   const range = timelineRange(block);
+  const initialRatio =
+    range && typeof block.playhead === "number"
+      ? (block.playhead - range.from) / (range.to - range.from)
+      : 1;
   const replay = usePanelReplay(ratio => {
     if (!range) return;
     const at = Math.round(range.from + (range.to - range.from) * ratio);
     sendEvent?.(PANEL_REPLAY_HANDLER, panelReplayArgs(block.id, at, ratio >= 1));
-  });
+  }, initialRatio);
   const lanes = block.lanes ?? [];
   if (!range || lanes.length === 0) {
     return (
@@ -196,9 +200,10 @@ export function TimelineBlock({ block }: { block: PanelBlock }) {
 
   const spans = chartSpans(block.spans ?? []);
   const marks = chartMarks(block.marks ?? []);
-  const cursorMs = Math.round(range.from + (range.to - range.from) * replay.ratio);
-  const visibleMarks = marks.filter(mark => Date.parse(mark.at) <= cursorMs).length;
   const replayable = block.replay === true;
+  const cursor = replayable ? replay.ratio : initialRatio;
+  const cursorMs = Math.round(range.from + (range.to - range.from) * cursor);
+  const visibleMarks = marks.filter(mark => Date.parse(mark.at) <= cursorMs).length;
 
   return (
     <div
@@ -208,7 +213,7 @@ export function TimelineBlock({ block }: { block: PanelBlock }) {
     >
       <LaneChart
         axisCaption={`${visibleMarks} ${visibleMarks === 1 ? "mark" : "marks"}`}
-        cursor={replayable ? replay.ratio : 1}
+        cursor={cursor}
         lanes={lanes.map(lane => ({
           id: lane.id,
           title: lane.title,

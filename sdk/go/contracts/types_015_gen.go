@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+type PanelRowSession struct {
+	Available    bool   `json:"available"`
+	State        string `json:"state,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
+	WorktreeID   string `json:"worktree_id,omitempty"`
+	LastActivity string `json:"last_activity,omitempty"`
+}
+
 type PanelSegment struct {
 	Value float64 `json:"value"`
 	Tone  string  `json:"tone"`
@@ -252,10 +261,4 @@ type PermissionToolCall struct {
 	Title     string         `json:"title,omitempty"`
 	Status    string         `json:"status,omitempty"`
 	Locations []ToolLocation `json:"locations,omitempty"`
-}
-
-type PersistenceHealth struct {
-	Status             string `json:"status"`
-	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
-	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
 }

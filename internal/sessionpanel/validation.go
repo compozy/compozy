@@ -71,6 +71,10 @@ func validateTree(tree *extensionprotocol.Panel, extension string) (map[string]b
 	if err := validator.visitTabs(tree.Tabs, "tree.tabs"); err != nil {
 		return nil, err
 	}
+	if focus := tree.Focus; focus != nil && (focus.Ref <= 0 ||
+		!slices.ContainsFunc(tree.Tabs, func(tab extensionprotocol.PanelTab) bool { return tab.ID == focus.Tab })) {
+		return nil, fmt.Errorf("tree.focus: expected a root tab and a positive message number")
+	}
 	return validator.bindings, validator.visitBlocks(tree.Blocks, "tree.blocks")
 }
 
@@ -161,10 +165,8 @@ func validateBlockContent(block *extensionprotocol.PanelBlock, path string) erro
 		}
 	}
 	for _, series := range block.Series {
-		for _, media := range series.Items {
-			if err := validatePanelAsset(media.Asset, path+".series.items.asset"); err != nil {
-				return err
-			}
+		if err := validateMediaSeries(series, path); err != nil {
+			return err
 		}
 	}
 	for _, media := range []*extensionprotocol.PanelMedia{block.Before, block.After} {
@@ -172,6 +174,23 @@ func validateBlockContent(block *extensionprotocol.PanelBlock, path string) erro
 			if err := validatePanelAsset(media.Asset, path+".asset"); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func validateMediaSeries(series extensionprotocol.PanelMediaSeries, path string) error {
+	for _, media := range series.Items {
+		if err := validatePanelAsset(media.Asset, path+".series.items.asset"); err != nil {
+			return err
+		}
+	}
+	if len(series.Originals) != 0 && len(series.Originals) != len(series.Items) {
+		return fmt.Errorf("%s: originals must match the media items", path)
+	}
+	for _, asset := range series.Originals {
+		if err := validatePanelAsset(asset, path+".series.originals"); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -272,10 +272,15 @@ object:
 | `focus`  | `{block}`                   | The graph selection clears                                |
 | `focus`  | `{block, ref}`              | The operator selects the `ref` of a media item            |
 
-Answer `replay` with the state at that time, for example the graph edges up to `at`. `media_strip`
-and `compare` load images only from your extension's registered assets. Any other reference, such
-as a remote URL, shows a placeholder, and the host never fetches it. The operator can compare two
-images of a series and open an image at full size.
+Answer `replay` with the state at that time, for example the graph edges up to `at`. Set the
+timeline's `playhead` to the paused time in Unix milliseconds so the host can restore it on remount.
+To answer a media reference with a message jump, include the message in the target tab's feed and
+set `focus: {tab, ref}` at the tree root, with the tab ID and numeric message number.
+
+`media_strip` and `compare` load images only from your extension's registered assets. Use thumbnail
+IDs in the media items and list the original asset IDs in `series[].originals` in the same order.
+The viewer and comparison use the originals. Include an ISO 8601 `time` on a media item to show
+the time in the operator's locale. Other asset references show a placeholder.
 
 ## Icon tokens
 

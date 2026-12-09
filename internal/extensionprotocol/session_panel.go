@@ -64,6 +64,13 @@ type Panel struct {
 	Header          *PanelBlock  `json:"header,omitempty"`
 	Tabs            []PanelTab   `json:"tabs,omitempty"`
 	Blocks          []PanelBlock `json:"blocks,omitempty"`
+	Focus           *PanelFocus  `json:"focus,omitempty"`
+}
+
+// PanelFocus moves the host to a numbered feed entry in a root tab.
+type PanelFocus struct {
+	Tab string `json:"tab"`
+	Ref int64  `json:"ref"`
 }
 
 type PanelBlock struct {
@@ -102,6 +109,7 @@ type PanelBlock struct {
 	Marks       []PanelMark                `json:"marks,omitempty"`
 	Range       *PanelRange                `json:"range,omitempty"`
 	Replay      bool                       `json:"replay,omitzero"`
+	Playhead    *int64                     `json:"playhead,omitempty"`
 	Nodes       []PanelNode                `json:"nodes,omitempty"`
 	Edges       []PanelEdge                `json:"edges,omitempty"`
 	TableLabel  string                     `json:"table_label,omitempty"`
@@ -235,6 +243,8 @@ type PanelMediaSeries struct {
 	ID    string       `json:"id"`
 	Title string       `json:"title"`
 	Items []PanelMedia `json:"items"`
+	// Originals lists full-size asset IDs in the same order as Items.
+	Originals []string `json:"originals,omitempty"`
 }
 
 type PanelMedia struct {
@@ -242,6 +252,7 @@ type PanelMedia struct {
 	Caption string `json:"caption,omitempty"`
 	Meta    string `json:"meta,omitempty"`
 	Ref     string `json:"ref,omitempty"`
+	Time    string `json:"time,omitempty"`
 }
 
 type PanelField struct {
