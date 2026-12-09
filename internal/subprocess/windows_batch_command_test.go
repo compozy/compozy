@@ -55,7 +55,17 @@ func TestQuoteWindowsCommandToken(t *testing.T) {
 			`C:\Program Files\nodejs\npx.CMD`,
 			`"C:\Program Files\nodejs\npx.CMD"`,
 		},
-		{"Should CRT escape embedded quote", `a"b`, `"a\"b"`},
+		{"Should escape an embedded quote without adding outer quotes", `a"b`, `a\"b`},
+		{
+			"Should double a trailing backslash before the closing quote",
+			`C:\Program Files\`,
+			`"C:\Program Files\\"`,
+		},
+		{
+			"Should encode a backslash immediately before a literal quote",
+			`a\"b`,
+			`a\\\"b`,
+		},
 	}
 
 	for _, tc := range cases {
@@ -118,13 +128,11 @@ func TestWindowsBatchLaunchCommandSystemRoot(t *testing.T) {
 	t.Run("Should default SystemRoot and trim a trailing separator", func(t *testing.T) {
 		t.Parallel()
 
-		cmdExe, _ := windowsBatchLaunchCommand(`C:\npx.CMD`, nil, "")
-		if cmdExe != `C:\Windows\System32\cmd.exe` {
-			t.Fatalf("empty SystemRoot cmdExe = %q", cmdExe)
+		if got := windowsSystemCmdExe(""); got != `C:\Windows\System32\cmd.exe` {
+			t.Fatalf("empty SystemRoot cmdExe = %q", got)
 		}
-		cmdExe, _ = windowsBatchLaunchCommand(`C:\npx.CMD`, nil, `C:\Windows\`)
-		if cmdExe != `C:\Windows\System32\cmd.exe` {
-			t.Fatalf("trailing-separator SystemRoot cmdExe = %q", cmdExe)
+		if got := windowsSystemCmdExe(`C:\Windows\`); got != `C:\Windows\System32\cmd.exe` {
+			t.Fatalf("trailing-separator SystemRoot cmdExe = %q", got)
 		}
 	})
 }

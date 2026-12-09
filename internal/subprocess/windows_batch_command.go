@@ -32,39 +32,68 @@ func isWindowsBatchFile(path string) bool {
 	}
 }
 
-// quoteWindowsCommandToken quotes one argument for a Windows command line
-// using the same backslash/quote escaping rules as syscall.EscapeArg. It is
-// implemented here (instead of calling syscall.EscapeArg) so the shaping
-// logic is compiled and unit-tested on every host.
-func quoteWindowsCommandToken(token string) string {
-	if token == "" {
+// quoteWindowsCommandToken escapes one argument for a Windows command line
+// using the CRT rules implemented by the Go standard library's
+// syscall.EscapeArg/appendEscapeArg (Go 1.27). It is ported here instead of
+// calling syscall.EscapeArg directly because that symbol is Windows-only and
+// the shaping must compile and run its table tests on every host.
+//
+// A token is wrapped in double quotes only when it contains a space or tab.
+// Backslashes immediately before a quote (or before the closing quote) are
+// doubled so the CRT parser preserves the trailing backslashes and treats the
+// quote as intended.
+func quoteWindowsCommandToken(s string) string {
+	if s == "" {
 		return `""`
 	}
-	if !strings.ContainsAny(token, " \t\"") {
-		return token
+
+	needsBackslash := false
+	hasSpace := false
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"', '\\':
+			needsBackslash = true
+		case ' ', '\t':
+			hasSpace = true
+		}
+	}
+	if !needsBackslash && !hasSpace {
+		return s
+	}
+	if !needsBackslash {
+		// Whitespace only: wrap without escaping anything inside.
+		return `"` + s + `"`
 	}
 
 	var b strings.Builder
-	b.Grow(len(token) + 2)
-	b.WriteByte('"')
-
-	backslashes := 0
-	for _, r := range token {
-		switch r {
-		case '\\':
-			backslashes++
-			b.WriteRune(r)
-		case '"':
-			b.WriteString(strings.Repeat(`\`, backslashes*2+1))
-			b.WriteByte('"')
-			backslashes = 0
-		default:
-			backslashes = 0
-			b.WriteRune(r)
-		}
+	b.Grow(len(s) + 2)
+	if hasSpace {
+		b.WriteByte('"')
 	}
-	b.WriteString(strings.Repeat(`\`, backslashes*2))
-	b.WriteByte('"')
+
+	slashes := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch c {
+		default:
+			slashes = 0
+		case '\\':
+			slashes++
+		case '"':
+			for ; slashes > 0; slashes-- {
+				b.WriteByte('\\')
+			}
+			b.WriteByte('\\')
+		}
+		b.WriteByte(c)
+	}
+
+	if hasSpace {
+		for ; slashes > 0; slashes-- {
+			b.WriteByte('\\')
+		}
+		b.WriteByte('"')
+	}
 	return b.String()
 }
 
