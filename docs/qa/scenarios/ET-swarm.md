@@ -57,4 +57,20 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    its title. Verify that the summary and assignments remain readable and that
    live controls are absent.
 
+
+10. Open Messages while members post. Verify the day divider and message
+    numbers, then combine a member filter, a kind filter, and a search.
+    Inspect a citation outside the loaded window, load earlier messages to
+    the start, and return to the newest. Mark the feed read, reopen it, and
+    verify the unread count only includes later messages. Pause, send a
+    message addressed to a group, and verify the composer explains that
+    wakes are held. Resume and check delivery. Finish and check that the
+    composer disappears while the feed stays readable.
+11. In Members, inspect a working member and its helper. Open the brief,
+    check the worktree and usage details, and send a message to the member.
+    Confirm Stop turn and verify the member stands by and remains in the
+    roster. Change its runtime and verify the next turn uses the selection
+    and that Messages records the change. Retire the member, then verify
+    it appears under the folded Previous members group.
+
 S26 owns the integrated walk and evidence.

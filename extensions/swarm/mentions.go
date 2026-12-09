@@ -16,6 +16,7 @@ type wakeTarget struct {
 }
 
 type messageReferences struct {
+	operator bool
 	targets  []wakeTarget
 	cites    []int
 	warnings []string
@@ -49,6 +50,8 @@ func parseReferences(text string, author actor, roster []wakeTarget, report bool
 				p.cites = append(p.cites, seq)
 				seenCites[seq] = true
 			}
+		} else if value == roleOperator {
+			p.operator = author.role != roleOperator
 		} else if !seenNames[value] {
 			seenNames[value] = true
 			if warning := resolveMention(value, author, roster, add); warning != "" {

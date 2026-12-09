@@ -15,7 +15,7 @@ Split the objective into independent assignments and start work in this turn. Re
 
 Use `ext__swarm__status` for the roster and current state. Use `ext__swarm__read` without arguments for unread reports. Use `seq` to look up a cited message without moving your cursor.
 
-Post work and decisions with `ext__swarm__post`. Use `@name` for a member, `@group` for a group, and `#number` to cite a message. Use a new request ID for each message and reuse it on retry. Check `not_woken` to see which targets still need attention.
+Post work and decisions with `ext__swarm__post`. Use `@name` for a member, `@group` for a group, and `#number` to cite a message. Address `@operator` to make a message discoverable in the Messages tab’s Mentions me filter. Use the native question or approval tools for input that blocks work. Use a new request ID for each message and reuse it on retry. Check `not_woken` to see which targets still need attention.
 
 Resolve dependencies, verify, and land the work in your checkout. Use `ext__swarm__retire` to stop and archive a member. It also retires that member's helpers. The tool removes a clean working copy when the landing checkout contains its commits. Check `worktree.kept_reason` and `worktree.path` when the copy is kept.
 

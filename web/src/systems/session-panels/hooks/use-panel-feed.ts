@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   FEED_EVENT,
+  FEED_RANGE_PAGE,
   FEED_RANGE_TIMEOUT_MS,
   feedEarlierCount,
   feedEarlierRange,
@@ -52,7 +53,8 @@ export interface PanelFeed {
  */
 export function usePanelFeed(
   block: PanelBlock,
-  sendEvent: ((handler: string, args?: readonly unknown[]) => void) | undefined
+  sendEvent: ((handler: string, args?: readonly unknown[]) => void) | undefined,
+  initialCitation: number | null = null
 ): PanelFeed {
   // The overflow test reads the virtualizer's measured viewport, a mutable instance field that a
   // compiled reader would keep from its first render.
@@ -63,11 +65,12 @@ export function usePanelFeed(
   const feedWindow = block.window ?? null;
   const reducedMotion = useReducedMotionConfig() ?? false;
   const [nowMs] = useState(() => Date.now());
-  const [markedNumber, setMarkedNumber] = useState<number | null>(null);
+  const [markedNumber, setMarkedNumber] = useState<number | null>(initialCitation);
   const [flashingNumber, setFlashingNumber] = useState<number | null>(null);
   const [readThrough, setReadThrough] = useState<number | null>(null);
   const [earlier, setEarlier] = useState<EarlierRequest | null>(null);
-  const pendingJump = useRef<number | null>(null);
+  const pendingJump = useRef(initialCitation);
+  const pendingNewest = useRef(false);
 
   const send = (handler: string, payload: Record<string, unknown>) =>
     sendEvent?.(handler, [{ block: blockId, ...payload }]);
@@ -91,6 +94,10 @@ export function usePanelFeed(
 
   // A cited item outside the window arrives with a later frame; jump once it is drawn.
   useEffect(() => {
+    if (pendingNewest.current && !block.label) {
+      pendingNewest.current = false;
+      list.scrollToEnd();
+    }
     const wanted = pendingJump.current;
     if (wanted === null) return;
     const row = rows.find(candidate => candidate.number === wanted);
@@ -114,8 +121,21 @@ export function usePanelFeed(
     const row = rows.find(candidate => candidate.number === number);
     if (row && list.scrollToKey(row.key, "center")) return;
     pendingJump.current = number;
-    filters.clearFilters();
-    if (feedWindow && number < feedWindow.first) requestEarlier(number);
+    if (
+      feedWindow &&
+      !filters.filtering &&
+      number < feedWindow.first &&
+      feedWindow.first - number < FEED_RANGE_PAGE
+    ) {
+      requestEarlier(number);
+      return;
+    }
+    filters.resetFilters();
+    send(FEED_EVENT.range, {
+      first: number,
+      last: Math.min(number + FEED_RANGE_PAGE - 1, Number.MAX_SAFE_INTEGER),
+      citation: true,
+    });
   };
 
   const markRead = () => {
@@ -134,11 +154,11 @@ export function usePanelFeed(
     unreadCount: feedUnreadCount(items, unreadFrom),
     markedNumber,
     flashingNumber,
-    earlierCount: feedEarlierCount(feedWindow, items.length),
+    earlierCount: block.label ? 0 : feedEarlierCount(feedWindow, items.length),
     hasEarlier: feedHasEarlier(feedWindow, items.length) && feedEarlierRange(feedWindow) !== null,
     earlierStatus: !pending ? "idle" : earlier?.timedOut ? "failed" : "loading",
-    showNewest: overflowing && !list.isAtEnd && list.newBelowCount > 0,
-    loadEarlier: () => requestEarlier(),
+    showNewest: Boolean(block.label) || (overflowing && !list.isAtEnd && list.newBelowCount > 0),
+    loadEarlier: () => requestEarlier(filters.filtering ? 1 : undefined),
     jumpTo,
     endFlash: () => setFlashingNumber(null),
     clearMark: () => {
@@ -147,6 +167,13 @@ export function usePanelFeed(
     },
     markRead,
     goToNewest: () => {
+      if (block.label && feedWindow) {
+        pendingNewest.current = true;
+        setMarkedNumber(null);
+        setFlashingNumber(null);
+        send(FEED_EVENT.focus, { read_through: feedWindow.last, newest: true });
+        return;
+      }
       list.scrollToEnd();
       markRead();
     },

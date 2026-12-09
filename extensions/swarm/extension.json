@@ -349,7 +349,7 @@
                 "handler": "post",
                 "input_schema": {
                     "type": "object",
-                    "required": ["text", "request_id"],
+                    "required": ["text"],
                     "properties": {
                         "text": {
                             "type": "string"
@@ -359,7 +359,8 @@
                             "enum": ["note", "blocked", "error"]
                         },
                         "request_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required unless called by an operator on a session."
                         },
                         "swarm_id": {
                             "type": "string"

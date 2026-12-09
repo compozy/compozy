@@ -18,7 +18,7 @@ const (
 type usageCheck struct {
 	totalTokens  int64
 	complete     bool
-	reported     map[string]struct{}
+	reported     map[string]contracts.SessionUsage
 	cost         float64
 	costCurrency string
 }
@@ -33,11 +33,11 @@ func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) 
 	if err != nil {
 		return usageCheck{}, err
 	}
-	result := usageCheck{complete: summary.Complete, reported: make(map[string]struct{}, len(summary.Sessions))}
+	result := usageCheck{complete: summary.Complete, reported: make(map[string]contracts.SessionUsage, len(summary.Sessions))}
 	costComplete := true
 	for _, row := range summary.Sessions {
 		if tokens := row.Usage.TotalTokens; tokens != nil {
-			result.reported[row.SessionID] = struct{}{}
+			result.reported[row.SessionID] = row.Usage
 			result.totalTokens += min(max(*tokens, 0), math.MaxInt64-result.totalTokens)
 		}
 		currency := row.Usage.CostCurrency

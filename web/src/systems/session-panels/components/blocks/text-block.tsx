@@ -117,7 +117,7 @@ export function PanelSpanRun({
             );
           }
           case "tab":
-            return <PanelTabLink id={span.id} label={text} key={key} />;
+            return <PanelTabLink id={span.id} label={text} reference={span.ref} key={key} />;
           case "time":
             return <PanelClockTime iso={text} key={key} />;
           case "code":
@@ -144,9 +144,17 @@ export function PanelSpanRun({
   );
 }
 
-function PanelTabLink({ id, label }: { id?: string; label: string }) {
+function PanelTabLink({
+  id,
+  label,
+  reference,
+}: {
+  id?: string;
+  label: string;
+  reference?: string;
+}) {
   const { onTabLink } = usePanelBlockHost();
-  const open = id ? onTabLink?.(id) : undefined;
+  const open = id ? onTabLink?.(id, reference) : undefined;
   if (!open) return <span>{label}</span>;
   return (
     <button className="underline underline-offset-3" onClick={open} type="button">

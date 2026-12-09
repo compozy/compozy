@@ -14,24 +14,25 @@ type PanelRowGroup = NonNullable<PanelBlock["groups"]>[number];
 const PANEL_LIST_VIRTUAL_THRESHOLD = 40;
 
 /** A long group mounts only the rows near its viewport. */
-function VirtualRows({ rows }: { rows: readonly PanelRow[] }) {
+function VirtualRows({ rows, blockId }: { rows: readonly PanelRow[]; blockId?: string }) {
   const list = useVirtualList({ items: rows, getKey: row => row.id, estimateSize: () => 48 });
   return (
     <VirtualList
       className="max-h-[min(32rem,60vh)]"
       data-testid="panel-list-virtual"
       list={list}
-      renderItem={row => <PanelListRow row={row} />}
+      renderItem={row => <PanelListRow blockId={blockId} row={row} />}
     />
   );
 }
 
-function GroupRows({ rows }: { rows: readonly PanelRow[] }) {
-  if (rows.length > PANEL_LIST_VIRTUAL_THRESHOLD) return <VirtualRows rows={rows} />;
+function GroupRows({ rows, blockId }: { rows: readonly PanelRow[]; blockId?: string }) {
+  if (rows.length > PANEL_LIST_VIRTUAL_THRESHOLD)
+    return <VirtualRows blockId={blockId} rows={rows} />;
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       {rows.map(row => (
-        <PanelListRow key={row.id} row={row} />
+        <PanelListRow blockId={blockId} key={row.id} row={row} />
       ))}
     </div>
   );
@@ -42,7 +43,7 @@ function groupKey(group: PanelRowGroup): string {
   return `${group.title}:${group.rows[0]?.id ?? ""}`;
 }
 
-function PanelListGroup({ group }: { group: PanelRowGroup }) {
+function PanelListGroup({ group, blockId }: { group: PanelRowGroup; blockId?: string }) {
   const [collapsed, setCollapsed] = useState(Boolean(group.collapsed));
   return (
     <section
@@ -72,7 +73,7 @@ function PanelListGroup({ group }: { group: PanelRowGroup }) {
       ) : null}
       {collapsed ? null : (
         <div className="mt-0.5 min-w-0">
-          <GroupRows rows={group.rows} />
+          <GroupRows blockId={blockId} rows={group.rows} />
         </div>
       )}
     </section>
@@ -96,7 +97,7 @@ export function ListBlock({ block }: { block: PanelBlock }) {
   return (
     <div className="flex min-w-0 flex-col gap-2" data-slot="panel-list-block">
       {groups.map(group => (
-        <PanelListGroup group={group} key={groupKey(group)} />
+        <PanelListGroup blockId={block.id} group={group} key={groupKey(group)} />
       ))}
     </div>
   );

@@ -23,7 +23,8 @@ export interface PanelBlockHost {
   renderBlocks: (blocks: readonly PanelBlock[] | undefined) => ReactNode;
   /** The header block reads condensed off the panel's first tab (`_uiux.md` S2). */
   headerCondensed: boolean;
-  onTabLink?: (id: string) => (() => void) | undefined;
+  feedCitation?: { block: string; number: number };
+  onTabLink?: (id: string, ref?: string) => (() => void) | undefined;
   onOpenSession?: (sessionId: string) => void;
   /**
    * Sends a program event (`range`, `filter`, `search`, `focus`, `replay`) under the drawn

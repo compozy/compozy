@@ -32,6 +32,7 @@ export interface PanelFeedFilters {
   openSearch: () => void;
   closeSearch: () => void;
   clearFilters: () => void;
+  resetFilters: () => void;
 }
 
 /**
@@ -80,6 +81,14 @@ export function usePanelFeedFilters(block: PanelBlock, send: PanelFeedSend): Pan
     send(FEED_EVENT.search, { query: "" });
   };
 
+  const resetFilters = () => {
+    window.clearTimeout(searchTimer.current);
+    setMember(null);
+    setKind(null);
+    setQueryState("");
+    setSearchOpen(false);
+  };
+
   const isMember = (id: string) => members.some(filter => filter.id === id);
   return {
     members,
@@ -107,10 +116,14 @@ export function usePanelFeedFilters(block: PanelBlock, send: PanelFeedSend): Pan
       clearQuery();
       setSearchOpen(false);
     },
+    resetFilters,
     clearFilters: () => {
-      if (member !== null || kind !== null) sendFilters(null, null);
-      clearQuery();
-      setSearchOpen(false);
+      resetFilters();
+      if (member !== null || kind !== null) {
+        send(FEED_EVENT.filter, { filters: [], ...(query !== "" ? { query: "" } : {}) });
+      } else if (query !== "") {
+        send(FEED_EVENT.search, { query: "" });
+      }
     },
   };
 }

@@ -80,9 +80,14 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 			AND f.kind = 'blocked' AND f.seq > COALESCE(m.done_summary_seq, 0) ORDER BY f.seq DESC LIMIT 1), ''),
 		m.pending_questions + m.pending_approvals, COALESCE(m.last_provider_error, ''), m.add_started_ms,
 		COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
-			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), '')
+			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
+		COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
+		COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), '')
 		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
 			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
+		LEFT JOIN messages latest ON latest.swarm_id = m.swarm_id AND latest.seq = (
+			SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
+			ORDER BY f.seq DESC LIMIT 1)
 		WHERE m.swarm_id = ? ORDER BY m.kind <> 'lead', m.rowid`, r.SwarmID)
 	if err != nil {
 		return err
@@ -97,7 +102,8 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
 			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
 			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText,
-			&member.pending, &member.providerError, &member.addStartedMS, &member.lastTurnAt); err != nil {
+			&member.pending, &member.providerError, &member.addStartedMS, &member.lastTurnAt,
+			&member.briefSeq, &member.branch, &member.reportedAhead, &member.lastMessageSeq, &member.lastMessage); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(runtime), &member.Runtime); err != nil {
@@ -106,6 +112,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		if member.Kind != roleLead {
 			r.countMember(&member, &work)
 		}
+		member.worktreeID = worktree.worktreeID
 		r.Members = append(r.Members, member)
 		if worktree.Path != "" && worktree.Reason != "" {
 			worktree.Name = member.Name

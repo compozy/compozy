@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,6 +16,8 @@ import (
 func TestSwarmPanel(t *testing.T) {
 	t.Parallel()
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
+	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
+	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
 }
 
@@ -157,4 +160,142 @@ func capturePanelBadges(host *testHost) map[string]contracts.PanelsBadgeParams {
 		return false, nil
 	}
 	return badges
+}
+
+func testPanelMessagesAndMembers(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+		VALUES (?, 'ui', 'member', 'live', 'sess-ui'), (?, 'db', 'member', 'live', 'sess-db')`, id, id)
+	applySQL(t, c.db, `WITH RECURSIVE previous(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM previous WHERE n<82)
+		INSERT INTO members (swarm_id, name, kind, state) SELECT ?, 'old-' || n, 'member', 'retired' FROM previous`, id)
+	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (SELECT 2 UNION ALL SELECT n+1 FROM history WHERE n<300)
+		INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		SELECT ?, n, 'api', 'member', 'note', 'A message' FROM history`, id)
+	setReconcileCatalog(t, host,
+		snapshot(id, "sess-lead", roleLead, roleLead, "working"),
+		snapshot(id, "sess-api", roleMember, "api", "working"),
+		snapshot(id, "sess-ui", roleMember, "ui", "idle"),
+		snapshot(id, "sess-db", roleMember, "db", "idle"))
+
+	updates := &panelTestUpdates{}
+	tree, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
+		ViewSession: "volume", Session: sdk.PanelSessionContext{ID: "sess-lead"}, Updates: updates,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertVolumeRoster(t, tree)
+	feed := messagesBlock(tree)
+	if feed == nil || len(feed.Items) != 200 || !feed.Window.HasEarlier || feed.Window.Last != 300 {
+		t.Fatalf("latest feed = %+v", feed)
+	}
+
+	err = p.panelEvent(t.Context(), sdk.PanelEvent{
+		ViewEvent: contracts.ViewEvent{ViewSession: "volume", Args: []any{
+			map[string]any{"block": messagesFeed, "first": 1, "last": 50},
+		}},
+		Name: "range", Updates: updates,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collection := updates.collection
+	if collection.Block != messagesFeed || collection.Op != "reset" || len(collection.Items) != 50 ||
+		collection.FirstSeq == nil || *collection.FirstSeq != 1 ||
+		collection.LastSeq == nil || *collection.LastSeq != 50 {
+		t.Fatalf("range = %+v", collection)
+	}
+	if !slices.ContainsFunc(updates.patch, func(op contracts.PatchOp) bool {
+		var window contracts.PanelWindow
+		return strings.HasSuffix(op.Path, "/window") && json.Unmarshal(op.Value, &window) == nil &&
+			window.Total == 300 && !window.HasEarlier && window.First == 1 && window.Last == 50
+	}) {
+		t.Fatalf("range metadata patch = %+v", updates.patch)
+	}
+}
+
+func assertVolumeRoster(t *testing.T, tree contracts.Panel) {
+	t.Helper()
+	index := slices.IndexFunc(tree.Tabs, func(tab contracts.PanelTab) bool { return tab.ID == membersTab })
+	if index < 0 || len(tree.Tabs[index].Blocks) != 1 {
+		t.Fatalf("missing single roster block: %+v", tree.Tabs)
+	}
+	groups := tree.Tabs[index].Blocks[0].Groups
+	if len(groups) != 4 || groups[0].Title != "Lead" || groups[1].Title != "Active" ||
+		groups[2].Title != "Standing by" || groups[3].Title != "Previous members" ||
+		groups[3].Count != 82 || !groups[3].Collapsed {
+		t.Fatalf("roster groups = %+v", groups)
+	}
+	stopAction := func(action contracts.PanelAction) bool { return action.Tool == "ext__swarm__stop_member" }
+	if len(groups[1].Rows) != 1 || !slices.ContainsFunc(groups[1].Rows[0].Actions, func(action contracts.PanelAction) bool {
+		return stopAction(action) && action.Confirm != nil && string(action.Input["name"]) == `"api"`
+	}) {
+		t.Fatalf("working member actions = %+v", groups[1].Rows)
+	}
+	for _, row := range groups[2].Rows {
+		if slices.ContainsFunc(row.Actions, stopAction) {
+			t.Fatalf("standing by member has a stop action: %+v", row.Actions)
+		}
+	}
+}
+
+func testPanelMessageFilters(t *testing.T) {
+	t.Parallel()
+	_, c, id, _ := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	post := requirePost(t, memberCall(c, "api"), postInput{
+		Text: "@operator Invoice needs review #1", Kind: kindBlocked, RequestID: "interesting",
+	})
+	operator := c
+	operator.caller, operator.subject = sdk.ToolCaller{Kind: "human"}, c.caller.SessionID
+	operator.invocation = "panel-invocation"
+	operatorPost := requirePost(t, operator, postInput{Text: "Invoice updated"})
+	replay := requirePost(t, operator, postInput{Text: "Invoice updated"})
+	if replay.Seq != operatorPost.Seq {
+		t.Fatalf("operator invocation replay = %+v, want %+v", replay, operatorPost)
+	}
+	requirePost(t, c, postInput{Text: "Invoice update acknowledged", RequestID: "different-author"})
+	requirePost(t, memberCall(c, "api"), postInput{Text: "Invoice moved", RequestID: "different-kind"})
+	query := panelMessageQuery{
+		filters: []string{"member:api", "kind:blocked", mentionsOperator},
+		search:  "invoice",
+	}
+	page, err := readPanelMessages(t.Context(), c.db, id, query)
+	if err != nil || page.window.Total != 1 || len(page.items) != 1 || page.unreadFrom == nil ||
+		*page.unreadFrom != int64(post.Seq) {
+		t.Fatalf("filtered panel = %+v, %v", page, err)
+	}
+	item := page.items[0]
+	if !slices.ContainsFunc(item.Spans, func(span contracts.PanelSpan) bool {
+		return span.Type == "mention" && span.Name == "operator"
+	}) || !slices.ContainsFunc(item.Spans, func(span contracts.PanelSpan) bool {
+		return span.Type == "cite" && span.Ref == "1"
+	}) {
+		t.Fatalf("message spans = %+v", item.Spans)
+	}
+	if err := markPanelRead(t.Context(), c.db, id, int64(post.Seq), false); err != nil {
+		t.Fatal(err)
+	}
+	page, err = readPanelMessages(t.Context(), c.db, id, query)
+	if err != nil || page.unreadFrom != nil || page.unread != 2 {
+		t.Fatalf("after mark read = %+v, %v", page, err)
+	}
+}
+
+type panelTestUpdates struct {
+	sdk.PanelSession
+	collection contracts.ViewCollection
+	patch      []contracts.PatchOp
+}
+
+func (u *panelTestUpdates) Collection(update contracts.ViewCollection) error {
+	u.collection = update
+	return nil
+}
+
+func (u *panelTestUpdates) Patch(ops ...contracts.PatchOp) error {
+	u.patch = append(u.patch, ops...)
+	return nil
 }

@@ -1,6 +1,6 @@
 import { ConfirmDialog } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { use, type ReactNode } from "react";
+import { use, useState, type ReactNode } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
@@ -8,6 +8,7 @@ import { extensionAssetUrl, type PanelScope } from "../adapters/session-panels-a
 import type { UsePanelActionsResult } from "../hooks/use-panel-actions";
 import { usePanelHostSession } from "../hooks/use-panel-host-session";
 import { panelSignalTone } from "../lib/panel-format";
+import { FEED_RANGE_PAGE } from "../lib/panel-feed";
 import { PANEL_TAB_SELECT_HANDLER, type PanelPhase } from "../lib/panel-session";
 import {
   PANEL_HOST_CAPABILITIES,
@@ -123,6 +124,7 @@ export function SessionPanelHost({
   eventSourceFactory,
 }: SessionPanelHostProps) {
   const links = use(SessionPanelLinksContext);
+  const [feedCitation, setFeedCitation] = useState<PanelBlockHost["feedCitation"]>();
   const { connection, actions } = usePanelHostSession({
     scope,
     panelId: descriptor.id,
@@ -138,6 +140,7 @@ export function SessionPanelHost({
   const tabs = tree?.tabs ?? [];
   const currentTab = currentTabOf(tabs, activeTab);
   const selectTab = (tab: string) => {
+    setFeedCitation(undefined);
     onSelectTab(tab);
     connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab]);
   };
@@ -149,7 +152,26 @@ export function SessionPanelHost({
     runAction: actions.run,
     renderBlocks: (blocks: readonly PanelBlock[] | undefined) => <PanelBlockList blocks={blocks} />,
     headerCondensed: headerCondensedFor(tabs, currentTab),
-    onTabLink: id => (tabs.some(tab => tab.id === id) ? () => selectTab(id) : undefined),
+    feedCitation,
+    onTabLink: (id, ref) => {
+      const tab = tabs.find(tab => tab.id === id);
+      if (!tab) return undefined;
+      const block = tab.blocks.find(block => block.type === "feed")?.id;
+      const number = Number(ref);
+      if (!block || !Number.isSafeInteger(number) || number <= 0) return () => selectTab(id);
+      return () => {
+        setFeedCitation({ block, number });
+        onSelectTab(id);
+        connection.sendEvent("range", [
+          {
+            block,
+            first: number,
+            last: Math.min(number + FEED_RANGE_PAGE - 1, Number.MAX_SAFE_INTEGER),
+            citation: true,
+          },
+        ]);
+      };
+    },
     onOpenSession: links.onOpenSession,
     sendEvent: connection.sendEvent,
     assetUrl: (asset, attempt) => extensionAssetUrl(scope, descriptor.extension, asset, attempt),
@@ -187,7 +209,12 @@ export function SessionPanelHost({
   const crashed = state.phase === "crashed";
   const body = (
     <div className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3" data-revision={revision}>
-      {currentTab ? <PanelBlockList blocks={currentTab.blocks} /> : null}
+      {currentTab ? (
+        <PanelBlockList
+          blocks={currentTab.blocks}
+          key={`${tree.header?.id ?? ""}:${currentTab.id}`}
+        />
+      ) : null}
       <PanelBlockList blocks={tree.blocks} />
     </div>
   );

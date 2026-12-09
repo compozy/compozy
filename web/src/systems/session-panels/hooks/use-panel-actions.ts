@@ -20,6 +20,7 @@ export interface RunPanelActionDeps {
 }
 
 export interface RunPanelActionOptions {
+  onResult?: (result: PanelActionResponse["result"]) => void;
   fields?: Record<string, unknown>;
   confirmed?: boolean;
   revision?: string;
@@ -44,7 +45,7 @@ export async function runPanelAction(
   }
   store.trigger.started({ actionId: action.id });
   try {
-    await deps.invoke(
+    const response = await deps.invoke(
       panelActionRequest({
         revision,
         actionId: action.id,
@@ -54,6 +55,7 @@ export async function runPanelAction(
       })
     );
     store.trigger.succeeded({ actionId: action.id });
+    options.onResult?.(response.result);
     return true;
   } catch (error) {
     const failure = panelActionFailure(error);

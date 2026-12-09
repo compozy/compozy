@@ -45,7 +45,7 @@ func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpe
 		input:   panelReadInput{PanelReadRequest: sdk.PanelReadRequest{SessionID: req.Session.ID, Tab: overviewTab}},
 		updates: req.Updates,
 	}
-	tree, err := renderSwarmPanel(ctx, c, view.input)
+	tree, _, err := renderSwarmPanel(ctx, c, view.input)
 	if err == nil {
 		view.tree = tree
 		p.panelViews.Store(req.ViewSession, view)
@@ -63,7 +63,14 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	defer view.mu.Unlock()
 	switch event.Name {
 	case "filter":
-		return view.selectHistory(ctx, event)
+		if len(event.Args) == 2 && event.Args[0] == panelHistoryFilter {
+			return view.selectHistory(ctx, event)
+		}
+		return view.feedEvent(ctx, event)
+	case "range", "search", "focus":
+		return view.feedEvent(ctx, event)
+	case "resync":
+		return event.Updates.Reset(view.tree)
 	case "visibility":
 		if len(event.Args) == 1 {
 			visible, ok := event.Args[0].(bool)
@@ -72,7 +79,13 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	case "tab.select":
 		if len(event.Args) == 1 {
 			if tab, ok := event.Args[0].(string); ok {
-				view.input.Tab = tab
+				input := view.input
+				input.Tab = tab
+				if tab == messagesTab && tab != view.input.Tab {
+					input.messages = panelMessageQuery{}
+					return view.updateInput(ctx, input, event.Updates)
+				}
+				view.input = input
 			}
 		}
 	}
@@ -89,6 +102,7 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 	}
 	input := v.input
 	input.SwarmID = id
+	input.messages, input.member = panelMessageQuery{}, ""
 	// The first option follows the session's latest swarm as new swarms start.
 	if header := v.tree.Header; header != nil && len(header.Filters) > 0 && header.Filters[0].ID == id {
 		input.SwarmID = ""
@@ -106,7 +120,7 @@ func (p *provider) closePanel(_ context.Context, id string) error {
 }
 
 func (v *swarmPanelView) update(ctx context.Context, input panelReadInput, updates sdk.PanelSession) error {
-	next, err := renderSwarmPanel(ctx, v.scope, input)
+	next, _, err := renderSwarmPanel(ctx, v.scope, input)
 	if err != nil {
 		return err
 	}

@@ -10,9 +10,27 @@ import {
 import { ArrowUp, AtSign } from "@compozy/ui/icons";
 import { useState, type KeyboardEvent } from "react";
 
-import type { PanelBlock } from "../../types";
+import type { PanelActionResponse, PanelBlock } from "../../types";
 import { PanelActionNote } from "./panel-action-button";
 import { usePanelActionStatus, usePanelBlockHost } from "./panel-block-context";
+
+function submissionNotes({ structured }: PanelActionResponse["result"]): string[] {
+  if (!structured || typeof structured !== "object") return [];
+  const notes =
+    "warnings" in structured && Array.isArray(structured.warnings)
+      ? structured.warnings.filter((warning): warning is string => typeof warning === "string")
+      : [];
+  if ("not_woken" in structured && Array.isArray(structured.not_woken)) {
+    for (const entry of structured.not_woken) {
+      if (typeof entry?.name !== "string" || typeof entry.reason !== "string") continue;
+      if (entry.reason === "paused") continue;
+      const reason =
+        entry.reason === "operator_stopped" ? "stopped by you" : entry.reason.replaceAll("_", " ");
+      notes.push(`${entry.name} was not woken: ${reason}`);
+    }
+  }
+  return notes;
+}
 
 /**
  * `composer`: one text field that runs its bound action with the text as `submit.field`.
@@ -23,29 +41,44 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
   const submit = block.submit;
   const status = usePanelActionStatus(submit?.action.id ?? "");
   const sending = status?.status === "running";
-  const [draft, setDraft] = useState("");
+  const initial = block.text ?? "";
+  const [draft, setDraft] = useState(initial);
+  const [notes, setNotes] = useState<string[]>([]);
+  const mentions = block.mentions ?? [];
+  const mention = /(?:^|\s)@([a-z0-9-]*)$/i.exec(draft);
+  const suggestions = mention
+    ? mentions.filter(name => name.startsWith(mention[1] ?? "")).slice(0, 8)
+    : [];
+  const text = draft.trim();
+  const canSend = text !== "" && text !== initial.trim();
   const disabled = !submit?.field || status?.status === "denied";
 
   const send = async () => {
-    const text = draft.trim();
-    if (!submit?.field || text === "" || sending || disabled) return;
-    const ran = await runAction(submit.action, { fields: { [submit.field]: text } });
-    if (ran) setDraft("");
+    if (!submit?.field || !canSend || sending || disabled) return;
+    setNotes([]);
+    const ran = await runAction(submit.action, {
+      fields: { [submit.field]: text },
+      onResult: result => setNotes(submissionNotes(result)),
+    });
+    if (ran) setDraft(initial);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
+    if (event.key === "Enter" && suggestions[0] && suggestions[0] !== mention?.[1]) {
+      insertMention(suggestions[0]);
+      return;
+    }
     void send();
   };
 
   const insertMention = (name: string) =>
     setDraft(previous => {
-      const base = previous.endsWith("@") ? previous.slice(0, -1) : previous;
+      const base = previous.replace(/(^|\s)@[a-z0-9-]*$/i, "$1");
       return `${base}${base === "" || base.endsWith(" ") ? "" : " "}@${name} `;
     });
 
-  const mentions = block.mentions ?? [];
   const placeholder = block.placeholder ?? "Write a message";
   return (
     <div className="flex min-w-0 flex-col gap-1" data-slot="panel-composer-block">
@@ -92,7 +125,7 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
         <Button
           aria-busy={sending || undefined}
           aria-label="Send"
-          disabled={disabled || sending || draft.trim() === ""}
+          disabled={disabled || sending || !canSend}
           onClick={() => void send()}
           size="icon-xs"
           type="button"
@@ -101,6 +134,27 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
           <ArrowUp aria-hidden="true" className="size-3.5" />
         </Button>
       </div>
+      {suggestions.length > 0 ? (
+        <div aria-label="Mention suggestions" className="flex flex-wrap gap-1" role="group">
+          {suggestions.map(name => (
+            <Button
+              key={name}
+              onClick={() => insertMention(name)}
+              size="xs"
+              type="button"
+              variant="quiet"
+            >
+              @{name}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {block.hint ? <p className="m-0 text-micro text-muted-foreground">{block.hint}</p> : null}
+      {notes.length ? (
+        <p className="m-0 text-micro text-muted-foreground" role="status">
+          {notes.join(" · ")}
+        </p>
+      ) : null}
       {submit ? <PanelActionNote actionId={submit.action.id} /> : null}
     </div>
   );

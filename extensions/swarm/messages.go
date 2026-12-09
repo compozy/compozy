@@ -74,6 +74,9 @@ func post(ctx context.Context, c call, in postInput) (postResult, error) {
 	default:
 		return postResult{}, invalid("kind", "use note, blocked, or error")
 	}
+	if in.RequestID == "" && c.caller.Kind == "human" && c.subject != "" && c.invocation != "" {
+		in.RequestID = c.invocation
+	}
 	result, _, err := sendMessage(ctx, c, in.SwarmID, messageDraft{
 		body: in.Text, kind: kind, requestID: in.RequestID, captures: in.Captures,
 	}, time.Now())

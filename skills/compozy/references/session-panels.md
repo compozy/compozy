@@ -66,10 +66,23 @@ extension; the host shows a placeholder for any other reference.
 
 A web `feed` sends `range` `{block, first, last}`, `filter` `{block, filters}`,
 `search` `{block, query}` and `focus` `{block, read_through}` events. Answer a
-range with `Prepend` or `ReplaceRange`. Answer a filter or a search with the
+range with `Prepend`, `ReplaceRange` or a collection reset. Update the window
+metadata after the item frame. Answer a filter or a search with the
 matching items and set `window.total` to the match count. A filter whose ID or
-label names an item author shows as a member chip. Other filters show in a kind
-menu. The `filters` list holds the selected member and the selected kind.
+label names an item author shows as a member chip. Prefix the ID with `member:`
+to show the chip even before that author posts. Other filters show in a kind
+menu. The `filters` list holds the selected member and the selected kind. A
+filter event can also set `query: ""` when the operator clears both at once.
+A citation jump can add `citation: true` to a range request to clear the active
+filters and include the cited number. A `tab` span with a numeric `ref` opens
+the tab at that feed item. Use a feed's `label` for its return-to-newest control
+when it shows a historical window. The control adds `newest: true` to the
+`focus` event to request the latest window.
+
+A list row can supply titled `form` or `composer` blocks with IDs in its
+`detail`. The host opens those blocks as row menu dialogs. Opening the row
+details sends a `focus` event with `{block, member}`, where `member` is the
+row ID. Closing the details sends an empty member ID.
 
 To author a panel, register its program with Go `Extension.SessionPanel` and
 the `sdk/go/panel` builders, or TypeScript `extension.sessionPanel` and

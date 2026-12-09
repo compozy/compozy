@@ -170,7 +170,9 @@ export function feedFilterGroups(
 ): { members: FeedFilterOption[]; kinds: FeedFilterOption[] } {
   const known = new Set(authors);
   const isMember = (filter: FeedFilterOption) =>
-    known.has(filter.id.toLowerCase()) || known.has(filter.label.replace(/^@/, "").toLowerCase());
+    filter.id.startsWith("member:") ||
+    known.has(filter.id.toLowerCase()) ||
+    known.has(filter.label.replace(/^@/, "").toLowerCase());
   return {
     members: filters.filter(isMember),
     kinds: filters.filter(filter => !isMember(filter)),

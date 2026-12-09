@@ -109,6 +109,12 @@ type memberSummary struct {
 	providerError   string
 	lastTurnAt      string
 	addStartedMS    int64
+	briefSeq        int64
+	worktreeID      string
+	branch          string
+	lastMessageSeq  int64
+	lastMessage     string
+	reportedAhead   *int
 	Runtime         *contracts.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
 	Assignment      *assignment                              `json:"assignment,omitempty"`
 	Uncommitted     *int                                     `json:"uncommitted,omitempty"`

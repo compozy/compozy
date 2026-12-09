@@ -47,6 +47,9 @@ func recordPost(
 	for _, target := range refs.targets {
 		draft.mentions = append(draft.mentions, target.name)
 	}
+	if refs.operator {
+		draft.mentions = append(draft.mentions, roleOperator)
+	}
 	seq, err := appendMessage(ctx, tx, a.swarmID, draft)
 	if err != nil {
 		return postReceipt{}, nil, err

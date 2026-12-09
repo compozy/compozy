@@ -1,10 +1,6 @@
 import {
   Button,
   cn,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -21,7 +17,8 @@ import { Fragment, useState } from "react";
 import { panelMetricValue, panelSignalTone, panelToneTextClass } from "../../lib/panel-format";
 import type { PanelAction, PanelBlock, PanelMetric } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
-import { PanelBlockHostContext, usePanelBlockHost } from "./panel-block-context";
+import { usePanelBlockHost } from "./panel-block-context";
+import { PanelBlockDialog } from "./panel-block-dialog";
 
 const NO_ACTIONS: readonly PanelAction[] = [];
 const NO_METRICS: readonly PanelMetric[] = [];
@@ -113,7 +110,7 @@ function HeaderControls({
         trailing={formEntries}
       />
       {selectedForm ? (
-        <HeaderForm form={selectedForm} onClose={() => setFormId(undefined)} />
+        <PanelBlockDialog block={selectedForm} onClose={() => setFormId(undefined)} />
       ) : null}
       {expandToggle ? (
         <HeaderExpandToggle expanded={expandToggle.expanded} onToggle={expandToggle.onToggle} />
@@ -258,34 +255,4 @@ function HeaderFormEntries({
       </DropdownMenuItem>
     </Fragment>
   ));
-}
-
-function HeaderForm({ form, onClose }: { form: PanelBlock; onClose: () => void }) {
-  const host = usePanelBlockHost();
-  return (
-    <Dialog
-      onOpenChange={open => {
-        if (!open) onClose();
-      }}
-      open
-    >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{form.title}</DialogTitle>
-        </DialogHeader>
-        <PanelBlockHostContext
-          value={{
-            ...host,
-            runAction: async (action, options) => {
-              const saved = await host.runAction(action, options);
-              if (saved) onClose();
-              return saved;
-            },
-          }}
-        >
-          {host.renderBlocks([form])}
-        </PanelBlockHostContext>
-      </DialogContent>
-    </Dialog>
-  );
 }

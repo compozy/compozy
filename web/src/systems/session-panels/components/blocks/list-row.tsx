@@ -1,4 +1,4 @@
-import { AgentAvatar, Button, cn, TreeBranch, TreeBranchNode } from "@compozy/ui";
+import { AgentAvatar, Button, cn, DropdownMenuItem, TreeBranch, TreeBranchNode } from "@compozy/ui";
 import { ArrowUpRight, ChevronDown, ChevronRight } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -8,9 +8,10 @@ import { SUBAGENT_ROSTER_ROW_FRAME } from "@/systems/session/components/subagent
 
 import { usePanelBoundSession } from "../../hooks/use-panel-bound-session";
 import type { PanelBoundSession } from "../../lib/panel-bound-session";
-import type { PanelRow } from "../../types";
+import type { PanelBlock, PanelRow } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
 import { usePanelBlockHost } from "./panel-block-context";
+import { PanelBlockDialog } from "./panel-block-dialog";
 import {
   DeletedSessionRow,
   PanelRowTags,
@@ -21,26 +22,34 @@ import {
 type RowSession = Extract<PanelBoundSession, { kind: "live" | "loading" }>;
 
 /** One `list` row: plain, or bound to a session that the host fills (ADR-007 decision 8). */
-export function PanelListRow({ row, depth = 0 }: { row: PanelRow; depth?: number }) {
+interface RowProps {
+  row: PanelRow;
+  depth?: number;
+  blockId?: string;
+}
+
+export function PanelListRow({ row, depth = 0, blockId }: RowProps) {
   const sessionId = row.session_id?.trim() ?? "";
-  if (sessionId) return <SessionBoundRow depth={depth} row={row} sessionId={sessionId} />;
-  return <ListRowFrame depth={depth} row={row} />;
+  if (sessionId)
+    return <SessionBoundRow blockId={blockId} depth={depth} row={row} sessionId={sessionId} />;
+  return <ListRowFrame blockId={blockId} depth={depth} row={row} />;
 }
 
 function SessionBoundRow({
   row,
   sessionId,
   depth,
-}: {
-  row: PanelRow;
-  sessionId: string;
-  depth: number;
-}) {
+  blockId,
+}: RowProps & { sessionId: string; depth: number }) {
   const { workspaceId } = usePanelBlockHost();
   const bound = usePanelBoundSession(sessionId, workspaceId);
   if (bound.kind === "unavailable") return <UnavailableSessionRow rowId={row.id} />;
-  if (bound.kind === "deleted") return <DeletedSessionRow row={row} />;
-  return <ListRowFrame bound={bound} depth={depth} row={row} sessionId={sessionId} />;
+  if (bound.kind === "deleted") {
+    return <ListRowFrame blockId={blockId} deleted depth={depth} row={row} />;
+  }
+  return (
+    <ListRowFrame blockId={blockId} bound={bound} depth={depth} row={row} sessionId={sessionId} />
+  );
 }
 
 function RowLeading({
@@ -106,16 +115,21 @@ function RowTrail({
   hasDetail,
   detailOpen,
   onToggleDetail,
+  dialogs,
 }: {
   row: PanelRow;
   openSession: (() => void) | null;
   hasDetail: boolean;
   detailOpen: boolean;
   onToggleDetail: () => void;
+  dialogs: readonly PanelBlock[];
 }) {
   const actions = row.actions ?? [];
-  const [primary, ...overflow] = actions;
-  if (!openSession && actions.length === 0 && !hasDetail) return null;
+  const [dialogId, setDialogId] = useState<string>();
+  const dialog = dialogs.find(block => block.id === dialogId);
+  const [primary, ...overflow] = dialogs.length ? [] : actions;
+  const menuItems = dialogs.length ? actions : overflow;
+  if (!openSession && actions.length === 0 && !hasDetail && !dialogs.length) return null;
   return (
     <div className="flex shrink-0 items-center gap-1 self-center">
       {openSession ? (
@@ -131,9 +145,23 @@ function RowTrail({
         </Button>
       ) : null}
       {primary ? <PanelActionButton action={primary} /> : null}
-      {overflow.length > 0 ? (
-        <PanelActionMenu iconOnly items={overflow} label={`More actions for ${row.title}`} />
+      {menuItems.length || dialogs.length ? (
+        <PanelActionMenu
+          iconOnly
+          items={menuItems}
+          label={`More actions for ${row.title}`}
+          trailing={
+            dialogs.length
+              ? dialogs.map(block => (
+                  <DropdownMenuItem key={block.id} onClick={() => setDialogId(block.id)}>
+                    {block.type === "composer" ? "Message" : block.title}
+                  </DropdownMenuItem>
+                ))
+              : undefined
+          }
+        />
       ) : null}
+      {dialog ? <PanelBlockDialog block={dialog} onClose={() => setDialogId(undefined)} /> : null}
       {actions.length === 0 && hasDetail ? (
         <Button
           aria-label={
@@ -157,16 +185,27 @@ function ListRowFrame({
   depth,
   bound,
   sessionId,
-}: {
-  row: PanelRow;
+  blockId,
+  deleted = false,
+}: RowProps & {
   depth: number;
   bound?: RowSession;
   sessionId?: string;
+  deleted?: boolean;
 }) {
-  const { renderBlocks, onOpenSession } = usePanelBlockHost();
+  const { renderBlocks, onOpenSession, sendEvent } = usePanelBlockHost();
   const [detailOpen, setDetailOpen] = useState(false);
-  const hasDetail = (row.detail?.length ?? 0) > 0;
-  const toggleDetail = () => setDetailOpen(open => !open);
+  const details = (row.detail ?? []).filter(
+    block => !block.title || (block.type !== "form" && block.type !== "composer")
+  );
+  const dialogs = deleted
+    ? []
+    : (row.detail ?? []).filter(block => !details.includes(block) && block.id);
+  const hasDetail = details.length > 0;
+  const toggleDetail = () => {
+    setDetailOpen(!detailOpen);
+    if (blockId) sendEvent?.("focus", [{ block: blockId, member: detailOpen ? "" : row.id }]);
+  };
   const openSession =
     bound?.kind === "live" && sessionId && onOpenSession ? () => onOpenSession(sessionId) : null;
   const children = row.children ?? [];
@@ -174,6 +213,7 @@ function ListRowFrame({
     <div
       className="flex min-w-0 flex-col"
       data-row-id={row.id}
+      data-session-access={deleted ? "deleted" : undefined}
       data-testid={`panel-list-row-${row.id}`}
     >
       <div className={cn(SUBAGENT_ROSTER_ROW_FRAME, "min-h-10 items-center pl-2")}>
@@ -191,14 +231,21 @@ function ListRowFrame({
             hasDetail={hasDetail}
             row={row}
           />
-          {bound ? <PanelSessionRowText bound={bound} row={row} /> : <PlainRowText row={row} />}
+          {deleted ? (
+            <DeletedSessionRow row={row} />
+          ) : bound ? (
+            <PanelSessionRowText bound={bound} row={row} />
+          ) : (
+            <PlainRowText row={row} />
+          )}
         </button>
         <RowTrail
           detailOpen={detailOpen}
+          dialogs={dialogs}
           hasDetail={hasDetail}
           onToggleDetail={toggleDetail}
           openSession={openSession}
-          row={row}
+          row={deleted ? { ...row, actions: [] } : row}
         />
       </div>
       {hasDetail && detailOpen ? (
@@ -206,7 +253,7 @@ function ListRowFrame({
           className="mt-1 mb-1 ml-2 flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-canvas-soft p-2.5"
           data-testid={`panel-list-row-${row.id}-detail`}
         >
-          {renderBlocks(row.detail)}
+          {renderBlocks(details)}
         </div>
       ) : null}
       {children.length > 0 ? (
@@ -214,7 +261,7 @@ function ListRowFrame({
           <TreeBranch>
             {children.map(child => (
               <TreeBranchNode key={child.id}>
-                <PanelListRow depth={depth + 1} row={child} />
+                <PanelListRow blockId={blockId} depth={depth + 1} row={child} />
               </TreeBranchNode>
             ))}
           </TreeBranch>

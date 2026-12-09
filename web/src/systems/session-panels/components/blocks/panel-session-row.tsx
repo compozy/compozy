@@ -47,12 +47,7 @@ export function UnavailableSessionRow({ rowId }: { rowId: string }) {
 /** A bound session that was deleted: the program's label stays, the Open control does not. */
 export function DeletedSessionRow({ row }: { row: PanelRow }) {
   return (
-    <div
-      className="flex min-h-10 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-muted-foreground"
-      data-row-id={row.id}
-      data-session-access="deleted"
-      data-testid={`panel-list-row-${row.id}`}
-    >
+    <span className="flex min-w-0 items-center gap-2.5 text-muted-foreground">
       <StateGlyph size="sm" state="stopped" still />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
@@ -67,7 +62,7 @@ export function DeletedSessionRow({ row }: { row: PanelRow }) {
           <span className="truncate text-micro text-subtle">{row.subtitle}</span>
         ) : null}
       </span>
-    </div>
+    </span>
   );
 }
 

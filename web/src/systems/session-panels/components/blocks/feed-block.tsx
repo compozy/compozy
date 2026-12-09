@@ -112,7 +112,7 @@ function separatedFrom(previous: FeedRow | undefined, row: FeedRow): boolean {
   return previous.item.author !== row.item.author;
 }
 
-function FeedEmpty({ feed }: { feed: PanelFeed }) {
+function FeedEmpty({ feed, block }: { feed: PanelFeed; block: PanelBlock }) {
   if (feed.filters.filtering) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center py-8">
@@ -137,7 +137,8 @@ function FeedEmpty({ feed }: { feed: PanelFeed }) {
         data-testid="panel-feed-empty"
         icon={MessageSquare}
         size="compact"
-        title="No entries yet"
+        title={block.text ?? "No entries yet"}
+        description={block.hint}
       />
     </div>
   );
@@ -152,7 +153,8 @@ function FeedEmpty({ feed }: { feed: PanelFeed }) {
  */
 export function FeedBlock({ block }: { block: PanelBlock }) {
   const host = usePanelBlockHost();
-  const feed = usePanelFeed(block, host.sendEvent);
+  const citation = host.feedCitation?.block === block.id ? host.feedCitation?.number : undefined;
+  const feed = usePanelFeed(block, host.sendEvent, citation);
   const { list, rows } = feed;
   return (
     <div
@@ -163,7 +165,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
       <PanelFeedFilterBar feed={feed} />
       <MarkedBand feed={feed} />
       {rows.length === 0 ? (
-        <FeedEmpty feed={feed} />
+        <FeedEmpty block={block} feed={feed} />
       ) : (
         <div className="relative flex min-h-0 flex-1 flex-col">
           <VirtualList
@@ -195,7 +197,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
           {feed.showNewest ? (
             <div className="pointer-events-none absolute right-6 bottom-3 left-3 z-20 flex justify-center">
               <Button
-                aria-label={`Go to newest, ${list.newBelowCount} new`}
+                aria-label={block.label || `Go to newest, ${list.newBelowCount} new`}
                 className="pointer-events-auto rounded-pill shadow-pop"
                 data-testid="panel-feed-go-newest"
                 onClick={feed.goToNewest}
@@ -204,7 +206,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
                 variant="primary"
               >
                 <ArrowDown aria-hidden="true" className="size-3.5" />
-                <span className="tabular-nums">{list.newBelowCount} new</span>
+                <span className="tabular-nums">{block.label || `${list.newBelowCount} new`}</span>
               </Button>
             </div>
           ) : null}

@@ -1,9 +1,11 @@
 package swarm
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"strings"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -15,7 +17,9 @@ const overviewTab = "overview"
 
 type panelReadInput struct {
 	sdk.PanelReadRequest
-	SwarmID string `json:"swarm_id,omitempty"`
+	SwarmID  string `json:"swarm_id,omitempty"`
+	messages panelMessageQuery
+	member   string
 }
 
 func swarmPanelManifest() contracts.SessionPanelManifest {
@@ -32,14 +36,17 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 	if strings.TrimSpace(input.SessionID) == "" {
 		return contracts.PanelSourceResult{}, invalid("session_id", "select a lead or member session")
 	}
-	if input.After < 0 || input.Limit < 0 || input.Limit > 200 {
+	if input.After < 0 || input.Limit < 0 || input.Limit > panelFeedLimit {
 		return contracts.PanelSourceResult{}, invalid("range", "use a nonnegative cursor and a limit up to 200")
 	}
 	if err := authorizePanelRead(ctx, c, &input); err != nil {
 		return contracts.PanelSourceResult{}, err
 	}
-	tree, err := renderSwarmPanel(ctx, c, input)
-	return contracts.PanelSourceResult{Tree: &tree}, err
+	if input.Tab == messagesTab && input.After < math.MaxInt64 {
+		input.messages = panelMessageQuery{first: input.After + 1, limit: cmp.Or(input.Limit, 50)}
+	}
+	tree, page, err := renderSwarmPanel(ctx, c, input)
+	return contracts.PanelSourceResult{Tree: &tree, More: page.more}, err
 }
 
 func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
@@ -69,41 +76,57 @@ func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
 	return nil
 }
 
-func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts.Panel, error) {
+func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts.Panel, panelMessagePage, error) {
 	id, err := selectPanelSwarm(ctx, c.db, in.SessionID, in.SwarmID)
 	if err != nil {
-		return contracts.Panel{}, err
+		return contracts.Panel{}, panelMessagePage{}, err
 	}
 	r, err := readStatus(ctx, c.db, id)
 	if err != nil {
-		return contracts.Panel{}, err
+		return contracts.Panel{}, panelMessagePage{}, err
 	}
+	var catalog map[string]contracts.AnnotatedSessionSummary
 	if r.State != stateFinished {
-		catalog, err := annotatedSessions(ctx, c, id)
+		catalog, err = annotatedSessions(ctx, c, id)
 		if err != nil {
-			return contracts.Panel{}, err
+			return contracts.Panel{}, panelMessagePage{}, err
 		}
 		r.applySessionActivity(catalog)
 	}
 	summary, err := readSwarmUsage(ctx, c, id)
 	if err != nil && ctx.Err() != nil {
-		return contracts.Panel{}, ctx.Err()
+		return contracts.Panel{}, panelMessagePage{}, ctx.Err()
 	}
 	r.Usage = usageForStatus(summary, r.Members)
 	history, err := panelHistory(ctx, c.db, in.SessionID)
 	if err != nil {
-		return contracts.Panel{}, err
+		return contracts.Panel{}, panelMessagePage{}, err
 	}
 	attention := operatorAttention(r)
-	return panel.New(panelHeader(r, attention.count, history), panel.Tabs(swarmPanelTabs(r, attention)...)), nil
+	page, err := readPanelMessages(ctx, c.db, id, in.messages)
+	if err != nil {
+		return contracts.Panel{}, page, err
+	}
+	roster := &panelRoster{statusResult: r, catalog: catalog, usage: summary.reported, selected: in.member}
+	if in.member != "" {
+		roster.recent, err = readRosterMessages(ctx, c.db, id, in.member)
+		if err != nil {
+			return contracts.Panel{}, page, err
+		}
+		roster.loadWorktree(ctx, c)
+	}
+	tabs := swarmPanelTabs(r, attention, page, roster)
+	return panel.New(panelHeader(r, attention.count, history), panel.Tabs(tabs...)), page, nil
 }
 
-func swarmPanelTabs(r statusResult, attention swarmAttention) []contracts.PanelTab {
+func swarmPanelTabs(
+	r statusResult, attention swarmAttention, page panelMessagePage, roster *panelRoster,
+) []contracts.PanelTab {
 	overview := panel.Tab(overviewTab, "Overview", panelOverview(r, attention)...)
 	if attention.count > 0 {
 		overview.Badge = &attention.count
 	}
-	return []contracts.PanelTab{overview}
+	return []contracts.PanelTab{overview, panelMessages(r, page), roster.tab()}
 }
 
 func selectPanelSwarm(ctx context.Context, db *swarmStore, sessionID, requested string) (string, error) {
