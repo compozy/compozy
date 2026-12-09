@@ -104,12 +104,11 @@ function InteractiveChoice({
         className={LIST_CLASS}
         onKeyDown={onKeyDown}
         ref={listRef}
-        role="listbox"
+        role="group"
       >
         {options.map((option, index) => (
           <button
             aria-keyshortcuts={String(index + 1)}
-            aria-selected={focused === index}
             className={cn(
               "group cursor-pointer bg-transparent transition-colors duration-100 hover:bg-surface-2/65 focus-visible:shadow-focus-inset focus-visible:outline-none",
               ROW_CLASS,
@@ -120,7 +119,6 @@ function InteractiveChoice({
             key={option.id}
             onClick={() => choose(option)}
             onFocus={() => setFocused(index)}
-            role="option"
             tabIndex={focused === index ? 0 : -1}
             type="button"
           >
