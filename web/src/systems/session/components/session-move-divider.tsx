@@ -51,7 +51,7 @@ function Side({
         size="sm"
         tone="muted"
       />
-      <span className="max-w-[18ch] truncate">{computer.name}</span>
+      <span className="max-w-[14ch] truncate sm:max-w-[18ch]">{computer.name}</span>
     </>
   );
   if (onOpen && reachable) {
@@ -89,13 +89,13 @@ export function SessionMoveDivider({
   return (
     <Separator
       aria-label={label}
-      className="pt-2 pb-3.5"
+      className="pt-2 pb-3"
       data-state={state}
       data-testid="session-move-divider"
       label={
         <span
           className={cn(
-            "inline-flex min-w-0 items-center gap-1.5 text-muted-foreground",
+            "inline-flex min-w-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-muted-foreground",
             state === "failed" && "text-destructive"
           )}
         >
@@ -105,17 +105,26 @@ export function SessionMoveDivider({
               <HoverCardTrigger
                 render={
                   <Button
-                    className="h-auto px-0 text-muted-foreground"
+                    className={cn(
+                      "h-auto rounded-sm px-1 py-0.5 text-muted-foreground",
+                      "underline decoration-dotted decoration-line-strong underline-offset-4",
+                      "hover:bg-surface-2 hover:text-fg hover:no-underline"
+                    )}
                     data-testid="session-move-divider-detail"
                     size="xs"
                     type="button"
-                    variant="link"
+                    variant="ghost"
                   />
                 }
               >
                 {LEAD[state]}
               </HoverCardTrigger>
-              <HoverCardContent align="center" className="w-96 px-4 py-3.5">
+              <HoverCardContent
+                align="center"
+                className="w-80 overflow-hidden p-0 shadow-floating"
+                side="bottom"
+                sideOffset={8}
+              >
                 {detail}
               </HoverCardContent>
             </HoverCard>

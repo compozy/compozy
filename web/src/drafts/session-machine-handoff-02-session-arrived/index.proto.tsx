@@ -12,16 +12,16 @@ import {
   MOVE_DEVBOX_COMPUTER,
   MOVE_PROFILES,
   MOVE_SESSION_TITLE,
+  MOVE_TARGET_STUDIO,
 } from "@/systems/session/mocks/session-move-fixtures";
 
 import { goToState } from "../always-on-agents-shared/go-to-state";
 import {
-  handoffSession,
   handoffSessionOnDevbox,
   handoffSidebar,
   HandoffTranscript,
   HandoffWindow,
-  SOURCE_TURNS,
+  SOURCE_TURNS_SETTLED,
   type HandoffTurn,
 } from "../session-machine-handoff-shared";
 import {
@@ -57,7 +57,7 @@ export const meta = definePrototype({
     { id: "derived-branch", label: "Branch continues as fix/checkout-flake-moved-3f9a" },
     { id: "first-turn-failed", label: "First turn failed · Try again" },
     { id: "pr-watch", label: "PR #412 watched again on devbox" },
-    { id: "sidebar-after-move", label: "Sidebar · the session under devbox, MacBook copy moved" },
+    { id: "sidebar-after-move", label: "Sidebar · the session runs under devbox, moved copy archived" },
     { id: "move-back", label: "Move back · MacBook is This computer" },
     { id: "move-back-release", label: "Move back · Release and move the kept worktree" },
     { id: "move-back-diverged", label: "Move back · branch differs on MacBook" },
@@ -70,22 +70,26 @@ interface Scene {
   lines?: readonly SessionMoveArrivalLine[];
   working?: boolean;
   state?: "running" | "attention" | "done";
+  /** Keep the top of the transcript visible when the state highlights earlier history or the divider popover. */
+  pinToBottom?: boolean;
 }
 
 const PR_LINE: SessionMoveArrivalLine = { kind: "pull-request", label: "PR #412", watched: true };
 
 const SCENES: Record<string, Scene> = {
   arrived: { turns: arrivalTurns(), working: true },
-  "divider-detail": { turns: arrivalTurns(), working: true },
+  "divider-detail": { turns: arrivalTurns(), working: true, pinToBottom: false },
   "history-truncated": {
     turns: arrivalTurns(),
-    earlier: { firstTurns: TRUNCATED_FIRST, notCopied: TRUNCATED_COUNT },
+    earlier: { firstTurns: TRUNCATED_FIRST, notCopied: TRUNCATED_COUNT, defaultExpanded: true },
     working: true,
+    pinToBottom: false,
   },
   "attachment-not-copied": {
     turns: arrivalTurns(),
-    earlier: { attachments: { [ATTACHMENT_TURN_ID]: ASK_ATTACHMENTS } },
+    earlier: { attachments: { [ATTACHMENT_TURN_ID]: ASK_ATTACHMENTS }, defaultExpanded: true },
     working: true,
+    pinToBottom: false,
   },
   "setup-failed": {
     turns: ARRIVAL_TURNS_SETUP_FAILED,
@@ -111,10 +115,27 @@ const SCENES: Record<string, Scene> = {
 
 type MoveBackPhase = "move-back" | "move-back-release" | "move-back-diverged";
 
-const MOVE_BACK: Record<MoveBackPhase, { targets: readonly SessionMoveTargetRow[]; selected: string | null; primary: string }> = {
+const MOVE_BACK: Record<
+  MoveBackPhase,
+  {
+    targets: readonly SessionMoveTargetRow[];
+    selected: string | null;
+    primary: string;
+    openPicker?: boolean;
+  }
+> = {
   "move-back": { targets: MOVE_BACK_TARGETS, selected: "local", primary: "Move to MacBook" },
-  "move-back-release": { targets: MOVE_BACK_TARGETS, selected: "local", primary: "Release and move" },
-  "move-back-diverged": { targets: MOVE_BACK_TARGETS_DIVERGED, selected: null, primary: "Move" },
+  "move-back-release": {
+    targets: MOVE_BACK_TARGETS,
+    selected: "local",
+    primary: "Release and move",
+  },
+  "move-back-diverged": {
+    targets: MOVE_BACK_TARGETS_DIVERGED,
+    selected: MOVE_TARGET_STUDIO.computerId,
+    primary: "Move to studio",
+    openPicker: true,
+  },
 };
 
 function MoveBackDialog({ phase }: { phase: MoveBackPhase }) {
@@ -128,6 +149,8 @@ function MoveBackDialog({ phase }: { phase: MoveBackPhase }) {
   return (
     <SessionMoveToComputerDialogView
       capture={MOVE_BACK_CAPTURE}
+      defaultPickerOpen={scene.openPicker}
+      defaultUnavailableOpen={scene.openPicker}
       message={message}
       notes={MOVE_BACK_NOTES}
       onMessageChange={setMessage}
@@ -139,7 +162,9 @@ function MoveBackDialog({ phase }: { phase: MoveBackPhase }) {
       onSubmit={() => goToState("arrived")}
       open={open}
       phase="choose"
-      primaryLabel={release ? "Release and move" : selected ? `Move to ${selected.name}` : scene.primary}
+      primaryLabel={
+        release ? "Release and move" : selected ? `Move to ${selected.name}` : scene.primary
+      }
       profile={{ value: profile, options: MOVE_PROFILES, onChange: setProfile }}
       releaseBlock={
         release ? (
@@ -180,36 +205,34 @@ function FirstTurnFailure() {
 export default function SessionArrivedPrototype({ state }: PrototypeProps) {
   const moveBack = state in MOVE_BACK ? (state as MoveBackPhase) : null;
   const scene = (moveBack ? SCENES["sidebar-after-move"] : SCENES[state]) ?? SCENES.arrived!;
-  const active = handoffSessionOnDevbox(scene.state ?? "running");
-  const sessions =
-    state === "sidebar-after-move"
-      ? [...handoffSidebar(active), { ...handoffSession("idle"), movedTo: DEVBOX.name, updatedLabel: "4m" }]
-      : undefined;
   const failed = state === "first-turn-failed";
+  const baseActive = handoffSessionOnDevbox(scene.state ?? "running");
+  const active = failed ? { ...baseActive, needsYouPhrase: "Couldn't start" } : baseActive;
 
   let overlay: ReactNode = null;
   if (moveBack) overlay = <MoveBackDialog key={state} phase={moveBack} />;
 
   return (
     <HandoffWindow
-      active={failed ? { ...active, needsYouPhrase: "Couldn't start" } : active}
+      active={active}
       activeComputer={MOVE_DEVBOX_COMPUTER}
       composer={{ processControl: undefined }}
       hostName="MacBook"
       key={state}
       overlay={overlay}
       rowMenu={{ open: false, onMoveToComputer: () => goToState("move-back") }}
-      sessions={sessions}
+      sessions={handoffSidebar(active)}
       transcript={
         <HandoffTranscript
           head={
             <ArrivedHead
               detailOpen={state === "divider-detail"}
-              earlier={{ turns: SOURCE_TURNS, ...scene.earlier }}
+              earlier={{ turns: SOURCE_TURNS_SETTLED, ...scene.earlier }}
               lines={scene.lines}
               notice={failed ? <FirstTurnFailure /> : null}
             />
           }
+          pinToBottom={scene.pinToBottom ?? true}
           turns={scene.turns}
           workingLabel={scene.working ? "Claude on devbox" : null}
         />

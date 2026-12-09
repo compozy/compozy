@@ -8,17 +8,15 @@ import {
   type SessionMoveRequestCardViewProps,
   type SessionMoveRequestStatus,
 } from "@/systems/session/components/session-move-request-card-view";
-import { SessionMoveToComputerDialogView } from "@/systems/session/components/session-move-to-computer-dialog-view";
 import { SessionMovedBanner } from "@/systems/session/components/session-moved-banner";
 import type { SessionStatusMove } from "@/systems/session/components/session-status-line";
-import type { SessionMoveTargetRow } from "@/systems/session/lib/session-move-view";
+import type { SessionMoveNote, SessionMoveTargetRow } from "@/systems/session/lib/session-move-view";
 import {
   MOVE_CAPTURE,
   MOVE_DEVBOX_COMPUTER,
   MOVE_MACBOOK,
-  MOVE_NOTES_AFTER_TURN,
+  MOVE_NOTES_DEFAULT,
   MOVE_PROFILES,
-  MOVE_SESSION_TITLE,
   MOVE_TARGET_DEVBOX,
   MOVE_TARGETS_ELIGIBLE,
   MOVE_WRITERS,
@@ -28,6 +26,9 @@ import {
 import { goToState } from "../always-on-agents-shared/go-to-state";
 import {
   handoffSession,
+  handoffSessionOnDevbox,
+  handoffSidebar,
+  handoffSidebarLocalOnly,
   HandoffTranscript,
   HandoffWindow,
   type HandoffTurn,
@@ -54,7 +55,7 @@ export const meta = definePrototype({
   states: [
     { id: "proposed", label: "Proposal · devbox chosen by the agent, with its reason" },
     { id: "proposed-no-computer", label: "Proposal · No computer named, you pick one" },
-    { id: "confirm-dialog", label: "Dialog · Opened from the card, the agent's prompt as message" },
+    { id: "confirm-dialog", label: "Confirming · Checks expanded inline in the card" },
     { id: "pending-after-turn", label: "Confirmed · Moves to devbox after this turn" },
     { id: "writers-changed", label: "Confirmed · A new process started, the card asks again" },
     { id: "dismissed-by-message", label: "Receipt · Dismissed because you sent a message" },
@@ -71,9 +72,10 @@ const DEVBOX_ID = MOVE_TARGET_DEVBOX.computerId;
 
 type CardScene = Pick<
   SessionMoveRequestCardViewProps,
-  "status" | "reason" | "error" | "errorAction" | "writers" | "progressLabel"
+  "status" | "reason" | "error" | "errorTone" | "errorAction" | "writers" | "progressLabel"
 > & {
   targets?: readonly SessionMoveTargetRow[];
+  notes?: readonly SessionMoveNote[];
   selected: string | null;
 };
 
@@ -85,17 +87,22 @@ interface Scene {
   /** The settled receipt, right after the agent's proposal turn. */
   receipt?: SessionMoveRequestStatus;
   working?: boolean;
+  /** Attention phrase in the sidebar when the card waits on the operator. */
+  attentionPhrase?: string;
   move?: SessionStatusMove["phase"];
+  /** Sidebar omits remote computers when Pro is off. */
+  localOnlySidebar?: boolean;
 }
 
 const SCENES: Record<string, Scene> = {
   proposed: {
-    turns: TURNS_PROPOSING,
-    working: true,
+    turns: TURNS_PROPOSED,
+    attentionPhrase: "Move suggested",
     card: { status: "proposed", reason: PROPOSAL_REASON, selected: DEVBOX_ID },
   },
   "proposed-no-computer": {
     turns: TURNS_PROPOSED_ANY,
+    attentionPhrase: "Move suggested",
     card: {
       status: "proposed",
       reason: PROPOSAL_REASON_ANY,
@@ -104,9 +111,15 @@ const SCENES: Record<string, Scene> = {
     },
   },
   "confirm-dialog": {
-    turns: TURNS_PROPOSING,
-    working: true,
-    card: { status: "proposed", reason: PROPOSAL_REASON, selected: DEVBOX_ID },
+    turns: TURNS_PROPOSED,
+    attentionPhrase: "Move suggested",
+    card: {
+      status: "confirming",
+      reason: PROPOSAL_REASON,
+      selected: DEVBOX_ID,
+      writers: MOVE_WRITERS,
+      notes: MOVE_NOTES_DEFAULT,
+    },
   },
   "pending-after-turn": {
     turns: TURNS_PROPOSING,
@@ -116,6 +129,7 @@ const SCENES: Record<string, Scene> = {
   },
   "writers-changed": {
     turns: TURNS_WATCHER,
+    attentionPhrase: "Move needs review",
     move: "review",
     card: {
       status: "writers-changed",
@@ -132,6 +146,7 @@ const SCENES: Record<string, Scene> = {
   dismissed: { turns: TURNS_PROPOSED, receipt: "dismissed" },
   superseded: {
     turns: TURNS_SUPERSEDED,
+    attentionPhrase: "Move suggested",
     receipt: "superseded",
     card: { status: "proposed", reason: PROPOSAL_REASON, selected: DEVBOX_ID },
   },
@@ -148,11 +163,13 @@ const SCENES: Record<string, Scene> = {
   moved: { turns: TURNS_PROPOSED, receipt: "moved" },
   refused: {
     turns: TURNS_PROPOSED,
+    localOnlySidebar: true,
     card: {
       status: "refused",
       reason: PROPOSAL_REASON,
       selected: DEVBOX_ID,
       error: "Continue on another computer is part of Compozy Pro.",
+      errorTone: "brand",
       errorAction: { label: "Upgrade", onAction: () => undefined },
     },
   },
@@ -162,76 +179,45 @@ const SCENES: Record<string, Scene> = {
 const ignore = () => undefined;
 const openOnDevbox = () => goToState("moved");
 
-/** The docked card. Choosing a computer is live; "More options…" opens the dialog in place. */
-function ProposalCard({
-  scene,
-  onOpenDialog,
-}: {
-  scene: CardScene;
-  onOpenDialog: (selectedId: string | null) => void;
-}) {
+/** The docked card. Choosing a computer and confirming checks both happen inline in the card. */
+function ProposalCard({ scene }: { scene: CardScene }) {
   const [selectedId, setSelectedId] = useState(scene.selected);
+  const [profile, setProfile] = useState<string>(MOVE_PROFILES[0]);
   const status = scene.status;
   return (
     <SessionMoveRequestCardView
       agentName="Claude"
-      capture={status === "proposed" || status === "refused" ? MOVE_CAPTURE : null}
+      capture={
+        status === "proposed" || status === "confirming" || status === "refused"
+          ? MOVE_CAPTURE
+          : null
+      }
       continuationPrompt={CONTINUATION_PROMPT}
       error={scene.error}
       errorAction={scene.errorAction}
+      errorTone={scene.errorTone}
+      notes={scene.notes}
+      onBack={status === "confirming" ? () => goToState("proposed") : undefined}
       onCancelPending={() => goToState("dismissed")}
       onConfirm={() => {
-        if (status === "writers-changed") goToState("moving");
+        if (status === "writers-changed" || status === "confirming") goToState("moving");
         else goToState("confirm-dialog");
       }}
       onDismiss={() => goToState("dismissed")}
-      onOpenDialog={status === "proposed" ? () => onOpenDialog(selectedId) : undefined}
       onSelect={setSelectedId}
+      profile={
+        status === "confirming"
+          ? { value: profile, options: MOVE_PROFILES, onChange: setProfile }
+          : null
+      }
       progressLabel={scene.progressLabel}
       reason={scene.reason}
       selectedId={selectedId}
+      source={MOVE_MACBOOK}
       sourceName={MOVE_MACBOOK.name}
       status={status}
       targets={scene.targets ?? MOVE_TARGETS_ELIGIBLE}
       writers={scene.writers}
-    />
-  );
-}
-
-/** The screen 01 dialog, prefilled from the card: its computer and the agent's prompt. */
-function ProposalDialog({
-  selected,
-  targets,
-  onClose,
-}: {
-  selected: string | null;
-  targets: readonly SessionMoveTargetRow[];
-  onClose: () => void;
-}) {
-  const [selectedId, setSelectedId] = useState(selected);
-  const [profile, setProfile] = useState<string>(MOVE_PROFILES[0]);
-  const [message, setMessage] = useState(CONTINUATION_PROMPT);
-  const target = targets.find(row => row.computerId === selectedId) ?? null;
-  return (
-    <SessionMoveToComputerDialogView
-      capture={MOVE_CAPTURE}
-      message={message}
-      notes={MOVE_NOTES_AFTER_TURN}
-      onMessageChange={setMessage}
-      onOpenChange={next => {
-        if (!next) onClose();
-      }}
-      onSelect={setSelectedId}
-      onSubmit={() => goToState("pending-after-turn")}
-      open
-      phase="choose"
-      primaryLabel={target ? `Move to ${target.name}` : "Move"}
-      profile={{ value: profile, options: MOVE_PROFILES, onChange: setProfile }}
-      selectedId={selectedId}
-      source={MOVE_MACBOOK}
-      targets={targets}
-      title={MOVE_SESSION_TITLE}
-      writers={MOVE_WRITERS}
     />
   );
 }
@@ -284,17 +270,26 @@ function composerFor(state: string, card: ReactNode) {
 
 export default function AgentProposalPrototype({ state }: PrototypeProps) {
   const scene = SCENES[state] ?? SCENES.proposed!;
-  const [dialog, setDialog] = useState<{ selected: string | null } | null>(
-    state === "confirm-dialog" ? { selected: DEVBOX_ID } : null
-  );
-  const targets = scene.card?.targets ?? MOVE_TARGETS_ELIGIBLE;
-  const card = scene.card ? (
-    <ProposalCard onOpenDialog={selected => setDialog({ selected })} scene={scene.card} />
-  ) : null;
+  const isMoved = state === "moved";
+  const card = scene.card ? <ProposalCard scene={scene.card} /> : null;
+
+  const active = isMoved
+    ? { ...handoffSession("idle"), column: "done" as const, movedTo: "devbox", updatedLabel: "now" }
+    : scene.attentionPhrase
+      ? { ...handoffSession("attention"), needsYouPhrase: scene.attentionPhrase }
+      : state === "moving"
+        ? handoffSession("idle")
+        : handoffSession(scene.working ? "running" : "done");
+
+  const sessions = isMoved
+    ? handoffSidebar(handoffSessionOnDevbox("running"))
+    : scene.localOnlySidebar
+      ? handoffSidebarLocalOnly(active)
+      : undefined;
 
   return (
     <HandoffWindow
-      active={handoffSession(scene.working ? "running" : "done")}
+      active={active}
       composer={composerFor(state, card)}
       key={state}
       move={
@@ -306,22 +301,12 @@ export default function AgentProposalPrototype({ state }: PrototypeProps) {
             }
           : null
       }
-      overlay={
-        dialog ? (
-          <ProposalDialog
-            onClose={() => {
-              setDialog(null);
-              if (state === "confirm-dialog") goToState("proposed");
-            }}
-            selected={dialog.selected}
-            targets={targets}
-          />
-        ) : null
-      }
+      movedTo={isMoved ? "devbox" : null}
+      sessions={sessions}
       transcript={
         <HandoffTranscript
           rowsAfter={scene.receipt ? { [PROPOSE_TURN_ID]: receiptRow(scene.receipt) } : undefined}
-          tail={state === "moved" ? DIVIDER : null}
+          tail={isMoved ? DIVIDER : null}
           turns={scene.turns}
           workingLabel={scene.working ? "Claude on MacBook" : null}
         />

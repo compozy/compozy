@@ -3,7 +3,9 @@ export {
   handoffSession,
   handoffSessionOnDevbox,
   handoffSidebar,
+  handoffSidebarLocalOnly,
   SOURCE_TURNS,
+  SOURCE_TURNS_SETTLED,
   SOURCE_TURNS_WORKING,
 } from "./handoff-fixtures";
 export { HandoffPalette } from "./handoff-palette";

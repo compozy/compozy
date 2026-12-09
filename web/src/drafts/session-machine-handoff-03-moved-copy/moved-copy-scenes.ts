@@ -134,8 +134,8 @@ export const FORK_TURNS: readonly HandoffTurn[] = [
 /** What the fork carries: the whole conversation of the moved copy. */
 export const FORK_PREVIEW: SessionDerivePreviewView = {
   state: "ready",
-  headline: "Carries over 4 messages",
-  size: "18 KB",
+  headline: "Carries over 6 messages",
+  size: "24 KB",
   omitted: null,
   turnInProgress: false,
 };

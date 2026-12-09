@@ -24,7 +24,11 @@ import {
 } from "@/systems/session/mocks/session-move-fixtures";
 
 import { goToState } from "../always-on-agents-shared/go-to-state";
-import { HandoffTranscript, HandoffWindow, SOURCE_TURNS } from "../session-machine-handoff-shared";
+import {
+  HandoffTranscript,
+  HandoffWindow,
+  SOURCE_TURNS_SETTLED,
+} from "../session-machine-handoff-shared";
 import { ForkEarlierConversation, MovedForkDialog } from "./moved-copy-parts";
 import {
   ARCHIVED_SHELF,
@@ -53,7 +57,7 @@ export const meta = definePrototype({
     { id: "fork-dialog-changed", label: "Fork · only the changed worktree is left" },
     { id: "forked", label: "Forked session on the MacBook" },
     { id: "archived-list", label: "Sessions · Archived shelf with Moved to devbox" },
-    { id: "write-refused", label: "Session menu · write actions refused with the reason" },
+    { id: "write-refused", label: "Session menu · read-only actions (Open on devbox, Fork)" },
   ],
 });
 
@@ -126,7 +130,7 @@ function movedTranscript(scene: MovedScene): ReactNode {
           to={MOVE_TARGET_DEVBOX}
         />
       }
-      turns={SOURCE_TURNS}
+      turns={SOURCE_TURNS_SETTLED}
     />
   );
 }

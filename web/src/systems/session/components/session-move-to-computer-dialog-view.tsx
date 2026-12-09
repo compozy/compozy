@@ -1,4 +1,4 @@
-import { CircleSlash, MonitorUp } from "@compozy/ui/icons";
+import { ArrowRight, CircleSlash, MonitorUp } from "@compozy/ui/icons";
 import type { FormEvent, ReactNode } from "react";
 
 import {
@@ -19,6 +19,7 @@ import {
   Skeleton,
 } from "@compozy/ui";
 
+import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 import {
   StepProgressList,
   type StepProgressItem,
@@ -33,14 +34,16 @@ import type {
   SessionMoveWriter,
 } from "../lib/session-move-view";
 import {
+  SessionMoveHeadsUp,
   SessionMoveLedger,
   SessionMoveMessageField,
   SessionMoveNotes,
   SessionMoveRoute,
   SessionMoveSection,
   SessionMoveWriterList,
+  SessionMoveWritersReview,
 } from "./session-move-dialog-parts";
-import { SessionMoveTargetList } from "./session-move-target-list";
+import { SessionMoveTargetPicker } from "./session-move-target-picker";
 
 /** `choose` picks a computer; `writers-changed` asks again (Q21); `progress` and `failed` run it. */
 export type SessionMoveDialogPhase = "choose" | "writers-changed" | "progress" | "failed";
@@ -56,13 +59,17 @@ export interface SessionMoveRefusal {
 export interface SessionMoveToComputerDialogViewProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The session's display title, in the footer. */
+  /** The session's display title (accessible context; not repeated in the footer). */
   title: string;
   source: SessionMoveComputer;
   phase: SessionMoveDialogPhase;
   targets: readonly SessionMoveTargetRow[];
   selectedId: string | null;
   onSelect: (computerId: string) => void;
+  /** Opens the computer picker popover at mount (gallery states inspecting the fleet). */
+  defaultPickerOpen?: boolean;
+  /** Expands unavailable computers inside the picker at mount. */
+  defaultUnavailableOpen?: boolean;
   /** Preflight is still reading the computers: skeleton rows. */
   loading?: boolean;
   /** Replaces the list with one reason (`_dx.md` §Errors). */
@@ -94,19 +101,18 @@ export interface SessionMoveToComputerDialogViewProps {
 function TargetSkeleton() {
   return (
     <div aria-busy="true" className="grid gap-2" data-testid="session-move-targets-loading">
-      {[0, 1].map(index => (
-        <Skeleton className="h-15 w-full rounded-lg" key={index} />
-      ))}
+      <Skeleton className="h-input w-full rounded-md" />
+      <Skeleton className="h-4 w-48 rounded-sm" />
     </div>
   );
 }
 
-function ProfileLine({ target, profile }: { target: string; profile: SessionMoveProfileChoice }) {
+function ProfileRow({ target, profile }: { target: string; profile: SessionMoveProfileChoice }) {
   return (
     <div className="flex items-center justify-between gap-4 text-small-body">
       <span className="text-muted-foreground">Profile on {target}</span>
       <Select onValueChange={value => profile.onChange(String(value))} value={profile.value}>
-        <SelectTrigger aria-label={`Profile on ${target}`} className="w-44" size="sm">
+        <SelectTrigger aria-label={`Profile on ${target}`} className="w-36" size="sm">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -142,7 +148,63 @@ function RefusalBody({ refusal }: { refusal: SessionMoveRefusal }) {
   );
 }
 
-function ChooseBody(props: SessionMoveToComputerDialogViewProps & { target: SessionMoveTargetRow | null }) {
+function DestinationHero(
+  props: SessionMoveToComputerDialogViewProps & { target: SessionMoveTargetRow | null }
+) {
+  const { source, target, targets, loading, pending } = props;
+  const unavailableCount = targets.filter(row => row.refusal !== null).length;
+  return (
+    <div className="flex flex-col gap-3" data-testid="session-move-destination">
+      {loading ? (
+        <TargetSkeleton />
+      ) : (
+        <div className="flex flex-col gap-2">
+          <div
+            className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-2.5"
+            data-testid="session-move-route"
+          >
+            <span className="inline-flex h-input max-w-36 items-center gap-1.5 rounded-md border border-line-soft bg-sunken px-2.5 text-small-body text-muted-foreground">
+              <ComputerPlatformIcon
+                className="size-3.5 shrink-0"
+                iconKind={source.iconKind}
+                platform={source.platform}
+                size="sm"
+                tone="muted"
+              />
+              <span className="truncate">{source.name}</span>
+            </span>
+            <ArrowRight aria-label="to" className="size-3.5 shrink-0 text-faint" />
+            <SessionMoveTargetPicker
+              defaultOpen={props.defaultPickerOpen}
+              defaultUnavailableOpen={props.defaultUnavailableOpen}
+              disabled={pending}
+              onSelect={props.onSelect}
+              selectedId={props.selectedId}
+              targets={targets}
+            />
+          </div>
+          {target ? (
+            <div className="flex items-center justify-between gap-3 px-0.5 text-meta">
+              <span className="min-w-0 truncate font-mono text-mono-id text-subtle">
+                {target.projectPath ?? "No project yet · clones from origin"}
+              </span>
+              {unavailableCount > 0 ? (
+                <span className="shrink-0 text-micro text-faint tabular-nums">
+                  {unavailableCount} unavailable
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      )}
+      {target && props.profile ? <ProfileRow profile={props.profile} target={target.name} /> : null}
+    </div>
+  );
+}
+
+function ChooseBody(
+  props: SessionMoveToComputerDialogViewProps & { target: SessionMoveTargetRow | null }
+) {
   const { target, targets, loading, sessionRefusal, onOpenComputers } = props;
   if (sessionRefusal) return <RefusalBody refusal={sessionRefusal} />;
   if (!loading && targets.length === 0) {
@@ -165,52 +227,76 @@ function ChooseBody(props: SessionMoveToComputerDialogViewProps & { target: Sess
     );
   }
   const targetName = target?.name ?? "the other computer";
+  const notes = props.notes ?? [];
+  const hasIgnoredNote = notes.some(note => note.kind === "ignored-not-copied");
+  const hasWriters = Boolean(props.writers && props.writers.length > 0);
+  const showTransferBlock = Boolean(props.capture) || hasWriters;
+
   return (
-    <>
-      <SessionMoveSection label="Continue on">
-        {loading ? (
-          <TargetSkeleton />
-        ) : (
-          <SessionMoveTargetList
-            disabled={props.pending}
-            onSelect={props.onSelect}
-            selectedId={props.selectedId}
-            targets={targets}
-          />
-        )}
-        {target && props.profile ? <ProfileLine profile={props.profile} target={target.name} /> : null}
-      </SessionMoveSection>
-      {props.capture ? (
-        <SessionMoveSection data-testid="session-move-what-moves" label="What moves">
-          <SessionMoveLedger capture={props.capture} />
-        </SessionMoveSection>
-      ) : null}
-      {props.writers && props.writers.length > 0 ? (
-        <SessionMoveSection label="These stop before the copy">
-          <SessionMoveWriterList writers={props.writers} />
-        </SessionMoveSection>
-      ) : null}
-      <SessionMoveNotes
-        notes={props.notes ?? []}
-        sourceName={props.source.name}
-        targetName={targetName}
-      />
+    <div className="flex flex-col gap-4">
+      <DestinationHero {...props} />
+
       {props.releaseBlock}
-      {props.onMessageChange ? (
-        <SessionMoveMessageField
-          disabled={props.pending}
-          onChange={props.onMessageChange}
-          value={props.message ?? ""}
-        />
+
+      {target ? (
+        <SessionMoveHeadsUp notes={notes} sourceName={props.source.name} targetName={targetName} />
       ) : null}
-    </>
+
+      {showTransferBlock ? (
+        <div className="flex flex-col gap-4 border-t border-line-soft pt-4">
+          {props.capture ? (
+            <SessionMoveSection
+              data-testid="session-move-what-moves"
+              helpContent={
+                <>
+                  Moves the conversation, unpushed commits, and uncommitted changes. This copy on{" "}
+                  {props.source.name} becomes read-only.
+                  {hasIgnoredNote ? " Ignored files such as .env are not copied." : ""}
+                </>
+              }
+              helpLabel="About what moves"
+              label="What moves"
+            >
+              <SessionMoveLedger capture={props.capture} />
+              {target ? (
+                <SessionMoveNotes
+                  notes={notes}
+                  sourceName={props.source.name}
+                  targetName={targetName}
+                />
+              ) : null}
+            </SessionMoveSection>
+          ) : null}
+
+          {hasWriters ? (
+            <SessionMoveSection
+              helpContent={`These stop on ${props.source.name} before the copy and do not start automatically on ${targetName}.`}
+              helpLabel="About stopped processes"
+              label="Stops before copy"
+            >
+              <SessionMoveWriterList writers={props.writers!} />
+            </SessionMoveSection>
+          ) : null}
+        </div>
+      ) : null}
+
+      {props.onMessageChange ? (
+        <div className="border-t border-line-soft pt-3">
+          <SessionMoveMessageField
+            disabled={props.pending}
+            onChange={props.onMessageChange}
+            value={props.message ?? ""}
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }
 
 /**
- * The Continue on another computer dialog: from → to, the computers with their status, what
- * moves, what stops, the notes that apply, and the confirm that names the target. The same frame
- * then shows the steps while the move runs, and what was restored when it fails.
+ * The Continue on another computer dialog: calm from → to hero with a searchable computer picker
+ * that scales to 10+ devices, warnings and release previews directly below the destination, a
+ * concise transfer summary with (?) explanations, and clean step progress on the same frame.
  */
 export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDialogViewProps) {
   const { open, onOpenChange, phase, pending = false, error = null } = props;
@@ -228,10 +314,6 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
     if (blocked || pending) return;
     props.onSubmit();
   };
-  const description =
-    phase === "choose"
-      ? "The session moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only."
-      : undefined;
 
   return (
     <Dialog onOpenChange={handleOpenChange} open={open}>
@@ -244,8 +326,6 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
         unframed
       >
         <EntityDialogHeader
-          description={description}
-          eyebrow="Operate · Session"
           icon={MonitorUp}
           onClose={pending ? undefined : () => handleOpenChange(false)}
           title={
@@ -257,16 +337,11 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
           }
         />
         <form className="contents" onSubmit={handleSubmit}>
-          <EntityDialogBody className="flex flex-col gap-6 pb-6">
-            <SessionMoveRoute source={props.source} target={target} />
+          <EntityDialogBody className="flex flex-col gap-4 pb-5">
+            {phase !== "choose" ? <SessionMoveRoute source={props.source} target={target} /> : null}
             {phase === "choose" ? <ChooseBody {...props} target={target} /> : null}
             {phase === "writers-changed" ? (
-              <SessionMoveSection label="The running processes changed">
-                <p className="text-small-body text-muted-foreground">
-                  These stop before the copy. Review them, then continue.
-                </p>
-                <SessionMoveWriterList writers={props.writers ?? []} />
-              </SessionMoveSection>
+              <SessionMoveWritersReview writers={props.writers ?? []} />
             ) : null}
             {phase === "progress" || phase === "failed" ? (
               <div className="flex flex-col gap-4">
@@ -301,7 +376,6 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
               cancelLabel={
                 phase === "writers-changed" ? "Cancel move" : phase === "failed" ? "Close" : "Cancel"
               }
-              hint={<b className="font-medium text-fg">{props.title}</b>}
               isSaving={pending}
               onCancel={
                 phase === "writers-changed" && props.onCancelMove

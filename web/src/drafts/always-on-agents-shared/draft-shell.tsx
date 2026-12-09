@@ -1,21 +1,22 @@
 /**
  * The draft app shell: the production `DesktopShell` grid (topbar across the top, rail, inset desk)
- * from the real shell pieces that render from props, around one zoomed window. The wired pieces
- * reach the daemon, so the frame around the real parts is local: `DraftTabBar` lays out plates the
- * way `OsTabBar` does, `DraftRailFoot` stands in for `OsRailFoot`, and the plain menu row stands
- * in for `DesktopMenubar`'s owned menus.
+ * from the real shell pieces that render from props, around one zoomed window. Below 960px
+ * (`OS_COMPACT_BREAKPOINT`), it matches production compact chrome: app menus hide from the menubar
+ * and the vertical dock swaps to `OsDockTabBar` at the bottom so narrow viewports keep full width.
  */
 import { Settings } from "@compozy/ui/icons";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Icon, Kbd, Pill, ThemeToggle, useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 import { DesktopIndicators } from "@/systems/os/components/desktop-indicators";
 import { OsDock, OsRailButton } from "@/systems/os/components/os-dock";
+import { OsDockTabBar } from "@/systems/os/components/os-dock-tab-bar";
 import { OsMenuBar, type OsMenuBarProps } from "@/systems/os/components/os-menubar";
 import { OsWindowSurface } from "@/systems/os/components/os-window-surface";
 import type { OsDockItemData } from "@/systems/os/lib/os-dock-model";
+import { OS_COMPACT_BREAKPOINT } from "@/systems/os/lib/os-types";
 import { applyTheme } from "@/systems/theme/lib/apply-theme";
 
 import { useCanvasTheme } from "./use-canvas-theme";
@@ -41,6 +42,24 @@ const DESKTOPS = [
 ];
 
 const MENUS = ["Session", "Go", "Window", "Help"];
+
+const COMPACT_MEDIA_QUERY = `(max-width: ${OS_COMPACT_BREAKPOINT - 0.02}px)`;
+const PHONE_MEDIA_QUERY = "(max-width: 639.98px)";
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia(query).matches : false
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mql = window.matchMedia(query);
+    setMatches(mql.matches);
+    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
 
 function dockItems(app: DraftApp, sessionBadge: number): OsDockItemData[] {
   return DOCK.map(item => ({
@@ -133,7 +152,7 @@ export interface DraftShellProps {
   className?: string;
 }
 
-/** Topbar, rail, desk and one window around a surface, as in the running product. */
+/** Topbar, rail (or compact bottom tab bar), desk and one window around a surface. */
 export function DraftShell({
   app,
   title,
@@ -150,55 +169,78 @@ export function DraftShell({
   wrapBellTrigger,
   className,
 }: DraftShellProps) {
+  const compact = useMediaQuery(COMPACT_MEDIA_QUERY);
+  const phone = useMediaQuery(PHONE_MEDIA_QUERY);
+  const items = dockItems(app, sessionBadge);
+  const hasTabs = Boolean(tabs && tabs.length > 0);
+
   return (
     <div
       className={cn(
-        "relative grid h-dvh w-full grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden bg-rail text-fg",
+        "relative grid h-dvh w-full overflow-hidden bg-rail text-fg",
+        compact
+          ? "grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto]"
+          : "grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)]",
         className
       )}
+      data-layout={compact ? "compact" : "desktop"}
     >
       <OsMenuBar
         className="col-span-full"
         commandShortcutLabel="⌘K"
-        menus={MENUS.map(menu => (
-          <span
-            className="flex h-8.5 items-center rounded-md px-2.5 text-body text-muted-foreground"
-            key={menu}
-          >
-            {menu}
-          </span>
-        ))}
+        menus={
+          compact
+            ? undefined
+            : MENUS.map(menu => (
+                <span
+                  className="flex h-8.5 items-center rounded-md px-2.5 text-body text-muted-foreground"
+                  key={menu}
+                >
+                  {menu}
+                </span>
+              ))
+        }
         notifications={notifications}
         pager={
-          <DesktopIndicators
-            activeDesktopId="build"
-            desktops={DESKTOPS}
-            onOpenOverview={() => undefined}
-            onCloseDesktop={() => undefined}
-            onCreateDesktop={() => undefined}
-            onRenameDesktop={() => undefined}
-            onReorderDesktop={() => undefined}
-            onSelectDesktop={() => undefined}
-          />
+          phone ? undefined : (
+            <DesktopIndicators
+              activeDesktopId="build"
+              desktops={DESKTOPS}
+              onCloseDesktop={() => undefined}
+              onCreateDesktop={() => undefined}
+              onOpenOverview={() => undefined}
+              onRenameDesktop={() => undefined}
+              onReorderDesktop={() => undefined}
+              onSelectDesktop={() => undefined}
+            />
+          )
         }
         workspace={{ name: scope }}
         wrapBellTrigger={wrapBellTrigger}
       />
-      <OsDock
-        className="col-start-1 row-span-2 row-start-2"
-        foot={<DraftRailFoot />}
-        items={dockItems(app, sessionBadge)}
-        onSelect={() => undefined}
-      />
-      <div className="col-start-2 row-start-2 min-w-0">
-        {tabs && tabs.length > 0 ? (
+
+      {compact ? null : (
+        <OsDock
+          className="col-start-1 row-span-2 row-start-2"
+          foot={<DraftRailFoot />}
+          items={items}
+          onSelect={() => undefined}
+        />
+      )}
+
+      <div className={cn("row-start-2 min-w-0", compact ? "col-span-full" : "col-start-2")}>
+        {hasTabs && tabs ? (
           <DraftTabBar activeId={activeTabId ?? tabs[0]!.id} tabs={tabs} />
-        ) : (
+        ) : compact ? null : (
           <div className="h-10 bg-rail" />
         )}
       </div>
+
       <div
-        className="relative col-start-2 row-start-3 min-h-0 overflow-hidden rounded-tl-lg border-t border-l border-line"
+        className={cn(
+          "relative row-start-3 min-h-0 overflow-hidden border-t border-line",
+          compact ? "col-span-full" : "col-start-2 rounded-tl-lg border-l"
+        )}
         data-slot="os-desk"
       >
         <OsWindowSurface
@@ -212,6 +254,16 @@ export function DraftShell({
           {children}
         </OsWindowSurface>
       </div>
+
+      {compact ? (
+        <OsDockTabBar
+          className="col-span-full row-start-4"
+          items={items}
+          onSelect={() => undefined}
+          trailing={<DraftRailFoot />}
+        />
+      ) : null}
+
       {overlay}
     </div>
   );

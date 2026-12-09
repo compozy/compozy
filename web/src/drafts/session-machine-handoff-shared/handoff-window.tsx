@@ -84,10 +84,11 @@ export function HandoffWindow({
   sidebarShelf,
   hostName,
 }: HandoffWindowProps) {
+  const activeSession = movedTo && !active.movedTo ? { ...active, movedTo } : active;
   return (
     <RemoteSessionsWindow
       activeComputer={activeComputer}
-      activeSession={active}
+      activeSession={activeSession}
       composer={{ processControl: <HandoffProcessControl />, ...composer }}
       hostName={hostName ?? (activeComputer ? undefined : "MacBook")}
       initialGroupBy="project"
@@ -95,7 +96,7 @@ export function HandoffWindow({
       renderRowEnd={
         rowMenu
           ? entry =>
-              entry.id === active.id ? (
+              entry.id === activeSession.id ? (
                 <HandoffSessionMenu
                   moved={rowMenu.moved}
                   onFork={rowMenu.onFork}
@@ -106,7 +107,7 @@ export function HandoffWindow({
           : undefined
       }
       scope="storefront"
-      sessions={sessions ?? handoffSidebar(active)}
+      sessions={sessions ?? handoffSidebar(activeSession)}
       sidebarShelf={sidebarShelf}
       topbarStatus={
         move || movedTo ? (

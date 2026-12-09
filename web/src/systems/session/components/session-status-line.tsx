@@ -1,7 +1,7 @@
-import { ArrowRight } from "@compozy/ui/icons";
+import { ArrowRight, TriangleAlert } from "@compozy/ui/icons";
 import type * as React from "react";
 
-import { Button, cn } from "@compozy/ui";
+import { Button, cn, StateGlyph } from "@compozy/ui";
 
 import { sessionBadgeOf, sessionBadgeSignal } from "../lib/session-badge";
 import { SESSION_TONE_WORD_CLASS, sessionBadgeWordClass } from "../lib/session-badge-classes";
@@ -49,25 +49,46 @@ const MOVE_ACTION: Partial<Record<SessionStatusMove["phase"], string>> = {
 
 function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
   const action = MOVE_ACTION[move.phase];
+  const isReview = move.phase === "review";
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="session-status-move">
+    <span
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1.5 rounded-pill px-2 py-0.5 text-eyebrow",
+        isReview ? "bg-attn-tint text-attn" : "bg-info-tint text-fg-2"
+      )}
+      data-testid="session-status-move"
+    >
+      {isReview ? (
+        <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-attn" />
+      ) : (
+        <StateGlyph
+          size="sm"
+          state={move.phase === "moving" ? "running" : "queued"}
+        />
+      )}
       <span
         className={cn(
-          "truncate text-eyebrow",
-          move.phase === "review" ? SESSION_TONE_WORD_CLASS.attn : SESSION_TONE_WORD_CLASS.info
+          "truncate font-medium",
+          isReview ? SESSION_TONE_WORD_CLASS.attn : "text-fg-2"
         )}
       >
         {MOVE_WORDS[move.phase](move.targetName)}
       </span>
       {action && move.onAction ? (
-        <>
-          <span aria-hidden="true" className="text-faint">
-            ·
-          </span>
-          <Button className="h-auto px-0 text-eyebrow" onClick={move.onAction} size="xs" variant="link">
-            {action}
-          </Button>
-        </>
+        <Button
+          className={cn(
+            "h-5 rounded-pill px-2 text-eyebrow font-medium",
+            isReview
+              ? "bg-attn/15 text-attn hover:bg-attn/25"
+              : "bg-surface-2 text-fg hover:bg-selected"
+          )}
+          onClick={move.onAction}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {action}
+        </Button>
       ) : null}
     </span>
   );

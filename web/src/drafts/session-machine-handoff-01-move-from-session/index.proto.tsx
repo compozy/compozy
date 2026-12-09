@@ -32,10 +32,12 @@ import {
 import { goToState } from "../always-on-agents-shared/go-to-state";
 import {
   handoffSession,
+  handoffSidebarLocalOnly,
   HandoffPalette,
   HandoffTranscript,
   HandoffWindow,
   SOURCE_TURNS,
+  SOURCE_TURNS_SETTLED,
   SOURCE_TURNS_WORKING,
 } from "../session-machine-handoff-shared";
 
@@ -49,7 +51,7 @@ export const meta = definePrototype({
     { id: "menu-move", label: "Session menu · Move ▸ Continue on another computer" },
     { id: "palette", label: "Command palette · Continue on another computer" },
     { id: "dialog-devbox", label: "Dialog · devbox chosen, what moves and what stops" },
-    { id: "dialog-unavailable", label: "Dialog · Offline, old version and unlinked computers" },
+    { id: "dialog-unavailable", label: "Dialog · 11 computers with searchable picker and unavailable list" },
     { id: "dialog-project-missing", label: "Dialog · devbox has no copy of the project" },
     { id: "dialog-warnings", label: "Dialog · Ignored files deleted and a new branch name" },
     { id: "dialog-refusal", label: "Dialog · Changes too large to move" },
@@ -64,13 +66,25 @@ export const meta = definePrototype({
 
 type DialogScene = Pick<
   SessionMoveToComputerDialogViewProps,
-  "phase" | "targets" | "primaryLabel" | "sessionRefusal" | "notes" | "writers" | "steps"
+  | "phase"
+  | "targets"
+  | "primaryLabel"
+  | "sessionRefusal"
+  | "notes"
+  | "writers"
+  | "steps"
+  | "defaultPickerOpen"
+  | "defaultUnavailableOpen"
 > & {
   selected: string | null;
   stepsNote?: ReactNode;
   /** Where the primary action leads. */
   next: string;
   move?: SessionStatusMove["phase"];
+  /** Whether the agent is actively mid-turn while this dialog is open. */
+  working?: boolean;
+  /** Sidebar omits remote computers when none are linked. */
+  localOnlySidebar?: boolean;
 };
 
 const DEVBOX_ID = MOVE_TARGET_DEVBOX.computerId;
@@ -78,12 +92,13 @@ const DEVBOX_ID = MOVE_TARGET_DEVBOX.computerId;
 const DIALOGS: Record<string, DialogScene> = {
   "dialog-devbox": {
     phase: "choose",
-    targets: MOVE_TARGETS_ELIGIBLE,
+    targets: MOVE_TARGETS_FLEET,
     selected: DEVBOX_ID,
     notes: MOVE_NOTES_AFTER_TURN,
     writers: MOVE_WRITERS,
     primaryLabel: "Move to devbox",
     next: "pending-after-turn",
+    working: true,
   },
   "dialog-unavailable": {
     phase: "choose",
@@ -93,6 +108,9 @@ const DIALOGS: Record<string, DialogScene> = {
     writers: MOVE_WRITERS,
     primaryLabel: "Move to devbox",
     next: "pending-after-turn",
+    defaultPickerOpen: true,
+    defaultUnavailableOpen: true,
+    working: true,
   },
   "dialog-project-missing": {
     phase: "choose",
@@ -102,6 +120,7 @@ const DIALOGS: Record<string, DialogScene> = {
     writers: MOVE_WRITERS,
     primaryLabel: "Add project and move",
     next: "pending-after-turn",
+    working: true,
   },
   "dialog-warnings": {
     phase: "choose",
@@ -111,6 +130,7 @@ const DIALOGS: Record<string, DialogScene> = {
     writers: MOVE_WRITERS,
     primaryLabel: "Move to devbox",
     next: "pending-after-turn",
+    working: true,
   },
   "dialog-refusal": {
     phase: "choose",
@@ -131,6 +151,7 @@ const DIALOGS: Record<string, DialogScene> = {
     selected: null,
     primaryLabel: "Move",
     next: "at-rest",
+    localOnlySidebar: true,
   },
   "writers-changed": {
     phase: "writers-changed",
@@ -173,6 +194,8 @@ function MoveDialog({ scene }: { scene: DialogScene }) {
   return (
     <SessionMoveToComputerDialogView
       capture={MOVE_CAPTURE}
+      defaultPickerOpen={scene.defaultPickerOpen}
+      defaultUnavailableOpen={scene.defaultUnavailableOpen}
       message={message}
       notes={scene.notes}
       onCancelMove={() => goToState("at-rest")}
@@ -210,8 +233,8 @@ function ProDialog() {
       cancelLabel="Not now"
       confirmIcon={Sparkles}
       confirmLabel="Upgrade"
+      contentProps={{ initialFocus: undefined }}
       description="Continue on another computer is part of Compozy Pro."
-      eyebrow="Operate · Session"
       icon={Sparkles}
       iconTone="brand"
       note="Move a session with its conversation and its code to any computer you link, then pick it up there."
@@ -237,10 +260,26 @@ const FAILED_MARKER = (
 );
 
 export default function MoveFromSessionPrototype({ state }: PrototypeProps) {
-  const atRest = state === "at-rest" || state === "failed";
   const pending = state === "pending-after-turn";
   const scene = DIALOGS[state];
   const movePhase: SessionStatusMove["phase"] | undefined = pending ? "after-turn" : scene?.move;
+  const isWorking = pending || Boolean(scene?.working);
+  const isSettledMoveState =
+    state === "writers-changed" || state === "progress" || state === "failed";
+  const localOnlySidebar = state === "dialog-pro" || Boolean(scene?.localOnlySidebar);
+
+  const active =
+    state === "writers-changed"
+      ? { ...handoffSession("attention"), needsYouPhrase: "Move needs review" }
+      : state === "progress"
+        ? handoffSession("idle")
+        : handoffSession(isWorking ? "running" : "done");
+
+  const turns = isWorking
+    ? SOURCE_TURNS_WORKING
+    : isSettledMoveState
+      ? SOURCE_TURNS_SETTLED
+      : SOURCE_TURNS;
 
   let overlay: ReactNode = null;
   if (scene) overlay = <MoveDialog key={state} scene={scene} />;
@@ -249,7 +288,7 @@ export default function MoveFromSessionPrototype({ state }: PrototypeProps) {
 
   return (
     <HandoffWindow
-      active={handoffSession(atRest ? "done" : "running")}
+      active={active}
       composer={
         pending
           ? { placeholder: "Sending a message cancels the move to devbox" }
@@ -269,11 +308,12 @@ export default function MoveFromSessionPrototype({ state }: PrototypeProps) {
       }
       overlay={overlay}
       rowMenu={{ open: state === "menu-move", onMoveToComputer: openDialog }}
+      sessions={localOnlySidebar ? handoffSidebarLocalOnly(active) : undefined}
       transcript={
         <HandoffTranscript
           tail={state === "failed" ? FAILED_MARKER : null}
-          turns={atRest ? SOURCE_TURNS : SOURCE_TURNS_WORKING}
-          workingLabel={atRest || movePhase === "moving" ? null : "Claude on MacBook"}
+          turns={turns}
+          workingLabel={isWorking ? "Claude on MacBook" : null}
         />
       }
     />

@@ -64,15 +64,21 @@ export function handoffSidebar(active: RemoteSessionRowEntry): RemoteSessionRowE
   return [active, ...others.filter(entry => entry.id !== active.id)];
 }
 
+/** MacBook sessions only — used when no remote computers are linked or Pro is off. */
+export function handoffSidebarLocalOnly(active: RemoteSessionRowEntry): RemoteSessionRowEntry[] {
+  const others = REMOTE_SESSION_ENTRIES.filter(entry => entry.computerId === "local");
+  return [active, ...others.filter(entry => entry.id !== active.id)];
+}
+
 const ASK = "The checkout e2e spec fails about one run in five on CI. Find out why and fix it.";
 
 const FIX = [
-  "Found it. `applyCoupon` resolved before the cart total was saved, so the spec sometimes read the old total. It now waits for the save, and a unit test covers the race. Nothing is committed yet.",
+  "Found it. `applyCoupon` resolved before the cart total was saved, so the spec sometimes read the old total. It now waits for the save, and a unit test covers the race. Two local commits and three uncommitted files are ready.",
   "",
   "The full e2e suite still needs to run. It takes about 20 minutes on this laptop.",
 ].join("\n");
 
-/** The session on the MacBook before any move: the ask, the fix, the dev server. */
+/** The session on the MacBook before any move: the ask, the fix (3 files, +31 −2), the dev server. */
 export const SOURCE_TURNS: readonly HandoffTurn[] = [
   { id: "ask", role: "user", text: ASK },
   {
@@ -89,13 +95,31 @@ export const SOURCE_TURNS: readonly HandoffTurn[] = [
         status: "success",
       },
       {
-        id: "edit",
+        id: "edit-coupon",
         kind: "edit",
         verb: "Edited",
         object: "src/cart/apply-coupon.ts",
         status: "success",
         additions: 8,
         deletions: 2,
+      },
+      {
+        id: "edit-test",
+        kind: "edit",
+        verb: "Edited",
+        object: "src/cart/apply-coupon.test.ts",
+        status: "success",
+        additions: 19,
+        deletions: 0,
+      },
+      {
+        id: "edit-spec",
+        kind: "edit",
+        verb: "Edited",
+        object: "e2e/checkout.spec.ts",
+        status: "success",
+        additions: 4,
+        deletions: 0,
       },
     ],
     text: FIX,
@@ -126,5 +150,25 @@ export const SOURCE_TURNS_WORKING: readonly HandoffTurn[] = [
       },
     ],
     text: "Running the full suite now. It takes about 20 minutes here.",
+  },
+];
+
+/** Six-message MacBook history once the turn settled — shared across move progress, arrival and moved copy. */
+export const SOURCE_TURNS_SETTLED: readonly HandoffTurn[] = [
+  ...SOURCE_TURNS,
+  { id: "suite", role: "user", text: "Run the full e2e suite and tell me what fails." },
+  {
+    id: "suite-done",
+    role: "agent",
+    tools: [
+      {
+        id: "e2e",
+        kind: "run",
+        verb: "Ran",
+        object: "npx playwright test e2e/checkout.spec.ts",
+        status: "success",
+      },
+    ],
+    text: "Checkout spec passed on this laptop. The full 180-spec suite is ready to run on devbox.",
   },
 ];

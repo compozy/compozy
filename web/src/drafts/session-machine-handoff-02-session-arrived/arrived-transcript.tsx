@@ -1,7 +1,7 @@
 /**
  * The head of the devbox transcript: the copied earlier conversation in the inherited
- * conversation pattern (a "turn" disclosure over a hairline gutter, as
- * `session-inherited-conversation.tsx` draws it), the move divider, and the arrival notice.
+ * conversation pattern (collapsed by default so arrival stays in the first viewport), the move
+ * divider with its structured detail popover, the arrival notice, and any post-arrival failure.
  */
 import { Info } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
@@ -61,7 +61,7 @@ export function EarlierConversation({
   firstTurns = [],
   notCopied = 0,
   attachments,
-  defaultExpanded = true,
+  defaultExpanded = false,
 }: EarlierConversationProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const copied = firstTurns.length + turns.length;
@@ -95,30 +95,34 @@ export function EarlierConversation({
 }
 
 /** The MacBook side of the divider opens the read-only moved copy (screen 03). */
-const openMovedCopy = () => window.location.assign(protoHref("session-machine-handoff-03-moved-copy"));
+const openMovedCopy = () =>
+  window.location.assign(protoHref("session-machine-handoff-03-moved-copy"));
 
 export interface ArrivedHeadProps {
   earlier: EarlierConversationProps;
   lines?: readonly SessionMoveArrivalLine[];
   detailOpen?: boolean;
-  /** A session-level notice above everything, for example the first turn failure. */
+  /** Post-arrival failure notice (e.g. first turn failed), placed below the arrival notice. */
   notice?: ReactNode;
 }
 
-/** Earlier conversation, then "Session moved · MacBook → devbox", then what the agent was told. */
+/** Earlier conversation, then "Session moved · MacBook → devbox", then arrival notice and failure. */
 export function ArrivedHead({ earlier, lines, detailOpen = false, notice }: ArrivedHeadProps) {
   return (
     <>
-      {notice}
       <EarlierConversation {...earlier} />
       <div className="flex flex-col gap-2">
         <SessionMoveDivider
           detail={
             <SessionMoveArrivalDetail
               capture={MOVE_CAPTURE}
-              footnote="Moved today at 22:41. The copy took 4.7 s."
+              durationLabel="4.7 s"
+              from={MOVE_MACBOOK}
+              onOpenSource={openMovedCopy}
               source={MOVE_MACBOOK.name}
               stopped={MOVE_WRITERS}
+              to={DEVBOX}
+              whenLabel="22:41"
             />
           }
           detailOpen={detailOpen}
@@ -137,6 +141,7 @@ export function ArrivedHead({ earlier, lines, detailOpen = false, notice }: Arri
           target={DEVBOX.name}
         />
       </div>
+      {notice}
     </>
   );
 }

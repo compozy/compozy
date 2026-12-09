@@ -1,13 +1,14 @@
 /**
  * The handoff transcript from real parts: user turns, agent turns, a "Worked for" fold over
- * `ToolCallRow`s, and a tail for dividers, receipts, markers and the working line.
+ * `ToolCallRow`s, and a tail for dividers, receipts, markers and the working line. Pins to the
+ * latest row by default so every static state keeps its active element in the first viewport.
  */
 import { FileCode, MonitorUp, Pencil, SquareTerminal } from "@compozy/ui/icons";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { ToolCallRow, TranscriptDisclosure, type ToolCallStatus } from "@compozy/ui";
 
-import { AgentTurn, TranscriptColumn, UserTurn, WorkingLine } from "../always-on-agents-shared/transcript";
+import { AgentTurn, UserTurn, WorkingLine } from "../always-on-agents-shared/transcript";
 
 export interface HandoffTool {
   id: string;
@@ -94,6 +95,8 @@ export interface HandoffTranscriptProps {
   rowsAfter?: Readonly<Record<string, ReactNode>>;
   /** Shows "{who} is working" last. */
   workingLabel?: string | null;
+  /** Keeps the scroll container pinned to the newest row (default `true`). */
+  pinToBottom?: boolean;
 }
 
 export function HandoffTranscript({
@@ -102,22 +105,73 @@ export function HandoffTranscript({
   tail,
   rowsAfter,
   workingLabel = null,
+  pinToBottom = true,
 }: HandoffTranscriptProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const detachedRef = useRef(false);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+    if (!scroller || !content) return;
+
+    if (!pinToBottom) {
+      detachedRef.current = false;
+      scroller.scrollTop = 0;
+      return;
+    }
+
+    detachedRef.current = false;
+    const snap = () => {
+      if (detachedRef.current) return;
+      scroller.scrollTop = scroller.scrollHeight;
+    };
+
+    snap();
+    const raf = window.requestAnimationFrame(snap);
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => snap()) : null;
+    observer?.observe(content);
+    observer?.observe(scroller);
+
+    const onScroll = () => {
+      const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      detachedRef.current = distanceFromBottom > 48;
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      observer?.disconnect();
+      scroller.removeEventListener("scroll", onScroll);
+    };
+  }, [pinToBottom, turns, head, tail, rowsAfter, workingLabel]);
+
   return (
-    <TranscriptColumn>
-      {head}
-      {turns.map(turn => (
-        <Fragment key={turn.id}>
-          {turn.role === "user" ? (
-            <UserTurn>{turn.text}</UserTurn>
-          ) : (
-            <AgentBlock turn={turn} />
-          )}
-          {rowsAfter?.[turn.id]}
-        </Fragment>
-      ))}
-      {tail}
-      {workingLabel ? <WorkingLine who={workingLabel} /> : null}
-    </TranscriptColumn>
+    <div
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      data-slot="handoff-transcript"
+      ref={scrollRef}
+    >
+      <div
+        className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 sm:px-6 sm:py-6"
+        ref={contentRef}
+      >
+        {head}
+        {turns.map(turn => (
+          <Fragment key={turn.id}>
+            {turn.role === "user" ? (
+              <UserTurn>{turn.text}</UserTurn>
+            ) : (
+              <AgentBlock turn={turn} />
+            )}
+            {rowsAfter?.[turn.id]}
+          </Fragment>
+        ))}
+        {tail}
+        {workingLabel ? <WorkingLine who={workingLabel} /> : null}
+      </div>
+    </div>
   );
 }

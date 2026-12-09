@@ -15,7 +15,7 @@ import type { SessionOriginView } from "@/systems/session/lib/session-origin";
 import { MOVE_FORK_BRANCH, MOVE_SESSION_TITLE } from "@/systems/session/mocks/session-move-fixtures";
 
 import { AgentTurn, UserTurn } from "../always-on-agents-shared/transcript";
-import { HandoffToolRow, SOURCE_TURNS } from "../session-machine-handoff-shared";
+import { HandoffToolRow, SOURCE_TURNS_SETTLED } from "../session-machine-handoff-shared";
 import { FORK_COMMITTED_CHILD, FORK_PREVIEW } from "./moved-copy-scenes";
 
 /** US-013 AC-3: the fork names its source as a moved session. */
@@ -40,13 +40,13 @@ export function ForkEarlierConversation() {
         <TranscriptDisclosure
           expanded={open}
           icon={null}
-          label={`Earlier conversation · ${SOURCE_TURNS.length} messages`}
+          label={`Earlier conversation · ${SOURCE_TURNS_SETTLED.length} messages`}
           onToggle={() => setOpen(value => !value)}
           variant="turn"
         />
         {open ? (
           <div className="mt-2 flex flex-col gap-4 border-s border-line-soft ps-4">
-            {SOURCE_TURNS.map(turn =>
+            {SOURCE_TURNS_SETTLED.map(turn =>
               turn.role === "user" ? (
                 <UserTurn key={turn.id}>{turn.text}</UserTurn>
               ) : (

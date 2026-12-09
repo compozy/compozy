@@ -74,7 +74,7 @@ const WATCHER_STARTED: HandoffTool = {
 };
 
 const WHY =
-  "The full suite takes about 20 minutes on this laptop. devbox has 32 cores and runs it in about 6, so I suggested continuing there.";
+  "The full suite takes about 20 minutes on this laptop. devbox has 32 cores and runs it in about 4, so I suggested continuing there.";
 
 function proposeTurn(tools: readonly HandoffTool[], text: string): HandoffTurn {
   return { id: PROPOSE_TURN_ID, role: "agent", worked: "Worked for 2.1s", tools, text };

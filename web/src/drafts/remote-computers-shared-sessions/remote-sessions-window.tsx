@@ -1,18 +1,16 @@
 import {
+  ArrowRight,
   FileDiff,
   FolderOpen,
   MessageSquare,
-  RefreshCw,
-  Sparkles,
   SquareTerminal,
   TriangleAlert,
-  WifiOff,
 } from "@compozy/ui/icons";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import {
   Button,
-  Spinner,
+  cn,
   StateGlyph,
   Tooltip,
   TooltipContent,
@@ -32,13 +30,7 @@ import { SessionPrimaryAction } from "@/systems/session/components/session-prima
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
 import { DraftShell } from "../always-on-agents-shared/draft-shell";
-import {
-  AgentTurn,
-  DraftComposer,
-  TranscriptColumn,
-  UserTurn,
-  WorkingLine,
-} from "../always-on-agents-shared/transcript";
+import { DraftComposer } from "../always-on-agents-shared/transcript";
 import {
   RemoteSessionsSidebar,
   type RemoteSessionsSidebarProps,
@@ -46,6 +38,27 @@ import {
   type PerComputerLoadingBlock,
   type PerComputerPaginationBlock,
 } from "./remote-sessions-sidebar";
+import {
+  RemoteSessionComposerBanner,
+  RemoteSessionTranscript,
+} from "./remote-sessions-window-parts";
+
+const DRAWER_MEDIA_QUERY = "(max-width: 879.98px)";
+
+function useDrawerViewport(): boolean {
+  const [drawer, setDrawer] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia(DRAWER_MEDIA_QUERY).matches : false
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mql = window.matchMedia(DRAWER_MEDIA_QUERY);
+    setDrawer(mql.matches);
+    const onChange = (event: MediaQueryListEvent) => setDrawer(event.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+  return drawer;
+}
 
 export interface RemoteSessionsWindowProps {
   sessions: readonly RemoteSessionRowEntry[];
@@ -137,6 +150,7 @@ function RemoteSessionActions({
   canOperateTerminal,
   disabled,
   isRunning,
+  compact,
   railOpen,
   onToggleRail,
 }: {
@@ -144,6 +158,7 @@ function RemoteSessionActions({
   canOperateTerminal?: boolean;
   disabled: boolean;
   isRunning: boolean;
+  compact: boolean;
   railOpen: boolean;
   onToggleRail: () => void;
 }) {
@@ -153,12 +168,12 @@ function RemoteSessionActions({
   const hasFilesScope = !computer || computer.scopes.includes("files:read");
   return (
     <>
-      {hasTerminalScope && (
+      {!compact && hasTerminalScope && (
         <RemoteSessionToolButton disabled={disabled} label={`Terminal${suffix}`}>
           <SquareTerminal aria-hidden="true" className="size-4" />
         </RemoteSessionToolButton>
       )}
-      {hasFilesScope && (
+      {!compact && hasFilesScope && (
         <>
           <RemoteSessionToolButton disabled={disabled} label={`Files${suffix}`}>
             <FolderOpen aria-hidden="true" className="size-4" />
@@ -180,104 +195,10 @@ function RemoteSessionActions({
         />
       )}
       <SessionPanelToggle onToggle={onToggleRail} open={railOpen} panel="sidebar" />
-      <SessionPanelToggle onToggle={() => undefined} open={false} panel="inspector" />
-    </>
-  );
-}
-
-function RemoteSessionComposerBanner({
-  computerName,
-  isOffline,
-  entitlementPaused,
-  reconnecting,
-  onReconnect,
-}: {
-  computerName: string;
-  isOffline: boolean;
-  entitlementPaused: boolean;
-  reconnecting: boolean;
-  onReconnect: () => void;
-}) {
-  if (isOffline) {
-    return (
-      <div
-        className="flex items-center justify-between gap-3 rounded-md border border-warning/25 bg-warning-tint px-3 py-1.5 text-small-body"
-        data-testid="remote-offline-composer-banner"
-        role="status"
-      >
-        <span className="flex min-w-0 items-center gap-2 text-fg-2">
-          <WifiOff aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
-          <span className="truncate">
-            <span className="font-medium text-fg">{computerName} is offline.</span> Showing the last
-            messages loaded in this session.
-          </span>
-        </span>
-        <Button
-          className="shrink-0"
-          disabled={reconnecting}
-          onClick={onReconnect}
-          size="xs"
-          type="button"
-          variant="secondary"
-        >
-          {reconnecting ? (
-            <Spinner aria-hidden="true" data-icon="inline-start" />
-          ) : (
-            <RefreshCw aria-hidden="true" data-icon="inline-start" />
-          )}
-          {reconnecting ? "Reconnecting…" : "Reconnect"}
-        </Button>
-      </div>
-    );
-  }
-  if (!entitlementPaused) return null;
-  return (
-    <div
-      className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-small-body"
-      data-testid="remote-entitlement-paused-banner"
-      role="status"
-    >
-      <span className="flex min-w-0 items-center gap-2 text-fg-2">
-        <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
-        <span className="truncate">
-          <span className="font-medium text-fg">Remote access paused:</span> your Pro plan ended.
-          Running agents on {computerName} keep running.
-        </span>
-      </span>
-      <Button className="shrink-0" size="xs" type="button" variant="default">
-        <Sparkles aria-hidden="true" data-icon="inline-start" />
-        Upgrade
-      </Button>
-    </div>
-  );
-}
-
-function RemoteSessionTranscript({
-  transcript,
-  workingLabel,
-}: {
-  transcript: readonly TranscriptTurnFixture[];
-  workingLabel: string | null;
-}) {
-  return (
-    <TranscriptColumn>
-      {transcript.map(turn =>
-        turn.role === "user" ? (
-          <UserTurn key={turn.id}>{turn.text}</UserTurn>
-        ) : (
-          <div className="flex flex-col gap-2.5" key={turn.id}>
-            {turn.toolLine && (
-              <div className="inline-flex w-fit items-center gap-2 rounded-md border border-line-soft bg-sunken px-3 py-1.5 font-mono text-eyebrow text-muted-foreground">
-                <StateGlyph size="sm" state="done" />
-                <span>{turn.toolLine}</span>
-              </div>
-            )}
-            <AgentTurn>{turn.text}</AgentTurn>
-          </div>
-        )
+      {!compact && (
+        <SessionPanelToggle onToggle={() => undefined} open={false} panel="inspector" />
       )}
-      {workingLabel && <WorkingLine who={workingLabel} />}
-    </TranscriptColumn>
+    </>
   );
 }
 
@@ -285,7 +206,7 @@ const TOPBAR_STATES = {
   running: "running",
   attention: "attention",
   done: "done",
-  idle: "done",
+  idle: "idle",
 } as const;
 
 const SESSION_MODELS = {
@@ -347,7 +268,6 @@ function RemoteSessionComposer({
         : `Message Claude on ${computerName}`);
   return (
     <DraftComposer
-      processControl={overrides?.processControl}
       above={
         overrides?.above ??
         (locked ? (
@@ -362,17 +282,17 @@ function RemoteSessionComposer({
       }
       disabled={disabled}
       placeholder={placeholder}
+      processControl={overrides?.processControl}
       runtime={{ provider, model: SESSION_MODELS[provider] }}
     />
   );
 }
 
 /**
- * Full CompozyOS Sessions window for remote-computer review (Screens 05 & 06):
+ * Full CompozyOS Sessions window for remote-computer and move review:
  * - Composes `DraftShell`, `RemoteSessionsSidebar`, real window `Topbar` with `ComputerChip`
- * - Truthfully omits client-OS actions (`Open in editor`, `Reveal in Finder`) on remote sessions
- * - Truthfully omits `Terminal` when device lacks `terminal:operate` scope (US-011 EC-1)
- * - Renders read-only offline banner + disabled composer when the remote computer is offline
+ * - Collapses the sidebar into an on-demand drawer below 880px so narrow viewports keep full pane width
+ * - Keeps dock badge and bell count synchronized with live attention rows in the sidebar
  */
 export function RemoteSessionsWindow({
   sessions,
@@ -401,18 +321,39 @@ export function RemoteSessionsWindow({
   renderRowEnd,
   sidebarShelf,
 }: RemoteSessionsWindowProps) {
-  const [railOpen, setRailOpen] = useState(true);
+  const isDrawer = useDrawerViewport();
+  const [desktopRailOpen, setDesktopRailOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
 
+  const railOpen = isDrawer ? drawerOpen : desktopRailOpen;
+  const toggleRail = () => {
+    if (isDrawer) {
+      setDrawerOpen(open => !open);
+    } else {
+      setDesktopRailOpen(open => !open);
+    }
+  };
+
   const isOffline = activeComputer?.status === "offline" || hostConnectionLost;
   const composerDisabled = isOffline || entitlementPaused;
-
   const computerName = activeComputer?.name ?? hostName ?? "This computer";
   const reconnect = () => setReconnecting(true);
+  const needsYouCount = sessions.filter(
+    entry => !entry.computerOffline && !entry.movedTo && entry.state === "attention"
+  ).length;
+
+  const topbarGlyph = activeSession.movedTo ? (
+    <ArrowRight aria-hidden="true" className="size-3.5 text-subtle" />
+  ) : activeSession.state === "attention" && !isOffline ? (
+    <TriangleAlert aria-hidden="true" className="size-3.5 text-attn" />
+  ) : (
+    <StateGlyph size="sm" state={isOffline ? "idle" : TOPBAR_STATES[activeSession.state]} />
+  );
 
   const topbar: TopbarSlotValue = {
-    glyph: <StateGlyph size="sm" state={isOffline ? "idle" : TOPBAR_STATES[activeSession.state]} />,
+    glyph: topbarGlyph,
     glyphPresentation: "state",
     crumb: activeSession.title,
     status: topbarStatus,
@@ -430,51 +371,80 @@ export function RemoteSessionsWindow({
     actions: (
       <RemoteSessionActions
         canOperateTerminal={canOperateTerminal}
+        compact={isDrawer}
         computer={activeComputer}
         disabled={composerDisabled}
         isRunning={activeSession.state === "running"}
-        onToggleRail={() => setRailOpen(open => !open)}
+        onToggleRail={toggleRail}
         railOpen={railOpen}
       />
     ),
-    overflow: <SessionViewToggle onValueChange={next => onViewChange?.(next)} value="list" />,
+    overflow: isDrawer ? undefined : (
+      <SessionViewToggle onValueChange={next => onViewChange?.(next)} value="list" />
+    ),
   };
+
+  const sidebarNode = (
+    <RemoteSessionsSidebar
+      activeSessionId={selectedId ?? activeSession.id}
+      failedComputers={failedComputers}
+      initialGroupBy={initialGroupBy}
+      loadingComputers={loadingComputers}
+      localName={hostName}
+      onNewSession={onNewSession}
+      onSelectSession={item => {
+        setSelectedId(item.id);
+        if (isDrawer) setDrawerOpen(false);
+      }}
+      perComputerMore={perComputerMore}
+      renderRowEnd={renderRowEnd}
+      sessions={sessions}
+      shelf={sidebarShelf}
+    />
+  );
 
   return (
     <DraftShell
       app="sessions"
+      className={className}
       glyph={<MessageSquare />}
       leading={
-        <WorkspaceBadge
-          identity={{ kind: "project", name: activeSession.project }}
-          variant="chrome"
-        />
+        isDrawer ? undefined : (
+          <WorkspaceBadge
+            identity={{ kind: "project", name: activeSession.project }}
+            variant="chrome"
+          />
+        )
       }
+      notifications={needsYouCount}
       overlay={overlay}
-      className={className}
       scope={scope}
-      sessionBadge={2}
+      sessionBadge={needsYouCount}
       title={activeSession.title}
       topbar={topbar}
     >
-      <div className="flex min-h-0 min-w-0 flex-1">
-        {railOpen ? (
-          <RemoteSessionsSidebar
-            activeSessionId={selectedId ?? activeSession.id}
-            failedComputers={failedComputers}
-            initialGroupBy={initialGroupBy}
-            localName={hostName}
-            renderRowEnd={renderRowEnd}
-            shelf={sidebarShelf}
-            loadingComputers={loadingComputers}
-            onNewSession={onNewSession}
-            onSelectSession={item => setSelectedId(item.id)}
-            perComputerMore={perComputerMore}
-            sessions={sessions}
-          />
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        {!isDrawer && railOpen ? sidebarNode : null}
+        {isDrawer && railOpen ? (
+          <>
+            <button
+              aria-label="Close sessions drawer"
+              className="absolute inset-0 z-20 bg-overlay/50"
+              onClick={() => setDrawerOpen(false)}
+              type="button"
+            />
+            <div className="absolute inset-y-0 left-0 z-30 max-w-[min(20rem,88vw)] border-r border-line shadow-floating">
+              {sidebarNode}
+            </div>
+          </>
         ) : null}
 
-        <div className="flex min-w-0 flex-1 flex-col border-l border-line bg-canvas">
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-col bg-canvas",
+            !isDrawer && railOpen && "border-l border-line"
+          )}
+        >
           {transcriptSlot ?? (
             <RemoteSessionTranscript
               transcript={transcript}

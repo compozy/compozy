@@ -72,7 +72,7 @@ export function RemoteSessionRow({
   end?: ReactNode;
 }) {
   const isOffline = Boolean(entry.computerOffline);
-  const isAttention = entry.state === "attention" && !isOffline;
+  const isAttention = entry.state === "attention" && !isOffline && !entry.movedTo;
 
   return (
     <div
@@ -104,7 +104,13 @@ export function RemoteSessionRow({
         type="button"
       >
         <span className="grid size-3 shrink-0 place-items-center">
-          <StateGlyph size="sm" state={glyphStateFor(entry)} />
+          {entry.movedTo ? (
+            <ArrowRight aria-hidden="true" className="size-3 text-subtle" />
+          ) : isAttention ? (
+            <TriangleAlert aria-label="Needs you" className="size-3 text-attn" />
+          ) : (
+            <StateGlyph size="sm" state={glyphStateFor(entry)} />
+          )}
         </span>
         <span className="min-w-0 truncate">{entry.title}</span>
       </button>
@@ -130,9 +136,11 @@ function RemoteSessionRowMeta({
   hideProject: boolean;
 }) {
   const isOffline = Boolean(entry.computerOffline);
-  const attention = entry.state === "attention" && !isOffline ? entry.needsYouPhrase : undefined;
+  const attention =
+    entry.state === "attention" && !isOffline && !entry.movedTo ? entry.needsYouPhrase : undefined;
   const showComputer = !entry.isLocal && !hideComputer;
   const showModel = !attention && !entry.movedTo && (entry.isLocal || hideComputer);
+  const hasLeading = !hideProject || showComputer || (isOffline && hideComputer);
   const separator = (
     <span aria-hidden="true" className="text-faint">
       ·
@@ -165,13 +173,13 @@ function RemoteSessionRowMeta({
         )}
         {attention && (
           <>
-            {separator}
+            {hasLeading && separator}
             <span className="min-w-0 truncate text-attn">{attention}</span>
           </>
         )}
         {entry.movedTo ? (
           <>
-            {!hideProject && separator}
+            {hasLeading && separator}
             <span className="inline-flex min-w-0 items-center gap-1 text-fg-2">
               <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-subtle" />
               <span className="truncate">Moved to {entry.movedTo}</span>
@@ -180,7 +188,7 @@ function RemoteSessionRowMeta({
         ) : null}
         {showModel && (
           <>
-            {(!hideProject || isOffline) && separator}
+            {hasLeading && separator}
             <span className="min-w-0 truncate text-fg-2">{entry.model}</span>
           </>
         )}

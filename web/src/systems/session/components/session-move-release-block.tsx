@@ -1,6 +1,6 @@
 import { FolderGit2 } from "@compozy/ui/icons";
 
-import { Alert, AlertDescription, AlertTitle } from "@compozy/ui";
+import { Alert, AlertDescription, AlertTitle, HelpTip } from "@compozy/ui";
 
 import {
   SessionReleaseFileList,
@@ -32,26 +32,37 @@ export function SessionMoveReleaseBlock({
   return (
     <Alert data-testid="session-move-release-block" role="status" variant="warning">
       <FolderGit2 aria-hidden="true" />
-      <AlertTitle>
-        <code className="font-mono text-mono-id">{branch}</code> is held by this session's kept
-        worktree on {targetName}.
+      <AlertTitle className="flex flex-wrap items-center gap-1.5">
+        <span>
+          <code className="font-mono text-mono-id">{branch}</code> is held by a kept worktree on{" "}
+          {targetName}
+        </span>
+        <HelpTip label="About releasing this worktree">
+          Deleted only after the move succeeds. If the move fails, the worktree stays on{" "}
+          {targetName}.
+        </HelpTip>
       </AlertTitle>
-      <AlertDescription className="flex flex-col gap-3">
+      <AlertDescription className="flex flex-col gap-2">
         {files.length > 0 ? (
           <>
-            <span>
-              These files on {targetName} were not part of the move. They are deleted after the
-              move succeeds. If the move fails, the worktree stays.
-            </span>
-            <SessionReleaseFileList files={files} testId="session-move-release-files" />
+            <span>Files in this worktree were not part of the move and are deleted once it succeeds:</span>
+            <SessionReleaseFileList
+              files={files}
+              maxHeightClassName="max-h-32"
+              testId="session-move-release-files"
+            />
           </>
         ) : (
           <span>
-            The worktree has nothing the move does not bring. It is deleted after the move
+            Nothing in the kept worktree is missing from the move. It is deleted once the move
             succeeds.
           </span>
         )}
-        {ignoredCount > 0 ? <span>{ignoredCount} ignored items are deleted too.</span> : null}
+        {ignoredCount > 0 ? (
+          <span className="text-meta text-muted-foreground">
+            Plus {ignoredCount} ignored {ignoredCount === 1 ? "item" : "items"} deleted with it.
+          </span>
+        ) : null}
       </AlertDescription>
     </Alert>
   );

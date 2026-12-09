@@ -3,8 +3,7 @@
  * behind `…`, so the four entry points cannot drift: a host changes only the facts and handlers it
  * passes. Frequent verbs stay at the top level, related verbs sit behind Copy ▸, New from this ▸,
  * the linked work submenu and Move ▸; lifecycle verbs follow, and Clear conversation and Delete
- * close the menu. A verb the session or host cannot take is absent, never disabled. A moved copy
- * is the one exception: its write verbs show disabled under the reason (US-005).
+ * close the menu. A verb the session or host cannot take is absent, never disabled.
  */
 import {
   ArrowDown,
@@ -402,14 +401,12 @@ function pinNodes(input: SessionMenuInput): MenuTreeNode[] {
 }
 
 /**
- * A moved copy keeps its read verbs, Fork and Delete. The verbs that would write show disabled
- * under the reason, so the operator sees why they cannot continue here.
+ * A moved copy keeps its read verbs, Open on target, Fork and Delete.
+ * Verbs the moved copy cannot take (Continue, Move, Unarchive) stay absent, never disabled.
  */
 function movedMenuTree(input: SessionMenuInput, moved: SessionMenuMoved): MenuTreeNode[] {
   const { session, actions, onFork } = input;
   const reason = `This session moved to ${moved.targetName}.`;
-  const refused = (id: SessionMenuActionId) =>
-    verbNode(input, id, () => undefined, { disabled: true, title: reason });
   return tidyMenuTree([
     {
       kind: "item",
@@ -435,10 +432,6 @@ function movedMenuTree(input: SessionMenuInput, moved: SessionMenuMoved): MenuTr
     verbNode(input, "rename", () => actions.onRename(session)),
     copyNode(input),
     ...(onFork ? [verbNode(input, "fork", () => onFork(session))] : []),
-    separator("moved-refused"),
-    refused("continue"),
-    refused("move-to-computer"),
-    refused("unarchive"),
     separator("danger"),
     verbNode(input, "delete", () => actions.onDelete(session), { destructive: true }),
   ]);

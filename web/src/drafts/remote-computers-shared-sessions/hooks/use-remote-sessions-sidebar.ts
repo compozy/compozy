@@ -17,6 +17,17 @@ export interface ProjectComputerGroup {
   rows: RemoteSessionRowEntry[];
 }
 
+function rowPriority(entry: RemoteSessionRowEntry): number {
+  if (entry.computerOffline) return 3;
+  if (entry.state === "attention") return 0;
+  if (entry.state === "running") return 1;
+  return 2;
+}
+
+function groupNeedsAttention(group: ProjectComputerGroup): boolean {
+  return group.rows.some(row => !row.computerOffline && row.state === "attention");
+}
+
 export function useRemoteSessionsSidebar(
   sessions: readonly RemoteSessionRowEntry[],
   initialGroupBy: "none" | "project",
@@ -30,10 +41,14 @@ export function useRemoteSessionsSidebar(
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return sessions;
-    return sessions.filter(item =>
-      `${item.title} ${item.project} ${item.computerName} ${item.model}`.toLowerCase().includes(q)
-    );
+    const matched = q
+      ? sessions.filter(item =>
+          `${item.title} ${item.project} ${item.computerName} ${item.model}`
+            .toLowerCase()
+            .includes(q)
+        )
+      : [...sessions];
+    return matched.sort((a, b) => rowPriority(a) - rowPriority(b));
   }, [sessions, query]);
 
   const groups = useMemo<ProjectComputerGroup[]>(() => {
@@ -57,6 +72,9 @@ export function useRemoteSessionsSidebar(
       }
     }
     return [...map.values()].sort((a, b) => {
+      const aAttn = groupNeedsAttention(a);
+      const bAttn = groupNeedsAttention(b);
+      if (aAttn !== bAttn) return aAttn ? -1 : 1;
       const proj = a.project.localeCompare(b.project);
       if (proj !== 0) return proj;
       if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;

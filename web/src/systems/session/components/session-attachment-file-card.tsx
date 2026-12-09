@@ -1,3 +1,4 @@
+import { TriangleAlert } from "@compozy/ui/icons";
 import type { ComponentProps } from "react";
 import { Eyebrow } from "@compozy/ui";
 
@@ -53,7 +54,10 @@ export function SessionAttachmentFileCard({
       <span className="flex min-w-0 flex-1 flex-col gap-px py-1">
         <span className="truncate text-small-body font-medium text-fg">{filename}</span>
         {unavailable ? (
-          <span className="text-micro text-muted-foreground">{unavailableLabel}</span>
+          <span className="inline-flex items-center gap-1 text-micro font-medium text-warning">
+            <TriangleAlert aria-hidden="true" className="size-3 shrink-0" />
+            <span className="truncate">{unavailableLabel}</span>
+          </span>
         ) : sizeLabel ? (
           <span className="font-mono text-micro text-faint tabular-nums">{sizeLabel}</span>
         ) : null}

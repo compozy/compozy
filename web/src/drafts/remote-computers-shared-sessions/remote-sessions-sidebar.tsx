@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { Button, cn, Eyebrow, SearchInput } from "@compozy/ui";
 
@@ -65,6 +65,13 @@ export function RemoteSessionsSidebar({
   shelf = "active",
 }: RemoteSessionsSidebarProps) {
   const sidebar = useRemoteSessionsSidebar(sessions, initialGroupBy, localName);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!activeSessionId) return;
+    const activeEl = listRef.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [activeSessionId, sidebar.groupBy]);
 
   return (
     <aside
@@ -106,7 +113,10 @@ export function RemoteSessionsSidebar({
         />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2.5 pt-0.5 pb-2">
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2.5 pt-0.5 pb-2"
+        ref={listRef}
+      >
         {sidebar.groupBy === "none" ? (
           <div className="flex flex-col gap-0.5">
             {sidebar.filtered.map(entry => (

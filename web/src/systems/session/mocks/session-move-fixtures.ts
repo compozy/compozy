@@ -7,6 +7,7 @@ import type { StepProgressItem } from "@/systems/computers/components/step-progr
 import {
   COMPUTERS_PRO,
   LOCAL_COMPUTER,
+  makeComputerFixture,
   type ComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 
@@ -21,9 +22,40 @@ import type {
 
 const STUDIO = COMPUTERS_PRO[1]!;
 const DEVBOX = COMPUTERS_PRO[2]!;
+const HETZNER = COMPUTERS_PRO[3]!;
 const WORKSTATION = COMPUTERS_PRO[4]!;
 const GPU_VM = COMPUTERS_PRO[5]!;
 const MINI_BUILD = COMPUTERS_PRO[0]!;
+const OLD_NUC = COMPUTERS_PRO[6]!;
+
+const BUILD_EU = makeComputerFixture({
+  id: "cmp_build_eu",
+  name: "build-eu",
+  platform: "linux_arm64",
+  iconKind: "server",
+  status: "connected",
+});
+const CI_RUNNER = makeComputerFixture({
+  id: "cmp_ci_runner",
+  name: "ci-runner-02",
+  platform: "linux_x86_64",
+  iconKind: "server",
+  status: "connected",
+});
+const MAC_MINI = makeComputerFixture({
+  id: "cmp_mac_mini",
+  name: "mac-mini-lab",
+  platform: "darwin_arm64",
+  iconKind: "desktop",
+  status: "connected",
+});
+const STAGING_BOX = makeComputerFixture({
+  id: "cmp_staging_box",
+  name: "staging-box",
+  platform: "linux_x86_64",
+  iconKind: "server",
+  status: "connected",
+});
 
 export const MOVE_SESSION_TITLE = "Fix flaky checkout spec";
 export const MOVE_PROJECT = "storefront";
@@ -56,6 +88,10 @@ function row(
 
 export const MOVE_TARGET_DEVBOX = row(DEVBOX, "/home/pedro/code/storefront");
 export const MOVE_TARGET_STUDIO = row(STUDIO, "/Users/pedro/Code/storefront");
+export const MOVE_TARGET_BUILD_EU = row(BUILD_EU, "/srv/code/storefront");
+export const MOVE_TARGET_CI_RUNNER = row(CI_RUNNER, "/home/ci/storefront");
+export const MOVE_TARGET_MAC_MINI = row(MAC_MINI, "/Users/lab/Code/storefront");
+export const MOVE_TARGET_STAGING_BOX = row(STAGING_BOX, null);
 /** `move_target_unavailable` */
 export const MOVE_TARGET_OFFLINE = row(
   WORKSTATION,
@@ -74,6 +110,16 @@ export const MOVE_TARGET_UNLINKED = row(
   null,
   "This computer can't run sessions on mini-build. Link it again with full access."
 );
+export const MOVE_TARGET_DISABLED = row(
+  OLD_NUC,
+  null,
+  "old-nuc is turned off in Settings → Computers."
+);
+export const MOVE_TARGET_CONNECTING = row(
+  HETZNER,
+  "/srv/storefront",
+  "hetzner-eu is still connecting."
+);
 
 /** The two computers that can take the session. */
 export const MOVE_TARGETS_ELIGIBLE: readonly SessionMoveTargetRow[] = [
@@ -81,13 +127,19 @@ export const MOVE_TARGETS_ELIGIBLE: readonly SessionMoveTargetRow[] = [
   MOVE_TARGET_STUDIO,
 ];
 
-/** The whole account: two that can, three that stay visible with their reason. */
+/** A 11-computer account: six that can take the session, five unavailable with short reasons. */
 export const MOVE_TARGETS_FLEET: readonly SessionMoveTargetRow[] = [
   MOVE_TARGET_DEVBOX,
-  MOVE_TARGET_OFFLINE,
   MOVE_TARGET_STUDIO,
+  MOVE_TARGET_BUILD_EU,
+  MOVE_TARGET_CI_RUNNER,
+  MOVE_TARGET_MAC_MINI,
+  MOVE_TARGET_STAGING_BOX,
+  MOVE_TARGET_OFFLINE,
   MOVE_TARGET_OLD_VERSION,
   MOVE_TARGET_UNLINKED,
+  MOVE_TARGET_CONNECTING,
+  MOVE_TARGET_DISABLED,
 ];
 
 /** devbox has no copy of the project yet (`move_project_not_found`). */
@@ -100,7 +152,7 @@ export const MOVE_CAPTURE: SessionMoveCapture = {
   branch: MOVE_BRANCH,
   unpushedCommits: 2,
   changedFiles: 3,
-  additions: 8,
+  additions: 31,
   deletions: 2,
   sizeLabel: "4.2 MB",
 };
@@ -128,7 +180,7 @@ export const MOVE_NOTES_WARNINGS: readonly SessionMoveNote[] = [
 ];
 
 export const MOVE_NOTES_PROJECT_MISSING: readonly SessionMoveNote[] = [
-  { kind: "clone", originUrl: MOVE_ORIGIN_URL, path: "~/Code/storefront" },
+  { kind: "clone", originUrl: MOVE_ORIGIN_URL, path: "/home/pedro/code/storefront" },
   { kind: "ignored-not-copied" },
 ];
 
@@ -139,43 +191,43 @@ export const MOVE_NOTES_AFTER_TURN: readonly SessionMoveNote[] = [
 
 export const MOVE_PROFILES = ["Work", "Personal"] as const;
 
-/** The move while it copies: one live step with bytes, the rest quiet. */
+/** The five spec steps (`_uiux.md` S3), identical across progress and failure states. */
 export const MOVE_STEPS_COPYING: readonly StepProgressItem[] = [
   { id: "stop", title: "Stopped processes", status: "done", detail: "0.4 s", caption: "dev server" },
-  { id: "capture", title: "Captured changes", status: "done", detail: "1.1 s" },
   { id: "copy", title: "Copying 2.6 of 4.2 MB", status: "running", detail: "0:06" },
-  { id: "prepare", title: "Prepare on devbox", status: "pending" },
-  { id: "start", title: "Start on devbox", status: "pending" },
+  { id: "prepare", title: "Preparing on devbox", status: "pending" },
+  { id: "setup", title: "Running setup on devbox", status: "pending" },
+  { id: "start", title: "Starting on devbox", status: "pending" },
 ];
 
 /** A slow step: the setup on devbox runs long, so it carries its elapsed time. */
 export const MOVE_STEPS_PREPARING: readonly StepProgressItem[] = [
   { id: "stop", title: "Stopped processes", status: "done", detail: "0.4 s", caption: "dev server" },
-  { id: "capture", title: "Captured changes", status: "done", detail: "1.1 s" },
   { id: "copy", title: "Copied 4.2 MB", status: "done", detail: "3.2 s" },
+  { id: "prepare", title: "Prepared on devbox", status: "done", detail: "1.1 s" },
   {
-    id: "prepare",
+    id: "setup",
     title: "Running setup on devbox",
     status: "running",
     detail: "0:42",
     caption: "npm ci · Setup is slow on a fresh worktree.",
   },
-  { id: "start", title: "Start on devbox", status: "pending" },
+  { id: "start", title: "Starting on devbox", status: "pending" },
 ];
 
-/** `move_branch_race`: the branch moved on devbox while it prepared. */
+/** `move_branch_race`: the branch moved on devbox while it prepared. Same five spec steps. */
 export const MOVE_STEPS_FAILED: readonly StepProgressItem[] = [
   { id: "stop", title: "Stopped processes", status: "done", detail: "0.4 s", caption: "dev server" },
-  { id: "capture", title: "Captured changes", status: "done", detail: "1.1 s" },
   { id: "copy", title: "Copied 4.2 MB", status: "done", detail: "3.2 s" },
   {
     id: "prepare",
-    title: "Prepare on devbox",
+    title: "Preparing on devbox",
     status: "failed",
     caption: `${MOVE_BRANCH} changed on devbox during the move. Try again.`,
     outputLine: `! [rejected] ${MOVE_BRANCH} -> ${MOVE_BRANCH} (non-fast-forward)`,
   },
-  { id: "start", title: "Start on devbox", status: "skipped" },
+  { id: "setup", title: "Running setup on devbox", status: "skipped" },
+  { id: "start", title: "Starting on devbox", status: "skipped" },
 ];
 
 /** studio, where the session moved on to from devbox (a chain). */
@@ -202,7 +254,12 @@ export const MOVE_RELEASE_FILES_STALE: readonly SessionReleaseCheckoutFile[] = [
 ];
 
 /** Q19: ignored items deleted with the worktree; `node_modules` is left out of the count (D-R1-2). */
-export const MOVE_RELEASE_IGNORED: readonly string[] = [".env.local", "playwright-report/index.html"];
+export const MOVE_RELEASE_IGNORED: readonly string[] = [
+  ".env.local",
+  "playwright-report/index.html",
+  "e2e/.auth/state.json",
+  "test-results/last-run.json",
+];
 export const MOVE_RELEASE_IGNORED_STALE: readonly string[] = [
   ...MOVE_RELEASE_IGNORED,
   "test-results/checkout-retry-1/trace.zip",

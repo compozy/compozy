@@ -59,50 +59,72 @@ export function SessionMovedBanner({
   const openName = target.lastSeen?.name ?? target.name;
   return (
     <div
-      className="mx-auto flex w-full max-w-3xl px-6 pt-2 pb-5"
+      className="mx-auto flex w-full max-w-3xl px-3 pt-2 pb-4 sm:px-6 sm:pb-5"
       data-testid="session-moved-banner"
       role="status"
     >
       <div className="flex min-w-0 flex-1 flex-col rounded-lg border border-line bg-surface-2">
-        <div className="flex min-w-0 items-center gap-3 px-4 py-3.5">
-          <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-small-body text-fg">{headline(target)}</span>
-            {target.lastSeen ? (
-              <span className="text-meta text-muted-foreground">
-                Last seen on {target.lastSeen.name}
-              </span>
-            ) : offline ? (
-              <span className="flex items-center gap-2 text-meta text-muted-foreground">
-                {target.name} is offline.
-                {target.lastSeenLabel ? ` ${target.lastSeenLabel}.` : null}
-                <ComputerStatusChip status="offline" />
-              </span>
-            ) : null}
-            {forkNote ? <span className="text-meta text-muted-foreground">{forkNote}</span> : null}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2.5 px-3.5 py-3 sm:flex-nowrap sm:px-4 sm:py-3.5">
+          <div className="flex min-w-0 flex-1 basis-52 items-start gap-2.5 sm:items-center sm:gap-3">
+            <ArrowRight
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0 text-muted-foreground sm:mt-0"
+            />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-small-body text-fg">{headline(target)}</span>
+              {target.lastSeen ? (
+                <span className="text-meta text-muted-foreground">
+                  Last seen on {target.lastSeen.name}
+                </span>
+              ) : offline ? (
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted-foreground">
+                  <span>
+                    {target.name} is offline.
+                    {target.lastSeenLabel ? ` ${target.lastSeenLabel}.` : null}
+                  </span>
+                  <ComputerStatusChip status="offline" />
+                </span>
+              ) : null}
+              {forkNote ? (
+                <span className="text-meta text-muted-foreground">{forkNote}</span>
+              ) : null}
+            </div>
           </div>
-          {onFork ? (
-            <Button onClick={onFork} size="sm" type="button" variant="ghost">
-              <GitFork aria-hidden="true" data-icon="inline-start" />
-              Fork
-            </Button>
-          ) : null}
-          {canOpen ? (
-            <Button disabled={offline} onClick={onOpen} size="sm" type="button">
-              Open on {openName}
-            </Button>
-          ) : null}
+          <div className="flex shrink-0 items-center gap-2 max-sm:ml-auto">
+            {onFork ? (
+              <Button onClick={onFork} size="sm" type="button" variant="ghost">
+                <GitFork aria-hidden="true" data-icon="inline-start" />
+                Fork
+              </Button>
+            ) : null}
+            {canOpen ? (
+              <Button disabled={offline} onClick={onOpen} size="sm" type="button">
+                Open on {openName}
+              </Button>
+            ) : null}
+          </div>
         </div>
         {worktree ? (
           <div
-            className="flex min-w-0 items-center gap-3 border-t border-line-soft px-4 py-3"
+            className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-line-soft px-3.5 py-2.5 sm:flex-nowrap sm:px-4 sm:py-3"
             data-testid="session-moved-banner-worktree"
           >
-            <FolderGit2 aria-hidden="true" className="size-4 shrink-0 text-subtle" />
-            <span className="min-w-0 flex-1 text-small-body text-muted-foreground">
-              Worktree kept on {sourceName}: {WORKTREE_REASON[worktree.reason]}.
-            </span>
-            <Button onClick={worktree.onRemove} size="sm" type="button" variant="secondary">
+            <div className="flex min-w-0 flex-1 basis-48 items-start gap-2.5 sm:items-center sm:gap-3">
+              <FolderGit2
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0 text-subtle sm:mt-0"
+              />
+              <span className="min-w-0 flex-1 text-small-body text-muted-foreground">
+                Worktree kept on {sourceName}: {WORKTREE_REASON[worktree.reason]}.
+              </span>
+            </div>
+            <Button
+              className="shrink-0 max-sm:ml-auto"
+              onClick={worktree.onRemove}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
               Remove worktree
             </Button>
           </div>

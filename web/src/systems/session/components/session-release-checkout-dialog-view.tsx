@@ -1,6 +1,14 @@
-import { FileDiff, FolderGit2 } from "@compozy/ui/icons";
+import { CheckCircle2, File, FileDiff, FolderGit2, TriangleAlert } from "@compozy/ui/icons";
 
-import { ConfirmDialog, Skeleton } from "@compozy/ui";
+import {
+  Alert,
+  AlertDescription,
+  cn,
+  ConfirmDialog,
+  HelpTip,
+  Pill,
+  Skeleton,
+} from "@compozy/ui";
 
 /** The release preview as the dialog reads it (`GET …/release-checkout/preview`). */
 export type SessionReleaseCheckoutState =
@@ -45,25 +53,48 @@ export interface SessionReleaseCheckoutDialogViewProps {
 
 const MAX_FILES = 20;
 
+function splitPath(fullPath: string): { prefix: string; name: string } {
+  const slash = fullPath.lastIndexOf("/");
+  if (slash < 0) return { prefix: "", name: fullPath };
+  return {
+    prefix: fullPath.slice(0, slash + 1),
+    name: fullPath.slice(slash + 1),
+  };
+}
+
 function FileList({
   files,
+  kind = "diff",
+  maxHeightClassName = "max-h-36",
   testId = "session-release-files",
 }: {
   files: readonly SessionReleaseCheckoutFile[];
+  kind?: "diff" | "ignored";
+  maxHeightClassName?: string;
   testId?: string;
 }) {
   const shown = files.slice(0, MAX_FILES);
   const more = files.length - shown.length;
+  const Icon = kind === "ignored" ? File : FileDiff;
   return (
-    <ul className="flex flex-col gap-1.5" data-testid={testId}>
+    <ul
+      className={cn(
+        "divide-y divide-line-soft overflow-y-auto rounded-md border border-line-soft bg-sunken/50",
+        maxHeightClassName
+      )}
+      data-testid={testId}
+    >
       {shown.map(file => {
-        const slash = file.path.lastIndexOf("/");
+        const { prefix, name } = splitPath(file.path);
         return (
-          <li className="flex min-w-0 items-center gap-2.5 text-small-body" key={file.path}>
-            <FileDiff aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            <span className="min-w-0 flex-1 truncate font-mono text-mono-id">
-              <span className="text-subtle">{file.path.slice(0, slash + 1)}</span>
-              <span className="text-fg">{file.path.slice(slash + 1)}</span>
+          <li
+            className="flex min-w-0 items-center gap-2.5 px-3 py-1.5 text-small-body"
+            key={file.path}
+          >
+            <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+            <span className="flex min-w-0 flex-1 items-baseline font-mono text-mono-id">
+              {prefix ? <span className="min-w-0 truncate text-subtle">{prefix}</span> : null}
+              <span className="shrink-0 text-fg">{name}</span>
             </span>
             {file.additions !== undefined ? (
               <span className="shrink-0 font-mono text-mono-id tabular-nums">
@@ -74,8 +105,34 @@ function FileList({
           </li>
         );
       })}
-      {more > 0 ? <li className="pl-6 text-small-body text-muted-foreground">and {more} more</li> : null}
+      {more > 0 ? (
+        <li className="px-3 py-1.5 text-meta text-muted-foreground">and {more} more</li>
+      ) : null}
     </ul>
+  );
+}
+
+function SectionHeading({
+  title,
+  count,
+  countTone = "neutral",
+  helpLabel,
+  helpContent,
+}: {
+  title: string;
+  count: number;
+  countTone?: "neutral" | "warning";
+  helpLabel: string;
+  helpContent: string;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-small-body font-medium text-fg">{title}</span>
+      <Pill form="tint" size="sm" tone={countTone}>
+        {count}
+      </Pill>
+      <HelpTip label={helpLabel}>{helpContent}</HelpTip>
+    </div>
   );
 }
 
@@ -83,50 +140,94 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
   const { state, differingFiles, ignoredCount = 0, targetName } = props;
   const ignoredItems = props.ignoredItems ?? [];
   const regenerable = props.regenerableFolders ?? [];
+  const { prefix, name } = splitPath(props.path);
+
   return (
     <div className="flex flex-col gap-4">
-      <p className="flex min-w-0 items-center gap-2 text-small-body">
-        <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-        <code className="min-w-0 truncate font-mono text-mono-id text-fg">{props.path}</code>
-        <span className="shrink-0 text-muted-foreground tabular-nums">{props.sizeLabel}</span>
-      </p>
+      {state === "stale" ? (
+        <Alert data-testid="session-release-stale" role="status" variant="warning">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>The worktree changed. Review it again.</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div
+        className="flex min-w-0 items-center justify-between gap-2.5 rounded-md border border-line-soft bg-sunken px-3 py-2"
+        data-testid="session-release-path"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+          <code className="flex min-w-0 flex-1 items-baseline font-mono text-mono-id">
+            {prefix ? <span className="min-w-0 truncate text-subtle">{prefix}</span> : null}
+            <span className="shrink-0 font-medium text-fg">{name}</span>
+          </code>
+        </div>
+        <Pill className="shrink-0 font-mono tabular-nums" form="tint" size="sm" tone="neutral">
+          {props.sizeLabel}
+        </Pill>
+      </div>
+
       {state === "loading" ? (
         <div aria-busy="true" className="flex flex-col gap-2">
           <Skeleton className="h-4 w-3/4" />
           <Skeleton className="h-4 w-1/2" />
         </div>
       ) : null}
+
       {state === "clean" ? (
-        <p className="text-small-body text-muted-foreground">
-          Nothing is lost. The same files exist on {targetName}.
-        </p>
-      ) : null}
-      {(state === "differs" || state === "stale") && differingFiles.length > 0 ? (
-        <div className="flex flex-col gap-2.5">
-          <p className="text-small-body text-fg">
-            {differingFiles.length} files here were not part of the move:
-          </p>
-          <FileList files={differingFiles} />
+        <div className="flex items-center gap-2.5 rounded-md border border-line-soft bg-sunken/50 px-3 py-2.5 text-small-body text-muted-foreground">
+          <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success" />
+          <span>Nothing is lost. Every tracked file exists on {targetName}.</span>
         </div>
       ) : null}
+
+      {(state === "differs" || state === "stale") && differingFiles.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <SectionHeading
+            count={differingFiles.length}
+            countTone="warning"
+            helpContent="Files changed here after the move. Removing this worktree deletes them permanently."
+            helpLabel="About files not on target"
+            title={`Not on ${targetName}`}
+          />
+          <FileList files={differingFiles} />
+        </section>
+      ) : null}
+
       {ignoredCount > 0 && state !== "loading" ? (
-        <div className="flex flex-col gap-2.5">
-          <p className="text-small-body text-muted-foreground">
-            {ignoredCount} ignored items are deleted too.
-          </p>
+        <section className="flex flex-col gap-2">
+          <SectionHeading
+            count={ignoredCount}
+            helpContent="Ignored files are never copied during a move and are removed with this worktree."
+            helpLabel="About ignored files"
+            title="Ignored files"
+          />
           {ignoredItems.length > 0 ? (
             <FileList
               files={ignoredItems.map(path => ({ path }))}
+              kind="ignored"
+              maxHeightClassName="max-h-32"
               testId="session-release-ignored"
             />
           ) : null}
-        </div>
+        </section>
       ) : null}
+
       {regenerable.length > 0 && state !== "loading" ? (
-        <p className="text-small-body text-muted-foreground">
-          <span className="font-mono text-mono-id text-fg-2">{regenerable.join(", ")}</span> are
-          deleted too. The project setup can make them again.
-        </p>
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-3 text-meta text-muted-foreground">
+          <span>Also removes</span>
+          {regenerable.map(folder => (
+            <code
+              className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-mono-id text-fg-2"
+              key={folder}
+            >
+              {folder}
+            </code>
+          ))}
+          <HelpTip label="About build folders">
+            The project setup can create these folders again.
+          </HelpTip>
+        </div>
       ) : null}
     </div>
   );
@@ -135,11 +236,13 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
 /**
  * Remove the worktree a moved session kept on its source (`_uiux.md` S10). It compares the
  * worktree with what moved, so the operator sees exactly which files would be lost. The safe
- * exit, Keep worktree, sits next to the destructive action.
+ * exit, Keep worktree, sits next to the destructive action; stale previews keep Remove disabled
+ * until refreshed.
  */
 export function SessionReleaseCheckoutDialogView(props: SessionReleaseCheckoutDialogViewProps) {
   const { state, pending } = props;
-  const blocked = state === "loading" || state === "in-use" || state === "error";
+  const blocked =
+    state === "loading" || state === "stale" || state === "in-use" || state === "error";
   const error =
     state === "in-use" && props.inUseBy
       ? `${props.inUseBy} uses this worktree.`
@@ -150,15 +253,20 @@ export function SessionReleaseCheckoutDialogView(props: SessionReleaseCheckoutDi
     <ConfirmDialog
       body={<Body {...props} />}
       cancelLabel="Keep worktree"
-      confirmButtonProps={{ disabled: blocked || pending, "data-testid": "session-release-confirm" }}
+      confirmButtonProps={{
+        disabled: blocked || pending,
+        "data-testid": "session-release-confirm",
+      }}
       confirmLabel="Remove worktree"
-      contentProps={{ "data-testid": "session-release-dialog", "data-state": state }}
+      contentProps={{
+        initialFocus: undefined,
+        className: "max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg",
+        "data-testid": "session-release-dialog",
+        "data-state": state,
+      }}
       error={error}
-      eyebrow="Operate · Session"
       icon={FolderGit2}
       isPending={pending}
-      note={state === "stale" ? "The worktree changed. Review it again." : undefined}
-      noteTone="warning"
       onConfirm={props.onConfirm}
       onOpenChange={props.onOpenChange}
       open={props.open}
