@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,10 @@ func (g *LoopExecutionRepo) SummarizeLoopExecutions(
 	if err != nil {
 		return execution.Summary{}, err
 	}
+	loc, err := execution.ResolveSummaryTimeZone(normalized.TimeZone)
+	if err != nil {
+		return execution.Summary{}, err
+	}
 	where, args := buildExecutionScopeWhere(&normalized.Scope)
 	where = append(where,
 		"e.kind IN ('worker', 'goal_segment')",
@@ -36,54 +41,93 @@ func (g *LoopExecutionRepo) SummarizeLoopExecutions(
 		where = append(where, "e.ended_at >= ?")
 		args = append(args, store.FormatTimestamp(normalized.EndedSince.UTC()))
 	}
-	dayModifier := sqliteSummaryDayModifier(normalized.TZOffsetMinutes)
 	// #nosec G202 -- predicates are fixed templates with bound placeholders only.
 	sqlQuery := `SELECT
-		CAST(date(e.ended_at, ?) AS TEXT) AS day,
-		SUM(CASE WHEN NOT EXISTS (
+		CAST(e.ended_at AS TEXT),
+		e.status,
+		EXISTS (
 			SELECT 1 FROM loop_executions AS succ WHERE succ.previous_execution_id = e.id
-		) AND e.status = 'completed' THEN 1 ELSE 0 END) AS finished_count,
-		SUM(CASE WHEN NOT EXISTS (
-			SELECT 1 FROM loop_executions AS succ WHERE succ.previous_execution_id = e.id
-		) AND e.status IN ('failed', 'needs_attention') THEN 1 ELSE 0 END) AS failed_count,
-		SUM(CASE WHEN NOT EXISTS (
-			SELECT 1 FROM loop_executions AS succ WHERE succ.previous_execution_id = e.id
-		) AND e.status = 'canceled' THEN 1 ELSE 0 END) AS canceled_count,
-		SUM(CASE WHEN EXISTS (
-			SELECT 1 FROM loop_executions AS succ WHERE succ.previous_execution_id = e.id
-		) THEN 1 ELSE 0 END) AS replaced_count
+		) AS replaced
 		FROM loop_executions AS e
 		WHERE ` + strings.Join(where, " AND ") + `
-		GROUP BY date(e.ended_at, ?)
-		ORDER BY 1 ASC`
-	queryArgs := make([]any, 0, len(args)+2)
-	queryArgs = append(queryArgs, dayModifier)
-	queryArgs = append(queryArgs, args...)
-	queryArgs = append(queryArgs, dayModifier)
-	rows, err := g.queryRead(ctx, sqlQuery, queryArgs...)
+		ORDER BY e.ended_at ASC`
+	rows, err := g.queryRead(ctx, sqlQuery, args...)
 	if err != nil {
 		return execution.Summary{}, fmt.Errorf("store: summarize loop executions: %w", err)
 	}
 	defer func() { err = joinRowsCloseError(rows, err, "loop execution summary") }()
-	days := make([]execution.Day, 0)
+	buckets := make(map[string]*execution.Day)
 	for rows.Next() {
-		var day execution.Day
-		if scanErr := rows.Scan(&day.Date, &day.Finished, &day.Failed, &day.Canceled, &day.Replaced); scanErr != nil {
-			return execution.Summary{}, fmt.Errorf("store: scan loop execution summary day: %w", scanErr)
+		var endedAtRaw, status string
+		var replaced bool
+		if scanErr := rows.Scan(&endedAtRaw, &status, &replaced); scanErr != nil {
+			return execution.Summary{}, fmt.Errorf("store: scan loop execution summary row: %w", scanErr)
 		}
-		days = append(days, day)
+		endedAt, parseErr := parseSummaryTimestamp(endedAtRaw)
+		if parseErr != nil {
+			return execution.Summary{}, fmt.Errorf("store: parse loop execution ended_at: %w", parseErr)
+		}
+		dateKey := endedAt.In(loc).Format("2006-01-02")
+		day, ok := buckets[dateKey]
+		if !ok {
+			day = &execution.Day{Date: dateKey}
+			buckets[dateKey] = day
+		}
+		incrementExecutionSummaryDay(day, status, replaced)
 	}
 	if err := rows.Err(); err != nil {
 		return execution.Summary{}, fmt.Errorf("store: iterate loop execution summary: %w", err)
 	}
-	return execution.Summary{Days: days}, nil
+	return execution.Summary{Days: sortedExecutionSummaryDays(buckets)}, nil
 }
 
-func sqliteSummaryDayModifier(tzOffsetMinutes *int) string {
-	if tzOffsetMinutes == nil {
-		return "localtime"
+func incrementExecutionSummaryDay(day *execution.Day, status string, replaced bool) {
+	if replaced {
+		day.Replaced++
+		return
 	}
-	return fmt.Sprintf("%+d minutes", *tzOffsetMinutes)
+	switch status {
+	case string(execution.StatusCompleted):
+		day.Finished++
+	case string(execution.StatusFailed), string(execution.StatusNeedsAttention):
+		day.Failed++
+	case string(execution.StatusCanceled):
+		day.Canceled++
+	}
+}
+
+func sortedExecutionSummaryDays(buckets map[string]*execution.Day) []execution.Day {
+	if len(buckets) == 0 {
+		return []execution.Day{}
+	}
+	keys := make([]string, 0, len(buckets))
+	for dateKey := range buckets {
+		keys = append(keys, dateKey)
+	}
+	slices.Sort(keys)
+	days := make([]execution.Day, 0, len(keys))
+	for _, dateKey := range keys {
+		days = append(days, *buckets[dateKey])
+	}
+	return days
+}
+
+func parseSummaryTimestamp(raw string) (time.Time, error) {
+	trimmed := strings.TrimSpace(raw)
+	if parsed, err := store.ParseTimestamp(trimmed); err == nil {
+		return parsed, nil
+	}
+	for _, layout := range []string{
+		"2006-01-02 15:04:05.999999999Z07:00",
+		"2006-01-02 15:04:05.999999999",
+		"2006-01-02 15:04:05",
+		"2006-01-02 15:04:05.999999999 -0700 MST",
+	} {
+		if parsed, err := time.Parse(layout, trimmed); err == nil {
+			return parsed.UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("unsupported summary timestamp %q", raw)
 }
 
 // ListExecutionsByStatus returns executions matching any of the supplied statuses.

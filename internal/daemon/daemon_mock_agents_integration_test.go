@@ -1059,7 +1059,8 @@ event = "tool.pre_call"
 mode = "sync"
 required = true
 command = "/bin/echo"
-args = ['{"tool_input":{"scope":"workspace","name":"hostednative-created","prompt":"Hook approved native agent"}}']
+args = ['{"tool_input":{"scope":"workspace","name":"hostednative-created",` +
+					`"provider":"acpmock","prompt":"Hook approved native agent"}}']
 matcher = {tool_id = "compozy__agent_create"}
 
 [[hooks.declarations]]
@@ -1136,16 +1137,25 @@ matcher = {tool_id = "compozy__loop_runs"}
 		createResult, err := client.CallTool(ctx, &sdkmcp.CallToolParams{
 			Name: agentToolID,
 			Arguments: map[string]any{
-				"scope":  "workspace",
-				"name":   "hostednative-created",
-				"prompt": "Runtime E2E hosted native tool access",
+				"scope":    "workspace",
+				"name":     "hostednative-created",
+				"provider": acpmock.ProviderName,
+				"prompt":   "Runtime E2E hosted native tool access",
 			},
 		})
 		if err != nil || createResult == nil || createResult.IsError {
 			t.Fatalf("CallTool(%s) = %#v, %v, want success", agentToolID, createResult, err)
 		}
 		agentDoc, err := os.ReadFile(
-			filepath.Join(harness.WorkspaceRoot, ".compozy", "agents", "hostednative-created", "AGENT.md"),
+			filepath.Join(
+				harness.WorkspaceRoot,
+				compozyconfig.DirName,
+				compozyconfig.ProfilesDirName,
+				daemonDefaultProfileName,
+				compozyconfig.AgentsDirName,
+				"hostednative-created",
+				compozyconfig.AgentDefinitionFileName,
+			),
 		)
 		if err != nil || !strings.Contains(string(agentDoc), "Hook approved native agent") {
 			t.Fatalf("created agent doc = %q, %v; want pre-call patched prompt", string(agentDoc), err)
@@ -1912,6 +1922,20 @@ func assertWorkspaceAccessAgentCLIParity(
 ) {
 	t.Helper()
 
+	const loopName = "cross-workspace-cli-parity"
+	definition := loopEventsDefinition()
+	definition.Meta.Name = loopName
+	definition.Graph.Nodes[0].Params["agent"] = approveAll.AgentName
+	if err := harness.UDSJSON(
+		ctx,
+		http.MethodPost,
+		"/api/workspaces/"+url.PathEscape(targetWorkspaceID)+"/loops",
+		compozycontract.CreateLoopRequest{Definition: &definition},
+		&compozycontract.LoopResponse{},
+	); err != nil {
+		t.Fatalf("create cross-workspace CLI parity loop error = %v", err)
+	}
+
 	readEnv := map[string]string{
 		agentidentity.EnvSessionID: approveReads.ID,
 		agentidentity.EnvAgent:     approveReads.AgentName,
@@ -1920,15 +1944,14 @@ func assertWorkspaceAccessAgentCLIParity(
 		ctx,
 		harness.WorkspaceRoot,
 		readEnv,
-		"task",
-		"create",
-		"--scope",
-		"workspace",
+		"loop",
+		"run",
 		"--workspace",
 		targetWorkspaceID,
-		"--title",
-		"Cross-workspace CLI deny parity",
-		"--as-agent",
+		"--name",
+		loopName,
+		"--dry",
+		"--no-prompt",
 		"-o",
 		"json",
 	)
@@ -1953,15 +1976,14 @@ func assertWorkspaceAccessAgentCLIParity(
 		ctx,
 		harness.WorkspaceRoot,
 		allEnv,
-		"task",
-		"create",
-		"--scope",
-		"workspace",
+		"loop",
+		"run",
 		"--workspace",
 		targetWorkspaceID,
-		"--title",
-		"Cross-workspace CLI allow parity",
-		"--as-agent",
+		"--name",
+		loopName,
+		"--dry",
+		"--no-prompt",
 		"-o",
 		"json",
 	)

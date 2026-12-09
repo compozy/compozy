@@ -376,13 +376,15 @@ func TestGlobalDBLoopReadServiceIntegration(t *testing.T) {
 			t.Fatalf("NodeRoster(before requeue) error = %v", err)
 		}
 		assertReadRosterStates(t, before, map[looppkg.NodeID]looppkg.NodeState{"finish": looppkg.NodeStateQuarantined})
+		readActor := operatorActorContextForTest("operator:read")
+		readActor.Scope.UserProfileID = store.DefaultProfileID
 		if _, err := lifecycle.RequeueNode(
 			ctx,
 			run.WorkspaceID,
 			run.ID,
 			"finish",
 			"operator repaired the target",
-			operatorActorContextForTest("operator:read"),
+			readActor,
 		); err != nil {
 			t.Fatalf("RequeueNode() error = %v", err)
 		}
@@ -416,7 +418,7 @@ func TestGlobalDBLoopReadServiceIntegration(t *testing.T) {
 			run.ID,
 			"finish",
 			"stale replay",
-			operatorActorContextForTest("operator:read"),
+			readActor,
 		)
 		if !errors.Is(err, looppkg.ErrTransitionConflict) {
 			t.Fatalf("RequeueNode(stale) error = %v, want transition conflict", err)

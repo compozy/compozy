@@ -1559,8 +1559,9 @@ type nativeLoopServiceStub struct {
 	getLoopRunFn           func(context.Context, string, string, actorpkg.ReadScope) (contract.LoopRunResponse, error)
 	diffLoopRunFn          func(context.Context, string, string, looppkg.DiffQuery) (contract.LoopDiffResponse, error)
 	listLoopExecutionsFn   func(context.Context, execution.Query) (execution.List, error)
-	getLoopExecutionFn     func(context.Context, execution.Key) (execution.Execution, error)
+	getLoopExecutionFn     func(context.Context, execution.Key) (execution.Detail, error)
 	readLoopExecResultFn   func(context.Context, execution.Key, int64, int64) (execution.ResultPage, error)
+	summarizeLoopExecsFn   func(context.Context, execution.SummaryQuery) (execution.Summary, error)
 	bulkRequeueLoopNodesFn func(context.Context, string, string, contract.LoopBulkNodeReasonRequest, actorpkg.Context) (contract.LoopBulkNodeResponse, error)
 	bulkCancelLoopNodesFn  func(context.Context, string, string, contract.LoopBulkNodeReasonRequest, actorpkg.Context) (contract.LoopBulkNodeResponse, error)
 	bulkAmendLoopNodesFn   func(context.Context, string, string, contract.LoopBulkNodeAmendRequest, actorpkg.Context) (contract.LoopBulkNodeResponse, error)
@@ -1587,7 +1588,10 @@ type nativeLoopServiceStub struct {
 	amendLoopNodeFn                func(context.Context, string, string, string, contract.LoopNodeAmendRequest, actorpkg.Context) (contract.LoopNodeAmendResponse, error)
 }
 
-var _ core.LoopService = (*nativeLoopServiceStub)(nil)
+var (
+	_ core.LoopService = (*nativeLoopServiceStub)(nil)
+	_ execution.Reader = (*nativeLoopServiceStub)(nil)
+)
 
 func (s *nativeLoopServiceStub) GetSessionGoal(
 	ctx context.Context,
@@ -1893,11 +1897,11 @@ func (s *nativeLoopServiceStub) ListLoopExecutions(
 func (s *nativeLoopServiceStub) GetLoopExecution(
 	ctx context.Context,
 	key execution.Key,
-) (execution.Execution, error) {
+) (execution.Detail, error) {
 	if s.getLoopExecutionFn != nil {
 		return s.getLoopExecutionFn(ctx, key)
 	}
-	return execution.Execution{}, errors.New("unexpected GetLoopExecution call")
+	return execution.Detail{}, errors.New("unexpected GetLoopExecution call")
 }
 
 func (s *nativeLoopServiceStub) ReadLoopExecutionResult(
@@ -1910,6 +1914,16 @@ func (s *nativeLoopServiceStub) ReadLoopExecutionResult(
 		return s.readLoopExecResultFn(ctx, key, offset, limit)
 	}
 	return execution.ResultPage{}, errors.New("unexpected ReadLoopExecutionResult call")
+}
+
+func (s *nativeLoopServiceStub) SummarizeLoopExecutions(
+	ctx context.Context,
+	query execution.SummaryQuery,
+) (execution.Summary, error) {
+	if s.summarizeLoopExecsFn != nil {
+		return s.summarizeLoopExecsFn(ctx, query)
+	}
+	return execution.Summary{}, errors.New("unexpected SummarizeLoopExecutions call")
 }
 
 func (s *nativeLoopServiceStub) BulkRequeueLoopNodes(

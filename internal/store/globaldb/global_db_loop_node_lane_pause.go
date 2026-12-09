@@ -3,12 +3,15 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/store"
 )
 
 func (g *LoopRepo) pauseNodeLane(
@@ -96,14 +99,8 @@ func (g *LoopRepo) resumeNodeLane(
 		run.Generation, mutation.NodeID, itemIndex); err != nil {
 		return fmt.Errorf("store: shift Loop node lane action clock: %w", err)
 	}
-	statusExpression, attemptExpression, nextAttemptExpression, args := nodeLaneResumeExpressions(mutation)
-	args = append(args, mutation.RunID, run.Generation, mutation.NodeID, itemIndex)
-	if _, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = `+statusExpression+`,
-		attempt = `+attemptExpression+`, next_attempt_at = `+nextAttemptExpression+`, execution_id = NULL,
-		output_ref = CASE WHEN `+statusExpression+` = 'pending' THEN NULL ELSE output_ref END,
-		epoch = epoch + 1 WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
-		AND status = 'paused'`, args...); err != nil {
-		return fmt.Errorf("store: restore Loop node lane: %w", err)
+	if err := restorePausedNodeCellRows(ctx, exec, mutation.RunID, run.Generation, mutation, &itemIndex); err != nil {
+		return err
 	}
 	if err := appendLoopRunEventWithExecutor(ctx, exec, run.ID, run.WorkspaceID, loopRunEventNodeResumed,
 		nodeResumeEventPayload(mutation, 2), mutation.RequestedAt); err != nil {
@@ -178,24 +175,201 @@ func deletePausedNodeLane(
 	return pausedAt, nil
 }
 
-func nodeLaneResumeExpressions(mutation looppkg.NodeResumeMutation) (string, string, string, []any) {
-	statusExpression := "CASE WHEN next_attempt_at IS NOT NULL AND next_attempt_at > ? THEN 'retrying' ELSE 'pending' END"
-	attemptExpression := watchEventsPayloadAttemptKey
-	nextAttemptExpression := loopNextAttemptAtColumn
-	args := []any{}
-	if mutation.Mode == looppkg.NodeResumePlain {
-		args = append(args, mutation.RequestedAt.UTC(), mutation.RequestedAt.UTC())
+const (
+	loopOutputStatusPending = "pending"
+	loopMetadataEpochKey    = "epoch"
+)
+
+type pausedNodeCellRow struct {
+	itemIndex     int
+	attempt       int
+	epoch         int64
+	nextAttemptAt sql.NullString
+	executionID   sql.NullString
+	execStatus    string
+	execAttempt   int
+	execMetadata  string
+}
+
+func restorePausedNodeCellRows(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	runID looppkg.RunID,
+	generation int,
+	mutation looppkg.NodeResumeMutation,
+	itemIndex *int,
+) error {
+	cells, err := listPausedNodeCellRows(ctx, exec, runID, generation, mutation.NodeID, itemIndex)
+	if err != nil {
+		return err
 	}
-	if mutation.Mode == looppkg.NodeResumeImmediate {
-		statusExpression = loopPendingSQLLiteral
-		nextAttemptExpression = sqlNullLiteral
+	for _, cell := range cells {
+		if err := reconcilePausedNodeCellRow(ctx, exec, runID, generation, mutation, cell); err != nil {
+			return err
+		}
 	}
-	if mutation.Mode == looppkg.NodeResumeResetAttempts {
-		statusExpression = loopPendingSQLLiteral
-		attemptExpression = "1"
-		nextAttemptExpression = sqlNullLiteral
+	return nil
+}
+
+func listPausedNodeCellRows(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	runID looppkg.RunID,
+	generation int,
+	nodeID looppkg.NodeID,
+	itemIndex *int,
+) (cells []pausedNodeCellRow, err error) {
+	query := `SELECT o.item_index, o.attempt, o.epoch, o.next_attempt_at, o.execution_id,
+		COALESCE(e.status, ''), COALESCE(e.attempt, 0), COALESCE(e.metadata_json, '')
+		FROM loop_generation_outputs AS o
+		LEFT JOIN loop_executions AS e ON e.id = o.execution_id
+		WHERE o.loop_run_id = ? AND o.generation = ? AND o.node_id = ? AND o.status = 'paused'`
+	args := []any{runID, generation, nodeID}
+	if itemIndex != nil {
+		query += ` AND o.item_index = ?`
+		args = append(args, *itemIndex)
 	}
-	return statusExpression, attemptExpression, nextAttemptExpression, args
+	query += ` ORDER BY o.item_index ASC`
+	rows, err := exec.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: list paused Loop node cells: %w", err)
+	}
+	defer func() { err = joinRowsCloseError(rows, err, "paused Loop node cells") }()
+	for rows.Next() {
+		var cell pausedNodeCellRow
+		if scanErr := rows.Scan(
+			&cell.itemIndex, &cell.attempt, &cell.epoch, &cell.nextAttemptAt, &cell.executionID,
+			&cell.execStatus, &cell.execAttempt, &cell.execMetadata,
+		); scanErr != nil {
+			return nil, fmt.Errorf("store: scan paused Loop node cell: %w", scanErr)
+		}
+		cells = append(cells, cell)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate paused Loop node cells: %w", err)
+	}
+	return cells, nil
+}
+
+func reconcilePausedNodeCellRow(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	runID looppkg.RunID,
+	generation int,
+	mutation looppkg.NodeResumeMutation,
+	cell pausedNodeCellRow,
+) error {
+	targetStatus, targetAttempt, clearNextAttempt, err := resolvedPausedCellResumeTarget(mutation, cell)
+	if err != nil {
+		return err
+	}
+	nextEpoch := cell.epoch + 1
+	execID := strings.TrimSpace(cell.executionID.String)
+	if cell.executionID.Valid && execID != "" && cell.execStatus == string(execution.StatusQueued) {
+		if targetStatus == loopOutputStatusPending && cell.execAttempt == targetAttempt {
+			reused, reuseErr := advanceQueuedCellExecutionEpoch(ctx, exec, execID, cell.execMetadata, nextEpoch)
+			if reuseErr != nil {
+				return reuseErr
+			}
+			if reused {
+				if _, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs
+					SET status = 'enqueued', attempt = ?, next_attempt_at = NULL, output_ref = NULL, epoch = ?
+					WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
+					  AND status = 'paused'`,
+					targetAttempt, nextEpoch, runID, generation, mutation.NodeID, cell.itemIndex); err != nil {
+					return fmt.Errorf("store: re-link resumed Loop node cell: %w", err)
+				}
+				return nil
+			}
+		}
+		if _, err := exec.ExecContext(ctx, `UPDATE loop_executions
+			SET status = 'canceled', ended_at = ?, failure_kind = 'superseded'
+			WHERE id = ? AND status = 'queued'`,
+			store.FormatTimestamp(mutation.RequestedAt.UTC()), execID); err != nil {
+			return fmt.Errorf("store: cancel superseded queued Loop worker %q: %w", execID, err)
+		}
+	}
+	_, err = exec.ExecContext(ctx, `UPDATE loop_generation_outputs
+		SET status = ?,
+		    attempt = ?,
+		    next_attempt_at = CASE WHEN ? THEN NULL ELSE next_attempt_at END,
+		    execution_id = NULL,
+		    output_ref = CASE WHEN ? = 'pending' THEN NULL ELSE output_ref END,
+		    epoch = ?
+		WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
+		  AND status = 'paused'`,
+		targetStatus, targetAttempt, clearNextAttempt, targetStatus, nextEpoch,
+		runID, generation, mutation.NodeID, cell.itemIndex)
+	if err != nil {
+		return fmt.Errorf("store: restore paused Loop node cell: %w", err)
+	}
+	return nil
+}
+
+func resolvedPausedCellResumeTarget(
+	mutation looppkg.NodeResumeMutation,
+	cell pausedNodeCellRow,
+) (status string, attempt int, clearNextAttempt bool, err error) {
+	attempt = cell.attempt
+	switch mutation.Mode {
+	case looppkg.NodeResumeImmediate:
+		return loopOutputStatusPending, attempt, true, nil
+	case looppkg.NodeResumeResetAttempts:
+		return loopOutputStatusPending, 1, true, nil
+	default:
+		if cell.nextAttemptAt.Valid && strings.TrimSpace(cell.nextAttemptAt.String) != "" {
+			parsed, parseErr := parseLoopRunTimestamp(cell.nextAttemptAt.String)
+			if parseErr != nil {
+				return "", 0, false, fmt.Errorf("store: parse paused cell next_attempt_at: %w", parseErr)
+			}
+			if parsed.UTC().After(mutation.RequestedAt.UTC()) {
+				return "retrying", attempt, false, nil
+			}
+		}
+		return loopOutputStatusPending, attempt, false, nil
+	}
+}
+
+func advanceQueuedCellExecutionEpoch(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	executionID, rawMetadata string,
+	nextEpoch int64,
+) (bool, error) {
+	updatedMeta, err := patchExecutionMetadataEpoch(rawMetadata, nextEpoch)
+	if err != nil {
+		return false, err
+	}
+	res, err := exec.ExecContext(ctx, `UPDATE loop_executions
+		SET cell_epoch = ?,
+		    metadata_json = CASE WHEN ? = '' THEN metadata_json ELSE ? END
+		WHERE id = ? AND status = 'queued'`,
+		nextEpoch, updatedMeta, updatedMeta, executionID)
+	if err != nil {
+		return false, fmt.Errorf("store: advance resumed Loop worker %q epoch: %w", executionID, err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("store: inspect resumed Loop worker %q epoch update: %w", executionID, err)
+	}
+	return affected == 1, nil
+}
+
+func patchExecutionMetadataEpoch(raw string, nextEpoch int64) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
+		return "", nil
+	}
+	payload[loopMetadataEpochKey] = nextEpoch
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("store: marshal resumed worker execution metadata: %w", err)
+	}
+	return string(encoded), nil
 }
 
 func listResumedNodeWorkerExecutions(

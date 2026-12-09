@@ -41,7 +41,11 @@ func publishFreshTelemetryUpgrade(
 	committed, telemetryRenamed := false, false
 	defer func() {
 		if !committed {
-			retErr = rollbackFreshTelemetryPublish(retErr, layout, backupPath, telemetryRenamed)
+			releaseErr := releaseUpgradeSource(coreSource)
+			retErr = rollbackFreshTelemetryPublish(
+				ctx, errors.Join(retErr, releaseErr), layout, backupPath,
+				sourceVersion, stagedIdentity, telemetryRenamed,
+			)
 		}
 	}()
 	if err := hooks.syncDir(filepath.Dir(backupPath)); err != nil {
@@ -114,24 +118,23 @@ func prepareFreshTelemetryPublish(
 }
 
 func rollbackFreshTelemetryPublish(
+	ctx context.Context,
 	primary error,
 	layout upgradeLayout,
 	backupPath string,
+	sourceVersion int64,
+	stagedIdentity string,
 	telemetryRenamed bool,
 ) error {
-	var rollbackErr error
 	if telemetryRenamed {
-		for _, suffix := range []string{"", sqliteWALSidecarSuffix, sqliteSHMSidecarSuffix} {
-			rollbackErr = errors.Join(rollbackErr, removeFileIfPresent(layout.liveTelemetry+suffix))
-		}
-		if rollbackErr == nil {
-			rollbackErr = store.SyncSQLiteUpgradeDirectory(layout.homeDir)
+		if rollbackErr := rollbackUncommittedFreshTelemetry(
+			ctx, layout.livePath, layout.liveTelemetry, stagedIdentity, sourceVersion,
+		); rollbackErr != nil {
+			// Preserve journal and backup so next boot reconciles safely.
+			return errors.Join(primary, rollbackErr)
 		}
 	}
-	if rollbackErr == nil {
-		return errors.Join(primary, removeFileIfPresent(backupPath), removeFileIfPresent(layout.telemetryPublishFile))
-	}
-	return errors.Join(primary, rollbackErr)
+	return errors.Join(primary, cleanupUncommittedRollbackArtifacts(layout.telemetryPublishFile, backupPath, ""))
 }
 
 func publishCopiedTelemetryUpgrade(
@@ -159,9 +162,13 @@ func publishCopiedTelemetryUpgrade(
 	committed, telemetryRenamed := false, false
 	defer func() {
 		if !committed {
-			releaseErr := releaseUpgradeSource(telemetrySource)
+			releaseErr := errors.Join(
+				releaseUpgradeSource(telemetrySource),
+				releaseUpgradeSource(coreSource),
+			)
 			retErr = rollbackCopiedTelemetryPublish(
-				ctx, errors.Join(retErr, releaseErr), layout, backupPath, telemetryBackupPath, telemetryRenamed,
+				ctx, errors.Join(retErr, releaseErr), layout, backupPath, telemetryBackupPath,
+				sourceVersion, stagedIdentity, telemetryRenamed,
 			)
 		}
 	}()
@@ -261,26 +268,22 @@ func rollbackCopiedTelemetryPublish(
 	primary error,
 	layout upgradeLayout,
 	backupPath, telemetryBackupPath string,
+	sourceVersion int64,
+	stagedIdentity string,
 	telemetryRenamed bool,
 ) error {
-	if !telemetryRenamed {
-		return errors.Join(
-			primary,
-			removeFileIfPresent(backupPath),
-			removeFileIfPresent(telemetryBackupPath),
-			removeFileIfPresent(layout.telemetryPublishFile),
-		)
-	}
-	restoreErr := restoreBackupOverLive(ctx, telemetryBackupPath, layout.liveTelemetry)
-	if restoreErr != nil {
-		// Preserve backups and publish record so next boot reconciles the pair safely.
-		return errors.Join(primary, restoreErr)
+	if telemetryRenamed {
+		if restoreErr := restoreCopiedTelemetryBackup(
+			ctx, layout.livePath, layout.liveTelemetry, telemetryBackupPath,
+			stagedIdentity, publishPhaseTelemetryRenamed, sourceVersion,
+		); restoreErr != nil {
+			// Preserve backups and publish record so next boot reconciles the pair safely.
+			return errors.Join(primary, restoreErr)
+		}
 	}
 	return errors.Join(
 		primary,
-		removeFileIfPresent(backupPath),
-		removeFileIfPresent(telemetryBackupPath),
-		removeFileIfPresent(layout.telemetryPublishFile),
+		cleanupUncommittedRollbackArtifacts(layout.telemetryPublishFile, backupPath, telemetryBackupPath),
 	)
 }
 

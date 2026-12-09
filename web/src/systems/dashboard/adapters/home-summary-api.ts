@@ -18,7 +18,7 @@ import { DashboardApiError } from "./dashboard-api-errors";
 export interface HomeSummaryRequest {
   scope: HomeSummaryWorkspaceScope;
   endedSince: string;
-  tzOffsetMinutes: number;
+  tz?: string;
   profileScope: ProfileScopeParams;
 }
 
@@ -40,7 +40,7 @@ export async function getHomeLoopExecutionsSummary(
         ...request.scope,
         ended_since: request.endedSince,
         group_by: "day",
-        tz_offset_minutes: request.tzOffsetMinutes,
+        ...(request.tz ? { tz: request.tz } : {}),
         ...profileWireParams(request.profileScope),
       },
     },
@@ -66,7 +66,7 @@ export async function getHomeFinishedSessionsSummary(
         ...request.scope,
         ended_since: request.endedSince,
         group_by: "day",
-        tz_offset_minutes: request.tzOffsetMinutes,
+        ...(request.tz ? { tz: request.tz } : {}),
         ...profileWireParams(request.profileScope),
       },
     },

@@ -14,12 +14,12 @@ import (
 
 // FinishedSessionSummaryQuery scopes finished-session counts for overview reads.
 type FinishedSessionSummaryQuery struct {
-	ReadScope       actor.ReadScope
-	WorkspaceID     string
-	AllWorkspaces   bool
-	WorkspaceIDs    []string
-	EndedSince      time.Time
-	TZOffsetMinutes *int
+	ReadScope     actor.ReadScope
+	WorkspaceID   string
+	AllWorkspaces bool
+	WorkspaceIDs  []string
+	EndedSince    time.Time
+	TimeZone      string
 }
 
 // FinishedSessionDay aggregates finished normal sessions for one daemon-local date.
@@ -161,17 +161,12 @@ func (g *ObserveRepo) SummarizeFinishedSessions(
 	if query.EndedSince.IsZero() {
 		return FinishedSessionSummary{}, fmt.Errorf("store: finished session summary requires ended_since")
 	}
-	if query.TZOffsetMinutes != nil {
-		offset := *query.TZOffsetMinutes
-		if offset < execution.MinTZOffsetMinutes || offset > execution.MaxTZOffsetMinutes {
-			return FinishedSessionSummary{}, fmt.Errorf(
-				"%w: tz_offset_minutes must be between %d and %d",
-				execution.ErrValidation, execution.MinTZOffsetMinutes, execution.MaxTZOffsetMinutes,
-			)
-		}
+	loc, err := execution.ResolveSummaryTimeZone(query.TimeZone)
+	if err != nil {
+		return FinishedSessionSummary{}, err
 	}
 
-	return g.queryFinishedSessionSummary(ctx, query)
+	return g.queryFinishedSessionSummary(ctx, query, loc)
 }
 
 // CountEventsByHourWeekday returns hour-by-weekday session event counts inside the window.

@@ -299,6 +299,7 @@ export {
   useRequeueLoopNode,
   useResumeLoopNode,
 } from "./hooks/use-loop-node-actions";
+export { useConfirmedLoopExecution } from "./hooks/use-confirmed-loop-execution";
 export {
   useLoopExecutionDetail,
   useLoopExecutionResult,

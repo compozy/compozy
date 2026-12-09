@@ -9,21 +9,37 @@ import (
 	"github.com/compozy/compozy/internal/actor"
 )
 
-func normalizeBulkTargetNodeIDs(nodeIDs []NodeID) []NodeID {
-	if len(nodeIDs) == 0 {
-		return nil
+func normalizeBulkTargetNodeIDs(hasNodeIDs bool, nodeIDs []NodeID, limit int) ([]NodeID, error) {
+	if limit < 0 {
+		return nil, fmt.Errorf("%w: bulk quarantine limit must be non-negative", ErrValidation)
+	}
+	explicit := hasNodeIDs || len(nodeIDs) > 0
+	if !explicit {
+		return nil, nil
 	}
 	seen := make(map[NodeID]bool, len(nodeIDs))
 	out := make([]NodeID, 0, len(nodeIDs))
 	for _, raw := range nodeIDs {
 		trimmed := NodeID(strings.TrimSpace(string(raw)))
-		if trimmed == "" || seen[trimmed] {
+		if trimmed == "" {
+			return nil, fmt.Errorf("%w: node_ids must not contain empty values", ErrValidation)
+		}
+		if seen[trimmed] {
 			continue
 		}
 		seen[trimmed] = true
 		out = append(out, trimmed)
 	}
-	return out
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%w: explicit node_ids must not be empty", ErrValidation)
+	}
+	if limit > 0 && limit < len(out) {
+		return nil, fmt.Errorf(
+			"%w: limit (%d) cannot be smaller than distinct node_ids (%d)",
+			ErrValidation, limit, len(out),
+		)
+	}
+	return out, nil
 }
 
 func appendMissingTargetedBulkNodes(

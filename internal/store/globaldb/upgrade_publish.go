@@ -36,9 +36,10 @@ func classifyTelemetryUpgradeMode(sourceVersion int64, liveTelemetry string) (te
 	if errors.Is(err, os.ErrNotExist) {
 		if sourceVersion >= telemetryExportVersion {
 			return upgradeTelemetryLiveReadOnly, fmt.Errorf(
-				"globaldb: relocated telemetry database %q is missing at schema version %d",
+				"globaldb: relocated telemetry database is required (%q missing at schema version %d): %w",
 				liveTelemetry,
 				sourceVersion,
+				err,
 			)
 		}
 		return upgradeTelemetryStageFresh, nil
@@ -120,7 +121,7 @@ func foldAndVerifyStagedTelemetryCopy(
 	}
 	if err := readTelemetryDB.QueryRowContext(
 		ctx,
-		"SELECT identity FROM telemetry_identity WHERE singleton = 1",
+		telemetryIdentitySelectSQL,
 	).Scan(&stagedIdentity); err != nil {
 		return "", store.ClassifySQLiteUpgradeError(stagedTelemetry, upgradeStepVerify, err)
 	}

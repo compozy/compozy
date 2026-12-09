@@ -17,12 +17,17 @@ export function localDayKey(date: Date): string {
 }
 
 /**
- * Browser offset east of UTC in minutes (e.g. `-180` for UTC-3), passed as `tz_offset_minutes`
- * so the daemon buckets summary days on the exact same calendar boundary as the browser.
+ * Browser IANA timezone name (e.g. `"America/New_York"`), passed as `tz` so the daemon
+ * buckets each calendar day with its own DST offset rather than reusing today's offset
+ * across the entire 14-day window.
  */
-export function localTzOffsetMinutes(now: Date = new Date()): number {
-  const offset = -Math.trunc(now.getTimezoneOffset());
-  return offset === 0 ? 0 : offset;
+export function localTimeZone(): string | undefined {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone?.trim();
+    return zone && zone !== "Local" ? zone : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Milliseconds until just past the next local midnight, for rolling day-scoped queries. */

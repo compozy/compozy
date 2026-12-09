@@ -16,8 +16,6 @@ var _ looppkg.NodePauseStore = (*LoopRepo)(nil)
 
 const (
 	loopNextAttemptAtColumn = "next_attempt_at"
-	loopPendingSQLLiteral   = "'pending'"
-	sqlNullLiteral          = "NULL"
 )
 
 // PauseNode parks one authored node and fences every schedule it supersedes.
@@ -172,7 +170,7 @@ func (g *LoopRepo) resumeNodeWithExecutor(
 	if err := releaseNodePause(ctx, exec, mutation, control); err != nil {
 		return err
 	}
-	if err := restorePausedNodeCells(ctx, exec, mutation, control); err != nil {
+	if err := restorePausedNodeCells(ctx, exec, run, mutation, control); err != nil {
 		return err
 	}
 	if err := shiftLoopWallClockIfUnparked(
@@ -349,6 +347,7 @@ func releaseNodePause(
 func restorePausedNodeCells(
 	ctx context.Context,
 	exec globalSQLExecutor,
+	run looppkg.Run,
 	mutation looppkg.NodeResumeMutation,
 	control looppkg.NodeControl,
 ) error {
@@ -358,33 +357,7 @@ func restorePausedNodeCells(
 	); err != nil {
 		return err
 	}
-	statusExpression := "CASE WHEN next_attempt_at IS NOT NULL AND next_attempt_at > ? THEN 'retrying' ELSE 'pending' END"
-	attemptExpression := watchEventsPayloadAttemptKey
-	nextAttemptExpression := loopNextAttemptAtColumn
-	if mutation.Mode == looppkg.NodeResumeImmediate {
-		statusExpression = loopPendingSQLLiteral
-		nextAttemptExpression = sqlNullLiteral
-	}
-	if mutation.Mode == looppkg.NodeResumeResetAttempts {
-		statusExpression = loopPendingSQLLiteral
-		attemptExpression = "1"
-		nextAttemptExpression = sqlNullLiteral
-	}
-	args := make([]any, 0, 5)
-	if mutation.Mode == looppkg.NodeResumePlain {
-		args = append(args, mutation.RequestedAt.UTC(), mutation.RequestedAt.UTC())
-	}
-	args = append(args, mutation.RunID, mutation.RunID, mutation.NodeID)
-	_, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = `+statusExpression+`,
-		attempt = `+attemptExpression+`, next_attempt_at = `+nextAttemptExpression+`, execution_id = NULL,
-		output_ref = CASE WHEN `+statusExpression+` = 'pending' THEN NULL ELSE output_ref END,
-		epoch = epoch + 1 WHERE loop_run_id = ?
-		AND generation = (SELECT generation FROM loop_runs WHERE id = ?)
-		AND node_id = ? AND status = 'paused'`, args...)
-	if err != nil {
-		return fmt.Errorf("store: restore paused Loop node cells: %w", err)
-	}
-	return nil
+	return restorePausedNodeCellRows(ctx, exec, mutation.RunID, run.Generation, mutation, nil)
 }
 
 func nodePauseDuration(control looppkg.NodeControl, resumedAt time.Time) time.Duration {

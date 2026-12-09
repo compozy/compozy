@@ -9,16 +9,30 @@ import (
 	"slices"
 	"strings"
 	"time"
+	_ "time/tzdata"
 )
 
 const (
 	DefaultPageSize = 50
 	MaxPageSize     = 200
-
-	// MinTZOffsetMinutes and MaxTZOffsetMinutes bound explicit summary timezone offsets (UTC-14..UTC+14).
-	MinTZOffsetMinutes = -840
-	MaxTZOffsetMinutes = 840
 )
+
+// ResolveSummaryTimeZone parses an optional IANA timezone name for daily summary bucketing.
+// Empty resolves to time.Local; "Local" and unknown names return ErrValidation.
+func ResolveSummaryTimeZone(raw string) (*time.Location, error) {
+	tz := strings.TrimSpace(raw)
+	if tz == "" {
+		return time.Local, nil
+	}
+	if strings.EqualFold(tz, "local") {
+		return nil, fmt.Errorf("%w: invalid timezone %q", ErrValidation, tz)
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid timezone %q", ErrValidation, tz)
+	}
+	return loc, nil
+}
 
 // Position is the stable keyset-pagination coordinate ordered by (queued_at DESC, id DESC).
 type Position struct {
@@ -74,15 +88,9 @@ func (q SummaryQuery) Normalize() (SummaryQuery, error) {
 	if !q.EndedSince.IsZero() {
 		q.EndedSince = q.EndedSince.UTC()
 	}
-	if q.TZOffsetMinutes != nil {
-		offset := *q.TZOffsetMinutes
-		if offset < MinTZOffsetMinutes || offset > MaxTZOffsetMinutes {
-			return SummaryQuery{}, fmt.Errorf(
-				"%w: tz_offset_minutes must be between %d and %d",
-				ErrValidation, MinTZOffsetMinutes, MaxTZOffsetMinutes,
-			)
-		}
-		q.TZOffsetMinutes = new(offset)
+	q.TimeZone = strings.TrimSpace(q.TimeZone)
+	if _, err := ResolveSummaryTimeZone(q.TimeZone); err != nil {
+		return SummaryQuery{}, err
 	}
 	return q, nil
 }

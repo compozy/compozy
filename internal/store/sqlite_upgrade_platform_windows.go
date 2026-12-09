@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"golang.org/x/sys/windows"
 )
 
@@ -30,7 +31,7 @@ func sqliteUpgradeFreeBytes(path string) (uint64, error) {
 	return available, nil
 }
 
-func syncSQLiteUpgradeDirectory(string) error { return nil }
+func syncSQLiteUpgradeDirectory(path string) error { return fileutil.SyncDir(path) }
 
 func sqliteUpgradeLinkUnavailable(err error) bool {
 	return errors.Is(err, windows.ERROR_NOT_SAME_DEVICE) || errors.Is(err, windows.ERROR_NOT_SUPPORTED) ||
@@ -139,6 +140,32 @@ func renameSQLiteUpgradeFile(from, to string) (retErr error) {
 		uint32(bufferSize),
 	); err != nil {
 		return fmt.Errorf("store: POSIX rename %q over %q: %w", from, to, err)
+	}
+	return nil
+}
+
+// removeSQLiteUpgradeHeldFile marks an exclusively held file for POSIX unlink on Windows so
+// there is no unlocked window between releasing exclusion and deleting the file.
+func removeSQLiteUpgradeHeldFile(hold *os.File, path string) error {
+	if hold == nil {
+		return fmt.Errorf("store: exclusive hold required to remove %q on Windows", path)
+	}
+	flags := uint32(
+		windows.FILE_DISPOSITION_DELETE |
+			windows.FILE_DISPOSITION_POSIX_SEMANTICS |
+			windows.FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE,
+	)
+	var status windows.IO_STATUS_BLOCK
+	// #nosec G103 -- required to pass FILE_DISPOSITION_INFO_EX flags to NtSetInformationFile.
+	flagsPtr := (*byte)(unsafe.Pointer(&flags))
+	if err := windows.NtSetInformationFile(
+		windows.Handle(hold.Fd()),
+		&status,
+		flagsPtr,
+		uint32(unsafe.Sizeof(flags)),
+		windows.FileDispositionInformationEx,
+	); err != nil {
+		return fmt.Errorf("store: remove held upgrade file %q: %w", path, err)
 	}
 	return nil
 }

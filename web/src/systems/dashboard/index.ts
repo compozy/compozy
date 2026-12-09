@@ -15,11 +15,7 @@ export {
   homeWorkingNowLoopFilters,
   homeWorkingNowSessionFilters,
 } from "./lib/home-working-now-query";
-export {
-  homeOutcomesWindowStart,
-  homeTodayStart,
-  localTzOffsetMinutes,
-} from "./lib/home-summaries";
+export { homeOutcomesWindowStart, homeTodayStart, localTimeZone } from "./lib/home-summaries";
 export { homePrefsStore } from "./hooks/use-home-prefs-store";
 export {
   homeActivityOptions,

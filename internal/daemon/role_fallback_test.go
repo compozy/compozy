@@ -148,7 +148,7 @@ func TestInvokeRoleWithFallback(t *testing.T) {
 		}
 		want := []roleAttemptRoute{
 			{
-				AgentName:       compozyconfig.BuiltinCoordinatorAgentName,
+				AgentName:       "my-titler",
 				Provider:        "primary",
 				Model:           "m1",
 				ReasoningEffort: "low",
@@ -158,7 +158,7 @@ func TestInvokeRoleWithFallback(t *testing.T) {
 				},
 			},
 			{
-				AgentName:       compozyconfig.BuiltinCoordinatorAgentName,
+				AgentName:       "my-titler",
 				Provider:        "secondary",
 				Model:           "m2",
 				ReasoningEffort: "medium",
@@ -168,7 +168,7 @@ func TestInvokeRoleWithFallback(t *testing.T) {
 				},
 			},
 			{
-				AgentName:       compozyconfig.BuiltinCoordinatorAgentName,
+				AgentName:       "my-titler",
 				Provider:        "tertiary",
 				Model:           "m3",
 				ReasoningEffort: "high",

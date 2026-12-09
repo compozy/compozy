@@ -6415,21 +6415,21 @@ func TestDaemonNativeTools(t *testing.T) {
 			got[0].Provider != "codex" || got[0].Model != "gpt-5-mini" {
 			t.Fatalf("Roles.AutoTitle.FallbackChain = %#v, want structured fallback", got)
 		}
-		coordinatorEnabledResult, err := registry.Call(
+		autoTitleEnabledResult, err := registry.Call(
 			t.Context(),
 			toolspkg.Scope{Operator: true},
 			toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDConfigGet,
-				Input:  json.RawMessage(`{"path":"roles.coordinator.enabled"}`),
+				Input:  json.RawMessage(`{"path":"roles.auto_title.enabled"}`),
 			},
 		)
 		if err != nil {
-			t.Fatalf("Registry.Call(config_get coordinator enabled) error = %v", err)
+			t.Fatalf("Registry.Call(config_get auto_title enabled) error = %v", err)
 		}
 		requireNativeStructuredContains(
 			t,
-			coordinatorEnabledResult,
-			[]byte(`"path":"roles.coordinator.enabled"`),
+			autoTitleEnabledResult,
+			[]byte(`"path":"roles.auto_title.enabled"`),
 		)
 
 		goalResult, err := registry.Call(

@@ -256,6 +256,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
+			actor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.profileID}
 			fixture.service.goalPersistence = &interleaveGoalProjection{
 				loopGoalAPIPersistence: fixture.service.goalPersistence,
 				beforeRead:             2,
@@ -799,7 +800,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 
 		snapshot, err := fixture.db.GetLoopDefinitionSnapshot(
 			testutil.Context(t),
-			run.WorkspaceID, "", run.DefinitionDigest,
+			run.WorkspaceID, run.ProfileID, run.DefinitionDigest,
 		)
 		if err != nil {
 			t.Fatalf("GetLoopDefinitionSnapshot() error = %v", err)
@@ -835,7 +836,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		assertGoalCommandOutcome(t, decision, session.GoalOutcomeStarted, "")
 		run := fixture.mustRun(t, decision.Result.Snapshot.RunID)
 		definition, err := fixture.db.GetLoopDefinitionSnapshot(
-			testutil.Context(t), run.WorkspaceID, "", run.DefinitionDigest,
+			testutil.Context(t), run.WorkspaceID, run.ProfileID, run.DefinitionDigest,
 		)
 		if err != nil {
 			t.Fatalf("GetLoopDefinitionSnapshot() error = %v", err)
@@ -903,7 +904,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			}
 			assertGoalCommandOutcome(t, decision, want, "")
 			run := fixture.mustRun(t, decision.Result.Snapshot.RunID)
-			snapshot, err := fixture.db.GetLoopDefinitionSnapshot(ctx, run.WorkspaceID, "", run.DefinitionDigest)
+			snapshot, err := fixture.db.GetLoopDefinitionSnapshot(ctx, run.WorkspaceID, run.ProfileID, run.DefinitionDigest)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1244,7 +1245,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 
 			definition, err := fixture.db.GetLoopDefinitionSnapshot(
 				testutil.Context(t),
-				run.WorkspaceID, "", run.DefinitionDigest,
+				run.WorkspaceID, run.ProfileID, run.DefinitionDigest,
 			)
 			if err != nil {
 				t.Fatalf("GetLoopDefinitionSnapshot(%q) error = %v", result.childID, err)
@@ -1468,7 +1469,9 @@ func (f goalCommandHandlerFixture) assertPinnedGoalDefinition(
 	wantRuntimeModel string,
 ) {
 	t.Helper()
-	snapshot, err := f.db.GetLoopDefinitionSnapshot(testutil.Context(t), run.WorkspaceID, "", run.DefinitionDigest)
+	snapshot, err := f.db.GetLoopDefinitionSnapshot(
+		testutil.Context(t), run.WorkspaceID, run.ProfileID, run.DefinitionDigest,
+	)
 	if err != nil {
 		t.Fatalf("GetLoopDefinitionSnapshot() error = %v", err)
 	}

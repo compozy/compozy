@@ -195,4 +195,33 @@ func TestRedactClaimTokenJSON(t *testing.T) {
 			t.Fatalf("RedactClaimTokenJSON() = %s, want valid JSON", redacted)
 		}
 	})
+
+	t.Run("Should redact claim tokens hidden under shadowed duplicate JSON keys", func(t *testing.T) {
+		t.Parallel()
+
+		const secret = "compozy_claim_duplicate-key-secret"
+		dupValue := json.RawMessage(`{"a":"` + secret + `","a":"ok"}`)
+		redactedValue := RedactClaimTokenJSON(dupValue)
+		if strings.Contains(string(redactedValue), secret) || ContainsRawClaimToken(string(redactedValue)) {
+			t.Fatalf("RedactClaimTokenJSON(duplicate value) = %s, leaked raw token", redactedValue)
+		}
+		if !json.Valid(redactedValue) || string(redactedValue) != `{"a":"ok"}` {
+			t.Fatalf("RedactClaimTokenJSON(duplicate value) = %s, want {\"a\":\"ok\"}", redactedValue)
+		}
+
+		dupNestedField := json.RawMessage(`{"a":{"claim_token":"` + secret + `"},"a":"ok"}`)
+		if !HasRawClaimTokenField(dupNestedField) {
+			t.Fatal("HasRawClaimTokenField(shadowed nested claim_token) = false, want true")
+		}
+		redactedNested := RedactClaimTokenJSON(dupNestedField)
+		if strings.Contains(string(redactedNested), secret) || strings.Contains(string(redactedNested), "claim_token") {
+			t.Fatalf("RedactClaimTokenJSON(shadowed nested claim_token) = %s, leaked raw token", redactedNested)
+		}
+
+		dupEscapedKey := json.RawMessage(`{"\u0061":"` + secret + `","a":"ok"}`)
+		redactedEscaped := RedactClaimTokenJSON(dupEscapedKey)
+		if strings.Contains(string(redactedEscaped), secret) || ContainsRawClaimToken(string(redactedEscaped)) {
+			t.Fatalf("RedactClaimTokenJSON(escaped duplicate key) = %s, leaked raw token", redactedEscaped)
+		}
+	})
 }

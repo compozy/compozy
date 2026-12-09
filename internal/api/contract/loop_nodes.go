@@ -152,7 +152,7 @@ type LoopNodeAmendResponse struct {
 // LoopBulkNodeReasonRequest targets quarantined nodes of a Loop run matching Reason.
 type LoopBulkNodeReasonRequest struct {
 	Reason  string   `json:"reason"`
-	NodeIDs []string `json:"node_ids,omitempty"`
+	NodeIDs []string `json:"node_ids,omitzero"`
 	Note    string   `json:"note,omitempty"`
 	Limit   int      `json:"limit,omitzero"`
 }
@@ -160,7 +160,7 @@ type LoopBulkNodeReasonRequest struct {
 // LoopBulkNodeAmendRequest replaces watch/wait subscriptions on quarantined nodes matching Reason.
 type LoopBulkNodeAmendRequest struct {
 	Reason  string                   `json:"reason"`
-	NodeIDs []string                 `json:"node_ids,omitempty"`
+	NodeIDs []string                 `json:"node_ids,omitzero"`
 	Events  []LoopWatchEventOverride `json:"events"`
 	Note    string                   `json:"note,omitempty"`
 	Limit   int                      `json:"limit,omitzero"`

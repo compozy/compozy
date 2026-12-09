@@ -47,6 +47,7 @@ export interface LoopExecutionSheetViewProps {
   onRetryList?: () => void;
   detailPending?: boolean;
   detailError?: boolean;
+  detailUnconfirmed?: boolean;
   onRetryDetail?: () => void;
   hasMore?: boolean;
   isLoadingMore?: boolean;
@@ -72,18 +73,31 @@ export interface LoopExecutionSheetViewProps {
 function selectSheetExecution(
   executions: readonly LoopExecution[],
   selectedId: string | null,
-  total: number
+  total: number,
+  detailUnconfirmed: boolean
 ) {
   const supersededBy = buildSupersededByMap(executions);
-  const selected = selectedId
-    ? (executions.find(entry => entry.id === selectedId) ?? null)
-    : (executions[0] ?? null);
+  const selected = detailUnconfirmed
+    ? null
+    : selectedId
+      ? (executions.find(entry => entry.id === selectedId) ?? null)
+      : (executions[0] ?? null);
   const effectiveTotal = Math.max(total, executions.length);
   const several = effectiveTotal > 1;
   const displayStatus = selected
     ? executionDisplayStatus(selected.status, supersededBy.has(selected.id))
     : null;
   return { supersededBy, selected, effectiveTotal, several, displayStatus };
+}
+
+function shouldShowListError(
+  listError: boolean,
+  executionsCount: number,
+  detailPending: boolean,
+  detailError: boolean,
+  detailUnconfirmed: boolean
+): boolean {
+  return listError && executionsCount === 0 && !detailPending && !detailError && !detailUnconfirmed;
 }
 
 function ExecutionSheetBody({
@@ -100,6 +114,7 @@ function ExecutionSheetBody({
   onRetryList,
   detailPending,
   detailError,
+  detailUnconfirmed,
   onRetryDetail,
   hasMore,
   isLoadingMore,
@@ -129,6 +144,7 @@ function ExecutionSheetBody({
   listError: boolean;
   detailPending: boolean;
   detailError: boolean;
+  detailUnconfirmed: boolean;
   hasMore: boolean;
   isLoadingMore: boolean;
   sessionGone: boolean;
@@ -140,7 +156,9 @@ function ExecutionSheetBody({
       </SkeletonRegion>
     );
   }
-  if (listError && executions.length === 0 && !detailPending && !detailError) {
+  if (
+    shouldShowListError(listError, executions.length, detailPending, detailError, detailUnconfirmed)
+  ) {
     return (
       <div className="p-5">
         <Alert data-testid="loop-execution-list-error" variant="neutral">
@@ -161,6 +179,7 @@ function ExecutionSheetBody({
       <ExecutionDetailFallback
         detailError={detailError}
         detailPending={detailPending}
+        detailUnconfirmed={detailUnconfirmed}
         onRetryDetail={onRetryDetail}
       />
     );
@@ -258,6 +277,7 @@ export function LoopExecutionSheetView({
   onRetryList,
   detailPending = false,
   detailError = false,
+  detailUnconfirmed = false,
   onRetryDetail,
   hasMore = false,
   isLoadingMore = false,
@@ -269,7 +289,8 @@ export function LoopExecutionSheetView({
   const { supersededBy, selected, effectiveTotal, several, displayStatus } = selectSheetExecution(
     executions,
     selectedId,
-    total
+    total,
+    detailUnconfirmed
   );
   const count = !listPending && several ? ` · ${effectiveTotal} attempts` : "";
 
@@ -292,6 +313,7 @@ export function LoopExecutionSheetView({
         <ExecutionSheetBody
           detailError={detailError}
           detailPending={detailPending}
+          detailUnconfirmed={detailUnconfirmed}
           displayStatus={displayStatus}
           effectiveTotal={effectiveTotal}
           executions={executions}

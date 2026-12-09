@@ -253,8 +253,20 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		}
 		if _, err := seedDB.ExecContext(
 			globalMigrationTestContext(t),
-			`INSERT INTO token_stats(session_id, workspace_id, profile_id, agent_name, input_tokens, output_tokens, total_tokens, turn_count, cost_amount, cost_currency, cost_source, updated_at)
-			 VALUES ('sess-repair-1', '', 'prf_default', 'general', 10, 20, 30, 1, 0.5, 'USD', 'agent_reported', '2026-11-01T00:00:00Z')`,
+			`INSERT INTO sessions(
+				id, profile_id, name, agent_name, provider, workspace_id, scope,
+				session_type, state, created_at, updated_at
+			) VALUES (
+				'sess-repair-1', '00000000000000000000000000', 'Repair Session', 'general', 'claude',
+				'', 'user', 'user', 'stopped', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z'
+			);
+			INSERT INTO token_stats(
+				id, session_id, agent_name, input_tokens, output_tokens, total_tokens,
+				total_cost, cost_currency, cost_status, cost_source, turn_count, updated_at
+			) VALUES (
+				'ts-repair-1', 'sess-repair-1', 'general', 10, 20, 30,
+				0.5, 'USD', 'actual', 'agent_reported', 1, '2026-11-01T00:00:00Z'
+			)`,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -394,6 +406,9 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err := tel.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
+		if err := foldStagedTelemetryCopy(ctx, layout.liveTelemetry); err != nil {
+			t.Fatal(err)
+		}
 		if err := writeTelemetryPublishRecord(layout.telemetryPublishFile, telemetryPublishRecord{
 			Identity:          "telemetry-uncommitted",
 			LiveTelemetryPath: layout.liveTelemetry,
@@ -425,8 +440,8 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		ctx := globalMigrationTestContext(t)
 		if _, err := db.DB().ExecContext(
 			ctx,
-			`INSERT INTO user_scope_migrations(source_workspace_id, source_root, disposition, migrated_at)
-			 VALUES ('ws-legacy', '/tmp/home', 'merged', ?)`,
+			`INSERT INTO user_scope_migrations(source_workspace_id, source_root, disposition, profile_ids, sql_done_at)
+			 VALUES ('ws-legacy', '/tmp/home', 'migrate', '["00000000000000000000000000"]', ?)`,
 			store.FormatTimestamp(time.Now().UTC()),
 		); err != nil {
 			t.Fatal(err)
@@ -673,8 +688,10 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 			SourceVersion:       190,
 			TargetVersion:       236,
 			LiveCorePath:        layoutMissing.livePath,
+			CoreBackupPath:      filepath.Join(layoutMissing.backupsDir, "compozy-00190-missing.db"),
 			LiveTelemetryPath:   layoutMissing.liveTelemetry,
 			TelemetryBackupPath: filepath.Join(layoutMissing.backupsDir, "compozy-00190-missing.db.telemetry.db"),
+			Identity:            "staged-missing-backup-id",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -712,8 +729,10 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 			SourceVersion:       190,
 			TargetVersion:       236,
 			LiveCorePath:        layoutWAL.livePath,
+			CoreBackupPath:      filepath.Join(layoutWAL.backupsDir, "compozy-00190-20261209T000000Z.db"),
 			LiveTelemetryPath:   layoutWAL.liveTelemetry,
 			TelemetryBackupPath: telBackup,
+			Identity:            "staged-wal-test-id",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -726,6 +745,105 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		gotWAL, readErr := os.ReadFile(walPath)
 		if readErr != nil || string(gotWAL) != string(walBytes) {
 			t.Fatalf("non-empty telemetry WAL was modified or deleted: %q, %v", gotWAL, readErr)
+		}
+	})
+
+	t.Run("Should reject empty JSON telemetry-publish.json as corrupt and preserve journal", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
+		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.upgradeDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(layout.telemetryPublishFile, []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+		)
+		if !errors.Is(err, ErrCorruptUpgradePublishRecord) {
+			t.Fatalf("OpenGlobalDB(empty JSON publish record) error = %v, want ErrCorruptUpgradePublishRecord", err)
+		}
+		if _, statErr := os.Stat(layout.telemetryPublishFile); statErr != nil {
+			t.Fatalf("empty JSON telemetry-publish.json was unexpectedly deleted: %v", statErr)
+		}
+	})
+
+	t.Run("Should guard immediate 1A rollback against non-empty telemetry WAL and preserve artifacts", func(
+		t *testing.T,
+	) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00190_freeze_telemetry_export.sql")
+		ctx := globalMigrationTestContext(t)
+		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.upgradeDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.backupsDir); err != nil {
+			t.Fatal(err)
+		}
+		coreSource, err := store.OpenSQLiteUpgradeSource(ctx, layout.livePath, defaultUpgradeSourceBusyTimeout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = coreSource.Close() }()
+		if err := coreSource.Copy(ctx, layout.copyPath); err != nil {
+			t.Fatal(err)
+		}
+		tel, err := telemetrydb.Open(ctx, layout.stagedTelemetry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tel.DB().ExecContext(
+			ctx,
+			"INSERT INTO telemetry_identity(singleton, identity) VALUES (1, 'staged-1a-guard')",
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := tel.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := foldStagedTelemetryCopy(ctx, layout.stagedTelemetry); err != nil {
+			t.Fatal(err)
+		}
+		backupPath := filepath.Join(layout.backupsDir, "compozy-00189-20261209T010000Z.db")
+		walBytes := []byte("active-1a-wal")
+		hooks := defaultUpgradePublishHooks()
+		hooks.rename = func(from, to string) error {
+			if to == layout.livePath {
+				// Simulate an external writer creating a non-empty WAL on the newly published telemetry.
+				if err := os.WriteFile(layout.liveTelemetry+"-wal", walBytes, 0o600); err != nil {
+					return err
+				}
+				return errors.New("injected 1A core rename failure")
+			}
+			return store.RenameSQLiteUpgradeFile(from, to)
+		}
+		err = publishUpgradeCopiesWithHooks(
+			ctx, coreSource, nil, layout, backupPath,
+			upgradeTelemetryStageFresh, 189, 236, "staged-1a-guard", hooks,
+		)
+		if err == nil || !strings.Contains(err.Error(), "injected 1A core rename failure") {
+			t.Fatalf("publishFreshTelemetryUpgrade() error = %v, want injected failure", err)
+		}
+		gotWAL, readErr := os.ReadFile(layout.liveTelemetry + "-wal")
+		if readErr != nil || string(gotWAL) != string(walBytes) {
+			t.Fatalf("immediate 1A rollback modified or deleted non-empty WAL: %q, %v", gotWAL, readErr)
+		}
+		if _, statErr := os.Stat(layout.liveTelemetry); statErr != nil {
+			t.Fatalf("immediate 1A rollback deleted live telemetry despite non-empty WAL: %v", statErr)
+		}
+		if _, statErr := os.Stat(layout.telemetryPublishFile); statErr != nil {
+			t.Fatalf("immediate 1A rollback deleted journal despite guarded rollback refusal: %v", statErr)
+		}
+		if _, statErr := os.Stat(backupPath); statErr != nil {
+			t.Fatalf("immediate 1A rollback deleted backup despite guarded rollback refusal: %v", statErr)
 		}
 	})
 }

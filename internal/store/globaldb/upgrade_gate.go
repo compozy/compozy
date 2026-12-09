@@ -205,7 +205,7 @@ func runCopyThenSwapUpgrade(
 	failPreCommit := func(step string, err error) error {
 		classified := store.ClassifySQLiteUpgradeError(layout.livePath, step, err)
 		keep := []string{layout.statusFile}
-		if _, statErr := os.Lstat(layout.telemetryPublishFile); statErr == nil {
+		if _, statErr := os.Lstat(layout.telemetryPublishFile); !errors.Is(statErr, os.ErrNotExist) {
 			keep = append(keep, layout.telemetryPublishFile)
 		}
 		if cleanErr := cleanUpgradeWorkingFiles(layout.upgradeDir, keep...); cleanErr != nil {

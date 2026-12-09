@@ -5,28 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
-const (
-	minSummaryTZOffsetMinutes = -840
-	maxSummaryTZOffsetMinutes = 840
-)
-
 // FinishedSessionSummaryQuery scopes a daily finished-session summary query.
 type FinishedSessionSummaryQuery struct {
-	ReadScope       store.ReadScope
-	WorkspaceID     string
-	AllWorkspaces   bool
-	WorkspaceIDs    []string
-	EndedSince      time.Time
-	TZOffsetMinutes *int
+	ReadScope     store.ReadScope
+	WorkspaceID   string
+	AllWorkspaces bool
+	WorkspaceIDs  []string
+	EndedSince    time.Time
+	TimeZone      string
 }
 
 // FinishedSessionSummarizer returns per-day finished normal session counts.
@@ -37,7 +32,7 @@ type FinishedSessionSummarizer interface {
 	) (contract.FinishedSessionsSummaryResponse, error)
 }
 
-// SummarizeFinishedSessions aggregates finished normal sessions per requested-offset or daemon-local day.
+// SummarizeFinishedSessions aggregates finished normal sessions per requested IANA timezone or daemon-local day.
 func (h *BaseHandlers) SummarizeFinishedSessions(c *gin.Context) {
 	if h.FinishedSessions == nil {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: finished session summary is unavailable"))
@@ -75,7 +70,7 @@ func (h *BaseHandlers) parseFinishedSessionSummaryQuery(
 	if err != nil {
 		return FinishedSessionSummaryQuery{}, err
 	}
-	tzOffsetMinutes, err := parseOptionalTZOffsetMinutes(c)
+	timeZone, err := parseOptionalSummaryTimeZone(c)
 	if err != nil {
 		return FinishedSessionSummaryQuery{}, err
 	}
@@ -93,11 +88,11 @@ func (h *BaseHandlers) parseFinishedSessionSummaryQuery(
 		return FinishedSessionSummaryQuery{}, err
 	}
 	query := FinishedSessionSummaryQuery{
-		ReadScope:       scope,
-		AllWorkspaces:   all || len(ids) > 1,
-		WorkspaceIDs:    ids,
-		EndedSince:      endedSince,
-		TZOffsetMinutes: tzOffsetMinutes,
+		ReadScope:     scope,
+		AllWorkspaces: all || len(ids) > 1,
+		WorkspaceIDs:  ids,
+		EndedSince:    endedSince,
+		TimeZone:      timeZone,
 	}
 	if !all && len(ids) == 1 {
 		query.AllWorkspaces = false
@@ -107,33 +102,25 @@ func (h *BaseHandlers) parseFinishedSessionSummaryQuery(
 	return query, nil
 }
 
-func parseOptionalTZOffsetMinutes(c *gin.Context) (*int, error) {
+func parseOptionalSummaryTimeZone(c *gin.Context) (string, error) {
 	if c == nil || c.Request == nil || c.Request.URL == nil {
-		return nil, nil
+		return "", nil
 	}
-	values := c.Request.URL.Query()["tz_offset_minutes"]
+	values := c.Request.URL.Query()["tz"]
 	if len(values) == 0 {
-		return nil, nil
+		return "", nil
 	}
 	if len(values) > 1 {
-		return nil, errors.New("api: tz_offset_minutes must be specified at most once")
+		return "", fmt.Errorf("%w: tz must be specified at most once", execution.ErrValidation)
 	}
 	raw := strings.TrimSpace(values[0])
 	if raw == "" {
-		return nil, nil
+		return "", nil
 	}
-	parsed, err := strconv.Atoi(raw)
-	if err != nil {
-		return nil, fmt.Errorf("api: tz_offset_minutes must be an integer: %w", err)
+	if _, err := execution.ResolveSummaryTimeZone(raw); err != nil {
+		return "", err
 	}
-	if parsed < minSummaryTZOffsetMinutes || parsed > maxSummaryTZOffsetMinutes {
-		return nil, fmt.Errorf(
-			"api: tz_offset_minutes must be between %d and %d",
-			minSummaryTZOffsetMinutes,
-			maxSummaryTZOffsetMinutes,
-		)
-	}
-	return new(parsed), nil
+	return raw, nil
 }
 
 func parseRequiredFinishedSince(raw string) (time.Time, error) {

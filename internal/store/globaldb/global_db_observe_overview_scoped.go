@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -177,6 +178,7 @@ func (g *ObserveRepo) queryLoopExecutionOutcomeDays(
 func (g *ObserveRepo) queryFinishedSessionSummary(
 	ctx context.Context,
 	query FinishedSessionSummaryQuery,
+	loc *time.Location,
 ) (summary FinishedSessionSummary, err error) {
 	readScope := store.ReadScope{
 		ProfileID:   query.ReadScope.ProfileID,
@@ -201,33 +203,51 @@ func (g *ObserveRepo) queryFinishedSessionSummary(
 	if len(where) > 0 {
 		extra = " AND " + strings.Join(where, " AND ")
 	}
-	dayModifier := sqliteSummaryDayModifier(query.TZOffsetMinutes)
 	// #nosec G202 -- predicates are fixed templates or '?' placeholders with bound args.
-	statement := `SELECT CAST(date(sessions.updated_at, ?) AS TEXT), COUNT(1)
+	statement := `SELECT CAST(sessions.updated_at AS TEXT)
 		FROM sessions
 		WHERE sessions.state = 'stopped'
 			AND sessions.updated_at >= ?
 			AND sessions.session_type <> 'triage'
 			AND LOWER(TRIM(COALESCE(sessions.spawn_role, ''))) NOT IN ('auto-title', 'verification')
 			AND NOT (` + sessionCatalogVerdictOnlyExpression + `)` + extra + `
-		GROUP BY date(sessions.updated_at, ?) ORDER BY 1`
-	queryArgs := make([]any, 0, len(args)+3)
-	queryArgs = append(queryArgs, dayModifier, store.FormatTimestamp(query.EndedSince))
+		ORDER BY sessions.updated_at ASC`
+	queryArgs := make([]any, 0, len(args)+1)
+	queryArgs = append(queryArgs, store.FormatTimestamp(query.EndedSince))
 	queryArgs = append(queryArgs, args...)
-	queryArgs = append(queryArgs, dayModifier)
 	rows, err := g.readDB.QueryContext(ctx, statement, queryArgs...)
 	if err != nil {
 		return FinishedSessionSummary{}, fmt.Errorf("store: query finished sessions by day: %w", err)
 	}
 	defer func() { err = joinRowsCloseError(rows, err, "finished sessions by day") }()
+	counts := make(map[string]int64)
 	for rows.Next() {
-		var day FinishedSessionDay
-		if scanErr := rows.Scan(&day.Date, &day.Finished); scanErr != nil {
-			return FinishedSessionSummary{}, fmt.Errorf("store: scan finished sessions by day: %w", scanErr)
+		var updatedAtRaw string
+		if scanErr := rows.Scan(&updatedAtRaw); scanErr != nil {
+			return FinishedSessionSummary{}, fmt.Errorf("store: scan finished session timestamp: %w", scanErr)
 		}
-		summary.Days = append(summary.Days, day)
+		updatedAt, parseErr := parseSummaryTimestamp(updatedAtRaw)
+		if parseErr != nil {
+			return FinishedSessionSummary{}, fmt.Errorf("store: parse finished session updated_at: %w", parseErr)
+		}
+		counts[updatedAt.In(loc).Format("2006-01-02")]++
 	}
-	return summary, rows.Err()
+	if err := rows.Err(); err != nil {
+		return FinishedSessionSummary{}, err
+	}
+	if len(counts) == 0 {
+		return FinishedSessionSummary{}, nil
+	}
+	keys := make([]string, 0, len(counts))
+	for dateKey := range counts {
+		keys = append(keys, dateKey)
+	}
+	slices.Sort(keys)
+	summary.Days = make([]FinishedSessionDay, 0, len(keys))
+	for _, dateKey := range keys {
+		summary.Days = append(summary.Days, FinishedSessionDay{Date: dateKey, Finished: counts[dateKey]})
+	}
+	return summary, nil
 }
 
 func (g *ObserveRepo) queryEventHourWeekdays(

@@ -208,6 +208,13 @@ func TestBootRecoversOrphanedLoopExecutionsOnBoot(t *testing.T) {
 		); err != nil {
 			t.Fatalf("insert loop_executions(%q) error = %v", item.id, err)
 		}
+		if _, err := seedDB.DB().ExecContext(ctx, `INSERT INTO loop_generation_outputs (
+			loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch
+		) VALUES (?, 1, ?, ?, 'running', ?, 1, 0)`,
+			string(run.ID), item.nodeID, item.itemIndex, item.id,
+		); err != nil {
+			t.Fatalf("insert loop_generation_outputs(%q) error = %v", item.id, err)
+		}
 	}
 
 	if err := seedDB.Close(ctx); err != nil {

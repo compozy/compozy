@@ -65,6 +65,12 @@ func RenameSQLiteUpgradeFile(from, to string) error {
 	return renameSQLiteUpgradeFile(from, to)
 }
 
+// RemoveSQLiteUpgradeHeldFile deletes path while keeping write exclusion intact (on Windows,
+// via POSIX disposition on hold; on Unix, while the caller retains the SQLite EXCLUSIVE lock).
+func RemoveSQLiteUpgradeHeldFile(hold *os.File, path string) error {
+	return removeSQLiteUpgradeHeldFile(hold, path)
+}
+
 // ClassifySQLiteUpgradeError returns err directly when already classified, or wraps it into a
 // typed SQLiteUpgradeError mapping ENOSPC to disk space and SQLite busy/sharing errors to in-use.
 func ClassifySQLiteUpgradeError(path, step string, err error) *SQLiteUpgradeError {
@@ -312,7 +318,7 @@ func RequireSQLiteUpgradeSidecarsAbsent(path string, allowEmpty bool) error {
 // SyncSQLiteUpgradeFile durably flushes path using F_FULLFSYNC on Darwin and fsync elsewhere.
 func SyncSQLiteUpgradeFile(path string) error { return syncSQLiteUpgradeFile(path) }
 
-// SyncSQLiteUpgradeDirectory durably flushes directory entries on Unix platforms.
+// SyncSQLiteUpgradeDirectory durably flushes directory entries on Unix and Windows platforms.
 func SyncSQLiteUpgradeDirectory(path string) error { return syncSQLiteUpgradeDirectory(path) }
 
 // BackupSQLiteUpgradeFile creates a private hard-linked or byte-copied backup and syncs it.

@@ -90,7 +90,7 @@ func (h *BaseHandlers) ReadLoopExecutionResult(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
-// SummarizeLoopExecutions aggregates terminal Loop executions per requested-offset or daemon-local day.
+// SummarizeLoopExecutions aggregates terminal Loop executions per requested IANA timezone or daemon-local day.
 func (h *BaseHandlers) SummarizeLoopExecutions(c *gin.Context) {
 	reader, ok := h.requireLoopExecutionReader(c)
 	if !ok {
@@ -109,14 +109,14 @@ func (h *BaseHandlers) SummarizeLoopExecutions(c *gin.Context) {
 		h.respondLoopExecutionError(c, err)
 		return
 	}
-	tzOffsetMinutes, err := parseOptionalTZOffsetMinutes(c)
+	timeZone, err := parseOptionalSummaryTimeZone(c)
 	if err != nil {
-		h.respondLoopExecutionError(c, fmt.Errorf("%w: %v", execution.ErrValidation, err))
+		h.respondLoopExecutionError(c, err)
 		return
 	}
 	response, err := reader.SummarizeLoopExecutions(
 		c.Request.Context(),
-		execution.SummaryQuery{Scope: scope, EndedSince: endedSince, TZOffsetMinutes: tzOffsetMinutes},
+		execution.SummaryQuery{Scope: scope, EndedSince: endedSince, TimeZone: timeZone},
 	)
 	if err != nil {
 		h.respondLoopExecutionError(c, err)

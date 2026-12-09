@@ -450,4 +450,182 @@ describe("LoopExecutionSheet cell isolation and explicit executionId precedence"
     expect(mockUseLoopExecutionResult).toHaveBeenCalledWith("ws_1", "run_1", null, false, false);
     expect(screen.queryByTestId("loop-execution-heading")).not.toBeInTheDocument();
   });
+
+  it.each([
+    [
+      "missing item_index",
+      makeExecution({ id: "exec_hist_item", node_id: "review", item_index: null, generation: 1 }),
+    ],
+    [
+      "missing generation",
+      makeExecution({ id: "exec_hist_gen", node_id: "review", item_index: 0, generation: null }),
+    ],
+    [
+      "coordinator missing all cell coordinates",
+      makeExecution({
+        id: "exec_coord",
+        kind: "coordinator",
+        node_id: null,
+        item_index: null,
+        generation: null,
+      }),
+    ],
+  ])(
+    "Should block result reading and Save to file with an unconfirmed notice when an off-page execution has %s",
+    (_label, historicalDetail) => {
+      mockUseLoopExecutions.mockReturnValue({
+        executions: [],
+        total: 1,
+        hasMore: false,
+        isLoading: false,
+        isError: false,
+        isLoadingMore: false,
+        loadMore: vi.fn(),
+        retry: vi.fn(),
+      });
+      mockUseLoopExecutionDetail.mockReturnValue({
+        detail: historicalDetail,
+        isLoading: false,
+        isError: false,
+        retry: vi.fn(),
+      });
+
+      render(
+        <LoopExecutionSheet
+          nowMs={NOW_MS}
+          onOpenChange={vi.fn()}
+          runId="run_1"
+          target={{
+            nodeId: "review",
+            itemIndex: 0,
+            generation: 1,
+            executionId: historicalDetail.id,
+            attempt: 1,
+          }}
+          workspaceId="ws_1"
+        />
+      );
+
+      expect(mockUseLoopExecutionResult).toHaveBeenCalledWith("ws_1", "run_1", null, false, false);
+      expect(screen.queryByTestId("loop-execution-heading")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("loop-execution-save-result")).not.toBeInTheDocument();
+      expect(screen.getByTestId("loop-execution-unconfirmed")).toHaveTextContent(
+        "Couldn't confirm this attempt for this step"
+      );
+    }
+  );
+
+  it("Should block result reading and show an unconfirmed notice when the list only contains historical rows without cell coordinates", () => {
+    const historicalRow = makeExecution({
+      id: "exec_hist_list",
+      node_id: "review",
+      item_index: null,
+      generation: null,
+      has_result: true,
+    });
+
+    mockUseLoopExecutions.mockReturnValue({
+      executions: [historicalRow],
+      total: 1,
+      hasMore: false,
+      isLoading: false,
+      isError: false,
+      isLoadingMore: false,
+      loadMore: vi.fn(),
+      retry: vi.fn(),
+    });
+    mockUseLoopExecutionDetail.mockReturnValue({
+      detail: null,
+      isLoading: false,
+      isError: false,
+      retry: vi.fn(),
+    });
+
+    render(
+      <LoopExecutionSheet
+        nowMs={NOW_MS}
+        onOpenChange={vi.fn()}
+        runId="run_1"
+        target={{ nodeId: "review", itemIndex: 0, generation: 1 }}
+        workspaceId="ws_1"
+      />
+    );
+
+    expect(mockUseLoopExecutionResult).toHaveBeenCalledWith("ws_1", "run_1", null, false, false);
+    expect(screen.queryByTestId("loop-execution-heading")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("loop-execution-save-result")).not.toBeInTheDocument();
+    expect(screen.getByTestId("loop-execution-unconfirmed")).toBeInTheDocument();
+  });
+
+  it("Should keep an explicitly requested unconfirmed execution blocked while letting the operator switch to a confirmed attempt", () => {
+    const confirmedAttempt = makeExecution({
+      id: "exec_cell_0_a2",
+      node_id: "review",
+      item_index: 0,
+      generation: 1,
+      attempt: 2,
+      has_result: true,
+    });
+    const unconfirmedDetail = makeExecution({
+      id: "exec_hist_a1",
+      node_id: "review",
+      item_index: null,
+      generation: 1,
+      attempt: 1,
+      has_result: true,
+    });
+
+    mockUseLoopExecutions.mockReturnValue({
+      executions: [confirmedAttempt],
+      total: 2,
+      hasMore: true,
+      isLoading: false,
+      isError: false,
+      isLoadingMore: false,
+      loadMore: vi.fn(),
+      retry: vi.fn(),
+    });
+    mockUseLoopExecutionDetail.mockReturnValue({
+      detail: unconfirmedDetail,
+      isLoading: false,
+      isError: false,
+      retry: vi.fn(),
+    });
+
+    render(
+      <LoopExecutionSheet
+        nowMs={NOW_MS}
+        onOpenChange={vi.fn()}
+        runId="run_1"
+        target={{
+          nodeId: "review",
+          itemIndex: 0,
+          generation: 1,
+          executionId: "exec_hist_a1",
+          attempt: 1,
+        }}
+        workspaceId="ws_1"
+      />
+    );
+
+    expect(mockUseLoopExecutionResult).toHaveBeenLastCalledWith(
+      "ws_1",
+      "run_1",
+      null,
+      false,
+      false
+    );
+    expect(screen.getByTestId("loop-execution-unconfirmed")).toBeInTheDocument();
+    expect(screen.queryByTestId("loop-execution-save-result")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("loop-execution-row-exec_cell_0_a2"));
+    expect(mockUseLoopExecutionResult).toHaveBeenLastCalledWith(
+      "ws_1",
+      "run_1",
+      "exec_cell_0_a2",
+      true,
+      true
+    );
+    expect(screen.getByTestId("loop-execution-heading")).toHaveTextContent("Attempt 2");
+  });
 });

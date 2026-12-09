@@ -84,6 +84,18 @@ func (s *SQLiteUpgradeSource) Path() string {
 	return s.path
 }
 
+// QuerySingleString runs a read query on the held exclusive source connection.
+func (s *SQLiteUpgradeSource) QuerySingleString(ctx context.Context, query string, args ...any) (string, error) {
+	if s == nil || s.IsClosed() {
+		return "", errors.New("store: upgrade source is closed")
+	}
+	var value string
+	if err := s.conn.QueryRowContext(ctx, query, args...).Scan(&value); err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
 func (s *SQLiteUpgradeSource) lock(ctx context.Context) error {
 	var mode string
 	if err := s.conn.QueryRowContext(ctx, "PRAGMA locking_mode = EXCLUSIVE").Scan(&mode); err != nil {

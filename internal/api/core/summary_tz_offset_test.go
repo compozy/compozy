@@ -1,77 +1,83 @@
 package core
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/gin-gonic/gin"
 )
 
-func TestParseOptionalTZOffsetMinutes(t *testing.T) {
+func TestParseOptionalSummaryTimeZone(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should return nil when tz_offset_minutes is omitted or blank", func(t *testing.T) {
+	t.Run("Should return empty when tz is omitted or blank", func(t *testing.T) {
 		t.Parallel()
 		targets := []string{
 			"/api/loop-executions/summary",
-			"/api/loop-executions/summary?tz_offset_minutes=",
+			"/api/loop-executions/summary?tz=",
+			"/api/loop-executions/summary?tz=%20%20",
 		}
 		for _, target := range targets {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
-			got, err := parseOptionalTZOffsetMinutes(c)
+			got, err := parseOptionalSummaryTimeZone(c)
 			if err != nil {
-				t.Fatalf("parseOptionalTZOffsetMinutes(%q) error = %v", target, err)
+				t.Fatalf("parseOptionalSummaryTimeZone(%q) error = %v", target, err)
 			}
-			if got != nil {
-				t.Fatalf("parseOptionalTZOffsetMinutes(%q) = %d, want nil", target, *got)
+			if got != "" {
+				t.Fatalf("parseOptionalSummaryTimeZone(%q) = %q, want empty", target, got)
 			}
 		}
 	})
 
-	t.Run("Should parse valid negative zero and positive minute offsets", func(t *testing.T) {
+	t.Run("Should accept valid IANA time zone names", func(t *testing.T) {
 		t.Parallel()
 		cases := []struct {
 			raw  string
-			want int
+			want string
 		}{
-			{raw: "-840", want: -840},
-			{raw: "-180", want: -180},
-			{raw: "0", want: 0},
-			{raw: "330", want: 330},
-			{raw: "840", want: 840},
+			{raw: "UTC", want: "UTC"},
+			{raw: "America/New_York", want: "America/New_York"},
+			{raw: " America/Sao_Paulo ", want: "America/Sao_Paulo"},
+			{raw: "Asia/Kolkata", want: "Asia/Kolkata"},
+			{raw: "Pacific/Auckland", want: "Pacific/Auckland"},
 		}
 		for _, tc := range cases {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequestWithContext(
 				t.Context(),
 				http.MethodGet,
-				"/api/summary?tz_offset_minutes="+tc.raw,
+				"/api/summary?tz="+url.QueryEscape(tc.raw),
 				http.NoBody,
 			)
-			got, err := parseOptionalTZOffsetMinutes(c)
+			got, err := parseOptionalSummaryTimeZone(c)
 			if err != nil {
-				t.Fatalf("parseOptionalTZOffsetMinutes(%q) error = %v", tc.raw, err)
+				t.Fatalf("parseOptionalSummaryTimeZone(%q) error = %v", tc.raw, err)
 			}
-			if got == nil || *got != tc.want {
-				t.Fatalf("parseOptionalTZOffsetMinutes(%q) = %v, want %d", tc.raw, got, tc.want)
+			if got != tc.want {
+				t.Fatalf("parseOptionalSummaryTimeZone(%q) = %q, want %q", tc.raw, got, tc.want)
 			}
 		}
 	})
 
-	t.Run("Should reject out-of-range non-integer or repeated offsets", func(t *testing.T) {
+	t.Run("Should reject Local invalid IANA names and repeated tz params", func(t *testing.T) {
 		t.Parallel()
 		for _, target := range []string{
-			"/api/summary?tz_offset_minutes=-841",
-			"/api/summary?tz_offset_minutes=841",
-			"/api/summary?tz_offset_minutes=abc",
-			"/api/summary?tz_offset_minutes=-180&tz_offset_minutes=0",
+			"/api/summary?tz=Local",
+			"/api/summary?tz=local",
+			"/api/summary?tz=Mars/Olympus",
+			"/api/summary?tz=-180",
+			"/api/summary?tz=UTC&tz=America/New_York",
 		} {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
-			if got, err := parseOptionalTZOffsetMinutes(c); err == nil {
-				t.Fatalf("parseOptionalTZOffsetMinutes(%q) = %v, want error", target, got)
+			got, err := parseOptionalSummaryTimeZone(c)
+			if !errors.Is(err, execution.ErrValidation) {
+				t.Fatalf("parseOptionalSummaryTimeZone(%q) = (%q, %v), want ErrValidation", target, got, err)
 			}
 		}
 	})

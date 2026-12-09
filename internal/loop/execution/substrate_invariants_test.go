@@ -147,6 +147,13 @@ func TestSubstrateInvariantsWatchingCapLateResultAndGoalLiveness(t *testing.T) {
 		p1 := reserveInvariantWorker(
 			ctx, t, svc, store.DefaultProfileID, "ws-cap", "lr-proj-p1", "exec-proj-p1", "n1", 1, now,
 		)
+		if _, err := db.DB().ExecContext(ctx, `
+			INSERT INTO loop_generation_outputs (
+				loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch
+			) VALUES ('lr-proj-p1', 1, 'n1', 0, 'enqueued', 'exec-proj-p1', 1, 1)`,
+		); err != nil {
+			t.Fatalf("seed project profile 1 cell output: %v", err)
+		}
 		p2 := reserveInvariantWorker(
 			ctx, t, svc, secondProfile, "ws-cap", "lr-proj-p2", "exec-proj-p2", "n1", 1, now,
 		)

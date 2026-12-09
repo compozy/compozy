@@ -6,8 +6,8 @@ import (
 )
 
 const (
-	executionResultCacheMaxEntries       = 512
-	executionResultCacheMaxRedactedBytes = 32 << 20
+	executionResultCacheMaxEntries = 512
+	executionResultCacheMaxBytes   = 32 << 20
 )
 
 type executionResultCacheKey struct {
@@ -20,10 +20,11 @@ type executionResultCacheKey struct {
 }
 
 type preparedExecutionResult struct {
-	empty         bool
-	corrupt       bool
-	totalBytes    int64
-	redactedBytes []byte
+	empty       bool
+	corrupt     bool
+	wasRedacted bool
+	totalBytes  int64
+	publicBytes []byte
 }
 
 type executionResultCacheEntry struct {
@@ -31,21 +32,22 @@ type executionResultCacheEntry struct {
 	value preparedExecutionResult
 }
 
-// executionResultCache memoizes one-time validation and structural claim-token redaction for
-// immutable execution results so multi-page downloads slice in O(page size) per page.
+// executionResultCache memoizes one-time validation, structural claim-token redaction, and
+// sanitized public bytes for immutable execution results so multi-page downloads slice in
+// O(page size) per page without re-materializing SQLite BLOBs.
 type executionResultCache struct {
-	mu            sync.Mutex
-	maxEntries    int
-	maxBytes      int64
-	redactedBytes int64
-	order         *list.List
-	items         map[executionResultCacheKey]*list.Element
+	mu          sync.Mutex
+	maxEntries  int
+	maxBytes    int64
+	cachedBytes int64
+	order       *list.List
+	items       map[executionResultCacheKey]*list.Element
 }
 
 func newExecutionResultCache() *executionResultCache {
 	return &executionResultCache{
 		maxEntries: executionResultCacheMaxEntries,
-		maxBytes:   executionResultCacheMaxRedactedBytes,
+		maxBytes:   executionResultCacheMaxBytes,
 		order:      list.New(),
 		items:      make(map[executionResultCacheKey]*list.Element),
 	}
@@ -73,17 +75,22 @@ func (c *executionResultCache) put(key executionResultCacheKey, value preparedEx
 	if c == nil {
 		return
 	}
-	entryBytes := int64(len(value.redactedBytes))
+	entryBytes := int64(len(value.publicBytes))
 	if entryBytes > c.maxBytes {
-		return
+		if value.wasRedacted {
+			return
+		}
+		// Clean oversized payload: memoize validation metadata only and fall back to direct slicing.
+		value.publicBytes = nil
+		entryBytes = 0
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if elem, exists := c.items[key]; exists {
 		if prev, ok := elem.Value.(*executionResultCacheEntry); ok {
-			c.redactedBytes -= int64(len(prev.value.redactedBytes))
+			c.cachedBytes -= int64(len(prev.value.publicBytes))
 			prev.value = value
-			c.redactedBytes += entryBytes
+			c.cachedBytes += entryBytes
 		}
 		c.order.MoveToFront(elem)
 		c.evictLocked()
@@ -91,12 +98,12 @@ func (c *executionResultCache) put(key executionResultCacheKey, value preparedEx
 	}
 	elem := c.order.PushFront(&executionResultCacheEntry{key: key, value: value})
 	c.items[key] = elem
-	c.redactedBytes += entryBytes
+	c.cachedBytes += entryBytes
 	c.evictLocked()
 }
 
 func (c *executionResultCache) evictLocked() {
-	for c.order.Len() > c.maxEntries || c.redactedBytes > c.maxBytes {
+	for c.order.Len() > c.maxEntries || c.cachedBytes > c.maxBytes {
 		tail := c.order.Back()
 		if tail == nil {
 			break
@@ -104,7 +111,7 @@ func (c *executionResultCache) evictLocked() {
 		c.order.Remove(tail)
 		if entry, ok := tail.Value.(*executionResultCacheEntry); ok {
 			delete(c.items, entry.key)
-			c.redactedBytes -= int64(len(entry.value.redactedBytes))
+			c.cachedBytes -= int64(len(entry.value.publicBytes))
 		}
 	}
 }

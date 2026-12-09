@@ -95,6 +95,7 @@ type LoopExecutionRepo struct {
 	loops              *LoopRepo
 	resultCache        *executionResultCache
 	resultPrepareCount atomic.Int64
+	resultStorageReads atomic.Int64
 }
 
 type SchedulerRepo struct{ *repoBase }

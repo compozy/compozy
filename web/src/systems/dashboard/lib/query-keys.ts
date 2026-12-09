@@ -52,28 +52,28 @@ export const dashboardKeys = {
     scope: HomeSummaryWorkspaceScope,
     endedSince: string,
     profileScope: ProfileScopeParams,
-    tzOffsetMinutes: number
+    tz?: string
   ) =>
     [
       ...dashboardKeys.summariesRoot(),
       "loop-executions",
       summaryScopeKey(scope),
       endedSince,
-      tzOffsetMinutes,
+      normalizeText(tz),
       profileLensKey(profileScope),
     ] as const,
   finishedSessionsSummary: (
     scope: HomeSummaryWorkspaceScope,
     endedSince: string,
     profileScope: ProfileScopeParams,
-    tzOffsetMinutes: number
+    tz?: string
   ) =>
     [
       ...dashboardKeys.summariesRoot(),
       "finished-sessions",
       summaryScopeKey(scope),
       endedSince,
-      tzOffsetMinutes,
+      normalizeText(tz),
       profileLensKey(profileScope),
     ] as const,
 

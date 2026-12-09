@@ -453,7 +453,7 @@ func queryUpgradeFixtureSchemaVersion(t *testing.T, db *sql.DB) int64 {
 	var version int64
 	if err := db.QueryRowContext(
 		globalMigrationTestContext(t),
-		"SELECT MAX(version_id) FROM goose_db_version WHERE is_applied = 1",
+		"SELECT MAX(version_id) FROM "+globalMigrationVersionTable+" WHERE is_applied = 1",
 	).Scan(&version); err != nil {
 		t.Fatalf("read fixture schema version: %v", err)
 	}

@@ -638,6 +638,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				actor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.run.ProfileID}
 				executor, err := goalpkg.NewExecutor(goalpkg.Dependencies{
 					Store:  boundary,
 					Binder: fixture.runtime,
@@ -1168,6 +1169,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
+		actor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.run.ProfileID}
 		if err := aggregate.CancelRun(
 			ctx, fixture.run.WorkspaceID, fixture.run.ID, "operator cancel", actor,
 		); err != nil {
@@ -1344,6 +1346,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
+		actor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.run.ProfileID}
 		if err := aggregate.CancelRun(
 			testutil.Context(t),
 			fixture.run.WorkspaceID,
@@ -1491,6 +1494,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DeriveHumanContext(pause) error = %v", err)
 		}
+		pauseActor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.run.ProfileID}
 		if err := aggregate.Pause(
 			testutil.Context(t), fixture.run.WorkspaceID, fixture.run.ID, pauseActor,
 		); err != nil {
@@ -1531,6 +1535,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DeriveHumanContext(resume) error = %v", err)
 		}
+		resumeActor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.run.ProfileID}
 		if err := aggregate.Resume(
 			testutil.Context(t), fixture.run.WorkspaceID, fixture.run.ID, resumeActor,
 		); err != nil {
@@ -1657,6 +1662,11 @@ func newLoopGoalCoordinatorRuntimeFixture(
 			t.Errorf("Daemon.Shutdown() error = %v", err)
 		}
 	})
+	if daemonInstance.runtimeWorkers.loopMaintenance != nil {
+		if err := daemonInstance.runtimeWorkers.loopMaintenance.Shutdown(testutil.Context(t)); err != nil {
+			t.Fatalf("loopMaintenance.Shutdown() error = %v", err)
+		}
+	}
 
 	goalStore, ok := daemonInstance.registry.(loopGoalProductionStore)
 	if !ok {
@@ -1707,6 +1717,7 @@ func newLoopGoalCoordinatorRuntimeFixture(
 	resolved := compileManagedGoalDefinition(t, loopName, resolvedWorkspace.Agents[0].Name, handleLabel)
 	run := looppkg.Run{
 		ID:          looppkg.RunID("looprun-goal-coordinator-" + suffix),
+		ProfileID:   store.DefaultProfileID,
 		WorkspaceID: looppkg.WorkspaceID(resolvedWorkspace.ID),
 		LoopName:    loopName, Status: looppkg.StatusRunning,
 		ReattemptStrategy: looppkg.ReattemptFailedOnly, CreatedAt: now,
@@ -2141,6 +2152,11 @@ func newLoopGoalManagedRuntimeFixture(
 			t.Errorf("Daemon.Shutdown() error = %v", err)
 		}
 	})
+	if daemonInstance.runtimeWorkers.loopMaintenance != nil {
+		if err := daemonInstance.runtimeWorkers.loopMaintenance.Shutdown(testutil.Context(t)); err != nil {
+			t.Fatalf("loopMaintenance.Shutdown() error = %v", err)
+		}
+	}
 
 	goalStore, ok := daemonInstance.registry.(loopGoalProductionStore)
 	if !ok {
@@ -2184,6 +2200,7 @@ func newLoopGoalManagedRuntimeFixture(
 
 	run := looppkg.Run{
 		ID:          looppkg.RunID("looprun-goal-managed-" + suffix),
+		ProfileID:   store.DefaultProfileID,
 		WorkspaceID: looppkg.WorkspaceID(resolvedWorkspace.ID),
 		LoopName:    "goal-managed", Status: looppkg.StatusRunning,
 		ReattemptStrategy: looppkg.ReattemptFailedOnly, CreatedAt: now, StartedAt: now,
@@ -2218,6 +2235,10 @@ func newLoopGoalManagedRuntimeFixture(
 	if _, err := connection.DB().ExecContext(testutil.Context(t),
 		"UPDATE loop_runs SET generation = 1 WHERE id = ?", string(run.ID)); err != nil {
 		t.Fatalf("seed active Goal generation: %v", err)
+	}
+	if _, err := connection.DB().ExecContext(testutil.Context(t),
+		"DELETE FROM loop_executions WHERE loop_run_id = ? AND kind = 'coordinator'", string(run.ID)); err != nil {
+		t.Fatalf("clear initial Goal coordinator execution: %v", err)
 	}
 
 	taskRunID := "taskrun-goal-managed-" + suffix

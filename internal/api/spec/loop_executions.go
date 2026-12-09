@@ -78,7 +78,7 @@ func loopExecutionOperations() []OperationSpec {
 			loopExecutionBreadthParams(),
 			dateTimeQueryParam("ended_since", "Include executions ended at or after this time"),
 			enumQueryParam("group_by", "Group counts by day", []string{"day"}),
-			summaryTZOffsetQueryParam(),
+			summaryTimeZoneQueryParam(),
 		)...),
 		[]ResponseSpec{
 			ok(contract.LoopExecutionSummaryResponse{}),
@@ -105,7 +105,7 @@ func summarizeFinishedSessionsOperationSpec() OperationSpec {
 			loopExecutionBreadthParams(),
 			dateTimeQueryParam("ended_since", "Include sessions ended at or after this time"),
 			enumQueryParam("group_by", "Group counts by day", []string{"day"}),
-			summaryTZOffsetQueryParam(),
+			summaryTimeZoneQueryParam(),
 		)...),
 		Responses: []ResponseSpec{
 			ok(contract.FinishedSessionsSummaryResponse{}),
@@ -117,14 +117,12 @@ func summarizeFinishedSessionsOperationSpec() OperationSpec {
 	}
 }
 
-func summaryTZOffsetQueryParam() ParameterSpec {
-	param := intQueryParam(
-		"tz_offset_minutes",
-		"Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time",
+func summaryTimeZoneQueryParam() ParameterSpec {
+	return queryParam(
+		"tz",
+		"Client IANA time zone name (for example, America/New_York); defaults to daemon local time",
+		false,
 	)
-	param.Minimum = new(float64(-840))
-	param.Maximum = new(float64(840))
-	return param
 }
 
 func loopExecutionQueryParams() []ParameterSpec {

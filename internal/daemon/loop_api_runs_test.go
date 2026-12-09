@@ -713,7 +713,9 @@ func TestDaemonLoopAPIServiceAnnotationsRequireDefinition(t *testing.T) {
 		if !errors.Is(err, looppkg.ErrDefinitionNotFound) {
 			t.Fatalf("PutLoopAnnotations(missing definition) error = %v, want ErrDefinitionNotFound", err)
 		}
-		annotations, listErr := db.ListLoopUIAnnotations(t.Context(), "ws-missing", "", "missing-loop")
+		annotations, listErr := db.ListLoopUIAnnotations(
+			t.Context(), "ws-missing", storepkg.DefaultProfileID, "missing-loop",
+		)
 		if listErr != nil {
 			t.Fatalf("ListLoopUIAnnotations(after rejected write) error = %v", listErr)
 		}
@@ -957,6 +959,7 @@ func TestDaemonLoopAPIServiceApproveLoopRun(t *testing.T) {
 func loopApprovalRun(starterSession string) *looppkg.Run {
 	return &looppkg.Run{
 		ID:          looppkg.RunID("run-1"),
+		ProfileID:   storepkg.DefaultProfileID,
 		WorkspaceID: looppkg.WorkspaceID("ws-1"),
 		Status:      looppkg.StatusNeedsApproval,
 		StartedBy: actor.Identity{
@@ -977,6 +980,7 @@ func mustLoopApprovalActor(t *testing.T, sessionID string) actor.Context {
 	if err != nil {
 		t.Fatalf("DeriveAgentSessionActorContextForOrigin() error = %v", err)
 	}
+	caller.ReadScope = actor.ReadScope{ProfileID: storepkg.DefaultProfileID}
 	return caller
 }
 

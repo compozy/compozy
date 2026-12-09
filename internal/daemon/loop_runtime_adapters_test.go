@@ -256,11 +256,15 @@ func TestLoopActionSessionBinderShouldApplyPolicyGate(t *testing.T) {
 				createCall.ProvenanceParentSessionID,
 			)
 		}
-		if !slices.Equal(createCall.AllowedToolsOverride, allowedTools) {
+		wantAllowed := []string{
+			string(toolspkg.ToolIDLoopRun),
+			string(toolspkg.ToolIDLoopStatus),
+		}
+		if !slices.Equal(createCall.AllowedToolsOverride, wantAllowed) {
 			t.Fatalf(
 				"CreateOpts.AllowedToolsOverride = %#v, want %#v",
 				createCall.AllowedToolsOverride,
-				allowedTools,
+				wantAllowed,
 			)
 		}
 		wantDenied := loopActionTerminalTools()

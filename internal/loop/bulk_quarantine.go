@@ -151,6 +151,7 @@ type BulkNodeReasonInput struct {
 	WorkspaceID      WorkspaceID
 	AllWorkspaces    bool
 	RunID            RunID
+	HasNodeIDs       bool
 	NodeIDs          []NodeID
 	QuarantineReason string
 	Reason           string
@@ -164,6 +165,7 @@ type BulkWatchAmendInput struct {
 	WorkspaceID      WorkspaceID
 	AllWorkspaces    bool
 	RunID            RunID
+	HasNodeIDs       bool
 	NodeIDs          []NodeID
 	QuarantineReason string
 	Events           []WatchEventOverride

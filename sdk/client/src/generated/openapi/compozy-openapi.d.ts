@@ -36529,8 +36529,8 @@ export interface operations {
         ended_since?: string;
         /** @description Group counts by day */
         group_by?: "day";
-        /** @description Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time */
-        tz_offset_minutes?: number;
+        /** @description Client IANA time zone name (for example, America/New_York); defaults to daemon local time */
+        tz?: string;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -42287,8 +42287,8 @@ export interface operations {
         ended_since?: string;
         /** @description Group counts by day */
         group_by?: "day";
-        /** @description Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time */
-        tz_offset_minutes?: number;
+        /** @description Client IANA time zone name (for example, America/New_York); defaults to daemon local time */
+        tz?: string;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

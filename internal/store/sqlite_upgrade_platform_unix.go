@@ -56,3 +56,10 @@ func checkSQLiteUpgradePrivateLiveFile(path string) error {
 func acquireSQLiteUpgradeExclusiveHold(string) (*os.File, error) { return nil, nil }
 
 func renameSQLiteUpgradeFile(from, to string) error { return os.Rename(from, to) }
+
+func removeSQLiteUpgradeHeldFile(_ *os.File, path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}

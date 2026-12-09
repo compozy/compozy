@@ -29,7 +29,7 @@ import {
   homeOutcomesWindowStart,
   homeTodayStart,
   localDayKey,
-  localTzOffsetMinutes,
+  localTimeZone,
   msUntilNextLocalMidnight,
   projectFinishedToday,
   projectLoopExecutionOutcomes,
@@ -50,14 +50,19 @@ describe("home-summaries projections", () => {
     expect(msUntilNextLocalMidnight(new Date(2026, 6, 23, 23, 59, 0, 0))).toBe(60_050);
   });
 
-  it("Should convert browser timezone offset to minutes east of UTC and forward tz_offset_minutes on both summary endpoints", async () => {
-    const saoPaulo = { getTimezoneOffset: () => 180 } as Date;
-    const kolkata = { getTimezoneOffset: () => -330 } as Date;
-    const utc = { getTimezoneOffset: () => 0 } as Date;
-
-    expect(localTzOffsetMinutes(saoPaulo)).toBe(-180);
-    expect(localTzOffsetMinutes(kolkata)).toBe(330);
-    expect(Object.is(localTzOffsetMinutes(utc), 0)).toBe(true);
+  it("Should resolve the browser IANA timezone and forward tz on both summary endpoints", async () => {
+    const resolvedOptionsSpy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValueOnce({ timeZone: "America/New_York" } as Intl.ResolvedDateTimeFormatOptions)
+      .mockReturnValueOnce({ timeZone: "   " } as Intl.ResolvedDateTimeFormatOptions)
+      .mockReturnValueOnce({ timeZone: "Local" } as Intl.ResolvedDateTimeFormatOptions);
+    try {
+      expect(localTimeZone()).toBe("America/New_York");
+      expect(localTimeZone()).toBeUndefined();
+      expect(localTimeZone()).toBeUndefined();
+    } finally {
+      resolvedOptionsSpy.mockRestore();
+    }
 
     const seenUrls: string[] = [];
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
@@ -73,24 +78,37 @@ describe("home-summaries projections", () => {
       await getHomeLoopExecutionsSummary({
         scope: { all_workspaces: true },
         endedSince: "2026-11-25T03:00:00.000Z",
-        tzOffsetMinutes: -180,
+        tz: "America/New_York",
         profileScope: { profile: "default" },
       });
       await getHomeFinishedSessionsSummary({
         scope: { all_workspaces: true },
         endedSince: "2026-12-08T03:00:00.000Z",
-        tzOffsetMinutes: -180,
+        tz: "America/New_York",
+        profileScope: { profile: "default" },
+      });
+      await getHomeLoopExecutionsSummary({
+        scope: { all_workspaces: true },
+        endedSince: "2026-11-25T03:00:00.000Z",
         profileScope: { profile: "default" },
       });
     } finally {
       fetchSpy.mockRestore();
     }
 
-    expect(seenUrls).toHaveLength(2);
-    expect(seenUrls[0]).toContain("/api/loop-executions/summary?");
-    expect(seenUrls[0]).toContain("tz_offset_minutes=-180");
-    expect(seenUrls[1]).toContain("/api/sessions/finished-summary?");
-    expect(seenUrls[1]).toContain("tz_offset_minutes=-180");
+    expect(seenUrls).toHaveLength(3);
+    const loopSummaryUrl = new URL(seenUrls[0] ?? "", "http://localhost");
+    expect(loopSummaryUrl.pathname).toBe("/api/loop-executions/summary");
+    expect(loopSummaryUrl.searchParams.get("tz")).toBe("America/New_York");
+    expect(loopSummaryUrl.searchParams.has("tz_offset_minutes")).toBe(false);
+
+    const sessionsSummaryUrl = new URL(seenUrls[1] ?? "", "http://localhost");
+    expect(sessionsSummaryUrl.pathname).toBe("/api/sessions/finished-summary");
+    expect(sessionsSummaryUrl.searchParams.get("tz")).toBe("America/New_York");
+    expect(sessionsSummaryUrl.searchParams.has("tz_offset_minutes")).toBe(false);
+
+    const defaultTzUrl = new URL(seenUrls[2] ?? "", "http://localhost");
+    expect(defaultTzUrl.searchParams.has("tz")).toBe(false);
   });
 
   it("Should zero-fill 14 local days and calculate success percentage excluding replaced retries", () => {

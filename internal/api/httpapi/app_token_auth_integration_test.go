@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/apptoken"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -242,7 +243,16 @@ func TestAppTokenGatewayUpgradeIntegration(t *testing.T) {
 			if err := prior.Close(); err != nil {
 				t.Fatal(err)
 			}
-			database, err := globaldb.OpenGlobalDB(ctx, path)
+			homeDir := filepath.Dir(path)
+			upgradePaths, err := compozyconfig.ResolveHomePathsFrom(homeDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			database, err := globaldb.OpenGlobalDB(
+				ctx,
+				path,
+				globaldb.WithDaemonUpgradeAuthority(upgradePaths),
+			)
 			if err != nil {
 				t.Fatal(err)
 			}

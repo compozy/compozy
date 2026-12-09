@@ -106,31 +106,54 @@ func TestDaemonE2ELoopRunReadCLIJourneys(t *testing.T) {
 		approvalRunID := assertGoldenLoopRunTranscript(t, started, loopReadApprovalLoopName)
 		waitForLoopRosterNodeState(t, ctx, harness, approvalRunID, "prepare", looppkg.NodeStateRunning)
 
-		taskList, stderr, err := harness.CLI.Run(
+		executionsText, stderr, err := harness.CLI.Run(
 			ctx,
-			"task",
-			"list",
+			"loop",
+			"executions",
+			"--run-id",
+			approvalRunID,
 			"--workspace",
 			workspace,
 		)
 		if err != nil {
-			t.Fatalf("calm task list error = %v stderr=%s", err, stderr)
+			t.Fatalf("loop executions error = %v stderr=%s", err, stderr)
 		}
-		assertCalmTaskListTranscript(t, taskList, approvalRunID)
-		calmJSON, stderr, err := harness.CLI.Run(
+		assertLoopExecutionsTranscript(t, executionsText)
+		executionsJSON, stderr, err := harness.CLI.Run(
 			ctx,
-			"task",
-			"list",
+			"loop",
+			"executions",
+			"--run-id",
+			approvalRunID,
 			"--workspace",
 			workspace,
 			"-o",
 			"json",
 		)
 		if err != nil {
-			t.Fatalf("structured calm task list error = %v stderr=%s", err, stderr)
+			t.Fatalf("structured loop executions error = %v stderr=%s", err, stderr)
 		}
-		if strings.Contains(calmJSON, approvalRunID) {
-			t.Fatalf("calm task list exposed Loop records: %s", taskList)
+		var executionList struct {
+			Executions []struct {
+				ID        string  `json:"id"`
+				LoopRunID string  `json:"loop_run_id"`
+				Kind      string  `json:"kind"`
+				NodeID    *string `json:"node_id"`
+				Status    string  `json:"status"`
+			} `json:"executions"`
+		}
+		if err := json.Unmarshal([]byte(executionsJSON), &executionList); err != nil {
+			t.Fatalf("json.Unmarshal(loop executions) error = %v; body=%s", err, executionsJSON)
+		}
+		foundPrepare := false
+		for _, item := range executionList.Executions {
+			if item.LoopRunID == approvalRunID && item.NodeID != nil && *item.NodeID == "prepare" {
+				foundPrepare = true
+				break
+			}
+		}
+		if !foundPrepare {
+			t.Fatalf("loop executions json = %s, want running prepare execution for %s", executionsJSON, approvalRunID)
 		}
 
 		healthyTranscript, stderr, err := harness.CLI.Run(
@@ -1370,16 +1393,16 @@ func assertGoldenLoopRunTranscript(t testing.TB, raw string, loopName string) st
 	return runID
 }
 
-func assertCalmTaskListTranscript(t testing.TB, raw string, runID string) {
+func assertLoopExecutionsTranscript(t testing.TB, raw string) {
 	t.Helper()
 	lines := strings.Split(strings.TrimSpace(raw), "\n")
-	if len(lines) < 4 || lines[0] != "Tasks" || lines[2] == "" ||
-		!strings.Contains(lines[2], "ID") || !strings.Contains(lines[2], "STATUS") ||
-		!strings.Contains(lines[2], "TITLE") {
-		t.Fatalf("calm task list transcript = %q, want Tasks table with ID STATUS TITLE", raw)
+	if len(lines) < 4 || lines[0] != "Loop executions" || lines[2] == "" ||
+		!strings.Contains(lines[2], "EXECUTION") || !strings.Contains(lines[2], "KIND") ||
+		!strings.Contains(lines[2], "NODE") || !strings.Contains(lines[2], "STATUS") {
+		t.Fatalf("loop executions transcript = %q, want Loop executions table", raw)
 	}
-	if strings.Contains(raw, runID) || !strings.Contains(raw, "(empty)") {
-		t.Fatalf("calm task list transcript = %q, want no Loop execution rows", raw)
+	if !strings.Contains(raw, "prepare") || !strings.Contains(raw, "Showing ") {
+		t.Fatalf("loop executions transcript = %q, want prepare execution row and page summary", raw)
 	}
 }
 

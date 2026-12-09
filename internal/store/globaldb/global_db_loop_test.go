@@ -2080,8 +2080,9 @@ func TestGlobalDBLoopNodeInventoryShouldPaginateAndIsolateStateTruth(t *testing.
 		t.Fatalf("insert retrying inventory attempt error = %v", err)
 	}
 
+	defaultScope := actor.ReadScope{ProfileID: storepkg.DefaultProfileID}
 	first, err := globalDB.ListNodeInventory(ctx, looppkg.NodeInventoryQuery{
-		WorkspaceID: "ws-inventory", State: looppkg.NodeInventoryWaiting, Limit: 2,
+		ReadScope: defaultScope, WorkspaceID: "ws-inventory", State: looppkg.NodeInventoryWaiting, Limit: 2,
 	})
 	if err != nil {
 		t.Fatalf("ListNodeInventory(first page) error = %v", err)
@@ -2098,7 +2099,7 @@ func TestGlobalDBLoopNodeInventoryShouldPaginateAndIsolateStateTruth(t *testing.
 		}
 	}
 	second, err := globalDB.ListNodeInventory(ctx, looppkg.NodeInventoryQuery{
-		WorkspaceID: "ws-inventory", State: looppkg.NodeInventoryWaiting,
+		ReadScope: defaultScope, WorkspaceID: "ws-inventory", State: looppkg.NodeInventoryWaiting,
 		Cursor: first.NextCursor, Limit: 2,
 	})
 	if err != nil {
@@ -2110,8 +2111,14 @@ func TestGlobalDBLoopNodeInventoryShouldPaginateAndIsolateStateTruth(t *testing.
 	}
 
 	for name, query := range map[string]looppkg.NodeInventoryQuery{
-		"loop": {WorkspaceID: "ws-inventory", State: looppkg.NodeInventoryWaiting, LoopName: "alpha"},
-		"run":  {WorkspaceID: "ws-inventory", State: looppkg.NodeInventoryWaiting, RunID: runB.ID},
+		"loop": {
+			ReadScope: defaultScope, WorkspaceID: "ws-inventory",
+			State: looppkg.NodeInventoryWaiting, LoopName: "alpha",
+		},
+		"run": {
+			ReadScope: defaultScope, WorkspaceID: "ws-inventory",
+			State: looppkg.NodeInventoryWaiting, RunID: runB.ID,
+		},
 	} {
 		page, queryErr := globalDB.ListNodeInventory(ctx, query)
 		if queryErr != nil {
@@ -2126,7 +2133,7 @@ func TestGlobalDBLoopNodeInventoryShouldPaginateAndIsolateStateTruth(t *testing.
 		}
 	}
 	foreignPage, err := globalDB.ListNodeInventory(ctx, looppkg.NodeInventoryQuery{
-		WorkspaceID: foreign.WorkspaceID, State: looppkg.NodeInventoryWaiting,
+		ReadScope: defaultScope, WorkspaceID: foreign.WorkspaceID, State: looppkg.NodeInventoryWaiting,
 	})
 	if err != nil {
 		t.Fatalf("ListNodeInventory(foreign workspace) error = %v", err)
@@ -2135,7 +2142,7 @@ func TestGlobalDBLoopNodeInventoryShouldPaginateAndIsolateStateTruth(t *testing.
 		t.Fatalf("foreign inventory node ids = %v", got)
 	}
 	_, err = globalDB.ListNodeInventory(ctx, looppkg.NodeInventoryQuery{
-		WorkspaceID: foreign.WorkspaceID, State: looppkg.NodeInventoryWaiting,
+		ReadScope: defaultScope, WorkspaceID: foreign.WorkspaceID, State: looppkg.NodeInventoryWaiting,
 		Cursor: first.NextCursor,
 	})
 	if !errors.Is(err, looppkg.ErrValidation) {
@@ -2155,7 +2162,7 @@ func TestGlobalDBLoopNodeInventoryShouldPaginateAndIsolateStateTruth(t *testing.
 		},
 	} {
 		page, queryErr := globalDB.ListNodeInventory(ctx, looppkg.NodeInventoryQuery{
-			WorkspaceID: runA.WorkspaceID, State: state,
+			ReadScope: defaultScope, WorkspaceID: runA.WorkspaceID, State: state,
 		})
 		if queryErr != nil {
 			t.Fatalf("ListNodeInventory(%s) error = %v", state, queryErr)
@@ -2165,7 +2172,7 @@ func TestGlobalDBLoopNodeInventoryShouldPaginateAndIsolateStateTruth(t *testing.
 		}
 	}
 	empty, err := globalDB.ListNodeInventory(ctx, looppkg.NodeInventoryQuery{
-		WorkspaceID: "ws-empty", State: looppkg.NodeInventoryWaiting,
+		ReadScope: defaultScope, WorkspaceID: "ws-empty", State: looppkg.NodeInventoryWaiting,
 	})
 	if err != nil || len(empty.Items) != 0 || empty.NextCursor != "" {
 		t.Fatalf("empty inventory = %#v, error = %v", empty, err)
@@ -6027,6 +6034,106 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep pre-claim queued worker claimable across PauseNode and ResumeNode", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, time.August, 4, 9, 49, 45, 0, time.UTC)
+		run, err := globalDB.CreateLoopRunForStart(
+			ctx, testLoopRun("looprun-preclaim-pause-resume", now, looppkg.StatusRunning), dsl.ConcurrencyAllow,
+		)
+		if err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		completeInitialCoordinatorForParkedFixture(t, globalDB, run, now)
+		nodeID := "finish"
+		gen := int64(1)
+		lane0 := int64(0)
+		lane1 := int64(1)
+		worker0ID := looppkg.NodeCellAttemptRunID(run.ID, 1, nodeID, 0, 1)
+		worker1ID := looppkg.NodeCellAttemptRunID(run.ID, 1, nodeID, 1, 1)
+		seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+			ID: worker0ID, ProfileID: storepkg.DefaultProfileID, WorkspaceID: string(run.WorkspaceID),
+			LoopRunID: string(run.ID), Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeID, ItemIndex: &lane0, Attempt: 1, CellEpoch: 1,
+			Status:   execution.StatusQueued,
+			Metadata: json.RawMessage(`{"generation":1,"node_id":"finish","item_index":0,"attempt":1,"epoch":1}`),
+			QueuedAt: now,
+		})
+		seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+			ID: worker1ID, ProfileID: storepkg.DefaultProfileID, WorkspaceID: string(run.WorkspaceID),
+			LoopRunID: string(run.ID), Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeID, ItemIndex: &lane1, Attempt: 1, CellEpoch: 1,
+			Status:   execution.StatusQueued,
+			Metadata: json.RawMessage(`{"generation":1,"node_id":"finish","item_index":1,"attempt":1,"epoch":1}`),
+			QueuedAt: now,
+		})
+		if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_generation_outputs (
+			loop_run_id, generation, node_id, item_index, status, execution_id, attempt, first_scheduled_at, epoch
+		) VALUES (?, 1, 'finish', 0, 'enqueued', ?, 1, ?, 1),
+			(?, 1, 'finish', 1, 'enqueued', ?, 1, ?, 1)`,
+			run.ID, worker0ID, now, run.ID, worker1ID, now); err != nil {
+			t.Fatalf("insert pre-claim outputs: %v", err)
+		}
+
+		// Lane-level PauseNode -> ResumeNode before first claim reconciles epoch and keeps worker1 claimable.
+		actorCtx := operatorActorContextForTest("operator:preclaim-pause-resume")
+		item1 := 1
+		if _, err := globalDB.PauseNode(ctx, looppkg.NodePauseMutation{
+			WorkspaceID: run.WorkspaceID, RunID: run.ID, NodeID: "finish", ItemIndex: &item1,
+			Mode: looppkg.NodePauseDrain, Reason: "pause before claim", Actor: actorCtx,
+			RequestedAt: now.Add(time.Minute),
+		}); err != nil {
+			t.Fatalf("PauseNode(lane 1 before claim) error = %v", err)
+		}
+		resumedLane, err := globalDB.ResumeNode(ctx, looppkg.NodeResumeMutation{
+			WorkspaceID: run.WorkspaceID, RunID: run.ID, NodeID: "finish", ItemIndex: &item1,
+			Mode: looppkg.NodeResumeImmediate, Actor: actorCtx, RequestedAt: now.Add(2 * time.Minute),
+		})
+		if err != nil {
+			t.Fatalf("ResumeNode(lane 1 before claim) error = %v", err)
+		}
+		if len(resumedLane.Workers) != 1 || resumedLane.Workers[0].ID != worker1ID ||
+			resumedLane.Workers[0].CellEpoch != 3 {
+			t.Fatalf("ResumeNode(lane 1 before claim).Workers = %+v, want [%s at epoch 3]",
+				resumedLane.Workers, worker1ID)
+		}
+		claimLane, claimedLane := claimExactLoopExecutionForTest(
+			ctx, t, globalDB, run, worker1ID, now.Add(3*time.Minute),
+		)
+		if claimLane.Lease.ExecutionID != worker1ID || claimedLane.CellEpoch != 3 {
+			t.Fatalf("claimed resumed lane worker = %+v, want %s at epoch 3", claimedLane, worker1ID)
+		}
+
+		// Whole-node PauseNode -> ResumeNode before first claim reconciles lane 0 and keeps worker0 claimable.
+		if _, err := globalDB.PauseNode(ctx, looppkg.NodePauseMutation{
+			WorkspaceID: run.WorkspaceID, RunID: run.ID, NodeID: "finish",
+			Mode: looppkg.NodePauseDrain, Reason: "whole-node pause before claim", Actor: actorCtx,
+			RequestedAt: now.Add(4 * time.Minute),
+		}); err != nil {
+			t.Fatalf("PauseNode(whole node before claim) error = %v", err)
+		}
+		resumedNode, err := globalDB.ResumeNode(ctx, looppkg.NodeResumeMutation{
+			WorkspaceID: run.WorkspaceID, RunID: run.ID, NodeID: "finish",
+			Mode: looppkg.NodeResumePlain, Actor: actorCtx, RequestedAt: now.Add(5 * time.Minute),
+		})
+		if err != nil {
+			t.Fatalf("ResumeNode(whole node before claim) error = %v", err)
+		}
+		if len(resumedNode.Workers) != 1 || resumedNode.Workers[0].ID != worker0ID ||
+			resumedNode.Workers[0].CellEpoch != 3 {
+			t.Fatalf("ResumeNode(whole node before claim).Workers = %+v, want [%s at epoch 3]",
+				resumedNode.Workers, worker0ID)
+		}
+		claimNode, claimedNode := claimExactLoopExecutionForTest(
+			ctx, t, globalDB, run, worker0ID, now.Add(6*time.Minute),
+		)
+		if claimNode.Lease.ExecutionID != worker0ID || claimedNode.CellEpoch != 3 {
+			t.Fatalf("claimed resumed whole-node worker = %+v, want %s at epoch 3", claimedNode, worker0ID)
+		}
+	})
+
 	t.Run("Should reject a pause on a terminal run", func(t *testing.T) {
 		t.Parallel()
 
@@ -7722,7 +7829,7 @@ func TestGlobalDBShouldBackfillEventWaitAdmissionDeadline(t *testing.T) {
 				t.Fatal(err)
 			}
 			pinned.Definition.Graph.Nodes[0].Params = dsl.NodeParams{
-				"event": map[string]any{"kind": "task.run.completed"},
+				"event": map[string]any{"kind": "loop.execution.completed"},
 			}
 			resolved, err := looppkg.NewCompiler().Compile(pinned.Definition)
 			if err != nil {

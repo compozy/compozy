@@ -14,7 +14,7 @@ INSERT INTO workspaces (id, root_dir, add_dirs, name, default_agent, created_at,
 	('ws-beta', '__WS_BETA_ROOT__', '[]', 'beta', 'coder', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
 
 -- Persisted scheduler pause (IT-025).
-INSERT INTO scheduler_pause (id, paused, paused_by, paused_at, reason, updated_at)
+INSERT OR REPLACE INTO scheduler_pause (id, paused, paused_by, paused_at, reason, updated_at)
 VALUES (1, 1, 'operator', '2026-12-08T09:00:00Z', 'fixture maintenance pause', '2026-12-08T09:00:00Z');
 
 -- Sessions covering retired Task tool policies (IT-015), stored coordinator session (IT-055),

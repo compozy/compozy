@@ -14,6 +14,7 @@ import {
   menubarCommandItem,
   openAppWindow as openDockApp,
   openCommandPalette,
+  paletteDomainRow,
   paletteEmptyState,
   paletteRow,
   paletteRowReason,
@@ -805,9 +806,7 @@ test("Command palette E2E-005 / ENG-131: Tasks and Scheduler are absent and a lo
     await rootSearch.fill("Loops");
     await paletteRow(palette, "palette.view.loops").click();
     await expect(palette).toHaveAttribute("data-palette-view", "loops");
-    await expect(
-      palette.getByTestId(`os-palette-domain-row-loop:${workspace.id}:${loopName}`)
-    ).toBeVisible();
+    await expect(paletteDomainRow(palette, `loop:${workspace.id}:${loopName}`)).toBeVisible();
     await appPage.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
   });

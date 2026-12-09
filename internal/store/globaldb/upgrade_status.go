@@ -40,6 +40,9 @@ const (
 	publishPhasePrepared         = "prepared"
 	publishPhaseTelemetryRenamed = "telemetry_renamed"
 	publishPhaseCoreRenamed      = "core_renamed"
+
+	telemetryIdentitySelectSQL       = "SELECT identity FROM telemetry_identity WHERE singleton = 1"
+	errVerifyRollbackCoreIdentityFmt = "globaldb: verify live core telemetry identity during rollback: %w"
 )
 
 // UpgradeStatus is the private JSON record written at <home>/upgrade/status.json so CLI bootstrap
@@ -150,14 +153,79 @@ func readTelemetryPublishRecord(recordPath string) (telemetryPublishRecord, bool
 			"%w: decode %q: %w", ErrCorruptUpgradePublishRecord, recordPath, err,
 		)
 	}
+	if err := validateTelemetryPublishRecord(record, recordPath); err != nil {
+		return telemetryPublishRecord{}, false, err
+	}
+	return record, true, nil
+}
+
+func validateTelemetryPublishRecord(record telemetryPublishRecord, recordPath string) error {
 	switch record.Mode {
-	case "", publishModeCoreOnly, publishModeFreshTelemetry, publishModeCopiedTelemetry:
-		return record, true, nil
+	case "":
+		// Legacy 1A format carries only identity + live_telemetry_path with no modern fields.
+		if record.Phase != "" || record.SourceVersion != 0 || record.TargetVersion != 0 ||
+			strings.TrimSpace(record.LiveCorePath) != "" ||
+			strings.TrimSpace(record.CoreBackupPath) != "" ||
+			strings.TrimSpace(record.TelemetryBackupPath) != "" ||
+			strings.TrimSpace(record.LiveTelemetryPath) == "" ||
+			strings.TrimSpace(record.Identity) == "" {
+			return fmt.Errorf(
+				"%w: incomplete legacy record in %q", ErrCorruptUpgradePublishRecord, recordPath,
+			)
+		}
+		return nil
+	case publishModeCoreOnly:
+		return validateModernPublishRecord(record, recordPath, false, false)
+	case publishModeFreshTelemetry:
+		return validateModernPublishRecord(record, recordPath, true, false)
+	case publishModeCopiedTelemetry:
+		return validateModernPublishRecord(record, recordPath, true, true)
 	default:
-		return telemetryPublishRecord{}, false, fmt.Errorf(
+		return fmt.Errorf(
 			"%w: unknown mode %q in %q", ErrCorruptUpgradePublishRecord, record.Mode, recordPath,
 		)
 	}
+}
+
+func validateModernPublishRecord(
+	record telemetryPublishRecord,
+	recordPath string,
+	needTelemetry, needTelBackup bool,
+) error {
+	validPhase := record.Phase == publishPhasePrepared || record.Phase == publishPhaseCoreRenamed ||
+		(needTelemetry && record.Phase == publishPhaseTelemetryRenamed)
+	if !validPhase {
+		return fmt.Errorf(
+			"%w: invalid phase %q for mode %q in %q",
+			ErrCorruptUpgradePublishRecord, record.Phase, record.Mode, recordPath,
+		)
+	}
+	if record.SourceVersion <= 0 || record.TargetVersion <= record.SourceVersion {
+		return fmt.Errorf(
+			"%w: invalid version range %d->%d in %q",
+			ErrCorruptUpgradePublishRecord, record.SourceVersion, record.TargetVersion, recordPath,
+		)
+	}
+	if strings.TrimSpace(record.LiveCorePath) == "" || strings.TrimSpace(record.CoreBackupPath) == "" {
+		return fmt.Errorf(
+			"%w: missing live_core_path or core_backup_path in %q",
+			ErrCorruptUpgradePublishRecord, recordPath,
+		)
+	}
+	if needTelemetry && (strings.TrimSpace(record.LiveTelemetryPath) == "" ||
+		strings.TrimSpace(record.Identity) == "") {
+		return fmt.Errorf(
+			"%w: missing live_telemetry_path or identity in %q",
+			ErrCorruptUpgradePublishRecord, recordPath,
+		)
+	}
+	if needTelBackup && strings.TrimSpace(record.TelemetryBackupPath) == "" {
+		return fmt.Errorf(
+			"%w: missing telemetry_backup_path in %q",
+			ErrCorruptUpgradePublishRecord, recordPath,
+		)
+	}
+	return nil
 }
 
 func liveCoreReferencesTelemetryIdentity(ctx context.Context, livePath, identity string) (matched bool, retErr error) {
@@ -199,7 +267,7 @@ func readTelemetryFileIdentity(ctx context.Context, telemetryPath string) (ident
 	defer func() { retErr = errors.Join(retErr, db.Close()) }()
 	err = db.QueryRowContext(
 		ctx,
-		"SELECT identity FROM telemetry_identity WHERE singleton = 1",
+		telemetryIdentitySelectSQL,
 	).Scan(&identity)
 	return identity, err
 }

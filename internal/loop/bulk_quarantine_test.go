@@ -110,9 +110,10 @@ func (s *bulkQuarantineFakeStore) RequestNodeCancellation(
 		run, hasRun := s.runs[mutation.RunID]
 		s.mu.Unlock()
 		if hasRun && run.Status.Terminal() {
-			return loop.CancellationResult{}, loop.NewReasonError(
-				loop.ErrInvalidTransition, loop.ReasonCodeRunTerminal, "loop run is already terminal",
-			)
+			return loop.CancellationResult{}, &loop.ReasonError{
+				Code: loop.ReasonCodeRunTerminal,
+				Err:  fmt.Errorf("%w: loop run is already terminal", loop.ErrInvalidTransition),
+			}
 		}
 		key := string(mutation.WorkspaceID) + "/" + string(mutation.RunID)
 		controls := s.controls[key]
@@ -536,7 +537,7 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		}
 		runFinished := loop.Run{
 			ID: "run-finished", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
-			Status: loop.StatusCompleted, Generation: 1, DefinitionDigest: digest, DefinitionSnapshot: snapshot,
+			Status: loop.StatusDone, Generation: 1, DefinitionDigest: digest, DefinitionSnapshot: snapshot,
 		}
 		store.seedWithSnapshot(runActive)
 		store.seedWithSnapshot(runFinished)
@@ -624,6 +625,113 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		if terminalRes.Succeeded != 0 || terminalRes.Skipped != 1 || terminalRes.Failed != 0 ||
 			terminalRes.Items[0].Code != string(loop.ReasonCodeRunTerminal) {
 			t.Fatalf("terminalRes = %#v, want 0 succeeded / 1 skipped (run_terminal)", terminalRes)
+		}
+	})
+
+	t.Run("Should reject explicit empty node_ids and limit smaller than distinct node_ids", func(t *testing.T) {
+		t.Parallel()
+
+		def := watchDefinitionWithTwoNodes(t)
+		resolved := compileDefinition(t, def)
+		snapshot, digest, err := loop.BuildExecutedDefinitionSnapshot(resolved, loop.EffectiveConfig{})
+		if err != nil {
+			t.Fatalf("BuildExecutedDefinitionSnapshot() error = %v", err)
+		}
+		store := newBulkQuarantineFakeStore()
+		run := loop.Run{
+			ID: "run-strict", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
+			Status: loop.StatusRunning, Generation: 1, DefinitionDigest: digest, DefinitionSnapshot: snapshot,
+		}
+		store.seedWithSnapshot(run)
+		entryA := mustQuarantineEntryJSON(t, "watch_a", loop.QuarantineReasonRetiredWatchEvent, true)
+		entryB := mustQuarantineEntryJSON(t, "watch_b", loop.QuarantineReasonRetiredWatchEvent, true)
+		store.controls["ws-1/run-strict"] = []loop.NodeControl{
+			{LoopRunID: "run-strict", NodeID: "watch_a", Quarantined: true, Revision: 1, QuarantineEntry: entryA},
+			{LoopRunID: "run-strict", NodeID: "watch_b", Quarantined: true, Revision: 1, QuarantineEntry: entryB},
+		}
+		store.candidates = []loop.QuarantinedNodeCandidate{
+			{
+				WorkspaceID: "ws-1", ProfileID: "profile-a", RunID: "run-strict", NodeID: "watch_a",
+				Reason: loop.QuarantineReasonRetiredWatchEvent, Revision: 1, QuarantineEntry: entryA,
+			},
+			{
+				WorkspaceID: "ws-1", ProfileID: "profile-a", RunID: "run-strict", NodeID: "watch_b",
+				Reason: loop.QuarantineReasonRetiredWatchEvent, Revision: 1, QuarantineEntry: entryB,
+			},
+		}
+
+		svc := newTestServiceWithOptions(t, store, def).(loop.NodeLifecycleService)
+		actorA := humanActorForProfile(t, "profile-a")
+
+		// Explicit empty node_ids must fail validation and never broaden to all quarantined nodes.
+		emptyReasonInput := loop.BulkNodeReasonInput{
+			WorkspaceID:      "ws-1",
+			RunID:            "run-strict",
+			HasNodeIDs:       true,
+			NodeIDs:          []loop.NodeID{},
+			QuarantineReason: loop.QuarantineReasonRetiredWatchEvent,
+			Actor:            actorA,
+		}
+		if _, err := svc.CancelQuarantinedByReason(
+			t.Context(), emptyReasonInput,
+		); !errors.Is(err, loop.ErrValidation) {
+			t.Fatalf("CancelQuarantinedByReason(explicit empty node_ids) error = %v, want ErrValidation", err)
+		}
+		if _, err := svc.RequeueQuarantinedByReason(
+			t.Context(), emptyReasonInput,
+		); !errors.Is(err, loop.ErrValidation) {
+			t.Fatalf("RequeueQuarantinedByReason(explicit empty node_ids) error = %v, want ErrValidation", err)
+		}
+		if _, err := svc.AmendQuarantinedByReason(t.Context(), loop.BulkWatchAmendInput{
+			WorkspaceID:      "ws-1",
+			RunID:            "run-strict",
+			HasNodeIDs:       true,
+			NodeIDs:          []loop.NodeID{},
+			QuarantineReason: loop.QuarantineReasonRetiredWatchEvent,
+			Events:           []loop.WatchEventOverride{{Kind: "loop.execution.completed"}},
+			Actor:            actorA,
+		}); !errors.Is(err, loop.ErrValidation) {
+			t.Fatalf("AmendQuarantinedByReason(explicit empty node_ids) error = %v, want ErrValidation", err)
+		}
+
+		// Limit smaller than distinct targeted node_ids must fail validation instead of misreporting truncated nodes.
+		smallLimitInput := loop.BulkNodeReasonInput{
+			WorkspaceID:      "ws-1",
+			RunID:            "run-strict",
+			HasNodeIDs:       true,
+			NodeIDs:          []loop.NodeID{"watch_a", "watch_b"},
+			QuarantineReason: loop.QuarantineReasonRetiredWatchEvent,
+			Limit:            1,
+			Actor:            actorA,
+		}
+		if _, err := svc.CancelQuarantinedByReason(
+			t.Context(), smallLimitInput,
+		); !errors.Is(err, loop.ErrValidation) {
+			t.Fatalf("CancelQuarantinedByReason(limit < distinct node_ids) error = %v, want ErrValidation", err)
+		}
+		if _, err := svc.RequeueQuarantinedByReason(
+			t.Context(), smallLimitInput,
+		); !errors.Is(err, loop.ErrValidation) {
+			t.Fatalf("RequeueQuarantinedByReason(limit < distinct node_ids) error = %v, want ErrValidation", err)
+		}
+		if _, err := svc.AmendQuarantinedByReason(t.Context(), loop.BulkWatchAmendInput{
+			WorkspaceID:      "ws-1",
+			RunID:            "run-strict",
+			HasNodeIDs:       true,
+			NodeIDs:          []loop.NodeID{"watch_a", "watch_b"},
+			QuarantineReason: loop.QuarantineReasonRetiredWatchEvent,
+			Events:           []loop.WatchEventOverride{{Kind: "loop.execution.completed"}},
+			Limit:            1,
+			Actor:            actorA,
+		}); !errors.Is(err, loop.ErrValidation) {
+			t.Fatalf("AmendQuarantinedByReason(limit < distinct node_ids) error = %v, want ErrValidation", err)
+		}
+
+		// Confirm neither node was mutated by any rejected call.
+		for _, c := range store.controls["ws-1/run-strict"] {
+			if !c.Quarantined || c.Revision != 1 {
+				t.Fatalf("control %s mutated after rejected bulk validation: %+v", c.NodeID, c)
+			}
 		}
 	})
 }

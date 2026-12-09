@@ -62,6 +62,7 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
 				WorkspaceID: workspaceaccess.UserSelector,
 			},
+			Kinds: []execution.Kind{execution.KindWorker},
 			Limit: 10,
 		})
 		if err != nil {
@@ -78,6 +79,7 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 				AllWorkspaces: true,
 				WorkspaceIDs:  []string{workspaceaccess.UserSelector, "ws-proj"},
 			},
+			Kinds: []execution.Kind{execution.KindWorker},
 			Limit: 10,
 		})
 		if err != nil {
@@ -115,6 +117,11 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 		if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
+		if _, err := db.DB().ExecContext(
+			ctx, `UPDATE loop_runs SET generation = 1 WHERE id = ?`, string(run.ID),
+		); err != nil {
+			t.Fatalf("set loop run generation = 1: %v", err)
+		}
 
 		nodeBlob := "node_blob"
 		nodeSecret := "node_secret"
@@ -130,9 +137,9 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 		largePayload := fmt.Sprintf(`{"text":"%s"}`, strings.Repeat("áéíóú🚀", 10000))
 		if _, err := db.DB().ExecContext(
 			ctx,
-			`INSERT INTO loop_output_blobs (output_ref, workspace_id, payload_json, byte_size, created_at)
-			 VALUES ('blob://exec-blob-only', 'ws-res', ?, ?, ?)`,
-			largePayload, len(largePayload), store.FormatTimestamp(now),
+			`INSERT INTO loop_output_blobs (output_ref, payload_json, byte_size, created_at, last_used_at)
+			 VALUES ('blob://exec-blob-only', ?, ?, ?, ?)`,
+			largePayload, len(largePayload), store.FormatTimestamp(now), store.FormatTimestamp(now),
 		); err != nil {
 			t.Fatalf("insert loop_output_blobs: %v", err)
 		}
@@ -260,6 +267,11 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 		run.WorkspaceID = "ws-q"
 		if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		if _, err := db.DB().ExecContext(
+			ctx, `UPDATE loop_runs SET generation = 1 WHERE id = ?`, string(run.ID),
+		); err != nil {
+			t.Fatalf("set loop run generation = 1: %v", err)
 		}
 		for i, nodeID := range []looppkg.NodeID{"node_a", "node_b", "node_c"} {
 			entry, err := looppkg.EncodeQuarantineEntry(looppkg.QuarantineEntry{
@@ -393,6 +405,11 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 		if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
+		if _, err := db.DB().ExecContext(
+			ctx, `UPDATE loop_runs SET generation = 1 WHERE id = ?`, string(run.ID),
+		); err != nil {
+			t.Fatalf("set loop run generation = 1: %v", err)
+		}
 		rawToken, err := actor.NewClaimToken()
 		if err != nil {
 			t.Fatalf("NewClaimToken() error = %v", err)
@@ -428,9 +445,9 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 		blobPayload := fmt.Sprintf(`{"secret":"%s","pad":"%s"}`, escapedToken, padding)
 		if _, err := db.DB().ExecContext(
 			ctx,
-			`INSERT INTO loop_output_blobs (output_ref, workspace_id, payload_json, byte_size, created_at)
-			 VALUES ('blob://exec-unicode-blob', 'ws-red', ?, ?, ?)`,
-			blobPayload, len(blobPayload), store.FormatTimestamp(now),
+			`INSERT INTO loop_output_blobs (output_ref, payload_json, byte_size, created_at, last_used_at)
+			 VALUES ('blob://exec-unicode-blob', ?, ?, ?, ?)`,
+			blobPayload, len(blobPayload), store.FormatTimestamp(now), store.FormatTimestamp(now),
 		); err != nil {
 			t.Fatalf("insert unicode blob: %v", err)
 		}
@@ -454,9 +471,9 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 		cleanPayload := fmt.Sprintf(`{"data":"%s"}`, strings.Repeat("clean-chunk-", 20000))
 		if _, err := db.DB().ExecContext(
 			ctx,
-			`INSERT INTO loop_output_blobs (output_ref, workspace_id, payload_json, byte_size, created_at)
-			 VALUES ('blob://exec-clean-large', 'ws-red', ?, ?, ?)`,
-			cleanPayload, len(cleanPayload), store.FormatTimestamp(now),
+			`INSERT INTO loop_output_blobs (output_ref, payload_json, byte_size, created_at, last_used_at)
+			 VALUES ('blob://exec-clean-large', ?, ?, ?, ?)`,
+			cleanPayload, len(cleanPayload), store.FormatTimestamp(now), store.FormatTimestamp(now),
 		); err != nil {
 			t.Fatalf("insert clean blob: %v", err)
 		}
@@ -467,6 +484,43 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 			) VALUES ('run-red', 1, 'node_clean_large', 0, 'succeeded', 'blob://exec-clean-large', 'exec-clean-large', 1, 1)`,
 		); err != nil {
 			t.Fatalf("insert clean blob output: %v", err)
+		}
+
+		// 4. Duplicate-key payloads (inline and blob) hiding a raw claim token under the first key.
+		nodeDupInline := "node_dup_inline"
+		dupInlinePayload := fmt.Sprintf(`{"a":"%s","a":"ok","pad":"%s"}`, rawToken, padding)
+		dupInlineExec := &execution.Execution{
+			ID: "exec-dup-inline", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-red",
+			LoopRunID: "run-red", Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeDupInline, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusCompleted, QueuedAt: now.Add(3 * time.Second), EndedAt: now.Add(4 * time.Second),
+		}
+		dupInlineExec.SetResult(json.RawMessage(dupInlinePayload))
+		seedLoopExecutionForTest(ctx, t, db, dupInlineExec)
+
+		nodeDupBlob := "node_dup_blob"
+		seedLoopExecutionForTest(ctx, t, db, &execution.Execution{
+			ID: "exec-dup-blob", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-red",
+			LoopRunID: "run-red", Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeDupBlob, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusCompleted, QueuedAt: now.Add(4 * time.Second), EndedAt: now.Add(5 * time.Second),
+		})
+		dupBlobPayload := fmt.Sprintf(`{"a":"%s","a":"ok","pad":"%s"}`, rawToken, padding)
+		if _, err := db.DB().ExecContext(
+			ctx,
+			`INSERT INTO loop_output_blobs (output_ref, payload_json, byte_size, created_at, last_used_at)
+			 VALUES ('blob://exec-dup-blob', ?, ?, ?, ?)`,
+			dupBlobPayload, len(dupBlobPayload), store.FormatTimestamp(now), store.FormatTimestamp(now),
+		); err != nil {
+			t.Fatalf("insert duplicate-key blob: %v", err)
+		}
+		if _, err := db.DB().ExecContext(
+			ctx,
+			`INSERT INTO loop_generation_outputs (
+				loop_run_id, generation, node_id, item_index, status, output_ref, execution_id, attempt, epoch
+			) VALUES ('run-red', 1, 'node_dup_blob', 0, 'succeeded', 'blob://exec-dup-blob', 'exec-dup-blob', 1, 1)`,
+		); err != nil {
+			t.Fatalf("insert duplicate-key blob output: %v", err)
 		}
 
 		readAllPages := func(execID string, pageSize int64) (string, int) {
@@ -529,9 +583,29 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 			}
 		}
 
+		for _, id := range []string{"exec-dup-inline", "exec-dup-blob"} {
+			before := db.LoopExecutionRepo.resultStorageReads.Load()
+			got, pages := readAllPages(id, 16*1024)
+			after := db.LoopExecutionRepo.resultStorageReads.Load()
+			if pages < 4 {
+				t.Fatalf("%s expected >= 4 pages, got %d", id, pages)
+			}
+			if after-before != 1 {
+				t.Fatalf("%s storage reads = %d across %d pages, want 1", id, after-before, pages)
+			}
+			if strings.Contains(got, rawToken) || actor.ContainsRawClaimToken(got) {
+				t.Fatalf("%s leaked duplicate-key claim token: %s", id, got[:min(len(got), 200)])
+			}
+			if !strings.Contains(got, `"a":"ok"`) {
+				t.Fatalf("%s missing surviving clean value after duplicate-key redaction", id)
+			}
+		}
+
 		beforeClean := db.LoopExecutionRepo.resultPrepareCount.Load()
+		beforeCleanReads := db.LoopExecutionRepo.resultStorageReads.Load()
 		gotClean, cleanPages := readAllPages("exec-clean-large", 16*1024)
 		afterClean := db.LoopExecutionRepo.resultPrepareCount.Load()
+		afterCleanReads := db.LoopExecutionRepo.resultStorageReads.Load()
 		if cleanPages < 10 {
 			t.Fatalf("exec-clean-large expected >= 10 pages, got %d", cleanPages)
 		}
@@ -539,45 +613,82 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 			t.Fatalf("exec-clean-large prepare count delta = %d across %d pages, want 1",
 				afterClean-beforeClean, cleanPages)
 		}
+		if afterCleanReads-beforeCleanReads != 1 {
+			t.Fatalf("exec-clean-large SQLite BLOB reads = %d across %d pages, want 1 (zero redundant BLOB reads)",
+				afterCleanReads-beforeCleanReads, cleanPages)
+		}
 		if gotClean != cleanPayload {
 			t.Fatalf("exec-clean-large reconstructed len=%d differs from original len=%d", len(gotClean), len(cleanPayload))
 		}
 	})
 
-	t.Run("Should bucket loop execution summaries by explicit tz_offset_minutes and validate bounds", func(t *testing.T) {
+	t.Run("Should bucket loop execution summaries by IANA timezone across 14-day DST transitions", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
 		db := openLoopTestGlobalDB(t, "ws-tz")
-		endedAt := time.Date(2026, 6, 16, 1, 30, 0, 0, time.UTC)
 
-		run := testLoopRun("run-tz", endedAt.Add(-time.Hour), looppkg.StatusRunning)
+		// 14-day fall-back window in America/New_York (DST ends 2026-11-01 02:00 EDT -> 01:00 EST):
+		// - 2026-10-30T04:30:00Z is 2026-10-30 00:30 EDT (UTC-4) -> must stay on 2026-10-30, NOT shift to 2026-10-29!
+		// - 2026-11-02T05:30:00Z is 2026-11-02 00:30 EST (UTC-5) -> must stay on 2026-11-02.
+		// Plus spring-forward window (DST begins 2026-03-08 02:00 EST -> 03:00 EDT):
+		// - 2026-03-07T05:30:00Z is 2026-03-07 00:30 EST -> 2026-03-07.
+		// - 2026-03-09T04:30:00Z is 2026-03-09 00:30 EDT -> 2026-03-09.
+		beforeFallBack := time.Date(2026, 10, 30, 4, 30, 0, 0, time.UTC)
+		afterFallBack := time.Date(2026, 11, 2, 5, 30, 0, 0, time.UTC)
+		beforeSpring := time.Date(2026, 3, 7, 5, 30, 0, 0, time.UTC)
+		afterSpring := time.Date(2026, 3, 9, 4, 30, 0, 0, time.UTC)
+
+		run := testLoopRun("run-tz", beforeSpring.Add(-time.Hour), looppkg.StatusRunning)
 		run.WorkspaceID = "ws-tz"
 		if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
 		nodeA := "step_tz"
 		gen := int64(1)
-		idx := int64(0)
-		seedLoopExecutionForTest(ctx, t, db, &execution.Execution{
-			ID: "exec-tz-1", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-tz",
-			LoopRunID: "run-tz", Kind: execution.KindWorker,
-			Generation: &gen, NodeID: &nodeA, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
-			Status: execution.StatusCompleted, QueuedAt: endedAt.Add(-time.Minute), EndedAt: endedAt,
-		})
+		for i, endedAt := range []time.Time{beforeSpring, afterSpring, beforeFallBack, afterFallBack} {
+			idx := int64(i)
+			seedLoopExecutionForTest(ctx, t, db, &execution.Execution{
+				ID: fmt.Sprintf("exec-tz-%d", i), ProfileID: store.DefaultProfileID, WorkspaceID: "ws-tz",
+				LoopRunID: "run-tz", Kind: execution.KindWorker,
+				Generation: &gen, NodeID: &nodeA, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+				Status: execution.StatusCompleted, QueuedAt: endedAt.Add(-time.Minute), EndedAt: endedAt,
+			})
+		}
 
-		westSummary, err := db.SummarizeLoopExecutions(ctx, execution.SummaryQuery{
+		fallBackSummary, err := db.SummarizeLoopExecutions(ctx, execution.SummaryQuery{
 			Scope: execution.Scope{
 				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
 				WorkspaceID: "ws-tz",
 			},
-			EndedSince:      endedAt.Add(-24 * time.Hour),
-			TZOffsetMinutes: new(-180),
+			EndedSince: time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC),
+			TimeZone:   "America/New_York",
 		})
 		if err != nil {
-			t.Fatalf("SummarizeLoopExecutions(-180) error = %v", err)
+			t.Fatalf("SummarizeLoopExecutions(fall-back NY) error = %v", err)
 		}
-		if len(westSummary.Days) != 1 || westSummary.Days[0].Date != "2026-06-15" || westSummary.Days[0].Finished != 1 {
-			t.Fatalf("SummarizeLoopExecutions(-180) = %+v, want [{Date:2026-06-15 Finished:1}]", westSummary.Days)
+		if len(fallBackSummary.Days) != 2 ||
+			fallBackSummary.Days[0].Date != "2026-10-30" || fallBackSummary.Days[0].Finished != 1 ||
+			fallBackSummary.Days[1].Date != "2026-11-02" || fallBackSummary.Days[1].Finished != 1 {
+			t.Fatalf("SummarizeLoopExecutions(fall-back NY) = %+v, want [2026-10-30:1, 2026-11-02:1]",
+				fallBackSummary.Days)
+		}
+
+		springSummary, err := db.SummarizeLoopExecutions(ctx, execution.SummaryQuery{
+			Scope: execution.Scope{
+				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: "ws-tz",
+			},
+			EndedSince: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
+			TimeZone:   "America/New_York",
+		})
+		if err != nil {
+			t.Fatalf("SummarizeLoopExecutions(spring NY) error = %v", err)
+		}
+		if len(springSummary.Days) < 2 ||
+			springSummary.Days[0].Date != "2026-03-07" || springSummary.Days[0].Finished != 1 ||
+			springSummary.Days[1].Date != "2026-03-09" || springSummary.Days[1].Finished != 1 {
+			t.Fatalf("SummarizeLoopExecutions(spring NY) = %+v, want [2026-03-07:1, 2026-03-09:1, ...]",
+				springSummary.Days)
 		}
 
 		utcSummary, err := db.SummarizeLoopExecutions(ctx, execution.SummaryQuery{
@@ -585,27 +696,28 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
 				WorkspaceID: "ws-tz",
 			},
-			EndedSince:      endedAt.Add(-24 * time.Hour),
-			TZOffsetMinutes: new(0),
+			EndedSince: time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC),
+			TimeZone:   "UTC",
 		})
 		if err != nil {
-			t.Fatalf("SummarizeLoopExecutions(0) error = %v", err)
+			t.Fatalf("SummarizeLoopExecutions(UTC) error = %v", err)
 		}
-		if len(utcSummary.Days) != 1 || utcSummary.Days[0].Date != "2026-06-16" || utcSummary.Days[0].Finished != 1 {
-			t.Fatalf("SummarizeLoopExecutions(0) = %+v, want [{Date:2026-06-16 Finished:1}]", utcSummary.Days)
+		if len(utcSummary.Days) != 2 ||
+			utcSummary.Days[0].Date != "2026-10-30" || utcSummary.Days[1].Date != "2026-11-02" {
+			t.Fatalf("SummarizeLoopExecutions(UTC) = %+v, want [2026-10-30, 2026-11-02]", utcSummary.Days)
 		}
 
-		for _, invalid := range []int{-841, 841} {
+		for _, invalid := range []string{"Invalid/Zone", "Local", "UTC+5"} {
 			_, err := db.SummarizeLoopExecutions(ctx, execution.SummaryQuery{
 				Scope: execution.Scope{
 					ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
 					WorkspaceID: "ws-tz",
 				},
-				EndedSince:      endedAt.Add(-24 * time.Hour),
-				TZOffsetMinutes: new(invalid),
+				EndedSince: beforeFallBack.Add(-24 * time.Hour),
+				TimeZone:   invalid,
 			})
 			if !errors.Is(err, execution.ErrValidation) {
-				t.Fatalf("SummarizeLoopExecutions(%d) error = %v, want execution.ErrValidation", invalid, err)
+				t.Fatalf("SummarizeLoopExecutions(%q) error = %v, want execution.ErrValidation", invalid, err)
 			}
 		}
 	})

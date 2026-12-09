@@ -310,9 +310,6 @@ func settleFailedExecutionSideEffects(
 	); err != nil {
 		return err
 	}
-	if err := closeTerminalRunAgentBinding(ctx, exec, current, at); err != nil {
-		return err
-	}
 	return appendExecutionOutcomeEventWithExecutor(ctx, exec, current, loopRunEventExecutionFailed, failure.Error, at)
 }
 

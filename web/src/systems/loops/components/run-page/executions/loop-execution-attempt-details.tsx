@@ -163,10 +163,12 @@ export function AttemptFacts({
 export function ExecutionDetailFallback({
   detailPending,
   detailError,
+  detailUnconfirmed = false,
   onRetryDetail,
 }: {
   detailPending: boolean;
   detailError: boolean;
+  detailUnconfirmed?: boolean;
   onRetryDetail?: () => void;
 }) {
   if (detailPending) {
@@ -194,6 +196,19 @@ export function ExecutionDetailFallback({
               </Button>
             </AlertDescription>
           ) : null}
+        </Alert>
+      </div>
+    );
+  }
+  if (detailUnconfirmed) {
+    return (
+      <div className="p-5">
+        <Alert data-testid="loop-execution-unconfirmed" variant="neutral">
+          <AlertTitle>Couldn&apos;t confirm this attempt for this step</AlertTitle>
+          <AlertDescription>
+            This execution record is missing step, item, or round coordinates, so its result
+            can&apos;t be viewed or saved here.
+          </AlertDescription>
         </Alert>
       </div>
     );

@@ -127,8 +127,8 @@ func (g *LoopExecutionRepo) readPreparedExecutionResultPage(
 		if cached.corrupt {
 			return execution.ResultPage{}, false, execution.ErrResultCorrupt
 		}
-		if cached.redactedBytes != nil {
-			page, err := execution.PageResult(cached.redactedBytes, offset, limit)
+		if cached.publicBytes != nil {
+			page, err := execution.PageResult(cached.publicBytes, offset, limit)
 			return page, false, err
 		}
 		page, err := g.pageVerifiedCleanResult(cached.totalBytes, offset, effectiveLimit, sliceBytes)
@@ -159,13 +159,12 @@ func (g *LoopExecutionRepo) preparePublicExecutionResult(raw []byte) (preparedEx
 		return preparedExecutionResult{corrupt: true}, nil
 	}
 	redacted := actor.RedactClaimTokenJSON(raw)
-	if !bytes.Equal(redacted, raw) {
-		return preparedExecutionResult{
-			totalBytes:    int64(len(redacted)),
-			redactedBytes: redacted,
-		}, redacted
-	}
-	return preparedExecutionResult{totalBytes: int64(len(raw))}, raw
+	wasRedacted := !bytes.Equal(redacted, raw)
+	return preparedExecutionResult{
+		totalBytes:  int64(len(redacted)),
+		publicBytes: redacted,
+		wasRedacted: wasRedacted,
+	}, redacted
 }
 
 func (g *LoopExecutionRepo) pageVerifiedCleanResult(
@@ -268,6 +267,7 @@ func (g *LoopExecutionRepo) sliceInlineExecutionResultBytes(
 	offset int64,
 	effectiveLimit int64,
 ) ([]byte, error) {
+	g.resultStorageReads.Add(1)
 	var chunk []byte
 	err := g.readDB.QueryRowContext(
 		ctx,
@@ -300,6 +300,7 @@ func (g *LoopExecutionRepo) sliceBlobExecutionResultBytes(
 	offset int64,
 	effectiveLimit int64,
 ) ([]byte, error) {
+	g.resultStorageReads.Add(1)
 	var chunk []byte
 	err := g.readDB.QueryRowContext(
 		ctx,
@@ -324,6 +325,7 @@ func (g *LoopExecutionRepo) loadInlineExecutionResultRaw(
 	key execution.Key,
 	workspaceID string,
 ) ([]byte, error) {
+	g.resultStorageReads.Add(1)
 	var raw sql.NullString
 	err := g.readDB.QueryRowContext(
 		ctx,
@@ -356,6 +358,7 @@ func (g *LoopExecutionRepo) loadBlobExecutionResultRaw(
 	loopRunID string,
 	executionID string,
 ) ([]byte, error) {
+	g.resultStorageReads.Add(1)
 	raw, err := g.readQueries.GetLoopExecutionOutputBlob(ctx, sqlcgen.GetLoopExecutionOutputBlobParams{
 		LoopRunID:   loopRunID,
 		ExecutionID: sql.NullString{String: executionID, Valid: true},

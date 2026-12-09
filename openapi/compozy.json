@@ -69394,14 +69394,11 @@
             }
           },
           {
-            "description": "Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time",
+            "description": "Client IANA time zone name (for example, America/New_York); defaults to daemon local time",
             "in": "query",
-            "name": "tz_offset_minutes",
+            "name": "tz",
             "schema": {
-              "format": "int32",
-              "maximum": 840,
-              "minimum": -840,
-              "type": "integer"
+              "type": "string"
             }
           },
           {
@@ -77868,14 +77865,11 @@
             }
           },
           {
-            "description": "Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time",
+            "description": "Client IANA time zone name (for example, America/New_York); defaults to daemon local time",
             "in": "query",
-            "name": "tz_offset_minutes",
+            "name": "tz",
             "schema": {
-              "format": "int32",
-              "maximum": 840,
-              "minimum": -840,
-              "type": "integer"
+              "type": "string"
             }
           },
           {

@@ -23501,9 +23501,9 @@ export type SummarizeLoopExecutionsData = {
      */
     group_by?: "day";
     /**
-     * Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time
+     * Client IANA time zone name (for example, America/New_York); defaults to daemon local time
      */
-    tz_offset_minutes?: number;
+    tz?: string;
     /**
      * Read one profile's rows by name
      */
@@ -27796,9 +27796,9 @@ export type SummarizeFinishedSessionsData = {
      */
     group_by?: "day";
     /**
-     * Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time
+     * Client IANA time zone name (for example, America/New_York); defaults to daemon local time
      */
-    tz_offset_minutes?: number;
+    tz?: string;
     /**
      * Read one profile's rows by name
      */

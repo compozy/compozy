@@ -93,8 +93,8 @@ func TestGlobalDBLoopExecutionLeaseAdversarialFencing(t *testing.T) {
 			CellEpoch:     execRow.CellEpoch,
 			LeaseDuration: time.Minute,
 			At:            now.Add(time.Second),
-		}, coordinatorActorContextForTest()); !errors.Is(err, execution.ErrInvalidStatusTransition) {
-			t.Fatalf("late Claim() error = %v, want ErrInvalidStatusTransition", err)
+		}, coordinatorActorContextForTest()); !errors.Is(err, execution.ErrNoClaimableExecution) {
+			t.Fatalf("late Claim() error = %v, want ErrNoClaimableExecution", err)
 		}
 		afterLate, err := globalDB.GetExecution(ctx, execRow.ID)
 		if err != nil {

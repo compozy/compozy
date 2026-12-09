@@ -257,14 +257,19 @@ func (r *loopActionRuntime) claimQueuedRun(
 		ClaimToken: claim.ClaimToken,
 		CellEpoch:  claim.Lease.CellEpoch,
 	}
-	var started execution.Lease
-	err = retrySQLitePersistence(ctx, r.persistenceAttemptTimeout, func(attemptCtx context.Context) error {
-		var startErr error
-		started, startErr = r.executions.StartAction(attemptCtx, fence, actor)
-		return startErr
-	})
-	if err != nil {
-		return nil, err
+	started := claim.Lease
+	// Goal segments checkpoint their durable state in loop_goal_checkpoints and intentionally keep
+	// loop_executions.session_id empty; leaving them claimed lets boot recovery requeue the same
+	// generation instead of failing the segment and advancing to a fresh generation on restart.
+	if exec.Kind.Normalize() != execution.KindGoalSegment {
+		err = retrySQLitePersistence(ctx, r.persistenceAttemptTimeout, func(attemptCtx context.Context) error {
+			var startErr error
+			started, startErr = r.executions.StartAction(attemptCtx, fence, actor)
+			return startErr
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	active := *exec
 	active.Status = started.Status

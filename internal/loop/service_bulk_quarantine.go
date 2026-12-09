@@ -117,7 +117,10 @@ func (s *service) RequeueQuarantinedByReason(
 	ctx context.Context,
 	input BulkNodeReasonInput,
 ) (BulkNodeResult, error) {
-	targetNodeIDs := normalizeBulkTargetNodeIDs(input.NodeIDs)
+	targetNodeIDs, err := normalizeBulkTargetNodeIDs(input.HasNodeIDs, input.NodeIDs, input.Limit)
+	if err != nil {
+		return BulkNodeResult{}, err
+	}
 	candidates, reason, err := s.listBulkQuarantineCandidates(
 		ctx,
 		input.WorkspaceID,
@@ -176,7 +179,10 @@ func (s *service) CancelQuarantinedByReason(
 	ctx context.Context,
 	input BulkNodeReasonInput,
 ) (BulkNodeResult, error) {
-	targetNodeIDs := normalizeBulkTargetNodeIDs(input.NodeIDs)
+	targetNodeIDs, err := normalizeBulkTargetNodeIDs(input.HasNodeIDs, input.NodeIDs, input.Limit)
+	if err != nil {
+		return BulkNodeResult{}, err
+	}
 	candidates, reason, err := s.listBulkQuarantineCandidates(
 		ctx,
 		input.WorkspaceID,
@@ -235,7 +241,10 @@ func (s *service) AmendQuarantinedByReason(
 	if len(input.Events) == 0 {
 		return BulkNodeResult{}, fmt.Errorf("%w: bulk watch amendment requires events", ErrValidation)
 	}
-	targetNodeIDs := normalizeBulkTargetNodeIDs(input.NodeIDs)
+	targetNodeIDs, err := normalizeBulkTargetNodeIDs(input.HasNodeIDs, input.NodeIDs, input.Limit)
+	if err != nil {
+		return BulkNodeResult{}, err
+	}
 	candidates, reason, err := s.listBulkQuarantineCandidates(
 		ctx,
 		input.WorkspaceID,

@@ -136,6 +136,7 @@ vi.mock("@/systems/workspace/hooks/use-active-workspace", () => ({
 
 import { homePrefsStore } from "../hooks/use-home-prefs-store";
 import { useHomeDashboard } from "../hooks/use-home-dashboard";
+import { localTimeZone } from "../lib/home-summaries";
 import { buildHomeSystemModel } from "../lib/home-system";
 
 function wrapper() {
@@ -201,17 +202,18 @@ describe("useHomeDashboard", () => {
     for (const [filter] of getHomeActivity.mock.calls) {
       expect(filter).toMatchObject({ workspace_id: "@user" });
     }
+    const expectedTz = localTimeZone();
     expect(getHomeLoopExecutionsSummary).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: { workspace_id: ["@user"] },
-        tzOffsetMinutes: expect.any(Number),
+        tz: expectedTz,
       }),
       expect.anything()
     );
     expect(getHomeFinishedSessionsSummary).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: { workspace_id: ["@user"] },
-        tzOffsetMinutes: expect.any(Number),
+        tz: expectedTz,
       }),
       expect.anything()
     );

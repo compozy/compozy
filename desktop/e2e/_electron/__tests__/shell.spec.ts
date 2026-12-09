@@ -1693,7 +1693,7 @@ test("E2E-004 E2E-013 E2E-014: running deep links reject hostile paths and launc
   await test.step("E2E-004: launch bursts reuse one window and deliver the last deep link", async () => {
     await Promise.all([
       desktop.spawnSecondary([]),
-      desktop.spawnSecondary(["compozyos://open/tasks"]),
+      desktop.spawnSecondary(["compozyos://open/loops"]),
     ]);
     await desktop.spawnSecondary(["compozyos://open/settings/general"]);
     await expect(product).toHaveURL(/\/settings\/general(?:\?|$)/u);
@@ -1728,8 +1728,10 @@ test("E2E-015 E2E-025: cold-start deep links and CLI paths preserve the validati
   const home = appWindow(product, "dashboard");
   await expect(home).toBeVisible();
   await expect(windowPane(home)).toHaveAttribute("data-focused", "");
+  await hostile.cli(["app", "open", "/loops"]);
+  await expect(product).toHaveURL(/\/loops(?:\?|$)/u);
   await hostile.cli(["app", "open", "/tasks"]);
-  await expect(product).toHaveURL(/\/tasks(?:\?|$)/u);
+  await expect(product).toHaveURL(/\/sessions(?:\?|$)/u);
   for (const invalid of ["../etc", "/../etc", "//host", "/http://evil.com", "/bad\\path"]) {
     expect(await invalidAppOpenCode(hostile, invalid)).toBe("invalid_target_path");
   }

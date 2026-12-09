@@ -6,7 +6,7 @@ import { homeScopeForActiveWorkspace } from "@/systems/dashboard/lib/home-scope"
 import {
   homeOutcomesWindowStart,
   homeTodayStart,
-  localTzOffsetMinutes,
+  localTimeZone,
 } from "@/systems/dashboard/lib/home-summaries";
 import {
   homeWorkingNowLoopFilters,
@@ -47,7 +47,7 @@ export async function preloadHomeWorkspace(queryClient: QueryClient): Promise<vo
   if (!agentWorkspaceId) return;
 
   const now = new Date();
-  const tzOffsetMinutes = localTzOffsetMinutes(now);
+  const tz = localTimeZone();
   await settleRouteQueries([
     queryClient.ensureQueryData(
       agentsListOptions(agentWorkspaceId, readActingProfile(queryClient))
@@ -83,7 +83,7 @@ export async function preloadHomeWorkspace(queryClient: QueryClient): Promise<vo
       homeLoopExecutionsSummaryOptions({
         scope: scope.summaryScope,
         endedSince: homeOutcomesWindowStart(now),
-        tzOffsetMinutes,
+        tz,
         profileScope,
       })
     ),
@@ -91,7 +91,7 @@ export async function preloadHomeWorkspace(queryClient: QueryClient): Promise<vo
       homeFinishedSessionsSummaryOptions({
         scope: scope.summaryScope,
         endedSince: homeTodayStart(now),
-        tzOffsetMinutes,
+        tz,
         profileScope,
       })
     ),

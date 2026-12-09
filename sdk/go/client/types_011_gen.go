@@ -90,7 +90,7 @@ type LoopBudgetExceeded string
 // LoopBulkNodeAmendRequest is a daemon API value.
 type LoopBulkNodeAmendRequest struct {
 	Reason  string                   `json:"reason"`
-	NodeIDs []string                 `json:"node_ids,omitempty"`
+	NodeIDs []string                 `json:"node_ids,omitzero"`
 	Events  []LoopWatchEventOverride `json:"events"`
 	Note    string                   `json:"note,omitempty"`
 	Limit   int                      `json:"limit,omitzero"`
@@ -99,7 +99,7 @@ type LoopBulkNodeAmendRequest struct {
 // LoopBulkNodeReasonRequest is a daemon API value.
 type LoopBulkNodeReasonRequest struct {
 	Reason  string   `json:"reason"`
-	NodeIDs []string `json:"node_ids,omitempty"`
+	NodeIDs []string `json:"node_ids,omitzero"`
 	Note    string   `json:"note,omitempty"`
 	Limit   int      `json:"limit,omitzero"`
 }

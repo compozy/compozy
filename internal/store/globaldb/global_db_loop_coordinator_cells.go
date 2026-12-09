@@ -269,11 +269,21 @@ func reserveCoordinatorPlanExecutionsWithExecutor(
 		if err != nil {
 			return nil, err
 		}
-		exists, err := coordinatorPlanExecutionExists(ctx, exec, &res)
+		existing, exists, err := findCoordinatorPlanExecution(ctx, exec, &res)
 		if err != nil {
 			return nil, err
 		}
 		if exists {
+			if existing.Status == execution.StatusQueued && existing.Kind.IsAction() &&
+				existing.CellEpoch < res.CellEpoch {
+				updated, syncErr := syncCoordinatorQueuedExecutionEpoch(
+					ctx, exec, &existing, res.CellEpoch, res.Metadata,
+				)
+				if syncErr != nil {
+					return nil, syncErr
+				}
+				enqueued = append(enqueued, updated)
+			}
 			continue
 		}
 		reserved, created, err := reserveLoopExecutionWithExecutor(ctx, exec, &res)
@@ -341,31 +351,63 @@ func coordinatorPlanExecutionReservation(
 	}, nil
 }
 
-func coordinatorPlanExecutionExists(
+func findCoordinatorPlanExecution(
 	ctx context.Context,
 	exec globalSQLExecutor,
 	res *execution.Reservation,
-) (bool, error) {
+) (execution.Execution, bool, error) {
 	if strings.TrimSpace(res.ExecutionID) == "" {
-		return false, nil
+		return execution.Execution{}, false, nil
 	}
 	existing, err := getLoopExecutionByIDWithExecutor(ctx, exec, res.ExecutionID)
 	if errors.Is(err, execution.ErrNotFound) {
-		return false, nil
+		return execution.Execution{}, false, nil
 	}
 	if err != nil {
-		return false, err
+		return execution.Execution{}, false, err
 	}
 	if existing.Kind != res.Kind ||
 		existing.LoopRunID != res.RunID ||
 		existing.IdempotencyKey != res.IdempotencyKey {
-		return false, fmt.Errorf(
+		return execution.Execution{}, false, fmt.Errorf(
 			"%w: coordinator plan execution %q conflicts with existing identity",
 			execution.ErrValidation,
 			res.ExecutionID,
 		)
 	}
-	return true, nil
+	return existing, true, nil
+}
+
+func syncCoordinatorQueuedExecutionEpoch(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	existing *execution.Execution,
+	nextEpoch int64,
+	metadata jsontext.Value,
+) (execution.Execution, error) {
+	rawMeta := string(metadata)
+	if strings.TrimSpace(rawMeta) == "" {
+		var err error
+		rawMeta, err = patchExecutionMetadataEpoch(string(existing.Metadata), nextEpoch)
+		if err != nil {
+			return execution.Execution{}, err
+		}
+	}
+	if _, err := exec.ExecContext(ctx, `UPDATE loop_executions
+		SET cell_epoch = ?,
+		    metadata_json = CASE WHEN ? = '' THEN metadata_json ELSE ? END
+		WHERE id = ? AND status = 'queued'`,
+		nextEpoch, rawMeta, rawMeta, existing.ID); err != nil {
+		return execution.Execution{}, fmt.Errorf(
+			"store: sync coordinator queued execution %q epoch: %w", existing.ID, err,
+		)
+	}
+	updated := *existing
+	updated.CellEpoch = nextEpoch
+	if strings.TrimSpace(rawMeta) != "" {
+		updated.Metadata = json.RawMessage(rawMeta)
+	}
+	return updated, nil
 }
 
 func applyCoordinatorRunStopsWithExecutor(

@@ -34,12 +34,12 @@ func (s *daemonFinishedSessionSummarizer) SummarizeFinishedSessions(
 	query core.FinishedSessionSummaryQuery,
 ) (contract.FinishedSessionsSummaryResponse, error) {
 	summary, err := s.store.SummarizeFinishedSessions(ctx, globaldb.FinishedSessionSummaryQuery{
-		ReadScope:       query.ReadScope,
-		WorkspaceID:     query.WorkspaceID,
-		AllWorkspaces:   query.AllWorkspaces,
-		WorkspaceIDs:    append([]string(nil), query.WorkspaceIDs...),
-		EndedSince:      query.EndedSince,
-		TZOffsetMinutes: cloneIntPtr(query.TZOffsetMinutes),
+		ReadScope:     query.ReadScope,
+		WorkspaceID:   query.WorkspaceID,
+		AllWorkspaces: query.AllWorkspaces,
+		WorkspaceIDs:  append([]string(nil), query.WorkspaceIDs...),
+		EndedSince:    query.EndedSince,
+		TimeZone:      query.TimeZone,
 	})
 	if err != nil {
 		return contract.FinishedSessionsSummaryResponse{}, err

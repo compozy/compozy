@@ -3608,6 +3608,15 @@ func seedGoalTurnRuntime(
 		testutil.Context(t), t, globalDB, looppkg.RunID(runID), "goal-runtime", 0, now,
 	)
 	taskRunID := "run-goal-runtime"
+	if _, err := globalDB.db.ExecContext(
+		testutil.Context(t),
+		`UPDATE loop_executions
+		 SET kind = 'goal_segment', node_id = 'converge', goal_control_epoch = 1
+		 WHERE id = ?`,
+		taskRunID,
+	); err != nil {
+		t.Fatalf("configure Goal segment execution identity error = %v", err)
+	}
 	key := goal.TurnKey{
 		WorkspaceID: "ws-goal-runtime",
 		LoopRunID:   looppkg.RunID(runID),

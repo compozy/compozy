@@ -677,51 +677,93 @@ func TestObserveOverviewExecutionAndSessionBuckets(t *testing.T) {
 		}
 	})
 
-	t.Run("Should bucket finished sessions by explicit tz_offset_minutes and validate bounds", func(t *testing.T) {
+	t.Run("Should bucket finished sessions by IANA timezone across 14-day DST transitions", func(t *testing.T) {
 		t.Parallel()
 		globalDB := openTestGlobalDB(t)
 		ctx := testutil.Context(t)
 		workspaceID := registerWorkspaceForGlobalTests(t, globalDB, "overview-finished-tz", t.TempDir())
 
-		endedAt := time.Date(2026, 6, 16, 1, 30, 0, 0, time.UTC)
+		// America/New_York DST fall-back is 2026-11-01 02:00 EDT -> 01:00 EST:
+		// 2026-10-30T04:30:00Z is 2026-10-30 00:30 EDT (must NOT shift to 2026-10-29 under EST offset).
+		// 2026-11-02T05:30:00Z is 2026-11-02 00:30 EST.
+		// America/New_York DST spring-forward is 2026-03-08 02:00 EST -> 03:00 EDT:
+		// 2026-03-07T05:30:00Z is 2026-03-07 00:30 EST; 2026-03-09T04:30:00Z is 2026-03-09 00:30 EDT.
+		beforeFallBack := time.Date(2026, 10, 30, 4, 30, 0, 0, time.UTC)
+		afterFallBack := time.Date(2026, 11, 2, 5, 30, 0, 0, time.UTC)
+		beforeSpring := time.Date(2026, 3, 7, 5, 30, 0, 0, time.UTC)
+		afterSpring := time.Date(2026, 3, 9, 4, 30, 0, 0, time.UTC)
+
 		seedOverviewSession(
-			t, globalDB, "sess-finished-tz", workspaceID, "writer", "user", endedAt.Add(-time.Hour), endedAt,
+			t, globalDB, "sess-finished-spring-pre", workspaceID, "writer", "user",
+			beforeSpring.Add(-time.Hour), beforeSpring,
+		)
+		seedOverviewSession(
+			t, globalDB, "sess-finished-spring-post", workspaceID, "writer", "user",
+			afterSpring.Add(-time.Hour), afterSpring,
+		)
+		seedOverviewSession(
+			t, globalDB, "sess-finished-fall-pre", workspaceID, "writer", "user",
+			beforeFallBack.Add(-time.Hour), beforeFallBack,
+		)
+		seedOverviewSession(
+			t, globalDB, "sess-finished-fall-post", workspaceID, "writer", "user",
+			afterFallBack.Add(-time.Hour), afterFallBack,
 		)
 
-		west, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
-			ReadScope:       actor.ReadScope{AllProfiles: true},
-			WorkspaceID:     workspaceID,
-			EndedSince:      endedAt.Add(-24 * time.Hour),
-			TZOffsetMinutes: new(-180),
+		fallBack, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+			ReadScope:   actor.ReadScope{AllProfiles: true},
+			WorkspaceID: workspaceID,
+			EndedSince:  time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC),
+			TimeZone:    "America/New_York",
 		})
 		if err != nil {
-			t.Fatalf("SummarizeFinishedSessions(-180) error = %v", err)
+			t.Fatalf("SummarizeFinishedSessions(fall-back NY) error = %v", err)
 		}
-		if len(west.Days) != 1 || west.Days[0].Date != "2026-06-15" || west.Days[0].Finished != 1 {
-			t.Fatalf("SummarizeFinishedSessions(-180) = %+v, want [{Date:2026-06-15 Finished:1}]", west.Days)
+		if len(fallBack.Days) != 2 ||
+			fallBack.Days[0].Date != "2026-10-30" || fallBack.Days[0].Finished != 1 ||
+			fallBack.Days[1].Date != "2026-11-02" || fallBack.Days[1].Finished != 1 {
+			t.Fatalf("SummarizeFinishedSessions(fall-back NY) = %+v, want [2026-10-30:1, 2026-11-02:1]",
+				fallBack.Days)
 		}
 
-		utc, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
-			ReadScope:       actor.ReadScope{AllProfiles: true},
-			WorkspaceID:     workspaceID,
-			EndedSince:      endedAt.Add(-24 * time.Hour),
-			TZOffsetMinutes: new(0),
+		spring, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+			ReadScope:   actor.ReadScope{AllProfiles: true},
+			WorkspaceID: workspaceID,
+			EndedSince:  time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
+			TimeZone:    "America/New_York",
 		})
 		if err != nil {
-			t.Fatalf("SummarizeFinishedSessions(0) error = %v", err)
+			t.Fatalf("SummarizeFinishedSessions(spring NY) error = %v", err)
 		}
-		if len(utc.Days) != 1 || utc.Days[0].Date != "2026-06-16" || utc.Days[0].Finished != 1 {
-			t.Fatalf("SummarizeFinishedSessions(0) = %+v, want [{Date:2026-06-16 Finished:1}]", utc.Days)
+		if len(spring.Days) < 2 ||
+			spring.Days[0].Date != "2026-03-07" || spring.Days[0].Finished != 1 ||
+			spring.Days[1].Date != "2026-03-09" || spring.Days[1].Finished != 1 {
+			t.Fatalf("SummarizeFinishedSessions(spring NY) = %+v, want [2026-03-07:1, 2026-03-09:1, ...]",
+				spring.Days)
 		}
 
-		for _, invalid := range []int{-841, 841} {
+		// Also confirm negative-offset boundary shift (2026-10-30T04:30:00Z -> 2026-10-29 in America/Los_Angeles).
+		pacific, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+			ReadScope:   actor.ReadScope{AllProfiles: true},
+			WorkspaceID: workspaceID,
+			EndedSince:  time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC),
+			TimeZone:    "America/Los_Angeles",
+		})
+		if err != nil {
+			t.Fatalf("SummarizeFinishedSessions(LA) error = %v", err)
+		}
+		if len(pacific.Days) != 2 || pacific.Days[0].Date != "2026-10-29" || pacific.Days[1].Date != "2026-11-01" {
+			t.Fatalf("SummarizeFinishedSessions(LA) = %+v, want [2026-10-29, 2026-11-01]", pacific.Days)
+		}
+
+		for _, invalid := range []string{"Invalid/Zone", "Local", "UTC+5"} {
 			if _, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
-				ReadScope:       actor.ReadScope{AllProfiles: true},
-				WorkspaceID:     workspaceID,
-				EndedSince:      endedAt.Add(-24 * time.Hour),
-				TZOffsetMinutes: new(invalid),
+				ReadScope:   actor.ReadScope{AllProfiles: true},
+				WorkspaceID: workspaceID,
+				EndedSince:  beforeFallBack.Add(-24 * time.Hour),
+				TimeZone:    invalid,
 			}); err == nil {
-				t.Fatalf("SummarizeFinishedSessions(%d) error = nil, want range error", invalid)
+				t.Fatalf("SummarizeFinishedSessions(%q) error = nil, want validation error", invalid)
 			}
 		}
 	})

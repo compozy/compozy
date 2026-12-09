@@ -87,7 +87,7 @@ export function homeLoopExecutionsSummaryOptions(request: HomeSummaryRequest, en
       request.scope,
       request.endedSince,
       request.profileScope,
-      request.tzOffsetMinutes
+      request.tz
     ),
     queryFn: ({ signal }) => getHomeLoopExecutionsSummary(request, signal),
     staleTime: OVERVIEW_STALE_TIME,
@@ -102,7 +102,7 @@ export function homeFinishedSessionsSummaryOptions(request: HomeSummaryRequest, 
       request.scope,
       request.endedSince,
       request.profileScope,
-      request.tzOffsetMinutes
+      request.tz
     ),
     queryFn: ({ signal }) => getHomeFinishedSessionsSummary(request, signal),
     staleTime: OVERVIEW_STALE_TIME,

@@ -7,7 +7,7 @@ import type { HomeScope } from "../lib/home-scope";
 import {
   homeOutcomesWindowStart,
   homeTodayStart,
-  localTzOffsetMinutes,
+  localTimeZone,
   msUntilNextLocalMidnight,
   projectFinishedToday,
   projectLoopExecutionOutcomes,
@@ -62,17 +62,17 @@ export function useHomeSummaries(
 
   const outcomesSince = homeOutcomesWindowStart(now);
   const todaySince = homeTodayStart(now);
-  const tzOffsetMinutes = localTzOffsetMinutes(now);
+  const tz = localTimeZone();
 
   const loopSummaryQuery = useQuery(
     homeLoopExecutionsSummaryOptions(
-      { scope: scope.summaryScope, endedSince: outcomesSince, tzOffsetMinutes, profileScope },
+      { scope: scope.summaryScope, endedSince: outcomesSince, tz, profileScope },
       enabled
     )
   );
   const finishedSessionsQuery = useQuery(
     homeFinishedSessionsSummaryOptions(
-      { scope: scope.summaryScope, endedSince: todaySince, tzOffsetMinutes, profileScope },
+      { scope: scope.summaryScope, endedSince: todaySince, tz, profileScope },
       enabled
     )
   );
