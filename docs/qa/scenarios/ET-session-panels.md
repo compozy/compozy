@@ -81,5 +81,17 @@ form and a block type that the host does not draw.
 7. Stop the extension process. Verify the error band with Retry above the
    dimmed last tree, and that the transcript still accepts a prompt. Disable the
    extension and verify its toggle and panel go away.
+8. Send a `list` block with a folded group, a nested child and a row detail.
+   Bind rows to the member, a deleted session and a session of the other
+   workspace. Verify the member row shows the live state word and model. Verify
+   the program state word shows only as secondary text. Verify the deleted row
+   reads "No longer exists" with no Open control. Verify the foreign row reads
+   "Session unavailable" and shows no session data.
+9. Send an `attention` block that binds the member and has one program item.
+   Make the member ask a question and request an approval. Verify both show
+   oldest first with the session controls, then the program item. Answer the
+   question in the session transcript and verify it leaves the panel. Answer
+   the approval in the panel and verify it leaves. When an answer fails, verify
+   the item stays with the cause and its controls stay live for a retry.
 
 The integrated Swarm journey runs with S26.

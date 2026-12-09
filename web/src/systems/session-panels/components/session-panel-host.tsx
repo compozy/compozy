@@ -102,6 +102,7 @@ export function SessionPanelHost({
 
   const host: PanelBlockHost = {
     extensionName: descriptor.extension,
+    workspaceId: scope.workspaceId,
     actions: actions.store,
     runAction: actions.run,
     renderBlocks: (blocks: readonly PanelBlock[] | undefined) => <PanelBlockList blocks={blocks} />,
@@ -151,7 +152,11 @@ export function SessionPanelHost({
       <SessionPanelFrame
         {...frame}
         activeTab={currentTab?.id}
-        className={crashed ? "[&_[data-slot=session-panel-tabs]]:pointer-events-none [&_[data-slot=session-panel-tabs]]:opacity-45" : undefined}
+        className={
+          crashed
+            ? "[&_[data-slot=session-panel-tabs]]:pointer-events-none [&_[data-slot=session-panel-tabs]]:opacity-45"
+            : undefined
+        }
         header={
           crashed ? (
             <>

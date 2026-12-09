@@ -1,0 +1,393 @@
+// Suite: session-bound panel blocks (US-031, US-020 AC-2, US-022; UT-045, UT-051)
+// Invariant: a `list` row bound to a session draws the live state from the session read model
+// and the program's state word only as secondary text; a deleted session reads "no longer
+// exists" with no Open control; a session outside the panel's workspace reads unavailable and
+// shows no session data. An `attention` block lists the pending asks of its sessions oldest
+// first, then the program items; an ask answered elsewhere leaves; a failed answer stays with
+// its cause and a live retry.
+// Boundary IN: list and attention renderers, the native clarification and permission docks.
+// Boundary OUT: session reads (`use-sessions` hooks) and the clarification adapter, mocked at
+// their I/O boundary. The registry and the transport have their own suites.
+
+import { UIProvider } from "@compozy/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState, type ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { SessionNotFoundError } from "@/systems/session/adapters/session-api-errors";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import type {
+  ClarificationPending,
+  SessionPayload,
+  SessionPendingInteraction,
+} from "@/systems/session/types";
+
+import {
+  PanelBlockHostContext,
+  type PanelBlockHost,
+} from "../components/blocks/panel-block-context";
+import { PanelBlockList } from "../components/blocks/panel-block-view";
+import { createPanelActionStore } from "../stores/panel-action-store";
+import type { PanelBlock } from "../types";
+
+interface SessionRead {
+  data?: SessionPayload;
+  error: unknown;
+  fetchStatus: "fetching" | "paused" | "idle";
+}
+
+const io = vi.hoisted(() => ({
+  sessions: new Map<string, SessionRead>(),
+  clarifications: vi.fn(async (): Promise<ClarificationPending[]> => []),
+  answer: vi.fn(async () => ({}) as never),
+}));
+
+function readOf(id: string): SessionRead {
+  return io.sessions.get(id) ?? { error: undefined, fetchStatus: "fetching" };
+}
+
+vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>()),
+  useSession: (id: string) => readOf(id),
+  useSessionDetails: (ids: readonly string[]) => ids.map(readOf),
+}));
+
+vi.mock("@/systems/session/adapters/session-clarification-api", async importOriginal => ({
+  ...(await importOriginal<
+    typeof import("@/systems/session/adapters/session-clarification-api")
+  >()),
+  fetchSessionClarifications: io.clarifications,
+  answerSessionClarification: io.answer,
+}));
+
+const WORKSPACE = "ws-alpha";
+
+function session(id: string, overrides: Partial<SessionPayload> = {}): SessionPayload {
+  return {
+    ...primarySessionFixture,
+    id,
+    name: id.replace("sess-", ""),
+    workspace_id: WORKSPACE,
+    badge: "running",
+    branch: "",
+    pending_interactions: [],
+    updated_at: "2026-12-09T15:04:00Z",
+    ...overrides,
+  };
+}
+
+function live(value: SessionPayload): SessionRead {
+  return { data: value, error: undefined, fetchStatus: "idle" };
+}
+
+function ask(overrides: Partial<SessionPendingInteraction>): SessionPendingInteraction {
+  return {
+    session_id: "sess-api",
+    interaction_id: "int-1",
+    kind: "clarify",
+    provider_request_id: "clar-1",
+    title: "Which schema?",
+    decisions: [],
+    status: "pending",
+    created_at: "2026-12-09T15:00:00Z",
+    ...overrides,
+  } as SessionPendingInteraction;
+}
+
+const openSession = vi.fn();
+
+function host(): PanelBlockHost {
+  return {
+    extensionName: "swarm",
+    workspaceId: WORKSPACE,
+    actions: createPanelActionStore(),
+    runAction: vi.fn(async () => true),
+    renderBlocks: blocks => <PanelBlockList blocks={blocks} />,
+    headerCondensed: false,
+    onOpenSession: openSession,
+  };
+}
+
+function Providers({ children }: { children: ReactNode }) {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  );
+  const [blockHost] = useState(host);
+  return (
+    <QueryClientProvider client={client}>
+      <UIProvider reducedMotion="never" skipAnimations>
+        <PanelBlockHostContext value={blockHost}>{children}</PanelBlockHostContext>
+      </UIProvider>
+    </QueryClientProvider>
+  );
+}
+
+function renderBlocks(blocks: PanelBlock[]) {
+  return render(<PanelBlockList blocks={blocks} />, { wrapper: Providers });
+}
+
+beforeEach(() => {
+  io.sessions.clear();
+  io.clarifications.mockReset();
+  io.clarifications.mockResolvedValue([]);
+  io.answer.mockReset();
+  openSession.mockReset();
+});
+
+describe("list block session-bound rows [UT-045]", () => {
+  it("Should fill the live state and keep the program state word secondary", async () => {
+    io.sessions.set(
+      "sess-api",
+      live(
+        session("sess-api", {
+          badge: "waiting-for-input",
+          branch: "swarm/api",
+          runtime: {
+            ...primarySessionFixture.runtime,
+            effective: { provider: "claude", model: "opus-5.5" },
+          },
+        })
+      )
+    );
+    renderBlocks([
+      {
+        type: "list",
+        groups: [
+          {
+            title: "Active",
+            count: 1,
+            rows: [
+              {
+                id: "api",
+                title: "api",
+                session_id: "sess-api",
+                secondary_state: "Waiting on schema",
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    const row = screen.getByTestId("panel-list-row-api");
+    expect(within(row).getByTestId("panel-list-row-api-state")).toHaveTextContent(
+      "Needs your answer"
+    );
+    expect(within(row).getByRole("img", { name: /waiting-for-input/ })).toBeInTheDocument();
+    expect(within(row).getByTestId("panel-list-row-api-secondary")).toHaveTextContent(
+      "Waiting on schema"
+    );
+    expect(row).toHaveTextContent("opus-5.5");
+    expect(row).toHaveTextContent("swarm/api");
+
+    await userEvent.click(within(row).getByTestId("panel-list-row-api-open"));
+    expect(openSession).toHaveBeenCalledWith("sess-api");
+  });
+
+  it("Should show a deleted session as no longer existing with no Open control", () => {
+    io.sessions.set("sess-gone", {
+      error: new SessionNotFoundError("sess-gone"),
+      fetchStatus: "idle",
+    });
+    renderBlocks([
+      {
+        type: "list",
+        groups: [
+          {
+            title: "Previous",
+            count: 1,
+            rows: [{ id: "gone", title: "docs", session_id: "sess-gone" }],
+          },
+        ],
+      },
+    ]);
+
+    const row = screen.getByTestId("panel-list-row-gone");
+    expect(row).toHaveAttribute("data-session-access", "deleted");
+    expect(row).toHaveTextContent("docs");
+    expect(row).toHaveTextContent("No longer exists");
+    expect(screen.queryByTestId("panel-list-row-gone-open")).toBeNull();
+  });
+
+  it("Should show a session outside the workspace as unavailable with no session data", () => {
+    io.sessions.set(
+      "sess-other",
+      live(session("sess-other", { workspace_id: "ws-beta", branch: "secret/branch" }))
+    );
+    renderBlocks([
+      {
+        type: "list",
+        groups: [
+          {
+            title: "Active",
+            count: 1,
+            rows: [{ id: "other", title: "billing", session_id: "sess-other" }],
+          },
+        ],
+      },
+    ]);
+
+    const row = screen.getByTestId("panel-list-row-other");
+    expect(row).toHaveAttribute("data-session-access", "unavailable");
+    expect(row).toHaveTextContent("Session unavailable");
+    expect(row).not.toHaveTextContent("billing");
+    expect(row).not.toHaveTextContent("secret/branch");
+  });
+
+  it("Should fold a collapsed group behind its count and nest children and detail", async () => {
+    renderBlocks([
+      {
+        type: "list",
+        groups: [
+          {
+            title: "Active",
+            count: 1,
+            rows: [
+              {
+                id: "lead",
+                title: "lead",
+                children: [{ id: "helper", title: "helper of lead" }],
+                detail: [{ type: "text", text: "Brief: migrate billing" }],
+              },
+            ],
+          },
+          {
+            title: "Previous members",
+            count: 82,
+            collapsed: true,
+            rows: [{ id: "old", title: "old" }],
+          },
+        ],
+      },
+    ]);
+
+    expect(screen.getByText("helper of lead")).toBeInTheDocument();
+    expect(screen.queryByTestId("panel-list-row-old")).toBeNull();
+    expect(screen.getByRole("button", { name: /Previous members/ })).toHaveTextContent("82");
+
+    await userEvent.click(screen.getByRole("button", { name: "Show details for lead" }));
+    expect(screen.getByTestId("panel-list-row-lead-detail")).toHaveTextContent(
+      "Brief: migrate billing"
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /Previous members/ }));
+    expect(screen.getByTestId("panel-list-row-old")).toBeInTheDocument();
+  });
+});
+
+const QUESTION: ClarificationPending = {
+  agent_name: "api",
+  asked_at: "2026-12-09T15:00:00Z",
+  choices: ["Keep the column", "Drop the column"],
+  choices_only: true,
+  deadline: null,
+  question: "Which schema?",
+  request_id: "clar-1",
+  session_id: "sess-api",
+};
+
+function attentionBlock(): PanelBlock {
+  return {
+    type: "attention",
+    sessions: ["sess-api", "sess-web"],
+    items: [
+      { id: "stall", text: "The swarm stalled.", since: "2026-12-09T14:00:00Z", actions: [] },
+    ],
+  };
+}
+
+describe("attention block [UT-051]", () => {
+  beforeEach(() => {
+    io.clarifications.mockResolvedValue([QUESTION]);
+    io.sessions.set(
+      "sess-api",
+      live(
+        session("sess-api", { pending_interactions: [ask({ created_at: "2026-12-09T15:00:00Z" })] })
+      )
+    );
+    io.sessions.set(
+      "sess-web",
+      live(
+        session("sess-web", {
+          pending_interactions: [
+            ask({
+              session_id: "sess-web",
+              interaction_id: "int-2",
+              kind: "permission",
+              provider_request_id: "perm-1",
+              title: "make migrate",
+              decisions: ["allow-once", "reject-once"],
+              created_at: "2026-12-09T14:30:00Z",
+            }),
+          ],
+        })
+      )
+    );
+  });
+
+  it("Should list the asks of the bound sessions oldest first, then the program items", async () => {
+    renderBlocks([attentionBlock()]);
+
+    await screen.findByTestId("clarification-dock");
+    const order = [
+      screen.getByTestId("panel-attention-ask-int-2"),
+      screen.getByTestId("panel-attention-ask-int-1"),
+      screen.getByTestId("panel-attention-item-stall"),
+    ];
+    for (let index = 1; index < order.length; index += 1) {
+      expect(order[index - 1]!.compareDocumentPosition(order[index]!)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    }
+    expect(screen.getByTestId("panel-attention-ask-int-2")).toHaveAttribute(
+      "data-kind",
+      "permission"
+    );
+    expect(screen.getByTestId("permission-dock")).toBeInTheDocument();
+  });
+
+  it("Should drop an ask that was answered elsewhere on the next session update", async () => {
+    const view = renderBlocks([attentionBlock()]);
+    await screen.findByTestId("clarification-dock");
+
+    io.sessions.set("sess-api", live(session("sess-api", { pending_interactions: [] })));
+    view.rerender(<PanelBlockList blocks={[attentionBlock()]} />);
+
+    await waitFor(() => expect(screen.queryByTestId("panel-attention-ask-int-1")).toBeNull());
+    expect(screen.getByTestId("panel-attention-ask-int-2")).toBeInTheDocument();
+  });
+
+  it("Should keep a failed answer with its cause and answer on retry", async () => {
+    io.answer.mockRejectedValueOnce(new Error("broker down"));
+    io.answer.mockResolvedValueOnce({} as never);
+    renderBlocks([attentionBlock()]);
+
+    const [first] = await screen.findAllByTestId("clarification-dock-choice");
+    await userEvent.click(first!);
+
+    expect(await screen.findByTestId("clarification-dock-error")).toHaveTextContent(
+      "Couldn't send your answer. Try again."
+    );
+    expect(screen.getByTestId("panel-attention-ask-int-1")).toBeInTheDocument();
+
+    const [retry] = screen.getAllByTestId("clarification-dock-choice");
+    await waitFor(() => expect(retry).toBeEnabled());
+    await userEvent.click(retry!);
+
+    await waitFor(() => expect(screen.queryByTestId("panel-attention-ask-int-1")).toBeNull());
+    expect(io.answer).toHaveBeenCalledTimes(2);
+    expect(io.answer.mock.calls[1]).toEqual(
+      expect.arrayContaining([WORKSPACE, "sess-api", "clar-1", { choice_index: 0 }])
+    );
+  });
+
+  it("Should say so in one line when nothing waits", () => {
+    io.sessions.set("sess-api", live(session("sess-api")));
+    io.sessions.set("sess-web", live(session("sess-web")));
+    renderBlocks([{ type: "attention", sessions: ["sess-api", "sess-web"], items: [] }]);
+
+    expect(screen.getByText("Nothing needs your input right now.")).toBeInTheDocument();
+  });
+});

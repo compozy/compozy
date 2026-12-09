@@ -12,6 +12,11 @@ import type { PanelAction, PanelBlock } from "../../types";
  */
 export interface PanelBlockHost {
   extensionName: string;
+  /**
+   * The panel's workspace. Session-bound rows and attention items show a session only when it
+   * belongs here; any other session reads unavailable and leaks nothing (ADR-007 decision 11).
+   */
+  workspaceId?: string;
   actions: PanelActionStore;
   runAction: (action: PanelAction, options?: RunPanelActionOptions) => Promise<boolean>;
   /** Renders nested blocks through the registry, each under its own error boundary. */

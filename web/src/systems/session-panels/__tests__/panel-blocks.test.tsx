@@ -12,7 +12,10 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listSessionPanels } from "../adapters/session-panels-api";
-import { PanelBlockHostContext, type PanelBlockHost } from "../components/blocks/panel-block-context";
+import {
+  PanelBlockHostContext,
+  type PanelBlockHost,
+} from "../components/blocks/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
@@ -56,9 +59,9 @@ describe("panel block registry [UT-044]", () => {
 
   it("Should advertise only the block types it draws", () => {
     expect(SUPPORTED_PANEL_BLOCKS).toEqual(
-      expect.arrayContaining(["header", "tabs", "form", "composer", "empty"])
+      expect.arrayContaining(["header", "tabs", "form", "composer", "empty", "list", "attention"])
     );
-    for (const later of ["list", "attention", "feed", "timeline", "graph", "media_strip", "compare"]) {
+    for (const later of ["feed", "timeline", "graph", "media_strip", "compare"]) {
       expect(SUPPORTED_PANEL_BLOCKS).not.toContain(later);
     }
   });
@@ -131,7 +134,9 @@ describe("panel list [UT-044]", () => {
       </UIProvider>
     );
 
-    expect(await screen.findByTestId(`session-panel-toggle-${FIXTURE_PANEL.id}`)).toBeInTheDocument();
+    expect(
+      await screen.findByTestId(`session-panel-toggle-${FIXTURE_PANEL.id}`)
+    ).toBeInTheDocument();
     expect(screen.getByTestId("open-panel")).toHaveTextContent("Release checks");
 
     list.mockResolvedValueOnce({ panels: [] });
@@ -144,4 +149,3 @@ describe("panel list [UT-044]", () => {
     expect(sessionRightRegion("sess-disable")).toMatchObject({ kind: "none" });
   });
 });
-

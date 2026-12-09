@@ -1,0 +1,119 @@
+import { Dock, Skeleton, StateGlyph, Time } from "@compozy/ui";
+import { Lock } from "@compozy/ui/icons";
+import { useState } from "react";
+
+// Deep import: the session barrel reaches this system through the window, so a barrel edge here
+// would close a cycle.
+import { useSessionDetails } from "@/systems/session/hooks/use-sessions";
+
+import { panelAttentionAsks, uniqueSessionIds } from "../../lib/panel-attention";
+import { panelBoundSession } from "../../lib/panel-bound-session";
+import type { PanelBlock, PanelItem } from "../../types";
+import { AttentionSessionAsk } from "./attention-session-ask";
+import { PanelActionButton } from "./panel-action-button";
+import { usePanelBlockHost } from "./panel-block-context";
+
+/** A program item (a stall, a reached limit): text and actions that run the program's tools. */
+function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean }) {
+  const { extensionName } = usePanelBlockHost();
+  const actions = item.actions ?? [];
+  return (
+    <Dock className="gap-2.5 p-3" data-testid={`panel-attention-item-${item.id ?? ""}`}>
+      <Dock.Head className="flex-nowrap items-start gap-2">
+        <span className="mt-0.5 shrink-0">
+          <StateGlyph size="md" state={first ? "attention" : "queued"} still />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <Dock.Title className="text-small-body leading-snug" multiline>
+            {item.text}
+          </Dock.Title>
+          <span className="inline-flex items-center gap-1.5 text-micro text-subtle">
+            <span className="truncate">{extensionName}</span>
+            {item.since ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <Time className="shrink-0" iso={item.since} />
+              </>
+            ) : null}
+          </span>
+        </span>
+      </Dock.Head>
+      {actions.length > 0 ? (
+        <Dock.Actions className="flex-wrap justify-end border-t border-line pt-2.5">
+          {actions.map(action => (
+            <PanelActionButton action={action} key={action.id} size="sm" />
+          ))}
+        </Dock.Actions>
+      ) : null}
+    </Dock>
+  );
+}
+
+function UnavailableSessions({ count }: { count: number }) {
+  return (
+    <p
+      className="m-0 flex items-center gap-2 rounded-md px-1 py-1 text-meta text-muted-foreground"
+      data-testid="panel-attention-unavailable"
+    >
+      <Lock aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+      {count === 1 ? "1 session is unavailable." : `${count} sessions are unavailable.`}
+    </p>
+  );
+}
+
+/**
+ * `attention` (ADR-007 decision 10, UT-051): the pending questions and approvals of the bound
+ * sessions, oldest first, each with the session's native answer control; then the program
+ * items. The swarm adds no attention system: an ask answered anywhere leaves this list.
+ */
+export function AttentionBlock({ block }: { block: PanelBlock }) {
+  const { workspaceId } = usePanelBlockHost();
+  const reads = useSessionDetails(uniqueSessionIds(block.sessions));
+  const sessions = reads.map(read => panelBoundSession(read, workspaceId));
+  // Asks answered here leave at once, before the session read model catches up.
+  const [resolved, setResolved] = useState<ReadonlySet<string>>(() => new Set());
+  const markResolved = (id: string) => setResolved(previous => new Set(previous).add(id));
+
+  const asks = panelAttentionAsks(sessions, resolved);
+  const items = block.items ?? [];
+  const unavailable = sessions.filter(session => session.kind === "unavailable").length;
+  const loading = sessions.some(session => session.kind === "loading");
+  const total = asks.length + items.length;
+
+  if (total === 0 && loading) {
+    return (
+      <div aria-busy="true" className="flex flex-col gap-2.5" data-slot="panel-attention-block">
+        <Skeleton className="h-24 w-full rounded-lg" />
+      </div>
+    );
+  }
+  if (total === 0 && unavailable === 0) {
+    return (
+      <p className="m-0 py-1 text-meta text-muted-foreground" data-slot="panel-attention-block">
+        Nothing needs your input right now.
+      </p>
+    );
+  }
+  const countLabel = (index: number) => (total > 1 ? `${index + 1} of ${total}` : null);
+  return (
+    <div className="flex min-w-0 flex-col gap-2.5" data-slot="panel-attention-block">
+      {asks.map((entry, index) => (
+        <AttentionSessionAsk
+          countLabel={countLabel(index)}
+          entry={entry}
+          first={index === 0}
+          key={entry.ask.interaction_id}
+          onResolved={() => markResolved(entry.ask.interaction_id)}
+        />
+      ))}
+      {items.map((item, index) => (
+        <AttentionProgramItem
+          first={asks.length === 0 && index === 0}
+          item={item}
+          key={item.id ?? `item:${index}`}
+        />
+      ))}
+      {unavailable > 0 ? <UnavailableSessions count={unavailable} /> : null}
+    </div>
+  );
+}
