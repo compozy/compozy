@@ -24,6 +24,11 @@ import (
 func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	message = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(message))
 	payload := contract.ErrorPayload{Error: message}
+	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
+		payload.Code = "session_replaced"
+		payload.Details = map[string]string{"successor_session_id": replaced.SuccessorID}
+		return payload
+	}
 	if refusal := workAdmissionErrorPayload(err); refusal != nil {
 		return *refusal
 	}
@@ -341,4 +346,9 @@ func enrichDefinitionError(payload *contract.ErrorPayload, err error) {
 			payload.Code = code
 		}
 	}
+}
+
+func sessionWasReplaced(err error) bool {
+	_, ok := errors.AsType[*store.SessionReplacedError](err)
+	return ok
 }

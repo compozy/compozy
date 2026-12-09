@@ -262,7 +262,13 @@ To cancel before you send, select **Cancel** or choose the current agent again.
 On a remote computer, the picker lists agents from the session's profile on that computer.
 The new session runs on the same computer. **Continue with another agent** in the session menu
 also uses that computer and profile. Use the menu to choose a model or a route.
-Wait for any active turn to finish before you switch.
+On older remote computers, switching creates a separate session and keeps the source in the
+session list.
+
+Wait for the current turn to finish before you switch. Resolve active monitors, queued or Later
+messages, pending reply watches, and running child sessions or subagents before switching.
+If the source remains open in a window, select **Open the current one** to continue the
+conversation. Deleting the current session restores its immediate predecessor.
 
 The picker is available for live user sessions outside an always-on agent's main session.
 Send the text first. Attach files in the new session.
@@ -472,6 +478,7 @@ The move is refused, with the reason in the dialog, when the session:
 - has a worktree with uncommitted changes, a worktree another unarchived session still uses, a
   detached checkout, or a worktree that belongs to a task run
 - changed worktrees while the move was starting (try again)
+- continued the conversation through an agent switch that replaced an earlier session
 
 If a step fails after the original was archived, the daemon undoes the move: it releases the new
 checkout, checks the branch out again for the original profile, unarchives the original, and

@@ -302,12 +302,16 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 
 		fixture, workspace, resolved, _, _, _, _, _ := setup(t)
 		resolved.WorkspaceID = "metadata-alpha"
+		var refuseProfileProviders bool
 		fixture.Handlers.Workspaces = testutil.StubWorkspaceService{
 			ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) { return resolved, nil },
 			GetFn:     func(context.Context, string) (workspacepkg.Workspace, error) { return workspace, nil },
 			ResolveForProfileFn: func(_ context.Context, id, profile string) (workspacepkg.ResolvedWorkspace, error) {
 				if id != workspace.ID || profile != "marketing" {
 					t.Fatalf("resolve provider scope = %q, %q", id, profile)
+				}
+				if refuseProfileProviders {
+					return workspacepkg.ResolvedWorkspace{}, fmt.Errorf("profile config unavailable")
 				}
 				profileWorkspace := resolved
 				profileWorkspace.Config.Providers = map[string]compozyconfig.ProviderConfig{
@@ -330,15 +334,21 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				return []*session.Info{own, other}, nil
 			},
 		}
+		// Invariant: profile providers are opt-in and an overlay failure preserves workspace detail.
+		// Owner: HTTP workspace detail. Suite: TestWorkspaceHandlersDelegateToService.
 		for _, scope := range []struct {
-			name, query  string
-			want         []string
-			wantProvider string
+			name, query      string
+			want             []string
+			profileProviders bool
+			refuse           bool
 		}{
-			{"Should include all profile owners", "?all_profiles=true", []string{"other-profile", "own"}, "alpha"},
-			{"Should select only the named profile", "?profile=marketing", []string{"other-profile"}, "marketing-runtime"},
+			{"Should include all profile owners", "?all_profiles=true", []string{"other-profile", "own"}, false, false},
+			{"Should scope sessions and keep default providers", "?profile=marketing", []string{"other-profile"}, false, false},
+			{"Should add profile providers on request", "?profile=marketing&include_profile_providers=true", []string{"other-profile"}, true, false},
+			{"Should omit unavailable profile providers", "?profile=marketing&include_profile_providers=true", []string{"other-profile"}, false, true},
 		} {
 			t.Run(scope.name, func(t *testing.T) {
+				refuseProfileProviders = scope.refuse
 				response := performRequest(
 					t,
 					fixture.Engine,
@@ -356,8 +366,16 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 						return provider.Name == name
 					})
 				}
-				if !hasProvider(scope.wantProvider) || hasProvider("alpha") == hasProvider("marketing-runtime") {
-					t.Fatalf("provider options = %#v, want %s", payload.Providers, scope.wantProvider)
+				if !hasProvider("alpha") || hasProvider("marketing-runtime") {
+					t.Fatalf("provider options = %#v, want alpha", payload.Providers)
+				}
+				if scope.profileProviders {
+					if payload.ProfileProviders == nil || !slices.ContainsFunc(*payload.ProfileProviders,
+						func(provider contract.SessionProviderOptionPayload) bool { return provider.Name == "marketing-runtime" }) {
+						t.Fatalf("profile providers = %v, want marketing-runtime", payload.ProfileProviders)
+					}
+				} else if payload.ProfileProviders != nil {
+					t.Fatalf("profile providers = %v, want omitted", *payload.ProfileProviders)
 				}
 				ids := make([]string, 0, len(payload.Sessions))
 				for _, item := range payload.Sessions {

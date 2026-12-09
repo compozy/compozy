@@ -325,11 +325,12 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
     const after = await runtime.requestJSON<TranscriptPayload>(
       sessionAPIPath(workspace.id, source.id, "/transcript")
     );
+    const beforeMessages = before.entries.map(entry => entry.message);
+    expect(beforeMessages.some(message => message.role === "assistant")).toBe(true);
+    const priorIDs = new Set(beforeMessages.map(message => message.id));
     expect(
-      after.entries.filter(entry => entry.message.role === "user").map(entry => entry.message)
-    ).toEqual(
-      before.entries.filter(entry => entry.message.role === "user").map(entry => entry.message)
-    );
+      after.entries.map(entry => entry.message).filter(message => priorIDs.has(message.id))
+    ).toEqual(beforeMessages);
   });
 
   // The handoff fixture fails its second prompt with a 429 rate limit error.

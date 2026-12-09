@@ -93,13 +93,25 @@ commands:
     - Open Continue in both scopes. Confirm the runtime selector uses the source profile's providers.
     - Use a device with `sessions:operate` and without `settings:write`. Confirm the composer and dialog show the refused catalog read.
     - Check that an always-on main, an archived session, and a spawned session have no picker.
+    - Repeat the switch on a remote daemon without source replacement support.
+    - Confirm Continue starts a separate session and keeps the source in the list.
 
 18. Try to switch while the agent runs a turn. Confirm the daemon refuses with `session_turn_in_progress`.
     Confirm the source keeps running and no replacement appears. Retry after the turn finishes.
+19. Repeat with an active monitor, queued or Later messages, a pending reply watch, and a running child.
+    Confirm each refusal names the work that must finish.
+20. Open the first session by ID after two switches. Confirm the window shows read-only history
+    and links to the current session. Delete the current session and confirm the link points to
+    the restored session. Delete that session and confirm the first window accepts a prompt.
+21. Run **Archive stopped** after a switch. Confirm the current session keeps its earlier
+    conversation when you unarchive it. Confirm direct archive and delete of its predecessor
+    show the current session ID. Confirm a profile move of the current session is refused.
 
 Automated evidence for replacement: `manager_derive_test.go`, `global_db_session_lineage_test.go`,
-`global_db_session_index_test.go`, `migrate_streams_test.go`, `contract_test.go`,
-`session-thread.test.tsx`, `routing-coordinator.test.ts`, and `session-derive.spec.ts`.
+`global_db_session_index_test.go`, `global_db_session_archive_stopped_test.go`, `later_test.go`,
+`profile_move_test.go`, `host_api_test.go`, `policy_test.go`, `tool_approval_bridge_test.go`,
+`migrate_streams_test.go`, `contract_test.go`, `session-thread.test.tsx`,
+`session-window-content.test.tsx`, `routing-coordinator.test.ts`, and `session-derive.spec.ts`.
 
 Automated evidence for the remote cases: `use-session-window-agent-switch.test.tsx`,
 `session-continue-dialog.test.tsx`, `sessions-modal.test.tsx`, `use-attention-jump.test.tsx`,

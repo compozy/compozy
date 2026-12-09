@@ -23,6 +23,7 @@ import (
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
@@ -331,6 +332,9 @@ func TestContinueSession(t *testing.T) {
 		for _, info := range page.Sessions {
 			children[info.ID] = info
 		}
+		if parent := children[conductor.ID]; parent == nil || parent.Children == nil || parent.Children.Total() != 1 {
+			t.Fatalf("conductor progress = %+v, want one visible replacement child", parent)
+		}
 		if children[worker.ID] != nil {
 			t.Fatalf("replaced worker %s still appears in the catalog", worker.ID)
 		}
@@ -340,6 +344,24 @@ func TestContinueSession(t *testing.T) {
 				listed.Lineage.Kind != store.LineageKindContinue || listed.Lineage.ParentSessionID != worker.ID {
 				t.Fatalf("continued worker row = %+v, want listed under %s with source %s", listed, conductor.ID, worker.ID)
 			}
+		}
+		if err := h.manager.Stop(ctx, replacement.Child.ID); err != nil {
+			t.Fatal(err)
+		}
+		stoppedPage, err := h.manager.ListPage(ctx, ListQuery{
+			ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.workspaceID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, candidate := range stoppedPage.Sessions {
+			if candidate.ID == conductor.ID {
+				found = candidate.Children != nil && candidate.Children.Total() == 1
+			}
+		}
+		if !found {
+			t.Fatal("durable replacement is missing from the conductor's child progress")
 		}
 	})
 
@@ -1532,6 +1554,100 @@ func (h *deriveHarness) rewindOpts(t *testing.T, sessionID string, text string, 
 
 func TestDeriveCommitBoundaries(t *testing.T) {
 	t.Parallel()
+
+	// Invariant: a committed switch admits the first message even if stopping the source fails.
+	// Owner: daemon replacement settlement. Suite: TestDeriveCommitBoundaries.
+	t.Run("Should return the admitted child and settle its accepted source at boot", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		var sourceID string
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID == sourceID {
+					return payload, errDeriveInjectedCrash
+				}
+				return payload, nil
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		source, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{Session: CreateOpts{
+			Workspace: h.workspaceID, AgentName: "coder",
+		}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceID = source.ID
+		opts := ContinueSessionOpts{
+			SourceSessionID: sourceID, WorkspaceID: h.workspaceID, AgentName: "b",
+			ReplaceSource: true, Message: "keep going", IdempotencyKey: "settle-on-boot",
+		}
+		result, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || result.Child == nil || result.FirstPrompt != store.SessionDerivationFirstPromptAdmitted {
+			t.Fatalf("ContinueSession() = %+v, %v, want committed child and admitted prompt", result, err)
+		}
+		status, err := h.manager.Status(ctx, sourceID)
+		if err != nil || status.State != StateActive || status.RuntimeStatus != RuntimeStatusUnbound {
+			t.Fatalf("source before reboot = %+v, %v, want accepted unbound session", status, err)
+		}
+		h.restartManager(t)
+		if err := h.manager.RecoverPendingStops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		status, err = h.manager.Status(ctx, sourceID)
+		if err != nil || status.State != StateStopped || status.ReplacedBySessionID != result.Child.ID {
+			t.Fatalf("source after reboot = %+v, %v, want stopped with successor", status, err)
+		}
+	})
+
+	// Invariant: deleting the committed child can restore its source before a retry's stop commits.
+	// Owner: guarded daemon stop. Suite: TestDeriveCommitBoundaries.
+	t.Run("Should preserve a restored source when child deletion wins the stop race", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		var sourceID, childID string
+		var beforeStop func() error
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID == sourceID && beforeStop != nil {
+					return payload, beforeStop()
+				}
+				return payload, nil
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		source := h.newDeriveSource(t)
+		sourceID = source.ID
+		beforeStop = func() error { return errDeriveInjectedCrash }
+		opts := h.continueOpts(source, "replacement-delete-race")
+		opts.ReplaceSource = true
+		result, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || result.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", result, err)
+		}
+		childID = result.Child.ID
+		beforeStop = func() error {
+			beforeStop = nil
+			if err := h.manager.Delete(ctx, childID); err != nil {
+				return err
+			}
+			if _, err := h.manager.Resume(ctx, sourceID); err != nil {
+				return err
+			}
+			events, err := h.manager.Prompt(ctx, sourceID, "work after restoration")
+			if err == nil {
+				collectEvents(t, events)
+			}
+			return err
+		}
+		_, err = h.manager.ContinueSession(ctx, opts)
+		if err != nil || beforeStop != nil {
+			t.Fatalf("ContinueSession(replay) error = %v, want the deletion race exercised", err)
+		}
+		status, err := h.manager.Status(ctx, sourceID)
+		if err != nil || status.State != StateActive || status.ReplacedBySessionID != "" {
+			t.Fatalf("source after deleting the child = %+v, %v, want restored active session", status, err)
+		}
+	})
 
 	// Invariant: request cancellation after commit cannot leave the replaced source running.
 	// Owner: daemon derive commit. Suite: TestDeriveCommitBoundaries.

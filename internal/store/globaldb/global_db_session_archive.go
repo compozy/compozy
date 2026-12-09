@@ -101,6 +101,13 @@ func (g *SessionRepo) SetSessionArchived(
 			return e
 		}
 
+		if archived {
+			for _, id := range ids {
+				if err := guardSessionReplacement(ctx, q, id, false); err != nil {
+					return err
+				}
+			}
+		}
 		encoded, e := subagentIDsJSON(ids)
 		if e != nil {
 			return e

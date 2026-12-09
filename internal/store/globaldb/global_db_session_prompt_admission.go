@@ -203,6 +203,9 @@ func claimSessionPromptAdmission(
 	if !errors.Is(err, sql.ErrNoRows) {
 		return store.SessionPromptAdmission{}, false, err
 	}
+	if err := guardSessionReplacement(ctx, queries, req.SessionID, false); err != nil {
+		return store.SessionPromptAdmission{}, false, err
+	}
 	if err := checkSessionSuperseded(ctx, queries, req.SessionID); err != nil {
 		return store.SessionPromptAdmission{}, false, err
 	}

@@ -60,7 +60,10 @@ func (m *Manager) prepareRecoveredStopRun(
 		m.failRecoveredStopPreparation(run, err)
 		return
 	}
-	if run.recoveredSettlement == nil && meta.State != string(StateStopping) && meta.State != string(StateStopped) {
+	settleUnbound := run.guard != nil && run.guard.settleUnbound && meta.State == string(StateActive) &&
+		unboundRuntimeWithoutProcess(&meta)
+	if run.recoveredSettlement == nil && !settleUnbound &&
+		meta.State != string(StateStopping) && meta.State != string(StateStopped) {
 		unlock()
 		m.failRecoveredStopPreparation(
 			run,

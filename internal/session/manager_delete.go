@@ -63,6 +63,9 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 			finishSubagent(err == nil)
 		}
 	}()
+	if err := m.refuseReplacedSession(ctx, target, true); err != nil {
+		return err
+	}
 	if err := m.guardInstanceMain(ctx, target); err != nil {
 		return err
 	}
@@ -231,7 +234,7 @@ func (m *Manager) deleteMissingSession(
 		return true, finishSubagent, err
 	}
 	m.replyWatchSessionDeleted(ctx, target)
-	m.publishCommittedSessionDelete(&stagedSessionDelete{info: info})
+	m.publishCommittedSessionDelete(ctx, &stagedSessionDelete{info: info})
 	if err := m.reconcileDeletedSessionWindows(
 		context.WithoutCancel(ctx),
 		info.ProfileID,

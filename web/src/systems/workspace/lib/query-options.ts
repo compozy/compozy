@@ -58,13 +58,20 @@ export function computerWorkspacesOptions(
 export function workspaceDetailOptions(
   workspaceID: string,
   computerId: ComputerId = LOCAL_COMPUTER_ID,
-  profile?: string
+  profile?: string,
+  includeProfileProviders = false
 ) {
   const keys = workspaceKeys.forComputer(computerId);
   const key = keys.detail(workspaceID);
   return queryOptions({
-    queryKey: profile ? ([...key, "profile", profile] as const) : key,
+    queryKey: [
+      ...key,
+      ...(profile ? ["profile", profile] : []),
+      ...(includeProfileProviders ? ["profile-providers"] : []),
+    ],
     queryFn: ({ signal }) => {
+      if (includeProfileProviders)
+        return fetchWorkspace(workspaceID, signal, computerId, profile, true);
       if (profile) return fetchWorkspace(workspaceID, signal, computerId, profile);
       return isRemoteComputerId(computerId)
         ? fetchWorkspace(workspaceID, signal, computerId)

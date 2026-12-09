@@ -1317,6 +1317,44 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		}
 	})
 
+	// Invariant: a replacement pin carries descendants while their lifecycle parent remains the source.
+	// Owner: store pin scopes. Suite: TestPageSessionsVisibilityExclusion.
+	t.Run("Should carry an original child under the replacement pin and restore it on delete", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "pin-replacement", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for _, id := range []string{"conductor", "replacement", "worker"} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspace, globalDBSessionStateStopped, at)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		execArchiveStoppedFixture(ctx, t, db,
+			`UPDATE sessions SET parent_session_id='conductor', lineage_kind='provenance' WHERE id='worker'`)
+		execArchiveStoppedFixture(ctx, t, db,
+			`UPDATE sessions SET parent_session_id='conductor', lineage_kind='continue' WHERE id='replacement'`)
+		for _, id := range []string{"conductor", "replacement"} {
+			if _, err := db.PinSession(ctx, workspace, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		execArchiveStoppedFixture(ctx, t, db,
+			`INSERT INTO session_replacements VALUES ('conductor', 'replacement')`)
+		check := func(root string) {
+			t.Helper()
+			scopes, err := db.SessionPinScopes(ctx, []string{"worker"})
+			if err != nil || scopes["worker"].RootID != root {
+				t.Fatalf("worker pin scope = %+v, %v, want %s", scopes, err, root)
+			}
+		}
+		check("replacement")
+		if err := db.DeleteSession(ctx, "replacement"); err != nil {
+			t.Fatal(err)
+		}
+		check("conductor")
+	})
+
 	t.Run("Should carry a pinned session's subtree into Pinned and back on unpin", func(t *testing.T) {
 		t.Parallel()
 		ctx, db := t.Context(), openTestGlobalDB(t)

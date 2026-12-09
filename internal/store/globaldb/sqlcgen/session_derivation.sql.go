@@ -44,6 +44,24 @@ func (q *Queries) CopyReplacementPlacement(ctx context.Context, arg CopyReplacem
 	return err
 }
 
+const getCurrentSessionReplacement = `-- name: GetCurrentSessionReplacement :one
+WITH RECURSIVE successors(id) AS (
+ SELECT first.child_session_id FROM session_replacements AS first WHERE first.source_session_id = ?1
+ UNION
+ SELECT replacement.child_session_id FROM session_replacements AS replacement
+ JOIN successors ON successors.id = replacement.source_session_id
+)
+SELECT CAST(successors.id AS TEXT) FROM successors
+WHERE NOT EXISTS (SELECT 1 FROM session_replacements AS next WHERE next.source_session_id = successors.id)
+`
+
+func (q *Queries) GetCurrentSessionReplacement(ctx context.Context, sourceID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getCurrentSessionReplacement, sourceID)
+	var successors_id string
+	err := row.Scan(&successors_id)
+	return successors_id, err
+}
+
 const getSessionDerivation = `-- name: GetSessionDerivation :one
 SELECT workspace_id, idempotency_key, profile_id, request_fingerprint, source_session_id,
        child_session_id, kind, outcome_json, created_at, child_deleted_at
@@ -165,6 +183,33 @@ func (q *Queries) InsertSessionDerivation(ctx context.Context, arg InsertSession
 	return result.RowsAffected()
 }
 
+const listSessionReplacements = `-- name: ListSessionReplacements :many
+SELECT source_session_id, child_session_id FROM session_replacements
+`
+
+func (q *Queries) ListSessionReplacements(ctx context.Context) ([]SessionReplacement, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionReplacements)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionReplacement{}
+	for rows.Next() {
+		var i SessionReplacement
+		if err := rows.Scan(&i.SourceSessionID, &i.ChildSessionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markSessionDerivationChildDeleted = `-- name: MarkSessionDerivationChildDeleted :exec
 UPDATE session_derivations
 SET child_deleted_at = ?1
@@ -199,4 +244,29 @@ func (q *Queries) ReplaceDerivedSource(ctx context.Context, arg ReplaceDerivedSo
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const sessionReplacementBlockingWork = `-- name: SessionReplacementBlockingWork :one
+SELECT CAST(CASE
+  WHEN EXISTS (SELECT 1 FROM session_monitors WHERE session_monitors.session_id = ?1
+    AND status IN ('active', 'delivering')) THEN 'active monitors'
+  WHEN EXISTS (SELECT 1 FROM session_input_queue WHERE session_input_queue.session_id = ?1
+    AND status IN ('queued', 'dispatching'))
+   OR EXISTS (SELECT 1 FROM session_prompt_admissions WHERE session_prompt_admissions.session_id = ?1
+    AND state IN ('reserved','dispatch_committed')) THEN 'queued messages or pending prompts'
+  WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
+    WHERE (sender_session_id = ?1 OR target_session_id = ?1)
+    AND state IN ('armed','fired')) THEN 'pending reply watches'
+  WHEN EXISTS (SELECT 1 FROM sessions WHERE parent_session_id = ?1
+    AND lineage_kind NOT IN ('continue','fork') AND state IN ('starting','active','stopping'))
+   OR EXISTS (SELECT 1 FROM session_subagents WHERE session_subagents.parent_session_id = ?1
+    AND status IN ('queued','running','waiting')) THEN 'running child sessions or subagents'
+  ELSE '' END AS TEXT) AS blocking_work
+`
+
+func (q *Queries) SessionReplacementBlockingWork(ctx context.Context, sourceID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, sessionReplacementBlockingWork, sourceID)
+	var blocking_work string
+	err := row.Scan(&blocking_work)
+	return blocking_work, err
 }

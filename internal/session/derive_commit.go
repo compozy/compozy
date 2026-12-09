@@ -79,6 +79,7 @@ func (m *Manager) registerDerivedSession(
 			source.mu.Unlock()
 		}
 		m.publishWorkspaceLayoutChanged(meta.ProfileID)
+		m.publishReplacementSources(ctx, session.Info(), receipt.SourceSessionID)
 	}
 	if err := m.hydrateSessionAttention(ctx, session); err != nil {
 		m.sessionLogger(session).Warn("session.derived.attention_hydrate_failed", "error", err)
@@ -193,11 +194,7 @@ func (m *Manager) replayDeriveReceipt(
 		result.ChildDeleted = true
 		return result, true, nil
 	}
-	if spec.replaceSource {
-		if err := m.stopReplacedSource(ctx, receipt.SourceSessionID, receipt.ChildSessionID); err != nil {
-			return result, true, err
-		}
-	}
+	defer m.settleDerivedReplacement(ctx, spec, receipt.ChildSessionID)
 	child, err := m.Status(ctx, receipt.ChildSessionID)
 	if errors.Is(err, ErrSessionNotFound) {
 		result.ChildDeleted = true

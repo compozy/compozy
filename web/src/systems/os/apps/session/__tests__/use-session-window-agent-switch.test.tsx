@@ -45,7 +45,7 @@ import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 
 import { useSessionWindowAgentSwitch } from "../use-session-window-agent-switch";
 
-const source = deriveSourceSessionFixture;
+const source = { ...deriveSourceSessionFixture, supports_source_replacement: true };
 const workspaceId = source.workspace_id ?? "";
 const localProfile = "local-profile";
 const remoteSourceKey = sessionRowKey({ sessionId: source.id, computerId: "cmp_remote" });
@@ -162,6 +162,35 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(sent[0]?.runtime).toBeUndefined();
     expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(child);
     expect(result.current.agentSwitch.target).toBeNull();
+  });
+
+  // Invariant: the composer can switch on an older remote with a plain Continue.
+  // Owner: session-window submit interceptor. Suite: useSessionWindowAgentSwitch.
+  it("Should omit replace_source when the remote does not advertise it", async () => {
+    const computerId = "cmp_remote";
+    const session = { ...source, supports_source_replacement: undefined };
+    const child = continuedSessionFixture(session);
+    const onContinue = vi.fn<(request: ContinueSessionRequest, url: URL) => void>();
+    const { result, openInThisWindow } = renderSwitch({
+      session,
+      computerId,
+      catalogHandlers: [
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json({ agents: deriveAgentsFixture })
+        ),
+      ],
+      result: deriveResultFixture(child),
+      onContinue,
+    });
+    await waitFor(() => expect(result.current.agentSwitch.agents.length).toBeGreaterThan(1));
+    act(() => result.current.agentSwitch.selectAgent(child.agent_name));
+    await act(async () => {
+      expect(
+        await result.current.submitInterceptor.submit({ text: "Keep going", attachmentCount: 0 })
+      ).toBe(true);
+    });
+    expect(onContinue.mock.calls[0]?.[0]).not.toHaveProperty("replace_source");
+    expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId });
   });
 
   it("Should use the remote profile's agents and land the remote child in this window", async () => {

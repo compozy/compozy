@@ -62,6 +62,15 @@ func (n *daemonNativeTools) sessionContinue(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	if input.ReplaceSource && !scope.Operator {
+		within, err := n.nativeCallerWithinSession(ctx, scope.SessionID, sessionID)
+		if err != nil {
+			return toolspkg.ToolResult{}, err
+		}
+		if within {
+			return toolspkg.ToolResult{}, nativeSelfTargetError(req.ToolID)
+		}
+	}
 	result, err := deriver.ContinueSession(ctx, session.ContinueSessionOpts{
 		SourceSessionID: sessionID,
 		WorkspaceID:     workspaceID,

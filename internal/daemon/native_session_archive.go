@@ -170,6 +170,9 @@ func (n *daemonNativeTools) sessionArchiveError(
 	if errors.Is(err, session.ErrSessionTreeContainsCaller) {
 		return nativeSelfTargetError(toolID)
 	}
+	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
+		return nativeSessionReplacedToolError(toolID, replaced)
+	}
 	if errors.Is(err, session.ErrSessionArchiveStopFailed) {
 		return toolspkg.NewToolError(toolspkg.ErrorCodeSessionArchiveStopFailed, toolID, err.Error(), err)
 	}

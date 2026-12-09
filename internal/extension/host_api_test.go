@@ -86,6 +86,36 @@ func TestHostAPIHandlerSessionsListReturnsAuthorizedSessions(t *testing.T) {
 			sess.Info().RuntimeStatus,
 		)
 	}
+
+	t.Run("Should list the successor and hide its predecessor", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		env.grant("ext-allowed", []string{"sessions/list"}, []string{"session.read"})
+		ctx := testutil.Context(t)
+		source, err := env.sessions.CreateAccepted(ctx, new(session.CreateAcceptedOpts{Session: session.CreateOpts{
+			AgentName: "coder", Workspace: env.workspaceID, Type: session.SessionTypeUser,
+		}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		replacement, err := env.sessions.ContinueSession(ctx, session.ContinueSessionOpts{
+			SourceSessionID: source.ID, WorkspaceID: env.workspaceID, ProfileID: source.ProfileID,
+			AgentName: "coder", ReplaceSource: true, IdempotencyKey: "extension-list-replacement",
+		})
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", replacement, err)
+		}
+
+		result, err := env.call(t, "ext-allowed", "sessions/list", map[string]string{"workspace": env.workspaceID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []hostAPISessionSummary
+		decodeResult(t, result, &rows)
+		if len(rows) != 1 || rows[0].ID != replacement.Child.ID {
+			t.Fatalf("sessions/list = %+v, want only successor %s", rows, replacement.Child.ID)
+		}
+	})
 }
 
 // TestVerdictAndUsageWorkspaceBindings checks the Host API binding boundary.

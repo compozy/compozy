@@ -24,6 +24,9 @@ var (
 // Archive hides stopped sessions and stops settled subagents whose child sessions are idle.
 func (m *Manager) Archive(ctx context.Context, workspaceID string, sessionID string) (*Info, error) {
 	sessionID = strings.TrimSpace(sessionID)
+	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
+		return nil, err
+	}
 	var info *Info
 	attempt := func() error {
 		var err error

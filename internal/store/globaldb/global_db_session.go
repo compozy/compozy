@@ -133,7 +133,7 @@ func (g *SessionRepo) ListSessions(
 		store.StringClause("spawn_role", query.SpawnRole),
 		store.StringClause("lineage_kind", string(query.LineageKind)),
 	)
-	if query.ID == "" && len(query.IDs) == 0 && !query.IncludeReplaced {
+	if query.ExcludeReplaced {
 		where = append(where, sessionNotReplaced)
 	}
 	if len(query.IDs) != 0 {

@@ -181,8 +181,9 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 		}
 		result := m.committedDeriveFailure(ctx, derivations, spec)
 		release()
-		if spec.replaceSource {
-			err = errors.Join(err, m.stopReplacedSource(ctx, spec.sourceID, result.ChildSessionID))
+		m.settleDerivedReplacement(ctx, spec, result.ChildSessionID)
+		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); ok {
+			err = deriveErr(ErrDeriveSourceBusy, "%s", blocked.Error())
 		}
 		return result, err
 	}
@@ -196,11 +197,7 @@ func (m *Manager) finishDerivedChild(
 	result := deriveResultFromReceipt(prepared.receipt)
 	result.Child = child
 	result.OriginAgentName = prepared.createOpts.Lineage.OriginAgentName
-	if spec.replaceSource {
-		if err := m.stopReplacedSource(ctx, spec.sourceID, child.ID); err != nil {
-			return result, err
-		}
-	}
+	defer m.settleDerivedReplacement(ctx, spec, child.ID)
 	if spec.message != "" {
 		if err := m.admitDeriveFirstMessage(ctx, spec, child.ID); err != nil {
 			return result, err
@@ -299,7 +296,8 @@ func deriveRequestFingerprint(spec deriveSpec) (string, error) {
 	}{
 		Version: deriveFingerprintVersion, Operation: string(spec.kind), Source: spec.sourceID,
 		Workspace: spec.workspaceID, Profile: spec.profileID, Agent: spec.agentName, Runtime: spec.runtime,
-		Route: spec.route, Name: spec.name, Message: spec.message, MessageID: spec.messageID, ReplaceSource: spec.replaceSource,
+		Route: spec.route, Name: spec.name, Message: spec.message, MessageID: spec.messageID,
+		ReplaceSource: spec.replaceSource,
 	}
 	if spec.relocation != nil {
 		canonical.TargetProfile = spec.relocation.profileID

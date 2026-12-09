@@ -54,8 +54,8 @@ function newIdempotencyKey(): string {
 /**
  * The composer's agent picker. Choosing another agent arms a switch: the next send continues this
  * session with that agent (`POST …/continue`), and the new session opens in this window. The
- * message is the typed text with any staged terminal quote. This session stays unchanged, as with
- * "Continue with another agent…". Choosing this session's agent again disarms the switch.
+ * message is the typed text with any staged terminal quote. The source stays in the list if its
+ * remote daemon lacks replacement support. Choosing the current agent disarms the switch.
  *
  * Each armed switch keeps one idempotency key across failures, as the dialog does: a retry after a
  * lost response replays, and a retry after a failure that followed the commit completes that same
@@ -181,7 +181,7 @@ export function useSessionComposerAgentSwitch({
     if (message === "") return false;
     const request: ContinueSessionRequest = {
       agent_name: target,
-      replace_source: true,
+      ...(!remote || session.supports_source_replacement === true ? { replace_source: true } : {}),
       message,
       idempotency_key: armed.idempotencyKey,
     };

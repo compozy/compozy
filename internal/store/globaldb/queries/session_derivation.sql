@@ -58,3 +58,33 @@ INSERT INTO session_placements (session_id, profile_id, workspace_id, folder_id,
 SELECT sqlc.arg(child_id), source.profile_id, source.workspace_id, source.folder_id, source.position, source.updated_at
 FROM session_placements AS source
 WHERE source.session_id = sqlc.arg(source_id);
+
+-- name: ListSessionReplacements :many
+SELECT source_session_id, child_session_id FROM session_replacements;
+
+-- name: SessionReplacementBlockingWork :one
+SELECT CAST(CASE
+  WHEN EXISTS (SELECT 1 FROM session_monitors WHERE session_monitors.session_id = sqlc.arg(source_id)
+    AND status IN ('active', 'delivering')) THEN 'active monitors'
+  WHEN EXISTS (SELECT 1 FROM session_input_queue WHERE session_input_queue.session_id = sqlc.arg(source_id)
+    AND status IN ('queued', 'dispatching'))
+   OR EXISTS (SELECT 1 FROM session_prompt_admissions WHERE session_prompt_admissions.session_id = sqlc.arg(source_id)
+    AND state IN ('reserved','dispatch_committed')) THEN 'queued messages or pending prompts'
+  WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
+    WHERE (sender_session_id = sqlc.arg(source_id) OR target_session_id = sqlc.arg(source_id))
+    AND state IN ('armed','fired')) THEN 'pending reply watches'
+  WHEN EXISTS (SELECT 1 FROM sessions WHERE parent_session_id = sqlc.arg(source_id)
+    AND lineage_kind NOT IN ('continue','fork') AND state IN ('starting','active','stopping'))
+   OR EXISTS (SELECT 1 FROM session_subagents WHERE session_subagents.parent_session_id = sqlc.arg(source_id)
+    AND status IN ('queued','running','waiting')) THEN 'running child sessions or subagents'
+  ELSE '' END AS TEXT) AS blocking_work;
+
+-- name: GetCurrentSessionReplacement :one
+WITH RECURSIVE successors(id) AS (
+ SELECT first.child_session_id FROM session_replacements AS first WHERE first.source_session_id = sqlc.arg(source_id)
+ UNION
+ SELECT replacement.child_session_id FROM session_replacements AS replacement
+ JOIN successors ON successors.id = replacement.source_session_id
+)
+SELECT CAST(successors.id AS TEXT) FROM successors
+WHERE NOT EXISTS (SELECT 1 FROM session_replacements AS next WHERE next.source_session_id = successors.id);

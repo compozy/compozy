@@ -76,7 +76,11 @@ export function SessionContinueDialog({
         unframed
       >
         <EntityDialogHeader
-          description="Continue this conversation with another agent. It keeps its place in your session list."
+          description={
+            model.replaceSource
+              ? "Continue this conversation with another agent. It keeps its place in your session list."
+              : "Start a new session for another agent and keep this session in the list."
+          }
           eyebrow="Operate · Session"
           icon={ArrowRightLeft}
           onClose={() => handleOpenChange(false)}
@@ -89,7 +93,11 @@ export function SessionContinueDialog({
 
             <SessionDerivePreviewLine
               onRetry={model.retryPreview}
-              turnInProgressText="Wait for the current turn to finish before you switch agents."
+              turnInProgressText={
+                model.replaceSource
+                  ? "Wait for the current turn to finish before you switch agents."
+                  : undefined
+              }
               view={model.previewView}
             />
 

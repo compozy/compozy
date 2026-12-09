@@ -8,6 +8,7 @@ WITH RECURSIVE thread(root_id,id,in_side,depth) AS (
  WHERE root.profile_id = sqlc.arg(profile_id) AND root.archived_at IS NULL
   AND ((sqlc.arg(workspace_id) <> '' AND root.workspace_id = sqlc.arg(workspace_id))
    OR (sqlc.arg(workspace_id) = '' AND root.workspace_id IN (SELECT w.id FROM workspaces w WHERE w.archived_at IS NULL)))
+  AND NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = root.id)
   AND (sqlc.arg(root_id) = '' OR root.id = sqlc.arg(root_id))
   AND LOWER(TRIM(COALESCE(root.spawn_role,''))) <> 'auto-title'
   AND NOT EXISTS (
@@ -33,4 +34,5 @@ SELECT CAST(thread.root_id AS TEXT) AS root_id,member.id,member.workspace_id,
  CAST(COALESCE(member.spawn_role,'') = 'subagent' AS BOOLEAN) AS subagent
 FROM thread JOIN sessions member ON member.id = thread.id
 WHERE member.archived_at IS NULL
+ AND NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = member.id)
 ORDER BY thread.root_id,thread.depth,member.id;

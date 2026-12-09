@@ -414,10 +414,11 @@ func (c *Client) GetWindowManagerSnapshot(ctx context.Context, params GetWindowM
 
 // GetWorkspaceParams carries the path, query, and header parameters.
 type GetWorkspaceParams struct {
-	ID               string  `url:"id"`
-	RegistrationOnly *bool   `url:"registration_only"`
-	Profile          *string `url:"profile"`
-	AllProfiles      *bool   `url:"all_profiles"`
+	ID                      string  `url:"id"`
+	RegistrationOnly        *bool   `url:"registration_only"`
+	IncludeProfileProviders *bool   `url:"include_profile_providers"`
+	Profile                 *string `url:"profile"`
+	AllProfiles             *bool   `url:"all_profiles"`
 }
 
 // GetWorkspace Get one resolved workspace with related data
@@ -427,6 +428,9 @@ func (c *Client) GetWorkspace(ctx context.Context, params GetWorkspaceParams) (*
 	query := url.Values{}
 	if params.RegistrationOnly != nil {
 		query.Set("registration_only", strconv.FormatBool(*params.RegistrationOnly))
+	}
+	if params.IncludeProfileProviders != nil {
+		query.Set("include_profile_providers", strconv.FormatBool(*params.IncludeProfileProviders))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -442,9 +446,4 @@ func (c *Client) GetWorkspace(ctx context.Context, params GetWorkspaceParams) (*
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetWorkspaceLayoutParams carries the path, query, and header parameters.
-type GetWorkspaceLayoutParams struct {
-	Profile *string `url:"profile"`
 }

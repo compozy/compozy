@@ -250,6 +250,10 @@ func (m *Manager) refuseProfileMoveSource(ctx context.Context, opts MoveToProfil
 	if actingSessionID(ctx) == meta.ID {
 		return profileMoveRefused(ProfileMoveRefusalOwnSession, "a session cannot move itself to another profile")
 	}
+	if meta.Derivation != nil && meta.Derivation.ReplaceSource {
+		return profileMoveRefused(ProfileMoveRefusalNotMovable,
+			"Sessions with earlier agent switches cannot move to another profile.")
+	}
 	lineage := store.NormalizeSessionLineage(meta.ID, meta.Lineage)
 	if normalizeSessionType(Type(meta.SessionType)) != SessionTypeUser ||
 		(lineage != nil && (lineage.Kind == store.LineageKindSpawn || lineage.SpawnRole != "")) {

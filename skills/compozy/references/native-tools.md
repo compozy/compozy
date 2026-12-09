@@ -557,8 +557,16 @@ before calling it.
 `compozy__session_continue` (risk `mutating`, same permission as `compozy__session_create`) starts a
 new user session for `agent` and carries the source conversation. Set `replace_source: true` to
 stop the source and put the child in its place in session lists. The source remains readable by ID.
-A replacement requires an idle, unarchived user session under operator control. Deleting the
-replacement returns its immediate source to the list. The source stays unchanged by default.
+A replacement requires an idle, unarchived user session under operator control. The replacement
+uses the same approval class as `compozy__session_stop`. It also cannot stop the caller through
+an automatic parent stop. Wait for active monitors, queued or Later messages, pending reply
+watches, and running child sessions or subagents to finish before you replace the source.
+
+The source stays unchanged by default. After replacement, new messages to the source fail with
+`session_replaced` and return the current successor ID. Replays of completed messages still return
+their recorded result. To delete the conversation, delete its current session. This returns its
+immediate predecessor to the list. Profile moves are unavailable for a replacement successor.
+
 Required: `session_id`, `agent`, `idempotency_key`. Optional: `workspace`, `message`, `name`, `runtime`
 `{provider, model, reasoning_effort, speed, acp_options}` **or** `route` (1-based declared route of the
 agent's `fallback_chain`), and the three transcript fences together. The result is `{session,

@@ -160,7 +160,8 @@ func (m *Manager) activeCatalogSnapshotsWithSides(
 	for _, target := range sessions {
 		target.mu.RLock()
 		identity := Info{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID, Lineage: target.Lineage}
-		if target.replacedBySessionID != "" || !catalogRelationScopeMatches(&identity, query) || target.Type == SessionTypeTriage ||
+		if (!includeSides && target.replacedBySessionID != "") || !catalogRelationScopeMatches(&identity, query) ||
+			target.Type == SessionTypeTriage ||
 			(identity.Lineage != nil && IsInternalSpawnRole(identity.Lineage.SpawnRole)) ||
 			(!includeSides && isSideLineage(identity.Lineage)) {
 			excludedIDs = append(excludedIDs, target.ID)

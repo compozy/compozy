@@ -414,6 +414,23 @@ func (h *profileMoveHarness) archivedAt(t *testing.T, sessionID string) bool {
 func TestManagerMoveToProfile(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: profile move preserves the ownership of replacement history.
+	// Owner: profile move admission. Suite: TestManagerMoveToProfile.
+	t.Run("Should refuse moving a replacement successor", func(t *testing.T) {
+		t.Parallel()
+		m := &Manager{}
+		meta := &store.SessionMeta{
+			ID: "successor", SessionType: string(SessionTypeUser), State: string(StateStopped),
+			Derivation: &store.SessionDerivation{Kind: store.LineageKindContinue, ReplaceSource: true},
+		}
+		err := m.refuseProfileMoveSource(t.Context(), MoveToProfileOpts{
+			ProfileID: store.DefaultProfileID, TargetProfileID: profileMoveTargetID,
+		}, meta)
+		if refusal, ok := errors.AsType[*ProfileMoveError](err); !ok || refusal.Reason != ProfileMoveRefusalNotMovable {
+			t.Fatalf("profile move error = %v, want replacement refusal", err)
+		}
+	})
+
 	t.Run(
 		"Should copy the session into the target profile on a new worktree and archive the original",
 		func(t *testing.T) {

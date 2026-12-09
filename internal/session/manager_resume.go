@@ -64,12 +64,8 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 			m.afterSessionResumed(ctx, target)
 		}
 	}()
-	replacement, err := m.sessionReplacement(ctx, target)
-	if err != nil {
+	if err := m.refuseReplacedSession(ctx, target, false); err != nil {
 		return nil, err
-	}
-	if replacement != "" {
-		return nil, deriveErr(store.ErrSessionSuperseded, "The session was replaced.")
 	}
 	if m.hasPendingStopSettlement(target) {
 		// Settlement retains the original cause; it must not initiate a new parent-stop cascade.

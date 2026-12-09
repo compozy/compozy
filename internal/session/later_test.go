@@ -21,6 +21,45 @@ import (
 func TestManagerLaterLifecycle(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: existing receipts replay and new agent messages cannot queue on a parked predecessor.
+	// Owner: daemon prompt admission. Suite: TestManagerLaterLifecycle.
+	t.Run("Should reject new Later input after replacement and replay a completed prompt", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		original := SendPromptOpts{
+			Message: "Final turn before the switch", MessageID: "before-switch", IdempotencyKey: "idem-before-switch",
+		}
+		prompt, err := h.manager.SendPrompt(ctx, source.ID, original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, prompt.Events)
+		if _, err := h.manager.MoveToLater(ctx, h.workspaceID, source.ID, LaterRequest{Reason: "Waiting"}); err != nil {
+			t.Fatal(err)
+		}
+		opts := h.continueOpts(source, "parked-replacement")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession(parked) = %+v, %v", replacement, err)
+		}
+		replay, err := h.manager.SendPrompt(ctx, source.ID, original)
+		if err != nil || !replay.Replayed || replay.NewTurnID != prompt.NewTurnID {
+			t.Fatalf("SendPrompt(replay) = %+v, %v, want the original turn", replay, err)
+		}
+		_, err = h.manager.SendPrompt(ctx, source.ID, SendPromptOpts{
+			Message: "Another message", MessageID: "after-switch", IdempotencyKey: "idem-after-switch",
+			Origin: &acp.PromptOriginMeta{
+				Kind: "session", SessionID: replacement.Child.ID, WorkspaceID: h.workspaceID, Hop: 1,
+			},
+		})
+		if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != replacement.Child.ID {
+			t.Fatalf("SendPrompt(new message) error = %v, want successor %s", err, replacement.Child.ID)
+		}
+	})
+
 	t.Run("Should park a session tree and return it at its return time", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

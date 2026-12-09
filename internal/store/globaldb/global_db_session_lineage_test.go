@@ -522,7 +522,7 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 			t.Fatal(err)
 		}
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
-		list, err := globalDB.ListSessions(ctx, SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID})
+		list, err := globalDB.ListSessions(ctx, SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID, ExcludeReplaced: true})
 		if err != nil || len(list) != 1 || list[0].ID != replacement.ChildSessionID || list[0].PinnedAt == nil {
 			t.Fatalf("ListSessions(after replacement) = %+v, %v, want only the pinned replacement", list, err)
 		}
@@ -544,10 +544,36 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		if _, found, err := globalDB.SessionDerivationReceipt(ctx, workspaceID, loser.IdempotencyKey, store.DefaultProfileID); err != nil || found {
 			t.Fatalf("losing replacement receipt = %t, %v, want no receipt", found, err)
 		}
+		inventory, err := globalDB.ListSessions(ctx, SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID})
+		if err != nil || len(inventory) != 2 {
+			t.Fatalf("ListSessions(inventory) = %+v, %v, want both durable rows", inventory, err)
+		}
+		// A middle or first session cannot be removed while the current child survives.
+		current := replacement
+		current.IdempotencyKey = "idem-current"
+		current.SourceSessionID = replacement.ChildSessionID
+		current.ChildSessionID = "sess-current"
+		info := derivedInfo(current.ChildSessionID)
+		info.Lineage.ParentSessionID = current.SourceSessionID
+		if err := globalDB.RegisterDerivedSession(ctx, &info, identity, current); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{replacement.SourceSessionID, replacement.ChildSessionID} {
+			err := globalDB.DeleteSession(ctx, id)
+			if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != current.ChildSessionID {
+				t.Fatalf("DeleteSession(%s) = %v, want refusal naming %s", id, err, current.ChildSessionID)
+			}
+		}
+		if err := globalDB.DeleteSession(ctx, current.ChildSessionID); err != nil {
+			t.Fatal(err)
+		}
+		if restored, err := globalDB.CurrentSessionReplacement(ctx, replacement.SourceSessionID); err != nil || restored != replacement.ChildSessionID {
+			t.Fatalf("successor after deleting current = %q, %v, want %s", restored, err, replacement.ChildSessionID)
+		}
 		if err := globalDB.DeleteSession(ctx, replacement.ChildSessionID); err != nil {
 			t.Fatal(err)
 		}
-		list, err = globalDB.ListSessions(ctx, SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID})
+		list, err = globalDB.ListSessions(ctx, SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID, ExcludeReplaced: true})
 		if err != nil || len(list) != 1 || list[0].ID != replacement.SourceSessionID || list[0].PinnedAt == nil {
 			t.Fatalf("ListSessions(after delete) = %+v, %v, want the source at its pin", list, err)
 		}

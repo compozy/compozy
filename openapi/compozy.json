@@ -32296,6 +32296,9 @@
               }
             ]
           },
+          "replaced_by_session_id": {
+            "type": "string"
+          },
           "reply_watches": {
             "items": {
               "$ref": "#/components/schemas/ReplyWatchPayload"
@@ -32369,6 +32372,9 @@
                 "nullable": true
               }
             ]
+          },
+          "supports_source_replacement": {
+            "type": "boolean"
           },
           "transcript_epoch": {
             "format": "int64",
@@ -53148,6 +53154,13 @@
             "items": {
               "$ref": "#/components/schemas/WorkspaceProfileHintPayload"
             },
+            "type": "array"
+          },
+          "profile_providers": {
+            "items": {
+              "$ref": "#/components/schemas/SessionProviderOptionPayload"
+            },
+            "nullable": true,
             "type": "array"
           },
           "providers": {
@@ -99880,6 +99893,14 @@
             "description": "Return the workspace registration without related collections",
             "in": "query",
             "name": "registration_only",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include providers resolved for the selected profile",
+            "in": "query",
+            "name": "include_profile_providers",
             "schema": {
               "type": "boolean"
             }

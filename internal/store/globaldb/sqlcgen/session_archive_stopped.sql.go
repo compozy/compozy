@@ -15,6 +15,7 @@ WITH RECURSIVE thread(root_id,id,in_side,depth) AS (
  WHERE root.profile_id = ?1 AND root.archived_at IS NULL
   AND ((?2 <> '' AND root.workspace_id = ?2)
    OR (?2 = '' AND root.workspace_id IN (SELECT w.id FROM workspaces w WHERE w.archived_at IS NULL)))
+  AND NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = root.id)
   AND (?3 = '' OR root.id = ?3)
   AND LOWER(TRIM(COALESCE(root.spawn_role,''))) <> 'auto-title'
   AND NOT EXISTS (
@@ -40,6 +41,7 @@ SELECT CAST(thread.root_id AS TEXT) AS root_id,member.id,member.workspace_id,
  CAST(COALESCE(member.spawn_role,'') = 'subagent' AS BOOLEAN) AS subagent
 FROM thread JOIN sessions member ON member.id = thread.id
 WHERE member.archived_at IS NULL
+ AND NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = member.id)
 ORDER BY thread.root_id,thread.depth,member.id
 `
 

@@ -51,7 +51,7 @@ func (g *SessionRepo) ListSessionHistoryCleanupRows(
 		store.StringClause("profile_id", profileID),
 		store.SessionWorkspaceClause(workspaceID),
 	)
-	where = append(where, sessionHistoryCleanupMembership, sessionHistoryCleanupNotInternal, sessionSideVisible)
+	where = append(where, sessionHistoryCleanupMembership, sessionHistoryCleanupNotInternal, sessionSideVisible, sessionNotReplaced)
 	sqlQuery := store.AppendWhere(sessionHistoryCleanupSelect, where)
 
 	// dynamic-sql: the workspace scope is either one workspace, the user selector, or none.
@@ -124,6 +124,9 @@ func (g *SessionRepo) DeleteArchivedSession(ctx context.Context, target store.Ar
 	deletedAt := g.now()
 	return g.withImmediateTransaction(ctx, "delete archived session", func(exec globalSQLExecutor) error {
 		queries := sqlcgen.New(exec)
+		if err := guardSessionReplacement(ctx, queries, sessionID, true); err != nil {
+			return err
+		}
 		main, err := queries.IsInstanceMainSession(ctx, sql.NullString{String: sessionID, Valid: true})
 		if err != nil {
 			return err

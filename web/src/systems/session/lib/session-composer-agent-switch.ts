@@ -36,7 +36,10 @@ export function sessionComposerAgentSwitchOffered(
   { alwaysOnMain }: { alwaysOnMain: boolean | null }
 ): boolean {
   return (
-    alwaysOnMain === false && isUserControllableSession(session) && session.archived_at === null
+    alwaysOnMain === false &&
+    !session.replaced_by_session_id &&
+    isUserControllableSession(session) &&
+    session.archived_at === null
   );
 }
 

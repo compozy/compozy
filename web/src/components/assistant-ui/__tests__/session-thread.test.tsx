@@ -1305,7 +1305,7 @@ describe("SessionThread transcript states", () => {
 
     // Invariant: successive replacements display both prior ranges in chronological order.
     // Owner: inherited thread reads and rendering. Suite: inherited conversation.
-    it("Should show the oldest conversation before the previous agent's turns", async () => {
+    it("Should finish the newer range before paging its predecessor and retry a transient failure", async () => {
       const user = userEvent.setup();
       const { child, origin } = inheritedChild({ replace_source: true });
       const parentId = origin.origin.parentSessionId;
@@ -1315,6 +1315,7 @@ describe("SessionThread transcript states", () => {
         lineage: { ...child.lineage!, parent_session_id: "first-agent-session" },
       };
       const base = createFetchMock();
+      let detailReads = 0;
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1325,11 +1326,20 @@ describe("SessionThread transcript states", () => {
             );
           }
           if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
-            return jsonResponse(
-              inheritedPage([inheritedEntry(10, "user", "Follow-up request")], null)
+            const url = new URL(
+              typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+              "http://localhost"
             );
+            return url.searchParams.has("before_sequence")
+              ? jsonResponse(inheritedPage([inheritedEntry(6, "user", "Earlier follow-up")], null))
+              : jsonResponse(inheritedPage([inheritedEntry(10, "user", "Follow-up request")], 10));
           }
-          if (pathname.endsWith(`/sessions/${parentId}`)) return jsonResponse({ session: parent });
+          if (pathname.endsWith(`/sessions/${parentId}`)) {
+            detailReads++;
+            return detailReads === 1
+              ? jsonResponse({ error: "Temporary read error" }, { status: 503 })
+              : jsonResponse({ session: parent });
+          }
           if (pathname.endsWith("/sessions/first-agent-session")) {
             return jsonResponse({
               session: { ...parent, id: "first-agent-session", derivation: null },
@@ -1341,7 +1351,23 @@ describe("SessionThread transcript states", () => {
       renderThreadState({ status: "success", origin });
 
       await user.click(await screen.findByTestId("session-inherited-toggle"));
+      const older = await screen.findByTestId("session-inherited-load-older");
+      expect(detailReads).toBe(0);
+      expect(screen.queryByText("Original request")).not.toBeInTheDocument();
+      await user.click(older);
+      expect(
+        await screen.findByText("Couldn't load the earlier conversation.")
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId("session-inherited-unavailable")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Try again" }));
       const original = await screen.findByText("Original request");
+      const earlierFollowUp = screen.getByText("Earlier follow-up");
+      expect(
+        original.compareDocumentPosition(earlierFollowUp) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(screen.getByTestId("session-inherited-messages-first-agent-session")).toContainElement(
+        original
+      );
       const followup = await screen.findByText("Follow-up request");
       expect(
         original.compareDocumentPosition(followup) & Node.DOCUMENT_POSITION_FOLLOWING

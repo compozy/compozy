@@ -17,6 +17,29 @@ func TestEffectivePolicyEvaluator(t *testing.T) {
 	builtinWrite.ReadOnly = false
 	builtinWrite.Risk = RiskMutating
 
+	// Invariant: a Continue that stops the source asks at edit permission levels.
+	// Owner: effective policy ceiling. Suite: TestEffectivePolicyEvaluator.
+	t.Run("Should approve ordinary Continue and ask before replacing its source", func(t *testing.T) {
+		t.Parallel()
+		descriptor := validDescriptor()
+		descriptor.ID, descriptor.Risk, descriptor.ReadOnly = ToolIDSessionContinue, RiskMutating, false
+		for _, mode := range []PermissionMode{PermissionModeApproveEdits, PermissionModeAuto, PermissionModeApproveAll} {
+			evaluator, err := NewEffectivePolicyEvaluator(PolicyInputs{
+				SystemPermissionMode: mode, ApprovalAvailable: true,
+			}, ToolsetCatalog{}, []ToolID{descriptor.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, input := range []string{`{}`, `{"replace_source":false}`, `{"replace_source":true}`} {
+				decision, err := evaluator.EvaluateInput(descriptor, json.RawMessage(input))
+				ask := mode != PermissionModeApproveAll && input == `{"replace_source":true}`
+				if err != nil || !decision.Callable || decision.ApprovalRequired != ask {
+					t.Fatalf("Continue(%s, %s) = %+v, %v, want approval required %t", mode, input, decision, err, ask)
+				}
+			}
+		}
+	})
+
 	t.Run("Should reject invalid descriptors supplied outside the registry index", func(t *testing.T) {
 		t.Parallel()
 

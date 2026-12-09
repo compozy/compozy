@@ -21,23 +21,26 @@ func (m *Manager) reserveDerivedSource(ctx context.Context, spec deriveSpec, sna
 	if snapshot.sourceTurnInProgress {
 		return nil, ErrDeriveTurnInProgress
 	}
-	if live, ok := m.Get(spec.sourceID); ok {
+	// readDeriveSnapshot owns the conversation operation through registration.
+	// Resume takes the same lock even if the source has no in-memory session.
+	live, active := m.Get(spec.sourceID)
+	release := func() {}
+	if active {
 		if err := live.reserveReplacement(); err != nil {
 			return nil, err
 		}
-		release := live.releaseReplacement
-		current := deriveSnapshot{meta: snapshot.meta, sourceActive: true}
-		if err := m.readDeriveHead(ctx, &current); err != nil {
-			release()
-			return nil, err
-		}
-		if current.maxSequence != snapshot.maxSequence {
-			release()
-			return nil, ErrDeriveFenceConflict
-		}
-		return release, nil
+		release = live.releaseReplacement
 	}
-	return func() {}, nil
+	current := deriveSnapshot{meta: snapshot.meta, sourceActive: active}
+	if err := m.readDeriveHead(ctx, &current); err != nil {
+		release()
+		return nil, err
+	}
+	if current.maxSequence != snapshot.maxSequence || current.generation != snapshot.generation {
+		release()
+		return nil, ErrDeriveFenceConflict
+	}
+	return release, nil
 }
 
 func (s *Session) reserveReplacement() error {
@@ -71,21 +74,84 @@ func (m *Manager) sessionReplacement(ctx context.Context, id string) (string, er
 	return reader.SessionReplacement(ctx, id)
 }
 
-// stopReplacedSource runs after the transaction and outside the conversation lock.
-// Repeat it on receipt replay to settle a stop that failed after commit.
-func (m *Manager) stopReplacedSource(ctx context.Context, sourceID, childID string) error {
-	if childID == "" {
-		return nil
+func (m *Manager) sessionReplacements(ctx context.Context) (map[string]string, error) {
+	reader, ok := m.creationStore.(store.SessionDerivationStore)
+	if !ok {
+		return nil, nil
 	}
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), TerminationBudget(m.stopConfig)+defaultLifecycleTimeout)
-	defer cancel()
-	replacement, err := m.sessionReplacement(stopCtx, sourceID)
-	if err != nil || replacement != childID {
+	return reader.SessionReplacements(ctx)
+}
+
+func (m *Manager) currentSessionReplacement(ctx context.Context, id string) (string, error) {
+	reader, ok := m.creationStore.(store.SessionDerivationStore)
+	if !ok {
+		return "", nil
+	}
+	return reader.CurrentSessionReplacement(ctx, id)
+}
+
+func (m *Manager) refuseReplacedSession(ctx context.Context, id string, deleting bool) error {
+	successor, err := m.currentSessionReplacement(ctx, id)
+	if err != nil || successor == "" {
 		return err
 	}
-	err = m.Stop(stopCtx, sourceID)
-	if errors.Is(err, ErrSessionNotFound) {
+	return &store.SessionReplacedError{SuccessorID: successor, Delete: deleting}
+}
+
+// settleDerivedReplacement runs after the first-message attempt. Its failure leaves
+// the committed child usable. The durable edge lets replay or daemon boot retry.
+func (m *Manager) settleDerivedReplacement(ctx context.Context, spec deriveSpec, childID string) {
+	if !spec.replaceSource || childID == "" {
+		return
+	}
+	if err := m.stopReplacedSource(ctx, spec.sourceID, childID); err != nil {
+		m.logger.WarnContext(ctx, "session: settle replaced source", "source_session_id", spec.sourceID,
+			"child_session_id", childID, "error", err)
+	}
+}
+
+func (m *Manager) stopReplacedSource(ctx context.Context, sourceID, childID string) error {
+	budget := TerminationBudget(m.stopConfig) + defaultLifecycleTimeout
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
+	defer cancel()
+	guard := &stopGuard{
+		idleOnly: true, settleUnbound: true,
+		check: func(ctx context.Context, info *Info) error {
+			replacement, err := m.sessionReplacement(ctx, sourceID)
+			if err != nil {
+				return err
+			}
+			if replacement != childID {
+				return errStopDeclined
+			}
+			if info.State == StateStopped {
+				return errStopDeclinedEnded
+			}
+			return nil
+		},
+	}
+	_, err := m.guardedStopWithCauseReceipt(stopCtx, sourceID, CauseUserRequested, "", guard, nil)
+	if errors.Is(err, errStopDeclined) || errors.Is(err, ErrSessionNotFound) {
 		return nil
 	}
 	return err
+}
+
+// A switch or restoration changes the current successor of every predecessor.
+func (m *Manager) publishReplacementSources(ctx context.Context, info *Info, sourceID string) {
+	ctx = context.WithoutCancel(ctx)
+	seen := make(map[string]bool)
+	for sourceID != "" && !seen[sourceID] {
+		seen[sourceID] = true
+		m.publishSessionCatalogEvent(CatalogEvent{
+			Name: CatalogEventNameChanged, Kind: CatalogEventUpserted,
+			WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID, SessionID: sourceID,
+		})
+		meta, err := m.readSessionMetaReadOnly(ctx, sourceID)
+		if err != nil || meta.WorkspaceID != info.WorkspaceID || meta.ProfileID != info.ProfileID ||
+			meta.Derivation == nil || !meta.Derivation.ReplaceSource {
+			return
+		}
+		sourceID = meta.Derivation.SourceSessionID
+	}
 }

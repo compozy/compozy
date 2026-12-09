@@ -177,6 +177,49 @@ func TestArchiveStoppedMembers(t *testing.T) {
 func TestArchiveStoppedSessionTree(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: a replaced member keeps readable history through bulk and single archive.
+	// Owner: archive selection and transaction. Suite: TestArchiveStoppedSessionTree.
+	t.Run("Should skip replaced roots and members and refuse direct archive", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		for _, id := range []string{"former-member", "former-root", "successor", "current"} {
+			registerSubagentSession(t, db, workspace, id, parent, "worker", now)
+		}
+		execArchiveStoppedFixture(ctx, t, db,
+			`UPDATE sessions SET lineage_kind='continue' WHERE id IN ('former-root','successor','current')`)
+		execArchiveStoppedFixture(ctx, t, db,
+			`INSERT INTO session_replacements VALUES ('former-member','successor'), ('former-root','current')`)
+		members, err := db.ListArchiveStoppedMembers(ctx, store.ArchiveStoppedQuery{
+			ProfileID: store.DefaultProfileID, WorkspaceID: workspace,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, member := range members {
+			if member.SessionID == "former-member" || member.SessionID == "former-root" {
+				t.Fatalf("replaced member %s selected for archive", member.SessionID)
+			}
+		}
+		_, err = db.SetSessionArchived(ctx, workspace, "former-root", true)
+		if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != "current" {
+			t.Fatalf("archive predecessor error = %v, want current successor", err)
+		}
+		if _, err := db.ArchiveStoppedSessionTree(ctx, workspace, parent); err != nil {
+			t.Fatal(err)
+		}
+		if at, err := db.SessionArchivedAt(ctx, workspace, "former-member"); err != nil || at != nil {
+			t.Fatalf("replaced member archive state = %v, %v", at, err)
+		}
+		if _, err := db.SetSessionArchived(ctx, workspace, "current", true); err != nil {
+			t.Fatal(err)
+		}
+		binding, err := db.CurrentSessionReplacement(ctx, "former-root")
+		if err != nil || binding != "current" {
+			t.Fatalf("archive successor changed replacement to %q, %v", binding, err)
+		}
+	})
+
 	// Invariant: the archive transaction re-checks every rule, so a thread that
 	// changed after the candidate read is refused whole.
 	t.Run("Should refuse a thread that gained queued input after the read", func(t *testing.T) {

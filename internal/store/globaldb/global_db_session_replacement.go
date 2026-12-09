@@ -37,6 +37,13 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 	if main {
 		return store.ErrSessionNotReplaceable
 	}
+	work, err := queries.SessionReplacementBlockingWork(ctx, source.ID)
+	if err != nil {
+		return fmt.Errorf("store: check work before session replacement: %w", err)
+	}
+	if work != "" {
+		return &store.SessionReplacementBlockedError{Work: work}
+	}
 	affected, err := queries.ReplaceDerivedSource(ctx, sqlcgen.ReplaceDerivedSourceParams{
 		SourceID: source.ID,
 		ChildID:  receipt.ChildSessionID,
@@ -70,6 +77,46 @@ func (g *SessionRepo) SessionReplacement(ctx context.Context, sessionID string) 
 	}
 	if err != nil {
 		return "", fmt.Errorf("store: read session replacement for %q: %w", sessionID, err)
+	}
+	return id, nil
+}
+
+func (g *SessionRepo) SessionReplacements(ctx context.Context) (map[string]string, error) {
+	if err := g.checkReady(ctx, "list session replacements"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListSessionReplacements(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: list session replacements: %w", err)
+	}
+	replacements := make(map[string]string, len(rows))
+	for _, row := range rows {
+		replacements[row.SourceSessionID] = row.ChildSessionID
+	}
+	return replacements, nil
+}
+
+func guardSessionReplacement(ctx context.Context, queries *sqlcgen.Queries, id string, deleting bool) error {
+	successor, err := queries.GetCurrentSessionReplacement(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: check session replacement: %w", err)
+	}
+	return &store.SessionReplacedError{SuccessorID: successor, Delete: deleting}
+}
+
+func (g *SessionRepo) CurrentSessionReplacement(ctx context.Context, sessionID string) (string, error) {
+	if err := g.checkReady(ctx, "read current session replacement"); err != nil {
+		return "", err
+	}
+	id, err := g.readQueries.GetCurrentSessionReplacement(ctx, sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("store: read current replacement for %q: %w", sessionID, err)
 	}
 	return id, nil
 }

@@ -84,6 +84,11 @@ func (g *SessionRepo) archiveSessionTree(
 		if e != nil {
 			return e
 		}
+		if archivable != nil {
+			descendants = slices.DeleteFunc(descendants, func(member store.SessionInfo) bool {
+				return !archivable[member.ID]
+			})
+		}
 		ids, e := archiveTreeMemberIDs(ctx, sqlcgen.New(exec), &root, descendants)
 		if e != nil {
 			return e
@@ -125,10 +130,16 @@ func archiveTreeMemberIDs(
 	root *store.SessionInfo,
 	descendants []store.SessionInfo,
 ) ([]string, error) {
+	if err := guardSessionReplacement(ctx, q, root.ID, false); err != nil {
+		return nil, err
+	}
 	if err := guardInstanceMainArchive(ctx, q, root.ID); err != nil {
 		return nil, err
 	}
 	for i := range descendants {
+		if err := guardSessionReplacement(ctx, q, descendants[i].ID, false); err != nil {
+			return nil, err
+		}
 		if err := guardInstanceMainArchive(ctx, q, descendants[i].ID); err != nil {
 			return nil, err
 		}

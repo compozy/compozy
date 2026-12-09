@@ -54,6 +54,7 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	ReplacedBySessionID      string
 	InstanceID               string
 	InitiatorKind            string
 	InitiatorID              string

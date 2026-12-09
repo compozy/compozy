@@ -36,7 +36,7 @@ func (m *Manager) readSessionInventory(ctx context.Context) (sessionInventory, e
 		return nil, nil
 	}
 	rows, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
-		ReadScope: store.ReadScope{AllProfiles: true}, Archive: store.SessionArchiveInclude, IncludeReplaced: true,
+		ReadScope: store.ReadScope{AllProfiles: true}, Archive: store.SessionArchiveInclude,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session: read inventory catalog: %w", err)

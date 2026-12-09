@@ -11,6 +11,11 @@ import (
 	"strings"
 )
 
+// GetWorkspaceLayoutParams carries the path, query, and header parameters.
+type GetWorkspaceLayoutParams struct {
+	Profile *string `url:"profile"`
+}
+
 // GetWorkspaceLayout Read the profile's workspace folders and manual workspace order
 func (c *Client) GetWorkspaceLayout(ctx context.Context, params GetWorkspaceLayoutParams) (*WorkspaceLayoutResponse, error) {
 	path := "/api/workspace-folders"

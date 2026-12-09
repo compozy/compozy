@@ -15,6 +15,28 @@ var ErrSessionDerivationExists = errors.New("store: session derivation receipt a
 // ErrSessionNotReplaceable reports a source that cannot take a replacement.
 var ErrSessionNotReplaceable = errors.New("store: source cannot be replaced")
 
+// SessionReplacedError identifies the successor when an operation refuses its predecessor.
+type SessionReplacedError struct {
+	SuccessorID string
+	Delete      bool
+}
+
+func (e *SessionReplacedError) Error() string {
+	if e.Delete {
+		return fmt.Sprintf("Delete the conversation from its current session %s.", e.SuccessorID)
+	}
+	return fmt.Sprintf("This session was replaced by %s.", e.SuccessorID)
+}
+
+// SessionReplacementBlockedError describes work that must settle before replacement.
+type SessionReplacementBlockedError struct {
+	Work string
+}
+
+func (e *SessionReplacementBlockedError) Error() string {
+	return fmt.Sprintf("Switch agents after the source's %s settle.", e.Work)
+}
+
 // Derived-session seed modes and first-prompt states recorded in an outcome.
 const (
 	SessionDerivationSeedReplay     = "replay"
@@ -108,6 +130,8 @@ func (r SessionDerivationReceipt) Validate() error {
 type SessionDerivationStore interface {
 	// SessionReplacement reads the live successor of one replaced session.
 	SessionReplacement(ctx context.Context, sessionID string) (string, error)
+	SessionReplacements(ctx context.Context) (map[string]string, error)
+	CurrentSessionReplacement(ctx context.Context, sessionID string) (string, error)
 	// RegisterDerivedSession writes the child, its identity, its receipt, and any
 	// replacement in one transaction. A duplicate key returns ErrSessionDerivationExists.
 	RegisterDerivedSession(

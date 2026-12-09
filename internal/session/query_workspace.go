@@ -26,7 +26,7 @@ func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string, scop
 		return nil, err
 	}
 	stored, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
-		ReadScope: scope, WorkspaceID: workspaceID, Archive: store.SessionArchiveInclude,
+		ReadScope: scope, WorkspaceID: workspaceID, Archive: store.SessionArchiveInclude, ExcludeReplaced: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session: list workspace catalog: %w", err)
@@ -41,7 +41,8 @@ func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string, scop
 	activeByID := make(map[string]*Info)
 	for _, target := range m.activeSessions() {
 		target.mu.RLock()
-		if target.replacedBySessionID != "" || target.WorkspaceID != workspaceID || !scope.Matches(target.ProfileID) || target.Type == SessionTypeTriage {
+		if target.replacedBySessionID != "" || target.WorkspaceID != workspaceID ||
+			!scope.Matches(target.ProfileID) || target.Type == SessionTypeTriage {
 			// A move can update the live owner between the catalog read and this snapshot.
 			delete(rows, target.ID)
 			target.mu.RUnlock()

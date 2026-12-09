@@ -88,7 +88,7 @@ vi.mock("../../hooks/use-session-continue-runtime-options", async importOriginal
   };
 });
 
-const source = deriveSourceSessionFixture;
+const source = { ...deriveSourceSessionFixture, supports_source_replacement: true };
 const workspaceId = source.workspace_id ?? "";
 const localProfile = "local-profile";
 let handlers: HttpHandler[] = [];
@@ -285,6 +285,34 @@ describe("SessionContinueDialog", () => {
     }
   );
 
+  // Invariant: an older remote requests plain Continue and lands in a new window.
+  // Owner: Continue dialog capability gate. Suite: SessionContinueDialog.
+  it("Should omit replacement and open a new window on a remote daemon without support", async () => {
+    const user = userEvent.setup();
+    const computerId = "cmp_remote";
+    const child = continuedSessionFixture(source);
+    const onContinue = vi.fn<(request: ContinueSessionRequest, url: URL) => void>();
+    const { openInThisWindow, openInNewWindow } = renderDialog({
+      session: { ...source, computerId, supports_source_replacement: undefined },
+      extraHandlers: [
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json({ agents: deriveAgentsFixture })
+        ),
+      ],
+      result: deriveResultFixture(child),
+      onContinue,
+    });
+
+    await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+    await user.click(screen.getByTestId("session-continue-submit"));
+
+    await waitFor(() =>
+      expect(openInNewWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId })
+    );
+    expect(openInThisWindow).not.toHaveBeenCalled();
+    expect(onContinue.mock.calls[0]?.[0]).not.toHaveProperty("replace_source");
+  });
+
   it("Should explain a refused remote agent catalog", async () => {
     renderDialog({
       session: { ...source, computerId: "cmp_remote" },
@@ -318,9 +346,10 @@ describe("SessionContinueDialog", () => {
           ),
           http.get(`*/c/cmp_remote${providerPath}`, ({ request }) => {
             readProviders(new URL(request.url));
-            return HttpResponse.json({
-              providers: [{ name: "codex", enabled: true, display_name: "Remote Codex" }],
-            });
+            const providers = [{ name: "codex", enabled: true, display_name: "Remote Codex" }];
+            return HttpResponse.json(
+              scope === "user" ? { providers } : { providers: [], profile_providers: providers }
+            );
           }),
           http.get("*/c/cmp_remote/api/model-catalog/models", ({ request }) => {
             readModels(new URL(request.url));
@@ -337,6 +366,9 @@ describe("SessionContinueDialog", () => {
       );
       await waitFor(() => expect(readModels).toHaveBeenCalledOnce());
       expect(readProviders.mock.calls[0]?.[0].searchParams.get("profile")).toBe(profile);
+      expect(readProviders.mock.calls[0]?.[0].searchParams.get("include_profile_providers")).toBe(
+        scope === "user" ? null : "true"
+      );
       expect(readModels.mock.calls[0]?.[0].searchParams.get("profile")).toBe(profile);
       expect(readModels.mock.calls[0]?.[0].searchParams.get("workspace_id")).toBe(
         workspace ?? null

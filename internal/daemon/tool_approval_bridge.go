@@ -103,7 +103,8 @@ func (b *toolApprovalBridge) RequestToolApproval(
 		return err
 	}
 	if !promptPolicy.force {
-		if handled, durableErr := b.consumeDurableToolApproval(ctx, scope, operationCall, toolID); handled {
+		exactGrant := toolspkg.SessionContinueReplacesSource(descriptor, call.Input)
+		if handled, durableErr := b.consumeDurableToolApproval(ctx, scope, operationCall, toolID, exactGrant); handled {
 			if durableErr == nil {
 				setToolApprovalLabel(request, "approved_always")
 				b.logToolApprovalApplied(ctx, scope, *request, "remembered_grant")
@@ -370,7 +371,7 @@ func toolApprovalKind(descriptor toolspkg.Descriptor, input json.RawMessage) acp
 	case descriptor.ReadOnly && descriptor.Risk == toolspkg.RiskRead:
 		return acpsdk.ToolKindRead
 	case descriptor.Destructive || descriptor.Risk == toolspkg.RiskDestructive,
-		toolApprovalStopsSession(descriptor.ID, input):
+		toolApprovalStopsSession(descriptor.ID, input), toolspkg.SessionContinueReplacesSource(descriptor, input):
 		return acpsdk.ToolKindDelete
 	case descriptor.OpenWorld || descriptor.Risk == toolspkg.RiskOpenWorld:
 		return acpsdk.ToolKindFetch

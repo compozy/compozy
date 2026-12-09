@@ -102,6 +102,9 @@ func (m *Manager) PromptWithOpts(ctx context.Context, id string, opts PromptOpts
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return nil, err
 	}
+	if err := m.refuseReplacedSession(ctx, req.target, false); err != nil {
+		return nil, err
+	}
 	if err := m.admitManagedInstancePrompt(ctx, req.target); err != nil {
 		return nil, err
 	}

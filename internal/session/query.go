@@ -57,7 +57,18 @@ func (m *Manager) ListAll(ctx context.Context) ([]*Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
+	infos, err := m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
+	if err != nil {
+		return nil, err
+	}
+	replacements, err := m.sessionReplacements(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, info := range infos {
+		info.ReplacedBySessionID = replacements[info.ID]
+	}
+	return infos, nil
 }
 
 func (m *Manager) mergePersistedSessionInfos(
@@ -134,6 +145,10 @@ func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
 		return nil, err
 	}
 	if err := m.overlayPinnedAt(ctx, []*Info{info}); err != nil {
+		return nil, err
+	}
+	info.ReplacedBySessionID, err = m.currentSessionReplacement(ctx, info.ID)
+	if err != nil {
 		return nil, err
 	}
 	m.decorateMCPAuthority(m.MCPAuthorityReadContext(ctx), info)

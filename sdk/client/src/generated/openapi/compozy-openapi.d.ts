@@ -18024,6 +18024,7 @@ export interface components {
       pull_request: components["schemas"]["SessionPullRequestPayload"] | null;
       pull_request_lookup: components["schemas"]["SessionPullRequestLookupPayload"] | null;
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
+      replaced_by_session_id?: string;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
       /** Format: date-time */
       returned_from_later_at?: string | null;
@@ -18048,6 +18049,7 @@ export interface components {
         | "shutdown";
       subagent_summary?: components["schemas"]["SubagentSummaryPayload"] | null;
       supervision: components["schemas"]["SupervisionState"] | null;
+      supports_source_replacement?: boolean;
       /** Format: int64 */
       transcript_epoch?: number;
       tree_parent_session_id?: string;
@@ -24331,6 +24333,7 @@ export interface components {
     WorkspaceDetailPayload: {
       agents?: components["schemas"]["AgentPayload"][];
       profile_hints?: components["schemas"]["WorkspaceProfileHintPayload"][];
+      profile_providers?: components["schemas"]["SessionProviderOptionPayload"][] | null;
       providers?: components["schemas"]["SessionProviderOptionPayload"][];
       sessions?: components["schemas"]["SessionPayload"][];
       skills?: components["schemas"]["WorkspaceSkillPayload"][];
@@ -56312,6 +56315,8 @@ export interface operations {
       query?: {
         /** @description Return the workspace registration without related collections */
         registration_only?: boolean;
+        /** @description Include providers resolved for the selected profile */
+        include_profile_providers?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

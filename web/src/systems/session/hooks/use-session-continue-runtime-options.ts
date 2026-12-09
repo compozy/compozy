@@ -34,6 +34,7 @@ export function useSessionContinueRuntimeOptions(
     enabled: enabled && !remoteUser && workspaceId !== "",
     computerId,
     profile,
+    includeProfileProviders: remote,
   });
   const inventory = useProviders({ enabled: enabled && remoteUser, computerId, profile });
   const providers: RuntimeProviderOption[] = remoteUser
@@ -43,7 +44,9 @@ export function useSessionContinueRuntimeOptions(
         runtime_strategy: provider.runtime_strategy,
         needs_auth: providerNeedsAuth(provider.auth_status?.state),
       }))
-    : (workspace.data?.providers ?? []).map(workspaceProviderToOption);
+    : (workspace.data?.profile_providers ?? workspace.data?.providers ?? []).map(
+        workspaceProviderToOption
+      );
   const catalogProviders: RuntimeCatalogProvider[] = providers.map(provider => ({
     id: provider.id,
     needsAuth: provider.needs_auth,

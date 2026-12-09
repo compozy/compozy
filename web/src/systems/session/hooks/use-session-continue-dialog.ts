@@ -261,7 +261,8 @@ export function useSessionContinueDialog({
   const [runtime, setRuntime] = useState<RuntimeOverride | null>(null);
   const [route, setRoute] = useState(SESSION_CONTINUE_DEFAULT_ROUTE);
   const [message, setMessage] = useState("");
-  const placement = "this-window";
+  const replaceSource = !remote || source.supports_source_replacement === true;
+  const placement = replaceSource ? "this-window" : "new-window";
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [runtimeValidationRequested, setRuntimeValidationRequested] = useState(false);
   const idempotencyKey = useSessionDeriveIdempotencyKey();
@@ -351,7 +352,7 @@ export function useSessionContinueDialog({
         : null;
     const request: ContinueSessionRequest = {
       agent_name: agentName,
-      replace_source: true,
+      ...(replaceSource ? { replace_source: true } : {}),
       idempotency_key: idempotencyKey,
       ...(trimmedMessage ? { message: trimmedMessage } : {}),
       ...(selectedRoute !== SESSION_CONTINUE_DEFAULT_ROUTE ? { route: selectedRoute } : {}),
@@ -380,6 +381,7 @@ export function useSessionContinueDialog({
 
   return {
     agents,
+    replaceSource,
     agentsLoading: agentsQuery.isLoading,
     agentsError: agentsQuery.error?.message ?? null,
     agentName,

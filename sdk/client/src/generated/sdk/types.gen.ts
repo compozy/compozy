@@ -8883,6 +8883,7 @@ export type SessionPayload = {
   pull_request: SessionPullRequestPayload | null;
   pull_request_lookup: SessionPullRequestLookupPayload | null;
   queue?: SessionQueueSummaryPayload | null;
+  replaced_by_session_id?: string;
   reply_watches?: Array<ReplyWatchPayload>;
   returned_from_later_at?: string | null;
   runtime: SessionRuntimePayload;
@@ -8904,6 +8905,7 @@ export type SessionPayload = {
     | "shutdown";
   subagent_summary?: SubagentSummaryPayload | null;
   supervision: SupervisionState | null;
+  supports_source_replacement?: boolean;
   transcript_epoch?: number;
   tree_parent_session_id?: string;
   type?: "user" | "system" | "coordinator" | "spawned";
@@ -14375,6 +14377,7 @@ export type WorkspaceConfig = {
 export type WorkspaceDetailPayload = {
   agents?: Array<AgentPayload>;
   profile_hints?: Array<WorkspaceProfileHintPayload>;
+  profile_providers?: Array<SessionProviderOptionPayload> | null;
   providers?: Array<SessionProviderOptionPayload>;
   sessions?: Array<SessionPayload>;
   skills?: Array<WorkspaceSkillPayload>;
@@ -38061,6 +38064,10 @@ export type GetWorkspaceData = {
      * Return the workspace registration without related collections
      */
     registration_only?: boolean;
+    /**
+     * Include providers resolved for the selected profile
+     */
+    include_profile_providers?: boolean;
     /**
      * Read one profile's rows by name
      */
