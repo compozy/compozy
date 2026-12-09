@@ -400,12 +400,13 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		if err != nil {
 			t.Fatalf("AmendQuarantinedByReason() error = %v", err)
 		}
-		if amendRes.Succeeded != 1 || amendRes.Failed != 1 {
-			t.Fatalf("AmendQuarantinedByReason() = %#v, want 1 succeeded / 1 failed", amendRes)
+		if amendRes.Succeeded != 1 || amendRes.Skipped != 1 || amendRes.Failed != 0 {
+			t.Fatalf("AmendQuarantinedByReason() = %#v, want 1 succeeded / 1 skipped / 0 failed", amendRes)
 		}
 		if amendRes.Items[0].Outcome != loop.BulkNodeOutcomeAmended ||
+			amendRes.Items[1].Outcome != loop.BulkNodeOutcomeSkipped ||
 			amendRes.Items[1].Code != string(loop.ReasonCodeNodeNotQuarantined) {
-			t.Fatalf("amend items = %#v, want amended + node_not_quarantined", amendRes.Items)
+			t.Fatalf("amend items = %#v, want amended + skipped node_not_quarantined", amendRes.Items)
 		}
 
 		// Bulk cancel with stale candidate snapshot rejects watch_a (revision 1 != 2 -> node_busy)

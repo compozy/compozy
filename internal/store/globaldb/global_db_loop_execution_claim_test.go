@@ -214,6 +214,15 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 		endedAt := now.Add(2 * time.Millisecond)
 		nextAttemptAt := now.Add(time.Second)
 		firstScheduledAt := now.Add(-time.Second)
+		retryScheduledEvent := looppkg.GenerationLifecycleEventIntent{
+			Kind:          looppkg.GenerationLifecycleEventNodeRetryScheduled,
+			NodeID:        "work",
+			ItemIndex:     0,
+			Attempt:       1,
+			IssuedEpoch:   1,
+			NextAttemptAt: &nextAttemptAt,
+			FailureClass:  looppkg.FailureTransport,
+		}
 		_, err = globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
 			Fence: claimFenceForTest(claim),
 			Actor: coordinatorActorContextForTest(),
@@ -247,6 +256,7 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 							EndedAt:       &endedAt,
 							NextAttemptAt: &nextAttemptAt,
 						}},
+						Events: []looppkg.GenerationLifecycleEventIntent{retryScheduledEvent},
 					},
 				},
 			},
@@ -580,6 +590,83 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 		if len(recovered) != 1 || recovered[0].Execution.ID != worker.ID ||
 			recovered[0].Execution.Status != execution.StatusQueued {
 			t.Fatalf("RecoverExpired(after release) = %#v, want 1 requeued execution", recovered)
+		}
+	})
+
+	t.Run("Should fail node output and wake coordinator when expired worker lease exhausts", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 14, 11, 0, 0, 0, time.UTC)
+		ws := registerWorkspaceForGlobalTests(t, globalDB, "exhaust-worker", t.TempDir())
+		workers := seedAdversarialWorkerExecutions(
+			ctx, t, globalDB, "exhaust", ws, store.DefaultProfileID, 1, now,
+		)
+		worker := workers[0]
+		if _, err := globalDB.DB().ExecContext(
+			ctx, `UPDATE loop_executions SET max_attempts = 1 WHERE id = ?`, worker.ID,
+		); err != nil {
+			t.Fatalf("update max_attempts error = %v", err)
+		}
+		svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now })
+		if _, err := svc.Claim(ctx, execution.ClaimRequest{
+			Key: worker.Key(), CellEpoch: worker.CellEpoch, LeaseDuration: time.Minute, At: now,
+		}, coordinatorActorContextForTest()); err != nil {
+			t.Fatalf("Claim() error = %v", err)
+		}
+
+		recovered, err := svc.RecoverExpired(ctx, execution.ExpiredLeaseRecovery{
+			Now: now.Add(2 * time.Minute), Limit: 10, Reason: "lease_expired",
+		}, coordinatorActorContextForTest())
+		if err != nil {
+			t.Fatalf("RecoverExpired(exhausted) error = %v", err)
+		}
+		if len(recovered) != 1 || !recovered[0].Exhausted ||
+			recovered[0].Execution.Status != execution.StatusNeedsAttention ||
+			recovered[0].Execution.Error != execution.LeaseRecoveryExhaustedReason {
+			t.Fatalf("RecoverExpired(exhausted) = %#v, want 1 exhausted needs_attention", recovered)
+		}
+		var outStatus, outRef string
+		if err := globalDB.DB().QueryRowContext(
+			ctx,
+			`SELECT status, output_ref FROM loop_generation_outputs
+			 WHERE loop_run_id = ? AND generation = 1 AND node_id = ? AND item_index = 0`,
+			worker.LoopRunID, *worker.NodeID,
+		).Scan(&outStatus, &outRef); err != nil {
+			t.Fatalf("query loop_generation_outputs error = %v", err)
+		}
+		if outStatus != loopNodeOutputFailed ||
+			!strings.Contains(outRef, execution.LeaseRecoveryExhaustedReason) {
+			t.Fatalf("node output = (%q, %q), want failed with %q",
+				outStatus, outRef, execution.LeaseRecoveryExhaustedReason)
+		}
+		var queuedCoordinators int
+		if err := globalDB.DB().QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM loop_executions
+			 WHERE loop_run_id = ? AND kind = 'coordinator' AND status = 'queued'`,
+			worker.LoopRunID,
+		).Scan(&queuedCoordinators); err != nil {
+			t.Fatalf("query queued coordinators error = %v", err)
+		}
+		if queuedCoordinators != 1 {
+			t.Fatalf("queued coordinators = %d, want 1", queuedCoordinators)
+		}
+		events, err := globalDB.ListLoopRunEvents(ctx, looppkg.RunEventQuery{
+			ReadScope:   store.ReadScope{AllProfiles: true},
+			WorkspaceID: looppkg.WorkspaceID(ws),
+			RunID:       looppkg.RunID(worker.LoopRunID),
+			AfterSeq:    0,
+			Limit:       50,
+		})
+		if err != nil {
+			t.Fatalf("ListLoopRunEvents() error = %v", err)
+		}
+		payload := loopEventPayloadForKind(t, events, loopRunEventExecutionFailed)
+		if payload["error"] != execution.LeaseRecoveryExhaustedReason {
+			t.Fatalf("execution.failed payload = %#v, want error=%q",
+				payload, execution.LeaseRecoveryExhaustedReason)
 		}
 	})
 }

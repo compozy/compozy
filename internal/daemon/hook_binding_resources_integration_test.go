@@ -415,15 +415,11 @@ func TestHookBindingResourceReconcileFiresLoopExecutionHookThroughDaemonBridge(t
 	}
 
 	if _, err := h.notifier.DispatchLoopExecutionEnqueued(testutil.Context(t), hookspkg.LoopExecutionEnqueuedPayload{
-		PayloadBase: hookspkg.PayloadBase{
-			Event:     hookspkg.HookLoopExecutionEnqueued,
-			Timestamp: time.Date(2026, 4, 15, 11, 59, 0, 0, time.UTC),
-		},
-		LoopExecutionClaimContext: hookspkg.LoopExecutionClaimContext{
-			LoopRunID:   "other-loop-run",
-			ExecutionID: "exec-other-loop",
-			WorkspaceID: "ws-1",
-		},
+		Event:       hookspkg.HookLoopExecutionEnqueued,
+		Timestamp:   time.Date(2026, 4, 15, 11, 59, 0, 0, time.UTC),
+		LoopRunID:   "other-loop-run",
+		ExecutionID: "exec-other-loop",
+		WorkspaceID: "ws-1",
 	}); err != nil {
 		t.Fatalf("DispatchLoopExecutionEnqueued(mismatched loop) error = %v", err)
 	}
@@ -434,15 +430,11 @@ func TestHookBindingResourceReconcileFiresLoopExecutionHookThroughDaemonBridge(t
 	}
 
 	if _, err := h.notifier.DispatchLoopExecutionEnqueued(testutil.Context(t), hookspkg.LoopExecutionEnqueuedPayload{
-		PayloadBase: hookspkg.PayloadBase{
-			Event:     hookspkg.HookLoopExecutionEnqueued,
-			Timestamp: time.Date(2026, 4, 15, 12, 0, 0, 0, time.UTC),
-		},
-		LoopExecutionClaimContext: hookspkg.LoopExecutionClaimContext{
-			LoopRunID:   "loop-run-1",
-			ExecutionID: "exec-1",
-			WorkspaceID: "ws-1",
-		},
+		Event:       hookspkg.HookLoopExecutionEnqueued,
+		Timestamp:   time.Date(2026, 4, 15, 12, 0, 0, 0, time.UTC),
+		LoopRunID:   "loop-run-1",
+		ExecutionID: "exec-1",
+		WorkspaceID: "ws-1",
 	}); err != nil {
 		t.Fatalf("DispatchLoopExecutionEnqueued() error = %v", err)
 	}

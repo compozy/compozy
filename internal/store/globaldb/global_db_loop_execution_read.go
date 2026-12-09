@@ -122,7 +122,7 @@ func (g *LoopExecutionRepo) GetLoopExecution(ctx context.Context, key execution.
 	if err != nil {
 		return execution.Detail{}, err
 	}
-	row, err := g.readQueries.GetScopedLoopExecution(ctx, sqlcgen.GetScopedLoopExecutionParams{
+	row, err := g.readQueries.GetScopedLoopExecutionDetail(ctx, sqlcgen.GetScopedLoopExecutionDetailParams{
 		ID:          normalized.ExecutionID,
 		LoopRunID:   normalized.RunID,
 		WorkspaceID: normalizeExecutionWorkspaceSelector(normalized.WorkspaceID),
@@ -135,44 +135,13 @@ func (g *LoopExecutionRepo) GetLoopExecution(ctx context.Context, key execution.
 	if err != nil {
 		return execution.Detail{}, fmt.Errorf("store: get scoped loop execution %q: %w", normalized.ExecutionID, err)
 	}
-	parsed, err := executionFromScopedRow(&row)
+	parsed, hasResult, err := executionFromScopedDetailRow(&row)
 	if err != nil {
 		return execution.Detail{}, err
 	}
 	detail := parsed.ToDetail()
-	if !detail.HasResult {
-		hasBlob, blobErr := g.hasExecutionOutputBlob(ctx, parsed.LoopRunID, parsed.ID)
-		if blobErr != nil {
-			return execution.Detail{}, blobErr
-		}
-		detail.HasResult = hasBlob
-	}
+	detail.HasResult = hasResult
 	return detail, nil
-}
-
-func (g *LoopExecutionRepo) hasExecutionOutputBlob(
-	ctx context.Context,
-	loopRunID string,
-	executionID string,
-) (bool, error) {
-	var exists int
-	err := g.readDB.QueryRowContext(
-		ctx,
-		`SELECT EXISTS (
-			SELECT 1
-			FROM loop_generation_outputs AS o
-			JOIN loop_output_blobs AS b ON b.output_ref = o.output_ref
-			WHERE o.loop_run_id = ?
-			  AND o.execution_id = ?
-			  AND LENGTH(TRIM(b.payload_json, char(9, 10, 13, 32))) > 0
-		)`,
-		loopRunID,
-		executionID,
-	).Scan(&exists)
-	if err != nil {
-		return false, fmt.Errorf("store: check output blob for execution %q: %w", executionID, err)
-	}
-	return exists != 0, nil
 }
 
 // ListLoopExecutions returns one scoped, keyset-paginated page of Loop executions.

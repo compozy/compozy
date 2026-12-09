@@ -24,7 +24,45 @@ LEFT JOIN loop_runs AS lr ON lr.id = e.loop_run_id
 WHERE e.id = sqlc.arg(id);
 
 -- name: GetScopedLoopExecution :one
-SELECT e.*, CAST(COALESCE(lr.loop_name, '') AS TEXT) AS loop_name
+SELECT
+    e.id, e.profile_id, e.workspace_id, e.loop_run_id, e.kind,
+    e.generation, e.node_id, e.item_index, e.attempt, e.cell_epoch, e.goal_control_epoch,
+    e.status, e.recovery_count, e.max_attempts, e.previous_execution_id, e.failure_kind,
+    e.claimed_by_kind, e.claimed_by_ref, e.claim_token, e.claim_token_hash,
+    e.lease_until, e.heartbeat_at, e.session_id, e.worktree_id,
+    e.resolved_worktree_mode, e.resolved_worktree_ref, e.origin_kind, e.origin_ref,
+    e.idempotency_key, e.priority, e.metadata_json, e.error,
+    e.tokens_used, e.queued_at, e.claimed_at, e.started_at, e.ended_at,
+    CAST(COALESCE(lr.loop_name, '') AS TEXT) AS loop_name
+FROM loop_executions AS e
+LEFT JOIN loop_runs AS lr ON lr.id = e.loop_run_id
+WHERE e.id = sqlc.arg(id)
+  AND e.loop_run_id = sqlc.arg(loop_run_id)
+  AND e.workspace_id = sqlc.arg(workspace_id)
+  AND (CAST(sqlc.arg(all_profiles) AS BOOLEAN) OR e.profile_id = sqlc.arg(profile_id));
+
+-- name: GetScopedLoopExecutionDetail :one
+SELECT
+    e.id, e.profile_id, e.workspace_id, e.loop_run_id, e.kind,
+    e.generation, e.node_id, e.item_index, e.attempt, e.cell_epoch, e.goal_control_epoch,
+    e.status, e.recovery_count, e.max_attempts, e.previous_execution_id, e.failure_kind,
+    e.claimed_by_kind, e.claimed_by_ref, e.claim_token, e.claim_token_hash,
+    e.lease_until, e.heartbeat_at, e.session_id, e.worktree_id,
+    e.resolved_worktree_mode, e.resolved_worktree_ref, e.origin_kind, e.origin_ref,
+    e.idempotency_key, e.priority, e.metadata_json, e.error,
+    e.tokens_used, e.queued_at, e.claimed_at, e.started_at, e.ended_at,
+    CAST(COALESCE(lr.loop_name, '') AS TEXT) AS loop_name,
+    CAST((
+        (e.result_json IS NOT NULL AND LENGTH(TRIM(e.result_json, char(9, 10, 13, 32))) > 0)
+        OR EXISTS (
+            SELECT 1
+            FROM loop_generation_outputs AS o
+            JOIN loop_output_blobs AS b ON b.output_ref = o.output_ref
+            WHERE o.loop_run_id = e.loop_run_id
+              AND o.execution_id = e.id
+              AND LENGTH(TRIM(b.payload_json, char(9, 10, 13, 32))) > 0
+        )
+    ) AS INTEGER) AS has_result
 FROM loop_executions AS e
 LEFT JOIN loop_runs AS lr ON lr.id = e.loop_run_id
 WHERE e.id = sqlc.arg(id)

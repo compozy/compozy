@@ -68,8 +68,44 @@ func executionFromGetByIDRow(row *sqlcgen.GetLoopExecutionByIDRow) (execution.Ex
 }
 
 func executionFromScopedRow(row *sqlcgen.GetScopedLoopExecutionRow) (execution.Execution, error) {
-	r := loopExecutionRow(*row)
+	r := loopExecutionRow{
+		ID: row.ID, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, LoopRunID: row.LoopRunID,
+		Kind: row.Kind, Generation: row.Generation, NodeID: row.NodeID, ItemIndex: row.ItemIndex,
+		Attempt: row.Attempt, CellEpoch: row.CellEpoch, GoalControlEpoch: row.GoalControlEpoch,
+		Status: row.Status, RecoveryCount: row.RecoveryCount, MaxAttempts: row.MaxAttempts,
+		PreviousExecutionID: row.PreviousExecutionID, FailureKind: row.FailureKind,
+		ClaimedByKind: row.ClaimedByKind, ClaimedByRef: row.ClaimedByRef,
+		ClaimToken: row.ClaimToken, ClaimTokenHash: row.ClaimTokenHash,
+		LeaseUntil: row.LeaseUntil, HeartbeatAt: row.HeartbeatAt, SessionID: row.SessionID,
+		WorktreeID: row.WorktreeID, ResolvedWorktreeMode: row.ResolvedWorktreeMode,
+		ResolvedWorktreeRef: row.ResolvedWorktreeRef, OriginKind: row.OriginKind, OriginRef: row.OriginRef,
+		IdempotencyKey: row.IdempotencyKey, Priority: row.Priority, MetadataJson: row.MetadataJson,
+		Error: row.Error, TokensUsed: row.TokensUsed, QueuedAt: row.QueuedAt, ClaimedAt: row.ClaimedAt,
+		StartedAt: row.StartedAt, EndedAt: row.EndedAt, LoopName: row.LoopName,
+	}
 	return executionFromRow(&r)
+}
+
+func executionFromScopedDetailRow(
+	row *sqlcgen.GetScopedLoopExecutionDetailRow,
+) (execution.Execution, bool, error) {
+	r := loopExecutionRow{
+		ID: row.ID, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, LoopRunID: row.LoopRunID,
+		Kind: row.Kind, Generation: row.Generation, NodeID: row.NodeID, ItemIndex: row.ItemIndex,
+		Attempt: row.Attempt, CellEpoch: row.CellEpoch, GoalControlEpoch: row.GoalControlEpoch,
+		Status: row.Status, RecoveryCount: row.RecoveryCount, MaxAttempts: row.MaxAttempts,
+		PreviousExecutionID: row.PreviousExecutionID, FailureKind: row.FailureKind,
+		ClaimedByKind: row.ClaimedByKind, ClaimedByRef: row.ClaimedByRef,
+		ClaimToken: row.ClaimToken, ClaimTokenHash: row.ClaimTokenHash,
+		LeaseUntil: row.LeaseUntil, HeartbeatAt: row.HeartbeatAt, SessionID: row.SessionID,
+		WorktreeID: row.WorktreeID, ResolvedWorktreeMode: row.ResolvedWorktreeMode,
+		ResolvedWorktreeRef: row.ResolvedWorktreeRef, OriginKind: row.OriginKind, OriginRef: row.OriginRef,
+		IdempotencyKey: row.IdempotencyKey, Priority: row.Priority, MetadataJson: row.MetadataJson,
+		Error: row.Error, TokensUsed: row.TokensUsed, QueuedAt: row.QueuedAt, ClaimedAt: row.ClaimedAt,
+		StartedAt: row.StartedAt, EndedAt: row.EndedAt, LoopName: row.LoopName,
+	}
+	parsed, err := executionFromRow(&r)
+	return parsed, row.HasResult != 0, err
 }
 
 func executionFromSessionRow(row *sqlcgen.ListLoopExecutionsBySessionRow) (execution.Execution, error) {

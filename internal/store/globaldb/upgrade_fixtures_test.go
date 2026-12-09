@@ -439,7 +439,7 @@ func seedUpgradeFixtureHistoricalHookRun(
 		`INSERT INTO hook_runs (
 			id, hook_name, event, source, mode, duration_ns, outcome,
 			dispatch_depth, patch_applied, error, required, recorded_at
-		) VALUES (?, ?, ?, 'config', 'sync', 1200000, 'ok', 0, NULL, NULL, 0, '2026-12-08T08:16:00Z')`,
+		) VALUES (?, ?, ?, 'config', 'sync', 1200000, 'applied', 0, NULL, NULL, 0, '2026-12-08T08:16:00Z')`,
 		"hr-"+sessionID+"-"+hookName,
 		hookName,
 		eventName,

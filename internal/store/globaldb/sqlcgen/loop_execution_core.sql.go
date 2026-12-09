@@ -248,7 +248,16 @@ func (q *Queries) GetLoopRunWorkspaceID(ctx context.Context, id string) (string,
 }
 
 const getScopedLoopExecution = `-- name: GetScopedLoopExecution :one
-SELECT e.id, e.profile_id, e.workspace_id, e.loop_run_id, e.kind, e.generation, e.node_id, e.item_index, e.attempt, e.cell_epoch, e.goal_control_epoch, e.status, e.recovery_count, e.max_attempts, e.previous_execution_id, e.failure_kind, e.claimed_by_kind, e.claimed_by_ref, e.claim_token, e.claim_token_hash, e.lease_until, e.heartbeat_at, e.session_id, e.worktree_id, e.resolved_worktree_mode, e.resolved_worktree_ref, e.origin_kind, e.origin_ref, e.idempotency_key, e.priority, e.metadata_json, e.result_json, e.error, e.tokens_used, e.queued_at, e.claimed_at, e.started_at, e.ended_at, CAST(COALESCE(lr.loop_name, '') AS TEXT) AS loop_name
+SELECT
+    e.id, e.profile_id, e.workspace_id, e.loop_run_id, e.kind,
+    e.generation, e.node_id, e.item_index, e.attempt, e.cell_epoch, e.goal_control_epoch,
+    e.status, e.recovery_count, e.max_attempts, e.previous_execution_id, e.failure_kind,
+    e.claimed_by_kind, e.claimed_by_ref, e.claim_token, e.claim_token_hash,
+    e.lease_until, e.heartbeat_at, e.session_id, e.worktree_id,
+    e.resolved_worktree_mode, e.resolved_worktree_ref, e.origin_kind, e.origin_ref,
+    e.idempotency_key, e.priority, e.metadata_json, e.error,
+    e.tokens_used, e.queued_at, e.claimed_at, e.started_at, e.ended_at,
+    CAST(COALESCE(lr.loop_name, '') AS TEXT) AS loop_name
 FROM loop_executions AS e
 LEFT JOIN loop_runs AS lr ON lr.id = e.loop_run_id
 WHERE e.id = ?1
@@ -297,7 +306,6 @@ type GetScopedLoopExecutionRow struct {
 	IdempotencyKey       sql.NullString `json:"idempotency_key"`
 	Priority             string         `json:"priority"`
 	MetadataJson         sql.NullString `json:"metadata_json"`
-	ResultJson           sql.NullString `json:"result_json"`
 	Error                sql.NullString `json:"error"`
 	TokensUsed           int64          `json:"tokens_used"`
 	QueuedAt             string         `json:"queued_at"`
@@ -348,7 +356,6 @@ func (q *Queries) GetScopedLoopExecution(ctx context.Context, arg GetScopedLoopE
 		&i.IdempotencyKey,
 		&i.Priority,
 		&i.MetadataJson,
-		&i.ResultJson,
 		&i.Error,
 		&i.TokensUsed,
 		&i.QueuedAt,
@@ -356,6 +363,139 @@ func (q *Queries) GetScopedLoopExecution(ctx context.Context, arg GetScopedLoopE
 		&i.StartedAt,
 		&i.EndedAt,
 		&i.LoopName,
+	)
+	return i, err
+}
+
+const getScopedLoopExecutionDetail = `-- name: GetScopedLoopExecutionDetail :one
+SELECT
+    e.id, e.profile_id, e.workspace_id, e.loop_run_id, e.kind,
+    e.generation, e.node_id, e.item_index, e.attempt, e.cell_epoch, e.goal_control_epoch,
+    e.status, e.recovery_count, e.max_attempts, e.previous_execution_id, e.failure_kind,
+    e.claimed_by_kind, e.claimed_by_ref, e.claim_token, e.claim_token_hash,
+    e.lease_until, e.heartbeat_at, e.session_id, e.worktree_id,
+    e.resolved_worktree_mode, e.resolved_worktree_ref, e.origin_kind, e.origin_ref,
+    e.idempotency_key, e.priority, e.metadata_json, e.error,
+    e.tokens_used, e.queued_at, e.claimed_at, e.started_at, e.ended_at,
+    CAST(COALESCE(lr.loop_name, '') AS TEXT) AS loop_name,
+    CAST((
+        (e.result_json IS NOT NULL AND LENGTH(TRIM(e.result_json, char(9, 10, 13, 32))) > 0)
+        OR EXISTS (
+            SELECT 1
+            FROM loop_generation_outputs AS o
+            JOIN loop_output_blobs AS b ON b.output_ref = o.output_ref
+            WHERE o.loop_run_id = e.loop_run_id
+              AND o.execution_id = e.id
+              AND LENGTH(TRIM(b.payload_json, char(9, 10, 13, 32))) > 0
+        )
+    ) AS INTEGER) AS has_result
+FROM loop_executions AS e
+LEFT JOIN loop_runs AS lr ON lr.id = e.loop_run_id
+WHERE e.id = ?1
+  AND e.loop_run_id = ?2
+  AND e.workspace_id = ?3
+  AND (CAST(?4 AS BOOLEAN) OR e.profile_id = ?5)
+`
+
+type GetScopedLoopExecutionDetailParams struct {
+	ID          string `json:"id"`
+	LoopRunID   string `json:"loop_run_id"`
+	WorkspaceID string `json:"workspace_id"`
+	AllProfiles bool   `json:"all_profiles"`
+	ProfileID   string `json:"profile_id"`
+}
+
+type GetScopedLoopExecutionDetailRow struct {
+	ID                   string         `json:"id"`
+	ProfileID            string         `json:"profile_id"`
+	WorkspaceID          string         `json:"workspace_id"`
+	LoopRunID            string         `json:"loop_run_id"`
+	Kind                 string         `json:"kind"`
+	Generation           sql.NullInt64  `json:"generation"`
+	NodeID               sql.NullString `json:"node_id"`
+	ItemIndex            sql.NullInt64  `json:"item_index"`
+	Attempt              int64          `json:"attempt"`
+	CellEpoch            sql.NullInt64  `json:"cell_epoch"`
+	GoalControlEpoch     sql.NullInt64  `json:"goal_control_epoch"`
+	Status               string         `json:"status"`
+	RecoveryCount        int64          `json:"recovery_count"`
+	MaxAttempts          int64          `json:"max_attempts"`
+	PreviousExecutionID  sql.NullString `json:"previous_execution_id"`
+	FailureKind          string         `json:"failure_kind"`
+	ClaimedByKind        sql.NullString `json:"claimed_by_kind"`
+	ClaimedByRef         sql.NullString `json:"claimed_by_ref"`
+	ClaimToken           sql.NullString `json:"claim_token"`
+	ClaimTokenHash       sql.NullString `json:"claim_token_hash"`
+	LeaseUntil           sql.NullString `json:"lease_until"`
+	HeartbeatAt          sql.NullString `json:"heartbeat_at"`
+	SessionID            sql.NullString `json:"session_id"`
+	WorktreeID           sql.NullString `json:"worktree_id"`
+	ResolvedWorktreeMode string         `json:"resolved_worktree_mode"`
+	ResolvedWorktreeRef  string         `json:"resolved_worktree_ref"`
+	OriginKind           string         `json:"origin_kind"`
+	OriginRef            string         `json:"origin_ref"`
+	IdempotencyKey       sql.NullString `json:"idempotency_key"`
+	Priority             string         `json:"priority"`
+	MetadataJson         sql.NullString `json:"metadata_json"`
+	Error                sql.NullString `json:"error"`
+	TokensUsed           int64          `json:"tokens_used"`
+	QueuedAt             string         `json:"queued_at"`
+	ClaimedAt            sql.NullString `json:"claimed_at"`
+	StartedAt            sql.NullString `json:"started_at"`
+	EndedAt              sql.NullString `json:"ended_at"`
+	LoopName             string         `json:"loop_name"`
+	HasResult            int64          `json:"has_result"`
+}
+
+func (q *Queries) GetScopedLoopExecutionDetail(ctx context.Context, arg GetScopedLoopExecutionDetailParams) (GetScopedLoopExecutionDetailRow, error) {
+	row := q.db.QueryRowContext(ctx, getScopedLoopExecutionDetail,
+		arg.ID,
+		arg.LoopRunID,
+		arg.WorkspaceID,
+		arg.AllProfiles,
+		arg.ProfileID,
+	)
+	var i GetScopedLoopExecutionDetailRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProfileID,
+		&i.WorkspaceID,
+		&i.LoopRunID,
+		&i.Kind,
+		&i.Generation,
+		&i.NodeID,
+		&i.ItemIndex,
+		&i.Attempt,
+		&i.CellEpoch,
+		&i.GoalControlEpoch,
+		&i.Status,
+		&i.RecoveryCount,
+		&i.MaxAttempts,
+		&i.PreviousExecutionID,
+		&i.FailureKind,
+		&i.ClaimedByKind,
+		&i.ClaimedByRef,
+		&i.ClaimToken,
+		&i.ClaimTokenHash,
+		&i.LeaseUntil,
+		&i.HeartbeatAt,
+		&i.SessionID,
+		&i.WorktreeID,
+		&i.ResolvedWorktreeMode,
+		&i.ResolvedWorktreeRef,
+		&i.OriginKind,
+		&i.OriginRef,
+		&i.IdempotencyKey,
+		&i.Priority,
+		&i.MetadataJson,
+		&i.Error,
+		&i.TokensUsed,
+		&i.QueuedAt,
+		&i.ClaimedAt,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.LoopName,
+		&i.HasResult,
 	)
 	return i, err
 }

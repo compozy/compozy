@@ -26,6 +26,18 @@ func (g *LoopRepo) reserveLoopCoordinatorExecutionWithExecutor(
 	executionID string,
 	idempotencyKey string,
 ) (execution.Execution, bool, error) {
+	return reserveLoopCoordinatorExecution(ctx, exec, run, origin, now, executionID, idempotencyKey)
+}
+
+func reserveLoopCoordinatorExecution(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	run looppkg.Run,
+	origin actor.Origin,
+	now time.Time,
+	executionID string,
+	idempotencyKey string,
+) (execution.Execution, bool, error) {
 	execID := strings.TrimSpace(executionID)
 	if execID == "" {
 		generated, err := store.NewID("exec")
@@ -59,6 +71,17 @@ func (g *LoopRepo) reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
 	now time.Time,
 	idempotencyKey string,
 ) (execution.Execution, error) {
+	return reserveOrReuseOpenLoopCoordinatorExecution(ctx, exec, run, origin, now, idempotencyKey)
+}
+
+func reserveOrReuseOpenLoopCoordinatorExecution(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	run looppkg.Run,
+	origin actor.Origin,
+	now time.Time,
+	idempotencyKey string,
+) (execution.Execution, error) {
 	openID, err := findOpenCoordinatorExecutionIDWithExecutor(ctx, exec, string(run.ID))
 	if err != nil {
 		return execution.Execution{}, err
@@ -66,7 +89,7 @@ func (g *LoopRepo) reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
 	if openID != "" {
 		return getLoopExecutionByIDWithExecutor(ctx, exec, openID)
 	}
-	created, _, err := g.reserveLoopCoordinatorExecutionWithExecutor(
+	created, _, err := reserveLoopCoordinatorExecution(
 		ctx, exec, run, origin, now, "", idempotencyKey,
 	)
 	if err == nil {

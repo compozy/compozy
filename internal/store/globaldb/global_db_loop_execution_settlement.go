@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -148,7 +149,7 @@ func recoverOneExpiredExecution(
 		if err := closeTerminalRunAgentBinding(ctx, exec, current, normalized.Now); err != nil {
 			return execution.ExpiredLeaseRecoveryResult{}, false, err
 		}
-		if _, err := refreshLoopTokensUsedWithExecutor(ctx, exec, current.LoopRunID); err != nil {
+		if err := settleExhaustedExpiredWorkerSideEffects(ctx, exec, current, normalized); err != nil {
 			return execution.ExpiredLeaseRecoveryResult{}, false, err
 		}
 	}
@@ -165,6 +166,70 @@ func recoverOneExpiredExecution(
 		Reason:                 normalized.Reason,
 		Exhausted:              exhausted,
 	}, true, nil
+}
+
+func settleExhaustedExpiredWorkerSideEffects(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	current *execution.Execution,
+	normalized *execution.ExpiredLeaseRecovery,
+) error {
+	if !current.IsLoopWorker() {
+		_, err := refreshLoopTokensUsedWithExecutor(ctx, exec, current.LoopRunID)
+		return err
+	}
+	if err := recordLoopNodeTerminalWithExecutor(
+		ctx, exec, current, loopNodeOutcomeFailure, nil, exhaustedLeaseFailureOutputRef(), normalized.Now,
+	); err != nil {
+		return err
+	}
+	if err := appendExecutionOutcomeEventWithExecutor(
+		ctx, exec, current, loopRunEventExecutionFailed, execution.LeaseRecoveryExhaustedReason, normalized.Now,
+	); err != nil {
+		return err
+	}
+	return enqueueExhaustedWorkerCoordinatorWake(ctx, exec, current, normalized)
+}
+
+func exhaustedLeaseFailureOutputRef() string {
+	failure := looppkg.NewActionFailure(
+		execution.LeaseRecoveryExhaustedReason,
+		"execution lease expired and recovery budget was exhausted",
+		"Inspect execution diagnostics and retry or amend the Loop node.",
+	)
+	if ref, ok := looppkg.ActionFailureOutputRef(failure); ok {
+		return ref
+	}
+	return execution.LeaseRecoveryExhaustedReason
+}
+
+func enqueueExhaustedWorkerCoordinatorWake(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	current *execution.Execution,
+	normalized *execution.ExpiredLeaseRecovery,
+) error {
+	loopRunID := strings.TrimSpace(current.LoopRunID)
+	if loopRunID == "" {
+		return nil
+	}
+	loopRun, err := getLoopRunByIDWithExecutor(ctx, exec, looppkg.RunID(loopRunID))
+	if errors.Is(err, looppkg.ErrRunNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !loopRun.Status.Live() {
+		return nil
+	}
+	origin := normalized.Actor.Origin
+	if origin.Kind.Normalize() == "" || strings.TrimSpace(origin.Ref) == "" {
+		origin = actor.Origin{Kind: actor.OriginKindDaemon, Ref: "daemon.loop-lease-recovery"}
+	}
+	wakeKey := fmt.Sprintf("loop.coordinator.lease_exhausted.%s.%s", loopRunID, current.ID)
+	_, err = reserveOrReuseOpenLoopCoordinatorExecution(ctx, exec, loopRun, origin, normalized.Now, wakeKey)
+	return err
 }
 
 func (g *LoopExecutionRepo) settleLoopExecutionWithExecutor(

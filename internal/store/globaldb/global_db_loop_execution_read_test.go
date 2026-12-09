@@ -186,7 +186,7 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 			t.Fatalf("ListLoopExecutions(exec-legacy-secret).Error leaked token: %v", byID["exec-legacy-secret"].Error)
 		}
 
-		// GetLoopExecution also reports HasResult=true for blob-only execution.
+		// GetLoopExecution projects HasResult=true for blob-only and inline rows without loading result_json.
 		blobKey := execution.Key{
 			ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
 			WorkspaceID: "ws-res",
@@ -196,6 +196,24 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 		detail, err := db.GetLoopExecution(ctx, blobKey)
 		if err != nil || !detail.HasResult {
 			t.Fatalf("GetLoopExecution(exec-blob-only) = (%+v, %v), want HasResult=true", detail, err)
+		}
+		secretKey := execution.Key{
+			ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: "ws-res",
+			RunID:       "run-res",
+			ExecutionID: "exec-legacy-secret",
+		}
+		secretDetail, err := db.GetLoopExecution(ctx, secretKey)
+		if err != nil || !secretDetail.HasResult {
+			t.Fatalf(
+				"GetLoopExecution(exec-legacy-secret) = (%+v, %v), want HasResult=true",
+				secretDetail,
+				err,
+			)
+		}
+		if secretDetail.Error == nil || strings.Contains(*secretDetail.Error, rawToken) ||
+			actor.ContainsRawClaimToken(*secretDetail.Error) {
+			t.Fatalf("GetLoopExecution(exec-legacy-secret).Error leaked token: %v", secretDetail.Error)
 		}
 
 		// Multi-page byte-range read reconstructs exact UTF-8 payload across 64 KiB boundary.
@@ -226,12 +244,6 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 		}
 
 		// Legacy secret result_json is redacted on public ReadLoopExecutionResult, while DB stays verbatim.
-		secretKey := execution.Key{
-			ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
-			WorkspaceID: "ws-res",
-			RunID:       "run-res",
-			ExecutionID: "exec-legacy-secret",
-		}
 		secretPage, err := db.ReadLoopExecutionResult(ctx, secretKey, 0, execution.MaxResultPageBytes)
 		if err != nil {
 			t.Fatalf("ReadLoopExecutionResult(secret) error = %v", err)

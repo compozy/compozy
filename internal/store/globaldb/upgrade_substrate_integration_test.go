@@ -236,12 +236,27 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			for _, profileID := range []string{
 				store.DefaultProfileID,
 				fixture.JournalOnlyProfileID,
-				fixture.UserJournalProfileID,
 				fixture.LayoutOnlyProfileID,
 			} {
 				if !slices.Contains(pendingMigrations[0].ProfileIDs, profileID) {
 					t.Fatalf("user_scope_migrations.profile_ids = %v, missing %q",
 						pendingMigrations[0].ProfileIDs, profileID)
+				}
+			}
+			for _, profileID := range []string{
+				store.DefaultProfileID,
+				fixture.JournalOnlyProfileID,
+				fixture.UserJournalProfileID,
+				fixture.LayoutOnlyProfileID,
+			} {
+				const legacyLoopConfigSQL = "SELECT COUNT(*) FROM loop_config " +
+					"WHERE workspace_id = '' AND profile_id = ? AND loop_name = 'legacy-loop'"
+				got := queryUpgradeFixtureCount(t, db.DB(), legacyLoopConfigSQL, profileID)
+				if got != 1 {
+					t.Fatalf(
+						"user-scoped legacy-loop config count for profile %q = %d, want 1",
+						profileID, got,
+					)
 				}
 			}
 			if err := db.MarkUserScopeStoreVerified(ctx, fixture.HomeWorkspaceID, "journal"); err != nil {

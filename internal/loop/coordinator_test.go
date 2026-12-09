@@ -2090,6 +2090,33 @@ func TestRefreshCompletedTaskRunOutputShouldRevalidateRunAgentSchema(t *testing.
 		}
 	})
 
+	t.Run("Should map needs_attention worker execution to failed non-live output", func(t *testing.T) {
+		t.Parallel()
+
+		output, live, stops, terminal, err := refreshGenerationOutputFromExecutionStatus(
+			Run{ID: "looprun-parent", WorkspaceID: "ws-1"},
+			graph,
+			GenerationOutput{NodeID: "worker", Status: generationOutputRunning},
+			&execution.Execution{
+				Status: execution.StatusNeedsAttention,
+				Error:  execution.LeaseRecoveryExhaustedReason,
+			},
+		)
+		if err != nil {
+			t.Fatalf("refreshGenerationOutputFromExecutionStatus() error = %v", err)
+		}
+		if live || len(stops) != 0 || terminal != nil || output.Status != generationOutputFailed {
+			t.Fatalf("output = %#v live=%t stops=%#v terminal=%#v", output, live, stops, terminal)
+		}
+		if !strings.Contains(output.OutputRef, execution.LeaseRecoveryExhaustedReason) {
+			t.Fatalf(
+				"output.OutputRef = %q, want %q",
+				output.OutputRef,
+				execution.LeaseRecoveryExhaustedReason,
+			)
+		}
+	})
+
 	t.Run("Should accept the exact resolved externalized payload", func(t *testing.T) {
 		t.Parallel()
 

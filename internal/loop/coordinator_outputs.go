@@ -231,7 +231,7 @@ func refreshGenerationOutputFromExecutionStatus(
 	switch exec.Status.Normalize() {
 	case execution.StatusCompleted:
 		return refreshCompletedExecutionOutput(parent, graph, output, exec)
-	case execution.StatusFailed, execution.StatusCanceled:
+	case execution.StatusFailed, execution.StatusCanceled, execution.StatusNeedsAttention:
 		output.Status = generationOutputFailed
 		if failureRef, ok := ActionFailureOutputRefFromMetadata(exec.Metadata); ok {
 			setGenerationOutputRef(&output, failureRef)
