@@ -622,6 +622,31 @@ func TestAgyCollector(t *testing.T) {
 		requireEqual(t, false, first.identity().Same(other.identity()))
 	})
 
+	t.Run("Should read an omitted fraction with a reset time as an exhausted quota", func(t *testing.T) {
+		t.Parallel()
+		var summary agyQuotaSummary
+		requireNoError(t, json.Unmarshal([]byte(`{"groups":[{"displayName":"Claude and GPT models","buckets":[`+
+			`{"bucketId":"3p-5h","window":"5h","resetTime":"2026-10-21T03:00:00Z"}]}]}`), &summary))
+		windows, err := summary.windows()
+		requireNoError(t, err)
+		requireEqual(t, 1, len(windows))
+		requireEqual(t, 100.0, *windows[0].UsedPercent)
+		requireEqual(t, time.Date(2026, 10, 21, 3, 0, 0, 0, time.UTC), *windows[0].ResetsAt)
+
+		var models agyAvailableModelsResponse
+		requireNoError(t, json.Unmarshal([]byte(`{"models":{`+
+			`"gemini-3-flash":{"displayName":"Gemini 3 Flash","modelProvider":"MODEL_PROVIDER_GOOGLE",`+
+			`"quotaInfo":{"resetTime":"2026-10-21T05:00:00Z"}},`+
+			`"gemini-unmetered":{"displayName":"Gemini Unmetered","modelProvider":"MODEL_PROVIDER_GOOGLE",`+
+			`"quotaInfo":{}}}}`), &models))
+		modelWindows, err := models.geminiWindows()
+		requireNoError(t, err)
+		requireEqual(t, 1, len(modelWindows))
+		requireEqual(t, "model:gemini-3-flash", modelWindows[0].ID)
+		requireEqual(t, 100.0, *modelWindows[0].UsedPercent)
+		requireEqual(t, time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), *modelWindows[0].ResetsAt)
+	})
+
 	t.Run("Should reject malformed quota buckets", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct{ name, body string }{
