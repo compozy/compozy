@@ -13,6 +13,7 @@ func TestSubagentSettledUsage(t *testing.T) {
 	child := "child"
 	total := int64(12)
 	additionalTotal := int64(7)
+	conflictingTotal := int64(19)
 	for _, tc := range []struct {
 		name  string
 		row   store.SessionSubagent
@@ -22,7 +23,12 @@ func TestSubagentSettledUsage(t *testing.T) {
 	}{
 		{
 			name: "Should prefer durable usage",
-			row:  store.SessionSubagent{Usage: &store.SubagentUsage{TotalTokens: 9, ToolUses: 2}},
+			// The child total conflicts with the durable row, so an implementation
+			// that prefers observed totals would fail instead of passing unseen.
+			row: store.SessionSubagent{
+				ChildSessionID: &child, Usage: &store.SubagentUsage{TotalTokens: 9, ToolUses: 2},
+			},
+			obs:  &fakeObserver{tokenStats: []store.TokenStats{{TotalTokens: &conflictingTotal}}},
 			want: new(int64(9)), tools: new(int64(2)),
 		},
 		{
