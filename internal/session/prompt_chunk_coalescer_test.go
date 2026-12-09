@@ -46,6 +46,8 @@ func TestPromptChunkCoalescing(t *testing.T) {
 				},
 			}
 			h := newHarness(t, WithHookSet(fullHookSet(hooks)))
+			// The spy signals once per source event, including events after the first full batch.
+			h.notifier.eventSignal = make(chan notifiedAgentEvent, 2*promptEventBatchMaxEvents)
 			cleanupTestManager(t, h.manager)
 			const (
 				secretSuffix = "-moon-sugar"
@@ -75,7 +77,7 @@ func TestPromptChunkCoalescing(t *testing.T) {
 			unregister := redact.RegisterDynamicSecret(secret)
 			target.addProviderSecretRedactions([]func(){unregister})
 			t.Cleanup(unregister)
-			stream, err := h.manager.Prompt(t.Context(), target.ID, "Check the answer")
+			stream, err := h.manager.Prompt(testutil.Context(t), target.ID, "Check the answer")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,6 +156,8 @@ func TestPromptChunkCoalescing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
+			// Exercise one provider stream. Recovery would rerun the scripted reply on a new process.
+			h.manager.promptRecoveryDelays = nil
 			cleanupTestManager(t, h.manager)
 			const reply = "The answer ends in kiwi"
 			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
@@ -169,7 +173,7 @@ func TestPromptChunkCoalescing(t *testing.T) {
 			unregister := redact.RegisterDynamicSecret("kiwi-fixture-continued")
 			target.addProviderSecretRedactions([]func(){unregister})
 			t.Cleanup(unregister)
-			stream, err := h.manager.Prompt(t.Context(), target.ID, "Check the ending")
+			stream, err := h.manager.Prompt(testutil.Context(t), target.ID, "Check the ending")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,6 +183,9 @@ func TestPromptChunkCoalescing(t *testing.T) {
 			})
 			if boundaryIndex < 0 {
 				t.Fatalf("expected the stream to emit %s", tt.boundary)
+			}
+			if tt.boundary == acp.EventTypeError && events[boundaryIndex].Error != acp.ErrPromptStreamIncomplete.Error() {
+				t.Fatalf("expected the incomplete-stream error, got %q", events[boundaryIndex].Error)
 			}
 			got := strings.Join(agentEventTexts(events[:boundaryIndex], acp.EventTypeAgentMessage), "")
 			if got != reply {
