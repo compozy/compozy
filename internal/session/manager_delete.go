@@ -175,7 +175,7 @@ func (m *Manager) deleteMissingSession(
 	if err != nil {
 		return true, finishSubagent, err
 	}
-	if info.State != StateStopped {
+	if info.State != StateStopped && info.State != StateOrphaned {
 		return true, finishSubagent, fmt.Errorf(
 			"%w: cannot delete missing session %s before process exit",
 			ErrStopVerificationFailed,

@@ -57,6 +57,11 @@ func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions
 	if err := h.registerSessionRecordDoctorProbes(registry); err != nil {
 		return contract.DoctorPayload{}, err
 	}
+	if source, ok := h.Sessions.(doctor.OrphanedSessionSource); ok {
+		if err := registry.Register(&doctor.OrphanedSessionsProbe{Source: source}); err != nil {
+			return contract.DoctorPayload{}, err
+		}
+	}
 	if h.DeadEntities != nil && h.Workspaces != nil {
 		for _, kind := range []store.DeadEntityKind{
 			store.DeadEntityKindMCPSidecar,

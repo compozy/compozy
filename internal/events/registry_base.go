@@ -37,6 +37,7 @@ var baseRegistryEntries = []Metadata{
 	info(SessionConversationRewound, "session", ComponentSession),
 	info(SessionFallbackUsed, "session", ComponentSession),
 	info(SessionDerived, "session", ComponentSession),
+	info(SessionSubagentsExported, "session", ComponentSession),
 	info(SessionMoveWritersChanged, "session", ComponentSession),
 	info(SessionMoveRequested, "session", ComponentSession),
 	global(info(SessionMoveProgress, "session", ComponentSession)),

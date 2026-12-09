@@ -30,7 +30,9 @@ func verifySessionDBOwnerWithDriver(
 	}
 }
 
-func classifyOwnerGuardFailure(ctx context.Context, connection sqlite.ExecQuerierContext, err error) error {
+func classifyOwnerGuardFailure(
+	ctx context.Context, path string, connection sqlite.ExecQuerierContext, err error,
+) error {
 	sqliteErr, ok := errors.AsType[*sqlite.Error](err)
 	if !ok || sqliteErr.Code()&0xff != sqlite3.SQLITE_CORRUPT {
 		return err
@@ -42,5 +44,8 @@ func classifyOwnerGuardFailure(ctx context.Context, connection sqlite.ExecQuerie
 	if len(values) == 1 && values[0] == "ok" {
 		return errors.Join(errTransientOwnerGuard, err)
 	}
-	return fmt.Errorf("store: session database corruption confirmed by integrity check: %w", err)
+	return &store.SQLiteCorruptionError{
+		Path:  path,
+		Cause: fmt.Errorf("store: session database corruption confirmed by integrity check: %w", err),
+	}
 }
