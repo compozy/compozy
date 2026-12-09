@@ -406,18 +406,18 @@ func (f StreamSessionCatalogFrame) AsOperatorNotificationEventPayload() (*Operat
 	return &out, nil
 }
 
-// AsMCPAuthGrantRejectedEventPayload decodes this payload as MCPAuthGrantRejectedEventPayload.
-func (f StreamSessionCatalogFrame) AsMCPAuthGrantRejectedEventPayload() (*MCPAuthGrantRejectedEventPayload, error) {
-	var out MCPAuthGrantRejectedEventPayload
+// AsAgentInstancePayload decodes this payload as AgentInstancePayload.
+func (f StreamSessionCatalogFrame) AsAgentInstancePayload() (*AgentInstancePayload, error) {
+	var out AgentInstancePayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// AsAgentInstancePayload decodes this payload as AgentInstancePayload.
-func (f StreamSessionCatalogFrame) AsAgentInstancePayload() (*AgentInstancePayload, error) {
-	var out AgentInstancePayload
+// AsMCPAuthGrantRejectedEventPayload decodes this payload as MCPAuthGrantRejectedEventPayload.
+func (f StreamSessionCatalogFrame) AsMCPAuthGrantRejectedEventPayload() (*MCPAuthGrantRejectedEventPayload, error) {
+	var out MCPAuthGrantRejectedEventPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
 	}

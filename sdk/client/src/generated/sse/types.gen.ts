@@ -1690,8 +1690,8 @@ export type StreamSessionCatalogResponses = {
     | SessionCatalogEventPayload
     | SessionAttentionEventPayload
     | OperatorNotificationEventPayload
-    | MCPAuthGrantRejectedEventPayload
-    | AgentInstancePayload;
+    | AgentInstancePayload
+    | MCPAuthGrantRejectedEventPayload;
 };
 
 export type StreamSessionCatalogResponse =

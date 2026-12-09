@@ -83882,10 +83882,10 @@
                       "$ref": "#/components/schemas/OperatorNotificationEventPayload"
                     },
                     {
-                      "$ref": "#/components/schemas/MCPAuthGrantRejectedEventPayload"
+                      "$ref": "#/components/schemas/AgentInstancePayload"
                     },
                     {
-                      "$ref": "#/components/schemas/AgentInstancePayload"
+                      "$ref": "#/components/schemas/MCPAuthGrantRejectedEventPayload"
                     }
                   ]
                 }

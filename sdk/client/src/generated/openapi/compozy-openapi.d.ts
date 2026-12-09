@@ -45484,8 +45484,8 @@ export interface operations {
             | components["schemas"]["SessionCatalogEventPayload"]
             | components["schemas"]["SessionAttentionEventPayload"]
             | components["schemas"]["OperatorNotificationEventPayload"]
-            | components["schemas"]["MCPAuthGrantRejectedEventPayload"]
-            | components["schemas"]["AgentInstancePayload"];
+            | components["schemas"]["AgentInstancePayload"]
+            | components["schemas"]["MCPAuthGrantRejectedEventPayload"];
         };
       };
       /** @description Internal server error */
