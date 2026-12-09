@@ -45,7 +45,11 @@ func (e *Extension) Component(id string, handler ComponentHandler) error {
 			return NewInvalidParamsError("component/render is already registered", nil)
 		}
 		e.componentHandlers = make(map[string]ComponentHandler)
-		e.handlers[ExtensionServiceMethodComponentRender] = e.renderComponent
+		e.handlers[ExtensionServiceMethodComponentRender] = func(
+			ctx context.Context, _ ExtensionContext, params json.RawMessage,
+		) (any, error) {
+			return e.renderComponent(ctx, params)
+		}
 		e.transport.Handle(ExtensionServiceMethodComponentRender, e.dispatch)
 		e.definition.Capabilities.Provides = normalizeStrings(
 			append(slices.Clone(e.definition.Capabilities.Provides), CapabilityProvideTranscriptComponentProvider),
@@ -55,7 +59,7 @@ func (e *Extension) Component(id string, handler ComponentHandler) error {
 	return nil
 }
 
-func (e *Extension) renderComponent(ctx context.Context, _ ExtensionContext, params json.RawMessage) (any, error) {
+func (e *Extension) renderComponent(ctx context.Context, params json.RawMessage) (any, error) {
 	var request ComponentRenderRequest
 	if err := json.Unmarshal(params, &request); err != nil {
 		return nil, NewInvalidParamsError("component/render params must be an object", nil)

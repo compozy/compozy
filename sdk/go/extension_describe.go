@@ -28,31 +28,7 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 		return contracts.DescribePayload{}, NewInvalidParamsError("subprocess command is required", nil)
 	}
 
-	tools := make([]contracts.ExtensionToolRuntimeDescriptor, 0, len(e.toolHandlers))
-	for _, registered := range e.toolHandlers {
-		descriptor := registered.descriptor
-		tools = append(tools, contracts.ExtensionToolRuntimeDescriptor{
-			Profile:             descriptor.Profile,
-			ID:                  contracts.ToolID(descriptor.ID),
-			Handler:             descriptor.Handler,
-			Description:         descriptor.Description,
-			FriendlyVerb:        descriptor.FriendlyVerb,
-			Preview:             descriptor.Preview,
-			InputSchema:         cloneRawMessage(descriptor.InputSchema),
-			OutputSchema:        cloneRawMessage(descriptor.OutputSchema),
-			ResultComponent:     descriptor.ResultComponent,
-			InputSchemaDigest:   descriptor.InputSchemaDigest,
-			OutputSchemaDigest:  descriptor.OutputSchemaDigest,
-			ReadOnly:            descriptor.ReadOnly,
-			Risk:                contracts.RiskClass(descriptor.Risk),
-			RequiresInteraction: descriptor.RequiresInteraction,
-			Capabilities:        slices.Clone(descriptor.Capabilities),
-			Command:             cloneSDKCommandSpec(descriptor.Command),
-		})
-	}
-	slices.SortFunc(tools, func(left, right contracts.ExtensionToolRuntimeDescriptor) int {
-		return strings.Compare(left.Handler, right.Handler)
-	})
+	tools := e.describeToolsLocked()
 
 	permissions := make([]string, 0, len(e.definition.Permissions.Requires))
 	for _, method := range e.definition.Permissions.Requires {
@@ -98,6 +74,36 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 			),
 		},
 	}, nil
+}
+
+// describeToolsLocked returns the registered tool descriptors sorted by handler. The caller holds e.mu.
+func (e *Extension) describeToolsLocked() []contracts.ExtensionToolRuntimeDescriptor {
+	tools := make([]contracts.ExtensionToolRuntimeDescriptor, 0, len(e.toolHandlers))
+	for _, registered := range e.toolHandlers {
+		descriptor := registered.descriptor
+		tools = append(tools, contracts.ExtensionToolRuntimeDescriptor{
+			Profile:             descriptor.Profile,
+			ID:                  contracts.ToolID(descriptor.ID),
+			Handler:             descriptor.Handler,
+			Description:         descriptor.Description,
+			FriendlyVerb:        descriptor.FriendlyVerb,
+			Preview:             descriptor.Preview,
+			InputSchema:         cloneRawMessage(descriptor.InputSchema),
+			OutputSchema:        cloneRawMessage(descriptor.OutputSchema),
+			ResultComponent:     descriptor.ResultComponent,
+			InputSchemaDigest:   descriptor.InputSchemaDigest,
+			OutputSchemaDigest:  descriptor.OutputSchemaDigest,
+			ReadOnly:            descriptor.ReadOnly,
+			Risk:                contracts.RiskClass(descriptor.Risk),
+			RequiresInteraction: descriptor.RequiresInteraction,
+			Capabilities:        slices.Clone(descriptor.Capabilities),
+			Command:             cloneSDKCommandSpec(descriptor.Command),
+		})
+	}
+	slices.SortFunc(tools, func(left, right contracts.ExtensionToolRuntimeDescriptor) int {
+		return strings.Compare(left.Handler, right.Handler)
+	})
+	return tools
 }
 
 // describeInputsFloor raises floor to InputsMinCompozyVersion when inputs are emitted, since released
