@@ -109,9 +109,11 @@ type SessionInfo struct {
 	PinnedAt *time.Time
 	// PinScope places a session a pin carries in the Pinned section. Only a pinned read
 	// decorates it; it is never persisted.
-	PinScope  *SessionPinScope
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	PinScope *SessionPinScope
+	// TreeParentID is the projected parent on a projected tree read.
+	TreeParentID string `json:"-"`
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // SessionArchiveFilter controls whether archived rows participate in a catalog read.

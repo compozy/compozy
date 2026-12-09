@@ -255,13 +255,22 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 			if associated[origin] != "" || associated["worker"] != archiveRoot || associated["successor"] != archiveRoot {
 				t.Fatalf("Archive stopped membership = %v, want worker and successor under %s", associated, archiveRoot)
 			}
+			// The preview and commit consume the same projected membership.
+			preview, err := db.ListProjectedSessionDescendants(ctx, workspace, archiveRoot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var archived store.SessionTreeArchive
 			if explicit {
-				_, err = db.ArchiveSessionTree(ctx, workspace, archiveRoot)
+				archived, err = db.ArchiveSessionTree(ctx, workspace, archiveRoot)
 			} else {
-				_, err = db.ArchiveStoppedSessionTree(ctx, workspace, archiveRoot)
+				archived, err = db.ArchiveStoppedSessionTree(ctx, workspace, archiveRoot)
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !slices.EqualFunc(preview, archived.Descendants, func(a, b store.SessionInfo) bool { return a.ID == b.ID }) {
+				t.Fatalf("preview ids differ from the archive: %+v vs %+v", preview, archived.Descendants)
 			}
 			for _, member := range []string{"worker", "successor"} {
 				if at, err := db.SessionArchivedAt(ctx, workspace, member); err != nil || at == nil {

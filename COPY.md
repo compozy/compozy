@@ -270,6 +270,7 @@ Linked work is the set of pull requests, branches and worktrees that belong to a
 - **Switch blocked by a monitor** reads "This session has an active monitor. Try again when the monitor finishes."
 - **Switch blocked by messages** reads "This session has messages waiting to send. Try again after they send."
 - **Switch blocked by a reply** reads "This session is waiting for a reply from another session. Try again when it arrives."
+- **Switch blocked by a reply this session owes** reads "Another session is waiting for a reply from this session. Try again after this session answers."
 - **Switch blocked by a running session** reads "Another session or subagent is still running for this conversation. Try again when it stops."
 - **Profile providers unavailable** reads "Couldn't load providers for this profile."
 - `fork`: a **conversation fork** — a second session with the same agent and the conversation up to a point ("Fork session…", "Fork from here", "Forked from {title}"). Unqualified `fork` in session copy means this; always qualify the others: "fork into a worktree", "Loop fork".

@@ -70,7 +70,7 @@ func (m *Manager) acceptSessionStart(
 	}
 	run, err := m.newSessionStartRun(runBaseCtx, spec.sessionID)
 	if err != nil {
-		cleanupErr := m.cleanupFailedStart(storage.sessionDir, storage.recorder, nil)
+		cleanupErr := m.cleanupFailedStart(storage.createdDir, storage.recorder, nil)
 		return nil, errors.Join(err, cleanupErr)
 	}
 	defer func() {
@@ -80,7 +80,7 @@ func (m *Manager) acceptSessionStart(
 		m.finishSessionStartRun(spec.sessionID, run, err)
 	}()
 	if err := m.revalidateSpawnedLineageForStart(acceptCtx, spec); err != nil {
-		cleanupErr := m.cleanupFailedStart(storage.sessionDir, storage.recorder, nil)
+		cleanupErr := m.cleanupFailedStart(storage.createdDir, storage.recorder, nil)
 		return nil, errors.Join(err, cleanupErr)
 	}
 
@@ -90,12 +90,12 @@ func (m *Manager) acceptSessionStart(
 	session.steerBoundaryTimeout = m.busyInput.SteerBoundaryTimeout
 	session.pendingDeriveReceipt = cloneDerivationReceipt(spec.deriveReceipt)
 	if err := m.registerStarting(session); err != nil {
-		cleanupErr := m.cleanupFailedStart(storage.sessionDir, storage.recorder, nil)
+		cleanupErr := m.cleanupFailedStart(storage.createdDir, storage.recorder, nil)
 		return nil, errors.Join(err, cleanupErr)
 	}
 	if err := m.persistAcceptedStart(acceptCtx, spec, session); err != nil {
 		m.remove(session.ID)
-		cleanupErr := m.cleanupFailedStart(storage.sessionDir, storage.recorder, nil)
+		cleanupErr := m.cleanupFailedStart(storage.createdDir, storage.recorder, nil)
 		return nil, errors.Join(
 			fmt.Errorf("session: persist accepted start for %q: %w", spec.sessionID, err),
 			cleanupErr,

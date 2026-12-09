@@ -60,6 +60,49 @@ func TestManagerLaterLifecycle(t *testing.T) {
 		}
 	})
 
+	// Invariant: changing Later membership follows the visible parent and never releases work through a frozen root.
+	// Owner: daemon Later lifecycle. Suite: TestManagerLaterLifecycle.
+	t.Run("Should park the carried worker only through the current session", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		worker := createSession(t, h.harness)
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, worker.ID, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, worker.ID); err != nil {
+			t.Fatal(err)
+		}
+		opts := h.continueOpts(source, "later-replacement")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", replacement, err)
+		}
+		if _, err := h.manager.Resume(ctx, worker.ID); err != nil {
+			t.Fatal(err)
+		}
+		releaser := &recordingLaterReleaser{}
+		h.manager.SetLaterProcessReleaser(releaser)
+		request := LaterRequest{Reason: "Waiting"}
+		_, err = h.manager.MoveToLater(ctx, h.workspaceID, source.ID, request)
+		if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != replacement.Child.ID {
+			t.Fatalf("MoveToLater(predecessor) error = %v", err)
+		}
+		status, err := h.manager.Status(ctx, worker.ID)
+		if err != nil || status.State != StateActive || status.Later != nil || len(releaser.terminatedIDs()) != 0 {
+			t.Fatalf("worker changed after predecessor refusal: %+v, %v", status, err)
+		}
+		if _, err := h.manager.MoveToLater(ctx, h.workspaceID, replacement.Child.ID, request); err != nil {
+			t.Fatal(err)
+		}
+		status, err = h.manager.Status(ctx, worker.ID)
+		if err != nil || status.State != StateStopped || status.Later == nil {
+			t.Fatalf("worker not parked through successor: %+v, %v", status, err)
+		}
+	})
+
 	t.Run("Should park a session tree and return it at its return time", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -238,6 +238,8 @@ export function sessionDeriveFailureText(error: Error): string | null {
       return "This session has messages waiting to send. Try again after they send.";
     case "replies":
       return "This session is waiting for a reply from another session. Try again when it arrives.";
+    case "reply_owed":
+      return "Another session is waiting for a reply from this session. Try again after this session answers.";
     case "children":
       return "Another session or subagent is still running for this conversation. Try again when it stops.";
     default:

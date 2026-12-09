@@ -111,7 +111,15 @@ commands:
     Confirm a profile move of the current session is refused after Clear. Delete the current session.
     Confirm the previous session returns to the list.
 22. Stop a settled worker under a source. Switch the source's agent and run **Archive stopped**.
-    Confirm the replacement and worker archive together. Confirm the earlier conversation remains readable.
+    Confirm the preview lists the same worker that archives with the current session. Confirm the earlier
+    conversation remains readable.
+23. Resume a stopped worker after its parent switches. Confirm the worker's earlier messages remain readable.
+    Try to move the predecessor to Later by ID. Confirm the worker stays active. Move the current session
+    to Later and confirm it parks the worker.
+24. Try recursive delete on the predecessor ID. Confirm the worker's history remains readable.
+    Try to delete an attachment from the predecessor. Confirm the same bytes remain available.
+25. Try a switch while another session waits for a reply from this session. Confirm Continue asks you to
+    wait for this session to answer.
 
 Automated evidence for replacement: `manager_derive_test.go`, `global_db_session_lineage_test.go`,
 `global_db_session_index_test.go`, `global_db_session_archive_stopped_test.go`, `later_test.go`,

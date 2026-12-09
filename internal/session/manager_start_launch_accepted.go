@@ -169,7 +169,7 @@ func (m *Manager) settleAcceptedSessionStartFailure(
 		return m.discardAcceptedSessionStart(cleanupCtx, accepted, startErr)
 	}
 
-	accepted.spec.cleanupSessionDir = false
+	accepted.storage.createdDir = ""
 	verified, processErr := m.stopFailedStartProcess(accepted, true)
 	if !verified {
 		return m.deferFailedStartCleanup(accepted, errors.Join(startErr, processErr))
@@ -286,7 +286,7 @@ func (m *Manager) discardClosedSessionStart(
 	startErr = errors.Join(startErr, processErr)
 	session := accepted.session
 	var staged *stagedSessionDelete
-	if accepted.spec.cleanupSessionDir {
+	if accepted.storage.createdDir != "" {
 		entry, stageErr := m.stageSessionDirectoryDelete(ctx, session.ID, session.Info())
 		if stageErr != nil {
 			pending, retainErr := m.retainAcceptedSessionAfterDiscardFailure(
@@ -299,7 +299,7 @@ func (m *Manager) discardClosedSessionStart(
 		}
 		staged = &entry
 	}
-	if m.sessionCatalog != nil {
+	if m.sessionCatalog != nil && accepted.storage.createdDir != "" {
 		if catalogErr := m.sessionCatalog.DeleteSession(ctx, session.ID); catalogErr != nil {
 			var rollbackErr error
 			if staged != nil {
@@ -431,7 +431,7 @@ func (m *Manager) discardUncommittedSessionStart(accepted *acceptedSessionStart,
 // removeUncommittedSessionStart removes the captured child only after its process and recorder release ownership.
 func (m *Manager) removeUncommittedSessionStart(accepted *acceptedSessionStart) error {
 	session := accepted.session
-	cleanupErr := m.cleanupFailedStart(accepted.storage.sessionDir, nil, nil)
+	cleanupErr := m.cleanupFailedStart(accepted.storage.createdDir, nil, nil)
 	m.remove(session.ID)
 	if m.hostedMCP != nil {
 		m.hostedMCP.CancelLaunch(session.ID)

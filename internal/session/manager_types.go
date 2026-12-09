@@ -174,6 +174,8 @@ type Manager struct {
 	metadataWarnings              loggerpkg.FailureWarnings
 	missingAncestorWarned         sync.Map
 	supervisionMu                 sync.Mutex
+	replacementStopSweepMu        sync.Mutex
+	replacementStopRetries        map[store.SessionReplacementEdge]replacementStopRetry
 	workSignals                   *WorkSignalRegistry
 	mu                            sync.RWMutex
 	lifecycleMu                   lifecycleMutex

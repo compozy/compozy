@@ -71,8 +71,9 @@ SELECT CAST(CASE
    OR EXISTS (SELECT 1 FROM session_prompt_admissions WHERE session_prompt_admissions.session_id = sqlc.arg(source_id)
     AND state IN ('reserved','dispatch_committed')) THEN 'messages'
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
-    WHERE (sender_session_id = sqlc.arg(source_id) OR target_session_id = sqlc.arg(source_id))
-    AND state IN ('armed','fired')) THEN 'replies'
+    WHERE sender_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'replies'
+  WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
+    WHERE target_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'reply_owed'
   WHEN EXISTS (SELECT 1 FROM sessions WHERE parent_session_id = sqlc.arg(source_id)
     AND lineage_kind NOT IN ('continue','fork') AND state IN ('starting','active','stopping'))
    OR EXISTS (SELECT 1 FROM session_subagents WHERE session_subagents.parent_session_id = sqlc.arg(source_id)

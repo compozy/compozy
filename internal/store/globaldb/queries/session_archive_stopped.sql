@@ -23,8 +23,9 @@ WITH RECURSIVE replacement_chain(source_id, successor_id) AS (
   AND child.profile_id = sqlc.arg(profile_id)
   AND (sqlc.arg(workspace_id) = '' OR child.workspace_id = sqlc.arg(workspace_id))
   AND child.lineage_kind NOT IN ('continue','fork')
-), thread(root_id,id,in_side,depth) AS (
- SELECT root.id AS root_id,root.id AS id,root.lineage_kind = 'side' AS in_side,0 AS depth FROM sessions root
+), thread(root_id,id,parent_id,in_side,depth,path) AS (
+ SELECT root.id AS root_id,root.id AS id,'' AS parent_id,root.lineage_kind = 'side' AS in_side,
+  0 AS depth,json_array(root.id) AS path FROM sessions root
  WHERE root.profile_id = sqlc.arg(profile_id)
   AND NOT EXISTS (SELECT 1 FROM session_replacements edge WHERE edge.source_session_id = root.id)
   AND (
@@ -37,11 +38,14 @@ WITH RECURSIVE replacement_chain(source_id, successor_id) AS (
     AND NOT EXISTS (SELECT 1 FROM archive_edges edge WHERE edge.child_id = root.id))
   )
  UNION
- SELECT thread.root_id,edge.child_id,thread.in_side OR edge.child_is_side,thread.depth + 1
+ SELECT thread.root_id,edge.child_id,edge.parent_id,thread.in_side OR edge.child_is_side,
+  thread.depth + 1,json_insert(thread.path,'$[#]',edge.child_id)
  FROM archive_edges edge JOIN thread ON edge.parent_id = thread.id
- WHERE thread.in_side OR NOT edge.child_is_auto_title
+ WHERE (thread.in_side OR NOT edge.child_is_auto_title)
+  AND NOT EXISTS (SELECT 1 FROM json_each(thread.path) AS visited WHERE visited.value = edge.child_id)
 )
 SELECT CAST(thread.root_id AS TEXT) AS root_id,member.id,member.workspace_id,
+ CAST(thread.parent_id AS TEXT) AS tree_parent_id,
  CAST(COALESCE(member.name,'') AS TEXT) AS name,member.state,
  CAST(EXISTS(SELECT 1 FROM agent_instances a WHERE a.main_session_id = member.id AND a.archived_at IS NULL) AS BOOLEAN) AS instance_main,
  CAST(member.pending_permission_count > 0 OR member.pending_clarify_count > 0 OR EXISTS(

@@ -108113,6 +108113,16 @@
             },
             "description": "Session not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The session has a replacement"
+          },
           "413": {
             "content": {
               "application/json": {
@@ -108228,6 +108238,16 @@
               }
             },
             "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The current conversation uses this session's attachments"
           },
           "500": {
             "content": {

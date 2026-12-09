@@ -131,14 +131,15 @@ func (m *Manager) guardedStopWithCauseReceipt(
 	if err != nil || run == nil {
 		return false, err
 	}
+	cascade := guard == nil || !guard.sourceOnly
 	var sideErr error
-	if cause == CauseUserRequested {
+	if cascade && cause == CauseUserRequested {
 		sideErr = m.stopSideSessions(ctx, id, false)
 		if sideErr != nil {
 			m.logger.ErrorContext(ctx, "session.side.stop_cascade", "session_id", id, "error", sideErr)
 		}
 	}
-	if service := m.subagentService(); service != nil && cause != CauseShutdown && cause != CauseProcessExited {
+	if service := m.subagentService(); cascade && service != nil && cause != CauseShutdown && cause != CauseProcessExited {
 		if cascadeErr := service.OnParentStopped(ctx, id); cascadeErr != nil {
 			m.logger.ErrorContext(ctx, "subagent.stop_cascade", "session_id", id, "error", cascadeErr)
 		}
@@ -152,7 +153,7 @@ func (m *Manager) guardedStopWithCauseReceipt(
 			err = service.OnChildSettled(ctx, id)
 		}
 	}
-	if cause == CauseUserRequested {
+	if cascade && cause == CauseUserRequested {
 		sideErr = errors.Join(sideErr, m.stopSideSessions(ctx, id, true))
 	}
 	return true, errors.Join(err, coverageErr, sideErr)

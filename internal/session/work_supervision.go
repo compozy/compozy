@@ -42,9 +42,6 @@ func (m *Manager) Supervise(ctx context.Context, now time.Time) error {
 	slices.SortFunc(targets, func(a, b supervisionTarget) int { return cmp.Compare(b.depth, a.depth) })
 
 	var errs []error
-	if err := m.retryPendingReplacementStops(ctx); err != nil {
-		errs = append(errs, err)
-	}
 	for _, entry := range targets {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(errors.Join(errs...), err)

@@ -134,8 +134,9 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 		return
 	}
 	var profileProviders *[]contract.SessionProviderOptionPayload
+	var profileProvidersUnavailable bool
 	if includeProfileProviders {
-		profileProviders = h.workspaceDetailProfileProviders(c, &resolved, selection.ProfileName)
+		profileProviders, profileProvidersUnavailable = h.workspaceDetailProfileProviders(c, &resolved, selection.ProfileName)
 	}
 
 	readScope := selection.Scope
@@ -171,7 +172,7 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 		Skills:                      WorkspaceSkillPayloads(resolved.Skills),
 		Providers:                   SessionProviderOptionPayloadsFromConfig(&resolved.Config),
 		ProfileProviders:            profileProviders,
-		ProfileProvidersUnavailable: includeProfileProviders && profileProviders == nil,
+		ProfileProvidersUnavailable: profileProvidersUnavailable,
 		ProfileHints:                profileHints,
 	})
 }
@@ -180,20 +181,20 @@ func (h *BaseHandlers) workspaceDetailProfileProviders(
 	c *gin.Context,
 	resolved *workspacepkg.ResolvedWorkspace,
 	profileName string,
-) *[]contract.SessionProviderOptionPayload {
+) (*[]contract.SessionProviderOptionPayload, bool) {
 	if resolved.RootMissing {
-		return nil
+		return nil, false
 	}
 	profileWorkspace, err := resolveWorkspaceAgentProfile(c.Request.Context(), h.Workspaces, resolved.ID, profileName)
 	if err != nil {
 		h.Logger.WarnContext(c.Request.Context(), "api: resolve profile providers", "workspace_id", resolved.ID, "error", err)
-		return nil
+		return nil, true
 	}
 	providers := SessionProviderOptionPayloadsFromConfig(&profileWorkspace.Config)
 	if providers == nil {
 		providers = []contract.SessionProviderOptionPayload{}
 	}
-	return &providers
+	return &providers, false
 }
 
 func (h *BaseHandlers) workspaceProfileHints(

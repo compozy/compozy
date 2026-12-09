@@ -42274,6 +42274,10 @@ export type UploadSessionAttachmentErrors = {
    */
   404: ErrorPayload;
   /**
+   * The session has a replacement
+   */
+  409: ErrorPayload;
+  /**
    * Attachment exceeds configured size limit
    */
   413: ErrorPayload;
@@ -42338,6 +42342,10 @@ export type DeleteSessionAttachmentErrors = {
    * Session not found
    */
   404: ErrorPayload;
+  /**
+   * The current conversation uses this session's attachments
+   */
+  409: ErrorPayload;
   /**
    * Internal server error
    */

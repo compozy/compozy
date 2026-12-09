@@ -3667,6 +3667,71 @@ func TestGlobalDBTerminalRunCommandsShouldSerializeAcrossDatabaseHandles(t *test
 func TestGlobalDBRunMutationTransactionsShouldEnforceContract(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: a Task Run cannot bind to a replaced session.
+	// Owner: Task Run binding transaction. Suite: TestGlobalDBRunMutationTransactionsShouldEnforceContract.
+	t.Run("Should refuse a run binding to a replaced session", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		const workspaceID = "ws-task-binding"
+		db := openLoopTestGlobalDB(t, workspaceID)
+		now := time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)
+		for _, id := range []string{"task-source", "task-successor"} {
+			if err := db.RegisterSession(ctx, &store.SessionInfo{
+				ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID, AgentName: "coder",
+				RuntimeStatus: store.SessionRuntimeUnbound, State: "active", CreatedAt: now, UpdatedAt: now,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO session_replacements VALUES ('task-source','task-successor')`); err != nil {
+			t.Fatal(err)
+		}
+		taskRecord := taskRecordForTest("task-replacement-binding")
+		taskRecord.Status = taskpkg.TaskStatusReady
+		if err := db.CreateTask(ctx, taskRecord); err != nil {
+			t.Fatal(err)
+		}
+		run := taskRunForTest("run-replacement-binding", taskRecord.ID)
+		if err := db.CreateTaskRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+		claim, err := db.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
+			RunID: run.ID, Scope: taskpkg.ScopeGlobal,
+			ClaimedBy:     &taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop-action"},
+			LeaseDuration: time.Minute, Now: now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bind := func(id string) error {
+			return db.withTaskMutationTransactionForTest(ctx, "bind Task Run", func(tx *taskMutationTxStore) error {
+				_, err := tx.BindRunSession(ctx, taskpkg.NewRunSessionBindingMutation(claim.Run, claim.ClaimToken, id, "", now))
+				return err
+			})
+		}
+		bindLease := func(id string) error {
+			return db.WithLeaseSettlementTransaction(ctx, "bind leased Task Run", func(tx taskpkg.LeaseSettlementMutationStore) error {
+				_, err := tx.BindLeasedRunSession(ctx, taskpkg.LeaseSessionBinding{
+					RunID: run.ID, ClaimToken: claim.ClaimToken, SessionID: id, Now: now,
+				})
+				return err
+			})
+		}
+		for _, bindSession := range []func(string) error{bind, bindLease} {
+			err := bindSession("task-source")
+			if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != "task-successor" {
+				t.Fatalf("bind predecessor = %v, want current successor", err)
+			}
+		}
+		if err := bind("task-successor"); err != nil {
+			t.Fatal(err)
+		}
+		stored, err := db.GetTaskRun(ctx, run.ID)
+		if err != nil || stored.SessionID != "task-successor" {
+			t.Fatalf("Task Run after valid bind = %+v, %v", stored, err)
+		}
+	})
+
 	// Invariant: the GlobalDB adapter rejects an absent mutation capability, and
 	// accepted commands compare workspace, task, status, session, claim hash,
 	// and lease generation as one indivisible snapshot. Owning layer: GlobalDB

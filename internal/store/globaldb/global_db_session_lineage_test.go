@@ -581,6 +581,22 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		if _, err := globalDB.AbandonReplyWatch(ctx, store.ReplyWatchID(target.ID, previous.MessageID), "send_failed"); err != nil {
 			t.Fatal(err)
 		}
+		owed := promptAdmissionRequest(workspaceID, replacement.SourceSessionID, "reply-owed", now)
+		owed.FingerprintVersion = "session-prompt/v5"
+		owed.Origin = json.RawMessage(`{"kind":"session","session_id":"sess-watch-target","workspace_id":"` + workspaceID +
+			`","hop":1,"notify_on_complete":true}`)
+		if _, _, err := globalDB.ClaimSessionPromptAdmission(ctx, owed); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := globalDB.DB().ExecContext(ctx,
+			`UPDATE session_prompt_admissions SET state='completed' WHERE id=?`, owed.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		expectBusy("reply_owed")
+		if _, err := globalDB.AbandonReplyWatch(ctx, store.ReplyWatchID(owed.SessionID, owed.MessageID), "send_failed"); err != nil {
+			t.Fatal(err)
+		}
 		if err := registerReplacement(); err != nil {
 			t.Fatal(err)
 		}

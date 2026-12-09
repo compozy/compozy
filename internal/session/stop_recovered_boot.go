@@ -13,7 +13,7 @@ func (m *Manager) RecoverPendingStops(ctx context.Context) error {
 	if err := m.ReconcileInactiveSessions(ctx); err != nil {
 		return err
 	}
-	if err := m.retryPendingReplacementStops(ctx); err != nil {
+	if err := m.SweepReplacementStops(ctx, m.now()); err != nil {
 		return err
 	}
 	infos, err := m.ListAll(ctx)
@@ -21,15 +21,11 @@ func (m *Manager) RecoverPendingStops(ctx context.Context) error {
 		return err
 	}
 	for _, info := range infos {
-		if info.ReplacedBySessionID != "" && liveState(info.State) {
+		if info.ReplacedBySessionID != "" {
 			continue
 		}
 		if err := m.recoverPendingSessionStop(ctx, info); err != nil {
-			if info.ReplacedBySessionID == "" {
-				return fmt.Errorf("session: recover pending stop for %s: %w", info.ID, err)
-			}
-			m.logger.WarnContext(ctx, "session: replacement stop settlement incomplete",
-				"source_session_id", info.ID, "child_session_id", info.ReplacedBySessionID, "error", err)
+			return fmt.Errorf("session: recover pending stop for %s: %w", info.ID, err)
 		}
 	}
 	return nil

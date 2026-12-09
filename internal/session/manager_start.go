@@ -34,6 +34,7 @@ type sessionStartRuntime struct {
 
 type sessionStartStorage struct {
 	sessionDir string
+	createdDir string
 	metaPath   string
 	dbPath     string
 	recorder   EventRecorder

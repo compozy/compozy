@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -184,45 +183,31 @@ func (m *Manager) laterFamily(
 	if err != nil {
 		return nil, err
 	}
+	if root.WorkspaceID != workspaceID {
+		return nil, ErrSessionNotFound
+	}
+	treeStore, err := m.sessionTreeStore()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := projectedSessionDescendants(ctx, treeStore, workspaceID, rootID)
+	if err != nil {
+		return nil, err
+	}
 	members := []*Info{root}
-	visited := map[string]struct{}{rootID: {}}
-	queue := []string{rootID}
-	for len(queue) > 0 {
-		parentID := queue[0]
-		queue = queue[1:]
-		rows, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
-			ReadScope:       store.ReadScope{AllProfiles: true},
-			WorkspaceID:     workspaceID,
-			ParentSessionID: parentID,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("session: list children of %q: %w", parentID, err)
+	inFamily := map[string]bool{rootID: true}
+	for i := range rows {
+		child := &rows[i]
+		if !inFamily[sessionTreeParent(child)] || child.ArchivedAt != nil ||
+			isSideLineage(child.Lineage) || (child.Lineage != nil && IsInternalSpawnRole(child.Lineage.SpawnRole)) {
+			continue
 		}
-		for i := range rows {
-			child := &rows[i]
-			id := strings.TrimSpace(child.ID)
-			if _, seen := visited[id]; seen || !laterFamilyChild(child, parentID) {
-				continue
-			}
-			visited[id] = struct{}{}
-			queue = append(queue, id)
-			if parkedOnly && child.LaterState() == nil {
-				continue
-			}
+		inFamily[child.ID] = true
+		if !parkedOnly || child.LaterState() != nil {
 			members = append(members, m.laterMemberInfo(ctx, child))
 		}
 	}
 	return members, nil
-}
-
-func laterFamilyChild(child *store.SessionInfo, parentID string) bool {
-	if child.ArchivedAt != nil || child.Lineage == nil || isSideLineage(child.Lineage) {
-		return false
-	}
-	if store.HierarchyParentSessionID(child.Lineage) != parentID {
-		return false
-	}
-	return !IsInternalSpawnRole(child.Lineage.SpawnRole)
 }
 
 func (m *Manager) laterMemberInfo(ctx context.Context, row *store.SessionInfo) *Info {

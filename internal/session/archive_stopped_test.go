@@ -100,6 +100,36 @@ func (f *archiveStoppedFixture) archivedAt(t *testing.T, id string) bool {
 func TestArchiveStopped(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: archive caller protection covers visible children carried across a switch.
+	// Owner: daemon archive guard. Suite: TestArchiveStopped.
+	t.Run("Should refuse to stop a carried worker that requested the archive", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		worker := h.stoppedReplacementWorker(t, source.ID)
+		opts := h.continueOpts(source, "archive-caller-replacement")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", replacement, err)
+		}
+		if _, err := h.manager.Resume(ctx, worker.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.ArchiveWithChildren(ctx, h.workspaceID, replacement.Child.ID, ArchiveTreeOptions{
+			Stop: true, RefuseMember: worker.ID,
+		}); !errors.Is(err, ErrSessionTreeContainsCaller) {
+			t.Fatalf("ArchiveWithChildren() = %v, want caller refusal", err)
+		}
+		for _, id := range []string{replacement.Child.ID, worker.ID} {
+			info, err := h.manager.Status(ctx, id)
+			if err != nil || info.State != StateActive || info.ArchivedAt != nil {
+				t.Fatalf("archive refusal changed %s: %+v, %v", id, info, err)
+			}
+		}
+	})
+
 	// Invariant: the thread is the unit — a stopped thread archives whole, root
 	// first, and a thread with any running member is skipped whole.
 	t.Run("Should archive a stopped thread whole and skip a thread with a running child", func(t *testing.T) {

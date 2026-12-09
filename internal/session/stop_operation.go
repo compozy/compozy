@@ -204,6 +204,11 @@ func (r *sessionStopRun) notifyCommitted() {
 
 // prepareSessionStopRun admits Stop through the current startup gate before shared termination.
 func (m *Manager) prepareSessionStopRun(ctx context.Context, run *sessionStopRun, cause StopCause, detail string) {
+	if run.guard != nil && run.guard.sourceOnly && run.session.Info().State == StateStopped &&
+		run.session.pendingStopState() {
+		m.prepareReplacementStopSettlement(ctx, run)
+		return
+	}
 	var session *Session
 	var proc *AgentProcess
 	var stopped, requested bool

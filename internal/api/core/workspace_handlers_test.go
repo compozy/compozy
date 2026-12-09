@@ -276,7 +276,8 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 		}
 	})
 
-	// Registry details must remain readable for cleanup without loading missing project files.
+	// Invariant: a missing root omits profile providers without reporting a resolver failure.
+	// Owner: workspace detail HTTP projection. Suite: TestWorkspaceHandlersDelegateToService.
 	t.Run("Should retain missing workspace details and sessions", func(t *testing.T) {
 		t.Parallel()
 		fixture, workspace, _, _, _, _, _, _ := setup(t)
@@ -286,13 +287,14 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				return workspacepkg.ResolvedWorkspace{}, workspacepkg.ErrWorkspaceRootMissing
 			},
 		}
-		response := performRequest(t, fixture.Engine, http.MethodGet, "/workspaces/"+workspace.ID, nil)
+		response := performRequest(t, fixture.Engine, http.MethodGet, "/workspaces/"+workspace.ID+"?include_profile_providers=true", nil)
 		if response.Code != http.StatusOK {
 			t.Fatalf("missing workspace = %d %s", response.Code, response.Body)
 		}
 		var payload contract.WorkspaceDetailPayload
 		testutil.DecodeJSONResponse(t, response, &payload)
-		if !payload.Workspace.RootMissing || len(payload.Sessions) != 1 || len(payload.Agents) != 0 {
+		if !payload.Workspace.RootMissing || len(payload.Sessions) != 1 || len(payload.Agents) != 0 ||
+			payload.ProfileProviders != nil || payload.ProfileProvidersUnavailable {
 			t.Fatalf("missing details = %#v", payload)
 		}
 	})

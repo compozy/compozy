@@ -406,21 +406,29 @@ describe("SessionContinueDialog", () => {
     expect(screen.getByTestId("session-continue-runtime-select")).toBeDisabled();
   });
 
-  it("Should explain a blocked switch from the work kind", async () => {
+  // Invariant: Continue tells the operator who needs to answer before a switch.
+  it.each([
+    [
+      "replies",
+      "This session is waiting for a reply from another session. Try again when it arrives.",
+    ],
+    [
+      "reply_owed",
+      "Another session is waiting for a reply from this session. Try again after this session answers.",
+    ],
+  ])("Should explain a blocked switch from the %s work kind", async (work, message) => {
     const user = userEvent.setup();
     renderDialog({
       result: {
         status: 409,
         code: "derive_source_busy",
         error: "This session still has pending work.",
-        details: { work: "replies" },
+        details: { work },
       },
     });
     await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
     await user.click(screen.getByTestId("session-continue-submit"));
-    expect(await screen.findByTestId("session-continue-submit-error")).toHaveTextContent(
-      "This session is waiting for a reply from another session. Try again when it arrives."
-    );
+    expect(await screen.findByTestId("session-continue-submit-error")).toHaveTextContent(message);
   });
 
   it("Should keep Continue available with Try again when the preview cannot be measured", async () => {

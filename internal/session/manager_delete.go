@@ -52,9 +52,12 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 			m.logger.Error("session: deletion failed", "session_id", target, "error", err)
 		}
 	}()
-	ctx, unlock, err := m.lockSessionDelete(ctx, target)
-	if err != nil {
-		return err
+	unlock := func() {}
+	if !ownsConversationOperation(ctx, target) || !ownsConversationOperation(ctx, profileMoveLockPrefix+target) {
+		ctx, unlock, err = m.lockSessionDelete(ctx, target)
+		if err != nil {
+			return err
+		}
 	}
 	finishSubagent := func(bool) {}
 	defer func() {

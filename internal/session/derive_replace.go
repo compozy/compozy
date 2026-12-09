@@ -60,6 +60,15 @@ func (s *Session) reserveReplacement() error {
 	return nil
 }
 
+func (m *Manager) replacementAdmissionInProgress(id string) bool {
+	if source, ok := m.Get(id); ok {
+		source.mu.RLock()
+		defer source.mu.RUnlock()
+		return source.replacementReserved
+	}
+	return false
+}
+
 func (s *Session) releaseReplacement() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -106,13 +115,42 @@ func (m *Manager) refuseReplacedSession(ctx context.Context, id string, deleting
 	return &store.SessionReplacedError{SuccessorID: successor, Delete: deleting}
 }
 
+// MutateSessionAttachment serializes attachment writes with conversation replacement.
+func (m *Manager) MutateSessionAttachment(ctx context.Context, id string, mutate func(context.Context) error) error {
+	ctx, unlock, err := m.lockUnreplacedSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return mutate(ctx)
+}
+
+func (m *Manager) lockUnreplacedSession(ctx context.Context, id string) (context.Context, func(), error) {
+	if ctx == nil {
+		return nil, nil, errors.New("session: mutation context is required")
+	}
+	unlock := func() {}
+	if !ownsConversationOperation(ctx, id) {
+		var err error
+		ctx, unlock, err = m.lockConversationOperation(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := m.refuseReplacedSession(ctx, id, false); err != nil {
+		unlock()
+		return nil, nil, err
+	}
+	return ctx, unlock, nil
+}
+
 // settleDerivedReplacement runs after the first-message attempt. Its failure leaves
 // the committed child usable. The durable edge lets replay or daemon boot retry.
 func (m *Manager) settleDerivedReplacement(ctx context.Context, spec deriveSpec, childID string) {
 	if !spec.replaceSource || childID == "" {
 		return
 	}
-	if err := m.stopReplacedSource(ctx, spec.sourceID, childID); err != nil {
+	if err := m.stopReplacedSource(context.WithoutCancel(ctx), spec.sourceID, childID); err != nil {
 		m.logger.WarnContext(ctx, "session: settle replaced source", "source_session_id", spec.sourceID,
 			"child_session_id", childID, "error", err)
 	}
@@ -120,10 +158,10 @@ func (m *Manager) settleDerivedReplacement(ctx context.Context, spec deriveSpec,
 
 func (m *Manager) stopReplacedSource(ctx context.Context, sourceID, childID string) error {
 	budget := TerminationBudget(m.stopConfig) + defaultLifecycleTimeout
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
+	stopCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	guard := &stopGuard{
-		idleOnly: true, settleUnbound: true,
+		idleOnly: true, settleUnbound: true, sourceOnly: true,
 		check: func(ctx context.Context, info *Info) error {
 			replacement, err := m.sessionReplacement(ctx, sourceID)
 			if err != nil {
@@ -132,7 +170,7 @@ func (m *Manager) stopReplacedSource(ctx context.Context, sourceID, childID stri
 			if replacement != childID {
 				return errStopDeclined
 			}
-			if info.State == StateStopped {
+			if info.State == StateStopped && !m.hasPendingStopSettlement(sourceID) {
 				return errStopDeclinedEnded
 			}
 			return nil
@@ -162,28 +200,4 @@ func (m *Manager) publishReplacementSources(ctx context.Context, info *Info, sou
 		}
 		sourceID = predecessor
 	}
-}
-
-// The replacement edge and the source's persisted lifecycle identify unfinished stops.
-// Supervision retries the same guarded operation that boot and Continue use.
-func (m *Manager) retryPendingReplacementStops(ctx context.Context) error {
-	derivations, ok := m.creationStore.(store.SessionDerivationStore)
-	if !ok {
-		return nil
-	}
-	edges, err := derivations.PendingReplacementStops(ctx)
-	if err != nil {
-		return err
-	}
-	for _, edge := range edges {
-		if ctx.Err() != nil {
-			break
-		}
-		if err := m.stopReplacedSource(ctx, edge.SourceID, edge.ChildID); err != nil {
-			pendingErr := m.classifyRecoveredStopError(ctx, edge.SourceID, err)
-			m.logger.WarnContext(ctx, "session: replacement stop incomplete", "source_session_id", edge.SourceID,
-				"child_session_id", edge.ChildID, "error", err, "pending_error", pendingErr)
-		}
-	}
-	return nil
 }

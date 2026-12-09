@@ -21,6 +21,7 @@ type stopGuard struct {
 	check         func(context.Context, *Info) error
 	idleOnly      bool
 	settleUnbound bool
+	sourceOnly    bool
 }
 
 // ParentStopOutcome reports what StopIfParentStopped did.

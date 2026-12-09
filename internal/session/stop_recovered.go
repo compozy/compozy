@@ -24,6 +24,9 @@ func (m *Manager) hasPendingStopSettlement(id string) bool {
 	m.mu.RLock()
 	run := m.stopRuns[id]
 	active := m.sessions[id]
+	if active == nil && m.finalizing[id] != nil {
+		active = m.finalizing[id].session
+	}
 	pending := run != nil && signalClosed(run.done) && errors.Is(run.err, ErrRecoveryPersistence)
 	recovered := run != nil && run.recoveredID == id &&
 		((signalClosed(run.ready) && !signalClosed(run.done)) || run.recoveredSettlement != nil)
@@ -71,6 +74,11 @@ func (m *Manager) prepareRecoveredStopRun(
 		)
 		return
 	}
+	if err := m.commitRecoveredStop(operationCtx, run, &meta); err != nil {
+		unlock()
+		m.failRecoveredStopPreparation(run, err)
+		return
+	}
 	if settlement := run.recoveredSettlement; settlement != nil {
 		run.outcome = settlement.outcome
 		close(run.ready)
@@ -79,11 +87,6 @@ func (m *Manager) prepareRecoveredStopRun(
 			defer close(run.done)
 			run.err = m.settleRecoveredStop(context.WithoutCancel(operationCtx), run, settlement)
 		})
-		return
-	}
-	if err := m.commitRecoveredStop(operationCtx, run, &meta); err != nil {
-		unlock()
-		m.failRecoveredStopPreparation(run, err)
 		return
 	}
 	run.outcome.Cause = cause

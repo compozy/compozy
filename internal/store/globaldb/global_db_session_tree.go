@@ -36,6 +36,28 @@ func (g *SessionRepo) ListSessionDescendants(
 	return sessionTreeDescendants(ctx, tx, workspaceID, sessionID)
 }
 
+// ListProjectedSessionDescendants reads the same hierarchy as ArchiveSessionTree.
+func (g *SessionRepo) ListProjectedSessionDescendants(
+	ctx context.Context, workspaceID, sessionID string,
+) (descendants []store.SessionInfo, err error) {
+	if err := g.checkReady(ctx, "list projected session descendants"); err != nil {
+		return nil, err
+	}
+	tx, err := g.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("store: begin projected session descendants read: %w", err)
+	}
+	defer func() { err = errors.Join(err, rollbackTx(tx, "list projected session descendants")) }()
+	root, err := sessionInWorkspace(ctx, tx, strings.TrimSpace(workspaceID), strings.TrimSpace(sessionID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return archiveTreeDescendants(ctx, tx, &root)
+}
+
 // ArchiveSessionTree archives one session and every hierarchy descendant in one
 // transaction, so a live member leaves the whole tree unarchived.
 func (g *SessionRepo) ArchiveSessionTree(
@@ -208,6 +230,7 @@ func archiveTreeDescendants(ctx context.Context, exec globalSQLExecutor, root *s
 		if err != nil {
 			return nil, err
 		}
+		member.TreeParentID = row.TreeParentID
 		descendants = append(descendants, member)
 	}
 	return descendants, nil

@@ -228,8 +228,95 @@ func TestDeriveSourceProfileFence(t *testing.T) {
 	}
 }
 
+type workerResumeCatalog struct {
+	*globaldb.GlobalDB
+	fail atomic.Bool
+}
+
+func (c *workerResumeCatalog) RegisterSessionWithCreationIdentity(
+	ctx context.Context, row *store.SessionInfo, identity store.SessionCreationIdentity,
+) (store.SessionCreationRegistration, error) {
+	if c.fail.Load() && row.SessionType == string(SessionTypeSpawned) && row.State == string(StateStarting) {
+		return store.SessionCreationRegistration{}, errDeriveInjectedCrash
+	}
+	return c.GlobalDB.RegisterSessionWithCreationIdentity(ctx, row, identity)
+}
+
+func (c *workerResumeCatalog) RegisterSession(ctx context.Context, row *store.SessionInfo) error {
+	if c.fail.Load() && row.SessionType == string(SessionTypeSpawned) && row.State == string(StateStarting) {
+		return errDeriveInjectedCrash
+	}
+	return c.GlobalDB.RegisterSession(ctx, row)
+}
+
+const carriedWorkerMessage = "Keep this worker's history"
+
+func (h *deriveHarness) stoppedReplacementWorker(t *testing.T, parentID string) *Session {
+	t.Helper()
+	ctx := t.Context()
+	worker, err := h.manager.Spawn(ctx, &SpawnOpts{ParentSessionID: parentID, AgentName: "coder", TTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := h.manager.Prompt(ctx, worker.ID, carriedWorkerMessage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	collectEvents(t, events)
+	if err := h.manager.Stop(ctx, worker.ID); err != nil {
+		t.Fatal(err)
+	}
+	return worker
+}
+
+func assertCarriedWorkerHistory(t *testing.T, h *deriveHarness, id string) {
+	t.Helper()
+	page, err := h.manager.TranscriptPage(t.Context(), id, transcript.PageQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(page.Entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(encoded, []byte(carriedWorkerMessage)) {
+		t.Fatalf("worker transcript has lost its original message: %s", encoded)
+	}
+}
+
 func TestContinueSession(t *testing.T) {
 	t.Parallel()
+
+	// Invariant: the existing worker remains resumable, with intact history after a failed admission.
+	// Owner: daemon start lifecycle. Suite: TestContinueSession.
+	t.Run("Should preserve a carried worker across failed and successful resume", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		fault := &workerResumeCatalog{}
+		h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+			fault.GlobalDB = db
+			return WithSessionCatalog(fault)
+		})
+		source := h.newDeriveSource(t)
+		worker := h.stoppedReplacementWorker(t, source.ID)
+		opts := h.continueOpts(source, "worker-resume")
+		opts.ReplaceSource = true
+		if _, err := h.manager.ContinueSession(ctx, opts); err != nil {
+			t.Fatal(err)
+		}
+		fault.fail.Store(true)
+		_, err := h.manager.Resume(ctx, worker.ID)
+		fault.fail.Store(false)
+		if !errors.Is(err, errDeriveInjectedCrash) {
+			t.Fatalf("worker resume failure = %v", err)
+		}
+		assertCarriedWorkerHistory(t, h, worker.ID)
+		resumed, err := h.manager.Resume(ctx, worker.ID)
+		if err != nil || resumed.Info().State != StateActive {
+			t.Fatalf("worker resume = %v, %v", resumed, err)
+		}
+		assertCarriedWorkerHistory(t, h, worker.ID)
+	})
 
 	// Invariant: replacement stops the previous runtime and preserves its read-only history.
 	// Owner: daemon derive lifecycle. Suite: TestContinueSession.
@@ -1718,13 +1805,79 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		if err != nil || len(pending) != 1 || pending[0].SourceID != first.ID {
 			t.Fatalf("PendingReplacementStops after recovery = %+v, %v", pending, err)
 		}
+		edge := store.SessionReplacementEdge{SourceID: first.ID, ChildID: pending[0].ChildID}
+		retryAt := h.manager.replacementStopRetries[edge].next
+		if err := h.manager.SweepReplacementStops(ctx, retryAt.Add(-time.Nanosecond)); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.manager.replacementStopRetries[edge].next; !got.Equal(retryAt) {
+			t.Fatalf("retry before its deadline moved the next attempt to %v", got)
+		}
+		if err := h.manager.SweepReplacementStops(ctx, retryAt); err != nil {
+			t.Fatal(err)
+		}
+		retry := h.manager.replacementStopRetries[edge]
+		if retry.delay != 2*replacementStopRetryInitial {
+			t.Fatalf("second failure delay = %v", retry.delay)
+		}
 		delete(blocked, first.ID)
-		if err := h.manager.Supervise(ctx, h.manager.now()); err != nil {
+		if err := h.manager.SweepReplacementStops(ctx, retry.next); err != nil {
 			t.Fatal(err)
 		}
 		pending, err = h.db.PendingReplacementStops(ctx)
 		if err != nil || len(pending) != 0 {
-			t.Fatalf("PendingReplacementStops after supervision = %+v, %v", pending, err)
+			t.Fatalf("PendingReplacementStops after eligible sweep = %+v, %v", pending, err)
+		}
+	})
+
+	// Invariant: a verified stop can finish its durable receipt after the stopped row commits.
+	// Owner: daemon stop settlement. Suite: TestDeriveCommitBoundaries.
+	t.Run("Should settle a stopped predecessor on the next eligible sweep", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		var fail atomic.Bool
+		fail.Store(true)
+		h.manager.SetGoalCommandHandler(&stopGoalHandler{stop: func(_ context.Context, info *Info) error {
+			if info.ID == source.ID && info.State == StateStopped && fail.Load() {
+				return errDeriveInjectedCrash
+			}
+			return nil
+		}})
+		opts := h.continueOpts(source, "settle-after-stopped")
+		opts.ReplaceSource = true
+		result, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || result.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", result, err)
+		}
+		status, err := h.manager.Status(ctx, source.ID)
+		if err != nil || status.State != StateStopped || !h.manager.hasPendingStopSettlement(source.ID) {
+			t.Fatalf("source = %+v, %v, want stopped with pending settlement", status, err)
+		}
+		receipt := h.manager.recoveredStopReceiptPath(source.ID)
+		if _, err := os.Stat(receipt); err != nil {
+			t.Fatal(err)
+		}
+		now := h.manager.now()
+		if err := h.manager.SweepReplacementStops(ctx, now); err != nil {
+			t.Fatal(err)
+		}
+		fail.Store(false)
+		retryAt := h.manager.replacementStopRetries[store.SessionReplacementEdge{
+			SourceID: source.ID, ChildID: result.Child.ID,
+		}].next
+		if retryAt.Before(now.Add(replacementStopRetryInitial)) {
+			t.Fatalf("pending settlement did not enter backoff: %v", retryAt)
+		}
+		if err := h.manager.SweepReplacementStops(ctx, retryAt); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(receipt); !errors.Is(err, os.ErrNotExist) || h.manager.hasPendingStopSettlement(source.ID) {
+			t.Fatalf("stop settlement remains pending: %v", err)
+		}
+		if count := countEventType(readStoredEvents(t, source), EventTypeSessionStopped); count != 1 {
+			t.Fatalf("stop events = %d, want one", count)
 		}
 	})
 

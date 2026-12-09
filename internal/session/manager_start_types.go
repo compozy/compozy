@@ -82,7 +82,7 @@ type sessionStartSpec struct {
 	advertisedCommands       []store.SessionAdvertisedCommand
 	postEvent                hookspkg.HookEvent
 	startAction              string
-	cleanupSessionDir        bool
+	createSessionDir         bool
 	includePromptUpdatedAt   bool
 	preserveStopReason       bool
 	resumeReplay             bool

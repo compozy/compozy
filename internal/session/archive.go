@@ -24,16 +24,18 @@ var (
 // Archive hides stopped sessions and stops settled subagents whose child sessions are idle.
 func (m *Manager) Archive(ctx context.Context, workspaceID string, sessionID string) (*Info, error) {
 	sessionID = strings.TrimSpace(sessionID)
-	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
+	ctx, unlock, err := m.lockUnreplacedSession(ctx, sessionID)
+	if err != nil {
 		return nil, err
 	}
+	defer unlock()
 	var info *Info
 	attempt := func() error {
 		var err error
 		info, err = m.setArchived(ctx, workspaceID, sessionID, true)
 		return err
 	}
-	err := m.archiveStoppingSideMembers(ctx, sessionID, func() error {
+	err = m.archiveStoppingSideMembers(ctx, sessionID, func() error {
 		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, attempt)
 	})
 	return info, err
@@ -105,7 +107,16 @@ func (m *Manager) archiveStoppingLiveMembers(
 		stopped[refusal.member] = true
 		// A member that finalized after the archive attempt is no longer live, so
 		// its missing runtime is not a stop failure; the next attempt decides.
-		if stopErr := m.Stop(ctx, refusal.member); stopErr != nil && !errors.Is(stopErr, ErrSessionNotFound) {
+		stopCtx, unlock, lockErr := m.lockUnreplacedSession(ctx, refusal.member)
+		if _, replaced := errors.AsType[*store.SessionReplacedError](lockErr); replaced && refusal.member != sessionID {
+			continue
+		}
+		if lockErr != nil {
+			return lockErr
+		}
+		stopErr := m.Stop(stopCtx, refusal.member)
+		unlock()
+		if stopErr != nil && !errors.Is(stopErr, ErrSessionNotFound) {
 			return fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, stopErr)
 		}
 	}
