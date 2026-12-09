@@ -72,6 +72,29 @@ describe("app state publisher", () => {
     }
   });
 
+  // Invariant: in-memory followers see every applied state, even one whose write fails.
+  it("Should apply a state to followers even when its write fails", async () => {
+    const home = await mkdtemp(join(tmpdir(), "compozy-app-state-"));
+    const applied: string[] = [];
+    const rendered: string[] = [];
+    try {
+      const publisher = new AppStatePublisher({
+        path: join(home, "missing", "app.json"),
+        appVersion: "0.3.0",
+        channel: "development",
+        startedAt: new Date("2026-08-16T00:00:00Z"),
+        onApplied: snapshot => applied.push(snapshot.state),
+        onPublished: snapshot => rendered.push(snapshot.state),
+      });
+      await expect(publisher.publish({ state: "disconnected" })).rejects.toThrow();
+      expect(applied).toEqual(["disconnected"]);
+      expect(rendered).toEqual([]);
+      expect(publisher.snapshot().state).toBe("disconnected");
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
   it("Should preserve acquired kernel identity across later publications", async () => {
     const home = await mkdtemp(join(tmpdir(), "compozy-app-state-"));
     const path = join(home, "app.json");

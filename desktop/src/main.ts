@@ -220,10 +220,8 @@ async function start(): Promise<void> {
     startedAt: processStartedAt,
     bootId,
     startupMarker: paths.startupMarker,
-    onPublished: snapshot => {
-      boot?.render(snapshot);
-      attentionBadge.follow(snapshot.state);
-    },
+    onPublished: snapshot => boot?.render(snapshot),
+    onApplied: snapshot => attentionBadge.follow(snapshot.state),
   });
   publisher = statePublisher;
   /** Shows the boot window, reopening it (it presents itself on load) after the product closed it. */
