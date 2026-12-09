@@ -82,11 +82,12 @@ type JSONFieldSet struct {
 }
 
 type jsonRedaction struct {
-	fields        *JSONFieldSet
-	secrets       []string
-	textSnapshot  *SecretSnapshot
-	protectString func(path []string, value string) bool
-	protectObject func(path []string, value any) bool
+	fields              *JSONFieldSet
+	secrets             []string
+	textSnapshot        *SecretSnapshot
+	protectString       func(path []string, value string) bool
+	protectObject       func(path []string, value any) bool
+	clearSensitiveArray func(path []string) bool
 }
 
 // NewJSONFieldSet precomputes a reusable field set for RedactJSONStringWithFieldSet.
@@ -116,15 +117,17 @@ func (e *Engine) RedactJSONStringWithFieldSet(
 	})
 }
 
-// RedactJSONText applies secret protection to string leaves, preserving keys, nonstrings and protocol strings.
+// RedactJSONText preserves keys, protocol strings, and ordinary numbers while redacting secret text and numbers.
 func (e *Engine) RedactJSONText(
 	content string,
 	fields *JSONFieldSet,
 	secrets *SecretSnapshot,
 	protectString func(path []string, value string) bool,
+	clearSensitiveArray func(path []string) bool,
 ) (string, bool) {
 	return e.redactJSONString(content, jsonRedaction{
 		fields: fields, secrets: secrets.values, textSnapshot: secrets, protectString: protectString,
+		clearSensitiveArray: clearSensitiveArray,
 	})
 }
 
@@ -211,10 +214,13 @@ func (e *Engine) walkJSON(
 		return e.redactJSONStringValue(typed, path, protected, heuristic, sensitive, policy)
 	case json.Number:
 		// A numeric PIN or password under a sensitive key is as secret as a string one.
-		if sensitive && policy.textSnapshot == nil {
+		if sensitive {
 			return Marker, true
 		}
 	case []any:
+		if sensitive && policy.shouldClearArray(path, typed) {
+			return typed[:0], true
+		}
 		if protected {
 			path = append(path, "")
 		}
@@ -237,6 +243,10 @@ func (e *Engine) walkJSON(
 
 func (p jsonRedaction) isSensitiveField(key string, path []string, value any) bool {
 	return IsSensitiveKey(key) && (p.protectObject == nil || !p.protectObject(path, value))
+}
+
+func (p jsonRedaction) shouldClearArray(path []string, value []any) bool {
+	return len(value) > 0 && p.clearSensitiveArray != nil && p.clearSensitiveArray(path)
 }
 
 func (e *Engine) redactJSONStringValue(

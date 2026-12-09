@@ -882,6 +882,21 @@ func TestEngineRedactJSONPreservesStructuredEnvelope(t *testing.T) {
 	})
 }
 
+func TestEngineRedactJSONText(t *testing.T) {
+	t.Parallel()
+	t.Run("Should redact sensitive numbers and strings while preserving ordinary numbers and booleans", func(t *testing.T) {
+		t.Parallel()
+		const raw = `{"count":12345678,"password":12345678,` +
+			`"credentials":{"enabled":true,"history":[12345678,null],"label":"private"}}`
+		const want = `{"count":12345678,"credentials":{"enabled":true,` +
+			`"history":["[REDACTED]",null],"label":"[REDACTED]"},"password":"[REDACTED]"}`
+		got, ok := New(Options{}).RedactJSONText(raw, nil, RegisteredSecretSnapshot(), nil, nil)
+		if !ok || got != want {
+			t.Fatalf("RedactJSONText() = %s, %t, want %s, true", got, ok, want)
+		}
+	})
+}
+
 func TestEngineRedactionRecursesIntoProtectedCompositeEnvelopes(t *testing.T) {
 	t.Parallel()
 

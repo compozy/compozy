@@ -270,8 +270,10 @@ func redactComponentRecord(record store.ComponentRecord) (string, store.Componen
 	if err != nil {
 		return "", store.ComponentRecord{}, fmt.Errorf("store: encode component record: %w", err)
 	}
-	content, ok := redact.ProcessEngine().
-		RedactJSONText(string(raw), componentEventContentFields, redact.RegisteredSecretSnapshot(), protectComponentProtocolString)
+	content, ok := redact.ProcessEngine().RedactJSONText(
+		string(raw), componentEventContentFields, redact.RegisteredSecretSnapshot(), protectComponentProtocolString,
+		func(path []string) bool { return path[0] == "block" && transcriptblock.ClearSensitiveArray(path[1:]) },
+	)
 	if !ok {
 		return "", store.ComponentRecord{}, errors.New("store: component record is not valid JSON")
 	}

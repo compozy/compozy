@@ -20,7 +20,7 @@ func ProtectProtocolString(path []string, _ string) bool {
 	if len(props) >= 2 && props[0] == propItems && props[1] == "input" {
 		return false
 	}
-	if len(props) == 3 && (props[0] == propRows || props[0] == "totals") && props[1] == propCells {
+	if isTableCellPropPath(props) {
 		return false
 	}
 	switch path[len(path)-1] {
@@ -30,4 +30,14 @@ func ProtectProtocolString(path []string, _ string) bool {
 	default:
 		return false
 	}
+}
+
+// ClearSensitiveArray keeps redacted sparklines valid because their cells require numeric arrays.
+func ClearSensitiveArray(path []string) bool {
+	propsIndex := slices.Index(path, "props")
+	return propsIndex >= 0 && isTableCellPropPath(path[propsIndex+1:])
+}
+
+func isTableCellPropPath(props []string) bool {
+	return len(props) == 3 && (props[0] == propRows || props[0] == "totals") && props[1] == propCells
 }

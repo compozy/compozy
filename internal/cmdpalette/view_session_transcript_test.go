@@ -133,6 +133,18 @@ func TestTranscriptViewSession(t *testing.T) {
 			len(frame.Patch.Ops) != 1 || string(frame.Patch.Ops[0].Value) != `"next"` {
 			t.Fatal("clean revision did not resume incremental delivery")
 		}
+		const columns = `"columns":[{"key":"password","kind":"number","label":"Password"},` +
+			`{"key":"password_history","kind":"sparkline","label":"History"}]`
+		const table = `{"type":"table","props":{` + columns +
+			`,"rows":[{"cells":{"password":12345678,"password_history":[12345678]}}]}}`
+		frame = publish("vr_numeric", PatchOp{
+			Op: viewPatchOpReplace, Path: "/root", Value: json.RawMessage(table),
+		})
+		const wantTable = `{` + columns + `,"rows":[{"cells":{"password":"[REDACTED]","password_history":[]}}]}`
+		if frame.Patch != nil || frame.Block == nil || frame.Block.Root.Type != transcriptblock.NodeTable ||
+			string(frame.Block.Root.Props) != wantTable {
+			t.Fatal("numeric password did not produce a full frame with the redacted table")
+		}
 	})
 
 	t.Run("Should fence owners and preserve explicit and idle close tombstones [IT-031]", func(t *testing.T) {

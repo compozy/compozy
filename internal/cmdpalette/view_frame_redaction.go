@@ -14,13 +14,18 @@ var (
 )
 
 func redactTranscriptValue[T any](
-	value *T, secrets *redact.SecretSnapshot, protectString func([]string, string) bool,
+	value *T,
+	secrets *redact.SecretSnapshot,
+	protectString func([]string, string) bool,
+	clearSensitiveArray func([]string) bool,
 ) (bool, error) {
 	wire, err := json.Marshal(value)
 	if err != nil {
 		return false, errTranscriptRedaction
 	}
-	safe, ok := redact.ProcessEngine().RedactJSONText(string(wire), transcriptFrameTextFields, secrets, protectString)
+	safe, ok := redact.ProcessEngine().RedactJSONText(
+		string(wire), transcriptFrameTextFields, secrets, protectString, clearSensitiveArray,
+	)
 	if !ok {
 		return false, errTranscriptRedaction
 	}
@@ -46,7 +51,7 @@ func transcriptPatchNeedsRedaction(patch *ViewPatch, secrets *redact.SecretSnaps
 			continue
 		}
 		content := string(op.Value)
-		safe, ok := redact.ProcessEngine().RedactJSONText(content, transcriptFrameTextFields, secrets, nil)
+		safe, ok := redact.ProcessEngine().RedactJSONText(content, transcriptFrameTextFields, secrets, nil, nil)
 		if !ok {
 			return false, errTranscriptRedaction
 		}
@@ -77,6 +82,6 @@ func redactTranscriptFrameEnvelope(frame *ViewFrame, secrets *redact.SecretSnaps
 	}
 	_, err := redactTranscriptValue(&frame.Effects, secrets, func(path []string, _ string) bool {
 		return path[0] == "id" || path[len(path)-1] == "tone"
-	})
+	}, nil)
 	return err
 }

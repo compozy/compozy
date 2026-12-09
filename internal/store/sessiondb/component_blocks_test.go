@@ -248,7 +248,13 @@ func testComponentRedaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	record.Status = store.ComponentOK
-	record.Block = json.RawMessage(`{"block":"v1","root":{"type":"markdown","props":{"content":"Show markdown"}}}`)
+	const columns = `"columns":[{"key":"password","kind":"number","label":"Password"},` +
+		`{"key":"password_history","kind":"sparkline","label":"History"}]`
+	const chart = `{"kind":"line","labels":["First","Second"],"series":[{"label":"Series","values":[12345678,2.5]}]}`
+	record.Block = json.RawMessage(`{"block":"v1","root":{"type":"card","props":{},"children":[` +
+		`{"type":"markdown","props":{"content":"Show markdown"}},` +
+		`{"type":"table","props":{` + columns + `,"rows":[{"cells":{"password":12345678,"password_history":[12345678]}}]}},` +
+		`{"type":"chart","props":` + chart + `}]}}`)
 	finalized, err := db.FinalizeComponent(ctx, record)
 	if err != nil {
 		t.Fatal(err)
@@ -261,9 +267,19 @@ func testComponentRedaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.Status != store.ComponentOK || block.Root.Type != transcriptblock.NodeMarkdown ||
-		string(block.Root.Props) != `{"content":"Show [REDACTED]"}` {
+	if saved.Status != store.ComponentOK || len(block.Root.Children) != 3 {
+		t.Fatalf("saved snapshot has status %q and %d children", saved.Status, len(block.Root.Children))
+	}
+	children := block.Root.Children
+	if children[0].Type != transcriptblock.NodeMarkdown || string(children[0].Props) != `{"content":"Show [REDACTED]"}` {
 		t.Fatal("saved component did not preserve the node type and redact its content")
+	}
+	const wantTable = `{` + columns + `,"rows":[{"cells":{"password":"[REDACTED]","password_history":[]}}]}`
+	if children[1].Type != transcriptblock.NodeTable || string(children[1].Props) != wantTable {
+		t.Fatal("saved component did not redact the sensitive numeric cells")
+	}
+	if children[2].Type != transcriptblock.NodeChart || string(children[2].Props) != chart {
+		t.Fatal("saved component changed the ordinary chart values")
 	}
 	events, err := db.Query(ctx, store.EventQuery{Limit: 5, Forward: true})
 	if err != nil || len(events) != 2 || events[1].ID != finalized.ID {

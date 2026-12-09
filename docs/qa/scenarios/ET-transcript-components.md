@@ -119,6 +119,9 @@ and attribution. The integrated QA walk verifies this scenario with a live provi
    Confirm the card opens with its child nodes and that the initial card, updated card, and
    clipboard show `[REDACTED]` in place of the echoed value. Reconnect and confirm the latest
    card still shows the redacted text.
+7. Render a table with a numeric cell keyed `password`, a sparkline keyed `password_history`, and
+   a chart with ordinary numeric values. Confirm both the live card and its saved snapshot show
+   `[REDACTED]` in the password cell, omit the sparkline data, and keep the chart values intact.
 
 IT-013, IT-014, IT-027, IT-028, IT-031, and IT-032 cover the daemon and linked computer contracts.
 During the integrated walk, open a globally installed live fixture from a workspace in both the

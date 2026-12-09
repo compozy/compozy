@@ -59,7 +59,9 @@ func applyTranscriptFrameLocked(v *viewSession, frame *ViewFrame) error {
 	}
 	secrets := redact.RegisteredSecretSnapshot()
 	published := *block
-	blockRedacted, err := redactTranscriptValue(&published, secrets, transcriptblock.ProtectProtocolString)
+	blockRedacted, err := redactTranscriptValue(
+		&published, secrets, transcriptblock.ProtectProtocolString, transcriptblock.ClearSensitiveArray,
+	)
 	if err != nil {
 		return err
 	}
