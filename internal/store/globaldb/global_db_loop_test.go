@@ -6175,24 +6175,42 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 			attempt2Key := looppkg.NodeCellAttemptIdempotencyKey(run.ID, 1, nodeID, 0, 2)
 			// Seed a real terminal attempt-1 failure at epoch 1 and a queued attempt-2 worker at epoch 2.
 			seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
-				ID: attempt1ID, ProfileID: storepkg.DefaultProfileID, WorkspaceID: string(run.WorkspaceID),
-				LoopRunID: string(run.ID), Kind: execution.KindWorker,
-				Generation: &gen, NodeID: &nodeID, ItemIndex: &lane0, Attempt: 1, CellEpoch: 1,
+				ID:             attempt1ID,
+				ProfileID:      storepkg.DefaultProfileID,
+				WorkspaceID:    string(run.WorkspaceID),
+				LoopRunID:      string(run.ID),
+				Kind:           execution.KindWorker,
+				Generation:     &gen,
+				NodeID:         &nodeID,
+				ItemIndex:      &lane0,
+				Attempt:        1,
+				CellEpoch:      1,
 				Status:         execution.StatusFailed,
 				IdempotencyKey: attempt1Key,
-				Metadata:       json.RawMessage(`{"generation":1,"node_id":"finish","item_index":0,"attempt":1,"epoch":1}`),
-				Error:          "attempt 1 failed",
-				QueuedAt:       now,
-				EndedAt:        now.Add(10 * time.Second),
+				Metadata: json.RawMessage(
+					`{"generation":1,"node_id":"finish","item_index":0,"attempt":1,"epoch":1}`,
+				),
+				Error:    "attempt 1 failed",
+				QueuedAt: now,
+				EndedAt:  now.Add(10 * time.Second),
 			})
 			seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
-				ID: attempt2ID, ProfileID: storepkg.DefaultProfileID, WorkspaceID: string(run.WorkspaceID),
-				LoopRunID: string(run.ID), Kind: execution.KindWorker,
-				Generation: &gen, NodeID: &nodeID, ItemIndex: &lane0, Attempt: 2, CellEpoch: 2,
+				ID:             attempt2ID,
+				ProfileID:      storepkg.DefaultProfileID,
+				WorkspaceID:    string(run.WorkspaceID),
+				LoopRunID:      string(run.ID),
+				Kind:           execution.KindWorker,
+				Generation:     &gen,
+				NodeID:         &nodeID,
+				ItemIndex:      &lane0,
+				Attempt:        2,
+				CellEpoch:      2,
 				Status:         execution.StatusQueued,
 				IdempotencyKey: attempt2Key,
-				Metadata:       json.RawMessage(`{"generation":1,"node_id":"finish","item_index":0,"attempt":2,"epoch":2}`),
-				QueuedAt:       now.Add(15 * time.Second),
+				Metadata: json.RawMessage(
+					`{"generation":1,"node_id":"finish","item_index":0,"attempt":2,"epoch":2}`,
+				),
+				QueuedAt: now.Add(15 * time.Second),
 			})
 			if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_generation_outputs (
 			loop_run_id, generation, node_id, item_index, status, execution_id, attempt, first_scheduled_at, epoch
@@ -6210,8 +6228,12 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 				t.Fatalf("PauseNode() error = %v", err)
 			}
 			resumed, err := globalDB.ResumeNode(ctx, looppkg.NodeResumeMutation{
-				WorkspaceID: run.WorkspaceID, RunID: run.ID, NodeID: "finish",
-				Mode: looppkg.NodeResumeResetAttempts, Actor: actorCtx, RequestedAt: now.Add(2 * time.Minute),
+				WorkspaceID: run.WorkspaceID,
+				RunID:       run.ID,
+				NodeID:      "finish",
+				Mode:        looppkg.NodeResumeResetAttempts,
+				Actor:       actorCtx,
+				RequestedAt: now.Add(2 * time.Minute),
 			})
 			if err != nil {
 				t.Fatalf("ResumeNode(reset_attempts) error = %v", err)
@@ -6227,10 +6249,14 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 				t.Fatalf("query superseded attempt-2 worker: %v", err)
 			}
 			if attempt2Status != string(execution.StatusCanceled) || attempt2FailureKind != "" {
-				t.Fatalf("superseded attempt-2 = (%q, %q), want (canceled, \"\")", attempt2Status, attempt2FailureKind)
+				t.Fatalf(
+					"superseded attempt-2 = (%q, %q), want (canceled, \"\")",
+					attempt2Status,
+					attempt2FailureKind,
+				)
 			}
 
-			// Run the coordinator with deterministic attempt-1 ID at the new epoch 4: must decouple ID and enqueue!
+			// Run the coordinator with deterministic attempt-1 ID at epoch 4: must decouple ID and enqueue!
 			claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, run.ID, now.Add(3*time.Minute))
 			scheduledAt := now.Add(3 * time.Minute)
 			planResult, err := globalDB.ApplyLoopCoordinatorPlan(
@@ -6240,7 +6266,6 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 					Actor: coordinatorActorContextForTest(),
 					At:    scheduledAt,
 					Plan: looppkg.CoordinatorCompletionPlan{
-						Yield: true,
 						Snapshot: looppkg.GenerationSnapshot{
 							LoopRunID: string(run.ID), Generation: 1,
 							Payload: looppkg.GenerationSnapshotPayload{},

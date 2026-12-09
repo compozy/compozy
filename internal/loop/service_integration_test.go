@@ -188,7 +188,7 @@ func TestServiceIntegrationExecutedDefinitionSnapshot(t *testing.T) {
 		if stored.DefinitionDigest != run.DefinitionDigest || stored.Status != loop.StatusRunning {
 			t.Fatalf("stored Run = %#v, want running with digest %q", stored, run.DefinitionDigest)
 		}
-		snapshot, err := globalDB.GetLoopDefinitionSnapshot(ctx, "ws-1", "", run.DefinitionDigest)
+		snapshot, err := globalDB.GetLoopDefinitionSnapshot(ctx, "ws-1", run.ProfileID, run.DefinitionDigest)
 		if err != nil {
 			t.Fatalf("GetLoopDefinitionSnapshot() error = %v", err)
 		}

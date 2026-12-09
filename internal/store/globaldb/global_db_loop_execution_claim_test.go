@@ -235,16 +235,17 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 							Epoch:            1,
 						}},
 						Attempts: []looppkg.NodeAttempt{{
-							Generation:   1,
-							NodeID:       "work",
-							ItemIndex:    0,
-							Attempt:      1,
-							FailureClass: new(looppkg.FailureTransport),
-							FailureCode:  "transport_timeout",
-							Cause:        "timed out",
-							Disposition:  looppkg.AttemptRetried,
-							StartedAt:    firstScheduledAt,
-							EndedAt:      &endedAt,
+							Generation:    1,
+							NodeID:        "work",
+							ItemIndex:     0,
+							Attempt:       1,
+							FailureClass:  new(looppkg.FailureTransport),
+							FailureCode:   "transport_timeout",
+							Cause:         "timed out",
+							Disposition:   looppkg.AttemptRetried,
+							StartedAt:     firstScheduledAt,
+							EndedAt:       &endedAt,
+							NextAttemptAt: &nextAttemptAt,
 						}},
 					},
 				},
@@ -336,8 +337,12 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 		).Scan(&outputStatus); err != nil {
 			t.Fatalf("query generation output error = %v", err)
 		}
-		if outputStatus != "running" {
-			t.Fatalf("generation output status = %q, want running (not succeeded on control_pending)", outputStatus)
+		if outputStatus != looppkg.GenerationOutputStatusControlPending {
+			t.Fatalf(
+				"generation output status = %q, want %q (not succeeded on control_pending)",
+				outputStatus,
+				looppkg.GenerationOutputStatusControlPending,
+			)
 		}
 		updatedLoop, err := globalDB.GetLoopRunByID(ctx, loopRun.ID)
 		if err != nil {

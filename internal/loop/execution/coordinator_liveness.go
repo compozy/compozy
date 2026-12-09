@@ -279,14 +279,7 @@ func (s *Service) heartbeatCoordinatorLease(
 				err = ErrCoordinatorInterrupted
 			}
 			if CoordinatorLeaseLost(err) {
-				leaseErr := fmt.Errorf(
-					"%w: coordinator execution %q: %w",
-					errCoordinatorLeaseLost,
-					started.ExecutionID,
-					err,
-				)
-				cancel(leaseErr)
-				return leaseErr
+				return failCoordinatorLeaseLost(cancel, started.ExecutionID, err)
 			}
 			if errors.Is(err, ErrCoordinatorInterrupted) {
 				cancel(err)
@@ -300,14 +293,7 @@ func (s *Service) heartbeatCoordinatorLease(
 				renewed, renewErr := s.Heartbeat(ctx, fence, Usage{LeaseDuration: leaseDuration})
 				err = renewErr
 				if CoordinatorLeaseLost(err) {
-					leaseErr := fmt.Errorf(
-						"%w: coordinator execution %q: %w",
-						errCoordinatorLeaseLost,
-						started.ExecutionID,
-						err,
-					)
-					cancel(leaseErr)
-					return leaseErr
+					return failCoordinatorLeaseLost(cancel, started.ExecutionID, err)
 				}
 				if ctx.Err() != nil {
 					return nil
@@ -338,6 +324,17 @@ func (s *Service) heartbeatCoordinatorLease(
 			}
 		}
 	}
+}
+
+func failCoordinatorLeaseLost(cancel context.CancelCauseFunc, executionID string, err error) error {
+	leaseErr := fmt.Errorf(
+		"%w: coordinator execution %q: %w",
+		errCoordinatorLeaseLost,
+		executionID,
+		err,
+	)
+	cancel(leaseErr)
+	return leaseErr
 }
 
 func (s *Service) checkCoordinatorClaim(ctx context.Context, fence Fence) error {

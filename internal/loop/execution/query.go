@@ -9,8 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
-	// Embed IANA timezone data so ResolveSummaryTimeZone works on minimal hosts without zoneinfo.
-	_ "time/tzdata"
+	_ "time/tzdata" // Embed IANA timezone data for minimal hosts without zoneinfo.
 )
 
 const (

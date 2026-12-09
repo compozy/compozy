@@ -252,6 +252,20 @@ func mustQuarantineEntryJSON(t *testing.T, nodeID loop.NodeID, reason string, am
 	return raw
 }
 
+func buildWatchDefinitionSnapshot(t *testing.T, def dsl.Definition) (json.RawMessage, string) {
+	t.Helper()
+	resolved := compileDefinition(t, def)
+	effective, err := loop.ResolveEffectiveConfig(resolved, loop.DefaultLoopDefaults(), nil, loop.LoopConfig{})
+	if err != nil {
+		t.Fatalf("ResolveEffectiveConfig() error = %v", err)
+	}
+	snapshot, digest, err := loop.BuildExecutedDefinitionSnapshot(resolved, effective)
+	if err != nil {
+		t.Fatalf("BuildExecutedDefinitionSnapshot() error = %v", err)
+	}
+	return snapshot, digest
+}
+
 func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 	t.Parallel()
 
@@ -259,11 +273,7 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		t.Parallel()
 
 		def := watchDefinitionWithTwoNodes(t)
-		resolved := compileDefinition(t, def)
-		snapshot, digest, err := loop.BuildExecutedDefinitionSnapshot(resolved, loop.EffectiveConfig{})
-		if err != nil {
-			t.Fatalf("BuildExecutedDefinitionSnapshot() error = %v", err)
-		}
+		snapshot, digest := buildWatchDefinitionSnapshot(t, def)
 		store := newBulkQuarantineFakeStore()
 		run := loop.Run{
 			ID: "run-w1", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
@@ -321,11 +331,7 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		t.Parallel()
 
 		def := watchDefinitionWithTwoNodes(t)
-		resolved := compileDefinition(t, def)
-		snapshot, digest, err := loop.BuildExecutedDefinitionSnapshot(resolved, loop.EffectiveConfig{})
-		if err != nil {
-			t.Fatalf("BuildExecutedDefinitionSnapshot() error = %v", err)
-		}
+		snapshot, digest := buildWatchDefinitionSnapshot(t, def)
 		store := newBulkQuarantineFakeStore()
 		run := loop.Run{
 			ID: "run-bulk", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
@@ -442,11 +448,7 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		t.Parallel()
 
 		def := watchDefinitionWithTwoNodes(t)
-		resolved := compileDefinition(t, def)
-		snapshot, digest, err := loop.BuildExecutedDefinitionSnapshot(resolved, loop.EffectiveConfig{})
-		if err != nil {
-			t.Fatalf("BuildExecutedDefinitionSnapshot() error = %v", err)
-		}
+		snapshot, digest := buildWatchDefinitionSnapshot(t, def)
 		store := newBulkQuarantineFakeStore()
 		const totalRuns = 235
 		for i := range totalRuns {
@@ -524,11 +526,7 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		t.Parallel()
 
 		def := watchDefinitionWithTwoNodes(t)
-		resolved := compileDefinition(t, def)
-		snapshot, digest, err := loop.BuildExecutedDefinitionSnapshot(resolved, loop.EffectiveConfig{})
-		if err != nil {
-			t.Fatalf("BuildExecutedDefinitionSnapshot() error = %v", err)
-		}
+		snapshot, digest := buildWatchDefinitionSnapshot(t, def)
 		store := newBulkQuarantineFakeStore()
 		runActive := loop.Run{
 			ID: "run-targeted", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
@@ -639,11 +637,7 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		t.Parallel()
 
 		def := watchDefinitionWithTwoNodes(t)
-		resolved := compileDefinition(t, def)
-		snapshot, digest, err := loop.BuildExecutedDefinitionSnapshot(resolved, loop.EffectiveConfig{})
-		if err != nil {
-			t.Fatalf("BuildExecutedDefinitionSnapshot() error = %v", err)
-		}
+		snapshot, digest := buildWatchDefinitionSnapshot(t, def)
 		store := newBulkQuarantineFakeStore()
 		run := loop.Run{
 			ID: "run-strict", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
