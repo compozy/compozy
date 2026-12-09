@@ -88,16 +88,19 @@ type keptWorktree struct {
 }
 
 type memberSummary struct {
-	Name        string                                   `json:"name"`
-	Kind        string                                   `json:"kind"`
-	State       string                                   `json:"state"`
-	AddedBy     string                                   `json:"added_by,omitempty"`
-	Group       string                                   `json:"group,omitempty"`
-	SessionID   string                                   `json:"session_id,omitempty"`
-	Activity    string                                   `json:"activity,omitempty"`
-	Runtime     *contracts.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	Assignment  *assignment                              `json:"assignment,omitempty"`
-	Uncommitted *int                                     `json:"uncommitted,omitempty"`
+	Name            string   `json:"name"`
+	Kind            string   `json:"kind"`
+	State           string   `json:"state"`
+	AddedBy         string   `json:"added_by,omitempty"`
+	Group           string   `json:"group,omitempty"`
+	SessionID       string   `json:"session_id,omitempty"`
+	Activity        string   `json:"activity,omitempty"`
+	BlockedOn       []string `json:"blocked_on,omitempty"`
+	OperatorStopped bool     `json:"operator_stopped,omitempty"`
+	blockedText     string
+	Runtime         *contracts.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	Assignment      *assignment                              `json:"assignment,omitempty"`
+	Uncommitted     *int                                     `json:"uncommitted,omitempty"`
 }
 
 func status(ctx context.Context, c call, input statusInput) (statusResult, error) {
@@ -142,12 +145,31 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 		m := &r.Members[i]
 		if row, ok := catalog[m.SessionID]; ok && m.State == stateLive {
 			m.Activity = activity(row)
-			if m.Kind != roleLead {
-				r.Counts.countActivity(m.Activity)
-			}
+			m.OperatorStopped = m.OperatorStopped || row.StoppedBy == "human" && row.Activity == "stopped"
+		}
+		if m.State == stateLive && m.Kind != roleLead {
+			r.Counts.countActivity(m.Activity)
 		}
 	}
 	return r, nil
+}
+
+func loadBlockedOn(members []memberSummary) {
+	roster := make([]wakeTarget, 0, len(members))
+	for _, m := range members {
+		if m.State == stateLive {
+			roster = append(roster, wakeTarget{name: m.Name, group: m.Group, state: m.State})
+		}
+	}
+	for i := range members {
+		m := &members[i]
+		if m.blockedText != "" && m.State == stateLive {
+			refs := parseReferences(m.blockedText, actor{name: m.Name, role: m.Kind}, roster, false)
+			for _, target := range refs.targets {
+				m.BlockedOn = append(m.BlockedOn, target.name)
+			}
+		}
+	}
 }
 
 func removedKeptWorktree(ctx context.Context, c call, wt keptWorktree, row contracts.AnnotatedSessionSummary) bool {

@@ -62,11 +62,17 @@ func pause(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 
 // pauseSwarm runs under the lifecycle gate shared with wake delivery.
 func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) error {
+	var previous stallCheck
 	err := c.db.write(ctx, func(tx *sql.Tx) error {
 		if _, err := mutableSwarm(ctx, tx, id); err != nil {
 			return err
 		}
+		if err := tx.QueryRowContext(ctx, "SELECT lead_session_id, stalled_since IS NOT NULL FROM swarms WHERE id = ?",
+			id).Scan(&previous.lead, &previous.stalled); err != nil {
+			return err
+		}
 		update, err := tx.ExecContext(ctx, `UPDATE swarms SET state = 'paused', epoch = epoch + 1, pause_cause = ?,
+			quiet_since_ms = NULL, last_stall_notice_at = NULL, stalled_since = NULL,
 			final_summary = COALESCE(final_summary, ?) WHERE id = ? AND
 			(state = 'open' OR (? = 'stop' AND final_summary IS NULL) OR (? IS NOT NULL AND final_summary IS NULL))`,
 			cause, summary, id, cause, summary)
@@ -79,8 +85,10 @@ func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) 
 			}
 		}
 		if summary != nil {
-			_, err := tx.ExecContext(ctx, `UPDATE members SET finish_member = 1 WHERE swarm_id = ?
-				AND kind <> 'lead' AND state IN ('live', 'retiring')`, id)
+			_, err := tx.ExecContext(ctx, `UPDATE members SET finish_member = 1,
+				state = CASE WHEN state = 'adding' THEN 'retiring' ELSE state END
+				WHERE swarm_id = ? AND kind <> 'lead' AND
+					(state IN ('live', 'retiring') OR (state = 'adding' AND session_id IS NOT NULL))`, id)
 			if err != nil {
 				return err
 			}
@@ -91,6 +99,9 @@ func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) 
 	})
 	if err != nil {
 		return err
+	}
+	if previous.stalled {
+		updateStallBadge(ctx, c, id, stallCheck{lead: previous.lead})
 	}
 	return takeBackQueuedWakes(ctx, c, id)
 }
@@ -261,11 +272,15 @@ func finish(ctx context.Context, c call, in finishInput) (finishResult, error) {
 		return finishResult{}, err
 	}
 	defer unlock()
-	if err := pauseSwarm(ctx, c, a.swarmID, "finish", &in.Summary); err != nil {
+	return finishSwarm(ctx, c, a.swarmID, in.Summary)
+}
+
+func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult, error) {
+	if err := pauseSwarm(ctx, c, id, "finish", &summary); err != nil {
 		return finishResult{}, err
 	}
-	if err := retireMembers(ctx, c, a.swarmID, ""); err != nil {
+	if err := retireMembers(ctx, c, id, ""); err != nil {
 		return finishResult{}, err
 	}
-	return completeFinish(ctx, c.db, a.swarmID)
+	return completeFinish(ctx, c.db, id)
 }

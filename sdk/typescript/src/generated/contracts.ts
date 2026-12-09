@@ -4144,6 +4144,7 @@ export interface SessionChangePending {
 
 export interface SessionChangedNotification {
   session_id: string;
+  workspace_id?: string;
   revision: number;
   annotation: SessionAnnotationPayload;
   runtime: SessionRuntimePayload;
@@ -4192,6 +4193,8 @@ export interface SessionCreateResult {
 }
 
 export interface SessionEvent {
+  sequence?: number;
+  turn_id?: string;
   type: string;
   timestamp: ISODateTime;
   data?: JSONValue;
@@ -4201,10 +4204,13 @@ export interface SessionEventsParams {
   workspace_id: string;
   session_id: string;
   type?: string;
+  types?: string[];
   agent_name?: string;
   turn_id?: string;
   limit?: number;
   offset?: number;
+  forward?: boolean;
+  top_level_only?: boolean;
   since?: ISODateTime;
 }
 
@@ -4921,6 +4927,8 @@ export interface SessionUsage {
 export interface SessionsAnnotateParams {
   require_child_eligible?: boolean;
   invocation_id: string;
+  workspace_id?: string;
+  session_id?: string;
   annotation?: SessionAnnotationPayload;
   clear?: boolean;
   expect_key: string | null;
@@ -4953,6 +4961,10 @@ export interface AnnotatedSessionSummary {
   archived: boolean;
   released: boolean;
   pending: SessionAnnotationPending;
+  created_by_extension?: boolean;
+  parent_session_id?: string;
+  worktree_id?: string;
+  last_provider_error?: string;
 }
 
 export interface SessionsAnnotatedListResult {

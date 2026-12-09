@@ -43,6 +43,9 @@ func deliverWake(ctx context.Context, c call, id int64, from string) error {
 }
 
 func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
+	if w.refuseHumanStop && w.operatorStopped {
+		return wakeSettlement{state: wakeRefused, reason: "stopped"}, nil
+	}
 	if c.invocation == "" {
 		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
 	}

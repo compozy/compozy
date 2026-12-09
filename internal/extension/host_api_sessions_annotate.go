@@ -8,6 +8,7 @@ import (
 
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
 )
@@ -24,12 +25,12 @@ func (h *HostAPIHandler) handleSessionsAnnotate(ctx context.Context, raw json.Ra
 	if err != nil {
 		return nil, err
 	}
-	target, err := h.invocationSession(ctx, params.InvocationID)
+	target, err := h.sessionAnnotationTarget(ctx, params)
 	if err != nil {
 		return nil, err
 	}
 
-	if params.RequireChildEligible {
+	if params.RequireChildEligible || (params.InvocationID == "" && !params.Clear) {
 		if h.children.manager == nil {
 			return nil, unavailableRPCError(errors.New("child session manager is not configured"))
 		}
@@ -68,6 +69,37 @@ func (h *HostAPIHandler) handleSessionsAnnotate(ctx context.Context, raw json.Ra
 	return extensioncontract.SessionsAnnotateResult{
 		SessionID: target.ID, Annotation: apicontract.SessionAnnotationPayloadFromStore(annotation),
 	}, nil
+}
+
+func (h *HostAPIHandler) sessionAnnotationTarget(
+	ctx context.Context, params extensioncontract.SessionsAnnotateParams,
+) (*session.Info, error) {
+	if params.SessionID == "" && params.WorkspaceID == "" {
+		return h.invocationSession(ctx, params.InvocationID)
+	}
+	if params.InvocationID != "" || params.SessionID == "" || params.WorkspaceID == "" {
+		return nil, invalidParamsRPCError(errors.New("provide either invocation_id or workspace_id and session_id"))
+	}
+	if _, bound := hostAPIInstanceKeyFromContext(ctx); !bound {
+		return nil, invalidParamsRPCError(errors.New("annotation repair requires a bound extension instance"))
+	}
+	if params.Clear && params.ExpectKey == nil {
+		return nil, invalidParamsRPCError(errors.New("annotation repair requires the key being cleared"))
+	}
+	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
+		return nil, err
+	}
+	if err := requireInvocationWorkspace(ctx, info); err != nil {
+		return nil, err
+	}
+	if !params.Clear && info.ArchivedAt != nil {
+		return nil, invalidParamsRPCError(errors.New("cannot repair an annotation on an archived session"))
+	}
+	return info, nil
 }
 
 func sessionAnnotationExpectedKey(raw json.RawMessage, key *string) (string, error) {

@@ -261,6 +261,19 @@ A different concept from the agent kind: a boolean on a skill source preset mean
 
 ---
 
+### Swarm
+
+A lead session, its member sessions, and their shared numbered feed for one
+objective. The lead owns the objective. A member owns one assignment,
+consisting of a title and a brief. A member can add a helper when helpers are
+enabled.
+
+A mention addresses a member or group. A wake prompts an addressed session
+to read its messages. A live member with no running turn is **standing by**.
+A **retired** member has permanently left its swarm and keeps its reserved
+name. A **capture** is an image attached to a message. Cite a message by number,
+such as `#12`.
+
 ## Identity
 
 ### App token

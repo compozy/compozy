@@ -319,6 +319,10 @@ func completeFinish(ctx context.Context, db *swarmStore, id string) (finishResul
 		if err := cancelMemberWakes(ctx, tx, id, ""); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `UPDATE members SET state = 'add_failed', last_provider_error = 'swarm_finished'
+			WHERE swarm_id = ? AND state = 'adding'`, id); err != nil {
+			return err
+		}
 		_, err := tx.ExecContext(ctx, `UPDATE swarms SET state = 'finished', pause_cause = NULL,
 			finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`, id)
 		return err

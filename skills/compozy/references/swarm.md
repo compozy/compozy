@@ -13,6 +13,21 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
 - `ext__swarm__retire` stops and archives a member and its helpers. Check the returned reason and path when it keeps a working copy.
 - `ext__swarm__finish` retires the remaining members and adds the final summary to the read-only feed. `ext__swarm__limits` changes limits for the current swarm.
 
+- `ext__swarm__post` records a numbered message and wakes addressed members. Use `blocked` with an explicit mention to record who the member is waiting on.
+- `ext__swarm__read` reads the numbered feed. A participant can advance its cursor. An outside session can supply `swarm_id` to read the feed without advancing anyone's cursor.
+- `ext__swarm__done` records a finished assignment and alerts the lead. Land the member's work before retiring its working copy.
+
+The provider checks live sessions at startup and every 30 seconds. An operator
+stop pauses the lead's swarm even if the lead was prompted again before that
+check. Resume explicitly. Archiving or deleting the lead finishes the swarm.
+Archived members stay retired in the roster after unarchive.
+
+Disabling and enabling Swarm runs the same recovery as a provider restart.
+The feed and cursors persist. Swarm reconciles admitted wakes against daemon
+receipts and tells the lead about lost reservations. A new mention can wake the
+member. An open swarm with two quiet intervals shows `stalled: true` in
+status. The lead gets one notice after the first interval.
+
 When known usage reaches `spend_tokens`, the swarm pauses with cause `spend_limit`.
 Raise the limit above current usage or set it to `null` before resuming.
 

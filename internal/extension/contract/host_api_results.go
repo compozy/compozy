@@ -87,6 +87,8 @@ type SessionsVerdictResult struct {
 
 // SessionEvent is the host-visible session or observe event record.
 type SessionEvent struct {
+	Sequence  int64     `json:"sequence,omitempty"`
+	TurnID    string    `json:"turn_id,omitempty"`
 	Type      string    `json:"type"`
 	Timestamp time.Time `json:"timestamp"`
 	Data      any       `json:"data,omitempty"`

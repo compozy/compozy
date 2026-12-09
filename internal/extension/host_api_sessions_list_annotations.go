@@ -1,6 +1,7 @@
 package extensionpkg
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (h *HostAPIHandler) listAnnotatedSessions(
@@ -81,10 +83,12 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 
 func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSessionSummary {
 	activity := "idle"
+	var providerError string
 	switch {
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
 		activity = "failed"
-	case info.State == session.StateStopped:
+		providerError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
+	case info.State == session.StateStopped || info.State == session.StateStopping:
 		activity = "stopped"
 	case info.Prompting:
 		activity = "working"
@@ -94,6 +98,11 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 		Annotation:     *apicontract.SessionAnnotationPayloadFromStore(info.Annotation),
 		Archived:       info.ArchivedAt != nil, Released: isReleasedSession(info),
 		Activity: activity,
+		CreatedByExtension: info.InitiatorKind == string(workspaceaccess.ActorExtension) &&
+			info.InitiatorID == info.Annotation.Namespace,
+		ParentSessionID:   store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID,
+		WorktreeID:        info.WorktreeID,
+		LastProviderError: providerError,
 		Pending: extensioncontract.SessionAnnotationPending{
 			Questions: info.PendingClarifyCount, Approvals: info.PendingPermissionCount,
 		},

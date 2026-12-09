@@ -96,7 +96,7 @@ func sendMessage(
 	if err := validateMessage(draft); err != nil {
 		return postResult{}, worktreeReport{}, err
 	}
-	a, err := c.actor(ctx)
+	a, err := messageActor(ctx, c)
 	if err != nil {
 		return postResult{}, worktreeReport{}, err
 	}
@@ -113,6 +113,20 @@ func sendMessage(
 		return postResult{}, worktreeReport{}, err
 	}
 	return dispatchMessage(ctx, c, a, draft, worktree, now)
+}
+
+func messageActor(ctx context.Context, c call) (actor, error) {
+	a, err := c.actor(ctx)
+	if err != nil || a.memberState != stateAdding {
+		return a, err
+	}
+	// The first turn can call a tool before the add handler records admission.
+	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	if err != nil {
+		return a, err
+	}
+	defer unlock()
+	return c.actor(ctx)
 }
 
 func prepareReport(ctx context.Context, c call, a actor, draft *messageDraft) (worktreeReport, error) {

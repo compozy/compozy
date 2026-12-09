@@ -215,14 +215,17 @@ type SessionReadMessage struct {
 
 // SessionEventsParams filters persisted session events.
 type SessionEventsParams struct {
-	WorkspaceID string    `json:"workspace_id"`
-	SessionID   string    `json:"session_id"`
-	Type        string    `json:"type,omitempty"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	TurnID      string    `json:"turn_id,omitempty"`
-	Limit       int       `json:"limit,omitempty"`
-	Offset      int64     `json:"offset,omitempty"`
-	Since       time.Time `json:"since,omitzero"`
+	WorkspaceID  string    `json:"workspace_id"`
+	SessionID    string    `json:"session_id"`
+	Type         string    `json:"type,omitempty"`
+	Types        []string  `json:"types,omitempty"`
+	AgentName    string    `json:"agent_name,omitempty"`
+	TurnID       string    `json:"turn_id,omitempty"`
+	Limit        int       `json:"limit,omitempty"`
+	Offset       int64     `json:"offset,omitempty"`
+	Forward      bool      `json:"forward,omitempty"`
+	TopLevelOnly bool      `json:"top_level_only,omitempty"`
+	Since        time.Time `json:"since,omitzero"`
 }
 
 // SessionSoulRefreshParams refreshes one session's Soul snapshot through managed CAS.

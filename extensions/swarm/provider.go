@@ -31,9 +31,10 @@ type sessionHost interface {
 }
 
 type provider struct {
-	stores *stores
-	locks  [64]sync.Mutex
-	seed   maphash.Seed
+	stores  *stores
+	locks   [64]sync.Mutex
+	seed    maphash.Seed
+	changes chan sdk.SessionChangedNotification
 }
 
 type call struct {
@@ -63,6 +64,8 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 			sdk.HostAPIMethodSessionsAnnotate,
 			sdk.HostAPIMethodSessionsList,
 			sdk.HostAPIMethodSessionsStatus,
+			sdk.HostAPIMethodSessionsEvents,
+			sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge),
 			sdk.HostAPIMethodSessionsUsageSummary,
 			sdk.HostAPIMethodSessionsChildrenCreate,
 			sdk.HostAPIMethodSessionsPrompt,
@@ -76,6 +79,9 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 		}},
 	}, options...)
 	if err := registerTools(ext, p); err != nil {
+		return nil, err
+	}
+	if err := sdk.SessionSubscriber(ext, p.sessionChanged); err != nil {
 		return nil, err
 	}
 	return ext, nil
@@ -98,21 +104,25 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 		stores: &stores{
 			paths: config.HomePaths{ExtensionDataRoot: root}, profile: profile, opened: make(map[string]*swarmStore),
 		},
-		seed: maphash.MakeSeed(),
+		seed: maphash.MakeSeed(), changes: make(chan sdk.SessionChangedNotification, 32),
 	}
 	defer func() { err = errors.Join(err, p.stores.close()) }()
 	ext, err := newProvider(p, sdk.WithStdio(stdin, stdout), sdk.WithStderr(stderr))
 	if err != nil {
 		return err
 	}
-	ext.OnReady(p.startBackgroundChecks)
+	ext.OnReady(p.runReconciliation)
 	return ext.Run(ctx)
 }
 
 func (p *provider) lockIntent(key string) func() {
-	lock := &p.locks[maphash.String(p.seed, key)%uint64(len(p.locks))]
+	lock := p.intentLock(key)
 	lock.Lock()
 	return lock.Unlock
+}
+
+func (p *provider) intentLock(key string) *sync.Mutex {
+	return &p.locks[maphash.String(p.seed, key)%uint64(len(p.locks))]
 }
 
 func register[I, O any](

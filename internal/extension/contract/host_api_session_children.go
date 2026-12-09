@@ -38,6 +38,8 @@ type SessionChildWorktreeInfo struct {
 type SessionsAnnotateParams struct {
 	RequireChildEligible bool                                  `json:"require_child_eligible,omitempty"`
 	InvocationID         string                                `json:"invocation_id"`
+	WorkspaceID          string                                `json:"workspace_id,omitempty"`
+	SessionID            string                                `json:"session_id,omitempty"`
 	Annotation           *apicontract.SessionAnnotationPayload `json:"annotation,omitempty"`
 	Clear                bool                                  `json:"clear,omitempty"`
 	ExpectKey            *string                               `json:"expect_key"                       typescript:"nullable"`
@@ -61,11 +63,15 @@ type SessionsAnnotatedListResult struct {
 
 type AnnotatedSessionSummary struct {
 	SessionSummary
-	Annotation apicontract.SessionAnnotationPayload `json:"annotation"`
-	Activity   string                               `json:"activity"`
-	Archived   bool                                 `json:"archived"`
-	Released   bool                                 `json:"released"`
-	Pending    SessionAnnotationPending             `json:"pending"`
+	Annotation         apicontract.SessionAnnotationPayload `json:"annotation"`
+	Activity           string                               `json:"activity"`
+	Archived           bool                                 `json:"archived"`
+	Released           bool                                 `json:"released"`
+	Pending            SessionAnnotationPending             `json:"pending"`
+	CreatedByExtension bool                                 `json:"created_by_extension,omitempty"`
+	ParentSessionID    string                               `json:"parent_session_id,omitempty"`
+	WorktreeID         string                               `json:"worktree_id,omitempty"`
+	LastProviderError  string                               `json:"last_provider_error,omitempty"`
 }
 
 type SessionAnnotationPending struct {

@@ -45,22 +45,26 @@ type AgentStoppedPayload struct {
 }
 
 type AnnotatedSessionSummary struct {
-	Turn       *ExtensionSessionTurn    `json:"turn,omitempty"`
-	StoppedBy  string                   `json:"stopped_by,omitempty"`
-	StopSeq    int64                    `json:"stop_seq"`
-	ID         string                   `json:"id"`
-	Name       string                   `json:"name,omitempty"`
-	Agent      string                   `json:"agent"`
-	Runtime    SessionRuntimePayload    `json:"runtime"`
-	Workspace  string                   `json:"workspace,omitempty"`
-	State      State                    `json:"state"`
-	ArchivedAt *time.Time               `json:"archived_at"`
-	CreatedAt  time.Time                `json:"created_at"`
-	Annotation SessionAnnotationPayload `json:"annotation"`
-	Activity   string                   `json:"activity"`
-	Archived   bool                     `json:"archived"`
-	Released   bool                     `json:"released"`
-	Pending    SessionAnnotationPending `json:"pending"`
+	Turn               *ExtensionSessionTurn    `json:"turn,omitempty"`
+	StoppedBy          string                   `json:"stopped_by,omitempty"`
+	StopSeq            int64                    `json:"stop_seq"`
+	ID                 string                   `json:"id"`
+	Name               string                   `json:"name,omitempty"`
+	Agent              string                   `json:"agent"`
+	Runtime            SessionRuntimePayload    `json:"runtime"`
+	Workspace          string                   `json:"workspace,omitempty"`
+	State              State                    `json:"state"`
+	ArchivedAt         *time.Time               `json:"archived_at"`
+	CreatedAt          time.Time                `json:"created_at"`
+	Annotation         SessionAnnotationPayload `json:"annotation"`
+	Activity           string                   `json:"activity"`
+	Archived           bool                     `json:"archived"`
+	Released           bool                     `json:"released"`
+	Pending            SessionAnnotationPending `json:"pending"`
+	CreatedByExtension bool                     `json:"created_by_extension,omitempty"`
+	ParentSessionID    string                   `json:"parent_session_id,omitempty"`
+	WorktreeID         string                   `json:"worktree_id,omitempty"`
+	LastProviderError  string                   `json:"last_provider_error,omitempty"`
 }
 
 type ArtifactRef struct {

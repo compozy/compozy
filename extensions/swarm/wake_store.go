@@ -21,6 +21,7 @@ type wake struct {
 	swarmID, target, sessionID    string
 	key, state, author, lastError string
 	refuseHumanStop               bool
+	operatorStopped               bool
 }
 
 type wakeSettlement struct {
@@ -57,13 +58,13 @@ func reserveWake(
 
 const wakeSelect = `SELECT o.id, o.swarm_id, o.target_name, COALESCE(m.session_id, ''),
 	o.idempotency_key, o.state, o.attempt, o.first_unread_seq, f.author_name, COALESCE(o.last_error, ''),
-	o.refuse_human_stop
+	o.refuse_human_stop, m.operator_stopped
 	FROM outbox o JOIN members m ON m.swarm_id = o.swarm_id AND m.name = o.target_name
 	JOIN messages f ON f.swarm_id = o.swarm_id AND f.seq = o.first_unread_seq`
 
 func (w *wake) scan(scanner interface{ Scan(...any) error }) error {
 	return scanner.Scan(&w.id, &w.swarmID, &w.target, &w.sessionID, &w.key, &w.state, &w.attempt,
-		&w.firstUnread, &w.author, &w.lastError, &w.refuseHumanStop)
+		&w.firstUnread, &w.author, &w.lastError, &w.refuseHumanStop, &w.operatorStopped)
 }
 
 func loadWake(ctx context.Context, db *swarmStore, id int64) (wake, error) {
@@ -109,6 +110,11 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 			return err
 		}
 		switch result.state {
+		case promptAdmitted:
+			if !w.refuseHumanStop && w.operatorStopped {
+				_, err = tx.ExecContext(ctx, "UPDATE members SET operator_stopped = 0 WHERE swarm_id = ? AND name = ?",
+					w.swarmID, w.target)
+			}
 		case wakeConsumed, wakeRefused, wakeLost, wakeCanceled:
 			_, err = tx.ExecContext(ctx,
 				"UPDATE members SET outstanding_wake_id = NULL WHERE swarm_id = ? AND outstanding_wake_id = ?",
@@ -152,6 +158,13 @@ func recoverWakeReservations(ctx context.Context, db *swarmStore) error {
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE outbox SET last_error = 'uncertain'
 			WHERE state = 'sending' AND reason IN ('mention','report')`)
+		if err != nil {
+			return err
+		}
+		// A restart already provides a natural batching point for lost reservations.
+		_, err = tx.ExecContext(ctx, `UPDATE swarms SET wake_notice_due_ms = 0
+			WHERE id IN (SELECT swarm_id FROM outbox WHERE state = 'lost' AND notice_batched = 0
+				AND reason IN ('mention','report'))`)
 		return err
 	})
 }
@@ -172,8 +185,8 @@ func wakeOutcomeReason(ctx context.Context, q rowQuery, id int64) (string, error
 
 func wakesToCheck(ctx context.Context, db *swarmStore, swarmID, sessionID string) (wakes []wake, err error) {
 	rows, err := db.QueryContext(ctx, wakeSelect+` WHERE o.swarm_id = ? AND (? = '' OR m.session_id = ?)
-		AND o.id = m.outstanding_wake_id
-		AND o.state IN ('admitted','sending')`, swarmID, sessionID, sessionID)
+		AND ((o.id = m.outstanding_wake_id AND o.state IN ('admitted','sending'))
+			OR (o.reason = 'first_prompt' AND o.state = 'admitted'))`, swarmID, sessionID, sessionID)
 	if err != nil {
 		return nil, err
 	}

@@ -54,7 +54,7 @@ func reserveAdd(ctx context.Context, tx *sql.Tx, sessionID string, input addInpu
 	return insertAdd(ctx, tx, a, input, epoch)
 }
 
-func findAdd(ctx context.Context, tx *sql.Tx, a actor, requestID string) (addIntent, error) {
+func findAdd(ctx context.Context, tx rowQuery, a actor, requestID string) (addIntent, error) {
 	intent := addIntent{actor: a}
 	var requestJSON, runtimeJSON, path, base string
 	err := tx.QueryRowContext(ctx, `SELECT name, state, add_step, request_json, epoch, COALESCE(session_id, ''),
@@ -165,8 +165,8 @@ func insertAdd(ctx context.Context, tx *sql.Tx, a actor, input addInput, epoch i
 		intent.branch = "swarm/" + a.swarmID[3:] + "/" + input.Name
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO members (swarm_id, name, kind, added_by, state, request_id,
-		request_json, epoch, group_name, assignment_title, workspace_mode, worktree_id, branch)
-		VALUES (?, ?, ?, ?, 'adding', ?, ?, ?, ?, ?, ?, ?, ?)`, a.swarmID, input.Name, kind, a.name,
+		request_json, epoch, group_name, assignment_title, workspace_mode, worktree_id, branch, add_started_ms)
+		VALUES (?, ?, ?, ?, 'adding', ?, ?, ?, ?, ?, ?, ?, ?, CAST(unixepoch('subsec') * 1000 AS INTEGER))`, a.swarmID, input.Name, kind, a.name,
 		input.RequestID, raw, epoch, input.Group, input.Assignment, input.Workspace, intent.worktreeID, intent.branch)
 	return intent, err
 }

@@ -1,0 +1,48 @@
+---
+id: ET-swarm
+area: ET
+title: Run and recover a swarm from the transcript and CLI
+persona: Ada
+journey: J-extension-kit-lifecycle
+expected: An operator starts a swarm with a restricted lead, lands a member branch, and keeps a readable feed after finish. Stops, extension disable and daemon restart preserve the documented swarm state.
+entry_points: /swarm in a session transcript, compozy tool invoke ext__swarm__status -o json, compozy extension disable and enable
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-web-extensions-manage
+---
+
+1. In a Git-backed workspace, create a session on an agent whose tool list
+   omits the Swarm tools. Send `/swarm Migrate the billing pages to the new
+   table`. Verify that the first lead turn can call start, plan and add.
+2. Add `invoices` and `receipts` with separate working copies. Record the
+   session IDs, branch names and brief numbers. Have `invoices` commit one
+   file. Have both members post progress and call done.
+3. Have `receipts` post a `blocked` message with `@invoices` before it reports
+   done. Inspect `blocked_on` with the status tool and check that there is no
+   new operator question.
+4. Verify the lead wakes to read the feed. Land the invoices branch in the
+   lead's checkout. Retire both members and finish via the lead, then inspect
+   status with the CLI. Expect `finished`, two finished assignments, zero
+   outstanding wakes, archived member sessions, and no kept working copies.
+   Verify the invoice file exists in the lead checkout and the invoices
+   working copy path is gone.
+5. Start another swarm. Stop its lead with normal session controls. Verify
+   the swarm pauses and holds a member mention. Prompt the lead and confirm
+   the swarm stays paused until an explicit resume. Archive the lead and
+   verify the swarm finishes and archives its remaining members.
+6. Start a new swarm and note its roster, latest message and read cursors.
+   Disable Swarm and verify that the member sessions remain available and
+   the command disappears. Re-enable the extension, verify the same swarm
+   and feed, and send a fresh mention. Repeat the preservation check after
+   a daemon restart.
+7. With the default stall interval lowered to one minute before creating a
+   new swarm, leave the lead and members standing by. Verify one lead notice
+   after one quiet interval, then verify `stalled: true` after another. Start a
+   member turn and verify the flag clears.
+
+S26 owns the integrated walk and evidence.

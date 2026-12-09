@@ -1,6 +1,6 @@
 {
     "capabilities": {
-        "provides": ["tool.provider"]
+        "provides": ["session.subscriber", "tool.provider"]
     },
     "extension": {
         "description": "Coordinate named member sessions around one objective.",
@@ -11,9 +11,11 @@
     "permissions": {
         "requires": [
             "assets/register",
+            "panels/badge",
             "sessions/annotate",
             "sessions/archive",
             "sessions/children/create",
+            "sessions/events",
             "sessions/inputs/cancel",
             "sessions/list",
             "sessions/prompt",

@@ -7,12 +7,40 @@ In a session you started, send `/swarm` followed by the objective. You can also 
 
 A member can use a separate working copy from the caller's current commit. The add result tells you how many uncommitted files were left in the caller's checkout. Use a shared checkout for read-only assignments or for workspaces without Git.
 
+## Follow the transcript
+
+For example, send `/swarm Migrate the billing pages to the new table`. A lead
+can plan an assignment group, brief the `invoices` and `receipts` members, and
+send each one to its own working copy. The transcript records the tool calls
+and their results, including each member's session ID, branch and brief number.
+
+Members post progress and report completion with their branch and summary.
+The lead opens the feed with `ext__swarm__read`, lands the changes, retires the
+members, and finishes the swarm. Refer to an earlier message with its number,
+such as `#7`. Use `@invoices` to wake that member with a new request. A
+`blocked` report with a mention records who the member is waiting on.
+
+An operator-authored `/swarm` command grants that session access to Swarm tools
+when the agent's own tool list omits them. Start in a session you created.
+A session with tool restrictions imposed by a parent keeps those restrictions.
+
 ## Inspect a swarm
 
 ```bash
 compozy tool invoke ext__swarm__list -o json
 compozy tool invoke ext__swarm__status --input '{"swarm_id":"<swarm-id>"}' -o json
 ```
+
+Read or post a numbered message from the same CLI:
+
+```bash
+compozy tool invoke ext__swarm__read --session <lead-id> --input '{"after":0,"limit":20}' -o json
+compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invoices use the v2 endpoint","request_id":"op-1"}' -o json
+```
+
+Status includes member activity, assignment counts, stalled state, outstanding
+and lost wakes, and kept working copies. A lost wake leaves its message in the
+feed. Send a new mention when the member should act on it.
 
 Use the workspace and profile where the swarm started. Select a lead or member with `--session` to read its swarm without entering the swarm ID.
 
@@ -48,6 +76,25 @@ limit, the swarm pauses with cause `spend_limit` and records a system message
 in the feed. Swarm checks usage every 30 seconds and when you change the spend
 limit. Running turns can finish. Raise the limit above current usage or set it
 to `null`, then resume.
+
+## Recover a swarm
+
+Stopping the lead session pauses the swarm and holds queued Swarm wakes.
+Prompting the lead again lets it work. Use `ext__swarm__resume` to reopen the
+swarm. Archiving or deleting the lead finishes the swarm and retires the
+members. A session archived outside Swarm stays retired in its swarm even
+if you later unarchive it.
+
+When CompozyOS restarts or Swarm is re-enabled, Swarm restores the roster,
+feed and read cursors. It recovers prompts the daemon already admitted and
+reports unsent reservations as lost to the lead. Disabling Swarm leaves its
+sessions and saved state available. Swarm wakes and notices resume after
+you enable the extension.
+
+When an open swarm stands by without queued wakes or operator questions for
+the configured stall interval, the lead receives one notice. If it remains
+quiet for another interval, status shows `stalled: true`. Participant work
+clears the flag.
 
 ## Set defaults
 

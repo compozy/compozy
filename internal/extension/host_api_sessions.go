@@ -230,17 +230,25 @@ func (h *HostAPIHandler) handleSessionsEvents(ctx context.Context, raw json.RawM
 	if strings.TrimSpace(params.SessionID) == "" {
 		return nil, invalidParamsRPCError(errors.New("session_id is required"))
 	}
-	if _, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID); err != nil {
+	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
+	if err != nil {
 		return nil, err
 	}
-
+	if params.Forward {
+		if err := requireHostAPIPromptProfile(ctx, info); err != nil {
+			return nil, err
+		}
+	}
 	events, err := h.sessions.Events(ctx, params.SessionID, store.EventQuery{
 		Type:          strings.TrimSpace(params.Type),
+		Types:         params.Types,
 		AgentName:     strings.TrimSpace(params.AgentName),
 		TurnID:        strings.TrimSpace(params.TurnID),
 		Since:         params.Since,
 		Limit:         params.Limit,
 		AfterSequence: params.Offset,
+		Forward:       params.Forward,
+		TopLevelOnly:  params.TopLevelOnly,
 	})
 	if err != nil {
 		return nil, err
@@ -249,6 +257,8 @@ func (h *HostAPIHandler) handleSessionsEvents(ctx context.Context, raw json.RawM
 	result := make([]hostAPISessionEvent, 0, len(events))
 	for _, event := range events {
 		result = append(result, hostAPISessionEvent{
+			Sequence:  event.Sequence,
+			TurnID:    event.TurnID,
 			Type:      event.Type,
 			Timestamp: event.Timestamp,
 			Data:      decodeJSONValue(event.Content),

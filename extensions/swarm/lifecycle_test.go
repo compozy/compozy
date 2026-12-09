@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -28,7 +29,10 @@ func TestLifecycle(t *testing.T) {
 
 func testSpendPause(t *testing.T) {
 	t.Parallel()
-	c, id, host := messageFixture(t, "api")
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"),
+		snapshot(id, "sess-api", roleMember, "api", "idle"))
 	ctx := t.Context()
 	var tokens int64 = 59
 	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
@@ -67,10 +71,7 @@ func testSpendPause(t *testing.T) {
 	requirePost(t, c, postInput{Text: "@api Continue", RequestID: "queued-before-limit"})
 
 	tokens++
-	p := &provider{stores: &stores{opened: map[string]*swarmStore{c.workspace: c.db}}}
-	if err := p.checkWorkspaceSpend(ctx, c.workspace, host); err != nil {
-		t.Fatal(err)
-	}
+	requireReconciliation(t, p, c, time.Now())
 	got, err := status(ctx, c, statusInput{})
 	if err != nil || got.State != statePaused || got.PauseCause != spendLimitCause ||
 		got.Usage.TotalTokens != 100 || !got.Usage.Complete || got.Counts.NeedsOperator != 1 ||

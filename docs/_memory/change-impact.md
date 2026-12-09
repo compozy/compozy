@@ -7441,3 +7441,10 @@ Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#220
   `sessions/index.mdx`, the CLI reference, `skills/compozy/references/native-tools.md` and
   `ET-web-session-continue` describe the behavior. This supersedes the 2026-12-05 entry's "source
   is never mutated" and "remote computers get no picker".
+
+## Swarm and extension session panels
+
+- **Native tools and CLI:** the bundled Swarm tools are available through the existing `tool invoke` surface. Status exposes reconciliation, wake counts, stall state and named blockers. The operator's `/swarm` admission grants the lead session Swarm tool access within the established policy.
+- **Extensibility and configuration:** Swarm consumes `session.subscriber` and the session Host API. The scoped `sessions/annotate` repair form uses an explicit workspace, session and expected key. `sessions/events` supports forward paging and includes durable sequence and turn IDs. No new hook or daemon configuration key is required. Swarm defaults live in its extension store.
+- **Workspace and profile isolation:** annotations, recovery reads and provider work are scoped to the workspace and active extension profile. An additive migration keeps turn spans and notice receipts alongside the existing roster, feed and outbox.
+- **Web, docs, skill and QA:** the generic session panel host provides the Swarm badge publication seam. The Swarm guide documents the transcript and CLI, and the official skill describes recovery and control. `ET-swarm` covers the headless and recovery journeys, with the integrated walk assigned to S26.

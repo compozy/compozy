@@ -130,7 +130,7 @@ func (m *Manager) deliverSessionChange(ctx context.Context, reader SessionChange
 
 func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) contract.SessionChangedNotification {
 	frame := contract.SessionChangedNotification{
-		SessionID: info.ID, Revision: revision, Activity: "idle", Turn: info.DeletedTurn,
+		SessionID: info.ID, WorkspaceID: info.WorkspaceID, Revision: revision, Activity: "idle", Turn: info.DeletedTurn,
 		Annotation: *apicontract.SessionAnnotationPayloadFromStore(info.Annotation),
 		Runtime:    hostAPISessionRuntimePayloadFromInfo(info),
 		StoppedBy:  info.StopActor, StopSeq: info.StopSeq, Archived: info.ArchivedAt != nil, Deleted: deleted,

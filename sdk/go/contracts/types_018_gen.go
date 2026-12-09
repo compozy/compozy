@@ -117,6 +117,7 @@ type SessionChangePending struct {
 
 type SessionChangedNotification struct {
 	SessionID         string                   `json:"session_id"`
+	WorkspaceID       string                   `json:"workspace_id,omitempty"`
 	Revision          int64                    `json:"revision"`
 	Annotation        SessionAnnotationPayload `json:"annotation"`
 	Runtime           SessionRuntimePayload    `json:"runtime"`

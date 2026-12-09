@@ -37,6 +37,7 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 	if err := loadMemberSummaries(ctx, tx, &r); err != nil {
 		return r, err
 	}
+	loadBlockedOn(r.Members)
 	err = tx.QueryRowContext(ctx, `SELECT
 		COUNT(*) FILTER (WHERE state IN ('pending', 'held', 'sending', 'admitted')),
 		COUNT(*) FILTER (WHERE state = 'held'), COUNT(*) FILTER (WHERE state = 'refused'),
@@ -69,7 +70,9 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 	rows, err := tx.QueryContext(ctx, `SELECT m.name, m.kind, m.state, m.group_name, COALESCE(m.session_id, ''),
 		m.assignment_title, m.assignment_state, COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
 		json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
-		COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, '')
+		COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
+		COALESCE((SELECT f.text FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
+			AND f.kind = 'blocked' AND f.seq > COALESCE(m.done_summary_seq, 0) ORDER BY f.seq DESC LIMIT 1), '')
 		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
 			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
 		WHERE m.swarm_id = ? ORDER BY m.kind <> 'lead', m.rowid`, r.SwarmID)
@@ -85,7 +88,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		var runtime string
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
 			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
-			&runtime, &worktree.worktreeID); err != nil {
+			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(runtime), &member.Runtime); err != nil {

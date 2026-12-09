@@ -27,6 +27,7 @@ type testHost struct {
 	onCreate                           func()
 	onPrompt                           func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error)
 	onPromptStatus                     func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error)
+	onList                             func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error)
 	onRequest                          func(sdk.HostAPIMethod, any, any) (bool, error)
 	sessionActivities                  map[string]string
 	failStatus, failCreate, failPrompt bool
@@ -39,15 +40,22 @@ var _ sessionHost = (*testHost)(nil)
 func (h *testHost) AnnotateSession(
 	_ context.Context, p contracts.SessionsAnnotateParams,
 ) (contracts.SessionsAnnotateResult, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.annotateErr != nil {
 		return contracts.SessionsAnnotateResult{}, h.annotateErr
 	}
-	current, exists := h.annotations[p.InvocationID]
+	id := firstNonempty(p.SessionID, p.InvocationID)
+	current, exists := h.annotations[id]
 	if (!exists && p.ExpectKey != nil) || (exists && (p.ExpectKey == nil || current.Key != *p.ExpectKey)) {
 		return contracts.SessionsAnnotateResult{}, hostFailure("annotation_conflict", "")
 	}
-	h.annotations[p.InvocationID] = *p.Annotation
-	return contracts.SessionsAnnotateResult{SessionID: p.InvocationID, Annotation: p.Annotation}, nil
+	if p.Clear {
+		delete(h.annotations, id)
+	} else {
+		h.annotations[id] = *p.Annotation
+	}
+	return contracts.SessionsAnnotateResult{SessionID: id, Annotation: p.Annotation}, nil
 }
 
 func (h *testHost) CreateChildSession(
@@ -119,6 +127,11 @@ func (h *testHost) SessionPromptStatus(
 func (h *testHost) ListAnnotatedSessions(
 	_ context.Context, p contracts.SessionsListParams,
 ) (contracts.SessionsAnnotatedListResult, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.onList != nil {
+		return h.onList(p)
+	}
 	var rows []contracts.AnnotatedSessionSummary
 	for id, annotation := range h.annotations {
 		if p.Annotation.Key == "" || annotation.Key == p.Annotation.Key {

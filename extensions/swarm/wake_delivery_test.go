@@ -164,8 +164,9 @@ func testWakeStartup(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	host.annotations["sess-api"] = contracts.SessionAnnotationPayload{Namespace: Name, Key: id, Kind: roleMember, Name: "api"}
 	for range 2 {
-		if err := p.recoverWorkspaceWakes(t.Context(), c.workspace, host); err != nil {
+		if err := p.reconcileWorkspace(t.Context(), c.workspace, host, time.Now(), nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -343,7 +344,7 @@ func testWakeReceipt(t *testing.T) {
 
 func testWakeLost(t *testing.T) {
 	t.Parallel()
-	c, _, host := messageFixture(t, "api")
+	c, id, host := messageFixture(t, "api")
 	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
 		if p.SessionID == "sess-api" {
 			return contracts.SessionPromptResult{}, errInterrupted
@@ -351,7 +352,7 @@ func testWakeLost(t *testing.T) {
 		return contracts.SessionPromptResult{Disposition: "started"}, nil
 	}
 	got := requirePost(t, c, postInput{Text: "@api Work", RequestID: "lost"})
-	if len(host.prompts) != 4 || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", wakeLost}}) ||
+	if len(host.prompts) != 3 || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", wakeLost}}) ||
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state='lost' AND attempt=3") != 1 {
 		t.Fatalf("lost result = %#v, prompts = %#v", got, host.prompts)
 	}
@@ -361,6 +362,13 @@ func testWakeLost(t *testing.T) {
 			t.Fatalf("changed identity on attempt %d: %#v", i, host.prompts[i])
 		}
 	}
+	if err := sendWakeNotice(t.Context(), c, id, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 4 || host.prompts[3].SessionID != "sess-lead" ||
+		!strings.Contains(host.prompts[3].Message, wakeLost) {
+		t.Fatalf("lost wake did not produce a lead notice: %+v", host.prompts)
+	}
 }
 
 func testWakeRefusal(t *testing.T) {
@@ -368,7 +376,7 @@ func testWakeRefusal(t *testing.T) {
 	for _, code := range []string{"message_hop_limit", "message_rate_limited"} {
 		t.Run("Should settle "+code+" without retry", func(t *testing.T) {
 			t.Parallel()
-			c, _, host := messageFixture(t, "api")
+			c, id, host := messageFixture(t, "api")
 			host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
 				if p.SessionID == "sess-api" {
 					return contracts.SessionPromptResult{}, hostFailure(code, "")
@@ -381,6 +389,12 @@ func testWakeRefusal(t *testing.T) {
 				if !slices.Equal(got.NotWoken, []wakeOutcome{{"api", code}}) {
 					t.Fatalf("refusal = %#v", got)
 				}
+			}
+			if len(host.prompts) != 1 {
+				t.Fatalf("refusal produced an extra prompt before the batch was due: %+v", host.prompts)
+			}
+			if err := sendWakeNotice(t.Context(), c, id, time.Now().Add(time.Minute)); err != nil {
+				t.Fatal(err)
 			}
 			result, err := status(t.Context(), c, statusInput{})
 			if err != nil || result.Wakes.Refused != 1 || result.Wakes.LastRefusal != code ||
@@ -432,16 +446,16 @@ func testWakeNoticeThrottle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(host.prompts) != 3 {
-		t.Fatalf("sent %d prompts within the interval, want two attempts and one notice", len(host.prompts))
+	if len(host.prompts) != 2 {
+		t.Fatalf("sent %d prompts before the batch was due, want two member attempts", len(host.prompts))
 	}
 	for range 2 {
 		if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(host.prompts) != 4 || host.prompts[3].SessionID != "sess-lead" ||
-		host.prompts[3].IdempotencyKey == host.prompts[1].IdempotencyKey {
+	if len(host.prompts) != 3 || host.prompts[2].SessionID != "sess-lead" ||
+		strings.Count(host.prompts[2].Message, "message_hop_limit") != 2 {
 		t.Fatalf("lead notice was lost or duplicated: %#v", host.prompts)
 	}
 }

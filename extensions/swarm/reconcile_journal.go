@@ -1,0 +1,206 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+func loadSwarmChecks(ctx context.Context, db *swarmStore) (checks []swarmCheck, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT id, lead_session_id, state, expected_annotation_key, created_at
+		FROM swarms WHERE state <> 'finished' ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var s swarmCheck
+		var created string
+		if err := rows.Scan(&s.id, &s.lead, &s.state, &s.expectedKey, &created); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		s.createdAt, err = time.Parse(time.RFC3339Nano, created)
+		if err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		checks = append(checks, s)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for i := range checks {
+		checks[i].members, err = loadMemberChecks(ctx, db, checks[i].id)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return checks, nil
+}
+
+func loadMemberChecks(ctx context.Context, db *swarmStore, id string) (members []memberCheck, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT m.name, m.kind, m.state, COALESCE(m.session_id, ''),
+		COALESCE(m.added_by, ''), COALESCE(p.session_id, ''), COALESCE(m.request_id, ''),
+		m.last_stop_seq, m.add_started_ms
+		FROM members m LEFT JOIN members p ON p.swarm_id = m.swarm_id AND p.name = m.added_by
+		WHERE m.swarm_id = ? ORDER BY m.rowid`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var m memberCheck
+		if err := rows.Scan(&m.name, &m.kind, &m.state, &m.sessionID, &m.addedBy, &m.parentSession,
+			&m.requestID, &m.stopSeq, &m.addStarted); err != nil {
+			return nil, err
+		}
+		members = append(members, m)
+	}
+	return members, rows.Err()
+}
+
+func (p *provider) recoverStart(
+	ctx context.Context, c call, s swarmCheck, row contracts.AnnotatedSessionSummary, now time.Time,
+) error {
+	lock := p.intentLock("start\x00" + c.workspace + "\x00" + s.lead)
+	if !lock.TryLock() {
+		return nil
+	}
+	defer lock.Unlock()
+	var current string
+	err := c.db.QueryRowContext(ctx, "SELECT state FROM swarms WHERE id = ?", s.id).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && current != stateStarting) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if row.ID == "" || row.Annotation.Key != s.id || row.Annotation.Kind != roleLead {
+		if now.Sub(s.createdAt) >= addTimeout {
+			_, err := c.db.ExecContext(ctx, "DELETE FROM swarms WHERE id = ? AND state = 'starting'", s.id)
+			return err
+		}
+		if row.Archived {
+			return nil
+		}
+		_, err = c.host.AnnotateSession(ctx, contracts.SessionsAnnotateParams{
+			WorkspaceID: c.workspace, SessionID: s.lead, ExpectKey: s.expectedKey,
+			Annotation: &contracts.SessionAnnotationPayload{Namespace: Name, Key: s.id, Kind: roleLead, Name: roleLead},
+		})
+		if isMissingWakeSession(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return c.db.write(ctx, func(tx *sql.Tx) error {
+		return openSwarm(ctx, tx, s.id, s.lead)
+	})
+}
+
+func (p *provider) recoverAdd(
+	ctx context.Context, c call, s swarmCheck, m memberCheck, row contracts.AnnotatedSessionSummary, now time.Time,
+) error {
+	lock := p.intentLock("add\x00" + c.workspace + "\x00" + m.parentSession + "\x00" + m.requestID)
+	if !lock.TryLock() {
+		return nil
+	}
+	defer lock.Unlock()
+	intent, err := findAdd(ctx, c.db, actor{swarmID: s.id, name: m.addedBy}, m.requestID)
+	if err != nil || intent.state != stateAdding {
+		return err
+	}
+	if row.ID == "" || (intent.SessionID != "" && row.ID != intent.SessionID) ||
+		row.ParentSessionID != m.parentSession || row.WorktreeID != intent.worktreeID {
+		if now.UnixMilli()-m.addStarted < addTimeout.Milliseconds() {
+			return nil
+		}
+		return failRecoveredAdd(ctx, c.db, &intent)
+	}
+	return recoverCreatedChild(ctx, c, &intent, row)
+}
+
+func recoverCreatedChild(ctx context.Context, c call, m *addIntent, row contracts.AnnotatedSessionSummary) error {
+	if m.SessionID == "" {
+		m.SessionID = row.ID
+		if err := adoptChildCheckout(ctx, c, m); err != nil {
+			return err
+		}
+		if err := recordChild(ctx, c.db, m); err != nil {
+			return err
+		}
+	}
+	// Only replay the durable admission receipt. An invocation-origin prompt
+	// cannot be resent from background repair.
+	if m.BriefSeq != 0 && !row.Archived {
+		admitted, err := recoverFirstPrompt(ctx, c, m)
+		if err != nil {
+			return err
+		}
+		if admitted {
+			return activateRecoveredChild(ctx, c, m)
+		}
+	}
+	return abandonRecoveredChild(ctx, c, m)
+}
+
+func activateRecoveredChild(ctx context.Context, c call, m *addIntent) error {
+	err := c.db.write(ctx, func(tx *sql.Tx) error {
+		if err := checkAddFence(ctx, tx, m); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE members SET state = 'live', add_step = ?
+			WHERE swarm_id = ? AND name = ?`, addStepLive, m.actor.swarmID, m.Name)
+		return err
+	})
+	if domainError(err) == codeSwarmState {
+		return abandonRecoveredChild(ctx, c, m)
+	}
+	return err
+}
+
+func adoptChildCheckout(ctx context.Context, c call, m *addIntent) error {
+	if m.worktreeID == "" {
+		return nil
+	}
+	var checkout contracts.WorktreesGetResult
+	if err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesGet, contracts.WorktreesGetParams{
+		WorkspaceID: c.workspace, WorktreeID: m.worktreeID,
+	}, &checkout); err != nil {
+		return err
+	}
+	m.Worktree = &contracts.SessionChildWorktreeInfo{
+		ID: checkout.ID, Path: checkout.Path, Branch: checkout.Branch, BaseCommit: checkout.BaseCommit,
+	}
+	return nil
+}
+
+func abandonRecoveredChild(ctx context.Context, c call, m *addIntent) error {
+	member, err := readLifecycleMember(ctx, c.db, m.actor.swarmID, m.Name)
+	if err != nil {
+		return err
+	}
+	if _, err := retireMember(ctx, c, m.actor.swarmID, member, ""); err != nil {
+		return err
+	}
+	return failRecoveredAdd(ctx, c.db, m)
+}
+
+func failRecoveredAdd(ctx context.Context, db *swarmStore, m *addIntent) error {
+	return db.write(ctx, func(tx *sql.Tx) error {
+		id := m.actor.swarmID
+		if err := cancelMemberWakes(ctx, tx, id, m.Name); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE members SET state = 'add_failed', last_provider_error = 'add_interrupted'
+			WHERE swarm_id = ? AND name = ?`, id, m.Name)
+		if err != nil {
+			return err
+		}
+		return reportProviderError(ctx, tx, id, fmt.Sprintf("Could not finish adding %s after recovery.", m.Name))
+	})
+}

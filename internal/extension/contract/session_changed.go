@@ -8,6 +8,7 @@ import (
 // SessionChangedNotification is the latest committed snapshot for an annotated session.
 type SessionChangedNotification struct {
 	SessionID         string                               `json:"session_id"`
+	WorkspaceID       string                               `json:"workspace_id,omitempty"`
 	Revision          int64                                `json:"revision"`
 	Annotation        apicontract.SessionAnnotationPayload `json:"annotation"`
 	Runtime           apicontract.SessionRuntimePayload    `json:"runtime"`
