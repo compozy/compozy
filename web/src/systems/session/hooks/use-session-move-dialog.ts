@@ -1,5 +1,7 @@
-import { useEffect, useEffectEvent, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createStoreLogic } from "@xstate/store";
+import { useSelector, useStore } from "@xstate/store-react";
 
 import { toast } from "@compozy/ui";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -76,6 +78,37 @@ const EMPTY_DRAFT: DialogDraft = {
   writers: null,
   review: null,
 };
+
+const sessionMoveDialogLogic = createStoreLogic({
+  context: (): DialogDraft => ({ ...EMPTY_DRAFT }),
+  on: {
+    targetPicked: (context, event: { computerId: string }) => ({
+      ...context,
+      choice: event.computerId,
+    }),
+    messageChanged: (context, event: { message: string }) => ({
+      ...context,
+      message: event.message,
+    }),
+    moveStarted: (context, event: { moveId: string }) => ({
+      ...context,
+      moveId: event.moveId,
+      notice: null,
+    }),
+    startWritersChanged: (context, event: { writers: readonly ComputerMoveWriterPayload[] }) => ({
+      ...context,
+      writers: event.writers,
+      notice: "changed",
+    }),
+    writersConfirmed: context => ({ ...context, review: null, notice: null }),
+    reviewWritersChanged: (context, event: { review: ComputerMoveWritersPayload }) => ({
+      ...context,
+      review: event.review,
+      notice: "changed-again",
+    }),
+    retried: ({ choice, message }) => ({ ...EMPTY_DRAFT, choice, message }),
+  },
+});
 
 /** The source move this dialog follows: an open hop on this session that has not settled. */
 function openSourceMoveId(source: SessionPayload): string | null {
@@ -201,7 +234,7 @@ function useMoveArrival(
 function moveDialogActions({
   input,
   draft,
-  setDraft,
+  store,
   moveId,
   preflight,
   canStart,
@@ -211,7 +244,7 @@ function moveDialogActions({
 }: {
   input: UseSessionMoveDialogInput;
   draft: DialogDraft;
-  setDraft: Dispatch<SetStateAction<DialogDraft>>;
+  store: ReturnType<typeof sessionMoveDialogLogic.createStore>;
   moveId: string | null;
   /** The preflight on screen. `refetch` rereads every read that feeds it. */
   preflight: { data: SessionMovePreflightResponse | undefined; refetch: () => unknown };
@@ -229,7 +262,7 @@ function moveDialogActions({
       writers.length > 0 ||
       (error instanceof SessionMoveApiError && error.code === "move_writers_changed")
     ) {
-      setDraft(previous => ({ ...previous, writers, notice: "changed" }));
+      store.trigger.startWritersChanged({ writers });
       return;
     }
     if (error instanceof SessionMoveApiError && error.code === "release_preview_stale") {
@@ -255,8 +288,7 @@ function moveDialogActions({
         idempotency_key: `web-${createClientId()}`,
       },
       {
-        onSuccess: started =>
-          setDraft(previous => ({ ...previous, moveId: started.move_id, notice: null })),
+        onSuccess: started => store.trigger.moveStarted({ moveId: started.move_id }),
         onError: startFailed,
       }
     );
@@ -269,16 +301,14 @@ function moveDialogActions({
         body: sessionMoveWritersConfirmation(review),
       },
       {
-        onSuccess: () => setDraft(previous => ({ ...previous, review: null, notice: null })),
+        onSuccess: () => store.trigger.writersConfirmed(),
         onError: error => {
           const writers = sessionMoveChangedWriters(error);
           if (writers.length === 0) return;
           const revision = sessionMoveChangedRevision(error) ?? review.revision + 1;
-          setDraft(previous => ({
-            ...previous,
+          store.trigger.reviewWritersChanged({
             review: { revision, current: [...writers], confirmed: review.confirmed },
-            notice: "changed-again",
-          }));
+          });
         },
       }
     );
@@ -301,10 +331,7 @@ function moveDialogActions({
         toast.error(error instanceof Error ? error.message : "Couldn't cancel the move."),
     });
   };
-  const retry = () =>
-    setDraft(previous => ({ ...EMPTY_DRAFT, choice: previous.choice, message: previous.message }));
-
-  return { submit, confirmWriters, cancelMove, retry };
+  return { submit, confirmWriters, cancelMove, retry: () => store.trigger.retried() };
 }
 
 function startErrorView(startError: unknown) {
@@ -350,7 +377,8 @@ function moveDialogFeedback(
 export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   const { source, sourceComputer } = input;
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<DialogDraft>(EMPTY_DRAFT);
+  const store = useStore(sessionMoveDialogLogic);
+  const draft = useSelector(store, snapshot => snapshot.context);
   const computers = useSessionMoveComputers();
   const preflight = useQuery(sessionMovePreflightOptions(sourceComputer, source.id));
   const moveId = draft.moveId ?? openSourceMoveId(source);
@@ -384,7 +412,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   const actions = moveDialogActions({
     input,
     draft,
-    setDraft,
+    store,
     moveId,
     preflight: {
       data: response,
@@ -402,7 +430,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     source: computers.computer(sourceComputer, response?.source_name),
     targets: view.rows,
     selectedId: view.selectedId,
-    select: (computerId: string) => setDraft(previous => ({ ...previous, choice: computerId })),
+    select: (computerId: string) => store.trigger.targetPicked({ computerId }),
     /** `canSubmit` also waits for the chosen profile's read and a release preview reread. */
     model: { ...view.model, canSubmit: view.model.canSubmit && canStart },
     /** The chosen profile's preflight reads: the target row shows as loading. */
@@ -413,7 +441,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     writers: view.writerRows,
     writersNotice: draft.notice,
     message: draft.message,
-    setMessage: (message: string) => setDraft(previous => ({ ...previous, message })),
+    setMessage: (message: string) => store.trigger.messageChanged({ message }),
     ...actions,
   };
 }
