@@ -1,0 +1,122 @@
+{
+  "version": 3,
+  "key": "transcript-components-00-vocabulary",
+  "sequence": 2,
+  "review": {
+    "status": "in_review",
+    "updatedAt": null
+  },
+  "events": [],
+  "comments": [
+    {
+      "id": "transcript-components-00-vocabulary-1",
+      "slug": "transcript-components-00-vocabulary",
+      "status": "open",
+      "createdAt": "2026-12-09T16:09:38.892Z",
+      "updatedAt": "2026-12-09T16:09:38.892Z",
+      "resolvedAt": null,
+      "context": {
+        "commit": "5d89bcacbced9543b64c386c8225c68f2b8fafdc",
+        "state": "chrome-and-states",
+        "theme": "dark",
+        "role": null,
+        "viewport": {
+          "width": 1804,
+          "height": 794
+        }
+      },
+      "target": {
+        "kind": "element",
+        "selector": "body > div:nth-of-type(1) > div > div",
+        "testId": null,
+        "tag": "div",
+        "text": "TranscriptBlock v1 · catalog Chrome, live & lifecycle Live indicator (Decision D2: LiveBadge), action feedback states, …",
+        "source": "src/drafts/transcript-components-00-vocabulary/index.proto.tsx:61:7",
+        "sourceChain": [
+          "src/drafts/transcript-components-00-vocabulary/index.proto.tsx:61:7",
+          "src/drafts/transcript-components-00-vocabulary/index.proto.tsx:60:5",
+          "src/drafts/transcript-components-00-vocabulary/index.proto.tsx:181:5",
+          "src/drafts/transcript-components-00-vocabulary/index.proto.tsx:255:14"
+        ],
+        "rect": {
+          "x": 232,
+          "y": 32,
+          "width": 1340,
+          "height": 2046.875
+        },
+        "rectNormalized": {
+          "x": 0.1286031042128603,
+          "y": 0.04030226700251889,
+          "width": 0.7427937915742794,
+          "height": 2.5779282115869018
+        },
+        "offset": null
+      },
+      "thread": [
+        {
+          "id": "84a44963-8451-451b-aa7d-ea45ec9090ad",
+          "at": "2026-12-09T16:09:38.901Z",
+          "editedAt": null,
+          "body": "de forma geral senti falta de icones, uma melhor diagramação, menos densidade, melhorar a hierarquia das coisas...",
+          "author": "reviewer",
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "id": "transcript-components-00-vocabulary-2",
+      "slug": "transcript-components-00-vocabulary",
+      "status": "open",
+      "createdAt": "2026-12-09T16:09:49.432Z",
+      "updatedAt": "2026-12-09T16:09:49.432Z",
+      "resolvedAt": null,
+      "context": {
+        "commit": "5d89bcacbced9543b64c386c8225c68f2b8fafdc",
+        "state": "real-cards",
+        "theme": "dark",
+        "role": null,
+        "viewport": {
+          "width": 1804,
+          "height": 794
+        }
+      },
+      "target": {
+        "kind": "element",
+        "selector": "body > div:nth-of-type(1) > div > div",
+        "testId": null,
+        "tag": "div",
+        "text": "TranscriptBlock v1 · catalog Reference fixture cards The four realistic cross-screen fixture cards rendered through Com…",
+        "source": "src/drafts/transcript-components-00-vocabulary/index.proto.tsx:61:7",
+        "sourceChain": [
+          "src/drafts/transcript-components-00-vocabulary/index.proto.tsx:61:7",
+          "src/drafts/transcript-components-00-vocabulary/index.proto.tsx:60:5",
+          "src/drafts/transcript-components-00-vocabulary/index.proto.tsx:137:5",
+          "src/drafts/transcript-components-00-vocabulary/index.proto.tsx:253:14"
+        ],
+        "rect": {
+          "x": 232,
+          "y": 32,
+          "width": 1340,
+          "height": 1473.875
+        },
+        "rectNormalized": {
+          "x": 0.1286031042128603,
+          "y": 0.04030226700251889,
+          "width": 0.7427937915742794,
+          "height": 1.8562657430730478
+        },
+        "offset": null
+      },
+      "thread": [
+        {
+          "id": "8cd64288-9ec1-4852-9b09-592370f40198",
+          "at": "2026-12-09T16:09:49.442Z",
+          "editedAt": null,
+          "body": "de forma geral senti falta de icones, uma melhor diagramação, menos densidade, melhorar a hierarquia das coisas...",
+          "author": "reviewer",
+          "attachments": []
+        }
+      ]
+    }
+  ]
+}
