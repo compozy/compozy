@@ -56,7 +56,7 @@
         "oxfmt": "0.82.0",
         "oxlint": "1.97.0",
         "oxlint-plugin-react-doctor": "0.9.18",
-        "react-doctor": "0.9.23",
+        "react-doctor": "0.9.18",
         "shadcn": "4.24.1",
         "tailwindcss": "4.3.5",
         "tsrs": "7.1.0-rc.2",

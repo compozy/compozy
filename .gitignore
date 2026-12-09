@@ -63,9 +63,6 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 
-# Fumadocs
-.source/
-
 # Velite
 .velite/
 

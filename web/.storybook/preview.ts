@@ -16,6 +16,7 @@ import type { UnhandledFrameHandle } from "msw";
 import { HttpNetworkFrame } from "msw/experimental";
 import { setupWorker } from "msw/browser";
 import { configure as configureStorybookTestingLibrary } from "storybook/test";
+import { INITIAL_VIEWPORTS, MINIMAL_VIEWPORTS } from "storybook/viewport";
 
 import "../src/styles.css";
 import { routeTree } from "@/routeTree.gen";
@@ -368,6 +369,9 @@ const preview: Preview = {
     },
     msw: {
       handlers: storybookSystemHandlerGroups,
+    },
+    viewport: {
+      options: { ...MINIMAL_VIEWPORTS, ...INITIAL_VIEWPORTS },
     },
   },
 };

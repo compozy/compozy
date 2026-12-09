@@ -1301,6 +1301,8 @@ describe("SessionsBoard selection", () => {
     await user.click(screen.getByTestId("sessions-board-column-select-working"));
     expect(selectedCount()).toHaveTextContent("2 selected");
 
+    // jsdom 31 lacks the layout needed for pointer-driven menus. The Move item was missing
+    // after the pointer click, so open both menus with the keyboard.
     const more = within(screen.getByRole("toolbar", { name: "Selected sessions" })).getByRole(
       "button",
       { name: "More actions" }
