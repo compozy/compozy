@@ -5,6 +5,7 @@ import { ActionBlock, MenuBlock } from "./action-blocks";
 import { AttentionBlock } from "./attention-block";
 import { ComposerBlock } from "./composer-block";
 import { EmptyBlock, MetricGridBlock, ProgressBlock } from "./data-blocks";
+import { FeedBlock } from "./feed-block";
 import { FormBlock } from "./form-block";
 import { HeaderBlock } from "./header-block";
 import { ListBlock } from "./list-block";
@@ -15,7 +16,7 @@ export type PanelBlockRenderer = ComponentType<{ block: PanelBlock }>;
 
 /**
  * The one block registry of the panel host (ADR-006). A type that is not here renders its
- * `fallback` or the unsupported placeholder. Later slices add `feed`, `timeline`, `graph`,
+ * `fallback` or the unsupported placeholder. Later slices add `timeline`, `graph`,
  * `media_strip` and `compare` here. The host advertises exactly these keys
  * on open, so a program can send fallbacks for the rest.
  */
@@ -35,6 +36,7 @@ export const PANEL_BLOCK_RENDERERS: Readonly<Record<string, PanelBlockRenderer>>
   composer: ComposerBlock,
   list: ListBlock,
   attention: AttentionBlock,
+  feed: FeedBlock,
 };
 
 export const SUPPORTED_PANEL_BLOCKS: readonly string[] = Object.keys(PANEL_BLOCK_RENDERERS);

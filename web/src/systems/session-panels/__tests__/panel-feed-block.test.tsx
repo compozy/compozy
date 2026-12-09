@@ -1,0 +1,228 @@
+// Suite: feed block (US-021, US-029 AC-3, UT-046)
+// Invariant: the feed draws the program's window oldest to newest; the unread divider sits before
+// the first item at or after `unread_from`; a `prepend` keeps the rows in view where they were; a
+// citation scrolls to its item and marks it, or asks the program for the range that holds it; new
+// items never move a reader who scrolled up, and "Go to newest" appears; filter and search are
+// program events.
+// Boundary IN: FeedBlock through the registry, its view hook, the collection apply of the tree.
+// Boundary OUT: transport (panel session suite), VirtualList internals (its own suite).
+
+import { UIProvider } from "@compozy/ui";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  PanelBlockHostContext,
+  type PanelBlockHost,
+} from "../components/blocks/panel-block-context";
+import { PanelBlockList } from "../components/blocks/panel-block-view";
+import { FEED_SEARCH_DEBOUNCE_MS, feedEstimateSize, feedRows } from "../lib/panel-feed";
+import { applyPanelCollection } from "../lib/panel-tree";
+import { feedItems, messagesFeed } from "../mocks/panel-fixtures";
+import { createPanelActionStore } from "../stores/panel-action-store";
+import type { PanelBlock, PanelTree } from "../types";
+
+// Rows measure at their estimate, so measuring moves nothing and only the code under test scrolls.
+const ROW_PX = 72;
+const VIEWPORT_PX = 300;
+const scrollTops = new WeakMap<Element, number>();
+const restorers: Array<() => void> = [];
+
+function patch(target: object, key: string, descriptor: PropertyDescriptor) {
+  const original = Object.getOwnPropertyDescriptor(target, key);
+  Object.defineProperty(target, key, { configurable: true, ...descriptor });
+  restorers.push(() => {
+    if (original) Object.defineProperty(target, key, original);
+    else delete (target as Record<string, unknown>)[key];
+  });
+}
+
+const isViewport = (element: Element) => element.getAttribute("data-slot") === "virtual-list";
+
+/** jsdom has no layout: the viewport gets a height and a writable scroll position. */
+function installLayout() {
+  const size = function (this: HTMLElement) {
+    if (isViewport(this)) return VIEWPORT_PX;
+    return this.hasAttribute("data-index") ? ROW_PX : 0;
+  };
+  patch(HTMLElement.prototype, "offsetHeight", { get: size });
+  patch(HTMLElement.prototype, "offsetWidth", { get: size });
+  patch(Element.prototype, "clientHeight", {
+    get(this: Element) {
+      return isViewport(this) ? VIEWPORT_PX : 0;
+    },
+  });
+  patch(Element.prototype, "scrollHeight", {
+    get(this: Element) {
+      if (!isViewport(this)) return 0;
+      const content = this.querySelector<HTMLElement>(":scope > div[style]");
+      return Number.parseFloat(content?.style.height ?? "0") || 0;
+    },
+  });
+  patch(Element.prototype, "scrollTop", {
+    get(this: Element) {
+      return scrollTops.get(this) ?? 0;
+    },
+    set(this: Element, value: number) {
+      scrollTops.set(this, value);
+    },
+  });
+  patch(Element.prototype, "scrollTo", {
+    value(this: Element, options?: ScrollToOptions) {
+      if (typeof options?.top === "number") scrollTops.set(this, options.top);
+    },
+  });
+}
+
+function blockHost(sendEvent: PanelBlockHost["sendEvent"]): PanelBlockHost {
+  return {
+    extensionName: "swarm",
+    actions: createPanelActionStore(),
+    runAction: vi.fn(async () => true),
+    renderBlocks: blocks => <PanelBlockList blocks={blocks} />,
+    headerCondensed: false,
+    sendEvent,
+  };
+}
+
+function renderFeed(block: PanelBlock) {
+  const sendEvent = vi.fn();
+  const host = blockHost(sendEvent);
+  const view = (next: PanelBlock) => (
+    <UIProvider>
+      <PanelBlockHostContext value={host}>
+        <PanelBlockList blocks={[next]} />
+      </PanelBlockHostContext>
+    </UIProvider>
+  );
+  const result = render(view(block));
+  return {
+    sendEvent,
+    rerender: (next: PanelBlock) => act(() => result.rerender(view(next))),
+    viewport: () => screen.getByTestId("panel-feed-viewport"),
+  };
+}
+
+function prepended(block: PanelBlock, from: number, to: number): PanelBlock {
+  const tree: PanelTree = { protocol_version: 1, blocks: [block] };
+  const next = applyPanelCollection(tree, {
+    block: block.id ?? "",
+    from: "r1",
+    op: "prepend",
+    first_seq: from,
+    items: feedItems(from, to),
+  });
+  const feed = next.blocks?.[0];
+  if (!feed) throw new Error("no feed");
+  return feed;
+}
+
+describe("feed block [UT-046]", () => {
+  beforeEach(installLayout);
+  afterEach(() => {
+    for (const restore of restorers.splice(0).reverse()) restore();
+    vi.useRealTimers();
+  });
+
+  it("Should place the unread divider before the first item at or after unread_from", () => {
+    renderFeed(messagesFeed(feedItems(1, 9), { unread_from: 6 }));
+
+    const divider = screen.getByTestId("panel-feed-unread-divider");
+    expect(divider).toHaveTextContent("3 unread");
+    const row = divider.closest('[data-slot="virtual-list-row"]');
+    expect(row?.querySelector('[data-slot="panel-feed-item"]')).toHaveAttribute(
+      "data-feed-number",
+      "6"
+    );
+  });
+
+  it("Should keep the rows in view in place when the program prepends a range", () => {
+    const block = messagesFeed(feedItems(10, 30));
+    const feed = renderFeed(block);
+    const viewport = feed.viewport();
+    viewport.scrollTop = 120;
+    // A user gesture ends the opening phase, after which prepends are anchored.
+    fireEvent.wheel(viewport);
+
+    const next = prepended(block, 7, 10);
+    feed.rerender(next);
+
+    const added = feedRows(next.items ?? [], null, Date.now())
+      .slice(0, 3)
+      .reduce((total, row) => total + feedEstimateSize(row), 0);
+    expect(viewport.scrollTop).toBe(120 + added);
+    expect(next.window).toMatchObject({ first: 7 });
+  });
+
+  it("Should scroll to a cited item in the window and mark it", () => {
+    const feed = renderFeed(messagesFeed(feedItems(1, 41)));
+    const viewport = feed.viewport();
+    const before = viewport.scrollTop;
+    expect(before).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Go to #28" }));
+    fireEvent.scroll(viewport);
+
+    expect(viewport.scrollTop).toBeLessThan(before);
+    expect(screen.getByTestId("panel-feed-marked")).toHaveTextContent("#28");
+    expect(viewport.querySelector('[data-feed-number="28"]')).toHaveAttribute(
+      "data-marked",
+      "true"
+    );
+    expect(feed.sendEvent).not.toHaveBeenCalledWith("range", expect.anything());
+  });
+
+  it("Should ask the program for the range that holds a cited item outside the window", () => {
+    const feed = renderFeed(messagesFeed(feedItems(10, 20)));
+
+    fireEvent.click(within(feed.viewport()).getByRole("button", { name: "Go to #8" }));
+
+    expect(feed.sendEvent).toHaveBeenCalledWith("range", [
+      { block: "messages", first: 1, last: 9 },
+    ]);
+    expect(screen.getByTestId("panel-feed-loading-earlier")).toBeInTheDocument();
+  });
+
+  it("Should keep a scrolled-up reader in place and offer Go to newest when items arrive", () => {
+    const feed = renderFeed(messagesFeed(feedItems(1, 21)));
+    const viewport = feed.viewport();
+    expect(screen.queryByTestId("panel-feed-go-newest")).toBeNull();
+
+    fireEvent.wheel(viewport);
+    viewport.scrollTop = 0;
+    fireEvent.scroll(viewport);
+    feed.rerender(messagesFeed(feedItems(1, 24)));
+
+    expect(viewport.scrollTop).toBe(0);
+    expect(screen.getByTestId("panel-feed-go-newest")).toHaveTextContent("3 new · Go to newest");
+
+    fireEvent.click(screen.getByTestId("panel-feed-go-newest"));
+
+    expect(viewport.scrollTop).toBeGreaterThan(0);
+    expect(screen.queryByTestId("panel-feed-go-newest")).toBeNull();
+    expect(feed.sendEvent).toHaveBeenCalledWith("focus", [{ block: "messages", read_through: 23 }]);
+  });
+
+  it("Should send filter and search as program events and show the program's match count", () => {
+    vi.useFakeTimers();
+    const feed = renderFeed(messagesFeed(feedItems(1, 6)));
+
+    fireEvent.click(screen.getByTestId("panel-feed-filter-api"));
+    expect(feed.sendEvent).toHaveBeenCalledWith("filter", [
+      { block: "messages", filters: ["api"] },
+    ]);
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search" }), {
+      target: { value: "ledger" },
+    });
+    expect(feed.sendEvent).not.toHaveBeenCalledWith("search", expect.anything());
+    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    expect(feed.sendEvent).toHaveBeenCalledWith("search", [{ block: "messages", query: "ledger" }]);
+
+    feed.rerender(
+      messagesFeed([], { window: { first: 0, last: 0, total: 0, has_earlier: false } })
+    );
+    expect(screen.getByTestId("panel-feed-match-count")).toHaveTextContent("0 matches");
+    expect(screen.getByTestId("panel-feed-no-match")).toHaveTextContent("Nothing matches");
+  });
+});

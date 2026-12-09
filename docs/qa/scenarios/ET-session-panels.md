@@ -93,5 +93,14 @@ form and a block type that the host does not draw.
    question in the session transcript and verify it leaves the panel. Answer
    the approval in the panel and verify it leaves. When an answer fails, verify
    the item stays with the cause and its controls stay live for a retry.
+10. Open a tab with a `feed` of more than 300 items and `unread_from`. Verify
+    the list opens at the unread divider and only a window of rows mounts.
+    Select **Load earlier** and verify the `range` event and that the rows in
+    view stay in place. Select a citation to an item before the window and
+    verify the list jumps to it and marks it. Scroll up, publish new items and
+    verify the list stays in place and **Go to newest** shows the count. Select
+    a filter chip and type a search. Verify the `filter` and `search` events,
+    the match count and "Nothing matches" with no result. Verify a 32 KiB item
+    clamps and expands.
 
 The integrated Swarm journey runs with S26.

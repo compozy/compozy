@@ -58,6 +58,11 @@ advertises only the block types it draws, so send a `fallback` for any other
 type. The open panel, width and tab are per session and shared by every window.
 Use `open_once` on a badge to open the panel by itself one time per session.
 
+A web `feed` sends `range` `{block, first, last}`, `filter` `{block, filters}`,
+`search` `{block, query}` and `focus` `{block, read_through}` events. Answer a
+range with `Prepend` or `ReplaceRange`. Answer a filter or a search with the
+matching items and set `window.total` to the match count.
+
 To author a panel, register its program with Go `Extension.SessionPanel` and
 the `sdk/go/panel` builders, or TypeScript `extension.sessionPanel` and
 `panelBlocks`. The React extension SDK exposes the same TypeScript builders.

@@ -59,9 +59,18 @@ describe("panel block registry [UT-044]", () => {
 
   it("Should advertise only the block types it draws", () => {
     expect(SUPPORTED_PANEL_BLOCKS).toEqual(
-      expect.arrayContaining(["header", "tabs", "form", "composer", "empty", "list", "attention"])
+      expect.arrayContaining([
+        "header",
+        "tabs",
+        "form",
+        "composer",
+        "empty",
+        "list",
+        "attention",
+        "feed",
+      ])
     );
-    for (const later of ["feed", "timeline", "graph", "media_strip", "compare"]) {
+    for (const later of ["timeline", "graph", "media_strip", "compare"]) {
       expect(SUPPORTED_PANEL_BLOCKS).not.toContain(later);
     }
   });

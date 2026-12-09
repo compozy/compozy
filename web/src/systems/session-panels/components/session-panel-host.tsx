@@ -4,7 +4,7 @@ import { use, useEffect, useEffectEvent } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
-import type { PanelScope } from "../adapters/session-panels-api";
+import { panelAssetURL, type PanelScope } from "../adapters/session-panels-api";
 import { usePanelActions } from "../hooks/use-panel-actions";
 import { usePanelConnection } from "../hooks/use-panel-connection";
 import { panelSignalTone } from "../lib/panel-format";
@@ -108,6 +108,8 @@ export function SessionPanelHost({
     renderBlocks: (blocks: readonly PanelBlock[] | undefined) => <PanelBlockList blocks={blocks} />,
     headerCondensed: tabs.length > 0 && currentTab !== undefined && currentTab.id !== tabs[0]?.id,
     onOpenSession: links.onOpenSession,
+    sendEvent: connection.sendEvent,
+    assetUrl: asset => panelAssetURL(scope, descriptor.extension, asset),
   };
 
   const frame = {
@@ -142,7 +144,7 @@ export function SessionPanelHost({
   const crashed = state.phase === "crashed";
   const header = tree.header ? <PanelBlockView block={tree.header} /> : null;
   const body = (
-    <div className="flex min-w-0 flex-col gap-3 px-4 py-3" data-revision={revision}>
+    <div className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3" data-revision={revision}>
       {currentTab ? <PanelBlockList blocks={currentTab.blocks} /> : null}
       <PanelBlockList blocks={tree.blocks} />
     </div>

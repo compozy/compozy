@@ -5,6 +5,7 @@ import type {
   PanelAction,
   PanelBlock,
   PanelDescriptor,
+  PanelItem,
   PanelTree,
   PanelViewCollection,
   PanelViewFrame,
@@ -34,7 +35,11 @@ export const PUBLISH_ACTION: PanelAction = {
   tool: "ext__release_checks__publish",
   input: { channel: "stable" },
   tone: "danger",
-  confirm: { title: "Publish v1.4.0?", body: "Every user gets this release.", action_label: "Publish" },
+  confirm: {
+    title: "Publish v1.4.0?",
+    body: "Every user gets this release.",
+    action_label: "Publish",
+  },
 };
 
 export const ACTIVITY_FEED: PanelBlock = {
@@ -46,6 +51,46 @@ export const ACTIVITY_FEED: PanelBlock = {
     { id: "i11", number: 11, text: "Build finished" },
   ],
 };
+
+const FEED_AUTHORS = ["api", "web", "lead"] as const;
+
+/**
+ * Feed items numbered `from` to `to - 1`, oldest first. Each item cites the item two numbers
+ * earlier, so a citation can point inside or outside a window.
+ */
+export function feedItems(from: number, to: number): PanelItem[] {
+  return Array.from({ length: Math.max(0, to - from) }, (_, offset) => {
+    const number = from + offset;
+    return {
+      key: `m${number}`,
+      number,
+      author: FEED_AUTHORS[number % FEED_AUTHORS.length],
+      kind: number % 7 === 0 ? "done" : "message",
+      spans: [
+        { type: "text", text: `Entry ${number} ` },
+        { type: "cite", ref: String(number - 2) },
+      ],
+    };
+  });
+}
+
+/** A Messages feed over `items` with member filters and search, as the swarm panel sends it. */
+export function messagesFeed(items: PanelItem[], overrides: Partial<PanelBlock> = {}): PanelBlock {
+  const first = items[0]?.number ?? 0;
+  const last = items.at(-1)?.number ?? 0;
+  return {
+    type: "feed",
+    id: "messages",
+    window: { first, last, total: last, has_earlier: first > 1 },
+    items,
+    filters: [
+      { id: "api", label: "api" },
+      { id: "done", label: "Done" },
+    ],
+    search: true,
+    ...overrides,
+  };
+}
 
 export const SUITE_LIST: PanelBlock = {
   type: "list",

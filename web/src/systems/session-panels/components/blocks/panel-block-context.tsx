@@ -24,6 +24,10 @@ export interface PanelBlockHost {
   /** The header block reads condensed off the panel's first tab (`_uiux.md` S2). */
   headerCondensed: boolean;
   onOpenSession?: (sessionId: string) => void;
+  /** Sends a program event (`range`, `filter`, `search`, `focus`) under the drawn revision. */
+  sendEvent?: (handler: string, args?: readonly unknown[]) => void;
+  /** The same-origin URL of an extension asset id, such as a capture in a feed item. */
+  assetUrl?: (asset: string) => string;
 }
 
 export const PanelBlockHostContext = createContext<PanelBlockHost | null>(null);

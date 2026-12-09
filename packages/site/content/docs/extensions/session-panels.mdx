@@ -222,6 +222,27 @@ The host draws the confirmation for an action with `confirm`. An action runs one
 denied tool shows the action as unavailable with the reason. After `action_stale`, the panel loads
 the current tree and the action shows "This changed. Try again."
 
+### Feed events
+
+The web host draws a `feed` as a virtual list, oldest item first. It opens at the item of
+`unread_from` with an unread divider above it, or at the newest item. Long bodies clamp with **Show
+more**. New items do not move the list when the operator scrolled up; **Go to newest** shows
+instead. Each window keeps its own filter, search, scroll and marked item. The host sends these
+events with one argument object. `block` is the feed block ID:
+
+| Event    | Argument                         | When                                                         |
+| -------- | -------------------------------- | ------------------------------------------------------------ |
+| `range`  | `{block, first, last}`           | **Load earlier**, or a citation to an item before the window |
+| `filter` | `{block, filters: [id]}`         | The operator selects a filter chip. An empty list clears it  |
+| `search` | `{block, query}`                 | 250 ms after the last keystroke. An empty query clears it    |
+| `focus`  | `{block, read_through: number}`  | **Mark read** or **Go to newest**                            |
+
+Range bounds are inclusive item numbers. Answer `range` with `Prepend` or `ReplaceRange`. Answer
+`filter` and `search` with the matching items and set `window.total` to the number of matches. The
+host shows that number beside the search field. A `cite` span with a numeric `ref` jumps to that
+item and marks it. When the item is not in the window, the host clears the filter and search and
+asks for the range.
+
 ## Icon tokens
 
 Use a lowercase Lucide token. The registry includes `activity`, `arrow-down`, `arrow-left`,

@@ -27,11 +27,27 @@ function spanKey(span: PanelSpan, index: number): string {
   return `${span.type ?? "text"}-${index}`;
 }
 
+/** The item number a `cite` span points at (`ref` "12" or "#12"), or null. */
+export function panelCiteNumber(span: PanelSpan): number | null {
+  const raw = (span.ref ?? span.text ?? "").trim().replace(/^#/, "");
+  if (!/^\d+$/.test(raw)) return null;
+  return Number(raw);
+}
+
+export interface PanelSpanRunProps {
+  spans: readonly PanelSpan[];
+  className?: string;
+  /** A feed jumps to the cited item; without it a citation reads as a chip. */
+  onCite?: (number: number) => void;
+  /** A feed filters by the mentioned name; without it a mention reads as text. */
+  onMention?: (name: string) => void;
+}
+
 /**
  * A run of v1 spans: `text`, `mention`, `cite`, `session`, `code` and same-origin `link`. Ids
  * read in mono; a link to any other origin never navigates.
  */
-export function PanelSpanRun({ spans, className }: { spans: readonly PanelSpan[]; className?: string }) {
+export function PanelSpanRun({ spans, className, onCite, onMention }: PanelSpanRunProps) {
   const { onOpenSession } = usePanelBlockHost();
   return (
     <span
@@ -41,18 +57,46 @@ export function PanelSpanRun({ spans, className }: { spans: readonly PanelSpan[]
         const key = spanKey(span, index);
         const text = span.text ?? span.name ?? span.id ?? "";
         switch (span.type) {
-          case "mention":
-            return (
+          case "mention": {
+            const name = (span.name ?? text).replace(/^@/, "");
+            return onMention ? (
+              <button
+                className="rounded-xxs font-medium text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
+                key={key}
+                onClick={() => onMention(name)}
+                type="button"
+              >
+                @{name}
+              </button>
+            ) : (
               <span className="font-medium text-fg-strong" key={key}>
-                @{(span.name ?? text).replace(/^@/, "")}
+                @{name}
               </span>
             );
-          case "cite":
-            return (
+          }
+          case "cite": {
+            const label = text.startsWith("#") ? text : `#${span.ref ?? text}`;
+            const cited = panelCiteNumber(span);
+            return onCite && cited !== null ? (
+              <button
+                aria-label={`Go to ${label}`}
+                className={cn(
+                  CHIP,
+                  "font-mono text-mono-id text-fg-strong outline-none transition-colors duration-fast ease-out hover:bg-selected focus-visible:shadow-focus-ring"
+                )}
+                data-cite={cited}
+                key={key}
+                onClick={() => onCite(cited)}
+                type="button"
+              >
+                {label}
+              </button>
+            ) : (
               <span className={cn(CHIP, "font-mono text-mono-id text-fg-strong")} key={key}>
-                {text.startsWith("#") ? text : `#${span.ref ?? text}`}
+                {label}
               </span>
             );
+          }
           case "session": {
             const sessionId = span.id ?? span.ref ?? "";
             return (

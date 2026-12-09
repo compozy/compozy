@@ -20,7 +20,12 @@ export class SessionPanelApiError extends Error {
   readonly code: string;
   readonly details: Record<string, unknown>;
 
-  constructor(message: string, status: number, code: string, details: Record<string, unknown> = {}) {
+  constructor(
+    message: string,
+    status: number,
+    code: string,
+    details: Record<string, unknown> = {}
+  ) {
     super(message);
     this.name = "SessionPanelApiError";
     this.status = status;
@@ -48,7 +53,12 @@ export function sessionPanelError(
   const code = typeof error?.code === "string" && error.code !== "" ? error.code : `http_${status}`;
   const message =
     typeof error?.message === "string" && error.message !== "" ? error.message : fallback;
-  return new SessionPanelApiError(message, status, code, isRecord(error?.details) ? error.details : {});
+  return new SessionPanelApiError(
+    message,
+    status,
+    code,
+    isRecord(error?.details) ? error.details : {}
+  );
 }
 
 export interface PanelScope {
@@ -140,7 +150,10 @@ export async function sendPanelViewEvent(
   const { error, response } = await apiClient.POST(
     "/api/cmd-palette/view-sessions/{session}/events",
     {
-      params: { path: { session: viewSession }, header: { [CLIENT_TOKEN_HEADER]: attachmentToken } },
+      params: {
+        path: { session: viewSession },
+        header: { [CLIENT_TOKEN_HEADER]: attachmentToken },
+      },
       body: event,
       signal,
     }
@@ -166,6 +179,13 @@ export async function closePanelViewSession(
 /** The SSE stream of one panel view session (the existing view-session stream route). */
 export function panelViewStreamURL(viewSession: string, streamToken: string): string {
   return `/api/cmd-palette/view-sessions/${encodeURIComponent(viewSession)}/stream?token=${encodeURIComponent(streamToken)}`;
+}
+
+/** The image route of a registered extension asset in the panel's workspace (`_dx.md` HTTP). */
+export function panelAssetURL(scope: PanelScope, extension: string, asset: string): string {
+  const workspace = encodeURIComponent(sessionWorkspacePath(scope.workspaceId));
+  const path = `/api/workspaces/${workspace}/extensions/${encodeURIComponent(extension)}/assets/${encodeURIComponent(asset)}`;
+  return scope.profile ? `${path}?profile=${encodeURIComponent(scope.profile)}` : path;
 }
 
 /** The SSE event name that carries a view frame. */
