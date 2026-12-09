@@ -142,6 +142,33 @@ fix: drop stale session sockets on daemon restart
 docs: document workspace scoping for native tools
 ```
 
+### Credit trailers
+
+Commit trailers credit people who help without writing code. The GitHub contributors list and the README image count only commit authors. A trailer keeps the credit in Git history.
+
+| Trailer           | Use it for                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `Reported-by:`    | The person who reported the bug or problem that the commit fixes. Use it also for a reproduction or diagnosis that the fix used. |
+| `Suggested-by:`   | The person who proposed the idea, design or approach that the commit implements.                                                 |
+| `Co-authored-by:` | A person or agent who wrote part of the change.                                                                                  |
+
+- Write one person on each line, as `Name <email>`. If you do not know the email, use the GitHub noreply address `<id>+<login>@users.noreply.github.com`. `gh api users/<login> --jq .id` shows the ID.
+- Put the trailers in the last paragraph of the commit message, after an empty line, with `Co-authored-by:`.
+- Add the trailers to the commit that contains the fix or the feature.
+- Do not add a trailer for the commit author.
+
+```
+fix: drop stale session sockets on daemon restart
+
+Reported-by: Ana Silva <ana@example.com>
+Suggested-by: Bruno Lima <bruno@example.com>
+Co-authored-by: Carla Souza <carla@example.com>
+```
+
+Pull requests merge as one squash commit. That squash commit must keep every credit trailer. The default squash message of this repository includes the message of each branch commit, so the trailers stay. If you edit the squash message or squash commits locally, copy every trailer into the final message.
+
+No release tool reads these trailers. To find the credits, search the history: `git log -i --grep='^Reported-by:'`.
+
 ## Pull requests
 
 - Keep each pull request focused on one change.
