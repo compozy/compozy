@@ -39,10 +39,7 @@ export interface EarlierConversationProps {
   defaultExpanded?: boolean;
 }
 
-function TurnRows({
-  turns,
-  attachments,
-}: Pick<EarlierConversationProps, "turns" | "attachments">) {
+function TurnRows({ turns, attachments }: Pick<EarlierConversationProps, "turns" | "attachments">) {
   return turns.map(turn =>
     turn.role === "user" ? (
       <div className="flex flex-col" key={turn.id}>

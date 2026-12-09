@@ -117,7 +117,9 @@ export function RemoteSessionRow({
 
       <span className={SESSION_ROW_END_SLOT_FRAME}>
         {end ?? (
-          <span className="font-mono text-micro text-subtle tabular-nums">{entry.updatedLabel}</span>
+          <span className="font-mono text-micro text-subtle tabular-nums">
+            {entry.updatedLabel}
+          </span>
         )}
       </span>
 

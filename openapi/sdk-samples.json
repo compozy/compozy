@@ -1648,7 +1648,7 @@
         },
         "getProviderModelStatus": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.getProviderModelStatus();",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetProviderModelStatus(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetProviderModelStatus(ctx, client.GetProviderModelStatusParams{})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "providers",
             "app_access": "denied"
@@ -2621,7 +2621,7 @@
         },
         "listProviders": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.listProviders();",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListProviders(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListProviders(ctx, client.ListProvidersParams{})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "providers",
             "app_access": "denied"
@@ -3489,7 +3489,7 @@
         },
         "refreshProviderModels": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.providers.refreshProviderModels({ body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RefreshProviderModels(ctx, client.ProviderModelRefreshRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RefreshProviderModels(ctx, client.RefreshProviderModelsParams{}, client.ProviderModelRefreshRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "providers",
             "app_access": "denied"

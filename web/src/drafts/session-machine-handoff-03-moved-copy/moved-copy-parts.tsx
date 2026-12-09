@@ -12,7 +12,10 @@ import {
   type SessionForkCodeSource,
 } from "@/systems/session/components/session-fork-dialog-view";
 import type { SessionOriginView } from "@/systems/session/lib/session-origin";
-import { MOVE_FORK_BRANCH, MOVE_SESSION_TITLE } from "@/systems/session/mocks/session-move-fixtures";
+import {
+  MOVE_FORK_BRANCH,
+  MOVE_SESSION_TITLE,
+} from "@/systems/session/mocks/session-move-fixtures";
 
 import { AgentTurn, UserTurn } from "../always-on-agents-shared/transcript";
 import { HandoffToolRow, SOURCE_TURNS_SETTLED } from "../session-machine-handoff-shared";

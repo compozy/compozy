@@ -108,7 +108,8 @@ export function SessionMoveTargetPicker({
     );
   }, [unavailable, normalizedQuery]);
 
-  const showUnavailable = unavailableOpen || (normalizedQuery.length > 0 && filteredUnavailable.length > 0);
+  const showUnavailable =
+    unavailableOpen || (normalizedQuery.length > 0 && filteredUnavailable.length > 0);
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
@@ -120,7 +121,9 @@ export function SessionMoveTargetPicker({
       <CommandSelectTrigger
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={selected ? `Destination computer: ${selected.name}` : "Choose destination computer"}
+        aria-label={
+          selected ? `Destination computer: ${selected.name}` : "Choose destination computer"
+        }
         className={cn("h-input min-w-0 flex-1 bg-canvas px-3", className)}
         data-testid="session-move-target-picker"
         disabled={disabled}
@@ -173,9 +176,7 @@ export function SessionMoveTargetPicker({
 
           {eligible.length > 0 ? (
             <CommandSelectGroup
-              heading={
-                eligible.length > 1 ? `Available (${eligible.length})` : "Available"
-              }
+              heading={eligible.length > 1 ? `Available (${eligible.length})` : "Available"}
             >
               {eligible.map(target => {
                 const isSelected = target.computerId === selectedId;

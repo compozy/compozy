@@ -167,3 +167,35 @@ func TestWindowsBatchLaunchCommandSystemRoot(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateWindowsBatchArgs(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		args []string
+		want error
+	}{
+		{
+			"Should reject a later cmd metacharacter after an odd quote count",
+			[]string{`a"b`, `plain`, `caret^`},
+			ErrUnsafeWindowsBatchArgs,
+		},
+		{"Should allow a later cmd metacharacter after an even quote count", []string{`"alpha"`, `caret^`}, nil},
+		{
+			"Should allow a later cmd metacharacter after quote parity returns to even",
+			[]string{`a"b`, `c"d`, `caret^`},
+			nil,
+		},
+		{"Should allow a quote and metacharacter in the same argument", []string{`a"b^c`, `plain`}, nil},
+		{"Should allow an odd quote count before ordinary arguments", []string{`a"b`, `plain`, `two words`}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := validateWindowsBatchArgs(tc.args); err != tc.want {
+				t.Fatalf("validateWindowsBatchArgs(%q) = %v, want %v", tc.args, err, tc.want)
+			}
+		})
+	}
+}

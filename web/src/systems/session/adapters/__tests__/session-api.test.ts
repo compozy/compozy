@@ -644,6 +644,31 @@ describe("session runtime selection", () => {
     });
   });
 
+  it.each([
+    { profile: undefined, suffix: "" },
+    { profile: "studio", suffix: "?profile=studio" },
+  ])("routes an empty workspace id to @user with profile $profile", async ({ profile, suffix }) => {
+    mockJsonResponse({ session: mockSession });
+
+    await setSessionRuntime(
+      "",
+      "sess-user-001",
+      { expected_revision: 0, runtime: { provider: "claude", model: "claude-sonnet-5-5" } },
+      undefined,
+      undefined,
+      profile
+    );
+
+    await expectFetchRequest({
+      body: {
+        expected_revision: 0,
+        runtime: { provider: "claude", model: "claude-sonnet-5-5" },
+      },
+      method: "PUT",
+      path: `/api/workspaces/%40user/sessions/sess-user-001/runtime${suffix}`,
+    });
+  });
+
   it("clears the selection with an explicit revision fence", async () => {
     mockJsonResponse({ session: mockSession });
 

@@ -195,9 +195,7 @@ function RemoteSessionActions({
         />
       )}
       <SessionPanelToggle onToggle={onToggleRail} open={railOpen} panel="sidebar" />
-      {!compact && (
-        <SessionPanelToggle onToggle={() => undefined} open={false} panel="inspector" />
-      )}
+      {!compact && <SessionPanelToggle onToggle={() => undefined} open={false} panel="inspector" />}
     </>
   );
 }

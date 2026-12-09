@@ -114,16 +114,14 @@ export function SessionMoveTargetList({
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const step = event.key === "ArrowDown" ? 1 : -1;
-    const next = filteredEligible[(index + step + filteredEligible.length) % filteredEligible.length];
+    const next =
+      filteredEligible[(index + step + filteredEligible.length) % filteredEligible.length];
     if (next) onSelect(next.computerId);
   };
 
   return (
     <div
-      className={cn(
-        "overflow-hidden rounded-md border border-line-soft bg-canvas/50",
-        className
-      )}
+      className={cn("overflow-hidden rounded-md border border-line-soft bg-canvas/50", className)}
       data-testid="session-move-target-list"
     >
       {showSearch ? (

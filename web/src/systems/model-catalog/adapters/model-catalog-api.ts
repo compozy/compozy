@@ -64,7 +64,7 @@ export async function listAllModels(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<AllModelsListResponse> {
-  const query = buildAllModelsQuery(input);
+  const query = { ...buildAllModelsQuery(input), profile: input.profile };
   const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/model-catalog/models",
     {
@@ -90,6 +90,7 @@ export async function refreshAllModels(
   const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/model-catalog/models/refresh",
     {
+      params: { query: { profile: input.profile } },
       body,
       signal,
     }
@@ -106,11 +107,13 @@ export async function refreshAllModels(
 
 export async function getModelSourceStatus(
   signal?: AbortSignal,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  profile?: string
 ): Promise<ProviderModelStatusResponse> {
   const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/model-catalog/sources/status",
     {
+      params: { query: { profile } },
       signal,
     }
   );

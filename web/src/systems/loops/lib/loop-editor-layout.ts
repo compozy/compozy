@@ -6,6 +6,9 @@ import type { LoopAnnotation } from "../types";
 export const EDITOR_NODE_WIDTH = 188;
 export const EDITOR_NODE_HEIGHT = 96;
 
+// Percentage equivalent of the previous React Flow default (0.1 in legacy units).
+export const LOOP_EDITOR_FIT_VIEW_OPTIONS = { padding: "4.5%" } as const;
+
 export const EDITOR_ROUTE_ROW_HEIGHT = 22;
 
 export function editorNodeHeight(node: EditorNode): number {

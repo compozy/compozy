@@ -37,7 +37,12 @@ export function HandoffPalette({
 }) {
   const [open, setOpen] = useState(true);
   return (
-    <CommandDialog className="sm:max-w-160" onOpenChange={setOpen} open={open} title="Command palette">
+    <CommandDialog
+      className="sm:max-w-160"
+      onOpenChange={setOpen}
+      open={open}
+      title="Command palette"
+    >
       <Command className={paletteInputRailClass} shouldFilter={false}>
         <div className={paletteHeadClass}>
           <CommandInput

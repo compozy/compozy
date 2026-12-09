@@ -42,9 +42,7 @@ export function HandoffToolRow({ tool }: { tool: HandoffTool }) {
           </>
         ) : undefined
       }
-      statLabel={
-        hasStat ? `${tool.additions} additions, ${tool.deletions} deletions` : undefined
-      }
+      statLabel={hasStat ? `${tool.additions} additions, ${tool.deletions} deletions` : undefined}
       status={tool.status}
       toolName={tool.verb}
     />
@@ -161,11 +159,7 @@ export function HandoffTranscript({
         {head}
         {turns.map(turn => (
           <Fragment key={turn.id}>
-            {turn.role === "user" ? (
-              <UserTurn>{turn.text}</UserTurn>
-            ) : (
-              <AgentBlock turn={turn} />
-            )}
+            {turn.role === "user" ? <UserTurn>{turn.text}</UserTurn> : <AgentBlock turn={turn} />}
             {rowsAfter?.[turn.id]}
           </Fragment>
         ))}
