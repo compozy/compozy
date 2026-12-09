@@ -33,13 +33,12 @@ type Checker interface {
 type Gate struct {
 	draining atomic.Pointer[string]
 	booting  atomic.Bool
+	inFlight atomic.Int64
 	load     atomic.Pointer[LoadMonitor]
 	signIn   atomic.Pointer[func() error]
 }
 
 type bootOwnerKey struct{}
-
-var operatorDrain = new("")
 
 // BeginBoot permits only composition-root recovery until FinishBoot publishes readiness.
 // The capability is an in-process context value and cannot be supplied by clients.
@@ -62,9 +61,31 @@ func (g *Gate) DrainFor(owner string) bool {
 		return false
 	}
 	if owner == "" {
-		return g.draining.Swap(operatorDrain) == nil
+		return g.draining.Swap(new("")) == nil
 	}
 	return g.draining.CompareAndSwap(nil, new(owner))
+}
+
+// DrainGeneration identifies one closed admission interval.
+type DrainGeneration struct{ marker *string }
+
+// DrainGeneration returns the current admission closure identity.
+func (g *Gate) DrainGeneration() DrainGeneration {
+	return DrainGeneration{marker: g.draining.Load()}
+}
+
+// Track counts work from before its admission check through its durable or runtime handoff.
+func Track(checker Checker) func() {
+	if gate, ok := checker.(*Gate); ok && gate != nil {
+		gate.inFlight.Add(1)
+		return func() { gate.inFlight.Add(-1) }
+	}
+	return func() {}
+}
+
+// HasInFlight reports whether work is still preparing or settling under this gate.
+func (g *Gate) HasInFlight() bool {
+	return g.inFlight.Load() != 0
 }
 
 // Undrain opens the gate and reports whether this call changed the state.
@@ -172,4 +193,15 @@ func (g *Gate) CheckRuntime(ctx context.Context) error {
 		return ErrStarting
 	}
 	return nil
+}
+
+// CheckRuntime admits already accepted work through the gate's lifecycle checks.
+func CheckRuntime(ctx context.Context, checker Checker) error {
+	if gate, ok := checker.(*Gate); ok {
+		return gate.CheckRuntime(ctx)
+	}
+	if checker != nil {
+		return checker.Check(ctx)
+	}
+	return ctx.Err()
 }

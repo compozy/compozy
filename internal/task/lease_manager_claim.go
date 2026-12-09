@@ -1,6 +1,10 @@
 package task
 
-import "context"
+import (
+	"context"
+
+	"github.com/compozy/compozy/internal/admission"
+)
 
 // ClaimNextRun atomically claims the next eligible run for one session and returns the raw claim token once.
 func (m *Service) ClaimNextRun(
@@ -8,6 +12,7 @@ func (m *Service) ClaimNextRun(
 	criteria ClaimCriteria,
 	actor ActorContext,
 ) (*ClaimResult, error) {
+	defer admission.Track(m.workAdmission)()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return nil, err
 	}

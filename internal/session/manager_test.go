@@ -545,7 +545,7 @@ func TestManagerWorkAdmission(t *testing.T) {
 		})
 		h := newHarness(t, WithWorkAdmissionChecker(checker))
 		sess := createSession(t, h)
-		waitCtx, cancelWait := context.WithTimeout(t.Context(), time.Second)
+		waitCtx, cancelWait := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancelWait()
 		done := make(chan error, 1)
 		go func() {
@@ -558,8 +558,9 @@ func TestManagerWorkAdmission(t *testing.T) {
 			t.Fatal("prompt never reached admission")
 		}
 		gate.Drain()
-		if got := h.manager.ActivePromptExecutionCount(); got != 1 || h.manager.IsPrompting(sess.ID) {
-			t.Fatalf("active executions = %d, want one reservation before session setup", got)
+		if got, err := h.manager.ActiveSessionExecutionCount(t.Context()); err != nil || got != 1 ||
+			h.manager.IsPrompting(sess.ID) {
+			t.Fatalf("active executions = %d, %v, want one reservation before session setup", got, err)
 		}
 		close(finish)
 		select {
@@ -570,8 +571,8 @@ func TestManagerWorkAdmission(t *testing.T) {
 		case <-waitCtx.Done():
 			t.Fatal("prompt did not return")
 		}
-		if got := h.manager.ActivePromptExecutionCount(); got != 0 {
-			t.Fatalf("active executions after failed prompt = %d, want zero", got)
+		if got, err := h.manager.ActiveSessionExecutionCount(t.Context()); err != nil || got != 0 {
+			t.Fatalf("active executions after failed prompt = %d, %v, want zero", got, err)
 		}
 	})
 

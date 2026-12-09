@@ -10,6 +10,31 @@ import (
 func TestDaemonDrainStatusRequiresClosedAdmissionAndSettledWork(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should wait for admitted work before it is visible in the execution stores", func(t *testing.T) {
+		t.Parallel()
+
+		d := &Daemon{}
+		finish := admission.Track(&d.admission)
+		defer func() { finish() }()
+		if err := d.admission.Check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Drain(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		pending, err := d.DrainStatus(t.Context())
+		if err != nil || !pending.AdmissionClosed || pending.SafeToStop ||
+			pending.ActiveSessionExecutions != 0 || pending.ActiveTaskClaims != 0 {
+			t.Fatalf("drain with work in admission = %#v, %v, want closed and unsafe", pending, err)
+		}
+		finish()
+		finish = func() {}
+		settled, err := d.DrainStatus(t.Context())
+		if err != nil || !settled.SafeToStop {
+			t.Fatalf("drain after admitted work settles = %#v, %v, want safe to stop", settled, err)
+		}
+	})
+
 	t.Run("Should keep boot unsafe and retain an update drain through readiness", func(t *testing.T) {
 		t.Parallel()
 

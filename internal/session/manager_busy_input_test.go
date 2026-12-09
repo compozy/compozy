@@ -112,7 +112,12 @@ func TestManagerBusyInputQueue(t *testing.T) {
 
 		database := openManagerInputQueueStore(t)
 		gate := &admission.Gate{}
-		h := newHarness(t, WithSessionInputQueueStore(database), WithWorkAdmissionChecker(gate))
+		claimed := make(chan struct{}, 1)
+		resumeClaim := make(chan struct{})
+		releaseClaim := sync.OnceFunc(func() { close(resumeClaim) })
+		defer releaseClaim()
+		queueStore := &drainQueueClaimStore{GlobalDB: database, claimed: claimed, resume: resumeClaim}
+		h := newHarness(t, WithSessionInputQueueStore(queueStore), WithWorkAdmissionChecker(gate))
 		registerManagerInputQueueWorkspace(t, database, h)
 		sess := createSession(t, h)
 		registerManagerInputQueueSession(t, database, h, sess)
@@ -130,12 +135,26 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		if err != nil || stored.Status != store.SessionInputQueueStatusQueued {
 			t.Fatalf("entry while draining = %#v, %v, want queued", stored, err)
 		}
-		if active := h.manager.ActivePromptExecutionCount(); active != 0 {
-			t.Fatalf("active executions while the queue is paused = %d, want zero", active)
+		if active, err := h.manager.ActiveSessionExecutionCount(t.Context()); err != nil || active != 0 {
+			t.Fatalf("active executions while the queue is paused = %d, %v, want zero", active, err)
 		}
 
 		gate.Undrain()
+		gate.SetSignInCheck(func() error { return errors.New("sign-in required for new work") })
 		h.manager.ResumeQueuedInputDispatch()
+		waitCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		select {
+		case <-claimed:
+		case <-waitCtx.Done():
+			t.Fatal("resumed dispatch did not claim the queued prompt")
+		}
+		gate.Drain()
+		if active, err := h.manager.ActiveSessionExecutionCount(t.Context()); err != nil || active != 1 ||
+			h.manager.IsPrompting(sess.ID) {
+			t.Fatalf("executions after the claim = %d, %v, want one before prompt setup", active, err)
+		}
+		releaseClaim()
 		waitForCondition(t, "dispatch of the preserved queue entry", func() bool {
 			return len(managerPromptCalls(h)) == 1
 		})
@@ -4055,6 +4074,27 @@ func (s *steerResolveFailureStore) ResolveSessionSteer(
 }
 
 // queuePeekDisagreementStore substitutes a ghost for its first disagreements eligible peeks.
+type drainQueueClaimStore struct {
+	*globaldb.GlobalDB
+	claimed chan<- struct{}
+	resume  <-chan struct{}
+}
+
+func (s *drainQueueClaimStore) ClaimSelectedSessionInput(
+	ctx context.Context, sessionID string, inputID string, now time.Time,
+) (store.SessionInputQueueEntry, bool, error) {
+	entry, claimed, err := s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now)
+	if err == nil && claimed {
+		s.claimed <- struct{}{}
+		select {
+		case <-s.resume:
+		case <-ctx.Done():
+			return store.SessionInputQueueEntry{}, false, ctx.Err()
+		}
+	}
+	return entry, claimed, err
+}
+
 type queuePeekDisagreementStore struct {
 	*globaldb.GlobalDB
 	disagreements int32

@@ -23,6 +23,11 @@ func WithDispatcherSignInWait(wait func(context.Context) error) DispatcherOption
 	return func(d *Dispatcher) { d.waitForSignIn = wait }
 }
 
+// WithDispatcherWorkAdmission injects the daemon's drain gate.
+func WithDispatcherWorkAdmission(checker admission.Checker) DispatcherOption {
+	return func(d *Dispatcher) { d.workAdmission = checker }
+}
+
 const runAttributionRecorded = "recorded"
 
 func (d *Dispatcher) checkLocalExecution() error {
@@ -52,6 +57,14 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 		)
 	}
 	defer d.release()
+	if d.workAdmission != nil {
+		if err := d.workAdmission.Check(ctx); err != nil {
+			if req.Kind == DispatchKindSchedule {
+				return req.ReservedRun, errors.Join(errScheduledAdmissionDeferred, err)
+			}
+			return req.ReservedRun, err
+		}
+	}
 
 	scheduledRun, err := d.reserveRun(ctx, req, attempt)
 	if err != nil {

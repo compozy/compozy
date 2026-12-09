@@ -13,8 +13,8 @@ type activeClaimCounter interface {
 	CountActiveTaskRunClaims(context.Context) (int, error)
 }
 
-type sessionPromptExecutionCounter interface {
-	ActivePromptExecutionCount() int
+type sessionExecutionCounter interface {
+	ActiveSessionExecutionCount(context.Context) (int, error)
 }
 
 func resumeQueuedInputDispatch(sessions SessionManager) {
@@ -98,7 +98,9 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 	if err := ctx.Err(); err != nil {
 		return contract.DrainStatusResponse{}, fmtDrainContextError("read drain status", err)
 	}
+	generation := d.admission.DrainGeneration()
 	state := d.DrainState()
+	admissionInFlight := d.admission.HasInFlight()
 
 	d.mu.Lock()
 	booting := d.booting
@@ -115,9 +117,13 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 
 	activeExecutions := 0
 	executionsKnown := sessions == nil
-	if promptState, ok := sessions.(sessionPromptExecutionCounter); ok {
+	if sessionState, ok := sessions.(sessionExecutionCounter); ok {
+		count, err := sessionState.ActiveSessionExecutionCount(ctx)
+		if err != nil {
+			return contract.DrainStatusResponse{}, fmt.Errorf("daemon: count active session executions: %w", err)
+		}
 		executionsKnown = true
-		activeExecutions = promptState.ActivePromptExecutionCount()
+		activeExecutions = count
 	}
 	activeClaims := 0
 	if claimCounter != nil {
@@ -127,7 +133,7 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 		}
 		activeClaims = count
 	}
-	if d.DrainState() != state {
+	if d.admission.DrainGeneration() != generation || d.DrainState() != state {
 		state = DrainStateActive
 	}
 
@@ -138,6 +144,7 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 		executionsKnown && !booting,
 		claimsKnown && !booting,
 	)
+	status.SafeToStop = status.SafeToStop && !admissionInFlight
 	return status, nil
 }
 

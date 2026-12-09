@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/store"
@@ -80,15 +81,6 @@ func (m *Manager) startNextQueuedInputPrompt(sessionID string) {
 	}
 }
 
-// ResumeQueuedInputDispatch wakes queues after daemon admission opens.
-func (m *Manager) ResumeQueuedInputDispatch() {
-	m.startTrackedPromptTask(func() {
-		for _, session := range m.activeSessions() {
-			m.startNextQueuedInputPrompt(session.ID)
-		}
-	})
-}
-
 // scheduleQueuedInputReselect re-kicks a queue whose selection stopped at its bound. It keeps retrying with
 // bounded backoff while selection still hits the bound (entries pending, session idle) and stops once a
 // pass dispatches, finds nothing to start, or the manager shuts down. Any turn end or enqueue also kicks.
@@ -145,7 +137,7 @@ func (m *Manager) tryStartNextQueuedInputPrompt(sessionID string, attempt int) b
 	}
 	defer m.trackPromptAdmission(target)()
 	claimCtx := m.fallbackLifecycleContext()
-	if err := m.checkNewWorkAdmission(claimCtx); err != nil {
+	if err := admission.CheckRuntime(claimCtx, m.workAdmission); err != nil {
 		return false
 	}
 	dispatchCtx, unlock := m.lockSubagentInputDispatch(claimCtx, &selected)

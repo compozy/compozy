@@ -53,8 +53,9 @@ manual replacement recommendation. The same release cannot succeed through anoth
 Use `compozy drain -o json` (or `POST /api/drain` over HTTP/UDS) to close daemon-global new-work admission while admitted prompts and claimed runs finish. The stable response is `{"state":"draining"}`; repeated calls are no-ops. New session/prompt, task-run enqueue, retry/recover, and run-claim attempts return 503 with `daemon is draining; new work admission is closed`, while cancellation, terminal transitions, and teardown remain available.
 
 Use `compozy drain --status -o json` or `GET /api/drain` over HTTP or UDS to read the same snapshot
-without changing admission. `safe_to_stop` requires closed admission and settled session
-executions and task claims. An active daemon with no work can still accept new work.
+without changing admission. `safe_to_stop` requires completed boot recovery, closed admission,
+and settled work, including operations preparing to start. An active daemon with no work can
+still accept new work.
 Queued prompts remain queued until admission reopens.
 
 Confirm drain through `.daemon.status == "draining"` in `compozy status -o json` or the informational `daemon_draining` item in `compozy doctor -o json`. Use `compozy undrain -o json` or `POST /api/undrain` to restore `{"state":"active"}`. Drain is in-memory, applies across every workspace, and clears on daemon restart.

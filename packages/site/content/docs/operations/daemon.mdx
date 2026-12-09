@@ -139,8 +139,10 @@ heartbeat, and other teardown controls remain available. Queued prompts remain q
 admission reopens.
 
 `compozy drain --status` and `GET /api/drain` over HTTP or UDS report the current admission state
-and counts of active session executions and task claims. `safe_to_stop` is true once admission is
-closed and both kinds of work have settled. A status read leaves admission unchanged.
+and counts of active session executions and task claims. `safe_to_stop` requires completed boot
+recovery, closed admission, and settled work. The daemon also checks work that is starting,
+including automation attempts and task claims that have yet to reach storage. A status read
+leaves admission unchanged.
 
 Status reports `daemon.status = "draining"`, and doctor emits the informational
 `daemon_draining` diagnostic. Drain state is daemon-global, applies to every workspace, is not
