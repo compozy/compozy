@@ -145,8 +145,8 @@ func addAnnotationQueryParameters(t *testing.T, baseline map[string]any) {
 			t.Fatalf("approved annotation filters: missing agent parameter at %s", path)
 		}
 		operation["parameters"] = slices.Insert(parameters, agent+1,
-			map[string]any{"in": "query", "name": "annotation_namespace", "schema": map[string]any{"type": "string"}},
-			map[string]any{"in": "query", "name": "annotation_key", "schema": map[string]any{"type": "string"}},
+			any(map[string]any{"in": "query", "name": "annotation_namespace", "schema": map[string]any{"type": "string"}}),
+			any(map[string]any{"in": "query", "name": "annotation_key", "schema": map[string]any{"type": "string"}}),
 		)
 	}
 }
