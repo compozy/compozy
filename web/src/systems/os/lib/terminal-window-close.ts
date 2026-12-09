@@ -173,11 +173,9 @@ export class TerminalWindowClose {
               if (exit === null)
                 throw new Error("Terminal termination was not confirmed. Try again.");
             } catch (error) {
-              if (
-                !(
-                  error instanceof api.TerminalApiError && error.domainCode === "terminal_not_found"
-                )
-              ) {
+              if (!(
+                error instanceof api.TerminalApiError && error.domainCode === "terminal_not_found"
+              )) {
                 throw error;
               }
             }

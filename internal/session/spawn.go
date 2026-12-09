@@ -157,7 +157,8 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 var errAdmittedSpawnsPending = errors.New("session: admitted spawn or worker recovery is pending")
 
 func (m *Manager) lockSpawnAdmission(ctx context.Context) (func(), error) {
-	if owners, _ := ctx.Value(conversationOperationOwnersContextKey{}).(conversationOperationOwners); len(owners) > 0 {
+	owners, ok := ctx.Value(conversationOperationOwnersContextKey{}).(conversationOperationOwners)
+	if ok && len(owners) > 0 {
 		return nil, ErrPromptInProgress
 	}
 	if err := m.spawnMu.LockContext(ctx); err != nil {

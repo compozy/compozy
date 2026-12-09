@@ -28,14 +28,29 @@ describe("UT-128 cloud edge Worker", () => {
     const entry = bundle.outputFiles[0];
     if (!entry) throw new Error("Missing edge Worker bundle");
 
+    const workerName = "cloud-edge-test";
     mf = new Miniflare({
-      compatibilityDate: "2026-07-30",
       // Per-request cf overrides travel in an HTTP header and cannot carry Unicode.
       cf: { city: "東京", region: "Tokyo", country: "JP" },
-      modules: [{ type: "ESModule", path: "worker.js", contents: entry.text }],
-      durableObjects: { CLOUD: { className: "StubContainer", useSQLite: true } },
+      enableDevRegistry: false,
+      workers: [
+        {
+          config: {
+            name: workerName,
+            compatibilityDate: "2026-07-30",
+            manifest: {
+              mainModule: "worker.js",
+              modules: { "worker.js": { type: "esm", contents: entry.text } },
+            },
+            env: {
+              CLOUD: { type: "durable-object", worker: workerName, exportName: "StubContainer" },
+            },
+            exports: { StubContainer: { type: "durable-object", storage: "sqlite" } },
+          },
+        },
+      ],
     });
-    const { CLOUD } = await mf.getBindings<Bindings>();
+    const { CLOUD } = await mf.getBindings<Bindings>(workerName);
     cloud0 = CLOUD.getByName("cloud-0");
     cloud1 = CLOUD.getByName("cloud-1");
   });

@@ -107,6 +107,59 @@ func TestManagerInputClearObservability(t *testing.T) {
 }
 
 func TestManagerBusyInputQueue(t *testing.T) {
+	t.Run("Should preserve queued prompts during drain and dispatch them after admission reopens", func(t *testing.T) {
+		t.Parallel()
+
+		database := openManagerInputQueueStore(t)
+		gate := &admission.Gate{}
+		claimed := make(chan struct{}, 1)
+		resumeClaim := make(chan struct{})
+		releaseClaim := sync.OnceFunc(func() { close(resumeClaim) })
+		defer releaseClaim()
+		queueStore := &drainQueueClaimStore{GlobalDB: database, claimed: claimed, resume: resumeClaim}
+		h := newHarness(t, WithSessionInputQueueStore(queueStore), WithWorkAdmissionChecker(gate))
+		registerManagerInputQueueWorkspace(t, database, h)
+		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, database, h, sess)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		entry, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "queued-before-drain", SessionID: sess.ID, Text: "parked", QueueCap: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		gate.Drain()
+		h.manager.startNextQueuedInputPrompt(sess.ID)
+		stored, err := database.GetSessionInputQueueEntry(t.Context(), sess.ID, entry.ID)
+		if err != nil || stored.Status != store.SessionInputQueueStatusQueued {
+			t.Fatalf("entry while draining = %#v, %v, want queued", stored, err)
+		}
+		if active, err := h.manager.ActiveSessionExecutionCount(t.Context()); err != nil || active != 0 {
+			t.Fatalf("active executions while the queue is paused = %d, %v, want zero", active, err)
+		}
+
+		gate.Undrain()
+		gate.SetSignInCheck(func() error { return errors.New("sign-in required for new work") })
+		h.manager.ResumeQueuedInputDispatch()
+		waitCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		select {
+		case <-claimed:
+		case <-waitCtx.Done():
+			t.Fatal("resumed dispatch did not claim the queued prompt")
+		}
+		gate.Drain()
+		if active, err := h.manager.ActiveSessionExecutionCount(t.Context()); err != nil || active != 1 ||
+			h.manager.IsPrompting(sess.ID) {
+			t.Fatalf("executions after the claim = %d, %v, want one before prompt setup", active, err)
+		}
+		releaseClaim()
+		waitForCondition(t, "dispatch of the preserved queue entry", func() bool {
+			return len(managerPromptCalls(h)) == 1
+		})
+	})
+
 	// Invariant: persisted stopped queues remain readable without acquiring a runtime;
 	// prompt mutations still require a promptable session. Owner: session manager queue suite.
 	t.Run("Should read a stopped session queue without making it promptable", func(t *testing.T) {
@@ -4153,6 +4206,27 @@ func (s *steerResolveFailureStore) ResolveSessionSteer(
 }
 
 // queuePeekDisagreementStore substitutes a ghost for its first disagreements eligible peeks.
+type drainQueueClaimStore struct {
+	*globaldb.GlobalDB
+	claimed chan<- struct{}
+	resume  <-chan struct{}
+}
+
+func (s *drainQueueClaimStore) ClaimSelectedSessionInput(
+	ctx context.Context, sessionID string, inputID string, now time.Time,
+) (store.SessionInputQueueEntry, bool, error) {
+	entry, claimed, err := s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now)
+	if err == nil && claimed {
+		s.claimed <- struct{}{}
+		select {
+		case <-s.resume:
+		case <-ctx.Done():
+			return store.SessionInputQueueEntry{}, false, ctx.Err()
+		}
+	}
+	return entry, claimed, err
+}
+
 type queuePeekDisagreementStore struct {
 	*globaldb.GlobalDB
 	disagreements int32

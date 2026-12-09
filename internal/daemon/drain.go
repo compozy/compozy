@@ -13,8 +13,14 @@ type activeClaimCounter interface {
 	CountActiveTaskRunClaims(context.Context) (int, error)
 }
 
-type sessionPromptStateReader interface {
-	IsPrompting(string) bool
+type sessionExecutionCounter interface {
+	ActiveSessionExecutionCount(context.Context) (int, error)
+}
+
+func resumeQueuedInputDispatch(sessions SessionManager) {
+	if resumer, ok := sessions.(interface{ ResumeQueuedInputDispatch() }); ok {
+		resumer.ResumeQueuedInputDispatch()
+	}
 }
 
 // DrainState is the public daemon admission state.
@@ -27,6 +33,11 @@ const (
 
 // Drain closes new-work admission without interrupting already admitted work.
 func (d *Daemon) Drain(ctx context.Context) error {
+	return d.DrainFor(ctx, "")
+}
+
+// DrainFor closes admission for the UDS update owner, if the gate was open.
+func (d *Daemon) DrainFor(ctx context.Context, owner string) error {
 	if d == nil {
 		return errors.New("daemon: drain requires a daemon")
 	}
@@ -36,7 +47,7 @@ func (d *Daemon) Drain(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmtDrainContextError("drain", err)
 	}
-	if d.admission.Drain() {
+	if d.admission.DrainFor(owner) {
 		d.runtimeLogger().Info("daemon: new-work admission closed", "state", DrainStateDraining)
 	}
 	return nil
@@ -44,6 +55,11 @@ func (d *Daemon) Drain(ctx context.Context) error {
 
 // Undrain restores new-work admission.
 func (d *Daemon) Undrain(ctx context.Context) error {
+	return d.UndrainFor(ctx, "")
+}
+
+// UndrainFor restores admission if owner still owns the drain.
+func (d *Daemon) UndrainFor(ctx context.Context, owner string) error {
 	if d == nil {
 		return errors.New("daemon: undrain requires a daemon")
 	}
@@ -53,8 +69,12 @@ func (d *Daemon) Undrain(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmtDrainContextError("undrain", err)
 	}
-	if d.admission.Undrain() {
+	if d.admission.UndrainFor(owner) {
 		d.runtimeLogger().Info("daemon: new-work admission restored", "state", DrainStateActive)
+		d.mu.Lock()
+		sessions := d.sessions
+		d.mu.Unlock()
+		resumeQueuedInputDispatch(sessions)
 	}
 	return nil
 }
@@ -78,9 +98,12 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 	if err := ctx.Err(); err != nil {
 		return contract.DrainStatusResponse{}, fmtDrainContextError("read drain status", err)
 	}
+	generation := d.admission.DrainGeneration()
 	state := d.DrainState()
+	admissionInFlight := d.admission.HasInFlight()
 
 	d.mu.Lock()
+	booting := d.booting
 	sessions := d.sessions
 	var claimCounter activeClaimCounter
 	claimsKnown := d.tasks == nil
@@ -94,13 +117,13 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 
 	activeExecutions := 0
 	executionsKnown := sessions == nil
-	if promptState, ok := sessions.(sessionPromptStateReader); ok {
-		executionsKnown = true
-		for _, info := range sessions.List() {
-			if info != nil && promptState.IsPrompting(info.ID) {
-				activeExecutions++
-			}
+	if sessionState, ok := sessions.(sessionExecutionCounter); ok {
+		count, err := sessionState.ActiveSessionExecutionCount(ctx)
+		if err != nil {
+			return contract.DrainStatusResponse{}, fmt.Errorf("daemon: count active session executions: %w", err)
 		}
+		executionsKnown = true
+		activeExecutions = count
 	}
 	activeClaims := 0
 	if claimCounter != nil {
@@ -110,17 +133,19 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 		}
 		activeClaims = count
 	}
-	if d.DrainState() != state {
+	if d.admission.DrainGeneration() != generation || d.DrainState() != state {
 		state = DrainStateActive
 	}
 
-	return composeDrainStatus(
+	status := composeDrainStatus(
 		state,
 		activeExecutions,
 		activeClaims,
-		executionsKnown,
-		claimsKnown,
-	), nil
+		executionsKnown && !booting,
+		claimsKnown && !booting,
+	)
+	status.SafeToStop = status.SafeToStop && !admissionInFlight
+	return status, nil
 }
 
 func composeDrainStatus(

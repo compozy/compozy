@@ -23412,6 +23412,35 @@ export type GetDoctorResponses = {
 
 export type GetDoctorResponse = GetDoctorResponses[keyof GetDoctorResponses];
 
+export type GetDrainStatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/drain";
+};
+
+export type GetDrainStatusErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Daemon drain controller is unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetDrainStatusError = GetDrainStatusErrors[keyof GetDrainStatusErrors];
+
+export type GetDrainStatusResponses = {
+  /**
+   * OK
+   */
+  200: DrainStatusResponse;
+};
+
+export type GetDrainStatusResponse = GetDrainStatusResponses[keyof GetDrainStatusResponses];
+
 export type DrainDaemonData = {
   body?: never;
   path?: never;

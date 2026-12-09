@@ -10,6 +10,7 @@ import (
 const issuesQuery = `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){
  issues(states:OPEN,orderBy:{field:CREATED_AT,direction:ASC},first:50,after:$after){
  nodes{__typename number title body url createdAt author{login} labels(first:100){nodes{name}}
+ assignees(first:10){nodes{login}}
  closedByPullRequestsReferences(first:5,includeClosedPrs:false){nodes{number title url state}}
  timelineItems(first:10,itemTypes:[CROSS_REFERENCED_EVENT]){nodes{
  ... on CrossReferencedEvent{source{__typename ... on PullRequest{number title url state}}}}}}
@@ -31,6 +32,7 @@ type graphIssue struct {
 	CreatedAt                      time.Time
 	Author                         struct{ Login string }
 	Labels                         struct{ Nodes []struct{ Name string } }
+	Assignees                      struct{ Nodes []struct{ Login string } }
 	ClosedByPullRequestsReferences struct{ Nodes []issuePull }
 	TimelineItems                  struct{ Nodes []struct{ Source issuePull } }
 }

@@ -7464,6 +7464,41 @@ func (m *subprocessHealthSessionManager) SubprocessHealthSnapshots() []session.S
 func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should report drain status without changing admission", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newHandlerFixture(
+			t, &testutil.StubSessionManager{}, testutil.StubObserver{}, testutil.StubWorkspaceService{},
+		)
+		missing := performRequest(t, fixture.Engine, http.MethodGet, "/drain", nil)
+		if missing.Code != http.StatusServiceUnavailable ||
+			!strings.Contains(missing.Body.String(), "controller is unavailable") {
+			t.Fatalf("missing controller response = %d %s", missing.Code, missing.Body.String())
+		}
+		controller := &testDrainController{}
+		controller.settled.Store(true)
+		fixture.Handlers.DrainController = controller
+
+		for _, draining := range []bool{false, true} {
+			controller.draining.Store(draining)
+			want, err := controller.DrainStatus(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := performRequest(t, fixture.Engine, http.MethodGet, "/drain", nil)
+			var got contract.DrainStatusResponse
+			decodeJSON(t, response.Body.Bytes(), &got)
+			if response.Code != http.StatusOK || got != want || controller.draining.Load() != draining {
+				t.Fatalf(
+					"read-only drain response = %d %#v, want %#v with no admission change",
+					response.Code,
+					got,
+					want,
+				)
+			}
+		}
+	})
+
 	// Invariant: bounded identity reports the same lifecycle readiness without invoking diagnostics.
 	// Owner: shared API core; canonical suite: daemon drain/status.
 	t.Run("Should report readiness through bounded identity without aggregation", func(t *testing.T) {
@@ -7603,7 +7638,7 @@ type testDrainController struct {
 	settled  atomic.Bool
 }
 
-func (c *testDrainController) Drain(ctx context.Context) error {
+func (c *testDrainController) DrainFor(ctx context.Context, _ string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -7611,7 +7646,7 @@ func (c *testDrainController) Drain(ctx context.Context) error {
 	return nil
 }
 
-func (c *testDrainController) Undrain(ctx context.Context) error {
+func (c *testDrainController) UndrainFor(ctx context.Context, _ string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

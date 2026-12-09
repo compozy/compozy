@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/redact"
 )
 
 const (
@@ -13,7 +14,9 @@ const (
 )
 
 type promptChunkCoalescer struct {
-	pending *promptChunkPending
+	pending        *promptChunkPending
+	replyRedaction redact.RegisteredTextStream
+	replyAt        time.Time
 }
 
 type promptChunkPending struct {
@@ -23,6 +26,31 @@ type promptChunkPending struct {
 
 func (c *promptChunkCoalescer) hasPending() bool {
 	return c != nil && c.pending != nil
+}
+
+func (c *promptChunkCoalescer) redactReply(event acp.AgentEvent) acp.AgentEvent {
+	deltaType, endsMessage := promptMessageEvent(event.Type)
+	switch {
+	case deltaType == hookMessageDeltaTypeText:
+		if event.ParentToolCallID() != "" {
+			c.finishReply()
+			return event
+		}
+		c.replyAt = event.Timestamp
+		if text := c.replyRedaction.Append(event.Text); text != event.Text {
+			event.Text = text
+			event.Raw = nil
+		}
+	case endsMessage || deltaType == hookMessageDeltaTypeThought:
+		c.finishReply()
+	}
+	return event
+}
+
+func (c *promptChunkCoalescer) finishReply() {
+	if text := c.replyRedaction.Finish(); text != "" {
+		c.append(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: text, Timestamp: c.replyAt}, false)
+	}
 }
 
 func (c *promptChunkCoalescer) append(event acp.AgentEvent, runtimeEvent bool) bool {

@@ -31,8 +31,9 @@ type Checker interface {
 
 // Gate is a concurrency-safe, in-memory daemon admission gate.
 type Gate struct {
-	draining atomic.Bool
+	draining atomic.Pointer[string]
 	booting  atomic.Bool
+	inFlight atomic.Int64
 	load     atomic.Pointer[LoadMonitor]
 	signIn   atomic.Pointer[func() error]
 }
@@ -42,27 +43,66 @@ type bootOwnerKey struct{}
 // BeginBoot permits only composition-root recovery until FinishBoot publishes readiness.
 // The capability is an in-process context value and cannot be supplied by clients.
 func (g *Gate) BeginBoot(ctx context.Context) context.Context {
-	g.draining.Store(false)
+	g.draining.Store(nil)
 	g.booting.Store(true)
 	return context.WithValue(ctx, bootOwnerKey{}, g)
 }
 
 var _ Checker = (*Gate)(nil)
 
-// Drain closes the gate and reports whether this call changed the state.
+// Drain closes the gate and makes it independent of any update in progress.
 func (g *Gate) Drain() bool {
+	return g.DrainFor("")
+}
+
+// DrainFor closes an open gate for owner. An empty owner claims the drain for the operator.
+func (g *Gate) DrainFor(owner string) bool {
 	if g == nil {
 		return false
 	}
-	return !g.draining.Swap(true)
+	if owner == "" {
+		return g.draining.Swap(new("")) == nil
+	}
+	return g.draining.CompareAndSwap(nil, new(owner))
+}
+
+// DrainGeneration identifies one closed admission interval.
+type DrainGeneration struct{ marker *string }
+
+// DrainGeneration returns the current admission closure identity.
+func (g *Gate) DrainGeneration() DrainGeneration {
+	return DrainGeneration{marker: g.draining.Load()}
+}
+
+// Track counts work from before its admission check through its durable or runtime handoff.
+func Track(checker Checker) func() {
+	if gate, ok := checker.(*Gate); ok && gate != nil {
+		gate.inFlight.Add(1)
+		return func() { gate.inFlight.Add(-1) }
+	}
+	return func() {}
+}
+
+// HasInFlight reports whether work is still preparing or settling under this gate.
+func (g *Gate) HasInFlight() bool {
+	return g.inFlight.Load() != 0
 }
 
 // Undrain opens the gate and reports whether this call changed the state.
 func (g *Gate) Undrain() bool {
+	return g.UndrainFor("")
+}
+
+// UndrainFor reopens the gate when owner still owns it. An empty owner forces it open.
+func (g *Gate) UndrainFor(owner string) bool {
 	if g == nil {
 		return false
 	}
-	return g.draining.Swap(false)
+	if owner == "" {
+		return g.draining.Swap(nil) != nil
+	}
+	drain := g.draining.Load()
+	return drain != nil && *drain == owner && g.draining.CompareAndSwap(drain, nil)
 }
 
 // FinishBoot publishes composition-root readiness independently of public drain control.
@@ -99,7 +139,7 @@ func (g *Gate) CheckSignIn() error {
 
 // State returns the current admission state.
 func (g *Gate) State() State {
-	if g != nil && (g.draining.Load() || g.booting.Load()) {
+	if g != nil && (g.draining.Load() != nil || g.booting.Load()) {
 		return StateDraining
 	}
 	return StateActive
@@ -139,11 +179,29 @@ func (g *Gate) CheckRuntime(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if g != nil && g.draining.Load() {
+	if g == nil {
+		return nil
+	}
+	booting := g.booting.Load()
+	if booting && ctx.Value(bootOwnerKey{}) == g {
+		return nil
+	}
+	if g.draining.Load() != nil {
 		return ErrDraining
 	}
-	if g != nil && g.booting.Load() && ctx.Value(bootOwnerKey{}) != g {
+	if booting {
 		return ErrStarting
 	}
 	return nil
+}
+
+// CheckRuntime admits already accepted work through the gate's lifecycle checks.
+func CheckRuntime(ctx context.Context, checker Checker) error {
+	if gate, ok := checker.(*Gate); ok {
+		return gate.CheckRuntime(ctx)
+	}
+	if checker != nil {
+		return checker.Check(ctx)
+	}
+	return ctx.Err()
 }

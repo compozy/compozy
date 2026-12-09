@@ -13,20 +13,20 @@
         "lint": "bunx oxfmt --check . && bunx oxlint --deny-warnings src remotion.config.ts"
     },
     "dependencies": {
-        "@remotion/cli": "4.0.538",
-        "@remotion/google-fonts": "4.0.538",
-        "@remotion/media": "4.0.538",
-        "@remotion/transitions": "4.0.538",
-        "@remotion/zod-types": "4.0.538",
+        "@remotion/cli": "4.0.549",
+        "@remotion/google-fonts": "4.0.549",
+        "@remotion/media": "4.0.549",
+        "@remotion/transitions": "4.0.549",
+        "@remotion/zod-types": "4.0.549",
         "culori": "4.0.2",
         "react": "19.3.1",
         "react-dom": "19.3.1",
-        "remotion": "4.0.538",
+        "remotion": "4.0.549",
         "zod": "4.6.7"
     },
     "devDependencies": {
         "@types/culori": "4.0.1",
-        "@types/react": "19.3.0",
+        "@types/react": "19.3.3",
         "typescript": "7.0.2"
     }
 }

@@ -467,6 +467,22 @@ It belongs to `task:read` and accepts the workspace, run ID, byte offset, and pa
 `eof`. Keep the same workspace and run while paging, and decode after joining bytes when the result
 is UTF-8 text.
 
+### Read one session's conversation
+
+Declare `sessions/read` to read the conversation of a known `session_id`. Pass `workspace_id`
+for the session's workspace. An extension bound to that workspace can omit the workspace ID.
+The host requires `session.read` and checks that the session belongs to the caller's profile
+and workspace. The TypeScript SDK exposes this call as `host.sessions.read(params)`.
+
+`SessionReadResult` includes the session ID, title, creation and last-update timestamps
+(`started_at` and `updated_at`), and `message_count` across retained user and assistant entries
+with visible conversation text. The host returns excerpts from the latest 12 such entries in
+transcript order. `has_older` indicates that older messages fall outside the window.
+
+The host redacts secrets before limiting the title to 256 UTF-8 bytes and each excerpt to
+1,024 UTF-8 bytes. Shortened text ends with `...[truncated]`. The result contains only
+top-level conversation text. Select the session IDs and assemble any digest in the extension.
+
 ### Loop run usage
 
 Declare `loops/usage` to read a run's measured `tokens_used` and, when `include_children` is true,
@@ -751,13 +767,19 @@ context:
         repo: compozy/compozy
         labels: [bug]
         exclude_labels: [wontfix]
+        assignee: none
         backfill: "0s"
 ```
 
-All four parameters are optional. `repo` is `owner/repo`; when omitted, the source uses the
+All parameters are optional. `repo` is `owner/repo`; when omitted, the source uses the
 instance workspace's GitHub `origin` remote. Without a GitHub origin, set `with.repo` explicitly.
 `labels` requires every listed label, and `exclude_labels` rejects an issue with any listed label;
 both filters run client-side and ignore case.
+
+`assignee` requires a GitHub login among the issue's assignees. Use the literal `none` to select
+unassigned issues. `exclude_assignee` skips issues with the given GitHub login, including issues
+that also match `assignee`. Login comparisons ignore case. Issues must satisfy all configured
+filters on regular polls and during backfill.
 
 The first successful poll records the highest open issue number without reporting existing issues.
 Set `backfill` to a non-negative duration such as `"24h"` to include open issues created within that

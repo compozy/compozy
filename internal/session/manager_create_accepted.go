@@ -17,6 +17,7 @@ func (m *Manager) CreateAccepted(ctx context.Context, optsInput *CreateAcceptedO
 	if ctx == nil {
 		return nil, errors.New("session: create accepted context is required")
 	}
+	defer m.trackSessionStartAdmission()()
 	if err := m.checkSessionCreationAdmission(ctx); err != nil {
 		return nil, err
 	}

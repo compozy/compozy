@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { resolveBlockedUnload, UNLOAD_PROMPT } from "../unload-prompt";
+import { operatorQuit, resolveBlockedUnload, UNLOAD_PROMPT } from "../unload-prompt";
 
 // Invariant: a page that blocks its unload asks natively, and only Leave lets the close or reload go on.
 describe("blocked unload prompt", () => {
@@ -24,5 +24,46 @@ describe("blocked unload prompt", () => {
     expect(stay.preventDefault).not.toHaveBeenCalled();
     expect(dismissed.preventDefault).not.toHaveBeenCalled();
     expect(UNLOAD_PROMPT.defaultId).toBe(UNLOAD_PROMPT.cancelId);
+  });
+});
+
+// Invariant: an operator Quit quits only after the page lets it, and one Quit shows one prompt.
+describe("operator quit", () => {
+  it("Should keep the app open on Stay and ask again on the next Quit", async () => {
+    const quit = vi.fn(async () => {});
+    const answers = [false, true];
+    const requestClose = vi.fn(async () => answers.shift() ?? true);
+    const requestQuit = operatorQuit(() => ({ requestClose }), quit, { error: vi.fn() });
+
+    await requestQuit();
+    expect(requestClose).toHaveBeenCalledTimes(1);
+    expect(quit).not.toHaveBeenCalled();
+
+    await requestQuit();
+    expect(requestClose).toHaveBeenCalledTimes(2);
+    expect(quit).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should join a Quit that arrives while the page is still answering", async () => {
+    const answer = Promise.withResolvers<boolean>();
+    const requestClose = vi.fn(() => answer.promise);
+    const quit = vi.fn(async () => {});
+    const requestQuit = operatorQuit(() => ({ requestClose }), quit, { error: vi.fn() });
+
+    const first = requestQuit();
+    const second = requestQuit();
+    expect(second).toBe(first);
+    answer.resolve(true);
+    await first;
+
+    expect(requestClose).toHaveBeenCalledTimes(1);
+    expect(quit).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should quit at once when no product window can ask", async () => {
+    const quit = vi.fn(async () => {});
+    await operatorQuit(() => null, quit, { error: vi.fn() })();
+
+    expect(quit).toHaveBeenCalledTimes(1);
   });
 });

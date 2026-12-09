@@ -245,6 +245,7 @@ post-start lifecycle patches accept `labels` for observation.
 Turn patches can set `labels` and include the common deny fields. A turn deny stops the hook chain;
 the current turn events do not return a user-visible denial error. Message patches can replace
 `role`, `delta_type`, or `text`; only `message.start` and `message.end` can run sync hooks.
+Usage and runtime observations can arrive between deltas while the same message stays open.
 
 ## Tool Events
 

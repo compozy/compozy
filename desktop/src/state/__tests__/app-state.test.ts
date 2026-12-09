@@ -1,4 +1,4 @@
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -67,6 +67,31 @@ describe("app state publisher", () => {
       const record: unknown = JSON.parse(await readFile(path, "utf8"));
       expect(record).toMatchObject({ state: "starting", attempt: 1 });
       expect(record).not.toHaveProperty("boot");
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  // Invariant: in-memory followers see every applied state, even one whose write fails.
+  it("Should apply a state to followers even when its write fails", async () => {
+    const home = await mkdtemp(join(tmpdir(), "compozy-app-state-"));
+    const applied: string[] = [];
+    const rendered: string[] = [];
+    try {
+      // A regular file where the parent directory belongs makes the write fail.
+      await writeFile(join(home, "blocked"), "");
+      const publisher = new AppStatePublisher({
+        path: join(home, "blocked", "app.json"),
+        appVersion: "0.3.0",
+        channel: "development",
+        startedAt: new Date("2026-08-16T00:00:00Z"),
+        onApplied: snapshot => applied.push(snapshot.state),
+        onPublished: snapshot => rendered.push(snapshot.state),
+      });
+      await expect(publisher.publish({ state: "disconnected" })).rejects.toThrow();
+      expect(applied).toEqual(["disconnected"]);
+      expect(rendered).toEqual([]);
+      expect(publisher.snapshot().state).toBe("disconnected");
     } finally {
       await rm(home, { recursive: true, force: true });
     }

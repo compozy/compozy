@@ -138,11 +138,11 @@ func NewLiveProviderSources(cfg *LiveProviderSourcesConfig) ([]Source, error) {
 	providerIDs := slices.Sorted(maps.Keys(providerSet))
 	sources := make([]Source, 0, len(providerIDs))
 	for _, providerID := range providerIDs {
+		if resolver.IsProviderDisabled(providerID) {
+			continue
+		}
 		provider, err := resolver.ResolveProvider(providerID)
 		if err != nil {
-			if resolver.IsProviderDisabled(providerID) {
-				continue
-			}
 			return nil, fmt.Errorf("model catalog: resolve live provider %q: %w", providerID, err)
 		}
 		source, err := NewLiveProviderSource(providerID, provider, cfg)

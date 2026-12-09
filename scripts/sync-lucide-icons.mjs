@@ -1,9 +1,8 @@
 #!/usr/bin/env bun
 // Generates the Lucide icon-slug allowlist embedded by internal/config.
 //
-// The web picker offers the full Lucide catalog and renders profile icons from
-// the lucide-static sprite; the daemon must refuse any slug that sprite cannot
-// render, so both sides read the same lucide-static release (pinned in bun.lock).
+// The picker searches Lucide's tags, and the sprite also renders aliases for
+// icons saved by earlier releases. The daemon accepts every renderable slug.
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -13,9 +12,11 @@ const args = new Set(process.argv.slice(2));
 const outputPath = join(root, "internal/config/lucide_icons.gen.txt");
 
 const resolve = createRequire(join(root, "web/package.json")).resolve;
-const tags = JSON.parse(readFileSync(resolve("lucide-static/tags.json"), "utf8"));
-const slugs = Object.keys(tags).sort();
-if (slugs.length === 0) throw new Error("lucide-static/tags.json contains no icons");
+const sprite = readFileSync(resolve("lucide-static/sprite.svg"), "utf8");
+const slugs = [
+  ...new Set(Array.from(sprite.matchAll(/<symbol\b[^>]*\sid="([a-z0-9-]+)"/g), match => match[1])),
+].sort();
+if (slugs.length === 0) throw new Error("lucide-static/sprite.svg contains no icons");
 const next = slugs.join("\n") + "\n";
 const current = readCurrent();
 
