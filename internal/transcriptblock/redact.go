@@ -25,7 +25,8 @@ func ProtectProtocolString(path []string, _ string) bool {
 	}
 	switch path[len(path)-1] {
 	case "id", "key", "handler", "tool", "app",
-		propKind, propTone, propFormat, propVariant, "direction", "gap", "weight", "size", "goodWhen", "aspect", "align", "state":
+		propKind, propTone, propFormat, propVariant, "direction", "gap", "weight", "size",
+		"goodWhen", "aspect", "align", "state":
 		return true
 	default:
 		return false

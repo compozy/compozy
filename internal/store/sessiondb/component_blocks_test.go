@@ -271,7 +271,8 @@ func testComponentRedaction(t *testing.T) {
 		t.Fatalf("saved snapshot has status %q and %d children", saved.Status, len(block.Root.Children))
 	}
 	children := block.Root.Children
-	if children[0].Type != transcriptblock.NodeMarkdown || string(children[0].Props) != `{"content":"Show [REDACTED]"}` {
+	if children[0].Type != transcriptblock.NodeMarkdown ||
+		string(children[0].Props) != `{"content":"Show [REDACTED]"}` {
 		t.Fatal("saved component did not preserve the node type and redact its content")
 	}
 	const wantTable = `{` + columns + `,"rows":[{"cells":{"password":"[REDACTED]","password_history":[]}}]}`
