@@ -68,6 +68,13 @@ export interface CompozyShellBridge {
     set(preference: ThemePreference): Promise<void>;
   };
   /**
+   * Shows the open attention count on the app icon (macOS Dock, Linux launchers);
+   * `0` hides it. Absent on desktop shells that predate it.
+   */
+  readonly attention?: {
+    setBadgeCount(count: number): Promise<void>;
+  };
+  /**
    * Native OS dialogs. `pickDirectory` resolves the chosen absolute folder, or
    * `null` on cancel. Absent on desktop shells that predate it.
    */
@@ -102,6 +109,18 @@ export function desktopShellBridge(): CompozyShellBridge | null {
 
 export function isDesktopShell(): boolean {
   return desktopShellBridge() !== null;
+}
+
+/**
+ * Reports the open attention count to the desktop app icon. A plain browser
+ * (or an older shell) has no `attention` bridge: nothing to do.
+ */
+export function reportDesktopAttentionBadge(count: number): void {
+  desktopShellBridge()
+    ?.attention?.setBadgeCount(count)
+    .catch((error: unknown) => {
+      console.warn("Failed to report the attention count to the desktop shell", error);
+    });
 }
 
 export interface OpenTarget {

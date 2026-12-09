@@ -114,6 +114,7 @@ type DispatchRequest struct {
 	CatchUp       bool                   `json:"catch_up,omitzero"`
 	CatchUpPolicy SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
 	onAdmitted    func(Run)
+	onRunRecorded func()
 	retainRunID   bool
 }
 
@@ -252,6 +253,7 @@ type Dispatcher struct {
 	instanceEvents InstanceEventSink
 	localExecution func() error
 	waitForSignIn  func(context.Context) error
+	workAdmission  admission.Checker
 
 	logger *slog.Logger
 	now    func() time.Time
@@ -397,19 +399,19 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 	reservedDispatch := req.ReservedRun != nil || req.retainRunID
 	var lastRun *Run
 	for {
-		run, err := d.dispatchAttempt(ctx, req, attempt)
+		run, err := d.dispatchAttemptWithLifecycle(ctx, req, attempt)
 		if run != nil {
 			lastRun = cloneRun(run)
 			if reservedDispatch {
 				req.ReservedRun = cloneRun(run)
 			}
+			if req.onRunRecorded != nil {
+				req.onRunRecorded()
+				req.onRunRecorded = nil
+			}
 		}
 		if errors.Is(err, errScheduledAdmissionDeferred) {
 			return lastRun, err
-		}
-		if run != nil && d.hooks != nil {
-			willRetry := err != nil && shouldRetry(req.retryConfig(), run, attempt, err)
-			d.emitRunLifecycleHooks(ctx, req, *run, err, willRetry)
 		}
 		if err == nil {
 			return lastRun, nil
@@ -436,4 +438,14 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 		}
 		attempt = nextAttempt
 	}
+}
+
+func (d *Dispatcher) dispatchAttemptWithLifecycle(ctx context.Context, req DispatchRequest, attempt int) (*Run, error) {
+	defer admission.Track(d.workAdmission)()
+	run, err := d.dispatchAttempt(ctx, req, attempt)
+	if run != nil && d.hooks != nil && !errors.Is(err, errScheduledAdmissionDeferred) {
+		willRetry := err != nil && shouldRetry(req.retryConfig(), run, attempt, err)
+		d.emitRunLifecycleHooks(ctx, req, *run, err, willRetry)
+	}
+	return run, err
 }

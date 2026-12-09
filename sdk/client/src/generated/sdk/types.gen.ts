@@ -1325,6 +1325,7 @@ export type AttentionNotificationPayload = {
   item_index: number;
   kind: string;
   loop_name?: string;
+  mcp_auth?: MCPAuthNoticePayload | null;
   node_id?: string;
   occurred_at: string;
   redacted: boolean;
@@ -5750,6 +5751,19 @@ export type LoopsResponse = {
   facets: LoopCatalogFacetsPayload;
   loops: Array<LoopCatalogEntryPayload>;
   page: CountedCursorPagePayload;
+};
+
+export type MCPAuthNoticePayload = {
+  http_status: number;
+  oauth_error: string;
+  target: MCPAuthNoticeTarget;
+};
+
+export type MCPAuthNoticeTarget = {
+  owner: string;
+  scope: string;
+  scope_id?: string;
+  server_name: string;
 };
 
 export type MCPAuthSummary = {
@@ -23528,6 +23542,35 @@ export type GetDoctorResponses = {
 };
 
 export type GetDoctorResponse = GetDoctorResponses[keyof GetDoctorResponses];
+
+export type GetDrainStatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/drain";
+};
+
+export type GetDrainStatusErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Daemon drain controller is unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetDrainStatusError = GetDrainStatusErrors[keyof GetDrainStatusErrors];
+
+export type GetDrainStatusResponses = {
+  /**
+   * OK
+   */
+  200: DrainStatusResponse;
+};
+
+export type GetDrainStatusResponse = GetDrainStatusResponses[keyof GetDrainStatusResponses];
 
 export type DrainDaemonData = {
   body?: never;

@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// TranscriptMarkerPayload is a daemon API value.
+type TranscriptMarkerPayload struct {
+	Kind       string          `json:"kind"`
+	OccurredAt time.Time       `json:"occurred_at"`
+	Summary    string          `json:"summary"`
+	Evidence   map[string]any  `json:"evidence,omitempty"`
+	Diagnostic json.RawMessage `json:"diagnostic,omitempty"`
+}
+
 // TranscriptSnapshotPayload is a daemon API value.
 type TranscriptSnapshotPayload struct {
 	SessionID          string  `json:"session_id"`

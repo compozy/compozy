@@ -51,7 +51,7 @@ CI is the only verifier of agent work. Agent sessions share one machine with the
 - Formatters and generators still run locally: the edit-time and pre-commit hooks format files, and `make codegen` regenerates what you changed. The pre-push hook skips itself in agent sessions.
 - PR delivery requires the CI checks named in `eng-delivery` green for the current head. Diagnose finished failures while other jobs run. A draft PR with pending/red checks remains in progress.
 - The commands in subtree instructions are the ones CI runs through Turborepo from the repo root. Package-local test/typecheck runs are not delivery evidence.
-- Commits: `<type>: <description>` with `feat|fix|refactor|perf|docs|test|build|ci`, no scopes. A failed pre-commit hook is repaired in a new commit, not an amend.
+- Commits: `<type>: <description>` with `feat|fix|refactor|perf|docs|test|build|ci`, no scopes. A failed pre-commit hook is repaired in a new commit, not an amend. Credit bug reporters and idea authors with the `Reported-by:` and `Suggested-by:` trailers in `.github/CONTRIBUTING.md`, and keep them through every squash.
 
 ## Compozy Cross-Surface Impact Audit
 

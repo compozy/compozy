@@ -275,6 +275,7 @@ func newHandlerFixtureWithRuntime(
 	engine.GET("/logs/stream", handlers.StreamLogs)
 	engine.GET("/status", handlers.GetStatus)
 	engine.GET("/doctor", handlers.GetDoctor)
+	engine.GET("/drain", handlers.GetDrainStatus)
 	engine.POST("/drain", handlers.DrainDaemon)
 	engine.POST("/undrain", handlers.UndrainDaemon)
 	engine.GET("/automation/jobs", handlers.ListAutomationJobs)

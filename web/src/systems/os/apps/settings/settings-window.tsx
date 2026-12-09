@@ -19,13 +19,18 @@ import { useProfileFlowIntent } from "./use-profile-flow-intent";
 import { useSettingsWindowRoute } from "./use-settings-window-route";
 import {
   findSettingsSection,
+  mcpAuthNoticeIdFromSearch,
+  mcpAuthNoticeTargetFromSearch,
   SettingsPageState,
   settingsSectionSlugFromPathname,
+  type MCPAuthNoticeTarget,
 } from "@/systems/settings";
 import { useDaemonConnectionStatus } from "@/systems/status";
 
 export interface SettingsSectionPageProps {
   focusCommandId?: string;
+  /** The MCP server whose ended sign-in a notice opened Settings › MCP servers on. */
+  mcpAuthTarget?: MCPAuthNoticeTarget;
 }
 
 type SectionComponent = ComponentType<SettingsSectionPageProps>;
@@ -167,6 +172,12 @@ function SettingsSectionOutlet({
   const shownSlug = useDeferredValue(activeSlug);
   const SectionPage = SECTION_PAGES[shownSlug];
   const focusCommandId = shownSlug === "shortcuts" ? focusCommandFromSearch(search) : undefined;
+  const mcpAuthTarget = shownSlug === "mcp" ? mcpAuthNoticeTargetFromSearch(search) : undefined;
+  // Each notice is its own activation: a later notice for the same target resets the lane,
+  // search and selection, while the operator's own selection holds until then.
+  const mcpAuthActivation = mcpAuthTarget
+    ? JSON.stringify([mcpAuthNoticeIdFromSearch(search) ?? null, mcpAuthTarget])
+    : undefined;
 
   return (
     <div
@@ -182,7 +193,12 @@ function SettingsSectionOutlet({
           exit={VIEW_TRANSITION_CLASS.fade}
         >
           <OsWindowErrorBoundary title={findSettingsSection(shownSlug)?.label ?? "Settings"}>
-            <SectionPage focusCommandId={focusCommandId} />
+            <SectionPage
+              // Another notice remounts the page, which seeds its lane and selection.
+              key={mcpAuthActivation}
+              focusCommandId={focusCommandId}
+              mcpAuthTarget={mcpAuthTarget}
+            />
           </OsWindowErrorBoundary>
         </ViewTransition>
       </Suspense>

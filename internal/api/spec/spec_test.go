@@ -483,14 +483,16 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				t.Helper()
 
 				for _, target := range []struct {
-					path string
+					path   string
+					method string
 				}{
-					{path: "/api/drain"},
-					{path: "/api/undrain"},
+					{path: "/api/drain", method: http.MethodGet},
+					{path: "/api/drain", method: http.MethodPost},
+					{path: "/api/undrain", method: http.MethodPost},
 				} {
-					operation := operationFor(t, doc, target.path, http.MethodPost)
+					operation := operationFor(t, doc, target.path, target.method)
 					response := jsonResponseSchema(t, operation, http.StatusOK)
-					assertRequired(t, response, "state")
+					assertRequired(t, response, "state", "safe_to_stop")
 					assertEnumValues(
 						t,
 						propertySchema(t, response, "state"),
@@ -951,8 +953,8 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				operation := operationFor(t, doc, "/api/sessions/catalog-stream", "GET")
 				stream := responseSchema(t, operation, 200, specContentTypeEventStream)
-				if len(stream.OneOf) != 4 {
-					t.Fatalf("session catalog SSE response oneOf = %#v, want four named payloads", stream.OneOf)
+				if len(stream.OneOf) != 5 {
+					t.Fatalf("session catalog SSE has %d named payloads, want 5", len(stream.OneOf))
 				}
 				assertRequired(
 					t,
@@ -981,6 +983,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"body",
 					"at",
 				)
+				mcpAuth := stream.OneOf[4].Value
+				assertRequired(t, mcpAuth, "occurrence_id", "workspace_id", "title", "body", "at", "mcp_auth")
+				assertPropertyAbsent(t, mcpAuth, "session_id")
+				notice := propertySchema(t, mcpAuth, "mcp_auth")
+				assertRequired(t, notice, "target", "http_status", "oauth_error")
+				assertRequired(t, propertySchema(t, notice, "target"), "owner", "server_name", "scope")
 			},
 		},
 		{

@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+// TaskInboxFacetsPayload is a daemon API value.
+type TaskInboxFacetsPayload struct {
+	Statuses   []TaskInboxStatusFacetPayload   `json:"statuses"`
+	Priorities []TaskInboxPriorityFacetPayload `json:"priorities"`
+}
+
+// TaskInboxItemPayload is a daemon API value.
+type TaskInboxItemPayload struct {
+	Task             TaskInboxTaskPayload   `json:"task"`
+	Lane             TaskInboxLane          `json:"lane"`
+	ApprovalPolicy   ApprovalPolicy         `json:"approval_policy,omitempty"`
+	ApprovalState    ApprovalState          `json:"approval_state,omitempty"`
+	BlockingReason   string                 `json:"blocking_reason,omitempty"`
+	LatestActivityAt time.Time              `json:"latest_activity_at"`
+	Run              *TaskCatalogRunPayload `json:"run,omitempty"`
+	Triage           TaskTriageStatePayload `json:"triage"`
+}
+
+// TaskInboxLane is a daemon API value.
+type TaskInboxLane string
+
 // TaskInboxLaneGroupPayload is a daemon API value.
 type TaskInboxLaneGroupPayload struct {
 	Lane        TaskInboxLane          `json:"lane"`
@@ -423,22 +444,4 @@ type TaskRunTotalPayload struct {
 	Status     string `json:"status"`
 	OriginKind string `json:"origin_kind"`
 	Count      int    `json:"count"`
-}
-
-// TaskRunsResponse is a daemon API value.
-type TaskRunsResponse struct {
-	Runs []TaskRunPayload `json:"runs"`
-}
-
-// TaskScope is a daemon API value.
-type TaskScope string
-
-// TaskStatus is a daemon API value.
-type TaskStatus string
-
-// TaskStatusTotalPayload is a daemon API value.
-type TaskStatusTotalPayload struct {
-	Scope  string `json:"scope"`
-	Status string `json:"status"`
-	Count  int    `json:"count"`
 }

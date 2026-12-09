@@ -165,7 +165,7 @@ export function authorizeLabel(server: SettingsMCPServerEntry): MCPAuthorizeLabe
  */
 export function deriveMCPAuthFilter(server: SettingsMCPServerEntry): SettingsMCPAuthFilter | null {
   const management = deriveMCPManagementFilter(server);
-  if (!management) return null;
+  if (!management) return workspaceProfileAuthFilter(server);
   const owner = management.owner ? { owner: management.owner } : {};
   if (management.scope === "workspace") {
     return { scope: "workspace", workspace_id: management.workspace_id, ...owner };
@@ -179,6 +179,23 @@ export function deriveMCPAuthFilter(server: SettingsMCPServerEntry): SettingsMCP
     };
   }
   return { scope: "user", ...owner };
+}
+
+/**
+ * A project profile's own config or sidecar has no management filter, but it signs in: the daemon
+ * reads `profile` plus `workspace_id` as that project profile's credential.
+ */
+function workspaceProfileAuthFilter(server: SettingsMCPServerEntry): SettingsMCPAuthFilter | null {
+  const source = server.source_metadata?.effective_source;
+  if (
+    source?.kind !== "workspace-profile-config" &&
+    source?.kind !== "workspace-profile-mcp-sidecar"
+  ) {
+    return null;
+  }
+  const profile = source.profile?.trim();
+  const workspaceId = source.workspace_id?.trim();
+  return profile && workspaceId ? { scope: "profile", profile, workspace_id: workspaceId } : null;
 }
 
 /**

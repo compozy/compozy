@@ -1,4 +1,5 @@
 import type {
+  MCPAuthGrantRejectedEventPayload,
   OperatorNotificationEventPayload,
   SessionAttentionEventPayload,
 } from "@/systems/session";
@@ -64,7 +65,34 @@ export interface AgentDelivery {
   target: AttentionDeliveryTarget | null;
 }
 
-export type AttentionDelivery = NeedsYouDelivery | FinishedDelivery | AgentDelivery;
+/** A provider ended an MCP sign-in. It names no session: it opens the server's Settings row. */
+export interface MCPAuthDelivery {
+  kind: "mcp-auth";
+  key: string;
+  notice: MCPAuthGrantRejectedEventPayload;
+}
+
+export type AttentionDelivery =
+  | NeedsYouDelivery
+  | FinishedDelivery
+  | AgentDelivery
+  | MCPAuthDelivery;
+
+/**
+ * The live notice for one ended MCP sign-in, at most once per occurrence. The occurrence id is the
+ * bell item's id, so a repeated event never notifies twice; the bell row itself never notifies.
+ * A muted workspace counts the occurrence as told without a notice.
+ */
+export function takeMCPAuthDelivery(
+  notice: MCPAuthGrantRejectedEventPayload,
+  told: Set<string>,
+  context: Pick<AttentionDeliveryContext, "mutedWorkspaceIds">
+): MCPAuthDelivery | null {
+  if (told.has(notice.occurrence_id)) return null;
+  told.add(notice.occurrence_id);
+  if (notice.workspace_id && context.mutedWorkspaceIds.has(notice.workspace_id)) return null;
+  return { kind: "mcp-auth", key: `mcp-auth:${notice.occurrence_id}`, notice };
+}
 
 export interface AttentionDeliveryContext {
   /** Muted workspaces silence delivery — never counts, never bell rows. */

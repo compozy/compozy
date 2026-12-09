@@ -14,12 +14,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/spec"
 	"github.com/compozy/compozy/internal/codegen/sdkgo"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -1022,8 +1024,17 @@ func (c *Client) Upload(body *UploadFile) {}
 			}
 			if operation.ID == "streamSessionCatalog" {
 				foundUnion = true
-				if operation.Kind != sdkgo.ClientOperationSSE || len(operation.ResponseVariants) != 4 {
-					t.Fatalf("catalog variants = %#v", operation)
+				// Preserve the existing catalog decoders while adding the session-independent notice.
+				wantVariants := []any{
+					contract.SessionCatalogEventPayload{},
+					contract.SessionAttentionEventPayload{},
+					contract.OperatorNotificationEventPayload{},
+					contract.AgentInstancePayload{},
+					contract.MCPAuthGrantRejectedEventPayload{},
+				}
+				if operation.Kind != sdkgo.ClientOperationSSE ||
+					!reflect.DeepEqual(operation.ResponseVariants, wantVariants) {
+					t.Fatalf("catalog variants = %#v, want %#v", operation.ResponseVariants, wantVariants)
 				}
 			}
 			if operation.ID == "invokeTool" {

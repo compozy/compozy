@@ -736,23 +736,31 @@ func TestDrainCommandsUpdateDaemonAdmission(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		command   string
+		args      []string
 		wantState contract.DrainState
 		client    *stubClient
 	}{
 		{
 			name:      "Should drain daemon admission",
-			command:   drainCommandKey,
+			args:      []string{drainCommandKey},
 			wantState: contract.DrainStateDraining,
-			client: &stubClient{drainFn: func(context.Context) (DrainStatusRecord, error) {
+			client: &stubClient{drainFn: func(context.Context, string) (DrainStatusRecord, error) {
 				return DrainStatusRecord{State: contract.DrainStateDraining}, nil
 			}},
 		},
 		{
-			name:      "Should resume daemon admission",
-			command:   undrainCommandKey,
+			name:      "Should read drain status without changing admission",
+			args:      []string{drainCommandKey, "--status"},
 			wantState: contract.DrainStateActive,
-			client: &stubClient{undrainFn: func(context.Context) (DrainStatusRecord, error) {
+			client: &stubClient{getDrainStatusFn: func(context.Context) (DrainStatusRecord, error) {
+				return DrainStatusRecord{State: contract.DrainStateActive}, nil
+			}},
+		},
+		{
+			name:      "Should resume daemon admission",
+			args:      []string{undrainCommandKey},
+			wantState: contract.DrainStateActive,
+			client: &stubClient{undrainFn: func(context.Context, string) (DrainStatusRecord, error) {
 				return DrainStatusRecord{State: contract.DrainStateActive}, nil
 			}},
 		},
@@ -763,7 +771,7 @@ func TestDrainCommandsUpdateDaemonAdmission(t *testing.T) {
 			t.Parallel()
 
 			deps := newTestDeps(t, tt.client)
-			stdout, _, err := executeRootCommand(t, deps, tt.command, "-o", "json")
+			stdout, _, err := executeRootCommand(t, deps, append(tt.args, "-o", "json")...)
 			if err != nil {
 				t.Fatalf("executeRootCommand() error = %v", err)
 			}
