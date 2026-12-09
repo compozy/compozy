@@ -29,13 +29,13 @@ import {
 import {
   $getRoot,
   $getSelection,
+  $isElementNode,
   $isRangeSelection,
   $isTextNode,
   $setSelection,
   getNearestEditorFromDOMNode,
   CONTROLLED_TEXT_INSERTION_COMMAND,
   UNDO_COMMAND,
-  type ElementNode,
 } from "lexical";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { OverlayContainerContext, toast } from "@compozy/ui";
@@ -9271,7 +9271,8 @@ describe("SessionThread composer mentions", () => {
     await act(async () => {
       editor.update(
         () => {
-          const paragraph = $getRoot().getFirstChildOrThrow<ElementNode>();
+          const paragraph = $getRoot().getFirstChildOrThrow();
+          if (!$isElementNode(paragraph)) throw new Error("Expected a composer paragraph");
           const boundary = paragraph.getLastChild();
           if ($isTextNode(boundary) && boundary.getTextContent() === " ") boundary.remove();
           paragraph.selectEnd();
@@ -9348,7 +9349,8 @@ describe("SessionThread composer mentions", () => {
 
     // One text edit: one walk serves both detectors and the picker follows it.
     const edited = await commit("test-edit", () => {
-      const paragraph = $getRoot().getFirstChildOrThrow<ElementNode>();
+      const paragraph = $getRoot().getFirstChildOrThrow();
+      if (!$isElementNode(paragraph)) throw new Error("Expected a composer paragraph");
       const text = paragraph.getLastChild();
       if ($isTextNode(text)) text.setTextContent("@Over");
       paragraph.selectEnd();
@@ -9365,7 +9367,9 @@ describe("SessionThread composer mentions", () => {
 
     // A selection-only move re-detects with one walk: the picker searches "O".
     const moved = await commit("test-move", () => {
-      const text = $getRoot().getFirstChildOrThrow<ElementNode>().getFirstChild();
+      const paragraph = $getRoot().getFirstChildOrThrow();
+      if (!$isElementNode(paragraph)) throw new Error("Expected a composer paragraph");
+      const text = paragraph.getFirstChild();
       if ($isTextNode(text)) text.select(2, 2);
     });
     expect(moved).toBe(1);
