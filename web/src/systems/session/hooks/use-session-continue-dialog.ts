@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import type { RuntimeSpeed } from "@/lib/api-contract";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import {
   type AgentPayload,
   normalizeRuntimeSpeed,
@@ -251,8 +252,13 @@ export function useSessionContinueDialog({
   onClose,
   placement: handlers,
 }: UseSessionContinueDialogInput) {
-  const agentsQuery = useAgents(workspaceId, { enabled: open });
-  const agents = agentsQuery.data ?? [];
+  const { computerId } = source;
+  const remote = isRemoteComputerId(computerId);
+  const profile = remote ? source.profile_name : undefined;
+  const scope = { computerId, profile };
+  const agentsQuery = useAgents(workspaceId, { enabled: open, ...scope });
+  const catalog = agentsQuery.data ?? [];
+  const agents = remote ? catalog.filter(agent => agent.kind !== "always_on") : catalog;
   const [chosenAgent, setChosenAgent] = useState<string | null>(null);
   const [runtime, setRuntime] = useState<RuntimeOverride | null>(null);
   const [route, setRoute] = useState(SESSION_CONTINUE_DEFAULT_ROUTE);
@@ -261,11 +267,12 @@ export function useSessionContinueDialog({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [runtimeValidationRequested, setRuntimeValidationRequested] = useState(false);
   const idempotencyKey = useSessionDeriveIdempotencyKey();
-  const preview = useSessionDerivePreview(workspaceId, source.id, { enabled: open });
+  const preview = useSessionDerivePreview(workspaceId, source.id, { enabled: open, ...scope });
   const mutation = useSessionContinue();
   const abort = useSessionDeriveAbort();
   const committedChild = useSessionDeriveCommittedChild({
     workspaceId,
+    computerId,
     placement,
     handlers,
     onClose,
@@ -277,7 +284,7 @@ export function useSessionContinueDialog({
   const selectedRoute = routes.some(option => option.route === route)
     ? route
     : SESSION_CONTINUE_DEFAULT_ROUTE;
-  const runtimeOptions = useSessionContinueRuntimeOptions(workspaceId, open);
+  const runtimeOptions = useSessionContinueRuntimeOptions(workspaceId, open, computerId);
   const agentRuntime = resolveAgentSessionRuntimeValue(agent);
   const requestedValue = runtime?.value ?? agentRuntime;
   const selectedModel = runtimeOptions.models.find(
@@ -354,7 +361,7 @@ export function useSessionContinueDialog({
     setSubmitError(null);
     setRuntimeValidationRequested(false);
     mutation.mutate(
-      { workspaceId, sourceId: source.id, request, signal: abort.next() },
+      { workspaceId, sourceId: source.id, request, signal: abort.next(), ...scope },
       {
         onSuccess: result => {
           if (result.derived.child_deleted || !result.session) {

@@ -5,15 +5,16 @@
 // on retry, preselects another agent, offers declared routes
 // only when the agent has them (route XOR runtime on the wire), and never opens a window for an
 // outcome whose child was deleted.
+// A remote source uses its own computer and profile, including after a committed refusal.
 // Owning layer: SessionContinueDialog with its hooks over MSW. Canonical suite: this file.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { HttpHandler } from "msw";
+import { http, HttpResponse, type HttpHandler } from "msw";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
-import type { AgentPayload } from "@/systems/agent";
+import { agentKeys, type AgentPayload } from "@/systems/agent";
 import type {
   RuntimeACPOption,
   RuntimeModelOption,
@@ -26,6 +27,7 @@ import { SESSION_DERIVE_TIMED_OUT } from "../../hooks/use-session-derive";
 import {
   continuedSessionFixture,
   deriveAgentsFixture,
+  derivePreviewFixture,
   deriveResultFixture,
   deriveRoutedAgentsFixture,
   deriveSourceSessionFixture,
@@ -51,10 +53,6 @@ const runtimeCatalog = vi.hoisted(() => ({
   models: [] as RuntimeModelOption[],
 }));
 
-vi.mock("@/systems/agent", async importOriginal => ({
-  ...(await importOriginal<object>()),
-  useAgents: () => ({ data: agents.data, isLoading: false }),
-}));
 vi.mock("../../hooks/use-session-continue-runtime-options", () => ({
   useSessionContinueRuntimeOptions: () => ({
     providers: runtimeCatalog.providers,
@@ -70,14 +68,27 @@ const source = deriveSourceSessionFixture;
 const workspaceId = source.workspace_id ?? "";
 let handlers: HttpHandler[] = [];
 
-function renderDialog(options: SessionDeriveHandlerOptions = {}) {
-  handlers = sessionDeriveHandlers(options);
+interface RenderDialogOptions extends SessionDeriveHandlerOptions {
+  session?: SessionPayload;
+  extraHandlers?: HttpHandler[];
+}
+
+function renderDialog({
+  session = source,
+  extraHandlers = [],
+  ...options
+}: RenderDialogOptions = {}) {
+  handlers = [
+    ...extraHandlers,
+    ...sessionDeriveHandlers({ ...options, computerId: session.computerId }),
+  ];
   const openInNewWindow = vi.fn<(child: SessionPayload) => void>();
   const openInThisWindow = vi.fn<(child: SessionPayload) => void>();
   const onOpenChange = vi.fn();
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  queryClient.setQueryData(agentKeys.list(workspaceId), agents.data);
   render(
     <QueryClientProvider client={queryClient}>
       <UIProvider reducedMotion="never" skipAnimations>
@@ -85,8 +96,8 @@ function renderDialog(options: SessionDeriveHandlerOptions = {}) {
           onOpenChange={onOpenChange}
           open
           placement={{ openInNewWindow, openInThisWindow }}
-          source={source}
-          workspaceId={workspaceId}
+          source={session}
+          workspaceId={session.workspace_id ?? ""}
         />
       </UIProvider>
     </QueryClientProvider>
@@ -128,6 +139,61 @@ describe("SessionContinueDialog", () => {
     expect(screen.getByTestId("session-continue-source-note")).toHaveTextContent(
       "From Refactor flaky manager tests · Claude"
     );
+  });
+
+  it("Should use the remote User session's profile and open the child after a committed refusal", async () => {
+    const user = userEvent.setup();
+    const computerId = "cmp_remote";
+    const profile = "remote-work";
+    const session = { ...source, scope: "user", workspace_id: undefined, profile_name: profile };
+    const remoteAgent = { ...deriveAgentsFixture[1]!, name: "remote-coder", label: "Remote coder" };
+    const child = continuedSessionFixture(session, remoteAgent.name);
+    const remoteSourcePath = `/c/${computerId}/api/workspaces/%40user/sessions/${session.id}`;
+    const onContinue = vi.fn<(request: ContinueSessionRequest, url: URL) => void>();
+    const readCatalog = vi.fn<(profile: string | null) => void>();
+    const measure = vi.fn<(profile: string | null) => void>();
+    const { openInNewWindow, openInThisWindow } = renderDialog({
+      session: { ...session, computerId },
+      extraHandlers: [
+        http.get("*/c/cmp_remote/api/agents", ({ request }) => {
+          readCatalog(new URL(request.url).searchParams.get("profile"));
+          return HttpResponse.json({ agents: [deriveAgentsFixture[0], remoteAgent] });
+        }),
+        http.get(
+          "*/c/cmp_remote/api/workspaces/:workspaceId/sessions/:sessionId/derive/preview",
+          ({ params, request }) => {
+            expect(params.workspaceId).toBe("@user");
+            expect(params.sessionId).toBe(session.id);
+            measure(new URL(request.url).searchParams.get("profile"));
+            return HttpResponse.json(derivePreviewFixture);
+          }
+        ),
+      ],
+      onContinue,
+      result: { status: 422, error: "Prompt refused", child_session_id: child.id },
+      committedChild: child,
+    });
+
+    await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+    expect(readCatalog).toHaveBeenCalledExactlyOnceWith(profile);
+    expect(measure).toHaveBeenCalledExactlyOnceWith(profile);
+    expect(screen.getByTestId("session-continue-agent-select")).toHaveTextContent("Remote coder");
+    await user.click(screen.getByTestId("session-continue-submit"));
+
+    const openChild = await screen.findByTestId("session-continue-open-committed-child");
+    expect(onContinue).toHaveBeenCalledOnce();
+    const [body, url] = onContinue.mock.calls[0]!;
+    expect(decodeURIComponent(url.pathname)).toBe(
+      `${decodeURIComponent(remoteSourcePath)}/continue`
+    );
+    expect(url.searchParams.get("profile")).toBe(profile);
+    expect(body.agent_name).toBe(remoteAgent.name);
+    await user.click(openChild);
+
+    await waitFor(() =>
+      expect(openInNewWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId })
+    );
+    expect(openInThisWindow).not.toHaveBeenCalled();
   });
 
   it("Should keep Continue available with Try again when the preview cannot be measured", async () => {

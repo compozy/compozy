@@ -35,7 +35,9 @@ export function useSessionWindowDerive({
     jump({
       sessionId: child.id,
       agentName: child.agent_name,
-      workspaceId: child.workspace_id?.trim() || workspaceId,
+      workspaceId: isRemoteComputerId(child.computerId)
+        ? (child.workspace_id?.trim() ?? "")
+        : child.workspace_id?.trim() || workspaceId,
       placement: "split",
       ...(isRemoteComputerId(child.computerId) ? { computerId: child.computerId } : {}),
     });

@@ -3,6 +3,7 @@ import { useSelector, useStore } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
 import { use } from "react";
 
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { AgentIdentityScopeContext, useAgents } from "@/systems/agent";
 import type { TerminalQuote } from "@/systems/terminal";
 
@@ -37,6 +38,7 @@ import {
 export interface UseSessionComposerAgentSwitchInput {
   session: SessionPayload;
   workspaceId: string;
+  computerId?: ComputerId;
   /** False where the composer cannot switch: the hook then lists nothing and claims nothing. */
   offered: boolean;
   /** The host's in-place landing: the new session replaces this one in the window. */
@@ -62,13 +64,17 @@ function newIdempotencyKey(): string {
 export function useSessionComposerAgentSwitch({
   session,
   workspaceId,
+  computerId = session.computerId,
   offered,
   openInThisWindow,
 }: UseSessionComposerAgentSwitchInput) {
   const owner = use(AgentIdentityScopeContext);
+  const remote = isRemoteComputerId(computerId);
+  const profile = remote ? session.profile_name : (owner.profile ?? undefined);
   const catalog = useAgents(workspaceId, {
     enabled: offered,
-    profile: owner.profile ?? undefined,
+    computerId,
+    profile,
   });
   const store = useStore(sessionComposerAgentSwitchLogic);
   const armed = useSelector(store, snapshot => snapshot.context.armed);
@@ -98,7 +104,7 @@ export function useSessionComposerAgentSwitch({
   const openCommittedChild = async (childSessionId: string, sentQuote: TerminalQuote | null) => {
     try {
       land(
-        await queryClient.fetchQuery(sessionDetailOptions(workspaceId, childSessionId)),
+        await queryClient.fetchQuery(sessionDetailOptions(workspaceId, childSessionId, computerId)),
         sentQuote
       );
     } catch (error) {
@@ -176,6 +182,8 @@ export function useSessionComposerAgentSwitch({
     try {
       const result = await mutation.mutateAsync({
         workspaceId,
+        computerId,
+        profile: remote ? profile : undefined,
         sourceId: session.id,
         request,
         signal: abort.next(),

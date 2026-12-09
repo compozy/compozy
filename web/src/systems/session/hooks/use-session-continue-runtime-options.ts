@@ -1,3 +1,4 @@
+import type { ComputerId } from "@/lib/computer-scope";
 import { type RuntimeCatalogProvider, useRuntimeModelCatalog } from "@/systems/model-catalog";
 import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtime";
 import { useWorkspace, workspaceProviderToOption } from "@/systems/workspace";
@@ -17,9 +18,13 @@ export interface SessionContinueRuntimeOptions {
  */
 export function useSessionContinueRuntimeOptions(
   workspaceId: string,
-  enabled: boolean
+  enabled: boolean,
+  computerId?: ComputerId
 ): SessionContinueRuntimeOptions {
-  const workspace = useWorkspace(workspaceId, { enabled: enabled && workspaceId !== "" });
+  const workspace = useWorkspace(workspaceId, {
+    enabled: enabled && workspaceId !== "",
+    computerId,
+  });
   const providers = (workspace.data?.providers ?? []).map(workspaceProviderToOption);
   const catalogProviders: RuntimeCatalogProvider[] = providers.map(provider => ({
     id: provider.id,
@@ -27,6 +32,7 @@ export function useSessionContinueRuntimeOptions(
   }));
   const catalog = useRuntimeModelCatalog(catalogProviders, {
     enabled: enabled && providers.length > 0,
+    computerId,
   });
   return {
     providers,

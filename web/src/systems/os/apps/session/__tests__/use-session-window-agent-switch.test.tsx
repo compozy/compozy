@@ -5,20 +5,25 @@
 // own agent or Cancel disarms the switch, `/side` keeps first claim, files are refused even without
 // text, a retry of the same send replays its key, a session created before a refusal stays
 // reachable, only the quote that was sent leaves the composer, the switch is absent where
-// Continue is (remote, always-on main or not yet classified, archived, non-user sessions), and a
+// required (always-on main or not yet classified, archived, non-user sessions), and a
 // chosen switch that stops being offered refuses sends instead of prompting this session.
+// Remote sources use their own computer and profile for the catalog, request, and child.
 // Owning layer: `useSessionWindowAgentSwitch` over `useSessionComposerAgentSwitch` and MSW.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { HttpHandler } from "msw";
+import { http, HttpResponse, type HttpHandler } from "msw";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toast } from "@compozy/ui";
 import type { ComputerId } from "@/lib/computer-scope";
-import type { AgentPayload } from "@/systems/agent";
+import { agentKeys, type AgentPayload } from "@/systems/agent";
 import { createMswFetch } from "@/test/msw-fetch";
 import type { ContinueSessionRequest } from "@/systems/session/adapters/session-derive-api";
+import {
+  sessionDetailOptions,
+  sessionScopedDetailOptions,
+} from "@/systems/session/lib/query-options";
 import {
   discardSessionTerminalQuote,
   peekSessionTerminalQuote,
@@ -38,12 +43,6 @@ import type { SessionPayload } from "@/systems/session";
 
 import { useSessionWindowAgentSwitch } from "../use-session-window-agent-switch";
 
-const agents = vi.hoisted(() => ({ data: [] as AgentPayload[] }));
-vi.mock("@/systems/agent", async importOriginal => ({
-  ...(await importOriginal<object>()),
-  useAgents: () => ({ data: agents.data, isLoading: false, error: null }),
-}));
-
 const source = deriveSourceSessionFixture;
 const workspaceId = source.workspace_id ?? "";
 const alwaysOnAgent: AgentPayload = {
@@ -56,9 +55,9 @@ let handlers: HttpHandler[] = [];
 
 interface RenderOptions extends SessionDeriveHandlerOptions {
   session?: SessionPayload;
-  computerId?: ComputerId;
   alwaysOnMain?: boolean | null;
   sideClaims?: (text: string) => boolean;
+  catalogHandlers?: HttpHandler[];
 }
 
 function renderSwitch({
@@ -66,14 +65,16 @@ function renderSwitch({
   computerId = "local" as ComputerId,
   alwaysOnMain = false,
   sideClaims = text => text.startsWith("/side"),
+  catalogHandlers = [],
   ...deriveOptions
 }: RenderOptions = {}) {
-  handlers = sessionDeriveHandlers(deriveOptions);
+  handlers = [...catalogHandlers, ...sessionDeriveHandlers({ ...deriveOptions, computerId })];
   const openInThisWindow = vi.fn<(child: SessionPayload) => void>();
   const sideSubmit = vi.fn(() => true);
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  queryClient.setQueryData(agentKeys.list(workspaceId), [...deriveAgentsFixture, alwaysOnAgent]);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -89,12 +90,11 @@ function renderSwitch({
       }),
     { wrapper, initialProps: { alwaysOnMain } }
   );
-  return { ...hook, openInThisWindow, sideSubmit };
+  return { ...hook, openInThisWindow, sideSubmit, queryClient };
 }
 
 describe("useSessionWindowAgentSwitch", () => {
   beforeEach(() => {
-    agents.data = [...deriveAgentsFixture, alwaysOnAgent];
     vi.stubGlobal(
       "fetch",
       createMswFetch(() => handlers)
@@ -145,6 +145,74 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(sent[0]?.runtime).toBeUndefined();
     expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(child);
     expect(result.current.agentSwitch.target).toBeNull();
+  });
+
+  it("Should use the remote profile's agents and land the remote child in this window", async () => {
+    const computerId = "cmp_remote";
+    const session = { ...source, profile_name: "remote-work" };
+    const targetAgent = { ...deriveAgentsFixture[1]!, name: "remote-coder" };
+    const child = continuedSessionFixture(session, targetAgent.name);
+    const onContinue = vi.fn<(request: ContinueSessionRequest, url: URL) => void>();
+    const readCatalog = vi.fn<(url: URL) => void>();
+    const { result, openInThisWindow, queryClient } = renderSwitch({
+      session,
+      computerId,
+      catalogHandlers: [
+        http.get("*/c/cmp_remote/api/agents", ({ request }) => {
+          readCatalog(new URL(request.url));
+          return HttpResponse.json({
+            agents: [deriveAgentsFixture[0], targetAgent, alwaysOnAgent],
+          });
+        }),
+      ],
+      result: deriveResultFixture(child),
+      onContinue,
+    });
+
+    expect(result.current.agentSwitch.offered).toBe(true);
+    await waitFor(() => {
+      expect(result.current.agentSwitch.agents.map(agent => agent.name)).toEqual([
+        "claude",
+        "remote-coder",
+      ]);
+    });
+    expect(readCatalog.mock.calls[0]?.[0].searchParams.get("workspace")).toBe(workspaceId);
+    expect(readCatalog.mock.calls[0]?.[0].searchParams.get("profile")).toBe(session.profile_name);
+
+    act(() => result.current.agentSwitch.selectAgent(targetAgent.name));
+    await act(async () => {
+      const cleared = await result.current.submitInterceptor.submit({
+        text: "Implement",
+        attachmentCount: 0,
+      });
+      expect(cleared).toBe(true);
+    });
+
+    expect(onContinue).toHaveBeenCalledOnce();
+    const [body, url] = onContinue.mock.calls[0]!;
+    expect(url.pathname).toBe(
+      `/c/${computerId}/api/workspaces/${workspaceId}/sessions/${source.id}/continue`
+    );
+    expect(url.searchParams.get("profile")).toBe(session.profile_name);
+    expect(body).toMatchObject({
+      agent_name: targetAgent.name,
+      message: "Implement",
+      idempotency_key: expect.stringMatching(/^web-composer-switch-/),
+    });
+    expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId });
+    expect(
+      queryClient.getQueryData(
+        sessionScopedDetailOptions(child.id, { all_profiles: true }, { computerId }).queryKey
+      )
+    ).toEqual({ ...child, computerId });
+    expect(
+      queryClient.getQueryData(sessionDetailOptions(workspaceId, child.id).queryKey)
+    ).toBeUndefined();
+    expect(
+      queryClient.getQueryData(
+        sessionScopedDetailOptions(child.id, { profile: child.profile_name }).queryKey
+      )
+    ).toBeUndefined();
   });
 
   it("Should disarm the switch when the session's own agent is chosen again", () => {
@@ -459,8 +527,8 @@ describe("useSessionWindowAgentSwitch", () => {
   });
 
   it.each([
-    ["a remote session", { computerId: "cmp_remote" as ComputerId }],
     ["an always-on main", { alwaysOnMain: true }],
+    ["a remote always-on main", { computerId: "cmp_remote", alwaysOnMain: true }],
     ["a session not yet classified as an always-on main", { alwaysOnMain: null }],
     ["an archived session", { session: { ...source, archived_at: "2026-12-01T10:00:00Z" } }],
     ["a spawned session", { session: { ...source, type: "spawned" } as SessionPayload }],

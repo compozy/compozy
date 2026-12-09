@@ -78,8 +78,18 @@ commands:
     with "Open new session", which opens the child in this window. If the switch stops being offered while an agent is chosen
     (for example, a failed always-on instances read), the row shows "Agent switch unavailable"
     with Cancel, and a send is refused with "Can't switch agents right now. Try again, or cancel
-    the switch." It never prompts the source session. The picker is absent on a remote
-    computer's session and an always-on main.
+    the switch." It never prompts the source session. An always-on main has no picker.
+
+17. Join a remote computer. Start a session in a non-default profile with an on-demand agent
+    that exists only on that computer. Open the remote session while a local project is active.
+    - Confirm the composer lists the remote profile's on-demand agents. Choose another agent.
+    - Stage a terminal excerpt. Attach a file and try to send. Confirm the draft stays in the composer.
+    - Remove the file and send. Confirm the child opens in the same window on the remote computer.
+    - Confirm the child's first message includes the excerpt. Confirm the source transcript stays unchanged.
+    - Open **Continue with another agent** from the remote session's menu. Confirm the agent list and preview use the remote profile.
+    - Choose **New window** and continue. Confirm the child opens on the active desktop with the remote computer selected.
+    - Repeat from a remote User session. Confirm the same profile owns the child.
+    - Check that an always-on main, an archived session, and a spawned session have no picker.
 
 Automated evidence at authoring time: `session-continue-dialog.test.tsx`, `use-session-derive.test.ts`,
 `runtime-activity-notice.test.tsx`, `session-status-line.test.tsx`, `session-thread.test.tsx`,

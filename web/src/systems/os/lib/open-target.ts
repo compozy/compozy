@@ -1,3 +1,4 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import {
   GLOBAL_DESKTOP_WORKSPACE_ID,
   sameDataScope,
@@ -10,6 +11,7 @@ import {
 
 import type { OsAppId, OsOpenTarget, OsWindowRoute } from "./os-types";
 import type { RoutingCoordinator } from "./routing-coordinator";
+import { sessionWindowRouteComputer } from "./session-window-identity";
 
 /** One item to open: its app window, the scope it belongs to, and its route. */
 export interface OpenTarget {
@@ -92,6 +94,13 @@ export function runOpen(
 export function openTarget(target: OpenTarget, ctx: OpenContext): Promise<void> {
   const scope = ctx.dataScope;
   const reuseSessionWindow = target.reuseSessionWindow === true;
+  if (target.app === "session" && isRemoteComputerId(sessionWindowRouteComputer(target.route))) {
+    // The active desktop hosts remote sessions. Their projects do not select a local desktop.
+    return runOpen(ctx.coordinator, {
+      target: osTarget(target, boundRoute(target)),
+      reuseSessionWindow,
+    }).then(() => undefined);
+  }
   let partition: string;
   let route = target.route;
   if (scope?.kind === "all") {

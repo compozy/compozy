@@ -1,14 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { readProfileScopeParams } from "@/systems/profiles";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { readProfileScopeParams, type ProfileScopeParams } from "@/systems/profiles";
 
 import {
   continueSession,
   type ContinueSessionRequest,
   forkSession,
   type ForkSessionRequest,
+  type SessionDerivePreviewParams,
   type SessionDeriveResult,
+  type SessionDeriveScope,
 } from "../adapters/session-derive-api";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionScopedDetailOptions } from "../lib/query-options";
@@ -20,6 +23,7 @@ import {
 } from "../lib/session-derive-deadline";
 import { sessionDerivePreviewOptions } from "../lib/session-derive-query";
 import { sessionDerivePreviewView } from "../lib/session-derive-view";
+import { withSessionComputer } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
 
 /**
@@ -71,9 +75,8 @@ export function openDerivedChild(
   }
 }
 
-export interface UseSessionDerivePreviewOptions {
+export interface UseSessionDerivePreviewOptions extends SessionDerivePreviewParams {
   enabled: boolean;
-  messageId?: string;
 }
 
 /**
@@ -89,9 +92,9 @@ export interface UseSessionDerivePreviewOptions {
 export function useSessionDerivePreview(
   workspaceId: string,
   sessionId: string,
-  { enabled, messageId }: UseSessionDerivePreviewOptions
+  { enabled, ...params }: UseSessionDerivePreviewOptions
 ) {
-  const options = sessionDerivePreviewOptions(workspaceId, sessionId, messageId);
+  const options = sessionDerivePreviewOptions(workspaceId, sessionId, params);
   const query = useQuery({ ...options, enabled: enabled && options.enabled === true });
   const measuredThisOpen = query.isFetchedAfterMount;
   const preview = measuredThisOpen ? query.data : undefined;
@@ -115,7 +118,8 @@ export interface SessionDeriveVariables<Request> {
   signal?: AbortSignal;
 }
 
-export type SessionContinueVariables = SessionDeriveVariables<ContinueSessionRequest>;
+export type SessionContinueVariables = SessionDeriveVariables<ContinueSessionRequest> &
+  SessionDeriveScope;
 export type SessionForkVariables = SessionDeriveVariables<ForkSessionRequest>;
 
 /**
@@ -127,43 +131,42 @@ export type SessionForkVariables = SessionDeriveVariables<ForkSessionRequest>;
  * A request the operator left or that timed out may still have created the
  * child, so the catalog is reread then too.
  */
-function useSessionDeriveMutation<Request>(
-  derive: (
-    workspaceId: string,
-    sourceId: string,
-    request: Request,
-    signal?: AbortSignal
-  ) => Promise<SessionDeriveResult>
-) {
+function useSessionDeriveMutation<
+  Variables extends SessionDeriveVariables<unknown> & { computerId?: ComputerId },
+>(derive: (variables: Variables) => Promise<SessionDeriveResult>) {
   const queryClient = useQueryClient();
-  return useMutation<SessionDeriveResult, Error, SessionDeriveVariables<Request>>({
-    mutationFn: ({ workspaceId, sourceId, request, signal }) =>
-      derive(workspaceId, sourceId, request, signal),
-    onSuccess: (result, { workspaceId, sourceId }) => {
+  return useMutation<SessionDeriveResult, Error, Variables>({
+    mutationFn: derive,
+    onSuccess: (result, { workspaceId, sourceId, computerId }) => {
+      const keys = sessionKeys.forComputer(computerId);
       void Promise.all([
-        queryClient.invalidateQueries({ queryKey: sessionKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: sessionKeys.byIdRoot(sourceId) }),
+        queryClient.invalidateQueries({ queryKey: keys.lists() }),
+        queryClient.invalidateQueries({ queryKey: keys.byIdRoot(sourceId) }),
         queryClient.invalidateQueries({
-          queryKey: sessionKeys.byIdRoot(result.derived.child_session_id),
+          queryKey: keys.byIdRoot(result.derived.child_session_id),
         }),
       ]);
       // After the invalidation: the seeded entries are the fresh answer, not stale ones.
       const child = result.session;
       if (child) {
-        queryClient.setQueryData(sessionKeys.detail(workspaceId, child.id), child);
+        queryClient.setQueryData(keys.detail(workspaceId, child.id), child);
         const owner = child.profile_name?.trim() ?? "";
-        const scopes = [
-          readProfileScopeParams(queryClient),
-          ...(owner ? [{ profile: owner }] : []),
-        ];
-        for (const scope of scopes) {
-          queryClient.setQueryData(sessionScopedDetailOptions(child.id, scope).queryKey, child);
+        const windowScope: ProfileScopeParams = isRemoteComputerId(computerId)
+          ? { all_profiles: true }
+          : readProfileScopeParams(queryClient);
+        for (const scope of [windowScope, ...(owner ? [{ profile: owner }] : [])]) {
+          queryClient.setQueryData(
+            sessionScopedDetailOptions(child.id, scope, { computerId }).queryKey,
+            child
+          );
         }
       }
     },
-    onError: error => {
+    onError: (error, { computerId }) => {
       if (isSessionDeriveAbort(error) || isSessionDeriveTimeout(error)) {
-        void queryClient.invalidateQueries({ queryKey: sessionKeys.lists() });
+        void queryClient.invalidateQueries({
+          queryKey: sessionKeys.forComputer(computerId).lists(),
+        });
       }
     },
   });
@@ -171,12 +174,24 @@ function useSessionDeriveMutation<Request>(
 
 /** Continues a source session with another agent. */
 export function useSessionContinue() {
-  return useSessionDeriveMutation<ContinueSessionRequest>(continueSession);
+  return useSessionDeriveMutation<SessionContinueVariables>(
+    async ({ workspaceId, sourceId, request, signal, computerId, profile }) => {
+      const result = await continueSession(workspaceId, sourceId, request, signal, {
+        computerId,
+        profile,
+      });
+      if (!result.session || !isRemoteComputerId(computerId)) return result;
+      return { ...result, session: withSessionComputer(result.session, computerId) };
+    }
+  );
 }
 
 /** Forks a source session: same agent, whole or through one message's turn. */
 export function useSessionFork() {
-  return useSessionDeriveMutation<ForkSessionRequest>(forkSession);
+  return useSessionDeriveMutation<SessionForkVariables>(
+    ({ workspaceId, sourceId, request, signal }) =>
+      forkSession(workspaceId, sourceId, request, signal)
+  );
 }
 
 /**

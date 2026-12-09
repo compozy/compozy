@@ -1,6 +1,8 @@
 import { ArrowRightLeft } from "@compozy/ui/icons";
 import type { FormEvent } from "react";
 
+import { isRemoteComputerId } from "@/lib/computer-scope";
+
 import {
   Dialog,
   DialogContent,
@@ -42,7 +44,10 @@ export function SessionContinueDialog({
   onOpenChange,
   placement,
 }: SessionContinueDialogProps) {
-  const titleOf = useSessionTitleOf();
+  const agentScope = isRemoteComputerId(source.computerId)
+    ? { computerId: source.computerId, workspace: workspaceId, profile: source.profile_name }
+    : undefined;
+  const titleOf = useSessionTitleOf(agentScope);
   const model = useSessionContinueDialog({
     source,
     workspaceId,
@@ -116,7 +121,7 @@ export function SessionContinueDialog({
             hint={
               <span className="truncate" data-testid="session-continue-source-note">
                 From <b className="font-medium text-fg">{titleOf(source)}</b> ·{" "}
-                <AgentIdentityLabel name={source.agent_name} />
+                <AgentIdentityLabel agentScope={agentScope} name={source.agent_name} />
               </span>
             }
             isSaving={model.isSubmitting}

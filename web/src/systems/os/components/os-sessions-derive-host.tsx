@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { SessionDeriveHost, useSessionDeriveHost } from "@/systems/session";
 
 import { useAttentionJump } from "../hooks/use-attention-jump";
@@ -30,10 +31,14 @@ export function OsSessionsDeriveHost({
       host={host}
       openInNewWindow={child => {
         onLanded?.();
+        const remote = isRemoteComputerId(child.computerId);
         jump({
           sessionId: child.id,
           agentName: child.agent_name,
-          workspaceId: child.workspace_id?.trim() || host.workspaceId,
+          workspaceId: remote
+            ? (child.workspace_id?.trim() ?? "")
+            : child.workspace_id?.trim() || host.workspaceId,
+          ...(remote ? { computerId: child.computerId } : {}),
           placement: "split",
         });
       }}

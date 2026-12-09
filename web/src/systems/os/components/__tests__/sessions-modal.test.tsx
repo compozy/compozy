@@ -587,6 +587,7 @@ describe("OsSessionsModal", () => {
   // UT-074 with US-001.EC-1/EC-2: Continue, Fork and New session with same setup are offered on
   // user rows only (never spawned or archived) and hand the row to the host; Fork from a row is
   // the whole session (no fork point). Same setup (#1769) is its own verb, apart from Fork.
+  // A remote row offers Continue and passes its computer to the host with the source session.
   it("Should offer Continue, Fork and same setup on user rows only and hand the row to the host", async () => {
     const shell = createShell();
     const requestContinue = vi.fn();
@@ -594,6 +595,7 @@ describe("OsSessionsModal", () => {
     const requestSameSetup = vi.fn();
     const rows = [
       session({ id: "session-user", name: "User row" }),
+      session({ id: "session-remote", name: "Remote row", computerId: "cmp_remote" }),
       session({ id: "session-spawned", name: "Spawned row", type: "spawned" }),
       session({
         id: "session-archived",
@@ -659,6 +661,15 @@ describe("OsSessionsModal", () => {
     fireEvent.click(await screen.findByTestId("session-row-same-setup-session-user"));
     expect(requestSameSetup).toHaveBeenCalledExactlyOnceWith(rows[0]);
     expect(requestFork).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByTestId("session-row-actions-session-remote"));
+    fireEvent.click(screen.getByTestId("session-row-derive-session-remote"));
+    const remoteContinue = await screen.findByTestId("session-row-continue-session-remote");
+    expect(screen.queryByTestId("session-row-fork-session-remote")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-same-setup-session-remote")).not.toBeInTheDocument();
+    fireEvent.click(remoteContinue);
+    expect(requestContinue).toHaveBeenCalledTimes(2);
+    expect(requestContinue).toHaveBeenLastCalledWith(rows[1]);
   });
 
   it("Should start a session from the toolbar instead of a footer action", async () => {

@@ -130,15 +130,14 @@ export function useSessionRowMenuTree(
   const agentLabelOf = useSessionAgentLabelOf({
     workspace: session.workspace_id,
     profile: session.profile_name,
+    ...(remote ? { computerId } : {}),
   });
   return sessionMenuTree({
     session,
     agentLabelOf,
     actions,
     testIdPrefix: options.testIdPrefix,
-    ...(!remote && requestContinue
-      ? { onContinue: (source: SessionPayload) => requestContinue(source) }
-      : {}),
+    ...(requestContinue ? { onContinue: (source: SessionPayload) => requestContinue(source) } : {}),
     ...(!remote && requestFork ? { onFork: (source: SessionPayload) => requestFork(source) } : {}),
     ...(!remote && requestSameSetup ? { onSameSetup: requestSameSetup } : {}),
     ...(!remote && profileMove

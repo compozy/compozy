@@ -1,5 +1,5 @@
 import type { SessionComposerSubmitInterceptor } from "@/components/assistant-ui/session-composer";
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import type { ComputerId } from "@/lib/computer-scope";
 import {
   type SessionPayload,
   sessionComposerAgentSwitchOffered,
@@ -29,10 +29,8 @@ export function useSessionWindowAgentSwitch({
   const agentSwitch = useSessionComposerAgentSwitch({
     session,
     workspaceId,
-    offered: sessionComposerAgentSwitchOffered(session, {
-      remote: isRemoteComputerId(computerId),
-      alwaysOnMain,
-    }),
+    computerId,
+    offered: sessionComposerAgentSwitchOffered(session, { alwaysOnMain }),
     openInThisWindow,
   });
   const switchInterceptor = agentSwitch.submitInterceptor;
