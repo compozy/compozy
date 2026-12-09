@@ -1,14 +1,15 @@
 import { isRemoteComputerId } from "@/lib/computer-scope";
-import {
-  providerNeedsAuth,
-  type RuntimeCatalogProvider,
-  useRuntimeModelCatalog,
-} from "@/systems/model-catalog";
-import { isProviderEnabled, useProviders } from "@/systems/providers";
+import { type RuntimeCatalogProvider, useRuntimeModelCatalog } from "@/systems/model-catalog";
+import { useProviders } from "@/systems/providers";
 import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtime";
-import { USER_SCOPE_SELECTOR, useWorkspace, workspaceProviderToOption } from "@/systems/workspace";
+import { USER_SCOPE_SELECTOR, useWorkspace } from "@/systems/workspace";
 
 import type { SessionDeriveScope } from "../adapters/session-derive-api";
+import {
+  continueProviderError,
+  continueUserProviders,
+  continueWorkspaceProviders,
+} from "../lib/session-continue-providers";
 
 export interface SessionContinueRuntimeOptions {
   providers: RuntimeProviderOption[];
@@ -38,21 +39,10 @@ export function useSessionContinueRuntimeOptions(
     includeProfileProviders: remote,
   });
   const inventory = useProviders({ enabled: enabled && userScope, computerId, profile });
-  const profileProvidersUnavailable = workspace.data?.profile_providers_unavailable === true;
-  const providerError = profileProvidersUnavailable
-    ? "Couldn't load providers for this profile."
-    : ((userScope ? inventory.error : workspace.error)?.message ?? null);
-  const providers: RuntimeProviderOption[] = userScope
-    ? (inventory.data?.providers ?? []).filter(isProviderEnabled).map(provider => ({
-        id: provider.name,
-        name: provider.display_name?.trim() || provider.name,
-        runtime_strategy: provider.runtime_strategy,
-        needs_auth: providerNeedsAuth(provider.auth_status?.state),
-      }))
-    : (profileProvidersUnavailable
-        ? []
-        : (workspace.data?.profile_providers ?? workspace.data?.providers ?? [])
-      ).map(workspaceProviderToOption);
+  const providerSource = userScope ? inventory : workspace;
+  const providers = userScope
+    ? continueUserProviders(inventory.data?.providers)
+    : continueWorkspaceProviders(workspace.data);
   const catalogProviders: RuntimeCatalogProvider[] = providers.map(provider => ({
     id: provider.id,
     needsAuth: provider.needs_auth,
@@ -66,10 +56,10 @@ export function useSessionContinueRuntimeOptions(
   return {
     providers,
     models: catalog.models,
-    loading: (userScope ? inventory.isLoading : workspace.isLoading) || catalog.loading,
+    loading: providerSource.isLoading || catalog.loading,
     refreshing: catalog.refreshing,
     refresh: catalog.refresh,
     catalogError: catalog.error,
-    providerError,
+    providerError: continueProviderError(workspace.data, providerSource.error),
   };
 }

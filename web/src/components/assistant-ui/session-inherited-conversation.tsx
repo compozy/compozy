@@ -85,20 +85,21 @@ export function SessionInheritedConversation({
   );
 }
 
+type InheritedRangeProps = Pick<
+  SessionInheritedConversationProps,
+  "inherited" | "messageComponents" | "sourceSessionId"
+> & {
+  seen: readonly string[];
+};
+
 // Each link reads its original range through its own epoch, generation and cut.
 function InheritedRange({
   inherited,
   messageComponents,
   seen,
   sourceSessionId,
-}: Pick<
-  SessionInheritedConversationProps,
-  "inherited" | "messageComponents" | "sourceSessionId"
-> & {
-  seen: readonly string[];
-}) {
+}: InheritedRangeProps) {
   const { workspaceId } = inherited;
-  const computerId = useCurrentComputerId();
   const transcript = useSessionInheritedTranscript(inherited, true);
   const testSuffix = seen.length > 1 ? `-${sourceSessionId}` : "";
   const inspectSource =
@@ -106,40 +107,16 @@ function InheritedRange({
     transcript.status === "ready" &&
     !transcript.hasOlder &&
     !seen.includes(sourceSessionId);
-  const source = useQuery({
-    ...sessionDetailOptions(workspaceId, sourceSessionId, computerId),
-    enabled: inspectSource,
-    retry: false,
-    refetchInterval: false,
-  });
-  const predecessor =
-    inspectSource && source.isSuccess && source.data.derivation?.replace_source
-      ? source.data.derivation.source_session_id
-      : undefined;
-  const earlier =
-    predecessor && source.data ? sessionInheritedView(source.data, workspaceId) : null;
   return (
     <>
-      {inspectSource && source.isPending ? (
-        <p className={META_CLASS} role="status">
-          Loading the earlier conversation…
-        </p>
-      ) : null}
-      {inspectSource && source.isError ? (
-        isInheritedTranscriptUnavailable(source.error) ? (
-          <InheritedUnavailable testSuffix={testSuffix} />
-        ) : (
-          <InheritedRetry retry={() => void source.refetch()} />
-        )
-      ) : null}
-      {earlier && predecessor ? (
-        <InheritedRange
-          inherited={earlier}
-          messageComponents={messageComponents}
-          seen={[...seen, earlier.sessionId]}
-          sourceSessionId={predecessor}
-        />
-      ) : null}
+      <InheritedPredecessor
+        enabled={inspectSource}
+        messageComponents={messageComponents}
+        seen={seen}
+        sourceSessionId={sourceSessionId}
+        testSuffix={testSuffix}
+        workspaceId={workspaceId}
+      />
       <InheritedBody
         allowEmpty={inherited.replacement === true}
         messageComponents={messageComponents}
@@ -149,6 +126,54 @@ function InheritedRange({
         workspaceId={workspaceId}
       />
     </>
+  );
+}
+
+function InheritedPredecessor({
+  enabled,
+  messageComponents,
+  seen,
+  sourceSessionId,
+  testSuffix,
+  workspaceId,
+}: Omit<InheritedRangeProps, "inherited"> & {
+  enabled: boolean;
+  testSuffix: string;
+  workspaceId: string;
+}) {
+  const computerId = useCurrentComputerId();
+  const source = useQuery({
+    ...sessionDetailOptions(workspaceId, sourceSessionId, computerId),
+    enabled,
+    retry: false,
+    refetchInterval: false,
+  });
+  if (!enabled) return null;
+  if (source.isPending) {
+    return (
+      <p className={META_CLASS} role="status">
+        Loading the earlier conversation…
+      </p>
+    );
+  }
+  if (source.isError) {
+    return isInheritedTranscriptUnavailable(source.error) ? (
+      <InheritedUnavailable testSuffix={testSuffix} />
+    ) : (
+      <InheritedRetry retry={() => void source.refetch()} />
+    );
+  }
+  const derivation = source.data.derivation;
+  if (!derivation?.replace_source) return null;
+  const earlier = sessionInheritedView(source.data, workspaceId);
+  if (!earlier || !derivation.source_session_id) return null;
+  return (
+    <InheritedRange
+      inherited={earlier}
+      messageComponents={messageComponents}
+      seen={[...seen, earlier.sessionId]}
+      sourceSessionId={derivation.source_session_id}
+    />
   );
 }
 

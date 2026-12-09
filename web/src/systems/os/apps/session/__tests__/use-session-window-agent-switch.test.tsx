@@ -63,6 +63,7 @@ interface RenderOptions extends SessionDeriveHandlerOptions {
   alwaysOnMainReadFailed?: boolean;
   sideClaims?: (text: string) => boolean;
   catalogHandlers?: HttpHandler[];
+  localAgents?: readonly AgentPayload[];
 }
 
 function renderSwitch({
@@ -72,6 +73,7 @@ function renderSwitch({
   alwaysOnMainReadFailed = false,
   sideClaims = text => text.startsWith("/side"),
   catalogHandlers = [],
+  localAgents = [...deriveAgentsFixture, alwaysOnAgent],
   ...deriveOptions
 }: RenderOptions = {}) {
   handlers = [...catalogHandlers, ...sessionDeriveHandlers({ ...deriveOptions, computerId })];
@@ -80,10 +82,7 @@ function renderSwitch({
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  queryClient.setQueryData(agentKeys.list(workspaceId, localProfile), [
-    ...deriveAgentsFixture,
-    alwaysOnAgent,
-  ]);
+  queryClient.setQueryData(agentKeys.list(workspaceId, localProfile), localAgents);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
       <ProfilePinContext value={localProfile}>{children}</ProfilePinContext>
@@ -317,8 +316,9 @@ describe("useSessionWindowAgentSwitch", () => {
   });
 
   it("Should disarm the switch with Cancel when the catalog no longer lists the session's agent", () => {
-    agents.data = deriveAgentsFixture.filter(agent => agent.name !== source.agent_name);
-    const { result } = renderSwitch();
+    const { result } = renderSwitch({
+      localAgents: deriveAgentsFixture.filter(agent => agent.name !== source.agent_name),
+    });
 
     act(() => result.current.agentSwitch.selectAgent("codex"));
     expect(result.current.agentSwitch.agents.map(agent => agent.name)).not.toContain(
