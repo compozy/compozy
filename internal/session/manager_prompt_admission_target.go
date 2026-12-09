@@ -53,7 +53,7 @@ func (m *Manager) resolvePromptAdmissionTarget(
 		return promptAdmissionTarget{}, err
 	}
 	if replacement != "" {
-		resolved, err = m.replacementReplayRuntime(ctx, meta.WorkspaceID, req, resolved)
+		resolved, err = m.replacementReplayRuntime(ctx, &meta, req, resolved)
 		if err != nil {
 			return promptAdmissionTarget{}, err
 		}
@@ -72,10 +72,11 @@ func (m *Manager) resolveActivePromptAdmissionTarget(
 	replaced := active.replacedBySessionID != ""
 	active.mu.RUnlock()
 	var resolved *RuntimeSelection
+	meta := active.Meta()
 	if replaced {
 		resolved, err = normalizePromptRuntimeSelection(active, req.runtime)
 		if err == nil {
-			resolved, err = m.replacementReplayRuntime(ctx, workspaceID, req, resolved)
+			resolved, err = m.replacementReplayRuntime(ctx, &meta, req, resolved)
 		}
 	} else {
 		resolved, err = m.preparePromptRuntimeSelection(ctx, active, req.runtime)
@@ -83,18 +84,18 @@ func (m *Manager) resolveActivePromptAdmissionTarget(
 	if err != nil {
 		return promptAdmissionTarget{}, err
 	}
-	return promptAdmissionTarget{session: active, workspaceID: workspaceID, runtime: resolved, meta: active.Meta()}, nil
+	return promptAdmissionTarget{session: active, workspaceID: workspaceID, runtime: resolved, meta: meta}, nil
 }
 
-// The receipt preserves the defaults used when the prompt was admitted.
+// Completed receipts retain the fingerprint and clear the dispatch runtime.
 func (m *Manager) replacementReplayRuntime(
-	ctx context.Context, workspaceID string, req *promptRequest, selection *RuntimeSelection,
+	ctx context.Context, meta *store.SessionMeta, req *promptRequest, selection *RuntimeSelection,
 ) (*RuntimeSelection, error) {
 	lookup, ok := m.promptAdmissionStore.(promptAdmissionLookup)
 	if !ok {
 		return selection, nil
 	}
-	admission, found, err := lookup.LookupSessionPromptAdmission(ctx, workspaceID, req.target, req.idempotencyKey)
+	admission, found, err := lookup.LookupSessionPromptAdmission(ctx, meta.WorkspaceID, req.target, req.idempotencyKey)
 	if err != nil {
 		return nil, fmt.Errorf("session: read replacement prompt receipt: %w", err)
 	}
@@ -103,7 +104,10 @@ func (m *Manager) replacementReplayRuntime(
 	}
 	defaults := runtimeSelectionFromStore(admission.Runtime)
 	if defaults == nil {
-		return selection, nil
+		defaults, err = normalizePromptRuntimeSelectionFromMeta(meta, nil)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if req.runtime == nil {
 		return defaults, nil

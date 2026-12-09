@@ -40,8 +40,12 @@ func (m *Manager) prepareRecoveredStopRun(
 	id := run.recoveredID
 	operationCtx, unlock := ctx, func() {}
 	if !ownsConversationOperation(ctx, id) {
+		lockConversation := m.lockConversationOperation
+		if run.guard != nil && run.guard.tryRecoveredConversation {
+			lockConversation = m.tryLockConversationOperation
+		}
 		var err error
-		operationCtx, unlock, err = m.lockConversationOperation(ctx, id)
+		operationCtx, unlock, err = lockConversation(ctx, id)
 		if err != nil {
 			m.failRecoveredStopPreparation(run, err)
 			return

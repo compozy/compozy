@@ -1365,6 +1365,7 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 		meta := readMeta(t, source.MetaPath())
 		meta.RuntimeStatus = RuntimeStatusFailed
 		meta.Failure = &store.SessionFailure{Kind: store.FailureProcess, Summary: "Test provider exit"}
+		meta.SetRuntimeFailure(meta.Failure.Summary)
 		reason := store.StopAgentCrashed
 		meta.StopReason = &reason
 		if err := store.WriteSessionMeta(source.MetaPath(), &meta); err != nil {

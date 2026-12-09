@@ -1986,7 +1986,9 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		}
 		status, err := h.manager.Status(ctx, source.ID)
 		if err != nil || status.State != StateStopped || !h.manager.hasPendingStopSettlement(source.ID) {
-			t.Fatalf("source = %+v, %v, want stopped with pending settlement", status, err)
+			outcome, stopErr := h.manager.AwaitStopped(ctx, source.ID)
+			t.Fatalf("source = %+v, %v, stop = %+v, %v, want stopped with pending settlement",
+				status, err, outcome, stopErr)
 		}
 		receipt := h.manager.recoveredStopReceiptPath(source.ID)
 		if _, err := os.Stat(receipt); err != nil {

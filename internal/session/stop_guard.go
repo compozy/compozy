@@ -18,10 +18,11 @@ var (
 
 // A stopGuard checks lifecycle ownership and can require an idle session at the stop transition.
 type stopGuard struct {
-	check         func(context.Context, *Info) error
-	idleOnly      bool
-	settleUnbound bool
-	sourceOnly    bool
+	check                    func(context.Context, *Info) error
+	idleOnly                 bool
+	settleUnbound            bool
+	sourceOnly               bool
+	tryRecoveredConversation bool
 }
 
 // ParentStopOutcome reports what StopIfParentStopped did.

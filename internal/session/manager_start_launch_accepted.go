@@ -339,9 +339,11 @@ func (m *Manager) settleDiscardedStart(ctx context.Context, accepted *acceptedSe
 	if prior == nil && accepted.catalogRowCreated {
 		meta := accepted.session.Meta()
 		meta.RuntimeStatus = RuntimeStatusFailed
+		meta.RuntimeTransition = RuntimeTransitionInitialBind
 		meta.Failure = sessionFailureFromError(cause, store.FailureStartup)
 		meta.StopReason = new(failureStopReason(meta.Failure))
 		meta.StopDetail = failureSummary(meta.Failure, cause.Error())
+		meta.SetRuntimeFailure(meta.StopDetail)
 		prior = &meta
 	}
 	if prior == nil {

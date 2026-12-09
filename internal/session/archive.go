@@ -24,18 +24,13 @@ var (
 // Archive hides stopped sessions and stops settled subagents whose child sessions are idle.
 func (m *Manager) Archive(ctx context.Context, workspaceID string, sessionID string) (*Info, error) {
 	sessionID = strings.TrimSpace(sessionID)
-	ctx, unlock, err := m.lockUnreplacedSession(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
 	var info *Info
 	attempt := func() error {
 		var err error
 		info, err = m.setArchived(ctx, workspaceID, sessionID, true)
 		return err
 	}
-	err = m.archiveStoppingSideMembers(ctx, sessionID, func() error {
+	err := m.archiveStoppingSideMembers(ctx, sessionID, func() error {
 		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, attempt)
 	})
 	return info, err
@@ -107,19 +102,19 @@ func (m *Manager) archiveStoppingLiveMembers(
 		stopped[refusal.member] = true
 		// A member that finalized after the archive attempt is no longer live, so
 		// its missing runtime is not a stop failure; the next attempt decides.
-		stopCtx, unlock, lockErr := m.lockUnreplacedSession(ctx, refusal.member)
-		if _, replaced := errors.AsType[*store.SessionReplacedError](lockErr); replaced && refusal.member != sessionID {
+		guard := &stopGuard{check: m.archiveStopGuard, tryRecoveredConversation: true}
+		_, stopErr := m.guardedStopWithCauseReceipt(ctx, refusal.member, CauseUserRequested, "", guard, nil)
+		if _, replaced := errors.AsType[*store.SessionReplacedError](stopErr); replaced && refusal.member != sessionID {
 			continue
 		}
-		if lockErr != nil {
-			return lockErr
-		}
-		stopErr := m.Stop(stopCtx, refusal.member)
-		unlock()
-		if stopErr != nil && !errors.Is(stopErr, ErrSessionNotFound) {
+		if stopErr != nil && !errors.Is(stopErr, ErrSessionNotFound) && !errors.Is(stopErr, errStopDeclinedEnded) {
 			return fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, stopErr)
 		}
 	}
+}
+
+func (m *Manager) archiveStopGuard(ctx context.Context, info *Info) error {
+	return m.refuseReplacedSession(ctx, info.ID, false)
 }
 
 // Unarchive restores a session to the default catalog. It waits for a move to
@@ -212,15 +207,15 @@ func (m *Manager) archiveIdleSubagent(
 		return err
 	}
 	guard := &stopGuard{
-		idleOnly: true,
-		check: func(_ context.Context, info *Info) error {
+		idleOnly: true, tryRecoveredConversation: true,
+		check: func(ctx context.Context, info *Info) error {
 			if !isSubagentLineage(info.Lineage) || info.WorkspaceID != strings.TrimSpace(workspaceID) {
 				return ErrSessionNotFound
 			}
 			if info.State == StateStarting {
 				return store.ErrSubagentArchiveRequiresSettled
 			}
-			return nil
+			return m.archiveStopGuard(ctx, info)
 		},
 	}
 	_, err = m.guardedStopWithCauseReceipt(ctx, sessionID, CauseUserRequested, "", guard, nil)
@@ -268,6 +263,9 @@ func (m *Manager) setSessionArchivedWithResumeGuard(
 		return archiveStore.SetSessionArchived(ctx, workspaceID, sessionID, false)
 	}
 
+	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
+		return store.SessionInfo{}, err
+	}
 	if err := m.guardInstanceMain(ctx, sessionID); err != nil {
 		return store.SessionInfo{}, err
 	}

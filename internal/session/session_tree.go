@@ -84,20 +84,14 @@ func (m *Manager) ArchiveWithChildren(
 	sessionID string,
 	opts ArchiveTreeOptions,
 ) (*Tree, error) {
+	if ctx == nil {
+		return nil, errors.New("session: archive context is required")
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	treeStore, err := m.sessionTreeStore()
 	if err != nil {
 		return nil, err
 	}
-	ids, err := sessionTreeLockIDs(ctx, treeStore, workspaceID, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	ctx, unlock, err := m.lockConversationOperations(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
 	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
 		return nil, err
 	}
