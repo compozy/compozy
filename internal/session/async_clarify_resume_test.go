@@ -479,3 +479,57 @@ func TestBindAndPublishAsyncResumeRejectsGenerationBump(t *testing.T) {
 		t.Fatalf("releases %+v do not roll back the acquired bind %+v", releases, binds)
 	}
 }
+
+// TestPublishAsyncResumeRunIfCurrentFencesGeneration verifies the atomic
+// check-and-publish: a matching generation inserts the run, while a generation
+// that advanced under the commit lock rejects without replacing the published
+// run. The check and map insert hold session.mu RLock together, so a runtime
+// transition cannot interleave (#2220).
+func TestPublishAsyncResumeRunIfCurrentFencesGeneration(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	sess := resumeTestSession(t, h)
+
+	const generation int64 = 3
+	sess.mu.Lock()
+	sess.RuntimeGeneration = generation
+	sess.mu.Unlock()
+
+	state := &promptTurnDispatchState{
+		session:    sess,
+		turnID:     "turn-atomic",
+		runID:      "run-atomic",
+		generation: generation,
+	}
+	if err := h.manager.publishAsyncResumeRunIfCurrent(sess, state); err != nil {
+		t.Fatalf("publishAsyncResumeRunIfCurrent() error = %v, want nil for current generation", err)
+	}
+	h.manager.mu.RLock()
+	_, published := h.manager.activePromptRuns[sess.ID]
+	h.manager.mu.RUnlock()
+	if !published {
+		t.Fatal("current-generation run was not published")
+	}
+
+	// A runtime transition advances the generation; the stale resume identity
+	// must be rejected and must not overwrite the existing run.
+	sess.mu.Lock()
+	sess.RuntimeGeneration++
+	sess.mu.Unlock()
+	stale := &promptTurnDispatchState{
+		session:    sess,
+		turnID:     "turn-stale",
+		runID:      "run-stale",
+		generation: generation,
+	}
+	if err := h.manager.publishAsyncResumeRunIfCurrent(sess, stale); !errors.Is(err, ErrAsyncResumeGenerationChanged) {
+		t.Fatalf("stale publish error = %v, want ErrAsyncResumeGenerationChanged", err)
+	}
+	h.manager.mu.RLock()
+	identity := h.manager.activePromptRuns[sess.ID]
+	h.manager.mu.RUnlock()
+	if identity.RunID != "run-atomic" {
+		t.Fatalf("published run = %q after stale rejection, want run-atomic", identity.RunID)
+	}
+}

@@ -48,6 +48,45 @@ func (m *Manager) publishOrReplaceActivePromptRun(session *Session, state *promp
 	return nil
 }
 
+// ErrAsyncResumeGenerationChanged marks that the session runtime generation
+// advanced while an async-clarify resume attachment was being published.
+var ErrAsyncResumeGenerationChanged = errors.New(
+	"session: async clarify resume runtime generation changed before publication",
+)
+
+// publishAsyncResumeRunIfCurrent publishes the resume run only when its sampled
+// RuntimeGeneration still matches the session's committed generation. The
+// generation read and the map insertion happen while holding the session read
+// lock, which blocks completeRuntimeTransitionLocked's write increment, so a
+// runtime transition cannot interleave between the check and publication. Lock
+// order is m.mu -> session.mu, matching publishOrReplaceActivePromptRun.
+func (m *Manager) publishAsyncResumeRunIfCurrent(session *Session, state *promptTurnDispatchState) error {
+	identity, err := promptRunIdentity(session, state)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	session.mu.RLock()
+	currentGeneration := session.RuntimeGeneration
+	if currentGeneration != state.generation {
+		session.mu.RUnlock()
+		return ErrAsyncResumeGenerationChanged
+	}
+	if m.activePromptRuns == nil {
+		m.activePromptRuns = make(map[string]PromptRunIdentity)
+	}
+	current, exists := m.activePromptRuns[identity.SessionID]
+	if exists && current.RunID != identity.RunID {
+		session.mu.RUnlock()
+		return ErrPromptInProgress
+	}
+	m.activePromptRuns[identity.SessionID] = identity
+	session.mu.RUnlock()
+	return nil
+}
+
 func (m *Manager) clearActivePromptRunForState(session *Session, state *promptTurnDispatchState) {
 	identity, err := promptRunIdentity(session, state)
 	if err == nil {

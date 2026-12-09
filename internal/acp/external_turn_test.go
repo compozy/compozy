@@ -117,6 +117,54 @@ func TestAgentProcessBeginExternalTurnRejectsIncompleteIdentity(t *testing.T) {
 	}
 }
 
+// TestExternalTurnCancelClosesProducerForDrain reproduces the cancel-during
+// setup hang: canceling the external-turn context must close the ingest gate
+// (drain-preserving) so the forwarder flushes accepted events and closes the
+// source. A persistence pump that survives execution cancellation can then
+// drain and finish instead of waiting on an open channel forever (#2220).
+func TestExternalTurnCancelClosesProducerForDrain(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	source, finish, err := proc.beginExternalTurn(
+		ctx, "turn-cancel", "run-cancel", 1, fastBoundaryConfig(time.Now),
+	)
+	if err != nil {
+		cancel()
+		t.Fatalf("beginExternalTurn() error = %v", err)
+	}
+	defer finish()
+
+	if !proc.emitPromptEvent(AgentEvent{
+		Type: EventTypePlan, TurnID: "turn-cancel", ToolCallID: "plan-cancel",
+	}) {
+		t.Fatal("emitPromptEvent(plan) = false")
+	}
+
+	cancel()
+
+	// The source must eventually close after the buffered event is delivered.
+	deadline := time.Now().Add(2 * time.Second)
+	gotEvent := false
+	for time.Now().Before(deadline) {
+		select {
+		case ev, ok := <-source:
+			if !ok {
+				if !gotEvent {
+					t.Fatal("source closed before the buffered event was drained")
+				}
+				return
+			}
+			if ev.Type == EventTypePlan {
+				gotEvent = true
+			}
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	t.Fatal("source did not close after cancellation; persistence pump would hang")
+}
+
 // TestForwardIngestReleasesWhenAbandonedWithFullChannel reproduces the
 // Heavy-lift finding: with a one-slot event buffer and no consumer, the
 // forwarder blocks on send once the buffer is full. endPrompt closes the gate
@@ -191,6 +239,33 @@ func TestForwardIngestDrainsTerminalAfterDetachWithSlowConsumer(t *testing.T) {
 		t.Fatalf("beginPromptForRun() error = %v", err)
 	}
 
+	got := make(chan AgentEvent, 64)
+	readFirst := make(chan struct{})
+	resume := make(chan struct{})
+	var closeResume sync.Once
+	releaseReader := func() { closeResume.Do(func() { close(resume) }) }
+	readerDone := make(chan struct{})
+	readerStarted := false
+
+	// Register cleanup immediately after the sink exists, BEFORE the admission
+	// assertions below can t.Fatal: an emit failure must still release and join
+	// the forwarder. The reader is joined only if the goroutine was launched.
+	t.Cleanup(func() {
+		releaseReader()
+		active.abandonForwarder()
+		proc.endPrompt(active)
+		if readerStarted {
+			select {
+			case <-readerDone:
+			case <-time.After(2 * time.Second):
+			}
+		}
+		select {
+		case <-active.forwardDone:
+		case <-time.After(2 * time.Second):
+		}
+	})
+
 	// Non-coalescing plan events plus the terminal Done, all admitted ahead of
 	// the slow consumer.
 	for i := range 6 {
@@ -208,12 +283,7 @@ func TestForwardIngestDrainsTerminalAfterDetachWithSlowConsumer(t *testing.T) {
 		t.Fatal("emitPromptEvent(Done) = false")
 	}
 
-	got := make(chan AgentEvent, 64)
-	readFirst := make(chan struct{})
-	resume := make(chan struct{})
-	var closeResume sync.Once
-	releaseReader := func() { closeResume.Do(func() { close(resume) }) }
-	readerDone := make(chan struct{})
+	readerStarted = true
 	go func() {
 		defer close(readerDone)
 		first, ok := <-active.events
@@ -239,22 +309,6 @@ func TestForwardIngestDrainsTerminalAfterDetachWithSlowConsumer(t *testing.T) {
 			}
 		}
 	}()
-
-	// Every exit path releases the reader and the forwarder and joins both,
-	// including a readFirst timeout (t.Fatal runs cleanup).
-	t.Cleanup(func() {
-		releaseReader()
-		active.abandonForwarder()
-		proc.endPrompt(active)
-		select {
-		case <-readerDone:
-		case <-time.After(2 * time.Second):
-		}
-		select {
-		case <-active.forwardDone:
-		case <-time.After(2 * time.Second):
-		}
-	})
 
 	select {
 	case <-readFirst:

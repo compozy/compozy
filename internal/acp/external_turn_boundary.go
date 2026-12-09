@@ -192,6 +192,16 @@ func (b *externalTurnBoundary) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			// Execution/setup cancellation must close the producer gate so the
+			// forwarder drains already accepted events and then closes the source;
+			// otherwise a persistence pump that survives execution cancellation
+			// (manager-owned lifecycle) would wait on an open channel forever.
+			// endPrompt closes the ingest gate with Close(nil), which retains
+			// queued events for drain and is idempotent with normal completion
+			// teardown (#2220).
+			if b.proc != nil {
+				b.proc.endPrompt(b.active)
+			}
 			return
 		case <-b.active.detached:
 			return
