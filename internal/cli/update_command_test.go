@@ -142,6 +142,138 @@ func TestUpdateCommandContract(t *testing.T) {
 		assertErrorContains(t, err, "cannot be combined")
 	})
 
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"Should reject both update guards", []string{"--if-idle", "--drain"}, "cannot be combined"},
+		{"Should reject a guard with check", []string{"--check", "--if-idle"}, "only for applying updates"},
+		{"Should reject a guard with cancel", []string{"--cancel", "--drain"}, "only for applying updates"},
+		{"Should require drain for a drain timeout", []string{"--drain-timeout", "1s"}, "requires --drain"},
+		{"Should reject a zero drain timeout", []string{"--drain", "--drain-timeout", "0s"}, "greater than zero"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), append([]string{"update"}, tc.args...)...)
+			assertErrorContains(t, err, tc.want)
+		})
+	}
+
+	for _, tc := range []struct {
+		name       string
+		flag       string
+		start      DrainStatusRecord
+		settle     bool
+		wantErr    string
+		wantDrain  bool
+		wantResume bool
+	}{
+		{
+			name: "Should skip an unsafe update without changing admission",
+			flag: "--if-idle", start: DrainStatusRecord{ActiveSessionExecutions: 1},
+			wantErr: "active session executions: 1",
+		},
+		{
+			name: "Should apply an idle-gated update from a safe snapshot",
+			flag: "--if-idle", start: DrainStatusRecord{AdmissionClosed: true, SafeToStop: true},
+		},
+		{
+			name: "Should wait for the daemon to settle and then stage the update",
+			flag: "--drain", start: DrainStatusRecord{ActiveTaskClaims: 1},
+			settle: true, wantDrain: true, wantResume: true,
+		},
+		{
+			name: "Should restore admission when drain times out",
+			flag: "--drain", start: DrainStatusRecord{ActiveTaskClaims: 1},
+			wantErr: "context deadline exceeded", wantDrain: true, wantResume: true,
+		},
+		{
+			name: "Should preserve an existing drain when the wait times out",
+			flag: "--drain", start: DrainStatusRecord{AdmissionClosed: true, ActiveTaskClaims: 1},
+			wantErr: "context deadline exceeded",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			admission := tc.start
+			var drained, resumed, polled bool
+			client := &stubClient{
+				getDrainStatusFn: func(context.Context) (DrainStatusRecord, error) {
+					if drained {
+						polled = true
+						if tc.settle {
+							admission.ActiveTaskClaims = 0
+							admission.SafeToStop = true
+						}
+					}
+					return admission, nil
+				},
+				drainFn: func(context.Context) (DrainStatusRecord, error) {
+					drained = true
+					admission.AdmissionClosed = true
+					return admission, nil
+				},
+				undrainFn: func(ctx context.Context) (DrainStatusRecord, error) {
+					if err := ctx.Err(); err != nil {
+						return DrainStatusRecord{}, err
+					}
+					resumed = true
+					admission.AdmissionClosed = false
+					admission.SafeToStop = false
+					return admission, nil
+				},
+			}
+			deps := newTestDeps(t, client)
+			deps.now = time.Now
+			deps.pollInterval = time.Millisecond
+			store := newCLIUpdateOperationStore(t)
+			deps.newUpdateManager = func(compozyconfig.HomePaths) (updateManager, error) {
+				return stubUpdateManager{
+					operationStore: store,
+					checkAllFn: func(context.Context, compozyupdate.CheckOptions) (compozyupdate.MultiState, *compozyupdate.Release, error) {
+						return compozyupdate.MultiState{
+							Aggregate: compozyupdate.StatusAvailable,
+							App:       &compozyupdate.AppTrackState{Status: compozyupdate.StatusAvailable},
+						}, nil, nil
+					},
+					planFn: func(
+						_ context.Context, actor compozyupdate.Actor, targets []compozyupdate.Target, holder compozyupdate.Holder,
+					) (compozyupdate.OperationRequest, error) {
+						return compozyupdate.OperationRequest{
+							RequestedBy: actor, Targets: targets, Holder: holder, Deadline: deps.now().Add(time.Minute),
+							App: &compozyupdate.AppOperationState{
+								FromVersion: "v1.0.0", ToVersion: "v1.1.0", ReleaseTag: "v1.1.0",
+								Asset: "app.zip", Digest: "sha256:app", AttemptID: "attempt-1", Phase: compozyupdate.PhasePending,
+							},
+						}, nil
+					},
+				}, nil
+			}
+			args := []string{"update", tc.flag, "-o", "json"}
+			if tc.flag == "--drain" && tc.wantErr != "" {
+				args = append(args, "--drain-timeout", "100ms")
+			}
+			stdout, _, err := executeRootCommand(t, deps, args...)
+			operation, readErr := store.Read(t.Context())
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if tc.wantErr != "" {
+				assertErrorContains(t, err, tc.wantErr)
+				if operation != nil {
+					t.Fatalf("unsafe update left an active operation: %#v", operation)
+				}
+			} else if err != nil || operation == nil || operation.App == nil || operation.App.Phase != compozyupdate.PhaseStaged {
+				t.Fatalf("guarded update = %s, %v, operation %#v; want staged app", stdout, err, operation)
+			}
+			if drained != tc.wantDrain || resumed != tc.wantResume || (tc.settle && !polled) {
+				t.Fatalf("drained=%t resumed=%t polled=%t, want drain=%t resume=%t", drained, resumed, polled, tc.wantDrain, tc.wantResume)
+			}
+		})
+	}
+
 	t.Run("Should decline cancel while an executor lease is live", func(t *testing.T) {
 		t.Parallel()
 

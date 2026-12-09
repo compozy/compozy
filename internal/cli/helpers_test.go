@@ -69,6 +69,7 @@ type stubClient struct {
 	observeOverviewFn             func(context.Context, ObserveOverviewQuery) (contract.ObserveOverviewResponse, error)
 	doctorFn                      func(context.Context, DoctorQuery) (DoctorRecord, error)
 	daemonStatusFn                func(context.Context) (DaemonStatus, error)
+	getDrainStatusFn              func(context.Context) (DrainStatusRecord, error)
 	drainFn                       func(context.Context) (DrainStatusRecord, error)
 	undrainFn                     func(context.Context) (DrainStatusRecord, error)
 	triggerSettingsRestartFn      func(context.Context) (SettingsRestartActionRecord, error)
@@ -661,6 +662,13 @@ func (s *stubClient) DaemonStatus(ctx context.Context) (DaemonStatus, error) {
 		return s.daemonStatusFn(ctx)
 	}
 	return DaemonStatus{}, errors.New("unexpected DaemonStatus call")
+}
+
+func (s *stubClient) GetDrainStatus(ctx context.Context) (DrainStatusRecord, error) {
+	if s.getDrainStatusFn != nil {
+		return s.getDrainStatusFn(ctx)
+	}
+	return DrainStatusRecord{}, errors.New("unexpected GetDrainStatus call")
 }
 
 func (s *stubClient) Drain(ctx context.Context) (DrainStatusRecord, error) {

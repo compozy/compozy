@@ -5,7 +5,7 @@ title: Drain new-work admission without interrupting admitted work
 persona: Dora
 journey: J-drain-daemon-safely
 expected: Draining the daemon through CLI, HTTP, or UDS returns the same stable draining state, projects informational status and doctor evidence, refuses new session, prompt, enqueue, and claim work with HTTP 503, lets admitted prompts and claimed runs finish, and restores admission after undrain or restart.
-entry_points: compozy drain; compozy undrain; POST /api/drain; POST /api/undrain; compozy status; compozy doctor; session and task admission surfaces
+entry_points: compozy drain; compozy drain --status; compozy undrain; GET /api/drain; POST /api/drain; POST /api/undrain; compozy update --if-idle; compozy update --drain; compozy status; compozy doctor; session and task admission surfaces
 qa_status: untested
 bug_ids:
 fix_status:
@@ -20,6 +20,19 @@ Start one prompt and claim one task run, then drain Compozy through one control 
 same state through the other transports, verify new work receives the stable temporary refusal, and
 finish the admitted prompt and run. Undrain and confirm new work succeeds. Repeat drain, restart the
 daemon, and confirm the in-memory state returns to active only after boot reconciliation.
+
+Read `compozy drain --status -o json` and `GET /api/drain` over HTTP and UDS with open
+admission. Confirm the readouts match and the daemon continues to accept work. Repeat with work
+running under closed admission, then again after that work settles. Confirm `safe_to_stop` becomes
+true only in the settled, closed-admission case.
+
+With an applicable update available, run `compozy update --if-idle` while work is running.
+Verify it reports the unsafe status, exits non-zero, and leaves admission and the installed version
+unchanged. Retry after a manual drain and settlement and verify the update proceeds. In a fresh
+run, hold work past a short `--drain-timeout` with `compozy update --drain`. Verify the unchanged
+version and restored admission. Repeat with a pre-existing drain and confirm it stays closed.
+Finish the work before the timeout on another run and verify the existing update lifecycle
+completes. Record command output, exit status, admission readouts, and installed versions.
 
 With three sessions still streaming, request `compozy daemon restart`. During the restart drain (the
 smaller of `daemon.shutdown_grace` and 5 seconds, skipping turns blocked on the operator), admitted

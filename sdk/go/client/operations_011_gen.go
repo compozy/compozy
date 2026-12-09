@@ -79,6 +79,16 @@ func (c *Client) GetDoctor(ctx context.Context, params GetDoctorParams) (*Doctor
 	return &out, nil
 }
 
+// GetDrainStatus Get daemon drain status without changing admission
+func (c *Client) GetDrainStatus(ctx context.Context) (*DrainStatusResponse, error) {
+	path := "/api/drain"
+	var out DrainStatusResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetExtensionParams carries the path, query, and header parameters.
 type GetExtensionParams struct {
 	Name      string  `url:"name"`

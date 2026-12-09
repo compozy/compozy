@@ -223,6 +223,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/automation/triggers/:id/runs",
 			"GET /api/workspaces/:workspace_id/automation/suggestions",
 			"GET /api/doctor",
+			"GET /api/drain",
 			"POST /api/drain",
 			"GET /api/extensions",
 			"GET /api/extensions/commands",

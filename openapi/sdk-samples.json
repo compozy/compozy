@@ -1296,6 +1296,13 @@
             "resource": "diagnostics",
             "app_access": "denied"
         },
+        "getDrainStatus": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.diagnostics.getDrainStatus();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetDrainStatus(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "diagnostics",
+            "app_access": "denied"
+        },
         "getExtension": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.extensions.getExtension({ path: { \"name\": \"name\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetExtension(ctx, client.GetExtensionParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",

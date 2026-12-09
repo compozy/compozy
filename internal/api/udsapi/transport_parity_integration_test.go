@@ -445,6 +445,20 @@ func TestUDSTransportDaemonDrainMatchesHTTPAndCLI(t *testing.T) {
 		if cliActive.AdmissionClosed || cliActive.SafeToStop {
 			t.Fatalf("undrain safety status = %#v, want open and unsafe to stop", cliActive)
 		}
+
+		var httpStatus, udsStatus, cliStatus compozycontract.DrainStatusResponse
+		if err := runtimeHarness.HTTPJSON(ctx, http.MethodGet, "/api/drain", nil, &httpStatus); err != nil {
+			t.Fatalf("HTTP drain status error = %v", err)
+		}
+		if err := runtimeHarness.UDSJSON(ctx, http.MethodGet, "/api/drain", nil, &udsStatus); err != nil {
+			t.Fatalf("UDS drain status error = %v", err)
+		}
+		if err := runtimeHarness.CLI.RunJSON(ctx, &cliStatus, "drain", "--status", "-o", "json"); err != nil {
+			t.Fatalf("CLI drain status error = %v", err)
+		}
+		if httpStatus != cliActive || udsStatus != cliActive || cliStatus != cliActive {
+			t.Fatalf("read-only drain status = HTTP %#v UDS %#v CLI %#v, want %#v", httpStatus, udsStatus, cliStatus, cliActive)
+		}
 	})
 }
 

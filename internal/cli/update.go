@@ -54,39 +54,50 @@ type updateCancelRecord struct {
 }
 
 func newUpdateCommand(deps commandDeps) *cobra.Command {
-	var checkOnly bool
-	var cancel bool
+	var options updateCommandOptions
 
 	cmd := &cobra.Command{
 		Use:   updateUpdateKey,
 		Short: "Check for and apply CompozyOS runtime and app updates",
+		Long: "Check for and apply CompozyOS runtime and app updates. " +
+			"Use --if-idle to apply only when the daemon already reports safe_to_stop, " +
+			"or --drain to close admission and wait for that status. These flags are mutually " +
+			"exclusive and apply only when an update is available. An unsafe status or a drain " +
+			"timeout exits non-zero. Use --drain-timeout only with --drain.",
 		Example: strings.TrimSpace(`
   compozy update
   compozy update --check
   compozy update --cancel
+  compozy update --if-idle
+  compozy update --drain --drain-timeout 5m
   compozy update -o json
 		`),
 		Args:    cobra.NoArgs,
 		PreRunE: func(cmd *cobra.Command, _ []string) error { return rejectMachineProfileFlag(cmd) },
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if checkOnly && cancel {
-				return errors.New("cli: --check and --cancel cannot be combined")
+			if err := options.validate(cmd); err != nil {
+				return err
 			}
-			return runUpdateCommand(cmd, deps, checkOnly, cancel)
+			return runUpdateCommand(cmd, deps, options)
 		},
 	}
 	configureMachineProfileFlag(cmd, false)
-	cmd.Flags().BoolVar(&checkOnly, "check", false, "Check without applying updates")
-	cmd.Flags().BoolVar(&cancel, "cancel", false, "Cancel a dormant update operation")
+	cmd.Flags().BoolVar(&options.checkOnly, "check", false, "Check without applying updates")
+	cmd.Flags().BoolVar(&options.cancel, "cancel", false, "Cancel a dormant update operation")
+	cmd.Flags().BoolVar(&options.ifIdle, "if-idle", false, "Apply only if the local daemon already reports safe to stop")
+	cmd.Flags().BoolVar(&options.drain, "drain", false, "Close admission and wait for the local daemon to be safe to stop")
+	cmd.Flags().DurationVar(
+		&options.drainTimeout, updateDrainTimeoutFlag, defaultUpdateDrainTimeout, "Maximum time to drain (requires --drain)",
+	)
 	return cmd
 }
 
-func runUpdateCommand(cmd *cobra.Command, deps commandDeps, checkOnly bool, cancel bool) error {
+func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateCommandOptions) (returnErr error) {
 	manager, homePaths, err := resolveUpdateManager(deps)
 	if err != nil {
 		return err
 	}
-	if cancel {
+	if options.cancel {
 		return cancelUpdateOperation(cmd, manager)
 	}
 
@@ -98,8 +109,21 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, checkOnly bool, canc
 		return writeUpdateFailure(cmd, failedUpdateRecord(record, checkErr), checkErr)
 	}
 	targets := applicableUpdateTargets(state)
-	if checkOnly || len(targets) == 0 {
+	if options.checkOnly || len(targets) == 0 {
 		return writeCommandOutput(cmd, updateBundle(record))
+	}
+
+	var drainControl drainClient
+	if options.ifIdle || options.drain {
+		drainControl, err = localUpdateDrainClient(deps, homePaths)
+		if err != nil {
+			return writeUpdateFailure(cmd, failedUpdateRecord(record, err, targets...), err)
+		}
+	}
+	if options.ifIdle {
+		if err := requireUpdateDrainSafe(cmd.Context(), drainControl); err != nil {
+			return writeUpdateFailure(cmd, failedUpdateRecord(record, err, targets...), err)
+		}
 	}
 
 	holder, err := newUpdateHolder(compozyupdate.ActorCLI, deps.now())
@@ -110,6 +134,11 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, checkOnly bool, canc
 	if err != nil {
 		return writeUpdateFailure(cmd, failedUpdateRecord(record, err, targets...), err)
 	}
+	if options.drain {
+		// Keep the operation exclusive while the CLI waits before the coordinator starts renewing its lease.
+		request.Holder.LeaseExpiresAt = deps.now().Add(compozyupdate.DefaultLeaseDuration).Add(options.drainTimeout)
+		request.Deadline = request.Deadline.Add(options.drainTimeout)
+	}
 	runtime := newCLIUpdateRuntime(deps, homePaths)
 	runtime.captureDaemonBeforeAppUpdate(request, record.Runtime)
 	operation, err := manager.AcquireOperation(cmd.Context(), request)
@@ -119,9 +148,29 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, checkOnly bool, canc
 		}
 		return writeUpdateFailure(cmd, record, err)
 	}
+	if options.drain {
+		restore, err := runtime.drainForUpdate(cmd.Context(), drainControl, options.drainTimeout)
+		if err != nil {
+			return failAcquiredUpdate(cmd, manager, operation, record, err)
+		}
+		if restore != nil {
+			defer func() {
+				returnErr = errors.Join(returnErr, restore())
+			}()
+		}
+	}
+	return runtime.runAcquiredUpdate(cmd, manager, operation, request, record)
+}
 
+func (r *cliUpdateRuntime) runAcquiredUpdate(
+	cmd *cobra.Command,
+	manager updateManager,
+	operation *compozyupdate.Operation,
+	request compozyupdate.OperationRequest,
+	record updateRecord,
+) error {
 	coordinator, err := compozyupdate.NewCoordinator(compozyupdate.CoordinatorConfig{
-		Store: manager.OperationStore(), ReleaseManager: manager, BinaryManager: manager, Runtime: runtime,
+		Store: manager.OperationStore(), ReleaseManager: manager, BinaryManager: manager, Runtime: r,
 	})
 	if err != nil {
 		return failAcquiredUpdate(cmd, manager, operation, record, err)
@@ -136,16 +185,16 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, checkOnly bool, canc
 		}
 	}
 	if recovered {
-		return reportRecoveredUpdate(cmd, deps, manager, operation, record)
+		return reportRecoveredUpdate(cmd, r.deps, manager, operation, record)
 	}
 	var archived *compozyupdate.Operation
 	var appRunErr error
 	if runErr == nil && request.App != nil && record.App != nil && record.App.Running {
 		archived, appRunErr = waitForAppUpdateCompletion(
-			cmd.Context(), deps, manager.OperationStore(), operation.ID, request.Deadline,
+			cmd.Context(), r.deps, manager.OperationStore(), operation.ID, request.Deadline,
 		)
 	}
-	record, runErr = runtime.finalizeUpdateRecord(cmd.Context(), record, request, runErr, archived, appRunErr)
+	record, runErr = r.finalizeUpdateRecord(cmd.Context(), record, request, runErr, archived, appRunErr)
 	if runErr != nil {
 		return writeUpdateFailure(cmd, record, runErr)
 	}
@@ -184,9 +233,11 @@ func failAcquiredUpdate(
 ) error {
 	targets := []compozyupdate.Target(nil)
 	if operation != nil && operation.Holder != nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), defaultUnixSocketClientTimeout)
+		defer cancel()
 		targets = append(targets, operation.ActiveTarget)
 		_, transitionErr := manager.OperationStore().Transition(
-			cmd.Context(), operation.ID, operation.Holder.ExecutorGeneration, operation.Revision,
+			ctx, operation.ID, operation.Holder.ExecutorGeneration, operation.Revision,
 			compozyupdate.Transition{
 				Kind: compozyupdate.TransitionPhase, Actor: compozyupdate.ActorCLI,
 				Target: operation.ActiveTarget, Phase: compozyupdate.PhaseFailed,

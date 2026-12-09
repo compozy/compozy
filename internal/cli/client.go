@@ -30,6 +30,7 @@ type DaemonClient interface {
 	ObserveOverview(ctx context.Context, query ObserveOverviewQuery) (contract.ObserveOverviewResponse, error)
 	Doctor(ctx context.Context, query DoctorQuery) (DoctorRecord, error)
 	DaemonStatus(ctx context.Context) (DaemonStatus, error)
+	GetDrainStatus(ctx context.Context) (DrainStatusRecord, error)
 	Drain(ctx context.Context) (DrainStatusRecord, error)
 	Undrain(ctx context.Context) (DrainStatusRecord, error)
 	TriggerSettingsRestart(ctx context.Context) (SettingsRestartActionRecord, error)

@@ -50,16 +50,20 @@ func (c *daemonClient) DaemonStatus(ctx context.Context) (DaemonStatus, error) {
 }
 
 func (c *daemonClient) Drain(ctx context.Context) (DrainStatusRecord, error) {
-	return c.updateDrainState(ctx, "/api/drain")
+	return c.requestDrainState(ctx, http.MethodPost, "/api/drain")
 }
 
 func (c *daemonClient) Undrain(ctx context.Context) (DrainStatusRecord, error) {
-	return c.updateDrainState(ctx, "/api/undrain")
+	return c.requestDrainState(ctx, http.MethodPost, "/api/undrain")
 }
 
-func (c *daemonClient) updateDrainState(ctx context.Context, path string) (DrainStatusRecord, error) {
+func (c *daemonClient) GetDrainStatus(ctx context.Context) (DrainStatusRecord, error) {
+	return c.requestDrainState(ctx, http.MethodGet, "/api/drain")
+}
+
+func (c *daemonClient) requestDrainState(ctx context.Context, method string, path string) (DrainStatusRecord, error) {
 	var response DrainStatusRecord
-	if err := c.doJSON(ctx, http.MethodPost, path, nil, nil, &response); err != nil {
+	if err := c.doJSON(ctx, method, path, nil, nil, &response); err != nil {
 		return DrainStatusRecord{}, err
 	}
 	return response, nil

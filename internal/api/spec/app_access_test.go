@@ -460,6 +460,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"getCmdPaletteRankSignals",
 			"getCmdPaletteView",
 			"getDoctor",
+			"getDrainStatus",
 			"getExtension",
 			"getExtensionInventory",
 			"getExtensionLogs",
