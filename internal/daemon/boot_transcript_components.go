@@ -3,12 +3,14 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 
 	"github.com/oklog/ulid/v2"
 
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/components"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -31,6 +33,11 @@ func (d *Daemon) bootTranscriptComponents(ctx context.Context, state *bootState,
 				Sessions: state.sessions, Tools: state.toolRegistry, Approvals: state.approvalCoordinator,
 				Tokens: state.toolApprovals, Now: d.now, ApprovalTTL: state.cfg.Tools.Policy.ApprovalTimeout(),
 			}
+		}), components.WithLiveViews(func() components.LiveViews {
+			if views, ok := state.cmdPalette.(components.LiveViews); ok {
+				return views
+			}
+			return nil
 		}),
 	)
 	cleanup.add(state.transcriptComponents.Shutdown)
@@ -79,4 +86,30 @@ func (d transcriptApprovalDispatcher) DispatchApproval(
 		return d.components.DispatchApproval(ctx, status)
 	}
 	return d.palette.DispatchApproval(ctx, status)
+}
+
+func registerTranscriptLiveSessionObserver(state *bootState, views components.LiveViews) {
+	if state.lifecycleObservers != nil {
+		state.lifecycleObservers.Add(transcriptLiveSessionObserver{views: views, logger: state.logger})
+	}
+}
+
+type transcriptLiveSessionObserver struct {
+	views  components.LiveViews
+	logger *slog.Logger
+}
+
+func (transcriptLiveSessionObserver) OnSessionCreated(context.Context, *session.Session) {}
+
+func (o transcriptLiveSessionObserver) OnSessionStopped(ctx context.Context, stopped *session.Session) {
+	if err := o.views.CloseTranscriptViews(ctx, stopped.ID); err != nil {
+		o.logger.WarnContext(
+			ctx,
+			"close stopped session's live transcript views",
+			"session_id",
+			stopped.ID,
+			"error",
+			err,
+		)
+	}
 }

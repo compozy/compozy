@@ -290,6 +290,37 @@ func (c *Client) AdmitCmdPaletteViewSessionEvent(ctx context.Context, params Adm
 	return &out, nil
 }
 
+// AdmitSessionComponentLiveEventParams carries the path, query, and header parameters.
+type AdmitSessionComponentLiveEventParams struct {
+	SessionID         string  `url:"session_id"`
+	BlockID           string  `url:"block_id"`
+	Profile           *string `url:"profile"`
+	ViewSession       string  `url:"view_session"`
+	XCompozyLiveToken string  `url:"X-Compozy-Live-Token"`
+}
+
+// AdmitSessionComponentLiveEvent Dispatch a live component handler Experimental: pin the exact SDK version.
+func (c *Client) AdmitSessionComponentLiveEvent(ctx context.Context, params AdmitSessionComponentLiveEventParams, body SessionComponentLiveEventRequest) (*SessionComponentLiveEventResponse, error) {
+	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Live-Token", params.XCompozyLiveToken)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionComponentLiveEventResponse
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AdoptAgentInstanceParams carries the path, query, and header parameters.
 type AdoptAgentInstanceParams struct {
 	Profile *string `url:"profile"`
@@ -409,42 +440,5 @@ type AnswerTerminalInputRequestParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	ID          string  `url:"id"`
 	RequestID   string  `url:"request_id"`
-	Profile     *string `url:"profile"`
-}
-
-// AnswerTerminalInputRequest Answer one terminal input request
-func (c *Client) AnswerTerminalInputRequest(ctx context.Context, params AnswerTerminalInputRequestParams, body TerminalAnswerInputRequest) (*TerminalInputAnswerResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/answer"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalInputAnswerResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ApplySettingsUpdate Durably acquire an asynchronous software update operation
-func (c *Client) ApplySettingsUpdate(ctx context.Context, body SettingsUpdateApplyRequest) (*SettingsUpdateApplyResponse, error) {
-	path := "/api/settings/update/apply"
-	var out SettingsUpdateApplyResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ApproveAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
-type ApproveAgentHeartbeatAuthorityParams struct {
-	Name        string  `url:"name"`
-	WorkspaceID *string `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 }

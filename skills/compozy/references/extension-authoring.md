@@ -277,6 +277,14 @@ session policy with operator attribution. For `prompt_session`, request `session
 `"$active_draft"` to send the currently selected draft body. The message carries
 `component:<component_id>` provenance. Availability follows the current extension and session state.
 
+For a live transcript component, set `live = true`, keep the snapshot renderer, and register
+the live React component with `registerReactComponents` from `@compozy/extension-react/transcript`.
+Read stored props with `useComponentProps`. The `view/open` request identifies the surface as
+`transcript` and includes the local component ID, agent session ID, and block ID. Return a block
+on open, then send blocks or revision-fenced patches. Declare `view/patch` in
+`permissions.requires` for updates pushed between handler replies. The host accepts the
+`toast`, `copy`, and `open_url` effects.
+
 ## Command Palette Contributions
 
 Set `resources.cmd_palette` in the SDK definition to add commands, default shortcut suggestions, and

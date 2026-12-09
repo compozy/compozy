@@ -407,6 +407,26 @@ type SessionComponentLibraryResponse struct {
 	Components    []SessionComponentDescriptor `json:"components"`
 }
 
+// SessionComponentLiveClosedEvent is a daemon API value.
+type SessionComponentLiveClosedEvent struct {
+	Reason string `json:"reason"`
+}
+
+// SessionComponentLiveEventRequest is a daemon API value.
+type SessionComponentLiveEventRequest struct {
+	Handler      string        `json:"handler"`
+	Args         []any         `json:"args,omitempty"`
+	Revision     string        `json:"revision"`
+	Seq          int64         `json:"seq"`
+	AckEffects   []string      `json:"ack_effects,omitempty"`
+	EffectResult *EffectResult `json:"effect_result,omitempty"`
+}
+
+// SessionComponentLiveEventResponse is a daemon API value.
+type SessionComponentLiveEventResponse struct {
+	Accepted bool `json:"accepted"`
+}
+
 // SessionComponentRecord is a daemon API value.
 type SessionComponentRecord struct {
 	BlockID     string `json:"block_id"`
@@ -421,25 +441,4 @@ type SessionComponentRecord struct {
 	ErrorCode   string `json:"error_code,omitempty"`
 	Live        bool   `json:"live"`
 	Block       *Block `json:"block,omitempty"`
-}
-
-// SessionConfigOptionPayload is a daemon API value.
-type SessionConfigOptionPayload struct {
-	ID             string                            `json:"id"`
-	Label          string                            `json:"label,omitempty"`
-	Description    string                            `json:"description,omitempty"`
-	Category       string                            `json:"category,omitempty"`
-	Kind           string                            `json:"kind"`
-	CurrentValueID string                            `json:"current_value_id,omitempty"`
-	CurrentBool    *bool                             `json:"current_bool,omitempty"`
-	Values         []SessionConfigOptionValuePayload `json:"values,omitempty"`
-}
-
-// SessionConfigOptionValuePayload is a daemon API value.
-type SessionConfigOptionValuePayload struct {
-	Value       string `json:"value"`
-	Label       string `json:"label,omitempty"`
-	Description string `json:"description,omitempty"`
-	GroupID     string `json:"group_id,omitempty"`
-	GroupLabel  string `json:"group_label,omitempty"`
 }

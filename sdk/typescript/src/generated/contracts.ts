@@ -6837,6 +6837,7 @@ export interface ViewFrame {
   in_reply_to?: number;
   generation: number;
   payload?: ViewPayload;
+  block?: TranscriptBlock;
   patch?: ViewPatch;
   effects?: Effect[];
   handlers: string[];
@@ -6846,6 +6847,8 @@ export type WorkspaceID = string;
 
 export type ClientID = string;
 
+export type ViewSurface = string;
+
 export interface ViewOpenRequest {
   view_session: string;
   view: string;
@@ -6853,6 +6856,11 @@ export interface ViewOpenRequest {
   workspace: WorkspaceID;
   client: ClientID;
   args?: Record<string, JSONValue>;
+  surface?: ViewSurface;
+  component?: string;
+  props?: JSONValue;
+  block_id?: string;
+  session_id?: string;
 }
 
 export interface WindowManagerChanges {

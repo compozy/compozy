@@ -24,7 +24,6 @@ import (
 var (
 	ErrActionBlockNotFound = errors.New("component_block_not_found")
 	ErrActionNotFound      = errors.New("component_action_not_found")
-	ErrActionLiveNotFound  = errors.New("component_live_not_found")
 	ErrActionForbidden     = errors.New("component_action_forbidden")
 	ErrActionStale         = errors.New("component_action_stale")
 	ErrActionInvalidInput  = errors.New("component_action_invalid_input")
@@ -178,7 +177,10 @@ func (s *Service) resolveAction(
 		return actionSnapshot{}, transcriptblock.Action{}, ErrActionInvalidInput
 	}
 	if ref.ViewSession != "" {
-		return actionSnapshot{}, transcriptblock.Action{}, ErrActionLiveNotFound
+		snapshot.block, err = s.liveActionBlock(sessionID, ref)
+		if err != nil {
+			return actionSnapshot{}, transcriptblock.Action{}, err
+		}
 	}
 	action, found := transcriptblock.Actions(snapshot.block)[ref.ActionID]
 	if !found {
@@ -235,8 +237,8 @@ func authorizeAction(owner string, action transcriptblock.Action, canPrompt bool
 }
 
 func (s *Service) actionPermissions(ctx context.Context, info *session.Info, owner string) (bool, bool, error) {
-	runtime, _ := s.renderer().(actionPermissions)
-	if runtime == nil {
+	runtime, ok := s.renderer().(actionPermissions)
+	if !ok {
 		return false, false, nil
 	}
 	return runtime.TranscriptActionPermissions(

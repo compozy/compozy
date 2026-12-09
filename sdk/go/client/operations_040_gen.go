@@ -85,6 +85,69 @@ func (c *Client) StreamSessionCatalog(ctx context.Context, params StreamSessionC
 	return newStream[StreamSessionCatalogFrame](ctx, c, "GET", path, headers, nil, "streamSessionCatalog")
 }
 
+// StreamSessionComponentLiveParams carries the path, query, and header parameters.
+type StreamSessionComponentLiveParams struct {
+	SessionID   string  `url:"session_id"`
+	BlockID     string  `url:"block_id"`
+	Profile     *string `url:"profile"`
+	ViewSession string  `url:"view_session"`
+	Token       string  `url:"token"`
+}
+
+// StreamSessionComponentLiveFrame preserves each response payload; select its variant using the event name or HTTP status.
+type StreamSessionComponentLiveFrame struct {
+	Raw json.RawMessage
+}
+
+var _ json.Unmarshaler = (*StreamSessionComponentLiveFrame)(nil)
+
+var _ json.Marshaler = StreamSessionComponentLiveFrame{}
+
+// UnmarshalJSON retains the complete event payload.
+func (f *StreamSessionComponentLiveFrame) UnmarshalJSON(data []byte) error {
+	return json.Unmarshal(data, &f.Raw)
+}
+
+// MarshalJSON returns the original event payload.
+func (f StreamSessionComponentLiveFrame) MarshalJSON() ([]byte, error) {
+	return json.Marshal(f.Raw)
+}
+
+// AsViewFrame decodes this payload as ViewFrame.
+func (f StreamSessionComponentLiveFrame) AsViewFrame() (*ViewFrame, error) {
+	var out ViewFrame
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AsSessionComponentLiveClosedEvent decodes this payload as SessionComponentLiveClosedEvent.
+func (f StreamSessionComponentLiveFrame) AsSessionComponentLiveClosedEvent() (*SessionComponentLiveClosedEvent, error) {
+	var out SessionComponentLiveClosedEvent
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StreamSessionComponentLive Stream live transcript component frames Experimental: pin the exact SDK version.
+func (c *Client) StreamSessionComponentLive(ctx context.Context, params StreamSessionComponentLiveParams) (*Stream[StreamSessionComponentLiveFrame], error) {
+	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
+	query.Set("token", params.Token)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[StreamSessionComponentLiveFrame](ctx, c, "GET", path, nil, nil, "streamSessionComponentLive")
+}
+
 // StreamSettingsObservabilityLogTail Stream daemon log output for the observability settings screen
 func (c *Client) StreamSettingsObservabilityLogTail(ctx context.Context) (*Stream[SettingsLogTailEventPayload], error) {
 	path := "/api/settings/observability/log-tail"
@@ -380,68 +443,4 @@ func (c *Client) UnarchiveSession(ctx context.Context, params UnarchiveSessionPa
 		return nil, err
 	}
 	return &out, nil
-}
-
-// UnarchiveSubagentParams carries the path, query, and header parameters.
-type UnarchiveSubagentParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SubagentID  string  `url:"subagent_id"`
-	Profile     *string `url:"profile"`
-}
-
-// UnarchiveSubagent Restore an archived subagent
-func (c *Client) UnarchiveSubagent(ctx context.Context, params UnarchiveSubagentParams) (*SubagentPayload, error) {
-	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SubagentPayload
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// UnarchiveWorkspaceParams carries the path, query, and header parameters.
-type UnarchiveWorkspaceParams struct {
-	ID string `url:"id"`
-}
-
-// UnarchiveWorkspace unarchive a workspace without removing its data
-func (c *Client) UnarchiveWorkspace(ctx context.Context, params UnarchiveWorkspaceParams) (*WorkspaceResponse, error) {
-	path := "/api/workspaces/{id}/unarchive"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out WorkspaceResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// UnbindIngressParams carries the path, query, and header parameters.
-type UnbindIngressParams struct {
-	SubjectKind string `url:"subject_kind"`
-	SubjectID   string `url:"subject_id"`
-}
-
-// UnbindIngress Remove one public ingress confirmation
-func (c *Client) UnbindIngress(ctx context.Context, params UnbindIngressParams) error {
-	path := "/api/ingress/bindings/{subject_kind}/{subject_id}"
-	path = strings.ReplaceAll(path, "{subject_kind}", url.PathEscape(params.SubjectKind))
-	path = strings.ReplaceAll(path, "{subject_id}", url.PathEscape(params.SubjectID))
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// UnbindSessionWorktreeParams carries the path, query, and header parameters.
-type UnbindSessionWorktreeParams struct {
-	WorkspaceID        string  `url:"workspace_id"`
-	SessionID          string  `url:"session_id"`
-	Profile            *string `url:"profile"`
-	ExpectedWorktreeID *string `url:"expected_worktree_id"`
 }

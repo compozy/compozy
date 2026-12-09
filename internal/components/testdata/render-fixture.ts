@@ -1,9 +1,11 @@
 import { appendFileSync } from "node:fs";
 
 import { Extension } from "__SDK_ROOT__/index.ts";
+import { registerProvideSurface } from "__SDK_ROOT__/extension-provide-surface.ts";
 import { actions, card, stack, text } from "__SDK_ROOT__/transcript/index.ts";
 
 const version = "__FIXTURE_VERSION__";
+const liveFixture = JSON.parse("__LIVE_ENABLED__") as boolean;
 type Props = { mode?: string; api_key?: string; title?: string; status?: string };
 const secret = "sk-live-fixture-sensitive-9231";
 const inputSchema = { type: "object", properties: { mode: { type: "string" } } };
@@ -21,6 +23,7 @@ const extension = new Extension({
           id: "issue_card",
           name: "IssueCard",
           title: "Fixture issue",
+          ...(liveFixture ? { live: true } : {}),
           description: "An issue preview with a title",
           args: ["id", "title", "status", "assignee"],
           props_schema: {
@@ -116,5 +119,97 @@ extension.component<Props>("issue_card", async props => {
     [text(props.api_key ? secret : "Fixture details")]
   );
 });
+
+if (liveFixture) {
+  const active = new Map<string, { component: string; revision: number }>();
+  extension[registerProvideSurface]("view.provider", [
+    {
+      method: "view/open",
+      handler: (_context, params) => {
+        const request = params as {
+          view_session: string;
+          surface: string;
+          component: string;
+          props: Props;
+          block_id: string;
+          session_id: string;
+        };
+        if (
+          request.surface !== "transcript" ||
+          request.component !== "issue_card" ||
+          request.props.status !== "actions" ||
+          !request.block_id ||
+          !request.session_id
+        ) {
+          throw new Error("live view did not receive its transcript descriptor");
+        }
+        active.set(request.view_session, { component: request.component, revision: 3 });
+        return {
+          view_session: request.view_session,
+          revision: "vr_3",
+          generation: 0,
+          block: {
+            block: "v1",
+            root: card({ title: "Live issue" }, [
+              actions([
+                {
+                  id: "fix",
+                  kind: "prompt_session",
+                  title: "Ask agent to fix",
+                  content: "Live revision 3",
+                },
+                { id: "refresh", kind: "handler", title: "Refresh", handler: "handler_1" },
+              ]),
+            ]),
+          },
+          handlers: ["handler_1"],
+        };
+      },
+    },
+    {
+      method: "view/event",
+      handler: (_context, params) => {
+        const event = params as {
+          view_session: string;
+          seq: number;
+          generation: number;
+          handler: string;
+        };
+        const view = active.get(event.view_session);
+        if (!view || event.handler !== "handler_1") throw new Error("unknown live handler");
+        const from = `vr_${view.revision}`;
+        view.revision += 1;
+        const to = `vr_${view.revision}`;
+        return {
+          view_session: event.view_session,
+          revision: to,
+          generation: event.generation,
+          in_reply_to: event.seq,
+          patch: {
+            view_id: view.component,
+            from,
+            to,
+            ops: [
+              {
+                op: "replace",
+                path: "/root/children/0/props/items/0/content",
+                value: `Live revision ${view.revision}`,
+              },
+            ],
+          },
+          handlers: ["handler_1"],
+        };
+      },
+    },
+    {
+      method: "view/close",
+      handler: (_context, params) => {
+        const request = params as { view_session: string };
+        active.delete(request.view_session);
+        return {};
+      },
+    },
+  ]);
+}
 
 void extension.start();

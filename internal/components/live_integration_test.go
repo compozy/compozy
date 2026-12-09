@@ -1,0 +1,339 @@
+//go:build integration && !windows
+
+package components_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/cmdpalette"
+	"github.com/compozy/compozy/internal/components"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/sse"
+	"github.com/compozy/compozy/internal/testutil/e2e"
+	"github.com/compozy/compozy/internal/transcriptblock"
+)
+
+const (
+	liveFixtureVersion = "0.1.0"
+	liveFixtureDir     = "live-fixture"
+	liveFirstRevision  = "vr_3"
+	liveNextRevision   = "vr_4"
+	liveFrameEvent     = "component.live.frame"
+	liveClosedEvent    = "component.live.closed"
+	liveEndpoint       = "/live/"
+	liveNotFoundCode   = "component_live_not_found"
+	liveClosedCode     = "component_live_closed"
+	liveForbiddenCode  = "component_live_forbidden"
+)
+
+func TestTranscriptComponentLive(t *testing.T) {
+	t.Parallel()
+	t.Run("Should stream handler frames, fence prompt content and close on extension reload [IT-013 IT-027 IT-031]",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newLiveActionHarness(t)
+			path, opened := openLiveFixture(t, f)
+			if opened.FirstFrame.Payload != nil || opened.FirstFrame.Block == nil ||
+				opened.FirstFrame.Revision != liveFirstRevision {
+				t.Fatalf("invalid live first frame for %q", opened.ViewSession)
+			}
+			if _, err := transcriptblock.Validate(
+				*opened.FirstFrame.Block,
+				transcriptblock.Options{AllowHandlers: true},
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			assertWrongLiveOwners(t, f, &opened)
+			assertLiveFrameAuthority(t, f, path, &opened)
+			assertLiveReload(t, f, path, opened.StreamToken)
+			liveComponentRequest(t, f.h, http.MethodGet, path+"/stream?token="+url.QueryEscape(opened.StreamToken),
+				"", nil, http.StatusGone, liveClosedCode)
+			liveComponentRequest(t, f.h, http.MethodDelete, path, opened.LiveToken, nil, http.StatusOK, `"closed":true`)
+			assertLiveLimit(t, f)
+		})
+}
+
+func newLiveActionHarness(t *testing.T) *actionHarness {
+	t.Helper()
+	return newComponentActionHarness(
+		t,
+		compozyconfig.ToolsExternalDefaultEnabled,
+		func(h *e2e.RuntimeHarness, counter string) {
+			origin := filepath.Join(h.WorkspaceRoot, liveFixtureDir)
+			generation := e2e.BuildTranscriptComponentLiveFixture(t, origin, liveFixtureVersion, counter)
+			var response contract.ExtensionResponse
+			if err := h.UDSJSON(
+				t.Context(),
+				http.MethodPost,
+				"/api/extensions/dev?workspace="+url.QueryEscape(h.WorkspaceID),
+				contract.DevLinkExtensionRequest{OriginPath: origin, GenerationHash: generation.GenerationHash},
+				&response,
+			); err != nil ||
+				response.Extension.Name != e2e.TranscriptFixtureName {
+				t.Fatalf("dev link live fixture: %v", err)
+			}
+		},
+	)
+}
+
+func reloadLiveActionFixture(t *testing.T, f *actionHarness) {
+	t.Helper()
+	origin := filepath.Join(f.h.WorkspaceRoot, liveFixtureDir)
+	generation := e2e.BuildTranscriptComponentLiveFixture(t, origin, "0.1.1", f.counter)
+	var response contract.ExtensionResponse
+	endpoint := "/api/extensions/" + e2e.TranscriptFixtureName + "/reload?workspace=" + url.QueryEscape(f.h.WorkspaceID)
+	if err := f.h.UDSJSON(t.Context(), http.MethodPost, endpoint,
+		contract.ReloadExtensionRequest{GenerationHash: generation.GenerationHash}, &response,
+	); err != nil || response.Extension.GenerationHash != generation.GenerationHash {
+		t.Fatalf("reload live fixture: %v", err)
+	}
+}
+
+func assertLiveReload(t *testing.T, f *actionHarness, path, token string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		f.h.HTTPURL(path+"/stream?token="+url.QueryEscape(token)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.h.HTTPClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := res.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("reconnect live SSE status = %d", res.StatusCode)
+	}
+	reloadLiveActionFixture(t, f)
+	var replay cmdpalette.ViewFrame
+	var closure contract.SessionComponentLiveClosedEvent
+	err = sse.Decode(ctx, res.Body, func(event sse.Event) error {
+		switch event.Event {
+		case liveFrameEvent:
+			return json.Unmarshal(event.Data, &replay)
+		case liveClosedEvent:
+			if err := json.Unmarshal(event.Data, &closure); err != nil {
+				return err
+			}
+			return sse.ErrStop
+		default:
+			return nil
+		}
+	})
+	if err != nil || closure.Reason != "extension_reloaded" {
+		t.Fatalf("live reload terminal event = %q, %v", closure.Reason, err)
+	}
+	if replay.Revision != liveNextRevision || replay.Block == nil || replay.Patch != nil ||
+		transcriptblock.Actions(*replay.Block)[extensionFixAction].Content != "Live revision 4" {
+		t.Fatalf("live reconnect did not replay a complete block at %s", liveNextRevision)
+	}
+}
+
+func assertLiveLimit(t *testing.T, f *actionHarness) {
+	t.Helper()
+	const perSessionLimit = 16
+	var firstPath, firstToken string
+	for index := range perSessionLimit {
+		live, opened := openLiveFixture(t, f)
+		if index == 0 {
+			firstPath, firstToken = live, opened.LiveToken
+		}
+	}
+	base := "/api/sessions/" + f.sessionID + "/components/" + f.blockID + "/live"
+	liveComponentRequest(t, f.h, http.MethodPost, base, "", nil, http.StatusTooManyRequests, "component_live_limit")
+	liveComponentRequest(t, f.h, http.MethodDelete, firstPath, firstToken, nil, http.StatusOK, `"closed":true`)
+	liveComponentRequest(t, f.h, http.MethodDelete, firstPath, firstToken, nil, http.StatusOK, `"closed":true`)
+	openLiveFixture(t, f)
+}
+
+func openLiveFixture(t *testing.T, f *actionHarness) (string, contract.OpenSessionComponentLiveResponse) {
+	t.Helper()
+	var opened contract.OpenSessionComponentLiveResponse
+	base := "/api/sessions/" + f.sessionID + "/components/" + f.blockID + "/live"
+	componentJSON(t, f.h, http.MethodPost, base, nil, http.StatusOK, &opened)
+	if opened.ViewSession == "" || opened.LiveToken == "" || opened.StreamToken == "" {
+		t.Fatal("live open did not return all credentials")
+	}
+	return base + "/" + opened.ViewSession, opened
+}
+
+func assertWrongLiveOwners(t *testing.T, f *actionHarness, opened *contract.OpenSessionComponentLiveResponse) {
+	t.Helper()
+	other := f.createSession(t)
+	for _, path := range []string{
+		"/api/sessions/" + other + "/components/" + f.blockID + liveEndpoint + opened.ViewSession,
+		"/api/sessions/" + f.sessionID + "/components/cb_other" + liveEndpoint + opened.ViewSession,
+	} {
+		liveComponentRequest(t, f.h, http.MethodGet, path+"/stream?token="+opened.StreamToken,
+			"", nil, http.StatusNotFound, liveNotFoundCode)
+		liveComponentRequest(t, f.h, http.MethodPost, path+"/events", opened.LiveToken,
+			[]byte("{}"), http.StatusNotFound, liveNotFoundCode)
+		liveComponentRequest(
+			t,
+			f.h,
+			http.MethodDelete,
+			path,
+			opened.LiveToken,
+			nil,
+			http.StatusNotFound,
+			liveNotFoundCode,
+		)
+	}
+	palette := "/api/cmd-palette/view-sessions/" + opened.ViewSession
+	liveComponentRequest(t, f.h, http.MethodGet, palette+"/stream?token="+opened.StreamToken,
+		"", nil, http.StatusForbidden, "session_forbidden")
+	liveComponentRequest(
+		t,
+		f.h,
+		http.MethodPost,
+		palette+"/events",
+		"",
+		[]byte(
+			`{"handler":"handler_1","args":[],"revision":"vr_3","seq":4}`,
+		),
+		http.StatusForbidden,
+		"session_forbidden",
+	)
+	liveComponentRequest(t, f.h, http.MethodDelete, palette, "", nil, http.StatusForbidden, "session_forbidden")
+	another := f.resolveRequest()
+	another.FenceIndex++
+	var resolved contract.ResolveSessionComponentResponse
+	componentJSON(t, f.h, http.MethodPost, componentResolvePath(f.sessionID), another, http.StatusOK, &resolved)
+	var failure contract.ErrorPayload
+	componentJSON(t, f.h, http.MethodPost, actionPath(f.sessionID, resolved.Record.BlockID)+"/"+extensionFixAction,
+		contract.RunSessionComponentActionRequest{ViewSession: opened.ViewSession, Revision: liveFirstRevision},
+		http.StatusNotFound, &failure)
+	if failure.Code != liveNotFoundCode {
+		t.Fatalf("cross-block frame authority = %+v", failure)
+	}
+}
+
+func assertLiveFrameAuthority(
+	t *testing.T, f *actionHarness, path string, opened *contract.OpenSessionComponentLiveResponse,
+) {
+	t.Helper()
+	stream := path + "/stream?token=" + url.QueryEscape(opened.StreamToken)
+	liveComponentRequest(t, f.h, http.MethodGet, path+"/stream?token=wrong",
+		"", nil, http.StatusForbidden, liveForbiddenCode)
+	liveComponentRequest(t, f.h, http.MethodPost, path+"/events", "wrong",
+		[]byte("{}"), http.StatusForbidden, liveForbiddenCode)
+	liveComponentRequest(t, f.h, http.MethodDelete, path, "wrong", nil, http.StatusForbidden, liveForbiddenCode)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	if _, err := f.h.PromptSessionHTTPUntil(ctx, f.sessionID, "hold the action session", func(event e2e.SSEEvent) bool {
+		return bytes.Contains(event.Data, []byte("Action session is busy."))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	authority := contract.RunSessionComponentActionRequest{ViewSession: opened.ViewSession, Revision: liveFirstRevision}
+	actionURL := actionPath(f.sessionID, f.blockID) + "/" + extensionFixAction
+	var action contract.RunSessionComponentActionResponse
+	componentJSON(t, f.h, http.MethodPost, actionURL, authority, http.StatusOK, &action)
+	assertLiveReply(t, f, stream, path, opened.LiveToken)
+	var stale contract.ErrorPayload
+	componentJSON(t, f.h, http.MethodPost, actionURL, authority, http.StatusConflict, &stale)
+	if stale.Code != components.ErrActionStale.Error() {
+		t.Fatalf("stale component POST = %+v", stale)
+	}
+	snapshot := f.run(t, extensionFixAction, http.StatusOK)
+	assertLiveInputQueue(t, f, action.Result.InputID, snapshot.InputID)
+}
+
+func assertLiveReply(t *testing.T, f *actionHarness, stream, path, token string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.h.HTTPURL(stream), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.h.HTTPClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := res.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("live SSE status = %d", res.StatusCode)
+	}
+	const event = `{"handler":"handler_1","args":[],"revision":"vr_3","seq":4}`
+	liveComponentRequest(t, f.h, http.MethodPost, path+"/events", token,
+		[]byte(`{"handler":"handler_1","args":{},"revision":"vr_3","seq":4}`), http.StatusBadRequest, "invalid_request")
+	liveComponentRequest(t, f.h, http.MethodPost, path+"/events", token,
+		[]byte(event), http.StatusAccepted, `"accepted":true`)
+	var first, next cmdpalette.ViewFrame
+	err = sse.Decode(ctx, res.Body, func(event sse.Event) error {
+		if event.Event != liveFrameEvent {
+			return nil
+		}
+		if first.Revision == "" {
+			return json.Unmarshal(event.Data, &first)
+		}
+		if err := json.Unmarshal(event.Data, &next); err != nil {
+			return err
+		}
+		return sse.ErrStop
+	})
+	if err != nil || first.Block == nil || first.Revision != liveFirstRevision ||
+		next.Revision != liveNextRevision || next.InReplyTo != 4 || next.Patch == nil {
+		t.Fatalf("live SSE replay/reply = %s/%s, %v", first.Revision, next.Revision, err)
+	}
+}
+
+func assertLiveInputQueue(t *testing.T, f *actionHarness, liveID, snapshotID string) {
+	t.Helper()
+	var queue contract.SessionInputListResponse
+	path := "/api/workspaces/" + f.h.WorkspaceID + "/sessions/" + f.sessionID + "/prompt/queue"
+	componentJSON(t, f.h, http.MethodGet, path, nil, http.StatusOK, &queue)
+	inputs := make(map[string]string)
+	for i := range queue.Inputs {
+		item := &queue.Inputs[i]
+		inputs[item.ID] = item.Text
+	}
+	if len(inputs) != 2 || inputs[liveID] != "Live revision 3" || inputs[snapshotID] != componentFixText {
+		t.Fatalf("component action input queue = %v", inputs)
+	}
+}
+
+func liveComponentRequest(
+	t *testing.T, h *e2e.RuntimeHarness, method, path, token string, data []byte, status int, want string,
+) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, h.HTTPURL(path), bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(contract.SessionComponentLiveTokenHeader, token)
+	res, err := h.HTTPClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, readErr := io.ReadAll(res.Body)
+	if err := errors.Join(readErr, res.Body.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != status || !bytes.Contains(body, []byte(want)) {
+		t.Fatalf("live %s = %d: %s, want %d with %q", method, res.StatusCode, body, status, want)
+	}
+}

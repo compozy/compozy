@@ -1,0 +1,290 @@
+package cmdpalette
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/jonboulle/clockwork"
+
+	"github.com/compozy/compozy/internal/transcriptblock"
+)
+
+const (
+	liveTestRevision     = "vr_3"
+	liveTestNextRevision = "vr_4"
+	liveTestExtension    = "notes"
+	liveTestView         = "issue"
+	liveTestWorkspace    = "workspace-a"
+)
+
+type transcriptProgramStub struct {
+	*viewProgramProviderStub
+}
+
+func (s transcriptProgramStub) OpenProgram(
+	ctx context.Context, extension string, request ViewOpenRequest,
+) (ViewFrame, uint64, error) {
+	frame, generation, err := s.viewProgramProviderStub.OpenProgram(ctx, extension, request)
+	if request.Surface == ViewSurfaceTranscript {
+		frame.Payload = nil
+		frame.Block = &transcriptblock.Block{
+			Block: transcriptblock.Version,
+			Root: transcriptblock.Node{
+				Type:  transcriptblock.NodeText,
+				Props: json.RawMessage(`{"content":"current"}`),
+			},
+		}
+	}
+	return frame, generation, err
+}
+
+func openTranscriptProgram(t *testing.T, s *Service, owner ViewSessionOwner) ViewSessionOpenResult {
+	t.Helper()
+	result, err := s.OpenSession(t.Context(), ViewSessionOpenRequest{
+		ProfileLens: testProfileLens, Workspace: liveTestWorkspace, Surface: ViewSurfaceTranscript,
+		View: liveTestView, Extension: liveTestExtension, Props: json.RawMessage("{}"), Owner: owner,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result.Token.Owner = owner
+	return result
+}
+
+func TestTranscriptViewSession(t *testing.T) {
+	t.Parallel()
+	t.Run("Should fence owners and preserve explicit and idle close tombstones [IT-031]", func(t *testing.T) {
+		t.Parallel()
+		clock := clockwork.NewFakeClock()
+		program := transcriptProgramStub{newViewProgramProviderStub()}
+		clients := testProgramViewClients("client-a")
+		service := testProgramViewService(t, clients, program, WithClock(clock.Now))
+		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: "sess_a", BlockID: "cb_1"}
+		opened := openTranscriptProgram(t, service, owner)
+		id := opened.Token.ViewSession
+		service.viewSessionMu.Lock()
+		actual := service.viewSessions[id].liveTokenHash
+		service.viewSessionMu.Unlock()
+		if actual != sha256.Sum256([]byte(opened.Token.LiveToken)) {
+			t.Fatal("live control token hash does not match")
+		}
+		if err := service.CloseClientSessions(t.Context(), testProfileLens, liveTestWorkspace, "client-a"); err != nil {
+			t.Fatal(err)
+		}
+		assertLiveOwnerBoundary(t, service, &opened)
+		explicit := openTranscriptProgram(t, service, owner)
+		if err := service.CloseSession(t.Context(), explicit.Token, "closed"); err != nil {
+			t.Fatal(err)
+		}
+		assertLiveClosed(t, service, explicit.Token)
+		clock.Advance(liveViewIdle)
+		assertLiveClosed(t, service, opened.Token)
+		program.mu.Lock()
+		idleReason := program.closes[len(program.closes)-1].Reason
+		program.mu.Unlock()
+		if idleReason != liveIdleReason {
+			t.Fatalf("close reason = %q, want %q", idleReason, liveIdleReason)
+		}
+		clock.Advance(liveTombstoneTTL)
+		assertLiveRequestError(t, service, opened.Token, ErrLiveViewNotFound)
+	})
+
+	t.Run("Should cap concurrent live sessions per agent session [IT-031]", func(t *testing.T) {
+		t.Parallel()
+		service := testProgramViewService(t, nil, transcriptProgramStub{newViewProgramProviderStub()})
+		t.Cleanup(func() {
+			if err := service.CloseTranscriptViews(context.WithoutCancel(t.Context()), ""); err != nil {
+				t.Error(err)
+			}
+		})
+		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: "sess_a", BlockID: "cb_1"}
+		for range liveViewsPerSession {
+			openTranscriptProgram(t, service, owner)
+		}
+		_, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+			ProfileLens: testProfileLens, Workspace: liveTestWorkspace, Surface: ViewSurfaceTranscript,
+			View: liveTestView, Extension: liveTestExtension, Owner: owner,
+		})
+		if !errors.Is(err, ErrLiveViewLimit) {
+			t.Fatalf("live session above cap returned %v", err)
+		}
+		owner.SessionID = "sess_b"
+		openTranscriptProgram(t, service, owner)
+	})
+
+	t.Run("Should report busy and close the stream after consecutive missed handler budgets", func(t *testing.T) {
+		t.Parallel()
+		program := transcriptProgramStub{newViewProgramProviderStub()}
+		service := testProgramViewService(t, nil, program)
+		service.viewAckBudget = time.Minute
+		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: "sess_a", BlockID: "cb_1"}
+		opened := openTranscriptProgram(t, service, owner)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		_, stream, unsubscribe, closeReason, err := service.SubscribeTranscriptFrames(ctx, opened.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unsubscribe()
+		service.viewSessionMu.Lock()
+		v := service.viewSessions[opened.Token.ViewSession]
+		service.viewSessionMu.Unlock()
+
+		for seq := int64(1); seq <= viewSessionCircuitMisses; seq++ {
+			event := ViewEvent{Handler: "h_action", Seq: seq, Revision: opened.FirstFrame.Revision}
+			if err := service.AdmitEvent(ctx, opened.Token, event); err != nil {
+				t.Fatal(err)
+			}
+			event.Seq++
+			if err := service.AdmitEvent(ctx, opened.Token, event); !errors.Is(err, ErrViewBusy) {
+				t.Fatalf("second pending transcript event = %v", err)
+			}
+			select {
+			case pending := <-program.events:
+				service.missViewEvent(v, pending.event.Generation)
+			case <-ctx.Done():
+				t.Fatal("handler was not dispatched")
+			}
+		}
+		select {
+		case _, open := <-stream:
+			if open || closeReason() != liveCircuitReason {
+				t.Fatalf("live circuit stream still open or wrong closure reason: %q", closeReason())
+			}
+		case <-ctx.Done():
+			t.Fatal("live circuit did not close the stream")
+		}
+	})
+
+	t.Run("Should preserve the accepted block when new frames fail validation [IT-028]", func(t *testing.T) {
+		t.Parallel()
+		service := testProgramViewService(t, nil, transcriptProgramStub{newViewProgramProviderStub()})
+		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: "sess_a", BlockID: "cb_1"}
+		opened := openTranscriptProgram(t, service, owner)
+		t.Cleanup(func() {
+			if err := service.CloseSession(context.WithoutCancel(t.Context()), opened.Token, "test"); err != nil {
+				t.Error(err)
+			}
+		})
+		id := opened.Token.ViewSession
+		token := SessionToken{ViewSession: id, Extension: liveTestExtension}
+		for _, build := range []func() ViewFrame{
+			func() ViewFrame { return viewProgramFrame(id, liveTestRevision, 0, 0) },
+			func() ViewFrame {
+				return ViewFrame{
+					ViewSession: id, Revision: liveTestRevision, Block: opened.FirstFrame.Block,
+					Effects: []Effect{{ID: "effect", OpenApp: new(OpenAppEffect)}},
+				}
+			},
+			func() ViewFrame {
+				return ViewFrame{
+					ViewSession: id, Revision: liveTestRevision, Block: opened.FirstFrame.Block,
+					Effects: []Effect{{ID: "effect", PickFiles: new(PickFilesEffect)}},
+				}
+			},
+			func() ViewFrame {
+				return ViewFrame{
+					ViewSession: id, Revision: liveTestRevision,
+					Patch: &ViewPatch{
+						ViewID: liveTestView, From: opened.FirstFrame.Revision, To: liveTestRevision,
+						Ops: []PatchOp{{Op: viewPatchOpReplace, Path: "/root/type", Value: json.RawMessage(`"unknown"`)}},
+					},
+				}
+			},
+		} {
+			frame := build()
+			if err := service.PublishFrame(t.Context(), token, frame); err == nil {
+				t.Errorf("invalid transcript frame accepted: %+v", frame)
+			}
+		}
+		block, err := service.TranscriptFrameBlock(owner, id, opened.FirstFrame.Revision)
+		if err != nil || string(block.Root.Props) != string(opened.FirstFrame.Block.Root.Props) {
+			t.Fatalf("authority after rejected frames = %+v, %v", block, err)
+		}
+	})
+
+	t.Run("Should treat an omitted surface as palette and reject blocks there [IT-014]", func(t *testing.T) {
+		t.Parallel()
+		service := testProgramViewService(t, testProgramViewClients("client-a"), newViewProgramProviderStub())
+		opened, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+			ProfileLens: testProfileLens, Workspace: liveTestWorkspace, Client: "client-a", AttachmentToken: "token-a",
+			View: "ext.notes.browser",
+		})
+		if err != nil || opened.FirstFrame.Payload == nil {
+			t.Fatalf("palette open = %+v, %v", opened, err)
+		}
+		token := SessionToken{ViewSession: opened.Token.ViewSession, Extension: liveTestExtension}
+		if err := service.PublishFrame(t.Context(), token, ViewFrame{
+			ViewSession: token.ViewSession, Revision: liveTestNextRevision, Block: new(transcriptblock.Block),
+		}); err == nil {
+			t.Fatal("palette view accepted a transcript block")
+		}
+		token = opened.Token
+		token.Owner = ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: "sess_a", BlockID: "cb_1"}
+		assertLiveRequestError(t, service, token, ErrLiveViewNotFound)
+	})
+}
+
+func assertLiveOwnerBoundary(t *testing.T, s *Service, opened *ViewSessionOpenResult) {
+	t.Helper()
+	token := opened.Token
+	foreign := token
+	foreign.Owner.SessionID = "sess_b"
+	assertLiveRequestError(t, s, foreign, ErrLiveViewNotFound)
+	foreign = token
+	foreign.Owner.BlockID = "cb_2"
+	assertLiveRequestError(t, s, foreign, ErrLiveViewNotFound)
+	rejected := token
+	rejected.LiveToken = "wrong"
+	rejected.StreamToken = "wrong"
+	assertLiveRequestError(t, s, rejected, ErrViewSessionForbidden)
+
+	palette := token
+	palette.Owner = ViewSessionOwner{}
+	if _, _, _, err := s.SubscribeSessionFrames(t.Context(), palette); !errors.Is(err, ErrViewSessionForbidden) {
+		t.Errorf("palette stream with transcript owner = %v", err)
+	}
+	if err := s.AdmitEvent(t.Context(), palette, ViewEvent{}); !errors.Is(err, ErrViewSessionForbidden) {
+		t.Errorf("palette event with transcript owner = %v", err)
+	}
+	if err := s.CloseSession(t.Context(), palette, "palette_dismissed"); !errors.Is(err, ErrViewSessionForbidden) {
+		t.Errorf("palette close with transcript owner = %v", err)
+	}
+}
+
+func assertLiveClosed(t *testing.T, s *Service, token SessionToken) {
+	t.Helper()
+	if err := s.CloseSession(t.Context(), token, "repeated"); err != nil {
+		t.Fatalf("repeat live close: %v", err)
+	}
+	if _, _, _, _, err := s.SubscribeTranscriptFrames(t.Context(), token); !errors.Is(err, ErrViewSessionGone) {
+		t.Errorf("closed transcript stream = %v", err)
+	}
+	if err := s.AdmitEvent(t.Context(), token, ViewEvent{}); !errors.Is(err, ErrViewSessionGone) {
+		t.Errorf("closed transcript event = %v", err)
+	}
+	wrongOwner := token
+	wrongOwner.Owner.BlockID = "cb_2"
+	assertLiveRequestError(t, s, wrongOwner, ErrLiveViewNotFound)
+	wrongOwner.Owner.BlockID, wrongOwner.Owner.SessionID = token.Owner.BlockID, "sess_b"
+	assertLiveRequestError(t, s, wrongOwner, ErrLiveViewNotFound)
+	token.LiveToken, token.StreamToken = "wrong", "wrong"
+	assertLiveRequestError(t, s, token, ErrViewSessionForbidden)
+}
+
+func assertLiveRequestError(t *testing.T, s *Service, token SessionToken, want error) {
+	t.Helper()
+	if _, _, _, _, err := s.SubscribeTranscriptFrames(t.Context(), token); !errors.Is(err, want) {
+		t.Errorf("transcript stream = %v, want %v", err, want)
+	}
+	if err := s.AdmitEvent(t.Context(), token, ViewEvent{}); !errors.Is(err, want) {
+		t.Errorf("transcript event = %v, want %v", err, want)
+	}
+	if err := s.CloseSession(t.Context(), token, "test"); !errors.Is(err, want) {
+		t.Errorf("transcript close = %v, want %v", err, want)
+	}
+}

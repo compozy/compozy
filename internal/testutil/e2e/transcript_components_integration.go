@@ -1,10 +1,11 @@
-//go:build integration && !windows
+//go:build integration
 
 package e2e
 
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -29,15 +30,30 @@ func BuildTranscriptComponentActionFixture(
 	promptGrant bool,
 ) *extensionpkg.BuildResult {
 	t.Helper()
+	return buildTranscriptFixture(t, t.TempDir(), version, counter, promptGrant, false)
+}
+
+func BuildTranscriptComponentLiveFixture(t *testing.T, dir, version, counter string) *extensionpkg.BuildResult {
+	t.Helper()
+	return buildTranscriptFixture(t, dir, version, counter, true, true)
+}
+
+func buildTranscriptFixture(
+	t *testing.T, dir, version, counter string, promptGrant, live bool,
+) *extensionpkg.BuildResult {
+	t.Helper()
 	root := mustRepoRoot(t)
 	src, err := os.ReadFile(filepath.Join(root, "internal", "components", "testdata", "render-fixture.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	sdk := filepath.Join(root, "sdk", "typescript", "src")
-	dir := t.TempDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	src = []byte(strings.NewReplacer(
 		"__SDK_ROOT__", filepath.ToSlash(sdk), "__FIXTURE_VERSION__", version, "__COUNTER_PATH__", counter,
+		"__LIVE_ENABLED__", strconv.FormatBool(live),
 	).Replace(string(src)))
 	if !promptGrant {
 		src = []byte(strings.Replace(string(src), `permissions: { requires: ["sessions/prompt"] },`, "", 1))

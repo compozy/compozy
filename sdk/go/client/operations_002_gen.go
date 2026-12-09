@@ -9,6 +9,43 @@ import (
 	"strings"
 )
 
+// AnswerTerminalInputRequest Answer one terminal input request
+func (c *Client) AnswerTerminalInputRequest(ctx context.Context, params AnswerTerminalInputRequestParams, body TerminalAnswerInputRequest) (*TerminalInputAnswerResponse, error) {
+	path := "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/answer"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TerminalInputAnswerResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ApplySettingsUpdate Durably acquire an asynchronous software update operation
+func (c *Client) ApplySettingsUpdate(ctx context.Context, body SettingsUpdateApplyRequest) (*SettingsUpdateApplyResponse, error) {
+	path := "/api/settings/update/apply"
+	var out SettingsUpdateApplyResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ApproveAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
+type ApproveAgentHeartbeatAuthorityParams struct {
+	Name        string  `url:"name"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // ApproveAgentHeartbeatAuthority approve check-in authority
 func (c *Client) ApproveAgentHeartbeatAuthority(ctx context.Context, params ApproveAgentHeartbeatAuthorityParams, body HeartbeatScriptApprovalRequest) error {
 	path := "/api/agents/{name}/heartbeat/authority/approve"
@@ -397,46 +434,4 @@ type BeginSettingsMCPAuthParams struct {
 	WorkspaceID *string `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 	Owner       *string `url:"owner"`
-}
-
-// BeginSettingsMCPAuth Begin daemon-mediated OAuth for one MCP server
-func (c *Client) BeginSettingsMCPAuth(ctx context.Context, params BeginSettingsMCPAuthParams, body SettingsMCPAuthBeginRequest) (*SettingsMCPAuthBeginResponse, error) {
-	path := "/api/settings/mcp-servers/{name}/auth/begin"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	query.Set("scope", params.Scope)
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.Owner != nil {
-		query.Set("owner", *params.Owner)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsMCPAuthBeginResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BindIngress Confirm one subject against the verified public endpoint
-func (c *Client) BindIngress(ctx context.Context, body IngressBindRequest) (*IngressBindingResponse, error) {
-	path := "/api/ingress/bindings"
-	var out IngressBindingResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BindSessionWorktreeParams carries the path, query, and header parameters.
-type BindSessionWorktreeParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

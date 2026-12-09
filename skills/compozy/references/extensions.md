@@ -40,6 +40,13 @@ can return a pending tool approval. A confirmed `prompt_session` action needs th
 extension's current grant and enters the ordinary operator input queue. For action counts, read
 `components_action_total` in `compozy__observe_metrics` for the calling profile and workspace.
 
+For a live component, open `POST …/components/{block_id}/live` and use its returned
+`view_session` for the stream, handler events, and close. Pass `stream_token` in the
+stream query as `token`, and pass `live_token` as `X-Compozy-Live-Token` on event and
+close requests. These operations use `sessions:operate` on linked computers. For a
+declarative action displayed in a live frame, send `view_session` and `revision` together.
+A stale revision requires reading the current frame and confirming any changed prompt text.
+
 ## Extension Kits
 
 An extension kit is the static resource set shipped by one extension: skills, agents, Loops, automation jobs and triggers, layouts, and MCP sidecars. The manifest owns the paths. Installation enables the kit by default. Per-profile enablement and resource placement decide what is published in each profile.

@@ -242,6 +242,10 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"openSessionComponentLive",
+			"streamSessionComponentLive",
+			"admitSessionComponentLiveEvent",
+			"closeSessionComponentLive",
 			"getSessionComponentActions",
 			"runSessionComponentAction",
 			"getAccount",

@@ -9,6 +9,48 @@ import (
 	"strings"
 )
 
+// BeginSettingsMCPAuth Begin daemon-mediated OAuth for one MCP server
+func (c *Client) BeginSettingsMCPAuth(ctx context.Context, params BeginSettingsMCPAuthParams, body SettingsMCPAuthBeginRequest) (*SettingsMCPAuthBeginResponse, error) {
+	path := "/api/settings/mcp-servers/{name}/auth/begin"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	query.Set("scope", params.Scope)
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.Owner != nil {
+		query.Set("owner", *params.Owner)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsMCPAuthBeginResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BindIngress Confirm one subject against the verified public endpoint
+func (c *Client) BindIngress(ctx context.Context, body IngressBindRequest) (*IngressBindingResponse, error) {
+	path := "/api/ingress/bindings"
+	var out IngressBindingResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BindSessionWorktreeParams carries the path, query, and header parameters.
+type BindSessionWorktreeParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // BindSessionWorktree Bind an idle existing session to a ready worktree in place
 func (c *Client) BindSessionWorktree(ctx context.Context, params BindSessionWorktreeParams, body BindSessionWorktreeRequest) (*SessionResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/worktree"
@@ -402,48 +444,4 @@ func (c *Client) CancelTask(ctx context.Context, params CancelTaskParams, body C
 		return nil, err
 	}
 	return &out, nil
-}
-
-// CancelTaskRunParams carries the path, query, and header parameters.
-type CancelTaskRunParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CancelTaskRun Cancel one task run
-func (c *Client) CancelTaskRun(ctx context.Context, params CancelTaskRunParams, body CancelTaskRunRequest) (*TaskRunResponse, error) {
-	path := "/api/task-runs/{id}/cancel"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskRunResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelWorktreeCreateParams carries the path, query, and header parameters.
-type CancelWorktreeCreateParams struct {
-	WorkspaceID string `url:"workspace_id"`
-	WorktreeID  string `url:"worktree_id"`
-}
-
-// CancelWorktreeCreate Cancel a pending worktree creation
-func (c *Client) CancelWorktreeCreate(ctx context.Context, params CancelWorktreeCreateParams) error {
-	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
-	return c.doContent(ctx, "POST", path, nil, nil, nil, "", "")
-}
-
-// CancelWorktreeExitActionParams carries the path, query, and header parameters.
-type CancelWorktreeExitActionParams struct {
-	WorkspaceID string `url:"workspace_id"`
-	WorktreeID  string `url:"worktree_id"`
 }

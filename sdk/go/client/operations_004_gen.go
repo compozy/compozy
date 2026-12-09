@@ -10,6 +10,50 @@ import (
 	"strings"
 )
 
+// CancelTaskRunParams carries the path, query, and header parameters.
+type CancelTaskRunParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// CancelTaskRun Cancel one task run
+func (c *Client) CancelTaskRun(ctx context.Context, params CancelTaskRunParams, body CancelTaskRunRequest) (*TaskRunResponse, error) {
+	path := "/api/task-runs/{id}/cancel"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TaskRunResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelWorktreeCreateParams carries the path, query, and header parameters.
+type CancelWorktreeCreateParams struct {
+	WorkspaceID string `url:"workspace_id"`
+	WorktreeID  string `url:"worktree_id"`
+}
+
+// CancelWorktreeCreate Cancel a pending worktree creation
+func (c *Client) CancelWorktreeCreate(ctx context.Context, params CancelWorktreeCreateParams) error {
+	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
+	return c.doContent(ctx, "POST", path, nil, nil, nil, "", "")
+}
+
+// CancelWorktreeExitActionParams carries the path, query, and header parameters.
+type CancelWorktreeExitActionParams struct {
+	WorkspaceID string `url:"workspace_id"`
+	WorktreeID  string `url:"worktree_id"`
+}
+
 // CancelWorktreeExitAction Cancel a worktree exit action
 func (c *Client) CancelWorktreeExitAction(ctx context.Context, params CancelWorktreeExitActionParams, body CancelWorktreeExitActionRequest) error {
 	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit/cancel"
@@ -322,6 +366,37 @@ func (c *Client) CloseCmdPaletteViewSession(ctx context.Context, params CloseCmd
 	return &out, nil
 }
 
+// CloseSessionComponentLiveParams carries the path, query, and header parameters.
+type CloseSessionComponentLiveParams struct {
+	SessionID         string  `url:"session_id"`
+	BlockID           string  `url:"block_id"`
+	Profile           *string `url:"profile"`
+	ViewSession       string  `url:"view_session"`
+	XCompozyLiveToken string  `url:"X-Compozy-Live-Token"`
+}
+
+// CloseSessionComponentLive Close a live transcript component Experimental: pin the exact SDK version.
+func (c *Client) CloseSessionComponentLive(ctx context.Context, params CloseSessionComponentLiveParams) (*CloseSessionComponentLiveResponse, error) {
+	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Live-Token", params.XCompozyLiveToken)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CloseSessionComponentLiveResponse
+	if err := c.doContent(ctx, "DELETE", path, headers, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CompactSessionParams carries the path, query, and header parameters.
 type CompactSessionParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -367,73 +442,4 @@ func (c *Client) CompleteAgentTaskRun(ctx context.Context, params CompleteAgentT
 		return nil, err
 	}
 	return &out, nil
-}
-
-// CompleteMCPAuthCallbackParams carries the path, query, and header parameters.
-type CompleteMCPAuthCallbackParams struct {
-	Code  *string `url:"code"`
-	State string  `url:"state"`
-	Error *string `url:"error"`
-}
-
-// CompleteMCPAuthCallback Complete a loopback MCP OAuth browser redirect
-func (c *Client) CompleteMCPAuthCallback(ctx context.Context, params CompleteMCPAuthCallbackParams) (*string, error) {
-	path := "/api/mcp/oauth/callback"
-	query := url.Values{}
-	if params.Code != nil {
-		query.Set("code", *params.Code)
-	}
-	query.Set("state", params.State)
-	if params.Error != nil {
-		query.Set("error", *params.Error)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out string
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "text/html"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CompleteOnboarding Mark first-run onboarding as completed
-func (c *Client) CompleteOnboarding(ctx context.Context) (*OnboardingStatusResponse, error) {
-	path := "/api/onboarding/complete"
-	var out OnboardingStatusResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CompleteTaskRunParams carries the path, query, and header parameters.
-type CompleteTaskRunParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CompleteTaskRun Complete one running task run
-func (c *Client) CompleteTaskRun(ctx context.Context, params CompleteTaskRunParams, body CompleteTaskRunRequest) (*TaskRunResponse, error) {
-	path := "/api/task-runs/{id}/complete"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskRunResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ContinueSessionParams carries the path, query, and header parameters.
-type ContinueSessionParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+// SessionConfigOptionPayload is a daemon API value.
+type SessionConfigOptionPayload struct {
+	ID             string                            `json:"id"`
+	Label          string                            `json:"label,omitempty"`
+	Description    string                            `json:"description,omitempty"`
+	Category       string                            `json:"category,omitempty"`
+	Kind           string                            `json:"kind"`
+	CurrentValueID string                            `json:"current_value_id,omitempty"`
+	CurrentBool    *bool                             `json:"current_bool,omitempty"`
+	Values         []SessionConfigOptionValuePayload `json:"values,omitempty"`
+}
+
+// SessionConfigOptionValuePayload is a daemon API value.
+type SessionConfigOptionValuePayload struct {
+	Value       string `json:"value"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+	GroupID     string `json:"group_id,omitempty"`
+	GroupLabel  string `json:"group_label,omitempty"`
+}
+
 // SessionConsumerDegradedPayload is a daemon API value.
 type SessionConsumerDegradedPayload struct {
 	SessionID       string `json:"session_id"`
@@ -426,17 +447,4 @@ type SessionHistoryCleanupWorkspace struct {
 // SessionHistoryResponse is a daemon API value.
 type SessionHistoryResponse struct {
 	History []TurnHistoryPayload `json:"history"`
-}
-
-// SessionInputClearResponse is a daemon API value.
-type SessionInputClearResponse struct {
-	Inputs          []SessionInputPayload `json:"inputs"`
-	ClearedCount    int                   `json:"cleared_count"`
-	QueueGeneration int64                 `json:"queue_generation"`
-}
-
-// SessionInputListResponse is a daemon API value.
-type SessionInputListResponse struct {
-	Inputs []SessionInputPayload       `json:"inputs"`
-	Queue  *SessionQueueSummaryPayload `json:"queue,omitzero"`
 }

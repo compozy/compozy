@@ -270,6 +270,11 @@ type ClientID string
 // ClientKind is a daemon API value.
 type ClientKind string
 
+// CloseSessionComponentLiveResponse is a daemon API value.
+type CloseSessionComponentLiveResponse struct {
+	Closed bool `json:"closed"`
+}
+
 // CmdPaletteCatalogChangedEvent is a daemon API value.
 type CmdPaletteCatalogChangedEvent struct {
 	ProfileLens     ProfileLens `json:"profile_lens"`

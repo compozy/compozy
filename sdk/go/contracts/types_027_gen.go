@@ -2,7 +2,10 @@
 
 package contracts
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type TurnStartPayload struct {
 	Event           HookEvent `json:"event"`
@@ -79,23 +82,29 @@ type ViewEvent struct {
 }
 
 type ViewFrame struct {
-	ViewSession string       `json:"view_session"`
-	Revision    string       `json:"revision"`
-	InReplyTo   int64        `json:"in_reply_to,omitempty"`
-	Generation  uint64       `json:"generation"`
-	Payload     *ViewPayload `json:"payload,omitempty"`
-	Patch       *ViewPatch   `json:"patch,omitempty"`
-	Effects     []Effect     `json:"effects,omitempty"`
-	Handlers    []string     `json:"handlers"`
+	ViewSession string           `json:"view_session"`
+	Revision    string           `json:"revision"`
+	InReplyTo   int64            `json:"in_reply_to,omitempty"`
+	Generation  uint64           `json:"generation"`
+	Payload     *ViewPayload     `json:"payload,omitempty"`
+	Block       *TranscriptBlock `json:"block,omitempty"`
+	Patch       *ViewPatch       `json:"patch,omitempty"`
+	Effects     []Effect         `json:"effects,omitempty"`
+	Handlers    []string         `json:"handlers"`
 }
 
 type ViewOpenRequest struct {
-	ViewSession string         `json:"view_session"`
-	View        string         `json:"view"`
-	ProfileLens ProfileLens    `json:"profile_lens"`
-	Workspace   WorkspaceID    `json:"workspace"`
-	Client      ClientID       `json:"client"`
-	Args        map[string]any `json:"args,omitempty"`
+	ViewSession string          `json:"view_session"`
+	View        string          `json:"view"`
+	ProfileLens ProfileLens     `json:"profile_lens"`
+	Workspace   WorkspaceID     `json:"workspace"`
+	Client      ClientID        `json:"client"`
+	Args        map[string]any  `json:"args,omitempty"`
+	Surface     ViewSurface     `json:"surface,omitempty"`
+	Component   string          `json:"component,omitempty"`
+	Props       json.RawMessage `json:"props,omitempty"`
+	BlockID     string          `json:"block_id,omitempty"`
+	SessionID   string          `json:"session_id,omitempty"`
 }
 
 type ViewPatch struct {
@@ -115,6 +124,8 @@ type ViewPayload struct {
 	Form     *FormBody   `json:"form,omitempty"`
 	Grid     *GridBody   `json:"grid,omitempty"`
 }
+
+type ViewSurface string
 
 type Visibility string
 
@@ -227,17 +238,6 @@ type WindowManagerTabSplitPayload struct {
 }
 
 type WindowManagerTabUnsplitPayload struct {
-	Event       HookEvent            `json:"event"`
-	Timestamp   time.Time            `json:"timestamp"`
-	WorkspaceID string               `json:"workspace_id"`
-	Revision    uint64               `json:"revision"`
-	CommandID   string               `json:"command_id"`
-	Changes     WindowManagerChanges `json:"changes"`
-	Actor       WindowManagerActor   `json:"actor"`
-	Origin      string               `json:"origin,omitempty"`
-}
-
-type WindowManagerWindowClosedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
 	WorkspaceID string               `json:"workspace_id"`

@@ -151,6 +151,16 @@ An extension declaration under `resources.transcript.components` with full ID
 One rendered instance of a transcript component. CompozyOS persists the validated v1 block as
 a snapshot in the owning session transcript.
 
+### Live component
+
+A TypeScript transcript component that can update a visible block through a view session.
+Its live frames are ephemeral. The saved snapshot renders before and after the live session.
+
+### Frame authority
+
+The current accepted revision of a live component's view session. Action execution uses the
+definition in that revision when the request includes both the view session ID and revision.
+
 ### OpenUI component name
 
 The identifier an agent uses for a transcript component in an OpenUI fence. Extension names

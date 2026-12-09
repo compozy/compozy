@@ -9,6 +9,79 @@ import (
 	"strings"
 )
 
+// CreateWorkspaceFolder Create a root workspace folder
+func (c *Client) CreateWorkspaceFolder(ctx context.Context, params CreateWorkspaceFolderParams, body CreateWorkspaceFolderRequest) (*WorkspaceFolderResponse, error) {
+	path := "/api/workspace-folders"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WorkspaceFolderResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateWorktreeParams carries the path, query, and header parameters.
+type CreateWorktreeParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// CreateWorktree Accept a worktree creation
+func (c *Client) CreateWorktree(ctx context.Context, params CreateWorktreeParams, body CreateWorktreeRequest) (*WorktreeResponse, error) {
+	path := "/api/workspaces/{workspace_id}/worktrees"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WorktreeResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CurateProviderModelParams carries the path, query, and header parameters.
+type CurateProviderModelParams struct {
+	ProviderID string `url:"provider_id"`
+}
+
+// CurateProviderModel Curate one provider model through the live settings lifecycle
+func (c *Client) CurateProviderModel(ctx context.Context, params CurateProviderModelParams, body ProviderModelCurationRequest) (*ProviderModelCurationResponse, error) {
+	path := "/api/model-catalog/providers/{provider_id}/models/curate"
+	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
+	var out ProviderModelCurationResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DecideAccountApprovalParams carries the path, query, and header parameters.
+type DecideAccountApprovalParams struct {
+	ID string `url:"id"`
+}
+
+// DecideAccountApproval Deliver an approval decision
+func (c *Client) DecideAccountApproval(ctx context.Context, params DecideAccountApprovalParams, body AccountApprovalDecisionRequest) (*ApprovalDelivery, error) {
+	path := "/api/account/approvals/{id}/decision"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out ApprovalDelivery
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DeleteAccount Start account deletion and sign out
 func (c *Client) DeleteAccount(ctx context.Context, body AccountDeleteRequest) (*AccountDeleteResponse, error) {
 	path := "/api/account"
@@ -362,84 +435,4 @@ type DeleteSettingsMCPApprovalParams struct {
 	Name        string  `url:"name"`
 	WorkspaceID string  `url:"workspace_id"`
 	Profile     *string `url:"profile"`
-}
-
-// DeleteSettingsMCPApproval Revoke workspace MCP consent
-func (c *Client) DeleteSettingsMCPApproval(ctx context.Context, params DeleteSettingsMCPApprovalParams) error {
-	path := "/api/settings/mcp-servers/{name}/approval"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	query.Set("workspace_id", params.WorkspaceID)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteSettingsMCPServerParams carries the path, query, and header parameters.
-type DeleteSettingsMCPServerParams struct {
-	Name        string  `url:"name"`
-	Scope       *string `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-	Owner       *string `url:"owner"`
-	Target      *string `url:"target"`
-}
-
-// DeleteSettingsMCPServer Delete a manual MCP server or reset its extension override
-func (c *Client) DeleteSettingsMCPServer(ctx context.Context, params DeleteSettingsMCPServerParams) (*SettingsApplyResponse, error) {
-	path := "/api/settings/mcp-servers/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
-	}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.Owner != nil {
-		query.Set("owner", *params.Owner)
-	}
-	if params.Target != nil {
-		query.Set("target", *params.Target)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsApplyResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteSettingsProviderParams carries the path, query, and header parameters.
-type DeleteSettingsProviderParams struct {
-	Name string `url:"name"`
-}
-
-// DeleteSettingsProvider Delete one settings-backed provider overlay
-func (c *Client) DeleteSettingsProvider(ctx context.Context, params DeleteSettingsProviderParams) (*SettingsApplyResponse, error) {
-	path := "/api/settings/providers/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	var out SettingsApplyResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteSubagentParams carries the path, query, and header parameters.
-type DeleteSubagentParams struct {
-	WorkspaceID  string  `url:"workspace_id"`
-	SubagentID   string  `url:"subagent_id"`
-	Processes    *string `url:"processes"`
-	WithChildren *bool   `url:"with_children"`
-	Profile      *string `url:"profile"`
 }

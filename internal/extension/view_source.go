@@ -31,6 +31,11 @@ func (m *Manager) OpenProgram(
 		return cmdpalette.ViewFrame{}, 0, err
 	}
 	defer release()
+	if request.Surface == cmdpalette.ViewSurfaceTranscript {
+		if err := m.validateLiveComponentOpen(ctx, process, name, &request); err != nil {
+			return cmdpalette.ViewFrame{}, 0, err
+		}
+	}
 	callCtx, cancel := m.viewProgramCallContext(ctx)
 	defer cancel()
 	var response cmdpalette.ViewFrame

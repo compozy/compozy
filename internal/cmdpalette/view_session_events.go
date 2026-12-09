@@ -23,7 +23,7 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	session, err := s.authorizeViewSession(ctx, token, false)
+	session, err := s.authorizeViewSession(ctx, &token, false)
 	if err != nil {
 		return err
 	}
@@ -41,21 +41,21 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 		s.viewSessionMu.Unlock()
 		return ErrViewSessionGone
 	}
-	if event.Seq <= session.lastSeq {
+	if err := validateViewEventAdmissionLocked(session, &event); err != nil {
 		s.viewSessionMu.Unlock()
-		return ErrViewEventSeqNotIncreasing
-	}
-	if event.Revision != session.currentRevision {
-		s.viewSessionMu.Unlock()
-		return ErrViewEventRevisionStale
+		return err
 	}
 	if !s.handlerAcceptsEventLocked(session, event.Handler) {
 		session.lastSeq = event.Seq
 		s.viewSessionMu.Unlock()
 		return nil
 	}
+	coalescible := viewEventIsCoalescible(session, &event)
+	if session.isTranscript() && len(session.actions) != 0 {
+		s.viewSessionMu.Unlock()
+		return ErrViewBusy
+	}
 	s.ackEffectsLocked(session, event.AckEffects)
-	coalescible := viewEventIsCoalescible(session, event)
 	if !coalescible && len(session.actions) >= maxViewActionFlights {
 		s.viewSessionMu.Unlock()
 		return ErrViewBusy
@@ -84,6 +84,16 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 	return nil
 }
 
+func validateViewEventAdmissionLocked(session *viewSession, event *ViewEvent) error {
+	if event.Seq <= session.lastSeq {
+		return ErrViewEventSeqNotIncreasing
+	}
+	if event.Revision != session.currentRevision {
+		return ErrViewEventRevisionStale
+	}
+	return nil
+}
+
 func (s *Service) watchViewEventDeadline(
 	ctx context.Context,
 	session *viewSession,
@@ -100,7 +110,10 @@ func (s *Service) watchViewEventDeadline(
 		return
 	case <-timer.C:
 	}
+	s.missViewEvent(session, generation)
+}
 
+func (s *Service) missViewEvent(session *viewSession, generation uint64) {
 	s.viewSessionMu.Lock()
 	if s.viewSessions[session.id] != session || !viewGenerationActiveLocked(session, generation) ||
 		session.hardMisses >= viewSessionCircuitMisses {
@@ -112,8 +125,23 @@ func (s *Service) watchViewEventDeadline(
 	if session.hardMisses == viewSessionCircuitMisses {
 		name = EventViewSessionCircuitBroken
 	}
+	circuitClosed := session.isTranscript() && name == EventViewSessionCircuitBroken
+	if session.isTranscript() {
+		flight := session.actions[generation]
+		flight.cancel()
+		delete(session.actions, generation)
+		rejectViewGenerationLocked(session, generation)
+		if circuitClosed {
+			s.detachViewSessionLocked(session, liveCircuitReason)
+		}
+	}
 	s.viewSessionMu.Unlock()
 	s.emitViewSessionEvent(session.ctx, name, session)
+	if circuitClosed {
+		if err := s.finishViewSessionClose(session, liveCircuitReason); err != nil {
+			s.logger.Warn("close unresponsive transcript view", "view_session", session.id, "error", err)
+		}
+	}
 }
 
 func viewGenerationActiveLocked(session *viewSession, generation uint64) bool {
@@ -130,11 +158,11 @@ func (s *Service) PublishFrame(ctx context.Context, token SessionToken, frame Vi
 	if ctx == nil {
 		return errors.New("cmd palette view: context is required")
 	}
-	session, err := s.authorizeViewSession(ctx, token, true)
+	session, err := s.authorizeViewSession(ctx, &token, true)
 	if err != nil {
 		return err
 	}
-	validated, err := validateViewFrame(session.kind, frame)
+	validated, err := validateFrameForSession(session, &frame)
 	if err != nil {
 		return err
 	}
@@ -166,6 +194,11 @@ func (s *Service) PublishFrame(ctx context.Context, token SessionToken, frame Vi
 			)
 		}
 	}
+	if session.isTranscript() {
+		if err := applyTranscriptFrameLocked(session, &validated); err != nil {
+			return err
+		}
+	}
 	s.acceptViewFrameLocked(session, validated)
 	return nil
 }
@@ -175,7 +208,7 @@ func (s *Service) AckEffects(ctx context.Context, token SessionToken, effectIDs 
 	if ctx == nil {
 		return errors.New("cmd palette view: context is required")
 	}
-	session, err := s.authorizeViewSession(ctx, token, false)
+	session, err := s.authorizeViewSession(ctx, &token, false)
 	if err != nil {
 		return err
 	}
@@ -198,6 +231,9 @@ func (s *Service) runViewEvent(
 	frame, err := s.viewPrograms.HandleProgramEvent(
 		ctx, session.profileLens, session.workspace, extension, event,
 	)
+	if session.isTranscript() && errors.Is(err, context.DeadlineExceeded) {
+		s.missViewEvent(session, event.Generation)
+	}
 	if err == nil && frame != nil {
 		if publishErr := s.PublishFrame(
 			context.WithoutCancel(ctx),
@@ -285,7 +321,7 @@ func (s *Service) acceptViewFrameLocked(session *viewSession, frame ViewFrame) {
 			delete(session.handlers, handler)
 		}
 	}
-	if err := updateViewEventHandlerRoles(session, frame); err != nil {
+	if err := updateViewEventHandlerRoles(session, &frame); err != nil {
 		s.logger.Warn(
 			"cmd palette view handler roles could not be decoded",
 			"view_session", session.id,
@@ -305,6 +341,7 @@ func (s *Service) acceptViewFrameLocked(session *viewSession, frame ViewFrame) {
 			delete(session.subscribers, id)
 		}
 	}
+	s.armLiveIdleLocked(session)
 }
 
 func (s *Service) handlerAcceptsEventLocked(session *viewSession, handler string) bool {
@@ -316,6 +353,9 @@ func (s *Service) handlerAcceptsEventLocked(session *viewSession, handler string
 			"handler", handler,
 		)
 		return false
+	}
+	if session.isTranscript() {
+		return lastSeen == session.frameNumber
 	}
 	return session.frameNumber-lastSeen <= 2
 }
@@ -340,7 +380,7 @@ func unackedViewEffects(effects []Effect, acknowledged map[string]struct{}) []Ef
 	return result
 }
 
-func viewEventIsCoalescible(session *viewSession, event ViewEvent) bool {
+func viewEventIsCoalescible(session *viewSession, event *ViewEvent) bool {
 	_, exists := session.coalescibleHandlers[strings.TrimSpace(event.Handler)]
 	return exists
 }

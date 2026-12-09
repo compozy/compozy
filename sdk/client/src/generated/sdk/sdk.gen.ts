@@ -37,6 +37,9 @@ import type {
   AdmitCmdPaletteViewSessionEventData,
   AdmitCmdPaletteViewSessionEventErrors,
   AdmitCmdPaletteViewSessionEventResponses,
+  AdmitSessionComponentLiveEventData,
+  AdmitSessionComponentLiveEventErrors,
+  AdmitSessionComponentLiveEventResponses,
   AdoptAgentInstanceData,
   AdoptAgentInstanceErrors,
   AdoptAgentInstanceResponses,
@@ -211,6 +214,9 @@ import type {
   CloseCmdPaletteViewSessionData,
   CloseCmdPaletteViewSessionErrors,
   CloseCmdPaletteViewSessionResponses,
+  CloseSessionComponentLiveData,
+  CloseSessionComponentLiveErrors,
+  CloseSessionComponentLiveResponses,
   CompactSessionData,
   CompactSessionErrors,
   CompactSessionResponses,
@@ -1268,6 +1274,9 @@ import type {
   OpenCmdPaletteViewSessionData,
   OpenCmdPaletteViewSessionErrors,
   OpenCmdPaletteViewSessionResponses,
+  OpenSessionComponentLiveData,
+  OpenSessionComponentLiveErrors,
+  OpenSessionComponentLiveResponses,
   OpenSessionSideData,
   OpenSessionSideErrors,
   OpenSessionSideResponses,
@@ -9431,6 +9440,85 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Open a live transcript component
+   *
+   * @stability experimental
+   */
+  public openSessionComponentLive<ThrowOnError extends boolean = true>(
+    options: Options<OpenSessionComponentLiveData, ThrowOnError>
+  ): RequestResult<
+    OpenSessionComponentLiveResponses,
+    OpenSessionComponentLiveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      OpenSessionComponentLiveResponses,
+      OpenSessionComponentLiveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/live",
+      ...options,
+    });
+  }
+
+  /**
+   * Close a live transcript component
+   *
+   * @stability experimental
+   */
+  public closeSessionComponentLive<ThrowOnError extends boolean = true>(
+    options: Options<CloseSessionComponentLiveData, ThrowOnError>
+  ): RequestResult<
+    CloseSessionComponentLiveResponses,
+    CloseSessionComponentLiveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      CloseSessionComponentLiveResponses,
+      CloseSessionComponentLiveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}",
+      ...options,
+    });
+  }
+
+  /**
+   * Dispatch a live component handler
+   *
+   * @stability experimental
+   */
+  public admitSessionComponentLiveEvent<ThrowOnError extends boolean = true>(
+    options: Options<AdmitSessionComponentLiveEventData, ThrowOnError>
+  ): RequestResult<
+    AdmitSessionComponentLiveEventResponses,
+    AdmitSessionComponentLiveEventErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AdmitSessionComponentLiveEventResponses,
+      AdmitSessionComponentLiveEventErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events",
       ...options,
       headers: {
         "Content-Type": "application/json",

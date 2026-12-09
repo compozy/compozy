@@ -174,8 +174,9 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		if !reflect.DeepEqual(views.invalidations, []viewSessionInvalidation{
 			{profileLens: cmdpalette.AggregateProfileLens(), workspace: "ws-a", extension: "notes"},
 			{profileLens: cmdpalette.AggregateProfileLens(), workspace: "ws-b", extension: "notes"},
+			{profileLens: cmdpalette.AggregateProfileLens(), extension: "notes"},
 		}) {
-			t.Fatalf("view invalidations = %#v, want notes in both workspaces", views.invalidations)
+			t.Fatalf("view invalidations = %#v, want notes in both workspaces and User scope", views.invalidations)
 		}
 	})
 
@@ -203,8 +204,9 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		if !reflect.DeepEqual(views.invalidations, []viewSessionInvalidation{
 			{profileLens: finance, workspace: "ws-a", extension: "notes"},
 			{profileLens: finance, workspace: "ws-b", extension: "notes"},
+			{profileLens: finance, extension: "notes"},
 		}) {
-			t.Fatalf("view invalidations = %#v, want finance in both workspaces", views.invalidations)
+			t.Fatalf("view invalidations = %#v, want finance in both workspaces and User scope", views.invalidations)
 		}
 	})
 

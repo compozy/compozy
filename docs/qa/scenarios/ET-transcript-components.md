@@ -97,3 +97,23 @@ deltas with the delayed fixture renderer.
 
 IT-009–IT-012 and IT-024 cover backend authority and approval. E2E-003 owns browser confirmation
 and attribution. The integrated QA walk verifies this scenario with a live provider.
+
+## Watch a live component
+
+1. Enable the TypeScript live fixture and render a card in a session. Reload with the card visible.
+   Confirm the snapshot appears first, then the live indicator and the latest frame.
+2. Trigger the card's handler and confirm the next frame appears without moving focus. Open the
+   send confirmation, advance the frame, and confirm the old revision sends no message. Confirm
+   the new text and check it appears in the transcript with component attribution.
+3. Scroll the card out of view for at least 10 seconds. Scroll back and confirm the snapshot
+   appears before a new live connection. With more than eight visible cards, confirm only the
+   eight most recently visible have live sessions.
+4. Make the fixture miss three handler acknowledgement budgets. Confirm the card shows its
+   snapshot and **Live updates paused**. Reload the extension and confirm the card returns to its
+   snapshot without a notice and reconnects when it next enters the viewport.
+5. Repeat on a linked computer with only `sessions:operate`. Confirm the handler updates the card.
+   Disconnect the link, then restore it while the card remains visible. Confirm the snapshot
+   appears quietly during the interruption and the live updates resume after reconnection.
+
+IT-013, IT-014, IT-027, IT-028, IT-031, and IT-032 cover the daemon and linked computer contracts.
+E2E-004 covers the visible card and circuit-breaker notice.

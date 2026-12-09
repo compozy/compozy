@@ -2,6 +2,7 @@ package cmdpalette
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,54 +13,81 @@ import (
 
 const defaultViewOpenBudget = 5 * time.Second
 
-// OpenSession creates one client- and extension-instance-bound program session.
+// OpenSession binds a program session to its owner and extension instance.
 func (s *Service) OpenSession(
 	ctx context.Context,
 	request ViewSessionOpenRequest,
 ) (ViewSessionOpenResult, error) {
-	if err := s.validateViewSessionOpen(ctx, request); err != nil {
+	if err := s.validateViewSessionOpen(ctx, &request); err != nil {
 		return ViewSessionOpenResult{}, err
+	}
+	descriptor, err := s.resolveProgramTarget(ctx, &request)
+	if err != nil {
+		return ViewSessionOpenResult{}, err
+	}
+	session := newViewSession(ctx, &request, descriptor)
+	token := SessionToken{ViewSession: session.id, StreamToken: session.streamToken}
+	if session.isTranscript() {
+		token.LiveToken = "vlt_" + uuid.NewV4().String()
+		session.liveTokenHash = sha256.Sum256([]byte(token.LiveToken))
+		if err := s.reserveLiveView(session); err != nil {
+			session.cancel()
+			return ViewSessionOpenResult{}, err
+		}
+	}
+
+	validated, generation, err := s.openInitialViewFrame(ctx, &request, session)
+	if err != nil {
+		s.discardOpeningLiveView(session)
+		return ViewSessionOpenResult{}, err
+	}
+	firstFrame, err := s.commitViewOpen(session, &validated, generation)
+	if err != nil {
+		return ViewSessionOpenResult{}, s.failViewSessionOpen(ctx, session, "open_interrupted", err)
+	}
+	s.emitViewSessionEvent(ctx, EventViewSessionOpened, session)
+	return ViewSessionOpenResult{ProfileLens: request.ProfileLens, Token: token, FirstFrame: firstFrame}, nil
+}
+
+func (s *Service) resolveProgramTarget(
+	ctx context.Context, request *ViewSessionOpenRequest,
+) (ViewDescriptor, error) {
+	if request.Surface == ViewSurfaceTranscript {
+		return ViewDescriptor{ID: request.View, Extension: request.Extension}, nil
 	}
 	client, err := s.resolveAttachedViewClient(ctx, request)
 	if err != nil {
-		return ViewSessionOpenResult{}, err
+		return ViewDescriptor{}, err
 	}
 	request.Client = client
+	request.Owner.Kind = ViewOwnerPaletteClient
 	descriptor, err := s.ResolveView(ctx, request.ProfileLens, request.Workspace, request.View)
 	if err != nil {
-		return ViewSessionOpenResult{}, err
+		return ViewDescriptor{}, err
 	}
 	if !descriptor.Program || descriptor.Extension == "" {
-		return ViewSessionOpenResult{}, viewValidationError(
-			"view",
-			"view %q is not programmable",
-			descriptor.ID,
-		)
+		return ViewDescriptor{}, viewValidationError("view", "view %q is not programmable", descriptor.ID)
 	}
-
-	session := newViewSession(ctx, request, descriptor)
-	validated, err := s.openInitialViewFrame(ctx, request, descriptor, session)
-	if err != nil {
-		return ViewSessionOpenResult{}, err
-	}
-	s.viewSessionMu.Lock()
-	s.viewSessions[session.id] = session
-	s.acceptViewFrameLocked(session, validated)
-	firstFrame := cloneViewFrame(session.lastFrame)
-	s.viewSessionMu.Unlock()
-	s.emitViewSessionEvent(ctx, EventViewSessionOpened, session)
-
-	return ViewSessionOpenResult{
-		ProfileLens: request.ProfileLens,
-		Token: SessionToken{
-			ViewSession: session.id,
-			StreamToken: session.streamToken,
-		},
-		FirstFrame: firstFrame,
-	}, nil
+	return descriptor, nil
 }
 
-func (s *Service) validateViewSessionOpen(ctx context.Context, request ViewSessionOpenRequest) error {
+func (s *Service) commitViewOpen(session *viewSession, frame *ViewFrame, generation uint64) (ViewFrame, error) {
+	s.viewSessionMu.Lock()
+	defer s.viewSessionMu.Unlock()
+	if session.isTranscript() && s.viewSessions[session.id] != session {
+		return ViewFrame{}, ErrViewSessionGone
+	}
+	session.instanceGeneration = generation
+	if session.isTranscript() {
+		session.block = frame.Block
+		session.liveRevisions[frame.Revision] = struct{}{}
+	}
+	s.viewSessions[session.id] = session
+	s.acceptViewFrameLocked(session, *frame)
+	return cloneViewFrame(session.lastFrame), nil
+}
+
+func (s *Service) validateViewSessionOpen(ctx context.Context, request *ViewSessionOpenRequest) error {
 	if ctx == nil {
 		return errors.New("cmd palette view: context is required")
 	}
@@ -69,11 +97,26 @@ func (s *Service) validateViewSessionOpen(ctx context.Context, request ViewSessi
 	if s == nil || s.viewPrograms == nil {
 		return errors.New("cmd palette view: program provider is unavailable")
 	}
-	if request.Workspace == "" {
+	if request.Workspace == "" && request.Surface != ViewSurfaceTranscript {
 		return errors.New("cmd palette view: workspace is required")
 	}
 	if err := request.ProfileLens.Validate(); err != nil {
 		return err
+	}
+	switch request.Surface {
+	case ViewSurfaceTranscript:
+		if request.Owner.Kind != ViewOwnerTranscriptBlock || request.Owner.SessionID == "" ||
+			request.Owner.BlockID == "" || request.View == "" || request.Extension == "" ||
+			request.ProfileLens.IsAggregate() {
+			return ErrViewSessionForbidden
+		}
+		return nil
+	case "", ViewSurfacePalette:
+		if request.Owner != (ViewSessionOwner{}) && request.Owner != (ViewSessionOwner{Kind: ViewOwnerPaletteClient}) {
+			return ErrViewSessionForbidden
+		}
+	default:
+		return viewValidationError("surface", "unknown view session surface %q", request.Surface)
 	}
 	if s.clients == nil || strings.TrimSpace(request.AttachmentToken) == "" {
 		return ErrClientUnauthorized
@@ -83,7 +126,7 @@ func (s *Service) validateViewSessionOpen(ctx context.Context, request ViewSessi
 
 func newViewSession(
 	ctx context.Context,
-	request ViewSessionOpenRequest,
+	request *ViewSessionOpenRequest,
 	descriptor ViewDescriptor,
 ) *viewSession {
 	sessionCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -91,8 +134,8 @@ func newViewSession(
 		id: "vs_" + uuid.NewV4().String(), streamToken: "vst_" + uuid.NewV4().String(),
 		profileLens: request.ProfileLens,
 		workspace:   request.Workspace, client: request.Client, view: descriptor.ID,
-		extension: descriptor.Extension,
-		kind:      descriptor.Kind, ctx: sessionCtx, cancel: cancel,
+		extension: descriptor.Extension, owner: request.Owner, footer: request.Footer,
+		kind: descriptor.Kind, ctx: sessionCtx, cancel: cancel,
 		handlers: make(map[string]uint64), coalescibleHandlers: make(map[string]struct{}),
 		ackedEffects:        make(map[string]struct{}),
 		subscribers:         make(map[uint64]chan ViewFrame),
@@ -102,34 +145,40 @@ func newViewSession(
 }
 
 func (s *Service) openInitialViewFrame(
-	ctx context.Context,
-	request ViewSessionOpenRequest,
-	descriptor ViewDescriptor,
-	session *viewSession,
-) (ViewFrame, error) {
+	ctx context.Context, request *ViewSessionOpenRequest, session *viewSession,
+) (ViewFrame, uint64, error) {
 	openCtx, cancel := context.WithTimeout(session.ctx, defaultViewOpenBudget)
 	defer cancel()
-	frame, generation, err := s.viewPrograms.OpenProgram(openCtx, descriptor.Extension, ViewOpenRequest{
-		ViewSession: session.id,
-		View:        descriptor.ID,
-		ProfileLens: request.ProfileLens,
-		Workspace:   request.Workspace,
-		Client:      request.Client,
-		Args:        cloneAnyMap(request.Args),
-	})
+	wire := ViewOpenRequest{
+		ViewSession: session.id, View: session.view, ProfileLens: session.profileLens,
+		Workspace: session.workspace, Client: session.client, Args: cloneAnyMap(request.Args),
+	}
+	if session.isTranscript() {
+		wire.Surface, wire.Component, wire.Props = ViewSurfaceTranscript, request.View, request.Props
+		wire.BlockID, wire.SessionID = session.owner.BlockID, session.owner.SessionID
+	}
+	frame, generation, err := s.viewPrograms.OpenProgram(openCtx, session.extension, wire)
 	if err != nil {
-		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "open_failed", err)
+		return ViewFrame{}, 0, s.failViewSessionOpen(ctx, session, "open_failed", err)
 	}
-	session.instanceGeneration = generation
-	validated, err := validateViewFrame(descriptor.Kind, frame)
+	validated, err := validateFrameForSession(session, &frame)
+	if err == nil {
+		err = validateInitialViewFrame(session, &validated)
+	}
 	if err != nil {
-		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "invalid_first_frame", err)
+		return ViewFrame{}, 0, s.failViewSessionOpen(ctx, session, "invalid_first_frame", err)
 	}
-	if validated.ViewSession != session.id || validated.Generation != 0 || validated.InReplyTo != 0 {
-		err = errors.New("cmd palette view: first frame must match the session with generation and reply zero")
-		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "invalid_first_frame", err)
+	return validated, generation, nil
+}
+
+func validateInitialViewFrame(session *viewSession, frame *ViewFrame) error {
+	if frame.ViewSession != session.id || frame.Generation != 0 || frame.InReplyTo != 0 {
+		return errors.New("cmd palette view: first frame must match the session with generation and reply zero")
 	}
-	return validated, nil
+	if session.isTranscript() && frame.Block == nil {
+		return errors.New("transcript view: first frame requires a block")
+	}
+	return nil
 }
 
 func (s *Service) failViewSessionOpen(
@@ -151,7 +200,7 @@ func (s *Service) failViewSessionOpen(
 
 func (s *Service) resolveAttachedViewClient(
 	ctx context.Context,
-	request ViewSessionOpenRequest,
+	request *ViewSessionOpenRequest,
 ) (ClientID, error) {
 	if request.Client != "" {
 		if err := s.clients.Authorize(

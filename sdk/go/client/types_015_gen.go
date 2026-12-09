@@ -203,6 +203,14 @@ type OpenAppEffect struct {
 	App string `json:"app"`
 }
 
+// OpenSessionComponentLiveResponse is a daemon API value.
+type OpenSessionComponentLiveResponse struct {
+	ViewSession string    `json:"view_session"`
+	StreamToken string    `json:"stream_token"`
+	LiveToken   string    `json:"live_token"`
+	FirstFrame  ViewFrame `json:"first_frame"`
+}
+
 // OpenSessionSideRequest is a daemon API value.
 type OpenSessionSideRequest struct {
 	Message        string `json:"message"`

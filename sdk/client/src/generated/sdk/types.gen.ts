@@ -1738,6 +1738,10 @@ export type ClearTaskBlockRequest = {
   note?: string;
 };
 
+export type CloseSessionComponentLiveResponse = {
+  closed: boolean;
+};
+
 export type CmdPaletteClient = {
   attached_at: string;
   client_id: string;
@@ -6319,6 +6323,13 @@ export type OpenAppEffect = {
   app: string;
 };
 
+export type OpenSessionComponentLiveResponse = {
+  first_frame: ViewFrame;
+  live_token: string;
+  stream_token: string;
+  view_session: string;
+};
+
 export type OpenSessionSideRequest = {
   idempotency_key: string;
   message: string;
@@ -6681,18 +6692,23 @@ export type PromptAttachmentRef = {
   width: number;
 };
 
-export type PromptOriginMeta = {
-  agent_name?: string;
-  hop: number;
-  in_reply_to?: string;
-  kind: string;
-  notify_on_complete?: boolean;
-  provenance?: string;
-  reply_watch_id?: string;
-  session_id: string;
-  title_at_send?: string;
-  workspace_id: string;
-};
+export type PromptOriginMeta =
+  | {
+      agent_name?: string;
+      hop: number;
+      in_reply_to?: string;
+      kind: string;
+      notify_on_complete?: boolean;
+      reply_watch_id?: string;
+      session_id: string;
+      title_at_send?: string;
+      workspace_id: string;
+    }
+  | {
+      kind: "component";
+      provenance: string;
+      title_at_send?: string;
+    };
 
 export type PromptRuntimeSelectionPayload = {
   acp_options?: Array<AgentACPOptionSelection>;
@@ -8346,6 +8362,19 @@ export type SessionComponentLibraryResponse = {
   components: Array<SessionComponentDescriptor>;
   library_schema: unknown;
   root: string;
+};
+
+export type SessionComponentLiveEventRequest = {
+  ack_effects?: Array<string>;
+  args?: Array<unknown>;
+  effect_result?: EffectResult | null;
+  handler: string;
+  revision: string;
+  seq: number;
+};
+
+export type SessionComponentLiveEventResponse = {
+  accepted: boolean;
 };
 
 export type SessionComponentRecord = {
@@ -14252,6 +14281,7 @@ export type ViewChrome = {
 };
 
 export type ViewFrame = {
+  block?: Block | null;
   effects?: Array<Effect>;
   generation: number;
   handlers: Array<string>;
@@ -30576,6 +30606,180 @@ export type RunSessionComponentActionResponses = {
 
 export type RunSessionComponentActionResponse2 =
   RunSessionComponentActionResponses[keyof RunSessionComponentActionResponses];
+
+export type OpenSessionComponentLiveData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live";
+};
+
+export type OpenSessionComponentLiveErrors = {
+  /**
+   * Component block or agent session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Component does not support live updates or its extension is inactive
+   */
+  409: ErrorPayload;
+  /**
+   * Live session limit reached
+   */
+  429: ErrorPayload;
+};
+
+export type OpenSessionComponentLiveError =
+  OpenSessionComponentLiveErrors[keyof OpenSessionComponentLiveErrors];
+
+export type OpenSessionComponentLiveResponses = {
+  /**
+   * Live session and first frame
+   */
+  200: OpenSessionComponentLiveResponse;
+};
+
+export type OpenSessionComponentLiveResponse2 =
+  OpenSessionComponentLiveResponses[keyof OpenSessionComponentLiveResponses];
+
+export type CloseSessionComponentLiveData = {
+  body?: never;
+  headers: {
+    /**
+     * Opaque live control token
+     */
+    "X-Compozy-Live-Token": string;
+  };
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Opaque view session id
+     */
+    view_session: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}";
+};
+
+export type CloseSessionComponentLiveErrors = {
+  /**
+   * Invalid live control token
+   */
+  403: ErrorPayload;
+  /**
+   * Live session not found
+   */
+  404: ErrorPayload;
+};
+
+export type CloseSessionComponentLiveError =
+  CloseSessionComponentLiveErrors[keyof CloseSessionComponentLiveErrors];
+
+export type CloseSessionComponentLiveResponses = {
+  /**
+   * Live session closed
+   */
+  200: CloseSessionComponentLiveResponse;
+};
+
+export type CloseSessionComponentLiveResponse2 =
+  CloseSessionComponentLiveResponses[keyof CloseSessionComponentLiveResponses];
+
+export type AdmitSessionComponentLiveEventData = {
+  /**
+   * JSON request body
+   */
+  body: SessionComponentLiveEventRequest;
+  headers: {
+    /**
+     * Opaque live control token
+     */
+    "X-Compozy-Live-Token": string;
+  };
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Opaque view session id
+     */
+    view_session: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events";
+};
+
+export type AdmitSessionComponentLiveEventErrors = {
+  /**
+   * Invalid event request
+   */
+  400: ErrorPayload;
+  /**
+   * Invalid live control token
+   */
+  403: ErrorPayload;
+  /**
+   * Live session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Stale frame revision or handler already running
+   */
+  409: ErrorPayload;
+  /**
+   * Live session has closed
+   */
+  410: ErrorPayload;
+};
+
+export type AdmitSessionComponentLiveEventError =
+  AdmitSessionComponentLiveEventErrors[keyof AdmitSessionComponentLiveEventErrors];
+
+export type AdmitSessionComponentLiveEventResponses = {
+  /**
+   * Event accepted
+   */
+  202: SessionComponentLiveEventResponse;
+};
+
+export type AdmitSessionComponentLiveEventResponse =
+  AdmitSessionComponentLiveEventResponses[keyof AdmitSessionComponentLiveEventResponses];
 
 export type ListGlobalSessionEventsData = {
   body?: never;

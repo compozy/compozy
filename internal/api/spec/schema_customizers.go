@@ -19,6 +19,7 @@ const (
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.AgentInstanceDailyBudgetInput](): customizeAgentInstanceDailyBudgetInputSchema,
+	reflect.TypeFor[contract.PromptOriginMeta]():              customizePromptOriginSchema,
 	reflect.TypeFor[contract.PromptStreamChunk](): func(schema *openapi3.Schema) {
 		schema.WithAnyAdditionalProperties()
 	},

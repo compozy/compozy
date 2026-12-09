@@ -3919,6 +3919,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/{session_id}/components/{block_id}/live": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Open a live transcript component */
+    post: operations["openSessionComponentLive"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/{block_id}/live/{view_session}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Close a live transcript component */
+    delete: operations["closeSessionComponentLive"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Dispatch a live component handler */
+    post: operations["admitSessionComponentLiveEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Stream live transcript component frames */
+    get: operations["streamSessionComponentLive"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}/events": {
     parameters: {
       query?: never;
@@ -10803,6 +10871,9 @@ export interface components {
     ClearTaskBlockRequest: {
       note?: string;
     };
+    CloseSessionComponentLiveResponse: {
+      closed: boolean;
+    };
     CmdPaletteCatalogChangedEvent: {
       catalog_revision: string;
       profile_lens: components["schemas"]["ProfileLens"];
@@ -15507,6 +15578,12 @@ export interface components {
     OpenAppEffect: {
       app: string;
     };
+    OpenSessionComponentLiveResponse: {
+      first_frame: components["schemas"]["ViewFrame"];
+      live_token: string;
+      stream_token: string;
+      view_session: string;
+    };
     OpenSessionSideRequest: {
       idempotency_key: string;
       message: string;
@@ -15866,18 +15943,24 @@ export interface components {
       sha256: string;
       width: number;
     };
-    PromptOriginMeta: {
-      agent_name?: string;
-      hop: number;
-      in_reply_to?: string;
-      kind: string;
-      notify_on_complete?: boolean;
-      provenance?: string;
-      reply_watch_id?: string;
-      session_id: string;
-      title_at_send?: string;
-      workspace_id: string;
-    };
+    PromptOriginMeta:
+      | {
+          agent_name?: string;
+          hop: number;
+          in_reply_to?: string;
+          kind: string;
+          notify_on_complete?: boolean;
+          reply_watch_id?: string;
+          session_id: string;
+          title_at_send?: string;
+          workspace_id: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "component";
+          provenance: string;
+          title_at_send?: string;
+        };
     PromptRuntimeSelectionPayload: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       model?: string;
@@ -17576,6 +17659,21 @@ export interface components {
       components: components["schemas"]["SessionComponentDescriptor"][];
       library_schema: unknown;
       root: string;
+    };
+    SessionComponentLiveClosedEvent: {
+      reason: string;
+    };
+    SessionComponentLiveEventRequest: {
+      ack_effects?: string[];
+      args?: unknown[];
+      effect_result?: components["schemas"]["EffectResult"] | null;
+      handler: string;
+      revision: string;
+      /** Format: int64 */
+      seq: number;
+    };
+    SessionComponentLiveEventResponse: {
+      accepted: boolean;
     };
     SessionComponentRecord: {
       block?: components["schemas"]["Block"] | null;
@@ -23595,6 +23693,7 @@ export interface components {
       throttle_ms?: number;
     };
     ViewFrame: {
+      block?: components["schemas"]["Block"] | null;
       effects?: components["schemas"]["Effect"][];
       /** Format: uint64 */
       generation: number;
@@ -46456,6 +46555,256 @@ export interface operations {
       };
       /** @description component_action_invalid_input */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  openSessionComponentLive: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Live session and first frame */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenSessionComponentLiveResponse"];
+        };
+      };
+      /** @description Component block or agent session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Component does not support live updates or its extension is inactive */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session limit reached */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  closeSessionComponentLive: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header: {
+        /** @description Opaque live control token */
+        "X-Compozy-Live-Token": string;
+      };
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+        /** @description Opaque view session id */
+        view_session: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Live session closed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CloseSessionComponentLiveResponse"];
+        };
+      };
+      /** @description Invalid live control token */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  admitSessionComponentLiveEvent: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header: {
+        /** @description Opaque live control token */
+        "X-Compozy-Live-Token": string;
+      };
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+        /** @description Opaque view session id */
+        view_session: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionComponentLiveEventRequest"];
+      };
+    };
+    responses: {
+      /** @description Event accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionComponentLiveEventResponse"];
+        };
+      };
+      /** @description Invalid event request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid live control token */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Stale frame revision or handler already running */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session has closed */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  streamSessionComponentLive: {
+    parameters: {
+      query: {
+        /** @description Profile owning the session */
+        profile?: string;
+        /** @description Opaque stream token */
+        token: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+        /** @description Opaque view session id */
+        view_session: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description component.live.frame and component.live.closed events */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream":
+            | components["schemas"]["ViewFrame"]
+            | components["schemas"]["SessionComponentLiveClosedEvent"];
+        };
+      };
+      /** @description Invalid stream token */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Live session has closed */
+      410: {
         headers: {
           [name: string]: unknown;
         };

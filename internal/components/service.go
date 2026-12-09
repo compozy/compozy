@@ -43,6 +43,7 @@ type Service struct {
 	renderer   func() Renderer
 	logger     *slog.Logger
 	actions    func() ActionDependencies
+	liveViews  func() LiveViews
 	metrics    actionMetrics
 
 	mu       sync.Mutex
@@ -119,6 +120,13 @@ func (s *Service) finish(key renderKey) {
 }
 
 func (s *Service) Shutdown(ctx context.Context) error {
+	if views, err := s.liveViewService(); err == nil {
+		return errors.Join(views.CloseTranscriptViews(ctx, ""), s.shutdownRenders(ctx))
+	}
+	return s.shutdownRenders(ctx)
+}
+
+func (s *Service) shutdownRenders(ctx context.Context) error {
 	s.mu.Lock()
 	if !s.closing {
 		s.closing = true

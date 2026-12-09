@@ -40,13 +40,15 @@ func browserStreamRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 	for _, pattern := range []string{
 		"/api/sessions/catalog-stream", "/api/sessions/{session}/stream",
+		"/api/sessions/{session}/components/{block}/live/{view_session}/stream",
 		"/api/workspaces/{workspace}/sessions/{session}/stream",
 		"/api/terminals/catalog-stream", "/api/workspaces/{workspace}/terminals/stream",
 		"/api/workspaces/{workspace}/terminals/{terminal}/stream",
 		"/api/worktrees/catalog-stream", "/api/workspaces/{workspace}/worktrees/{worktree}/stream",
 		"/api/tasks/{task}/stream", "/api/logs/stream", "/api/provider-usage/stream",
 		"/api/workspaces/{workspace}/window-manager/stream", "/api/workspaces/{workspace}/loop-runs/{run}/events",
-		"/api/cmd-palette/stream", "/api/cmd-palette/views/{view}/stream", "/api/cmd-palette/view-sessions/{session}/stream",
+		"/api/cmd-palette/stream", "/api/cmd-palette/views/{view}/stream",
+		"/api/cmd-palette/view-sessions/{session}/stream",
 		"/api/settings/observability/log-tail", "/api/extensions/{name}/logs",
 	} {
 		mux.HandleFunc("GET "+pattern, func(http.ResponseWriter, *http.Request) {})

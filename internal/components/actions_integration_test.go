@@ -18,6 +18,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/cmdpalette"
 	"github.com/compozy/compozy/internal/components"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
@@ -60,7 +61,7 @@ func TestTranscriptComponentActions(t *testing.T) {
 			componentJSON(t, f.h, http.MethodPost, route, contract.RunSessionComponentActionRequest{
 				ViewSession: "absent", Revision: "vr_1",
 			}, http.StatusNotFound, &failure)
-			if failure.Code != components.ErrActionLiveNotFound.Error() {
+			if failure.Code != cmdpalette.ErrLiveViewNotFound.Error() {
 				t.Fatalf("unknown frame authority = %+v", failure)
 			}
 
@@ -125,8 +126,23 @@ type actionHarness struct {
 
 func newActionHarness(t *testing.T, external compozyconfig.ToolsExternalDefault, promptGrant bool) *actionHarness {
 	t.Helper()
+	return newComponentActionHarness(t, external, func(h *e2e.RuntimeHarness, counter string) {
+		fixture := e2e.BuildTranscriptComponentActionFixture(t, "0.1.0", counter, promptGrant)
+		installed, err := h.InstallExtension(t.Context(), contract.InstallExtensionRequest{
+			Source: contract.InstallExtensionSourceLocalPath, Ref: fixture.GenerationDir,
+			AllowUnverified: true, Enable: true,
+		})
+		if err != nil || installed.Name != e2e.TranscriptFixtureName || !installed.Enabled {
+			t.Fatalf("install action fixture = %+v, %v", installed, err)
+		}
+	})
+}
+
+func newComponentActionHarness(
+	t *testing.T, external compozyconfig.ToolsExternalDefault, install func(*e2e.RuntimeHarness, string),
+) *actionHarness {
+	t.Helper()
 	counter := filepath.Join(t.TempDir(), "actions.log")
-	fixture := e2e.BuildTranscriptComponentActionFixture(t, "0.1.0", counter, promptGrant)
 	h := e2e.StartRuntimeHarness(t, &e2e.RuntimeHarnessOptions{
 		ConfigSeed: e2e.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
 			cfg.Extensions.Trust.AllowUnverified = true
@@ -145,15 +161,7 @@ func newActionHarness(t *testing.T, external compozyconfig.ToolsExternalDefault,
 			},
 		},
 	})
-	installed, err := h.InstallExtension(t.Context(), contract.InstallExtensionRequest{
-		Source:          contract.InstallExtensionSourceLocalPath,
-		Ref:             fixture.GenerationDir,
-		AllowUnverified: true,
-		Enable:          true,
-	})
-	if err != nil || installed.Name != e2e.TranscriptFixtureName || !installed.Enabled {
-		t.Fatalf("install action fixture = %+v, %v", installed, err)
-	}
+	install(h, counter)
 	f := &actionHarness{h: h, counter: counter}
 	f.sessionID = f.createSession(t)
 	if _, err := h.PromptSessionHTTP(t.Context(), f.sessionID, showActionFence); err != nil {

@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/cmdpalette"
 	"github.com/compozy/compozy/internal/components"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/session"
@@ -83,10 +84,11 @@ func (h *BaseHandlers) respondComponentActionError(c *gin.Context, err error) {
 	}{
 		{components.ErrActionBlockNotFound, http.StatusNotFound, "Component block not found."},
 		{components.ErrActionNotFound, http.StatusNotFound, "Component action not found."},
-		{components.ErrActionLiveNotFound, http.StatusNotFound, "Component live session not found."},
+		{cmdpalette.ErrLiveViewNotFound, http.StatusNotFound, "Component live session not found."},
 		{components.ErrActionForbidden, http.StatusForbidden, "This action is unavailable in this session."},
 		{extensionpkg.ErrComponentExtensionInactive, http.StatusConflict, "The extension is inactive."},
-		{components.ErrActionStale, http.StatusConflict, "The component has updated. Read the current frame and try again."},
+		{components.ErrActionStale, http.StatusConflict,
+			"The component has updated. Read the current frame and try again."},
 		{components.ErrActionInvalidInput, http.StatusUnprocessableEntity, "Action failed: invalid input."},
 	} {
 		if errors.Is(err, failure.code) {

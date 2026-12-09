@@ -472,6 +472,11 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		assertSessionInputSchemas(t, descriptors)
 	})
 
+	t.Run("Should validate the serialized origins in input and event results", func(t *testing.T) {
+		t.Parallel()
+		assertPromptOriginOutputSchemas(t, descriptors)
+	})
+
 	t.Run("Should describe canonical agent name constraints on native inputs", func(t *testing.T) {
 		t.Parallel()
 
