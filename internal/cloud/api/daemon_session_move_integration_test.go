@@ -1730,9 +1730,7 @@ func assertCommittedMoveReplay(t *testing.T, lab moveDaemonLab, moveID, sessionI
 	sessionPath := "/api/workspaces/" + lab.sourceWorkspace + "/sessions/" + sessionID
 	lab.source.uds(t, http.MethodDelete, sessionPath, nil).expect(t, http.StatusNoContent, "")
 	replayed := lab.target.uds(t, http.MethodPost, fromTarget+"/decide", sessionmove.DecideRequest{
-		PeerRequest: sessionmove.PeerRequest{
-			Protocol: remoteproto.SessionMoveProtocol, ControllerID: string(lab.targetID),
-		},
+		PeerRequest:     moveFixturePeerRequest(lab.targetID),
 		Decision:        "commit",
 		PreparedReceipt: receipt,
 	})
@@ -1744,10 +1742,8 @@ func assertCommittedMoveReplay(t *testing.T, lab moveDaemonLab, moveID, sessionI
 
 	fromSource := bridgeAPI(lab.targetID, fixtureMovePath+"/peer/"+moveID+"/activate")
 	delivery := sessionmove.DecisionDelivery{
-		PeerRequest: sessionmove.PeerRequest{
-			Protocol: remoteproto.SessionMoveProtocol, ControllerID: string(lab.sourceID),
-		},
-		Token: source.DecisionToken,
+		PeerRequest: moveFixturePeerRequest(lab.sourceID),
+		Token:       source.DecisionToken,
 	}
 	first := lab.source.uds(t, http.MethodPost, fromSource, delivery)
 	first.expect(t, http.StatusOK, receipt.SessionID)
@@ -1773,4 +1769,8 @@ func assertCommittedMoveReplay(t *testing.T, lab moveDaemonLab, moveID, sessionI
 	if authJSON[session.MoveActivationReceipt](t, first) != authJSON[session.MoveActivationReceipt](t, second) {
 		t.Fatal("the target did not reuse its activation receipt")
 	}
+}
+
+func moveFixturePeerRequest(controller remoteproto.ComputerID) sessionmove.PeerRequest {
+	return sessionmove.PeerRequest{Protocol: remoteproto.SessionMoveProtocol, ControllerID: string(controller)}
 }
