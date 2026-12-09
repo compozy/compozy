@@ -171,6 +171,38 @@ func (f sessionWindowReconcilerFunc) ReconcileDeletedSession(
 
 func TestManagerDelete(t *testing.T) {
 	t.Parallel()
+	// Invariant: restoring a predecessor during recursive delete is not tree growth.
+	// Owner: recursive deletion. Suite: TestManagerDelete.
+	t.Run("Should delete a descendant chain longer than the tree growth limit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		parent := h.newDeriveSource(t)
+		child := h.newDeriveSource(t)
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, child.ID, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		opts := h.continueOpts(child, "delete-chain")
+		opts.ReplaceSource = true
+		for i := range maxDeleteTreePasses {
+			opts.IdempotencyKey = fmt.Sprintf("delete-chain-%d", i)
+			replacement, err := h.manager.ContinueSession(ctx, opts)
+			if err != nil {
+				t.Fatalf("replace link %d: %v", i, err)
+			}
+			opts.SourceSessionID = replacement.ChildSessionID
+			if opts.AgentName == "b" {
+				opts.AgentName = "coder"
+			} else {
+				opts.AgentName = "b"
+			}
+		}
+		deleted, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, parent.ID)
+		if err != nil || len(deleted) != maxDeleteTreePasses+2 || deleted[len(deleted)-1] != parent.ID {
+			t.Fatalf("DeleteWithChildren() = %v, %v, want all predecessors followed by the root", deleted, err)
+		}
+	})
+
 	// Invariant: contention respects the caller deadline without staging or losing history.
 	// Owner: Manager deletion admission; canonical suite: TestManagerDelete.
 	t.Run("Should cancel lifecycle admission and allow deletion after contention", func(t *testing.T) {

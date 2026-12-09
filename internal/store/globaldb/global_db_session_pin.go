@@ -57,6 +57,9 @@ func (g *SessionRepo) setSessionPinned(
 			return e
 		}
 		q := sqlcgen.New(exec)
+		if e := guardSessionReplacement(ctx, q, sessionID, false); e != nil {
+			return e
+		}
 		if pinned {
 			if e := guardSessionPinnable(ctx, q, &current); e != nil {
 				return e

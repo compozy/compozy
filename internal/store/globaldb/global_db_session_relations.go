@@ -2,7 +2,6 @@ package globaldb
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 
@@ -161,31 +160,14 @@ func (g *SessionRepo) readReplacementDisplayParents(
 	if err != nil {
 		return nil, fmt.Errorf("store: encode replacement parent IDs: %w", err)
 	}
-	const query = `WITH RECURSIVE chain(source, successor) AS (
-	  SELECT source_session_id, child_session_id FROM session_replacements
-	  WHERE source_session_id IN (SELECT value FROM json_each(?))
-	  UNION
-	  SELECT chain.source, replacement.child_session_id FROM chain
-	  JOIN session_replacements AS replacement ON replacement.source_session_id = chain.successor
-	) SELECT source, successor FROM chain
-	WHERE NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = chain.successor)`
-	rows, err := g.queryRead(ctx, query, string(ids))
+	rows, err := g.readQueries.ListReplacementDisplayParents(ctx, string(ids))
 	if err != nil {
 		return nil, fmt.Errorf("store: read replacement parents: %w", err)
 	}
-	return readReplacementParentRows(rows, result)
-}
-
-func readReplacementParentRows(rows *sql.Rows, result map[string]string) (_ map[string]string, err error) {
-	defer func() { joinCleanupError(&err, rows.Close()) }()
-	for rows.Next() {
-		var origin, successor string
-		if err := rows.Scan(&origin, &successor); err != nil {
-			return nil, err
-		}
-		result[origin] = successor
+	for _, row := range rows {
+		result[row.SourceID] = row.SuccessorID
 	}
-	return result, rows.Err()
+	return result, nil
 }
 
 // sessionContinuationChainLimit bounds a continue chain walk so malformed cyclic lineage terminates.

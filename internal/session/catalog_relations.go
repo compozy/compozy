@@ -102,7 +102,7 @@ func overlayActiveCatalogRelations(
 	active map[string]*Info, filter ListQuery, relations *store.SessionCatalogRelations,
 ) {
 	for _, info := range active {
-		if !catalogRelationVisible(info, filter) {
+		if info.ReplacedBySessionID != "" || !catalogRelationVisible(info, filter) {
 			continue
 		}
 		relations.ParentTitles[info.ID] = sessionCatalogDisplayTitle(info)

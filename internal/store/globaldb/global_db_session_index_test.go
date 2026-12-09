@@ -1335,10 +1335,18 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		execArchiveStoppedFixture(ctx, t, db,
-			`UPDATE sessions SET parent_session_id='conductor', lineage_kind='provenance' WHERE id='worker'`)
-		execArchiveStoppedFixture(ctx, t, db,
-			`UPDATE sessions SET parent_session_id='conductor', lineage_kind='continue' WHERE id='replacement'`)
+		execArchiveStoppedFixture(
+			ctx,
+			t,
+			db,
+			`UPDATE sessions SET parent_session_id='conductor', root_session_id='conductor', spawn_depth=1, lineage_kind='provenance' WHERE id='worker'`,
+		)
+		execArchiveStoppedFixture(
+			ctx,
+			t,
+			db,
+			`UPDATE sessions SET parent_session_id='conductor', root_session_id='conductor', spawn_depth=1, lineage_kind='continue', origin_agent_name='coder' WHERE id='replacement'`,
+		)
 		for _, id := range []string{"conductor", "replacement"} {
 			if _, err := db.PinSession(ctx, workspace, id); err != nil {
 				t.Fatal(err)
@@ -1354,6 +1362,17 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			}
 		}
 		check("replacement")
+		// The pin and placement mutation owner must reject the frozen ID atomically.
+		_, _, unpinErr := db.UnpinSession(ctx, workspace, "conductor")
+		scope := store.SessionLayoutScope{WorkspaceID: workspace, ProfileID: store.DefaultProfileID}
+		moveErr := db.MoveSession(ctx, scope, "conductor", "")
+		reorderErr := db.ReorderSessions(ctx, scope, "", []string{"conductor"})
+		for _, err := range []error{unpinErr, moveErr, reorderErr} {
+			refusal, ok := errors.AsType[*store.SessionReplacedError](err)
+			if !ok || refusal.SuccessorID != "replacement" {
+				t.Fatalf("frozen placement mutation = %v, want replacement refusal", err)
+			}
+		}
 		if err := db.DeleteSession(ctx, "replacement"); err != nil {
 			t.Fatal(err)
 		}

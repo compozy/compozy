@@ -90,7 +90,8 @@ SELECT CAST(CASE
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
     WHERE target_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'reply_owed'
   WHEN EXISTS (SELECT 1 FROM family_children JOIN sessions AS child ON child.id = family_children.id
-    WHERE child.state IN ('starting','active','stopping'))
+    WHERE child.state IN ('starting','active','stopping')
+      AND NOT EXISTS (SELECT 1 FROM session_replacements AS edge WHERE edge.source_session_id = child.id))
    OR EXISTS (SELECT 1 FROM family_parents
     JOIN session_subagents AS subagent ON subagent.parent_session_id = family_parents.id
     WHERE subagent.status IN ('queued','running','waiting')) THEN 'children'
@@ -115,3 +116,14 @@ FROM session_replacements AS replacement
 JOIN sessions AS source ON source.id = replacement.source_session_id
 WHERE source.state IN ('starting', 'active', 'stopping')
 ORDER BY replacement.source_session_id;
+
+-- name: ListReplacementDisplayParents :many
+WITH RECURSIVE chain(source, successor) AS (
+  SELECT source_session_id, child_session_id FROM session_replacements
+  WHERE source_session_id IN (SELECT value FROM json_each(sqlc.arg(parent_ids)))
+  UNION
+  SELECT chain.source, replacement.child_session_id FROM chain
+  JOIN session_replacements AS replacement ON replacement.source_session_id = chain.successor
+)
+SELECT CAST(source AS TEXT) AS source_id, CAST(successor AS TEXT) AS successor_id FROM chain
+WHERE NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = chain.successor);

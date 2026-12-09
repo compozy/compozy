@@ -1,12 +1,14 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ThreadMessage } from "@assistant-ui/react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import {
   isInheritedTranscriptUnavailable,
   sessionInheritedTranscriptOptions,
+  sessionInheritedView,
   type SessionInheritedView,
 } from "../lib/session-inherited-transcript";
+import { sessionDetailOptions } from "../lib/query-options";
 import { toReadonlyThreadMessages } from "../lib/session-thread-repository";
 import { flattenTranscriptMessages } from "../lib/session-transcript-query";
 
@@ -67,4 +69,29 @@ export function useSessionInheritedTranscript(
     loadOlder: () => void query.fetchNextPage(),
     retry: () => void query.refetch(),
   };
+}
+
+export function useSessionInheritedPredecessor(
+  workspaceId: string,
+  sourceSessionId: string,
+  enabled: boolean
+) {
+  const computerId = useCurrentComputerId();
+  const source = useQuery({
+    ...sessionDetailOptions(workspaceId, sourceSessionId, computerId),
+    enabled,
+    retry: false,
+    refetchInterval: false,
+  });
+  if (!enabled) return { status: "idle" } as const;
+  if (source.isPending) return { status: "pending" } as const;
+  if (source.isError) {
+    return isInheritedTranscriptUnavailable(source.error)
+      ? ({ status: "unavailable" } as const)
+      : ({ status: "error", retry: () => void source.refetch() } as const);
+  }
+  const predecessorId = source.data.derivation?.source_session_id;
+  const inherited = sessionInheritedView(source.data, workspaceId);
+  if (!inherited || !predecessorId) return { status: "idle" } as const;
+  return { status: "ready", inherited, predecessorId } as const;
 }

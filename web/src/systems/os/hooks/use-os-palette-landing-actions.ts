@@ -10,8 +10,8 @@ import {
   requestSessionLinkDialog,
   requestSessionParentPicker,
   requestSessionSameSetup,
+  sessionRowKey,
 } from "@/systems/session";
-import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import {
   DESTINATION_COPY,
   ownerDataScope,

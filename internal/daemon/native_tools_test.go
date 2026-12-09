@@ -9496,6 +9496,11 @@ func TestDaemonNativeTools(t *testing.T) {
 						ChildSessionID: "sess-committed", Kind: store.LineageKindContinue,
 						SourceSessionID: opts.SourceSessionID,
 					}, &acp.FailureError{Kind: store.FailureProviderAuth, Summary: "not authenticated"}
+				case "idem-native-child-replaced":
+					return session.DeriveResult{
+						ChildSessionID: "sess-committed", Kind: store.LineageKindContinue,
+						SourceSessionID: opts.SourceSessionID,
+					}, &store.SessionReplacedError{SuccessorID: "sess-current"}
 				case "idem-native-model":
 					modelErr := diagnostics.NewStructuredError(
 						diagnostics.NewItem(diagnostics.ItemSpec{
@@ -10139,6 +10144,18 @@ func TestDaemonNativeTools(t *testing.T) {
 			},
 		)
 		requireNativeDerivePartial(t, err, `"child_session_id":"sess-committed"`)
+		// Invariant: registry remapping preserves the first derive receipt and the successor.
+		_, err = registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionContinue,
+			Input: json.RawMessage(`{"workspace":"ws-stable","session_id":"sess-1","agent":"codex","message":"go",` +
+				`"idempotency_key":"idem-native-child-replaced"}`),
+		})
+		requireNativeDerivePartial(t, err, `"child_session_id":"sess-committed"`)
+		requireNativeDerivePartial(t, err, `"successor_session_id":"sess-current"`)
+		if refusal, ok := errors.AsType[*toolspkg.ToolError](err); !ok || refusal.PartialResult == nil ||
+			!strings.Contains(refusal.PartialResult.Preview, "retry the same idempotency_key") {
+			t.Fatalf("native replacement refusal lost retry guidance: %v", err)
+		}
 		for _, tc := range []struct{ key, want, message string }{
 			{
 				"idem-native-model", `"code":"model_unavailable"`,

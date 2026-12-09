@@ -51,6 +51,7 @@ export {
 } from "./hooks/use-session-derive";
 export { useSessionOrigin } from "./hooks/use-session-origin";
 export {
+  useSessionInheritedPredecessor,
   useSessionInheritedTranscript,
   type SessionInheritedTranscriptState,
 } from "./hooks/use-session-inherited-transcript";

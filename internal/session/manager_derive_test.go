@@ -251,9 +251,8 @@ func (c *workerResumeCatalog) RegisterSession(ctx context.Context, row *store.Se
 
 const carriedWorkerMessage = "Keep this worker's history"
 
-func (h *deriveHarness) stoppedReplacementWorker(t *testing.T, parentID string) *Session {
+func (h *deriveHarness) stoppedReplacementWorker(ctx context.Context, t *testing.T, parentID string) *Session {
 	t.Helper()
-	ctx := t.Context()
 	worker, err := h.manager.Spawn(ctx, &SpawnOpts{ParentSessionID: parentID, AgentName: "coder", TTL: time.Hour})
 	if err != nil {
 		t.Fatal(err)
@@ -269,9 +268,9 @@ func (h *deriveHarness) stoppedReplacementWorker(t *testing.T, parentID string) 
 	return worker
 }
 
-func assertCarriedWorkerHistory(t *testing.T, h *deriveHarness, id string) {
+func assertCarriedWorkerHistory(ctx context.Context, t *testing.T, h *deriveHarness, id string) {
 	t.Helper()
-	page, err := h.manager.TranscriptPage(t.Context(), id, transcript.PageQuery{})
+	page, err := h.manager.TranscriptPage(ctx, id, transcript.PageQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +297,7 @@ func TestContinueSession(t *testing.T) {
 			return WithSessionCatalog(fault)
 		})
 		source := h.newDeriveSource(t)
-		worker := h.stoppedReplacementWorker(t, source.ID)
+		worker := h.stoppedReplacementWorker(ctx, t, source.ID)
 		opts := h.continueOpts(source, "worker-resume")
 		opts.ReplaceSource = true
 		if _, err := h.manager.ContinueSession(ctx, opts); err != nil {
@@ -310,12 +309,12 @@ func TestContinueSession(t *testing.T) {
 		if !errors.Is(err, errDeriveInjectedCrash) {
 			t.Fatalf("worker resume failure = %v", err)
 		}
-		assertCarriedWorkerHistory(t, h, worker.ID)
+		assertCarriedWorkerHistory(ctx, t, h, worker.ID)
 		resumed, err := h.manager.Resume(ctx, worker.ID)
 		if err != nil || resumed.Info().State != StateActive {
 			t.Fatalf("worker resume = %v, %v", resumed, err)
 		}
-		assertCarriedWorkerHistory(t, h, worker.ID)
+		assertCarriedWorkerHistory(ctx, t, h, worker.ID)
 	})
 
 	// Invariant: a running worker under any predecessor blocks replacement of the visible parent.
@@ -325,7 +324,7 @@ func TestContinueSession(t *testing.T) {
 		h := newDeriveHarness(t)
 		ctx := t.Context()
 		a := h.newDeriveSource(t)
-		worker := h.stoppedReplacementWorker(t, a.ID)
+		worker := h.stoppedReplacementWorker(ctx, t, a.ID)
 		opts := h.continueOpts(a, "worker-chain-first")
 		opts.ReplaceSource = true
 		b, err := h.manager.ContinueSession(ctx, opts)
@@ -350,6 +349,30 @@ func TestContinueSession(t *testing.T) {
 		}
 		if result, err := h.manager.ContinueSession(ctx, opts); err != nil || result.Replayed {
 			t.Fatalf("replace C after worker stops = %+v, %v, want fresh success", result, err)
+		}
+	})
+
+	// Invariant: a child successor's active runtime blocks replacement of the parent.
+	// Owner: daemon replacement admission. Suite: TestContinueSession.
+	t.Run("Should refuse replacement while the visible successor of a child is active", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		parent := h.newDeriveSource(t)
+		child := h.newDeriveSource(t)
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, child.ID, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		opts := h.continueOpts(child, "replace-child")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts.SourceSessionID, opts.IdempotencyKey = parent.ID, "replace-parent"
+		_, err = h.manager.ContinueSession(ctx, opts)
+		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); !ok || blocked.Work != "children" {
+			t.Fatalf("replace parent while %s is active = %v, want children refusal", replacement.ChildSessionID, err)
 		}
 	})
 
@@ -1994,7 +2017,9 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		fault.after = cancel
 		opts := h.continueOpts(source, "canceled-replacement")
 		opts.ReplaceSource = true
-		_, _ = h.manager.ContinueSession(request, opts)
+		if _, err := h.manager.ContinueSession(request, opts); err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatalf("ContinueSession(canceled after commit) = %v", err)
+		}
 		status, err := h.manager.Status(ctx, source.ID)
 		if err != nil || status == nil || status.State != StateStopped {
 			t.Fatalf("Status(canceled replacement) = %+v, %v, want stopped", status, err)

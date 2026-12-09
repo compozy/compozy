@@ -96,7 +96,7 @@ commands:
     - Use a device with `sessions:operate` and without `settings:write`. Confirm the composer and dialog show the refused catalog read.
     - Check that an always-on main, an archived session, and a spawned session have no picker.
     - Repeat the switch on a remote daemon without source replacement support.
-    - Confirm Continue starts a separate session and keeps the source in the list.
+    - Confirm Continue opens the child in the same window and keeps the source in the list.
 
 18. Try to switch while the agent runs a turn. Confirm the daemon refuses with `session_turn_in_progress`.
     Confirm the source keeps running and no replacement appears. Retry after the turn finishes.
@@ -118,6 +118,7 @@ commands:
     to Later and confirm it parks the worker.
 24. Try recursive delete on the predecessor ID. Confirm the worker's history remains readable.
     Try to delete an attachment from the predecessor. Confirm the same bytes remain available.
+    Try to unpin or move the predecessor. Confirm each refusal names the current successor.
 25. Try a switch while another session waits for a reply from this session. Confirm Continue asks you to
     wait for this session to answer.
 26. Stop a worker, then switch its parent twice. Resume the worker. Confirm the next switch refuses
@@ -127,6 +128,8 @@ commands:
 28. Continue a conversation without replacing the source, then switch the continued session's agent.
     Open **Earlier conversation**. Confirm messages from both predecessors appear in chronological order.
     Repeat with a Fork in place of the plain Continue.
+29. Switch a child session several times, then delete its parent with children. Confirm the entire
+    child chain and the parent are deleted.
 
 Automated evidence for replacement: `manager_derive_test.go`, `global_db_session_lineage_test.go`,
 `global_db_session_index_test.go`, `global_db_session_archive_stopped_test.go`, `later_test.go`,

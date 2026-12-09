@@ -1,18 +1,13 @@
 import { ReadonlyThreadProvider, ThreadPrimitive } from "@assistant-ui/react";
-import { useQuery } from "@tanstack/react-query";
 import { type ComponentProps, useId } from "react";
-
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 
 import { Button, Spinner, TranscriptDisclosure } from "@compozy/ui";
 import {
-  sessionDetailOptions,
-  sessionInheritedView,
   type SessionInheritedTranscriptState,
   type SessionInheritedView,
+  useSessionInheritedPredecessor,
   useSessionInheritedTranscript,
 } from "@/systems/session";
-import { isInheritedTranscriptUnavailable } from "@/systems/session/lib/session-inherited-transcript";
 import { SessionRuntimeRenderProvider } from "@/systems/session/lib/session-runtime-render-context";
 import { SessionThreadReadOnlyProvider } from "./session-thread-read-only-provider";
 
@@ -144,41 +139,31 @@ function InheritedPredecessor({
   testSuffix: string;
   workspaceId: string;
 }) {
-  const computerId = useCurrentComputerId();
-  const source = useQuery({
-    ...sessionDetailOptions(workspaceId, sourceSessionId, computerId),
-    enabled,
-    retry: false,
-    refetchInterval: false,
-  });
-  if (!enabled) return null;
-  if (source.isPending) {
-    return (
-      <p className={META_CLASS} role="status">
-        Loading the earlier conversation…
-      </p>
-    );
+  const predecessor = useSessionInheritedPredecessor(workspaceId, sourceSessionId, enabled);
+  switch (predecessor.status) {
+    case "idle":
+      return null;
+    case "pending":
+      return (
+        <p className={META_CLASS} role="status">
+          Loading the earlier conversation…
+        </p>
+      );
+    case "unavailable":
+      return <InheritedUnavailable testSuffix={testSuffix} />;
+    case "error":
+      return <InheritedRetry retry={predecessor.retry} />;
+    case "ready":
+      return (
+        <InheritedRange
+          followPredecessors
+          inherited={predecessor.inherited}
+          messageComponents={messageComponents}
+          seen={[...seen, predecessor.inherited.sessionId]}
+          sourceSessionId={predecessor.predecessorId}
+        />
+      );
   }
-  if (source.isError) {
-    return isInheritedTranscriptUnavailable(source.error) ? (
-      <InheritedUnavailable testSuffix={testSuffix} />
-    ) : (
-      <InheritedRetry retry={() => void source.refetch()} />
-    );
-  }
-  const derivation = source.data.derivation;
-  if (!derivation?.source_session_id) return null;
-  const earlier = sessionInheritedView(source.data, workspaceId);
-  if (!earlier) return null;
-  return (
-    <InheritedRange
-      followPredecessors
-      inherited={earlier}
-      messageComponents={messageComponents}
-      seen={[...seen, earlier.sessionId]}
-      sourceSessionId={derivation.source_session_id}
-    />
-  );
 }
 
 function InheritedBody({

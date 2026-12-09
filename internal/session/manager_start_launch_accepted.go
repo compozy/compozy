@@ -325,6 +325,9 @@ func (m *Manager) discardClosedSessionStart(
 				errors.Join(startErr, cleanupErr, directoryErr))
 		}
 	} else {
+		if err := m.restoreDiscardedResume(ctx, accepted); err != nil {
+			return true, errors.Join(startErr, cleanupErr, err)
+		}
 		m.remove(session.ID)
 	}
 	if m.hostedMCP != nil {
@@ -332,6 +335,17 @@ func (m *Manager) discardClosedSessionStart(
 	}
 	session.clearProviderSecretRedactions()
 	return false, errors.Join(startErr, cleanupErr, directoryErr)
+}
+
+func (m *Manager) restoreDiscardedResume(ctx context.Context, accepted *acceptedSessionStart) error {
+	if accepted.spec.resumeMeta == nil {
+		return nil
+	}
+	meta, err := m.restoreFailedResumeStart(accepted.session.MetaPath(), accepted.spec.resumeMeta, false)
+	if err != nil {
+		return err
+	}
+	return m.persistSessionCatalogFromMeta(ctx, &meta)
 }
 
 // deferFailedStartCleanup keeps the existing start run pending until its recorder releases ownership.

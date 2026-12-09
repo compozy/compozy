@@ -20,7 +20,7 @@ func NativeToolError(id toolspkg.ToolID, err error) error {
 		return err
 	}
 	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
-		return nativeReplacedSessionError(id, replaced)
+		return nativeReplacedSessionError(id, err, replaced)
 	}
 	cause := err
 	mapped := toolspkg.NewToolError(toolspkg.ErrorCodeBackendFailed, id, "",
@@ -79,9 +79,9 @@ func nativePublicToolErrorMessage(mapped *toolspkg.ToolError, code, fallback str
 	return sanitizeNativeToolMessage(message)
 }
 
-func nativeReplacedSessionError(id toolspkg.ToolID, replaced *store.SessionReplacedError) error {
+func nativeReplacedSessionError(id toolspkg.ToolID, cause error, replaced *store.SessionReplacedError) error {
 	const code = "session_replaced"
-	result := toolspkg.NewToolError(code, id, replaced.Error(), errors.Join(toolspkg.ErrToolConflict, replaced))
+	result := toolspkg.NewToolError(code, id, replaced.Error(), errors.Join(toolspkg.ErrToolConflict, cause))
 	result.HTTPStatus = http.StatusConflict
 	result.PublicMessage = replaced.Error()
 	successor, err := json.Marshal(replaced.SuccessorID)
@@ -89,11 +89,31 @@ func nativeReplacedSessionError(id toolspkg.ToolID, replaced *store.SessionRepla
 		return result
 	}
 	result.RemoteDetails = map[string]json.RawMessage{successorSessionIDKey: successor}
+	if existing, ok := errors.AsType[*toolspkg.ToolError](cause); ok && existing.PartialResult != nil {
+		return withReplacementDetails(result, existing.PartialResult, successor)
+	}
 	payload, err := json.Marshal(map[string]string{"code": code, successorSessionIDKey: replaced.SuccessorID})
 	if err != nil {
 		return result
 	}
 	return result.WithPartialResult(toolspkg.ToolResult{Structured: payload, Preview: code})
+}
+
+func withReplacementDetails(
+	result *toolspkg.ToolError, partial *toolspkg.ToolResult, successor json.RawMessage,
+) *toolspkg.ToolError {
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(partial.Structured, &payload); err != nil || payload == nil {
+		return result.WithPartialResult(*partial)
+	}
+	payload[successorSessionIDKey] = successor
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return result.WithPartialResult(*partial)
+	}
+	merged := *partial
+	merged.Structured = encoded
+	return result.WithPartialResult(merged)
 }
 
 func preserveUnclassifiedNativeError(existing *toolspkg.ToolError, cause error) bool {

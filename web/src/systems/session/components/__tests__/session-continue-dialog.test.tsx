@@ -227,6 +227,12 @@ describe("SessionContinueDialog", () => {
         ...deriveAgentsFixture[1]!,
         name: "remote-coder",
         label: "Remote coder",
+        kind: "on_demand",
+      };
+      const alwaysOn = {
+        ...remoteAgent,
+        name: "remote-lead",
+        label: "Remote lead",
         kind: "always_on",
       };
       const child = continuedSessionFixture(session, remoteAgent.name);
@@ -240,7 +246,7 @@ describe("SessionContinueDialog", () => {
         extraHandlers: [
           http.get("*/c/cmp_remote/api/agents", ({ request }) => {
             readCatalog(new URL(request.url).searchParams.get("profile"));
-            return HttpResponse.json({ agents: [deriveAgentsFixture[0], remoteAgent] });
+            return HttpResponse.json({ agents: [deriveAgentsFixture[0], alwaysOn, remoteAgent] });
           }),
           http.get("*/c/cmp_remote/api/providers", () => HttpResponse.json({ providers: [] })),
           http.get(
@@ -262,7 +268,12 @@ describe("SessionContinueDialog", () => {
       await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
       expect(readCatalog).toHaveBeenCalledExactlyOnceWith(profile);
       expect(measure).toHaveBeenCalledExactlyOnceWith(profile);
-      expect(screen.getByTestId("session-continue-agent-select")).toHaveTextContent("Remote coder");
+      const picker = screen.getByTestId("session-continue-agent-select");
+      expect(picker).toHaveTextContent("Remote coder");
+      await user.click(picker);
+      expect(await screen.findByRole("option", { name: /Remote coder/ })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /Remote lead/ })).not.toBeInTheDocument();
+      await user.keyboard("{Escape}");
       await user.click(screen.getByTestId("session-continue-submit"));
 
       const openChild = await screen.findByTestId("session-continue-open-committed-child");
@@ -295,9 +306,9 @@ describe("SessionContinueDialog", () => {
     }
   );
 
-  // Invariant: an older remote requests plain Continue and lands in a new window.
+  // Invariant: an older remote requests plain Continue and uses the source window.
   // Owner: Continue dialog capability gate. Suite: SessionContinueDialog.
-  it("Should omit replacement and open a new window on a remote daemon without support", async () => {
+  it("Should omit replacement and keep the source window on an older remote daemon", async () => {
     const user = userEvent.setup();
     const computerId = "cmp_remote";
     const child = continuedSessionFixture(source);
@@ -318,9 +329,9 @@ describe("SessionContinueDialog", () => {
     await user.click(screen.getByTestId("session-continue-submit"));
 
     await waitFor(() =>
-      expect(openInNewWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId })
+      expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId })
     );
-    expect(openInThisWindow).not.toHaveBeenCalled();
+    expect(openInNewWindow).not.toHaveBeenCalled();
     expect(onContinue.mock.calls[0]?.[0]).not.toHaveProperty("replace_source");
   });
 

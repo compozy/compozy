@@ -7384,9 +7384,12 @@ Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#220
   successor removes its edge and restores the predecessor. Existing rows are unchanged (SD-013).
 - **Lifecycle.** A replaced source is frozen, read-only history. Prompts, Clear, Rewind, Goal
   start and replace, Task Run binding, monitors, reply watches, new children, Later, recursive
-  delete and attachment writes refuse it before any side effect, with the current successor id.
+  delete, attachment writes, lineage edits, pin changes and placement moves refuse it before any
+  side effect, with the current successor id.
   Its existing children keep their lineage, can resume, and follow the successor as their
-  displayed parent in archive, Later, Pinned and Kanban. A dedicated daemon worker retries an
+  displayed parent in archive, Later, Pinned and Kanban. A running child under any predecessor
+  blocks another switch. Cleanup retains the structural parent of an archived worker. A dedicated
+  daemon worker retries an
   unfinished source stop with per-edge backoff (5 s to 5 min). Boot recovers each pending stop
   independently.
 - **Extensibility and hooks.** Replacement runs the existing stop lifecycle and its hooks. The
@@ -7397,7 +7400,9 @@ Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#220
   them. The remote agent and instance catalogs still require `settings:write` (#2202).
 - **Web, docs, official skill and QA.** The composer picker and "Continue with another agent…"
   work for remote sessions and replace the source in its window. The child keeps the folder, pin,
-  position and the whole earlier conversation across chained switches. `COPY.md`, the glossary,
+  position and the earlier conversation across replacement, Continue and Fork links. On an older
+  remote daemon, Continue opens the child in the same window and keeps the source in the list.
+  `COPY.md`, the glossary,
   `sessions/index.mdx`, the CLI reference, `skills/compozy/references/native-tools.md` and
   `ET-web-session-continue` describe the behavior. This supersedes the 2026-12-05 entry's "source
   is never mutated" and "remote computers get no picker".

@@ -120,7 +120,7 @@ func (h *BaseHandlers) GetWorkspace(c *gin.Context) {
 	var profileProvidersUnavailable bool
 	if includeProfileProviders {
 		profileProviders, profileProvidersUnavailable = h.workspaceDetailProfileProviders(
-			c,
+			c.Request.Context(),
 			&resolved,
 			selection.ProfileName,
 		)
@@ -189,17 +189,17 @@ func (h *BaseHandlers) resolveWorkspaceDetail(
 }
 
 func (h *BaseHandlers) workspaceDetailProfileProviders(
-	c *gin.Context,
+	ctx context.Context,
 	resolved *workspacepkg.ResolvedWorkspace,
 	profileName string,
 ) (*[]contract.SessionProviderOptionPayload, bool) {
 	if resolved.RootMissing {
 		return nil, false
 	}
-	profileWorkspace, err := resolveWorkspaceAgentProfile(c.Request.Context(), h.Workspaces, resolved.ID, profileName)
+	profileWorkspace, err := resolveWorkspaceAgentProfile(ctx, h.Workspaces, resolved.ID, profileName)
 	if err != nil {
 		h.Logger.WarnContext(
-			c.Request.Context(),
+			ctx,
 			"api: resolve profile providers",
 			"workspace_id",
 			resolved.ID,

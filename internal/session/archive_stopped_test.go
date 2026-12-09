@@ -107,7 +107,7 @@ func TestArchiveStopped(t *testing.T) {
 		ctx := t.Context()
 		h := newDeriveHarness(t)
 		source := h.newDeriveSource(t)
-		worker := h.stoppedReplacementWorker(t, source.ID)
+		worker := h.stoppedReplacementWorker(ctx, t, source.ID)
 		opts := h.continueOpts(source, "archive-caller-replacement")
 		opts.ReplaceSource = true
 		replacement, err := h.manager.ContinueSession(ctx, opts)

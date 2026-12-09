@@ -186,8 +186,12 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 		for _, id := range []string{"former-member", "former-root", "successor", "current"} {
 			registerSubagentSession(t, db, workspace, id, parent, "worker", now)
 		}
-		execArchiveStoppedFixture(ctx, t, db,
-			`UPDATE sessions SET lineage_kind='continue' WHERE id IN ('former-root','successor','current')`)
+		execArchiveStoppedFixture(
+			ctx,
+			t,
+			db,
+			`UPDATE sessions SET lineage_kind='continue', origin_agent_name='worker' WHERE id IN ('former-root','successor','current')`,
+		)
 		execArchiveStoppedFixture(ctx, t, db,
 			`INSERT INTO session_replacements VALUES ('former-member','successor'), ('former-root','current')`)
 		members, err := db.ListArchiveStoppedMembers(ctx, store.ArchiveStoppedQuery{
@@ -238,7 +242,12 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 			}
 			registerSubagentSession(t, db, workspace, "worker", origin, "worker", now)
 			registerSubagentSession(t, db, workspace, "successor", origin, "worker", now)
-			execArchiveStoppedFixture(ctx, t, db, `UPDATE sessions SET lineage_kind='continue' WHERE id='successor'`)
+			execArchiveStoppedFixture(
+				ctx,
+				t,
+				db,
+				`UPDATE sessions SET lineage_kind='continue', origin_agent_name='worker' WHERE id='successor'`,
+			)
 			if _, err := db.DB().
 				ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, 'successor')`, origin); err != nil {
 				t.Fatal(err)

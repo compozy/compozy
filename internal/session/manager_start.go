@@ -93,6 +93,7 @@ func (m *Manager) prepareResumeStart(ctx context.Context, source *store.SessionM
 	spec.worktreeRoot = worktreeRoot
 	spec.postEvent = hookspkg.HookSessionPostResume
 	spec.startAction = sessionStartActionResume
+	spec.resumeMeta = new(*source)
 	spec.includePromptUpdatedAt = true
 	spec.preserveStopReason = sessionMetaStopReason(&meta) == store.StopAgentCrashed
 	spec.acpSessionID = derefString(meta.ACPSessionID)

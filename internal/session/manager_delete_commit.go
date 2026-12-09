@@ -118,6 +118,11 @@ func (m *Manager) publishCommittedSessionDelete(ctx context.Context, entry *stag
 	delete(m.stopRuns, entry.info.ID)
 	delete(m.turnStopRuns, entry.info.ID)
 	m.mu.Unlock()
+	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventDeleted, entry.info))
+	entry.logicalRemovalPublished = true
+}
+
+func (m *Manager) restoreReplacementAfterDelete(ctx context.Context, entry *stagedSessionDelete) {
 	if predecessor := entry.replacementSourceID; predecessor != "" {
 		if source, ok := m.Get(predecessor); ok {
 			source.mu.Lock()
@@ -129,6 +134,5 @@ func (m *Manager) publishCommittedSessionDelete(ctx context.Context, entry *stag
 		m.publishWorkspaceLayoutChanged(entry.info.ProfileID)
 		m.publishReplacementSources(ctx, entry.info, predecessor)
 	}
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventDeleted, entry.info))
-	entry.logicalRemovalPublished = true
+	entry.replacementSourceID = ""
 }

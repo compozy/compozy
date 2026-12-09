@@ -265,15 +265,26 @@ func (m *Manager) deleteWithChildren(
 	if err != nil {
 		return nil, err
 	}
-	return deleteSessionTreeMembers(ctx, treeStore, workspaceID, sessionID, deleteOne)
+	return m.deleteSessionTreeMembers(ctx, treeStore, workspaceID, sessionID, deleteOne)
 }
 
-func deleteSessionTreeMembers(
+func (m *Manager) deleteSessionTreeMembers(
 	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, sessionID string,
 	deleteOne func(context.Context, string) error,
 ) ([]string, error) {
+	replacements, err := m.sessionReplacements(ctx)
+	if err != nil {
+		return nil, err
+	}
+	predecessors := make(map[string]string, len(replacements))
+	for source, successor := range replacements {
+		predecessors[successor] = source
+	}
+
 	deleted := make([]string, 0)
-	for range maxDeleteTreePasses {
+	restored := make(map[string]bool)
+	growthPasses := 0
+	for {
 		descendants, err := projectedSessionDescendants(ctx, treeStore, workspaceID, sessionID)
 		if err != nil {
 			return deleted, err
@@ -284,6 +295,13 @@ func deleteSessionTreeMembers(
 			}
 			return append(deleted, sessionID), nil
 		}
+		if hasNewDeleteTreeMembers(descendants, restored) {
+			if growthPasses == maxDeleteTreePasses {
+				return deleted, fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
+			}
+			growthPasses++
+		}
+		clear(restored)
 		for i := range slices.Backward(descendants) {
 			id := descendants[i].ID
 			if err := deleteOne(ctx, id); err != nil {
@@ -294,9 +312,20 @@ func deleteSessionTreeMembers(
 				return deleted, fmt.Errorf("session: delete child %q of %q: %w", id, sessionID, err)
 			}
 			deleted = append(deleted, id)
+			if source := predecessors[id]; source != "" {
+				restored[source] = true
+			}
 		}
 	}
-	return deleted, fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
+}
+
+func hasNewDeleteTreeMembers(descendants []store.SessionInfo, restored map[string]bool) bool {
+	for i := range descendants {
+		if !restored[descendants[i].ID] {
+			return true
+		}
+	}
+	return false
 }
 
 // stopDeleteTree stops the tree top-down, waiting for spawns already in flight,

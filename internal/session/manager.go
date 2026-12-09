@@ -116,6 +116,8 @@ func NewManager(opts ...Option) (*Manager, error) {
 		authRecoveryDelays:          compozyconfig.DefaultSessionAuthRecoveryConfig().Delays(),
 		authRecoveryWindow:          compozyconfig.DefaultSessionAuthRecoveryConfig().Window,
 		soulRefreshTimeout:          defaultLifecycleTimeout,
+		replacementStopInitialDelay: replacementStopRetryInitial,
+		replacementStopMaximumDelay: replacementStopRetryMaximum,
 	}
 
 	for _, opt := range opts {

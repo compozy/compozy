@@ -14,6 +14,19 @@ const (
 	replacementStopRetryMaximum = 5 * time.Minute
 )
 
+// WithReplacementStopRetryDelays sets the initial and maximum retry delay for unfinished replacement stops.
+func WithReplacementStopRetryDelays(initial, maximum time.Duration) Option {
+	return func(m *Manager) {
+		if initial > 0 {
+			m.replacementStopInitialDelay = initial
+		}
+		if maximum > 0 {
+			m.replacementStopMaximumDelay = maximum
+		}
+		m.replacementStopMaximumDelay = max(m.replacementStopMaximumDelay, m.replacementStopInitialDelay)
+	}
+}
+
 type replacementStopRetry struct {
 	next  time.Time
 	delay time.Duration
@@ -111,7 +124,10 @@ func (m *Manager) retryReplacementStop(
 		m.logger.WarnContext(ctx, "session: replacement stop incomplete",
 			"source_session_id", edge.SourceID, "child_session_id", edge.ChildID, "state", state, "error", err)
 	}
-	delay := min(max(retry.delay*2, replacementStopRetryInitial), replacementStopRetryMaximum)
+	delay := m.replacementStopMaximumDelay
+	if retry.delay <= delay/2 {
+		delay = max(m.replacementStopInitialDelay, retry.delay*2)
+	}
 	elapsed := max(m.now().Sub(started), 0)
 	m.replacementStopRetries[edge] = replacementStopRetry{next: now.Add(elapsed + delay), delay: delay, state: state}
 }

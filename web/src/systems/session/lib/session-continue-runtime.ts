@@ -143,7 +143,7 @@ function cursorConfigurationError(
       (!resolvedEffort ||
         !configuration.reasoning_effort ||
         configuration.reasoning_effort === resolvedEffort) &&
-      (configuration.fast == null || configuration.fast === (speed === "fast"))
+      (configuration.fast === true) === (speed === "fast")
   );
   if (pairs.length === 0) {
     return "Choose a supported reasoning effort and speed combination before continuing.";

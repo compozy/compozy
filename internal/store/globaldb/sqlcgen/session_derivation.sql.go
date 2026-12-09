@@ -225,6 +225,46 @@ func (q *Queries) ListPendingReplacementStops(ctx context.Context) ([]SessionRep
 	return items, nil
 }
 
+const listReplacementDisplayParents = `-- name: ListReplacementDisplayParents :many
+WITH RECURSIVE chain(source, successor) AS (
+  SELECT source_session_id, child_session_id FROM session_replacements
+  WHERE source_session_id IN (SELECT value FROM json_each(?1))
+  UNION
+  SELECT chain.source, replacement.child_session_id FROM chain
+  JOIN session_replacements AS replacement ON replacement.source_session_id = chain.successor
+)
+SELECT CAST(source AS TEXT) AS source_id, CAST(successor AS TEXT) AS successor_id FROM chain
+WHERE NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = chain.successor)
+`
+
+type ListReplacementDisplayParentsRow struct {
+	SourceID    string `json:"source_id"`
+	SuccessorID string `json:"successor_id"`
+}
+
+func (q *Queries) ListReplacementDisplayParents(ctx context.Context, parentIds any) ([]ListReplacementDisplayParentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReplacementDisplayParents, parentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReplacementDisplayParentsRow{}
+	for rows.Next() {
+		var i ListReplacementDisplayParentsRow
+		if err := rows.Scan(&i.SourceID, &i.SuccessorID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessionReplacements = `-- name: ListSessionReplacements :many
 SELECT source_session_id, child_session_id FROM session_replacements
 `
@@ -316,7 +356,8 @@ SELECT CAST(CASE
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
     WHERE target_session_id = ?1 AND state IN ('armed','fired')) THEN 'reply_owed'
   WHEN EXISTS (SELECT 1 FROM family_children JOIN sessions AS child ON child.id = family_children.id
-    WHERE child.state IN ('starting','active','stopping'))
+    WHERE child.state IN ('starting','active','stopping')
+      AND NOT EXISTS (SELECT 1 FROM session_replacements AS edge WHERE edge.source_session_id = child.id))
    OR EXISTS (SELECT 1 FROM family_parents
     JOIN session_subagents AS subagent ON subagent.parent_session_id = family_parents.id
     WHERE subagent.status IN ('queued','running','waiting')) THEN 'children'

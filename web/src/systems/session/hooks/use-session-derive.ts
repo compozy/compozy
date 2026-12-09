@@ -162,14 +162,21 @@ function useSessionDeriveMutation<
         }
       }
     },
-    onError: (error, { computerId }) => {
+    onError: (error, { computerId, sourceId, workspaceId }) => {
+      const keys = sessionKeys.forComputer(computerId);
+      if (error instanceof SessionDeriveCommittedError) {
+        void Promise.all([
+          queryClient.invalidateQueries({ queryKey: keys.byIdRoot(sourceId) }),
+          queryClient.invalidateQueries({ queryKey: keys.detail(workspaceId, sourceId) }),
+        ]);
+      }
       if (
         error instanceof SessionDeriveCommittedError ||
         isSessionDeriveAbort(error) ||
         isSessionDeriveTimeout(error)
       ) {
         void queryClient.invalidateQueries({
-          queryKey: sessionKeys.forComputer(computerId).lists(),
+          queryKey: keys.lists(),
         });
       }
     },

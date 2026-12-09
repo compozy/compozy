@@ -17,8 +17,8 @@ import (
 )
 
 func nativeHTTPStatusToolError(id toolspkg.ToolID, err error, status int) error {
-	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
-		return core.NativeToolError(id, replaced)
+	if _, ok := errors.AsType[*store.SessionReplacedError](err); ok {
+		return core.NativeToolError(id, err)
 	}
 	if errors.Is(err, admission.ErrLocalExecutionDisabled) {
 		result := toolspkg.NewToolError(

@@ -149,6 +149,7 @@ func (m *Manager) deletePreparedSession(
 			return deleteErr
 		}
 	}
+	m.restoreReplacementAfterDelete(ctx, &staged)
 	m.replyWatchSessionDeleted(ctx, target)
 	m.reconcileStagedSessionDeleteWindows(ctx, &staged)
 	if cleanupErr := m.commitStagedSessionDeletes(ctx, []stagedSessionDelete{staged}); cleanupErr != nil {

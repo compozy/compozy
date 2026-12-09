@@ -74,19 +74,13 @@ func (m *Manager) prepareRecoveredStopRun(
 		)
 		return
 	}
+	if settlement := run.recoveredSettlement; settlement != nil {
+		m.replayRecoveredStopSettlement(operationCtx, run, &meta, settlement, unlock)
+		return
+	}
 	if err := m.commitRecoveredStop(operationCtx, run, &meta); err != nil {
 		unlock()
 		m.failRecoveredStopPreparation(run, err)
-		return
-	}
-	if settlement := run.recoveredSettlement; settlement != nil {
-		run.outcome = settlement.outcome
-		close(run.ready)
-		m.startTrackedPromptTask(func() {
-			defer unlock()
-			defer close(run.done)
-			run.err = m.settleRecoveredStop(context.WithoutCancel(operationCtx), run, settlement)
-		})
 		return
 	}
 	run.outcome.Cause = cause
@@ -105,6 +99,27 @@ func (m *Manager) prepareRecoveredStopRun(
 		defer unlock()
 		defer close(run.done)
 		m.runRecoveredStop(context.WithoutCancel(operationCtx), run, &meta, cause, detail)
+	})
+}
+
+func (m *Manager) replayRecoveredStopSettlement(
+	ctx context.Context, run *sessionStopRun, meta *store.SessionMeta,
+	settlement *recoveredStopSettlement, unlock func(),
+) {
+	// The receipt committed the stop. Only replacement ownership still needs a fence.
+	if run.guard != nil && run.guard.sourceOnly {
+		if err := m.commitRecoveredStop(ctx, run, meta); err != nil {
+			unlock()
+			m.failRecoveredStopPreparation(run, err)
+			return
+		}
+	}
+	run.outcome = settlement.outcome
+	close(run.ready)
+	m.startTrackedPromptTask(func() {
+		defer unlock()
+		defer close(run.done)
+		run.err = m.settleRecoveredStop(context.WithoutCancel(ctx), run, settlement)
 	})
 }
 

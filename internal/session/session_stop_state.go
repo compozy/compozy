@@ -157,8 +157,9 @@ func (s *Session) prepareStopWithIdleGuard(
 	if s.promptSetupDone == nil {
 		s.promptSetupDone = closedSignalChan()
 	}
-	if cause == CauseInactivity && s.State == StateActive {
-		if s.supervisionStopAt.IsZero() || now.Before(s.supervisionStopAt) {
+	if cause == CauseInactivity {
+		if s.replacedBySessionID != "" ||
+			(s.State == StateActive && (s.supervisionStopAt.IsZero() || now.Before(s.supervisionStopAt))) {
 			return false, nil, errSupervisionActivityResumed
 		}
 	}

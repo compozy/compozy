@@ -72,12 +72,12 @@ export function useSessionContinueDialog({
 }: UseSessionContinueDialogInput) {
   const { scope, replaceSource } = continueScope(source, workspaceId);
   const agentsQuery = useAgents(workspaceId, { enabled: open, ...scope });
-  const agents = agentsQuery.data ?? [];
+  const agents = (agentsQuery.data ?? []).filter(agent => agent.kind !== "always_on");
   const [chosenAgent, setChosenAgent] = useState<string | null>(null);
   const [runtime, setRuntime] = useState<SessionContinueRuntimeOverride | null>(null);
   const [route, setRoute] = useState(SESSION_CONTINUE_DEFAULT_ROUTE);
   const [message, setMessage] = useState("");
-  const placement = replaceSource ? "this-window" : "new-window";
+  const placement = "this-window";
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [runtimeValidationRequested, setRuntimeValidationRequested] = useState(false);
   const idempotencyKey = useSessionDeriveIdempotencyKey();

@@ -24,18 +24,32 @@ func TestEffectivePolicyEvaluator(t *testing.T) {
 		descriptor := validDescriptor()
 		descriptor.ID, descriptor.Risk, descriptor.ReadOnly = ToolIDSessionContinue, RiskMutating, false
 		for _, mode := range []PermissionMode{PermissionModeApproveEdits, PermissionModeAuto, PermissionModeApproveAll} {
-			evaluator, err := NewEffectivePolicyEvaluator(PolicyInputs{
-				SystemPermissionMode: mode, ApprovalAvailable: true,
-			}, ToolsetCatalog{}, []ToolID{descriptor.ID})
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, input := range []string{`{}`, `{"replace_source":false}`, `{"replace_source":true}`} {
-				decision, err := evaluator.EvaluateInput(descriptor, json.RawMessage(input))
-				ask := mode != PermissionModeApproveAll && input == `{"replace_source":true}`
-				if err != nil || !decision.Callable || decision.ApprovalRequired != ask {
-					t.Fatalf("Continue(%s, %s) = %+v, %v, want approval required %t", mode, input, decision, err, ask)
-				}
+			for _, tc := range []struct{ name, input string }{
+				{"Should use ordinary Continue with an omitted flag", `{}`},
+				{"Should use ordinary Continue with an explicit false flag", `{"replace_source":false}`},
+				{"Should use stop-class approval when replacing the source", `{"replace_source":true}`},
+			} {
+				t.Run(tc.name+" in "+string(mode), func(t *testing.T) {
+					t.Parallel()
+					evaluator, err := NewEffectivePolicyEvaluator(PolicyInputs{
+						SystemPermissionMode: mode, ApprovalAvailable: true,
+					}, ToolsetCatalog{}, []ToolID{descriptor.ID})
+					if err != nil {
+						t.Fatal(err)
+					}
+					decision, err := evaluator.EvaluateInput(descriptor, json.RawMessage(tc.input))
+					ask := mode != PermissionModeApproveAll && tc.input == `{"replace_source":true}`
+					if err != nil || !decision.Callable || decision.ApprovalRequired != ask {
+						t.Fatalf(
+							"Continue(%s, %s) = %+v, %v, want approval required %t",
+							mode,
+							tc.input,
+							decision,
+							err,
+							ask,
+						)
+					}
+				})
 			}
 		}
 	})

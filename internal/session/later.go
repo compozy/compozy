@@ -124,31 +124,30 @@ func (m *Manager) MoveToLater(
 func (m *Manager) moveVisibleFamilyToLater(
 	ctx context.Context, laterStore store.SessionLaterStore, workspaceID, sessionID string, req LaterRequest,
 ) (*Info, error) {
-	ctx, unlock, err := m.lockConversationOperation(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
+	return m.stopAndParkLaterFamily(ctx, laterStore, workspaceID, sessionID, req)
+}
+
+func (m *Manager) checkLaterRoot(ctx context.Context, workspaceID, sessionID string) error {
 	root, err := m.Status(ctx, sessionID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if root.WorkspaceID != workspaceID {
-		return nil, ErrSessionNotFound
+		return ErrSessionNotFound
 	}
 	if root.ReplacedBySessionID != "" {
-		return nil, &store.SessionReplacedError{SuccessorID: root.ReplacedBySessionID}
+		return &store.SessionReplacedError{SuccessorID: root.ReplacedBySessionID}
 	}
 	if isSideLineage(root.Lineage) {
-		return nil, ErrSideLaterUnsupported
+		return ErrSideLaterUnsupported
 	}
 	if root.Lineage != nil && root.Lineage.SpawnRole == store.SubagentSpawnRole {
-		return nil, ErrSubagentLaterFollowsParent
+		return ErrSubagentLaterFollowsParent
 	}
 	if root.ArchivedAt != nil {
-		return nil, fmt.Errorf("%w: %s", ErrSessionArchived, sessionID)
+		return fmt.Errorf("%w: %s", ErrSessionArchived, sessionID)
 	}
-	return m.stopAndParkLaterFamily(ctx, laterStore, workspaceID, sessionID, req)
+	return nil
 }
 
 // releaseLaterFamily stops each live member and releases the resources that

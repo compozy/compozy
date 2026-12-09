@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -26,31 +27,70 @@ func (m *Manager) stopAndParkLaterFamily(
 	req LaterRequest,
 ) (*Info, error) {
 	released := make(map[string]struct{})
-	// The extra pass lets the walk after the last release settle the tree.
-	for pass := 0; pass <= maxLaterFamilyPasses; pass++ {
-		pending, err := m.unreleasedLaterMembers(ctx, workspaceID, rootID, released)
+	for range maxLaterFamilyPasses + 1 {
+		members, err := m.laterFamily(ctx, workspaceID, rootID, false)
 		if err != nil {
 			return nil, err
 		}
-		if len(pending) > 0 && pass == maxLaterFamilyPasses {
-			break
-		}
-		if len(pending) > 0 {
-			if err := m.releaseLaterFamily(ctx, pending); err != nil {
-				return nil, err
-			}
-			for _, member := range pending {
-				released[member.ID] = struct{}{}
-			}
-			m.waitForAdmittedSpawns()
-			continue
-		}
-		info, settled, err := m.parkSettledLaterFamily(ctx, laterStore, workspaceID, rootID, released, req)
+		info, settled, err := m.releaseAndParkLaterFamily(ctx, laterStore, workspaceID, rootID, members, released, req)
 		if err != nil || settled {
 			return info, err
 		}
 	}
 	return nil, fmt.Errorf("%w: %s: the session tree kept growing", ErrSessionLaterStopFailed, rootID)
+}
+
+// Acquire the family in the same ID order as workspace removal.
+func (m *Manager) lockLaterFamily(ctx context.Context, members []*Info) (context.Context, func(), error) {
+	ids := make([]string, 0, len(members))
+	for _, member := range members {
+		ids = append(ids, member.ID)
+	}
+	slices.Sort(ids)
+	unlocks := make([]func(), 0, len(ids))
+	for _, id := range slices.Compact(ids) {
+		operationCtx, unlock, err := m.lockConversationOperation(ctx, id)
+		if err != nil {
+			releaseConversationOperations(unlocks)
+			return nil, nil, err
+		}
+		ctx = operationCtx
+		unlocks = append(unlocks, unlock)
+	}
+	return ctx, func() { releaseConversationOperations(unlocks) }, nil
+}
+
+func (m *Manager) releaseAndParkLaterFamily(
+	ctx context.Context, laterStore store.SessionLaterStore, workspaceID, rootID string,
+	members []*Info, released map[string]struct{}, req LaterRequest,
+) (*Info, bool, error) {
+	ctx, unlock, err := m.lockLaterFamily(ctx, members)
+	if err != nil {
+		return nil, false, err
+	}
+	defer unlock()
+	if err := m.checkLaterRoot(ctx, workspaceID, rootID); err != nil {
+		return nil, false, err
+	}
+	pending, err := m.unreleasedLaterMembers(ctx, workspaceID, rootID, released)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, member := range pending {
+		if !ownsConversationOperation(ctx, member.ID) {
+			return nil, false, nil
+		}
+	}
+	if len(pending) > 0 {
+		if err := m.releaseLaterFamily(ctx, pending); err != nil {
+			return nil, false, err
+		}
+		for _, member := range pending {
+			released[member.ID] = struct{}{}
+		}
+		m.waitForAdmittedSpawns()
+	}
+	return m.parkSettledLaterFamily(ctx, laterStore, workspaceID, rootID, released, req)
 }
 
 // parkSettledLaterFamily parks the tree when the walk under lifecycleMu finds
@@ -70,7 +110,7 @@ func (m *Manager) parkSettledLaterFamily(
 		return nil, false, err
 	}
 	for _, member := range members {
-		if _, done := released[member.ID]; !done {
+		if _, done := released[member.ID]; !done || !ownsConversationOperation(ctx, member.ID) {
 			return nil, false, nil
 		}
 		if member.State != StateStopped {
