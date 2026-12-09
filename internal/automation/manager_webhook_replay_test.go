@@ -146,7 +146,7 @@ func TestManagerContractWebhookReplay(t *testing.T) {
 		h := newManagerHarness(t)
 		var gate admission.Gate
 		manager, request := newDrainWebhookFixture(
-			t, h, DefaultRetryConfig(), WithDispatcherWorkAdmission(&gate),
+			h.ctx, t, h, DefaultRetryConfig(), WithDispatcherWorkAdmission(&gate),
 		)
 		admissionChecks := 0
 		request.Admit = func(context.Context, Trigger) error {
@@ -180,7 +180,7 @@ func TestManagerContractWebhookReplay(t *testing.T) {
 			sessionAttemptPlan{events: []acp.AgentEvent{{Error: "first attempt failed"}}},
 		)
 		var gate admission.Gate
-		manager, request := newDrainWebhookFixture(t, h, DefaultBackoffRetryConfig(),
+		manager, request := newDrainWebhookFixture(h.ctx, t, h, DefaultBackoffRetryConfig(),
 			WithDispatcherWorkAdmission(&gate),
 			WithDispatcherSleep(func(context.Context, time.Duration) error {
 				gate.Drain()
@@ -208,6 +208,7 @@ func TestManagerContractWebhookReplay(t *testing.T) {
 }
 
 func newDrainWebhookFixture(
+	ctx context.Context,
 	t *testing.T,
 	h *managerHarness,
 	retry RetryConfig,
@@ -221,7 +222,11 @@ func newDrainWebhookFixture(
 	configured.EndpointSlug = "deploy-review"
 	configured.WebhookSecretRef = defaultAutomationWebhookSecretRef("webhook-during-drain")
 	configured.Retry = retry
-	h.putWebhookSecret(t, configured.WebhookSecretRef, "webhook-secret")
+	if _, err := h.webhookSecretStore(t).PutSecret(
+		ctx, configured.WebhookSecretRef, "webhook_secret", "webhook-secret",
+	); err != nil {
+		t.Fatal(err)
+	}
 	cfg := compozyconfig.AutomationConfig{
 		Enabled:           true,
 		Timezone:          DefaultTimezone,
@@ -233,7 +238,7 @@ func newDrainWebhookFixture(
 		WithTriggerEngineOptions(WithTriggerEngineNow(func() time.Time { return current })),
 		WithDispatcherOptions(options...),
 	)
-	if err := manager.Start(h.ctx); err != nil {
+	if err := manager.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -242,7 +247,7 @@ func newDrainWebhookFixture(
 		}
 	})
 
-	trigger, err := manager.resolveConfigTrigger(h.ctx, configured)
+	trigger, err := manager.resolveConfigTrigger(ctx, configured)
 	if err != nil {
 		t.Fatal(err)
 	}

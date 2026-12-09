@@ -62,7 +62,7 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 			if req.Kind == DispatchKindSchedule {
 				return req.ReservedRun, errors.Join(errScheduledAdmissionDeferred, err)
 			}
-			return nil, err
+			return nil, fmt.Errorf("automation: admit dispatch attempt: %w", err)
 		}
 	}
 

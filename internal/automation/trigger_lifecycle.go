@@ -230,7 +230,7 @@ func (e *TriggerEngine) HandleWebhook(ctx context.Context, request WebhookReques
 	releaseAdmission := sync.OnceFunc(admission.Track(e.workAdmission))
 	defer releaseAdmission()
 	if err := admission.CheckRuntime(ctx, e.workAdmission); err != nil {
-		return TriggerResult{}, err
+		return TriggerResult{}, fmt.Errorf("automation: admit webhook delivery: %w", err)
 	}
 	claim, err := e.claimWebhookDelivery(ctx, registration.Trigger, request.DeliveryID)
 	if err != nil {
