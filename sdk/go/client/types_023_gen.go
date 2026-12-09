@@ -4,6 +4,11 @@ package client
 
 import "time"
 
+// SessionRecapResponse is a daemon API value.
+type SessionRecapResponse struct {
+	Recap RecapPayload `json:"recap"`
+}
+
 // SessionRepairActionPayload is a daemon API value.
 type SessionRepairActionPayload struct {
 	Code       string `json:"code"`
@@ -437,12 +442,3 @@ type SettingsCmdPaletteResponse struct {
 
 // SettingsCollectionName is a daemon API value.
 type SettingsCollectionName string
-
-// SettingsConfigPathsPayload is a daemon API value.
-type SettingsConfigPathsPayload struct {
-	HomeDir          string `json:"home_dir"`
-	GlobalConfig     string `json:"global_config"`
-	GlobalMCPSidecar string `json:"global_mcp_sidecar"`
-	LogFile          string `json:"log_file"`
-	DaemonInfo       string `json:"daemon_info"`
-}

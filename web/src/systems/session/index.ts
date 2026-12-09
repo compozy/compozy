@@ -241,6 +241,7 @@ export {
   SessionTransportHistoryResetNotice,
 } from "./components/session-transport-notices";
 export { sessionKeys } from "./lib/query-keys";
+export { sessionRowKey } from "./lib/session-row-ref";
 export { sessionLaunchPreviewOptions } from "./lib/session-catalog-options";
 export {
   cachedForeignSessionOwner,
@@ -313,8 +314,6 @@ export {
 } from "./components/session-create-dialog";
 export { SessionCreateDialogHost } from "./components/session-create-dialog-host";
 export { SessionLoadOlderButton } from "./components/session-load-older-button";
-export { SessionForkMessageAction } from "./components/session-fork-message-action";
-export { SessionRewindMessageAction } from "./components/session-rewind-message-action";
 export {
   SessionResumeFailure,
   type SessionResumeFailureProps,

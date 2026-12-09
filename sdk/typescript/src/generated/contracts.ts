@@ -4419,6 +4419,7 @@ export interface SessionLineagePayload {
 export interface SessionDerivationPayload {
   kind: LineageKind;
   source_session_id: string;
+  replace_source?: boolean;
   seed: string;
   native_state?: string;
   native_fork_error?: string;

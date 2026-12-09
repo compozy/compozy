@@ -7688,6 +7688,9 @@
           "name": {
             "type": "string"
           },
+          "replace_source": {
+            "type": "boolean"
+          },
           "route": {
             "type": "integer"
           },
@@ -30868,6 +30871,9 @@
           "native_state": {
             "type": "string"
           },
+          "replace_source": {
+            "type": "boolean"
+          },
           "replay_message_count": {
             "nullable": true,
             "type": "integer"
@@ -33022,6 +33028,9 @@
               }
             ]
           },
+          "replaced_by_session_id": {
+            "type": "string"
+          },
           "reply_watches": {
             "items": {
               "$ref": "#/components/schemas/ReplyWatchPayload"
@@ -33095,6 +33104,9 @@
                 "nullable": true
               }
             ]
+          },
+          "supports_source_replacement": {
+            "type": "boolean"
           },
           "transcript_epoch": {
             "format": "int64",
@@ -53910,6 +53922,16 @@
               "$ref": "#/components/schemas/WorkspaceProfileHintPayload"
             },
             "type": "array"
+          },
+          "profile_providers": {
+            "items": {
+              "$ref": "#/components/schemas/SessionProviderOptionPayload"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "profile_providers_unavailable": {
+            "type": "boolean"
           },
           "providers": {
             "items": {
@@ -101717,6 +101739,14 @@
             }
           },
           {
+            "description": "Include providers resolved for the selected profile",
+            "in": "query",
+            "name": "include_profile_providers",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -109876,6 +109906,16 @@
             },
             "description": "Session not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The session has a replacement"
+          },
           "413": {
             "content": {
               "application/json": {
@@ -109991,6 +110031,16 @@
               }
             },
             "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The current conversation uses this session's attachments"
           },
           "500": {
             "content": {

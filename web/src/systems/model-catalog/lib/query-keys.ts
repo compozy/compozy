@@ -1,8 +1,11 @@
 import { computerQueryKey, type ComputerId } from "@/lib/computer-scope";
 
-function modelCatalogKeysFor(computerId?: ComputerId, profile?: string) {
-  const profileKey = profile ? ["profile", profile] : [];
-  const all = computerQueryKey(computerId, "model-catalog", ...profileKey);
+function modelCatalogKeysFor(computerId?: ComputerId, profile?: string, workspaceId?: string) {
+  const scopeKey = [
+    ...(profile ? ["profile", profile] : []),
+    ...(workspaceId ? ["workspace", workspaceId] : []),
+  ];
+  const all = computerQueryKey(computerId, "model-catalog", ...scopeKey);
   const providers = () => [...all, "providers"] as const;
   const providerRoot = (providerId: string) => [...providers(), providerId.trim()] as const;
   return {
@@ -13,7 +16,7 @@ function modelCatalogKeysFor(computerId?: ComputerId, profile?: string) {
       computerId,
       "model-catalog-readiness",
       "initial",
-      ...profileKey
+      ...scopeKey
     ),
     /** Aggregate cross-provider list (`GET /api/model-catalog/models`). */
     allModels: (

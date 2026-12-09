@@ -2875,7 +2875,7 @@ func TestManagerStoredStatusUnlessSettled(t *testing.T) {
 		// Workspace removal commits staged deletes without deleteSession; both share this hook.
 		h := newHarness(t)
 		h.manager.settledStatus.remember("sess-batch", metaFileIdentity{size: 1})
-		h.manager.publishCommittedSessionDelete(&stagedSessionDelete{info: &Info{ID: "sess-batch"}})
+		h.manager.publishCommittedSessionDelete(t.Context(), &stagedSessionDelete{info: &Info{ID: "sess-batch"}})
 		h.manager.settledStatus.mu.Lock()
 		_, kept := h.manager.settledStatus.entries["sess-batch"]
 		h.manager.settledStatus.mu.Unlock()

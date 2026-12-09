@@ -71,8 +71,9 @@ type SessionPromptAdmission struct {
 	State              string
 	Mode               string
 	AuthoredText       string
-	Runtime            SessionInputRuntime
-	SkillInvocations   []commandpkg.Invocation
+	// Runtime preserves the resolved admission defaults for replay after dispatch.
+	Runtime          SessionInputRuntime
+	SkillInvocations []commandpkg.Invocation
 	// MentionsJSON is the JSON array of resolved composer mentions; blank persists as [].
 	MentionsJSON string
 	// HumanIngress records that the human operator authored this input; unknown or agent authorship is false.

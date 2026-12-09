@@ -7,6 +7,8 @@
 export { SessionDeriveHost } from "./components/session-derive-host";
 export { SessionContinueDialog } from "./components/session-continue-dialog";
 export { SessionForkDialog } from "./components/session-fork-dialog";
+export { SessionForkMessageAction } from "./components/session-fork-message-action";
+export { SessionRewindMessageAction } from "./components/session-rewind-message-action";
 export {
   SessionContinueDivider,
   SessionContinueEmptyChild,
@@ -43,6 +45,7 @@ export {
   type SessionComposerAgentSwitch,
 } from "./hooks/use-session-composer-agent-switch";
 export { sessionComposerAgentSwitchOffered } from "./lib/session-composer-agent-switch";
+export { sessionDeriveWorkspaceId } from "./adapters/session-workspace-path";
 export {
   landDerivedSession,
   type SessionDerivePlacement,
@@ -50,6 +53,7 @@ export {
 } from "./hooks/use-session-derive";
 export { useSessionOrigin } from "./hooks/use-session-origin";
 export {
+  useSessionInheritedPredecessor,
   useSessionInheritedTranscript,
   type SessionInheritedTranscriptState,
 } from "./hooks/use-session-inherited-transcript";

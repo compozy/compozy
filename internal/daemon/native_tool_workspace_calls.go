@@ -134,15 +134,15 @@ func (n *daemonNativeTools) workspaceDescribe(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	sessions, err := n.deps.Sessions.ListAll(ctx)
+	workspaceID, err := nativeResolvedRegistryWorkspaceID(&resolved)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	sessions, err := n.deps.Sessions.ListForWorkspace(ctx, workspaceID, readScope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
 	agents, err := n.workspaceAgents(ctx, &resolved)
-	if err != nil {
-		return toolspkg.ToolResult{}, err
-	}
-	workspaceID, err := nativeResolvedRegistryWorkspaceID(&resolved)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}

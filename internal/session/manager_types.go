@@ -174,6 +174,10 @@ type Manager struct {
 	metadataWarnings              loggerpkg.FailureWarnings
 	missingAncestorWarned         sync.Map
 	supervisionMu                 sync.Mutex
+	replacementStopSweepMu        sync.Mutex
+	replacementStopRetries        map[store.SessionReplacementEdge]replacementStopRetry
+	replacementStopInitialDelay   time.Duration
+	replacementStopMaximumDelay   time.Duration
 	workSignals                   *WorkSignalRegistry
 	mu                            sync.RWMutex
 	lifecycleMu                   lifecycleMutex
@@ -192,7 +196,7 @@ type Manager struct {
 	promptDrains                  map[chan struct{}]struct{}
 	activePromptRuns              map[string]PromptRunIdentity
 	pendingPromptAdmissions       map[string]int
-	spawnMu                       sync.Mutex
+	spawnMu                       lifecycleMutex
 	managedInputMu                sync.Mutex
 	managedInputLeases            map[string]managedInputLease
 	goalCommandMu                 sync.RWMutex

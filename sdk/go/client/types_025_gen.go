@@ -4,6 +4,25 @@ package client
 
 import "time"
 
+// SettingsMCPServerPayload is a daemon API value.
+type SettingsMCPServerPayload struct {
+	ReadOnlyTools []string                      `json:"read_only_tools,omitempty"`
+	Headers       map[string]string             `json:"headers,omitempty"`
+	Name          string                        `json:"name"`
+	Transport     string                        `json:"transport,omitempty"`
+	Command       string                        `json:"command,omitempty"`
+	Args          []string                      `json:"args,omitempty"`
+	Env           map[string]string             `json:"env,omitempty"`
+	SecretEnv     map[string]string             `json:"secret_env,omitempty"`
+	URL           string                        `json:"url,omitempty"`
+	Auth          *SettingsMCPAuthConfigPayload `json:"auth,omitzero"`
+}
+
+// SettingsMCPServerResponse is a daemon API value.
+type SettingsMCPServerResponse struct {
+	Server SettingsMCPServerItemPayload `json:"server"`
+}
+
 // SettingsMCPServerRuntimeStatusPayload is a daemon API value.
 type SettingsMCPServerRuntimeStatusPayload struct {
 	Configured      bool   `json:"configured"`
@@ -426,21 +445,3 @@ type SettingsShellSessionScope string
 
 // SettingsShellSessionSort is a daemon API value.
 type SettingsShellSessionSort string
-
-// SettingsShellSessionsPayload is a daemon API value.
-type SettingsShellSessionsPayload struct {
-	Computers *SettingsShellSessionComputers `json:"computers,omitempty"`
-	GroupBy   SettingsShellSessionGroupBy    `json:"group_by,omitempty"`
-	Sort      SettingsShellSessionSort       `json:"sort,omitempty"`
-	Scope     SettingsShellSessionScope      `json:"scope,omitempty"`
-}
-
-// SettingsShellTextSize is a daemon API value.
-type SettingsShellTextSize string
-
-// SettingsSkillSourceCollisionPayload is a daemon API value.
-type SettingsSkillSourceCollisionPayload struct {
-	Name          string `json:"name"`
-	WinnerRootID  string `json:"winner_root_id"`
-	QualifiedForm string `json:"qualified_form"`
-}

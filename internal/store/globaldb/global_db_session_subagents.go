@@ -40,14 +40,18 @@ func (g *SessionRepo) ReserveSubagent(
 	}
 	err = g.withImmediateTransaction(ctx, "reserve subagent", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
-		n, e := q.ReserveSubagent(ctx, subagentInsertParams(row))
-		if e != nil {
-			return e
+		key := sqlcgen.GetSubagentByKeyParams{ParentSessionID: row.ParentSessionID, IdempotencyKey: row.IdempotencyKey}
+		existing, e := q.GetSubagentByKey(ctx, key)
+		if errors.Is(e, sql.ErrNoRows) {
+			if e := guardSessionReplacement(ctx, q, row.ParentSessionID, false); e != nil {
+				return e
+			}
+			if _, e = q.ReserveSubagent(ctx, subagentInsertParams(row)); e != nil {
+				return e
+			}
+			created = true
+			existing, e = q.GetSubagentByKey(ctx, key)
 		}
-		existing, e := q.GetSubagentByKey(
-			ctx,
-			sqlcgen.GetSubagentByKeyParams{ParentSessionID: row.ParentSessionID, IdempotencyKey: row.IdempotencyKey},
-		)
 		if e != nil {
 			return e
 		}
@@ -55,7 +59,6 @@ func (g *SessionRepo) ReserveSubagent(
 			return store.ErrSubagentIdempotencyConflict
 		}
 		out, e = subagentFromSQL(&existing)
-		created = n == 1
 		return e
 	})
 	return out, created, err
@@ -378,6 +381,13 @@ func (g *SessionRepo) ResumeNativeSubagent(
 ) (out store.SessionSubagent, changed bool, err error) {
 	err = g.withImmediateTransaction(ctx, "resume native subagent", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
+		existing, e := readSubagent(ctx, q, id)
+		if e != nil {
+			return e
+		}
+		if e := guardSessionReplacement(ctx, q, existing.ParentSessionID, false); e != nil {
+			return e
+		}
 		n, e := q.ResumeNativeSubagent(ctx, sqlcgen.ResumeNativeSubagentParams{
 			ID: id, Turn: turn, RunID: runID, Now: store.FormatTimestamp(at),
 		})

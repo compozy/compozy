@@ -10,6 +10,11 @@ import (
 	"strings"
 )
 
+// UnmarshalJSON retains the complete event payload.
+func (f *InvokeToolFrame) UnmarshalJSON(data []byte) error {
+	return json.Unmarshal(data, &f.Raw)
+}
+
 // MarshalJSON returns the original event payload.
 func (f InvokeToolFrame) MarshalJSON() ([]byte, error) {
 	return json.Marshal(f.Raw)

@@ -325,9 +325,9 @@ function buildSessionRuntimeConfig(
         promptDispatch.trigger.promptPrepared({
           envelope: envelopeFromPromptBody(request.body, getRuntimeSnapshot?.() ?? null),
         });
-        discardSessionTerminalQuote(sessionId);
+        discardSessionTerminalQuote(sessionKey);
       },
-      prepareUserMessage: message => applyTerminalQuoteToPromptMessage(sessionId, message),
+      prepareUserMessage: message => applyTerminalQuoteToPromptMessage(sessionKey, message),
     }),
     onFinish: () => {
       startTransition(() => {

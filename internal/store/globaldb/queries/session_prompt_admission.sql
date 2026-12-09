@@ -30,8 +30,7 @@ INSERT INTO session_prompt_admissions (
 -- name: CommitSessionPromptDispatch :execrows
 UPDATE session_prompt_admissions
 SET state = sqlc.arg(dispatch_committed_state),
-    authored_text = '', runtime_provider = '', runtime_model = '',
-    runtime_reasoning_effort = '', runtime_speed = '', runtime_acp_options_json = '[]',
+    authored_text = '',
     dispatch_committed_at = sqlc.arg(dispatch_committed_at), updated_at = sqlc.arg(updated_at)
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND session_id = sqlc.arg(session_id)
@@ -41,8 +40,7 @@ WHERE workspace_id = sqlc.arg(workspace_id)
 -- name: CompleteSessionPromptAdmission :execrows
 UPDATE session_prompt_admissions
 SET state = sqlc.arg(completed_state), result_json = sqlc.arg(result_json),
-    authored_text = '', runtime_provider = '', runtime_model = '',
-    runtime_reasoning_effort = '', runtime_speed = '', runtime_acp_options_json = '[]',
+    authored_text = '',
     completed_at = sqlc.arg(completed_at), updated_at = sqlc.arg(updated_at)
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND session_id = sqlc.arg(session_id)
@@ -52,8 +50,7 @@ WHERE workspace_id = sqlc.arg(workspace_id)
 -- name: MarkSessionPromptAdmissionIndeterminate :execrows
 UPDATE session_prompt_admissions
 SET state = sqlc.arg(indeterminate_state), indeterminate_reason = sqlc.arg(indeterminate_reason),
-    authored_text = '', runtime_provider = '', runtime_model = '',
-    runtime_reasoning_effort = '', runtime_speed = '', runtime_acp_options_json = '[]', updated_at = sqlc.arg(updated_at)
+    authored_text = '', updated_at = sqlc.arg(updated_at)
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND session_id = sqlc.arg(session_id)
   AND idempotency_key = sqlc.arg(idempotency_key)
