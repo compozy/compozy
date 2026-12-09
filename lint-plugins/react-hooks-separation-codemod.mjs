@@ -4,7 +4,7 @@
  * React Hooks Separation Codemod
  *
  * Finds files with custom hooks that violate separation/location rules, then:
- * - Extracts each eligible hook to ../hooks/<hook-file>.ts
+ * - Extracts each eligible hook to ../hooks/ as .ts or .tsx
  * - Removes extracted hook declarations from the source file
  * - Adds imports (and re-exports when needed) back to the source file
  * - Removes unused imports with oxlint (write mode)
@@ -37,17 +37,24 @@ import {
   collectEligibleHooks,
   hookNameToKebabFile,
   isValidHookLocation,
+  skipHooksWithMissingDependencies,
 } from "./react-hooks-separation-dependencies.mjs";
-import { collectTopLevelMetadata, parseSource } from "./react-hooks-separation-ast.mjs";
+import {
+  collectTopLevelMetadata,
+  containsJSX,
+  parseSource,
+} from "./react-hooks-separation-ast.mjs";
 
 const DEFAULT_TARGET = "web/src";
 const IMPORT_FIX_CONFIG = fileURLToPath(
   new URL("./react-hooks-separation-oxlint.json", import.meta.url)
 );
 
+const FORMAT_CONFIG = fileURLToPath(new URL("../.oxfmtrc.json", import.meta.url));
+
 const EXCLUDED_DIRS = new Set([".git", ".turbo", "build", "coverage", "dist", "node_modules"]);
 
-function transformFile(filePath, options) {
+function transformFile(filePath, options, plannedEdits, warnings) {
   const originalSource = fs.readFileSync(filePath, "utf8");
   const sourceFile = parseSource(filePath, originalSource);
   const metadata = collectTopLevelMetadata(sourceFile);
@@ -55,17 +62,8 @@ function transformFile(filePath, options) {
   const hasComponents = metadata.components.length > 0;
   const validHookLocation = isValidHookLocation(filePath);
 
-  if (!hasHooks || (!hasComponents && validHookLocation)) {
-    return {
-      changed: false,
-      filePath,
-      warnings: [],
-      hookOutputs: [],
-      componentSource: originalSource,
-    };
-  }
+  if (!hasHooks || (!hasComponents && validHookLocation)) return null;
 
-  const warnings = [];
   const eligibleHooks = collectEligibleHooks({
     hooks: metadata.hooks,
     importedNames: metadata.importedNames,
@@ -73,127 +71,94 @@ function transformFile(filePath, options) {
     filePath,
     warnings,
   });
-  if (eligibleHooks.length === 0) {
-    return {
-      changed: false,
-      filePath,
-      warnings,
-      hookOutputs: [],
-      componentSource: originalSource,
-    };
-  }
+  const hookDirectory = path.resolve(path.dirname(filePath), "..", "hooks");
+  const targets = new Map(
+    eligibleHooks.map(hook => {
+      const filename = hookNameToKebabFile(hook.name);
+      const target = containsJSX(hook.statement) ? `${filename}x` : filename;
+      return [hook.name, path.join(hookDirectory, target)];
+    })
+  );
 
-  const plannedHooks = eligibleHooks
-    .map(analysis => {
-      const hookFilePath = path.resolve(
-        path.dirname(filePath),
-        "..",
-        "hooks",
-        hookNameToKebabFile(analysis.hook.name)
+  const claimedModules = new Set();
+  const candidates = [];
+  for (const analysis of eligibleHooks) {
+    const hookFilePath = targets.get(analysis.name);
+    const modulePath = hookFilePath.replace(/\.tsx?$/, "");
+    const alternatePath = hookFilePath.endsWith(".tsx") ? `${modulePath}.ts` : `${modulePath}.tsx`;
+    if (hookFilePath === filePath) {
+      warnings.push(`[skip] ${filePath}: hook "${analysis.name}" resolves to its own source file`);
+      continue;
+    }
+    if (
+      claimedModules.has(modulePath) ||
+      plannedEdits.has(hookFilePath) ||
+      plannedEdits.has(alternatePath) ||
+      fs.existsSync(alternatePath)
+    ) {
+      warnings.push(
+        `[skip] ${filePath}: hook "${analysis.name}" conflicts with another hook destination`
       );
-      if (path.resolve(hookFilePath) === path.resolve(filePath)) {
+      continue;
+    }
+    const dependencyImports = analysis.hookDependencies.map(dependencyName => {
+      return `import { ${dependencyName} } from "${toImportPath(hookFilePath, targets.get(dependencyName))}";`;
+    });
+    const localValueDependencies = [...analysis.valueDependencies].sort((left, right) =>
+      left.localeCompare(right)
+    );
+    const localValueImports =
+      localValueDependencies.length === 0
+        ? []
+        : [
+            `import { ${localValueDependencies.join(", ")} } from "${toImportPath(
+              hookFilePath,
+              filePath
+            )}";`,
+          ];
+
+    const typeDependencyStatements = analysis.typeDependencies
+      .map(dependencyName => metadata.moduleDeclarationMap.get(dependencyName))
+      .filter(Boolean)
+      .sort((left, right) => left.statement.start - right.statement.start)
+      .map(({ statement }) => originalSource.slice(statement.start, statement.end));
+
+    const hookSource = buildHookFileContent({
+      hookFilePath,
+      componentFilePath: filePath,
+      sourceText: originalSource,
+      importStatements: metadata.importStatements,
+      hookStatementText: [
+        ...typeDependencyStatements,
+        ensureExportedHookStatement(analysis.statement, originalSource),
+      ].join("\n\n"),
+      hookDependencyImports: dependencyImports,
+      localValueImports,
+    });
+
+    parseSource(hookFilePath, hookSource);
+
+    if (!options.overwrite && fs.existsSync(hookFilePath)) {
+      const existing = fs.readFileSync(hookFilePath, "utf8");
+      const clean = () =>
+        cleanEdits(new Map([[hookFilePath, hookSource]]), options).get(hookFilePath);
+      if (existing !== hookSource && existing !== clean()) {
         warnings.push(
-          `[skip] ${filePath}: hook "${analysis.hook.name}" resolves to its own source file target (${path.relative(
+          `[skip] ${filePath}: target hook file already exists with different content (${path.relative(
             process.cwd(),
             hookFilePath
-          )})`
+          )}). Re-run with --overwrite to replace it.`
         );
-        return null;
+        continue;
       }
-      const dependencyImports = analysis.hookDependencies.map(dependencyName => {
-        const dependencyFilePath = path.resolve(
-          path.dirname(filePath),
-          "..",
-          "hooks",
-          hookNameToKebabFile(dependencyName)
-        );
-        return `import { ${dependencyName} } from "${toImportPath(hookFilePath, dependencyFilePath)}";`;
-      });
-      const localValueDependencies = [...analysis.valueDependencies].sort((left, right) =>
-        left.localeCompare(right)
-      );
-      const localValueImports =
-        localValueDependencies.length === 0
-          ? []
-          : [
-              `import { ${localValueDependencies.join(", ")} } from "${toImportPath(
-                hookFilePath,
-                filePath
-              )}";`,
-            ];
-
-      const typeDependencyStatements = analysis.typeDependencies
-        .map(dependencyName => metadata.moduleDeclarationMap.get(dependencyName))
-        .filter(Boolean)
-        .sort((left, right) => left.statement.start - right.statement.start)
-        .map(({ statement }) => originalSource.slice(statement.start, statement.end));
-
-      const hookSource = buildHookFileContent({
-        hookFilePath,
-        componentFilePath: filePath,
-        sourceText: originalSource,
-        importStatements: metadata.importStatements,
-        hookStatementText: [
-          ...typeDependencyStatements,
-          ensureExportedHookStatement(analysis.hook.statement, originalSource),
-        ].join("\n\n"),
-        hookDependencyImports: dependencyImports,
-        localValueImports,
-      });
-
-      return {
-        ...analysis.hook,
-        localValueDependencies,
-        hookFilePath,
-        hookSource,
-      };
-    })
-    .filter(Boolean);
-
-  if (plannedHooks.length === 0) {
-    return {
-      changed: false,
-      filePath,
-      warnings,
-      hookOutputs: [],
-      componentSource: originalSource,
-    };
-  }
-
-  const hooksToExtract = [];
-  for (const plannedHook of plannedHooks) {
-    if (!fs.existsSync(plannedHook.hookFilePath)) {
-      hooksToExtract.push(plannedHook);
-      continue;
     }
 
-    const existingHookSource = fs.readFileSync(plannedHook.hookFilePath, "utf8");
-    if (
-      options.overwrite ||
-      existingHookSource === plannedHook.hookSource ||
-      existingHookSource === cleanCandidateHook(plannedHook)
-    ) {
-      hooksToExtract.push(plannedHook);
-      continue;
-    }
-
-    warnings.push(
-      `[skip] ${filePath}: target hook file already exists with different content (${path.relative(
-        process.cwd(),
-        plannedHook.hookFilePath
-      )}). Re-run with --overwrite to replace it.`
-    );
+    claimedModules.add(modulePath);
+    candidates.push({ ...analysis, localValueDependencies, hookFilePath, hookSource });
   }
 
-  if (hooksToExtract.length === 0) {
-    return {
-      changed: false,
-      filePath,
-      warnings,
-      hookOutputs: [],
-      componentSource: originalSource,
-    };
-  }
+  const hooksToExtract = skipHooksWithMissingDependencies(candidates, filePath, warnings);
+  if (hooksToExtract.length === 0) return null;
 
   const removalRanges = hooksToExtract.map(hook => ({
     start: hook.fullStart,
@@ -230,14 +195,8 @@ function transformFile(filePath, options) {
   componentSource = injectHookImportsAndExports(componentSource, filePath, hooksToExtract);
   componentSource = ensureTrailingNewline(componentSource);
 
-  const changed = componentSource !== originalSource || hooksToExtract.length > 0;
-  return {
-    changed,
-    filePath,
-    warnings,
-    hookOutputs: hooksToExtract,
-    componentSource,
-  };
+  parseSource(filePath, componentSource);
+  return { filePath, hookOutputs: hooksToExtract, componentSource };
 }
 
 function isTargetSourceFile(filePath) {
@@ -347,14 +306,25 @@ function removeUnusedImports(filePaths) {
   ]);
 }
 
-function cleanCandidateHook({ hookFilePath, hookSource }) {
-  // Compare an existing destination with the cleaned candidate before permitting a write.
-  const directory = fs.mkdtempSync(path.join(tmpdir(), "compozy-hook-"));
+function cleanEdits(edits, { runOxfmt }) {
+  if (edits.size === 0) return edits;
+
+  // Stage the exact planned content so a tooling failure cannot publish a partial migration.
+  const directory = fs.mkdtempSync(path.join(tmpdir(), "compozy-hooks-"));
   try {
-    const candidate = path.join(directory, path.basename(hookFilePath));
-    fs.writeFileSync(candidate, hookSource, "utf8");
-    removeUnusedImports([candidate]);
-    return fs.readFileSync(candidate, "utf8");
+    const staged = [...edits].map(([target, source], index) => {
+      const folder = path.join(directory, String(index));
+      fs.mkdirSync(folder);
+      const stagedPath = path.join(folder, path.basename(target));
+      fs.writeFileSync(stagedPath, source, "utf8");
+      return { target, stagedPath };
+    });
+    const paths = staged.map(file => file.stagedPath);
+    removeUnusedImports(paths);
+    if (runOxfmt) runTool("oxfmt", ["--config", FORMAT_CONFIG, ...paths]);
+    return new Map(
+      staged.map(({ target, stagedPath }) => [target, fs.readFileSync(stagedPath, "utf8")])
+    );
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -379,54 +349,33 @@ function main() {
     return;
   }
 
-  const touchedFiles = new Set();
+  const edits = new Map();
   const warnings = [];
   let transformedFiles = 0;
   let createdHookFiles = 0;
 
   for (const filePath of uniqueFiles) {
-    const result = transformFile(filePath, options);
-    for (const warning of result.warnings) {
-      warnings.push(warning);
-    }
-    if (!result.changed) continue;
+    if (edits.has(filePath)) continue;
+    const result = transformFile(filePath, options, edits, warnings);
+    if (!result) continue;
 
     transformedFiles += 1;
-    const relativeComponentPath = path.relative(process.cwd(), result.filePath);
-
-    if (!options.write) {
-      const hookTargets = result.hookOutputs.map(hookOutput =>
-        path.relative(process.cwd(), hookOutput.hookFilePath)
-      );
-      console.log(`[plan] ${relativeComponentPath}`);
-      for (const hookTarget of hookTargets) {
-        console.log(`  -> ${hookTarget}`);
-      }
-      continue;
+    if (!options.write) console.log(`[plan] ${path.relative(process.cwd(), result.filePath)}`);
+    for (const { hookFilePath, hookSource } of result.hookOutputs) {
+      if (!options.write) console.log(`  -> ${path.relative(process.cwd(), hookFilePath)}`);
+      if (!fs.existsSync(hookFilePath)) createdHookFiles += 1;
+      edits.set(hookFilePath, hookSource);
     }
-
-    for (const hookOutput of result.hookOutputs) {
-      fs.mkdirSync(path.dirname(hookOutput.hookFilePath), { recursive: true });
-      const existed = fs.existsSync(hookOutput.hookFilePath);
-      fs.writeFileSync(hookOutput.hookFilePath, hookOutput.hookSource, "utf8");
-      if (!existed) {
-        createdHookFiles += 1;
-      }
-      touchedFiles.add(path.resolve(hookOutput.hookFilePath));
-    }
-
-    fs.writeFileSync(result.filePath, result.componentSource, "utf8");
-    touchedFiles.add(path.resolve(result.filePath));
+    edits.set(result.filePath, result.componentSource);
   }
 
-  for (const warning of warnings) {
-    console.warn(warning);
-  }
+  for (const warning of warnings) console.warn(warning);
 
-  if (touchedFiles.size > 0) {
-    const filesToClean = [...touchedFiles].sort((left, right) => left.localeCompare(right));
-    removeUnusedImports(filesToClean);
-    if (options.runOxfmt) runTool("oxfmt", filesToClean);
+  if (options.write) {
+    for (const [filePath, source] of cleanEdits(edits, options)) {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, source, "utf8");
+    }
   }
 
   if (options.write) {

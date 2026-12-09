@@ -14,6 +14,11 @@ const NAMED_DECLARATIONS = new Set([
   "TSTypeParameter",
 ]);
 const LABEL_STATEMENTS = new Set(["LabeledStatement", "BreakStatement", "ContinueStatement"]);
+const IMPORT_SPECIFIERS = new Set([
+  "ImportSpecifier",
+  "ImportDefaultSpecifier",
+  "ImportNamespaceSpecifier",
+]);
 
 export function parseSource(filePath, sourceText) {
   const { program, errors } = parseSync(filePath, sourceText, { preserveParens: false });
@@ -25,7 +30,7 @@ export function parseSource(filePath, sourceText) {
 
 function walk(node, visit, parent, key, grandparent) {
   if (!node) return;
-  visit(node, parent, key, grandparent);
+  if (visit(node, parent, key, grandparent) === false) return;
   for (const childKey of visitorKeys[node.type]) {
     const value = node[childKey];
     if (Array.isArray(value)) {
@@ -67,15 +72,25 @@ function isReference(node, parent, key, grandparent) {
       (parent.type === "JSXMemberExpression" && key === "object") ||
       (key === "name" &&
         (parent.type === "JSXOpeningElement" || parent.type === "JSXClosingElement") &&
-        /^[A-Z]/.test(node.name))
+        !/^[a-z]|-/.test(node.name))
     );
   }
   if (node.type !== "Identifier" || !parent) return false;
   if ((key === "key" || key === "property") && !parent.computed) return false;
   if (key === "right" && parent.type === "TSQualifiedName") return false;
+  if (key === "id" && parent.type === "TSEnumMember") return false;
   if (key === "label" && LABEL_STATEMENTS.has(parent.type)) return false;
   if (parent.type === "ExportSpecifier") return key === "local" && !grandparent.source;
-  return !parent.type.startsWith("Import");
+  return !IMPORT_SPECIFIERS.has(parent.type);
+}
+
+export function containsJSX(root) {
+  let found = false;
+  walk(root, node => {
+    found ||= node.type === "JSXElement" || node.type === "JSXFragment";
+    if (found) return false;
+  });
+  return found;
 }
 
 export function collectIdentifiers(root) {
@@ -144,6 +159,7 @@ export function collectTopLevelMetadata(program) {
   const importStatements = [];
   const importedNames = new Set();
   const moduleDeclarationMap = new Map();
+  const overloads = new Set();
 
   function registerDeclaration(name, statement, declarationKind) {
     if (!moduleDeclarationMap.has(name)) {
@@ -163,11 +179,19 @@ export function collectTopLevelMetadata(program) {
     const fullStart = program.body[index - 1]?.end ?? program.hashbang?.end ?? 0;
     const isExported = hasExportModifier(statement);
 
-    if (declaration.type === "FunctionDeclaration" && declaration.id) {
+    if (declaration.type === "TSDeclareFunction" && declaration.id && !declaration.declare) {
+      overloads.add(declaration.id.name);
+    } else if (declaration.type === "FunctionDeclaration" && declaration.id) {
       const name = declaration.id.name;
       registerDeclaration(name, statement, "value");
       if (isHookName(name)) {
-        hooks.push({ name, statement, fullStart, isExported, canExtract: true });
+        hooks.push({
+          name,
+          statement,
+          fullStart,
+          isExported,
+          skipReason: overloads.has(name) ? "has overload signatures" : null,
+        });
       } else if (isPascalCase(name)) {
         components.push(name);
       }
@@ -182,7 +206,10 @@ export function collectTopLevelMetadata(program) {
             statement,
             fullStart,
             isExported,
-            canExtract: declaration.declarations.length === 1,
+            skipReason:
+              declaration.declarations.length > 1
+                ? "is declared in a multi-declarator variable statement"
+                : null,
           });
         } else if (isPascalCase(name) && isFunctionLikeInit(variable.init)) {
           components.push(name);

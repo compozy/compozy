@@ -73,19 +73,10 @@ export function collectEligibleHooks({
 }) {
   const allHookNames = new Set(hooks.map(hook => hook.name));
 
-  const hookAnalysis = hooks.map(hook => {
-    if (!hook.canExtract) {
-      warnings.push(
-        `[skip] ${filePath}: hook "${hook.name}" is declared in a multi-declarator variable statement`
-      );
-      return {
-        hook,
-        localDependencies: [],
-        hookDependencies: [],
-        typeDependencies: [],
-        valueDependencies: [],
-        blocked: true,
-      };
+  const hookAnalysis = hooks.flatMap(hook => {
+    if (hook.skipReason) {
+      warnings.push(`[skip] ${filePath}: hook "${hook.name}" ${hook.skipReason}`);
+      return [];
     }
 
     const localDependencies = analyzeLocalDependencies(hook.statement, {
@@ -117,21 +108,31 @@ export function collectEligibleHooks({
       importedNames,
       moduleDeclarationMap,
     });
-    valueDependencies.push(...typeValueDependencies);
+    for (const dependencyName of typeValueDependencies) {
+      if (allHookNames.has(dependencyName)) {
+        if (dependencyName !== hook.name) hookDependencies.push(dependencyName);
+      } else {
+        valueDependencies.push(dependencyName);
+      }
+    }
 
-    return {
-      hook,
-      localDependencies,
-      hookDependencies,
-      typeDependencies,
-      valueDependencies: [...new Set(valueDependencies)],
-      blocked: false,
-    };
+    return [
+      {
+        ...hook,
+        hookDependencies: [...new Set(hookDependencies)],
+        typeDependencies,
+        valueDependencies: [...new Set(valueDependencies)],
+      },
+    ];
   });
 
-  let eligible = hookAnalysis.filter(analysis => !analysis.blocked);
+  return skipHooksWithMissingDependencies(hookAnalysis, filePath, warnings);
+}
+
+export function skipHooksWithMissingDependencies(hooks, filePath, warnings) {
+  let eligible = hooks;
   while (true) {
-    const eligibleNames = new Set(eligible.map(analysis => analysis.hook.name));
+    const eligibleNames = new Set(eligible.map(hook => hook.name));
     const next = eligible.filter(analysis =>
       analysis.hookDependencies.every(dependencyName => eligibleNames.has(dependencyName))
     );
@@ -139,18 +140,14 @@ export function collectEligibleHooks({
     eligible = next;
   }
 
-  const eligibleNames = new Set(eligible.map(analysis => analysis.hook.name));
-  for (const analysis of hookAnalysis) {
-    if (analysis.blocked) {
-      continue;
-    }
-
-    const blockedDependencies = analysis.hookDependencies.filter(
+  const eligibleNames = new Set(eligible.map(hook => hook.name));
+  for (const hook of hooks) {
+    const blockedDependencies = hook.hookDependencies.filter(
       dependencyName => !eligibleNames.has(dependencyName)
     );
     if (blockedDependencies.length > 0) {
       warnings.push(
-        `[skip] ${filePath}: hook "${analysis.hook.name}" depends on local symbols (${blockedDependencies.join(
+        `[skip] ${filePath}: hook "${hook.name}" depends on local symbols (${blockedDependencies.join(
           ", "
         )}) that cannot be auto-moved safely`
       );

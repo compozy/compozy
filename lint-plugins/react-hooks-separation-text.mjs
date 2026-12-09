@@ -8,7 +8,8 @@ import {
 
 function relativeImportPath(fromFilePath, toFilePath) {
   const relativePath = path.relative(path.dirname(fromFilePath), toFilePath).replaceAll("\\", "/");
-  return relativePath.startsWith(".") ? relativePath : `./${relativePath}`;
+  if (relativePath === ".." || relativePath.startsWith("../")) return relativePath;
+  return `./${relativePath}`;
 }
 
 export function toImportPath(fromFilePath, toFilePath) {
@@ -55,7 +56,9 @@ export function buildHookFileContent({
     }
 
     const absolutePath = path.resolve(path.dirname(componentFilePath), specifier.value);
-    const newSpecifier = JSON.stringify(relativeImportPath(hookFilePath, absolutePath));
+    const relativePath = relativeImportPath(hookFilePath, absolutePath);
+    const suffix = specifier.value.endsWith("/") && !relativePath.endsWith("/") ? "/" : "";
+    const newSpecifier = JSON.stringify(relativePath + suffix);
     return (
       sourceText.slice(statement.start, specifier.start) +
       newSpecifier +
